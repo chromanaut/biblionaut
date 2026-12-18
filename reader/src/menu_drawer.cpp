@@ -84,9 +84,14 @@ std::int32_t MenuDrawer::PlaceTitleBar(GlyphPanel& panel, const Look& look, std:
     room.right = std::max<std::int32_t>(word.left - look.plain.lineHeight, room.left);
   }
   text_.PlaceShortened(panel, title, look.title, room, top);
-  const std::int32_t rule = top + look.title.lineHeight + ((look.title.lineHeight * 2) / 5);
-  panel.PlaceInk({.left = 0, .top = rule, .width = look.width, .height = look.thick});
-  return rule + look.thick;
+  const std::int32_t bottom = TitleBarHeight(look);
+  panel.PlaceInk({.left = 0, .top = bottom - look.thick, .width = look.width, .height = look.thick});
+  return bottom;
+}
+
+std::int32_t MenuDrawer::TitleBarHeight(const Look& look) noexcept {
+  const std::int32_t top = look.title.lineHeight / 2;
+  return top + look.title.lineHeight + ((look.title.lineHeight * 2) / 5) + look.thick;
 }
 
 std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
@@ -226,11 +231,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
 
   // The page of the list, in the room between the title bar and the hints.
   const std::int32_t hintsTop = look.height - (frame.hints ? HintsHeight(look) : 0);
-  spots.room = {.whole = hintsTop - top,
-                .footed = hintsTop - top - FootHeight(look, frame.touch),
-                .row = RowHeight(look, {}),
-                .second = look.plain.lineHeight,
-                .most = RowSpots::kMostRows};
+  spots.room = RoomIn(look, frame);
   const Menu::Page page = menu.PageIn(spots.room);
   spots.first = page.first;
   spots.before = page.before;
@@ -256,6 +257,20 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
                    top, frame.mark && index == menu.Mark(), spots.parts);
   }
   return spots;
+}
+
+MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept {
+  return RoomIn(Measure(panel, margin), frame);
+}
+
+MenuRoom MenuDrawer::RoomIn(const Look& look, const Frame& frame) noexcept {
+  const std::int32_t top = TitleBarHeight(look);
+  const std::int32_t hintsTop = look.height - (frame.hints ? HintsHeight(look) : 0);
+  return {.whole = hintsTop - top,
+          .footed = hintsTop - top - FootHeight(look, frame.touch),
+          .row = RowHeight(look, {}),
+          .second = look.plain.lineHeight,
+          .most = RowSpots::kMostRows};
 }
 
 RowSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,

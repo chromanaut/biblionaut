@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/storage.h"
 #include "draw/font.h"
@@ -307,7 +308,7 @@ ReaderSettings BookViewer::Settings() const {
   settings.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
   settings.kind = choices_.kind;
   settings.justification = choices_.justification;
-  if (shelf_.Book() < shelf_.Names().size()) {
+  if (!shelf_.Name().empty()) {
     (void)settings.SetBook(shelf_.EpubPath());
   }
   return settings;
@@ -315,9 +316,9 @@ ReaderSettings BookViewer::Settings() const {
 
 void BookViewer::SaveSettings() noexcept {
   settingsDue_ = false;
-  // On a tour, and with no book listed, the viewer keeps the settings as
-  // they are: with no card, the settings would name no book.
-  if (tour_ || state_ == State::kNotStarted || shelf_.Names().empty()) {
+  // On a tour, and with no book chosen, the viewer keeps the settings as
+  // they are: they would name no book.
+  if (tour_ || state_ == State::kNotStarted || shelf_.Name().empty()) {
     return;
   }
   keeper_.Save(Settings());
@@ -360,7 +361,7 @@ bool BookViewer::RetrySettings() noexcept {
   return true;
 }
 
-void BookViewer::OpenBook(std::size_t index) noexcept {
+void BookViewer::OpenBook(std::string_view name) noexcept {
   if (background_.InChapter()) {
     stream_.SendText("book: another book abandons the import ahead");
   }
@@ -386,7 +387,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   needsShow_ = false;
   BeginTimes();
   madeBook_ = false;
-  if (const std::string_view why = shelf_.BeginOpen(index); !why.empty()) {
+  if (const std::string_view why = shelf_.BeginOpen(name); !why.empty()) {
     if (shelf_.ToBeMade() != BookShelf::Remake::kNo) {
       BeginMaking();
       return;
@@ -687,28 +688,24 @@ bool BookViewer::TakeAsked() noexcept {
       OpenMenu();
       return true;
     case Asked::kBook:
-      if (!shelf_.Names().empty()) {
-        if (writing) {
-          panel_.GiveUp();
-        }
-        // The page last shown is where this book was left, if the shelf has not
-        // saved it yet.
-        SaveWhereLeft();
-        OpenBook(bookAsked_ % shelf_.Names().size());
-        return true;
+      if (writing) {
+        panel_.GiveUp();
       }
-      break;
+      // The page last shown is where this book was left, if the shelf has not
+      // saved it yet. The shell lists the next book, and opens it.
+      SaveWhereLeft();
+      nextBookAsked_ = true;
+      return true;
     case Asked::kAgain:
     case Asked::kReturn:
       if (!hasPage_) {
         // The selected book failed to open. The reader may have replaced
         // the card since the last attempt.
         LookForCard();
-        if (RetrySettings()) {
-          OpenBook(shelf_.FindBook(keeper_.SavedBook()).value_or(shelf_.Book()));
-        } else {
-          OpenBook(shelf_.Book());
-        }
+        // The settings read again may name another book.
+        const std::optional<std::string_view> saved =
+            RetrySettings() ? shelf_.FindBook(keeper_.SavedBook()) : std::nullopt;
+        OpenBook(saved.value_or(std::string_view(shelf_.Name())));
         return true;
       }
       // The page that begins where the page shown began, or, where how pages
@@ -2787,14 +2784,15 @@ void BookViewer::TourOn() noexcept {
     tourAsk_ = Asked::kPreviousPage;
   } else {
     tourSteps_ = 0;
-    if (shelf_.Book() + 1 >= shelf_.Names().size()) {
-      tourDone_ = true;
-      stream_.SendText("book: the tour is done.");
-      return;
-    }
     tourAsk_ = Asked::kBook;
-    bookAsked_ = shelf_.Book() + 1;
   }
+}
+
+bool BookViewer::NextBookAsked() noexcept { return std::exchange(nextBookAsked_, false); }
+
+void BookViewer::EndTour() noexcept {
+  tourDone_ = true;
+  stream_.SendText("book: the tour is done.");
 }
 
 // ---- The menu ----
@@ -2965,7 +2963,7 @@ void BookViewer::MenuChooseSleepScreen(SleepScreen screen) noexcept {
   }
 }
 
-void BookViewer::MenuBooks() noexcept { libraryAsked_ = !shelf_.Names().empty(); }
+void BookViewer::MenuBooks() noexcept { libraryAsked_ = true; }
 
 bool BookViewer::LeaveForLibrary() noexcept {
   if (!libraryAsked_ || state_ != State::kReady || sleepAsked_ || background_.HoldsBundle()) {
@@ -2987,9 +2985,8 @@ bool BookViewer::LeaveForLibrary() noexcept {
 }
 
 void BookViewer::ReleaseDesk() noexcept {
-  if (tour_ && shelf_.Names().empty()) {
-    tourDone_ = true;
-    stream_.SendText("book: the tour is done.");
+  if (tour_ && shelf_.Name().empty()) {
+    EndTour();
   }
   finder_.Forget();
   memory_.Pictures().Clear();
@@ -3018,7 +3015,7 @@ bool BookViewer::ReclaimDesk() noexcept {
   return true;
 }
 
-void BookViewer::Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept {
+void BookViewer::Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept {
   if (!ReclaimDesk()) {
     return;
   }

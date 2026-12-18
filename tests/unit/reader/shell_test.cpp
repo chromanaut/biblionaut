@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <string>
 
 #include "core/byte_map.h"
 #include "core/input.h"
@@ -106,7 +107,7 @@ TEST(Shell, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
   fixture.Press(Button::kDown);
   fixture.Press(Button::kConfirm);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Press(Button::kUp);
@@ -137,8 +138,37 @@ TEST(Shell, StartsInTheLibraryThenResumesTheFirstBookEvenAtIndexZero) {
   const auto place = fixture.Where();
   fixture.StartAgain();
   EXPECT_EQ(fixture.shell->Library(), nullptr);
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), place);
+}
+
+TEST(Shell, OpensTheSavedBookAndMarksItInTheLibraryFarPastTheFirstPage) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  // A hundred books, the last of which is the one read.
+  for (int book = 100; book < 199; ++book) {
+    fixture.storage.Put(Fixture::EpubOf("book " + std::to_string(book)), {1});
+  }
+  fixture.Book("book 199", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kUp);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->BookName(), "book 199.epub");
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto place = fixture.Where();
+
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->BookName(), "book 199.epub");
+  EXPECT_EQ(fixture.Where(), place);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 99U);
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 99).label, "book 199");
 }
 
 TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
@@ -154,7 +184,7 @@ TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
   EXPECT_FALSE(fixture.viewer->HasPage());
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_TRUE(fixture.viewer->HasPage());
 }
 

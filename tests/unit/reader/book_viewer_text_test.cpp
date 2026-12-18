@@ -65,8 +65,8 @@ TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
   fixture.Settle();
 
-  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a-first.epub", "b-second.epub"}));
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.CardBooks(), (std::vector<std::string>{"a-first.epub", "b-second.epub"}));
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->Size(), 30);
@@ -237,7 +237,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   fixture.Book("b-book", {Short(1)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_EQ(fixture.viewer->Book(), 0U);
+  ASSERT_EQ(fixture.BookPlace(), 0U);
   const std::vector<int> ragged{24, 39, 62, 77, 100, 115, 138, 153, 168, 183};
   const std::vector<int> spread{24, 39, 68, 83, 112, 127, 156, 171, 186, 201};
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
@@ -246,7 +246,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   // is closed.
   ASSERT_TRUE(fixture.ChooseText("Alignment", "As in the book"));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
   EXPECT_TRUE(fixture.Said("book: lines justified: as in the book"));
@@ -260,7 +260,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
 
   // The viewer opens a book chosen in the menu, and justifies it as before.
   ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
 }
 

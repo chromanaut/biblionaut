@@ -25,10 +25,9 @@ A start after the device has slept is a fresh start, so without the settings eve
 The viewer decides when to read and when to save the settings, and applies those it reads.
 `SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen, the light, its warmth and the vibration between saves, and logs what it did.
 
-The keeper retains the saved book path while the shelf lists the folder over one or more turns.
-Once the list is complete, the shell passes `SavedBook()` to [the shelf](book-shelf.md) to find the book without reading the settings again.
-If the folder read fails, the keeper retains the path for the next listing.
-If the settings read also failed, the viewer tries to read them again before the shell lists the folder again.
+At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
+Where the card does not hold it, the keeper retains the path, and when the reader asks the library to try again, the shell looks for the book again.
+If the settings read failed too, the viewer tries to read them again before the shell looks for the book again.
 
 The viewer reads the settings once, as it starts, before it chooses the faces:
 

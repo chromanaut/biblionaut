@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <iterator>
 #include <new>
 #include <optional>
 
@@ -16,23 +17,34 @@ namespace {
 // The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
 
-// Adds `name` to `kept`, which holds the first names in order that the shelf
-// has found so far, `most` at most: a name that comes after `most` others is
-// left out, or pushes the last one out. So the names kept are the first in
-// order whatever order the folder lists its files in, and the memory they
-// take has a bound. Returns false if a name was left out or pushed out.
-bool KeepAmongTheFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  const auto place = std::upper_bound(kept.begin(), kept.end(), name);
-  if (kept.size() < most) {
-    kept.emplace(place, name);
-    return true;
+// Adds `name` to `kept`, which holds in order the names that come first of
+// those the shelf has found so far, `most` at most: a name that comes after
+// `most` others is left out, or pushes the last one out. Copies the name only
+// if it keeps it.
+void KeepFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
+  if (kept.size() == most && (most == 0 || kept.back() < name)) {
+    return;
   }
-  if (place != kept.end()) {
+  if (kept.size() == most) {
     kept.pop_back();
-    kept.emplace(place, name);
   }
-  return false;
+  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name), name);
 }
+
+// Adds `name` to `kept`, which holds in order the names that come last of
+// those the shelf has found so far, `most` at most.
+void KeepLast(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
+  if (kept.size() == most && (most == 0 || name < kept.front())) {
+    return;
+  }
+  if (kept.size() == most) {
+    kept.erase(kept.begin());
+  }
+  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name), name);
+}
+
+// Frees the names and the room that `names` holds.
+void Free(std::vector<std::string>& names) noexcept { std::vector<std::string>().swap(names); }
 
 // The statuses of a bundle that must be rebuilt from its EPUB.
 bool IsUnusable(epub::BundleStatus status) noexcept {
@@ -55,7 +67,10 @@ struct BookShelf::EpubCheck {
 };
 
 BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept
-    : storage_(storage), clock_(clock), stream_(stream) {}
+    : storage_(storage), clock_(clock), stream_(stream) {
+  from_.reserve(kLongestName);
+  name_.reserve(kLongestName);
+}
 
 BookShelf::~BookShelf() { CancelList(); }
 
@@ -63,20 +78,37 @@ void BookShelf::CancelList() noexcept {
   if (directory_ != core::kNoDirectory) {
     storage_.CloseDirectory(directory_);
     directory_ = core::kNoDirectory;
-    pendingNames_.clear();
   }
+  Free(before_);
+  Free(after_);
+}
+
+void BookShelf::ForgetListed() noexcept { Free(listed_); }
+
+void BookShelf::BeginList(const Window& window) noexcept {
+  // The name may be one of those the last listing kept.
+  from_ = window.name;
+  CancelList();
+  Free(listed_);
+  listedFirst_ = 0;
+  books_ = 0;
+  openPlace_.reset();
+  window_ = window;
+  window_.name = from_;
+  window_.before = std::min(window.before, kMostListed);
+  window_.after = std::min(window.after, kMostListed - window_.before);
+  found_ = 0;
+  foundBefore_ = 0;
+  foundBeforeOpen_ = 0;
+  foundOpen_ = false;
 }
 
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   if (directory_ == core::kNoDirectory) {
-    if (!names_.empty()) {
-      pendingNames_.swap(names_);  // Reuse the previous listing's space.
-      pendingNames_.clear();
-    }
-    moreBooks_ = false;
     core::DirectoryHandle directory = core::kNoDirectory;
     const core::StorageStatus opened = storage_.OpenDirectory(kFolder, directory);
     if (opened != core::StorageStatus::kOk) {
+      CancelList();
       return opened;
     }
     directory_ = directory;
@@ -92,42 +124,73 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   if (length == 0) {
     storage_.CloseDirectory(directory_);
     directory_ = core::kNoDirectory;
-    names_.swap(pendingNames_);
-    if (moreBooks_) {
-      stream_.SendText("book: the folder holds more books than the shelf lists; it lists the first by name");
+    listedFirst_ = foundBefore_ - before_.size();
+    listed_.swap(before_);
+    listed_.insert(listed_.end(), std::make_move_iterator(after_.begin()), std::make_move_iterator(after_.end()));
+    Free(before_);
+    Free(after_);
+    books_ = found_;
+    if (foundOpen_) {
+      openPlace_ = foundBeforeOpen_;
     }
     return core::StorageStatus::kOk;
   }
 
-  // Keep the first names in sorted order even if the card lists them last.
+  // Keep the names of the window whatever order the card lists them in.
   const std::string_view found(name.data(), std::min(length, name.size()));
-  if (!info.isDirectory && IsBookName(found) && !KeepAmongTheFirst(pendingNames_, found, kMostBooks)) {
-    moreBooks_ = true;
+  if (info.isDirectory || !IsBookName(found)) {
+    return std::nullopt;
+  }
+  ++found_;
+  if (!name_.empty()) {
+    foundOpen_ = foundOpen_ || found == name_;
+    foundBeforeOpen_ += found < name_ ? 1 : 0;
+  }
+  bool before = false;
+  switch (window_.from) {
+    case Window::From::kStart:
+      break;
+    case Window::From::kName:
+      before = found < window_.name;
+      break;
+    case Window::From::kPastName:
+      before = found <= window_.name;
+      break;
+    case Window::From::kEnd:
+      before = true;
+      break;
+  }
+  if (before) {
+    ++foundBefore_;
+    KeepLast(before_, found, window_.before);
+  } else {
+    KeepFirst(after_, found, window_.after);
   }
   return std::nullopt;
 }
 
-std::optional<std::size_t> BookShelf::FindBook(std::string_view path) const noexcept {
+std::optional<std::string_view> BookShelf::FindBook(std::string_view path) noexcept {
   if (!path.starts_with(kFolder)) {
     return std::nullopt;
   }
-  path.remove_prefix(kFolder.size());
-  if (!path.starts_with('/')) {
+  std::string_view name = path;
+  name.remove_prefix(kFolder.size());
+  if (!name.starts_with('/')) {
     return std::nullopt;
   }
-  path.remove_prefix(1);
-  for (std::size_t i = 0; i < names_.size(); ++i) {
-    if (names_[i] == path) {
-      return i;
-    }
+  name.remove_prefix(1);
+  core::FileInfo info;
+  if (name.find('/') != std::string_view::npos || !IsBookName(name) ||
+      storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return name;
 }
 
 std::string BookShelf::EpubPath() const {
   std::string path(kFolder);
   path += '/';
-  path += names_[book_];
+  path += name_;
   return path;
 }
 
@@ -140,8 +203,11 @@ std::string BookShelf::BundlePath() const {
 
 bool BookShelf::NameTooLong() const { return EpubPath().size() > core::Storage::kMaxPath; }
 
-std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
-  book_ = index;
+std::string_view BookShelf::BeginOpen(std::string_view name) noexcept {
+  if (name != name_) {
+    ++book_;
+    name_ = name;
+  }
   hasSaved_ = false;
   unread_ = false;
   kept_ = false;

@@ -750,7 +750,7 @@ TEST(BookViewer, OpensTheMenuRequestedWhileABooksFirstPageIsPendingOnceThatPageI
   // When the menu closes, the viewer shows the page again with a fast refresh.
   fixture.Go(Button::kBack);
   EXPECT_FALSE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
 }
@@ -836,7 +836,7 @@ TEST(BookViewer, NamesEachBookInTheBooksListWithoutTheEndingOfItsFile) {
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
 }
 
 TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
@@ -875,7 +875,7 @@ TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
   // Choosing the last book opens it and closes the menu.
   fixture.Go(Button::kConfirm);
   EXPECT_FALSE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->Book(), 39U);
+  EXPECT_EQ(fixture.BookPlace(), 39U);
 }
 
 TEST(BookViewer, IgnoresAReleasedOrHeldButtonAndBackOnAPage) {
@@ -891,7 +891,7 @@ TEST(BookViewer, IgnoresAReleasedOrHeldButtonAndBackOnAPage) {
   // And back on a page has nowhere to go back to.
   fixture.Go(Button::kBack);
   EXPECT_FALSE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
 }

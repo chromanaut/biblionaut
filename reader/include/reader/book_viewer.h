@@ -8,7 +8,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "core/clock.h"
 #include "core/display.h"
@@ -390,8 +389,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The size in which the viewer first lays out text, in pixels: the nearest
   // size that the image has.
   static constexpr std::uint16_t kFirstSize = 30;
-  // The most books of the folder that the shelf lists.
-  static constexpr std::size_t kMostBooks = BookShelf::kMostBooks;
   // The most lines a page holds: the pager cuts a page short at this many.
   static constexpr std::size_t kMostLines = PageFinder::kMostLines;
   // When a page begins with more faces than this held, the finder releases them
@@ -550,10 +547,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint64_t SleepAfterUs() const noexcept override { return tour_ && !tourDone_ ? 0 : sleepAfterUs_; }
 
   State CurrentState() const noexcept { return state_; }
-  // The names of the books, in the order the viewer lists them, and which book
-  // is open.
-  const std::vector<std::string>& Books() const noexcept { return shelf_.Names(); }
-  std::size_t Book() const noexcept { return shelf_.Book(); }
+  // The name of the book that is open, or was last chosen.
+  const std::string& BookName() const noexcept { return shelf_.Name(); }
   // Whether a page of the book is shown or pending; and then its chapter, the
   // place of its first line, and the place of the line after its last.
   bool HasPage() const noexcept { return hasPage_; }
@@ -614,12 +609,18 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
   // the library draws until the shell returns the desk with Resume().
   bool LeaveForLibrary() noexcept;
-  // The shell starts the viewer once and selects a book after listing.
+  // The shell starts the viewer once and then chooses a book, by its EPUB's
+  // name.
   bool Touring() const noexcept { return tour_; }
-  void BeginReading(std::size_t index) noexcept { OpenBook(index); }
+  void BeginReading(std::string_view name) noexcept { OpenBook(name); }
+  // On a tour, once the viewer has shown its pages of a book: the shell lists
+  // the book after it, and opens it with BeginReading(), or ends the tour with
+  // EndTour() where there is none. True once for each request.
+  bool NextBookAsked() noexcept;
+  void EndTour() noexcept;
   void ReleaseDesk() noexcept;
   void RetryCard() noexcept;
-  void Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept;
+  void Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept;
   bool Touched() const noexcept { return menu_.Touched(); }
   std::optional<core::InputEvent> NextInput() noexcept;
 
@@ -682,7 +683,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kNextChapter,
     kPreviousChapter,
     kMenu,    // Open the menu.
-    kBook,    // Open the book bookAsked_.
+    kBook,    // On a tour, open the next book (NextBookAsked()).
     kEntry,   // Show the page where the entry chosen in the contents begins (entryChapter_ and entryId_).
     kAgain,   // Lay out the page shown before the menu again, about its place, with what was chosen.
     kReturn,  // Show the page shown before the menu again.
@@ -730,7 +731,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   };
 
   bool ReclaimDesk() noexcept;
-  void OpenBook(std::size_t index) noexcept;
+  void OpenBook(std::string_view name) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
   // Keeps the place of the page just shown, to save it kSaveAfterUs later.
@@ -1059,7 +1060,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   Asked asked_ = Asked::kNothing;
-  std::size_t bookAsked_ = 0;  // The book Asked::kBook opens.
+  bool nextBookAsked_ = false;  // Asked::kBook has been taken, and the shell has not yet seen it.
   // The chapter that Asked::kEntry goes to, and the id there, if any.
   std::size_t entryChapter_ = 0;
   std::string entryId_;
@@ -1147,7 +1148,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whatever the panel shows, it is not a page that the viewer can return to.
   bool bookPending_ = false;
   bool hasShown_ = false;          // The page on the panel is of a chapter:
-  std::size_t shownBook_ = 0;      // of this book,
+  std::size_t shownBook_ = 0;      // of this book (BookShelf::Book()),
   std::size_t shownChapter_ = 0;   // this chapter,
   layout::ChapterPage shownPage_;  // where in it,
   Note shownNote_ = Note::kNone;   // and whether it is a note.

@@ -166,7 +166,7 @@ void DrawBooks(const Drawing& drawing) {
     }
   }
   reader::LibraryList list;
-  list.Set(books, kOpenBook);
+  list.Set(books.size(), 0, books, kOpenBook);
   reader::Menu menu(list);
   menu.Open(0);
   static_cast<void>(drawing.drawer.Draw(

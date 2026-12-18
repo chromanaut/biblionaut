@@ -47,7 +47,7 @@ TEST(BookViewer, ImportsAChapterWhenItReachesIt) {
   fixture.Settle();
   // The viewer imports the first chapter as it opens the book, and does not
   // list the EPUB beside the bundle as a separate book.
-  ASSERT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"book.epub"}));
+  ASSERT_EQ(fixture.CardBooks(), (std::vector<std::string>{"book.epub"}));
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
@@ -692,7 +692,7 @@ TEST(BookViewer, MakesTheBundleOfAnEpubThatHasNoneAsItOpensTheBook) {
   fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfChapters(3, 5)));
   fixture.Start();
   fixture.Settle();
-  ASSERT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"book.epub"}));
+  ASSERT_EQ(fixture.CardBooks(), (std::vector<std::string>{"book.epub"}));
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);

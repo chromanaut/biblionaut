@@ -15,7 +15,7 @@ Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage,
       shelf_(storage, clock, stream),
       keeper_(storage, clock, stream),
       book_(desk_, shelf_, keeper_, clock, storage, stream, defaultLanguage, margin, budget),
-      library_(desk_, clock, stream) {}
+      library_(desk_, shelf_, clock, stream) {}
 
 Shell::~Shell() = default;
 
@@ -25,9 +25,34 @@ void Shell::Start() noexcept {
   }
   book_.Start();
   if (book_.CurrentState() == BookViewer::State::kReady) {
-    view_ = View::kListing;
-    ListBooks();
+    Begin();
   }
+}
+
+void Shell::Begin() noexcept {
+  view_ = View::kBook;
+  if (const std::optional<std::string_view> saved = shelf_.FindBook(keeper_.SavedBook())) {
+    book_.BeginReading(*saved);
+    return;
+  }
+  if (book_.Touring() || openFirst_) {
+    BeginListing(false);
+    return;
+  }
+  book_.ReleaseDesk();
+  EnterLibrary();
+}
+
+void Shell::BeginListing(bool next) noexcept {
+  using From = BookShelf::Window::From;
+  listingNext_ = next;
+  if (next) {
+    shelf_.BeginList({.from = From::kPastName, .name = shelf_.Name(), .after = 1});
+  } else {
+    shelf_.BeginList({.from = From::kStart, .after = 1});
+  }
+  view_ = View::kListing;
+  ListBooks();
 }
 
 void Shell::ListBooks() noexcept {
@@ -38,18 +63,15 @@ void Shell::ListBooks() noexcept {
   for (std::size_t entry = 0; entry < kListEntries; ++entry) {
     if (const auto status = shelf_.ListStep()) {
       view_ = View::kBook;
-      if (!shelf_.Names().empty()) {
-        if (const auto book = shelf_.FindBook(keeper_.SavedBook())) {
-          book_.BeginReading(*book);
-          return;
-        }
-        if (book_.Touring() || openFirst_) {
-          book_.BeginReading(0);
-          return;
-        }
+      if (*status == core::StorageStatus::kOk && !shelf_.Listed().empty()) {
+        book_.BeginReading(shelf_.Listed().front());
+        shelf_.ForgetListed();
+      } else if (listingNext_) {
+        book_.EndTour();
+      } else {
+        book_.ReleaseDesk();
+        EnterLibrary();
       }
-      book_.ReleaseDesk();
-      EnterLibrary(std::nullopt, *status);
       return;
     }
     if (clock_.NowUs() >= until) {
@@ -58,9 +80,9 @@ void Shell::ListBooks() noexcept {
   }
 }
 
-void Shell::EnterLibrary(std::optional<std::size_t> current, core::StorageStatus status) noexcept {
+void Shell::EnterLibrary() noexcept {
   view_ = View::kLibrary;
-  library_.Enter(shelf_.Names(), current, book_.Margin(), book_.Touched(), book_.ButtonRow(), status);
+  library_.Enter(!shelf_.Name().empty(), book_.Margin(), book_.Touched(), book_.ButtonRow());
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
   }
@@ -95,23 +117,27 @@ void Shell::Tick() noexcept {
     library_.Tick();
     if (library_.Done()) {
       view_ = View::kBook;
-      if (shelf_.Names().empty()) {
+      const bool again = library_.Empty();
+      if (again) {
         book_.RetryCard();
-        if (book_.CurrentState() == BookViewer::State::kReady) {
-          view_ = View::kListing;
-        }
       } else {
         book_.Resume(library_.Chosen(), library_.LastInput());
       }
       while (const auto event = library_.NextInput()) {
         book_.OnInput(*event);
       }
+      // The card may have been put back, with other settings.
+      if (again && book_.CurrentState() == BookViewer::State::kReady) {
+        Begin();
+      }
     }
     return;
   }
   book_.Tick();
-  if (book_.LeaveForLibrary()) {
-    EnterLibrary(shelf_.Book(), core::StorageStatus::kOk);
+  if (book_.NextBookAsked()) {
+    BeginListing(true);
+  } else if (book_.LeaveForLibrary()) {
+    EnterLibrary();
   }
 }
 

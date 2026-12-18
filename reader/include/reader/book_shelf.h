@@ -27,9 +27,13 @@ namespace bn::reader {
 // open, and where each book was left.
 //
 // The books are the EPUBs in the folder (names that end in .epub, in any
-// case), in the order of their names, kMostBooks at most: of more, the shelf
-// lists the first in that order, whatever order the card lists its files in.
-// The shelf skips a name that begins with a dot, such as the `._` files a Mac
+// case), in the order of their names, however many the folder holds. The
+// shelf keeps none of their names but those of the book that is open and of
+// the books that the last listing kept: a listing reads the whole folder,
+// and keeps at most kMostListed names, those of a window of the books in
+// that order (Window), whatever order the card lists its files in. So the
+// library reads the folder again for each page of books that it shows. The
+// shelf skips a name that begins with a dot, such as the `._` files a Mac
 // writes beside each file it copies to a card, and the folders in the folder.
 // A book's bundle is in the reader's bundle folder, under the name that
 // BundleName() gives the EPUB's path. The shelf opens a book a step at a time
@@ -71,8 +75,8 @@ class BookShelf final {
   static constexpr std::string_view kFolder = kBooksFolder;
   static constexpr std::string_view kBundles = kBundleFolder;
   static constexpr std::string_view kPlaces = kPlaceFolder;
-  // The most books that the shelf lists from the folder.
-  static constexpr std::size_t kMostBooks = 64;
+  // The most names of books that a listing keeps.
+  static constexpr std::size_t kMostListed = 48;
 
   // Why the book being opened must be rebuilt from its EPUB, if it must.
   enum class Remake : std::uint8_t {
@@ -88,21 +92,51 @@ class BookShelf final {
   BookShelf(const BookShelf&) = delete;
   BookShelf& operator=(const BookShelf&) = delete;
 
-  // Opens the folder on the first call and reads at most one entry per call.
-  // Returns nothing while the listing continues. At the end it closes the
-  // folder and returns kOk or the storage error. Only a complete listing
-  // publishes names. CancelList() closes the folder and discards the work.
+  // Which books a listing keeps, in the order of their names: the last
+  // `before` of the books that come before `from`, and the first `after` of
+  // the others. Together they are kMostListed at most.
+  struct Window {
+    enum class From : std::uint8_t {
+      kStart,     // Every book comes after it.
+      kName,      // The book named `name` and the books after it come after it.
+      kPastName,  // Only the books after the one named `name` come after it.
+      kEnd,       // Every book comes before it.
+    };
+    From from = From::kStart;
+    std::string_view name = "";  // The shelf copies it.
+    std::size_t before = 0;
+    std::size_t after = 0;
+  };
+  // BeginList() discards what the last listing kept and begins listing the
+  // books for `window`. ListStep() opens the folder on the first call and
+  // reads at most one entry per call. It returns nothing while the listing
+  // continues. At the end it closes the folder and returns kOk or the
+  // storage error. Only a listing that returns kOk keeps names.
+  // CancelList() closes the folder and discards the work.
+  void BeginList(const Window& window) noexcept;
   [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
   void CancelList() noexcept;
-  // The index of the listed EPUB with this exact path. An empty path or
-  // a book absent from the list has no index, even when the list has books.
-  std::optional<std::size_t> FindBook(std::string_view path) const noexcept;
-  // The names of the books' EPUBs, in the order the shelf lists them; which
-  // book is open, and its EPUB's name; the path of its EPUB; and the path of
-  // its bundle.
-  const std::vector<std::string>& Names() const noexcept { return names_; }
+  // What the last listing found, once it has returned kOk: the names of the
+  // books it kept, in the order of their names; the place of the first of
+  // them among all the books in that order, from 0; how many books the
+  // folder holds; and the place of the book that is open, if the folder
+  // holds it.
+  const std::vector<std::string>& Listed() const noexcept { return listed_; }
+  std::size_t ListedFirst() const noexcept { return listedFirst_; }
+  std::size_t Books() const noexcept { return books_; }
+  std::optional<std::size_t> OpenPlace() const noexcept { return openPlace_; }
+  // Frees the names that the last listing kept, so that they leave no small
+  // blocks in the heap where an import needs large ones.
+  void ForgetListed() noexcept;
+  // The name of the book whose EPUB is at `path`, if `path` names one at the
+  // top of the books folder and the card holds a file there. Reads the card.
+  // An empty path names no book.
+  std::optional<std::string_view> FindBook(std::string_view path) noexcept;
+  // The book that is open, or was last chosen: a number that changes only
+  // when another book is chosen, its EPUB's name (empty before the first is
+  // chosen), the path of its EPUB, and the path of its bundle.
   std::size_t Book() const noexcept { return book_; }
-  const std::string& Name() const noexcept { return names_[book_]; }
+  const std::string& Name() const noexcept { return name_; }
   std::string EpubPath() const;
   std::string BundlePath() const;
   // Whether the open book's name makes its EPUB's path longer than storage
@@ -110,9 +144,9 @@ class BookShelf final {
   bool NameTooLong() const;
 
   // Closes whatever book was open, forgets the place the shelf kept or read,
-  // and begins opening book `index`. Returns nothing if the book is being
+  // and begins opening the book named `name`. Returns nothing if the book is being
   // opened, and why not if it cannot be.
-  std::string_view BeginOpen(std::size_t index) noexcept;
+  std::string_view BeginOpen(std::string_view name) noexcept;
   // Does a step of opening the book, of checking its bundle's tables, or of
   // checking its EPUB.
   // Returns false once the book is open, or could not be opened.
@@ -197,12 +231,30 @@ class BookShelf final {
   core::Clock& clock_;
   core::TraceStream& stream_;
 
-  // The books, and the book that is open.
+  // The listing under way: whether it has found the open book; the window
+  // it is for, with its own copy of the name, which has room for the longest
+  // name from the start; the names it keeps so far, of the books before the
+  // window's start and of those from it on, each in order; and how many books
+  // it has found, in all, before the window's start, and before the open
+  // book.
   core::DirectoryHandle directory_ = core::kNoDirectory;
-  bool moreBooks_ = false;
-  std::vector<std::string> pendingNames_;
-  std::vector<std::string> names_;
+  bool foundOpen_ = false;
+  Window window_;
+  std::string from_;
+  std::vector<std::string> before_;
+  std::vector<std::string> after_;
+  std::size_t found_ = 0;
+  std::size_t foundBefore_ = 0;
+  std::size_t foundBeforeOpen_ = 0;
+  // What the last listing found (Listed()).
+  std::vector<std::string> listed_;
+  std::size_t listedFirst_ = 0;
+  std::size_t books_ = 0;
+  std::optional<std::size_t> openPlace_;
+  // The book that is open, or was last chosen. Its name has room for the
+  // longest name from the start, so that the shelf allocates it only once.
   std::size_t book_ = 0;
+  std::string name_;
   // Whether the book is being opened; why it must be rebuilt, if it must;
   // and its EPUB: the check under way, or whether, since the book
   // was last chosen, the check has found the EPUB to be the bundle's own.

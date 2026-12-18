@@ -41,6 +41,14 @@ bool Menu::Up() noexcept {
   return false;
 }
 
+void Menu::MarkAt(std::size_t index) noexcept {
+  if (!IsOpen()) {
+    return;
+  }
+  levels_[depth_ - 1].mark = index;
+  Hold();
+}
+
 void Menu::Hold() noexcept {
   Level& level = levels_[depth_ - 1];
   const std::size_t count = source_.MenuCount(level.list);

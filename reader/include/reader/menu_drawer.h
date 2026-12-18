@@ -145,6 +145,10 @@ class MenuDrawer final {
   // Clears `panel` and draws the page of the list that `menu` shows into it.
   // The menu must be open. Returns where it drew the list's parts.
   Spots Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
+  // The room that Draw() gives a list's rows on the page that `panel` holds
+  // (Spots::room), without drawing anything: so a screen can find which page
+  // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.
+  MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
 
   // What each of the four buttons below a page does there, from the left.
   using Hints = std::array<std::string_view, 4>;
@@ -212,7 +216,10 @@ class MenuDrawer final {
   std::int32_t PlaceFoot(GlyphPanel& panel, const Look& look, const Menu::Page& page, std::int32_t bottom, bool touch,
                          RowSpots& spots) noexcept;
   std::int32_t PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept;
+  // The room that a list's rows have on a page.
+  static MenuRoom RoomIn(const Look& look, const Frame& frame) noexcept;
   // How high each of them is.
+  static std::int32_t TitleBarHeight(const Look& look) noexcept;
   static std::int32_t RowHeight(const Look& look, const Row& row) noexcept;
   static std::int32_t FootHeight(const Look& look, bool touch) noexcept;
   static std::int32_t HintsHeight(const Look& look) noexcept;

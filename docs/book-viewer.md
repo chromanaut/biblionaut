@@ -162,12 +162,9 @@ In that last case, the count lays some text out in another face than Down does, 
 
 ## What it does
 
-- **The books** are the EPUBs at the top of the books folder, in the order of their names; the shelf lists and opens them ([The book shelf](book-shelf.md)).
-  At startup and on retry, the shell asks the shelf for at most 16 entries per turn (`kListEntries`).
-  It also checks the 20 ms deadline between reads, so a slow read can end a turn early.
-  A single storage call can take longer than the deadline.
-  Presses wait for the complete list, but a request to sleep cancels the listing and closes the directory.
-  After a successful listing the shell opens the [saved book](settings.md) if the shelf lists it, or the [library](screens.md#the-library) otherwise.
+- **The books** are the EPUBs at the top of the books folder, in the order of their names, and the viewer opens one by its EPUB's name through the shelf ([The book shelf](book-shelf.md)).
+  At startup the shell opens the [saved book](settings.md) where the card holds it, and the [library](screens.md#the-library) otherwise ([The shell](screens.md#the-shell)).
+  Presses wait while the shell lists the folder for a book, but a request to sleep cancels the listing and closes the directory.
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
@@ -571,6 +568,7 @@ book: from the press, 43 ms to the refresh and 1629 ms to the page
 Writing the planes of a page with a picture takes longer, because the page's bands are windows, and the glyph panel reads the picture's rows from the cache as the panel writes the planes.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons: in each book, it goes six pages forward from the start and two back, and logs a line when it is done.
+It begins with the first book, and the shell lists the folder for the book after each one ([The shell](screens.md#the-shell)).
 The viewer times each page except the first page of all from when the tour requested it, as it times a page that a button requests from the press, so the tour's log reports how long after the tour's request each page's refresh began.
 This run is on an X4, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in the viewer's folder by the [import check](import-check.md), Alice among them as `pg11-images-3.epub`, with its cover in the cache from an earlier run.
 The log below runs as far as the first page that the viewer showed with a fast refresh, and the viewer logged the rest of the pages in lines of the same form:

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string_view>
 
 #include "core/byte_map.h"
@@ -62,8 +60,14 @@ class Shell final : public Screen {
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
 
  private:
+  // Opens the book that the settings name, where the card holds it; on a
+  // tour, or for a test, the first book; and otherwise shows the library.
+  void Begin() noexcept;
+  // Lists the first book, or on a tour the book after the open one, a turn
+  // at a time, and opens it.
+  void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
-  void EnterLibrary(std::optional<std::size_t> current, core::StorageStatus status) noexcept;
+  void EnterLibrary() noexcept;
 
   core::Clock& clock_;
   Desk desk_;
@@ -74,6 +78,7 @@ class Shell final : public Screen {
   enum class View : std::uint8_t { kListing, kBook, kLibrary };
   View view_ = View::kBook;
   bool openFirst_ = false;
+  bool listingNext_ = false;  // The listing is for the book after the open one, on a tour.
 };
 
 }  // namespace bn::reader

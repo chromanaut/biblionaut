@@ -156,6 +156,9 @@ class Menu {
   std::uint16_t List() const noexcept { return levels_[depth_ - 1].list; }
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Mark() const noexcept { return levels_[depth_ - 1].mark; }
+  // Moves the mark to the item `index` of the list shown, or to its last item
+  // where it has no such item. Does nothing while the menu is closed.
+  void MarkAt(std::size_t index) noexcept;
   // The room that rows have on a page, which the drawer measures each time it
   // draws the menu. Until then, every list is one page.
   void UseRoom(const MenuRoom& room) noexcept { room_ = room; }

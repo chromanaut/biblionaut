@@ -18,14 +18,12 @@ These are the limits that change what a reader sees most, the most visible first
    The reader sees the mark for a missing character in place of each one.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
 2. **The viewer draws no SVG drawing, and no picture that shares its line with text** ([Pictures](#pictures)).
-3. **The Books list shows 64 books** ([The card and its books](#the-card-and-its-books)).
-   The others are missing from the list, and nothing on the screen says so.
-4. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-5. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
+3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+4. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
-6. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
+5. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
    Past that, it loses its last rules, which are the ones that CSS lets win.
-7. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
+6. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
    The device does not open a larger book.
 
 ## What the reader is told
@@ -43,7 +41,7 @@ The viewer shows a note in these cases only:
 
 The rest leave one of these traces:
 
-- **A line in the diagnostic stream**: books past the 64th, a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter too long to count its pages.
+- **A line in the diagnostic stream**: a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter too long to count its pages.
 - **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, and style rules that the chapter can use and that had no room.
 - **Nothing in the viewer**: style sheets that had no room.
   `bn-css sheets --dropped` lists them.
@@ -52,14 +50,16 @@ The rest leave one of these traces:
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Books in the list | 64, the first by name | The book is not listed | `BookShelf::kMostBooks` |
 | Where a book can be | The top of `/books` | A book in a folder there is not listed | `kBooksFolder` |
 | An EPUB's file name | 246 bytes | A note asks for a shorter name | `Storage::kMaxPath` |
 | An EPUB | Under 4 GB, with fewer than 65,535 files in it | The book does not open | `epub/zip.h` reads no ZIP64 |
 | The card's file system | FAT, so no exFAT | The card is not read | [Storage](storage.md) |
 | Files open at once | 8 | No book reaches it | `Storage::kMaxOpen` |
 
-- On a card with more than 64 books, a book whose name comes late in the alphabet cannot be opened at all.
+- The library lists every book in `/books`, however many there are.
+  It keeps the names of a page of them at a time, and reads the whole folder again for each page that it has not kept, so a page of the list takes longer to appear on a card of more books ([The library](screens.md#the-library)).
+- A folder on a FAT card holds at most 65,536 entries.
+  A book takes one, and one more for each 13 characters of its name where the name does not fit the short form of 8 characters and an ending of 3.
 - The viewer does not decrypt a book.
   A chapter that copy protection has encrypted is not XML, and its note says that it is not formatted correctly.
 - The viewer keeps one place for each book ([Where a book was left](place-file.md)), and has no bookmarks.
@@ -266,7 +266,7 @@ What holds a limit where it is decides what raising it costs.
 
 | What holds it | The limits |
 |---|---|
-| Memory while the viewer is open | Books in the list, glyphs, lines and pictures on a page |
+| Memory while the viewer is open | Glyphs, lines and pictures on a page |
 | Memory while an import runs | The package, the parser, the table of rules, nested elements, sheets |
 | Memory while a picture is made | A picture's rows |
 | The bundle's format | Tables' columns, the length of a block |
@@ -274,7 +274,6 @@ What holds a limit where it is decides what raising it costs.
 | Flash | The fonts image, hyphenation tables |
 | Time | The length of a block, a picture's pixels, pages with numbers |
 
-- **Books in the list** cost a string each on the heap, of the name's length.
 - **Pages with numbers** share 4 KB of page starts.
   For chapters longer than 1,024 pages the viewer keeps up to 960 evenly spaced starts and uses the rest of the array for nearby pages.
   It reuses the ends of pages filled down from known starts and lays out missing pages after jumps ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).

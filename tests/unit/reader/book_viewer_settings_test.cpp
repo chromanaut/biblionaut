@@ -54,7 +54,7 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   fixture.StartAgain();
   EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, justified"))
       << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
@@ -99,7 +99,7 @@ TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSave
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.justification.reset();
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
 
   // An alignment that the reader chooses in the menu is saved, even the one
@@ -162,7 +162,7 @@ TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead)
   fixture.storage.Put(std::string(bn::reader::kSettingsPath), std::vector<std::uint8_t>(1024, 0x77));
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
@@ -177,7 +177,7 @@ TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead)
   EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
 }
 
-TEST(BookViewer, OpensTheSavedBookWhenTheFolderReadSucceedsOnRetry) {
+TEST(BookViewer, OpensTheSavedBookWithoutListingTheFolder) {
   Fixture fixture;
   fixture.Book("a", {Short(12)});
   fixture.Book("b", {Short(12)});
@@ -186,18 +186,17 @@ TEST(BookViewer, OpensTheSavedBookWhenTheFolderReadSucceedsOnRetry) {
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
 
-  // The settings were readable even though the folder was not.
+  // A folder that the card cannot list does not keep the saved book shut.
   fixture.storage.failListingAfter = 1;
   fixture.openFirst = false;
+  const int listings = fixture.storage.directoryOpens;
   fixture.StartAgain();
-  ASSERT_NE(fixture.shell->Library(), nullptr);
-  ASSERT_TRUE(fixture.Said("book: its settings are read")) << fixture.AllLines();
-
-  fixture.storage.failListingAfter = -1;
-  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
   ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+  EXPECT_EQ(fixture.storage.directoryOpens, listings);
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are read").size(), 1U);
+  fixture.storage.failListingAfter = -1;
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
 }
@@ -226,7 +225,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, ragged"))
       << fixture.AllLines();
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -234,7 +233,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
 
   fixture.openFirst = false;
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
 }
@@ -264,12 +263,12 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   // them as the settings.
   startFailing();
   EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);
 
   // What the reader chooses in the menu in such a run is saved.
@@ -278,7 +277,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.viewer->Size(), BookViewer::kFirstSize);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
 

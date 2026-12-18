@@ -36,13 +36,12 @@ namespace bn::reader {
 // task at a time.
 class SleepDrawer final {
  public:
-  // How each screen says to wake the device. A device wakes only once Power
-  // has been held for core::kHoldUs, so that a bump does not wake it
-  // (docs/panel-and-buttons.md, Sleep).
-  static constexpr std::string_view kHowToWake = "Hold the power button to wake.";
-  // The line that the cover and the band show.
+  // The cover and the band show the whole line. The plain page already
+  // has "Asleep" as its title, so it uses just the instruction.
   static constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
-  static_assert(kAsleepLine.ends_with(kHowToWake));
+  static constexpr std::string_view AsleepLine(bool wakeOnPress) noexcept {
+    return wakeOnPress ? "Asleep. Press the power button to wake." : kAsleepLine;
+  }
   // How many of the bundle's picture records a step reads as it looks for the
   // cover.
   static constexpr std::size_t kCoverRecordsPerStep = 32;
@@ -56,6 +55,7 @@ class SleepDrawer final {
     std::optional<std::size_t> chapter;
     PagePictures& pictures;
     std::uint16_t margin = 0;
+    bool wakeOnPress = false;
   };
 
   // What a step came to.
@@ -82,7 +82,7 @@ class SleepDrawer final {
   // Draws the plain page.
   void DrawPlain(const Page& page) noexcept;
   // Draws the band over the page that the list holds.
-  void DrawBand(std::uint16_t margin) noexcept;
+  void DrawBand(std::uint16_t margin, bool wakeOnPress = false) noexcept;
 
  private:
   // Draws the line, and begins making the cover, picture `number` of the

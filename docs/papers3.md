@@ -62,8 +62,33 @@ If all samples of either voltage fail, the report marks that reading as unavaila
   A digital read of the pin always returns low, so the port measures its voltage with the converter.
 - The charger, an LGS4056H, pulls GPIO4 low while it charges.
 
-The port does not switch the device off.
-The schematic shows GPIO44 reaching the PMS150G's power-off input, which the firmware has not tried.
+On battery, choose [Sleep](book-menu.md#its-lists) in the book menu or leave the book or library idle for ten minutes.
+The reader checks for USB power before saving the page and putting the panel to sleep.
+On USB power the device stays awake.
+Press the power button once to wake the device.
+The reader has no low-battery cutoff for this board.
+
+Both the reader and the [power check](power.md#keeping-a-record-of-the-battery) ask the PMS150G to switch the PaperS3 off on battery.
+The port gives the card 200 ms to finish writing.
+It drives GPIO44 low for 50 ms and high for 50 ms up to five times, following M5Stack's signal timing (`THIRD_PARTY.md`).
+Before enabling the pin and before each pulse, the port checks that the charger is idle and all eight fresh USB_DET readings are at most 100 mV.
+A failed sample stops the sequence.
+If the board stays on, the port releases the pin and logs the failure.
+If USB power returns during the last refresh or the board fails to switch off, the firmware restarts the reader.
+
+The following build tests shutdown after three minutes without powering the panel.
+
+```
+tools/idf --board papers3 -B "$PWD/build/fw-papers3-shutdown" -DBN_PAPERS3_PANEL=OFF \
+  -DBN_POWER_CHECK=awake -DBN_POWER_CHECK_STOP_MV=5000 build
+```
+
+Use a card and unplug USB within two minutes of startup.
+The test requests shutdown after three minutes.
+The e-ink image stays unchanged throughout the test.
+After another ten seconds, click the power button once, wait ten seconds and reconnect USB.
+Read the buffered trace with `bn-trace --no-reset` to check the previous log's shutdown request and the new run's USB connection time.
+Connecting USB before pressing the button would make it hard to tell what started the board.
 
 ## The panel
 
@@ -108,7 +133,6 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 
 - The panel, in a firmware built without `-DBN_PAPERS3_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/s3panel/absent_panel.h`).
-- Switching the device off ([Power](#power)).
 - The ways of using idle time: the processor stays awake and at full speed.
 - The clock, beyond the startup report, and the motion sensor, beyond detecting the board.
 - The buzzer on GPIO21.

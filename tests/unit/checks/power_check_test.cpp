@@ -483,6 +483,23 @@ TEST(PowerCheck, TurnsNoPagesWithoutThemInItsSettings) {
   }
 }
 
+TEST(PowerCheck, FallsBackToSleepWithAWakeOnlyKeyOnlyOnBattery) {
+  for (const bool external : {false, true}) {
+    PowerFixture fixture;
+    fixture.power.external = external;
+    fixture.power.canSleep = true;
+    fixture.power.wakeOnlyKey = true;
+    fixture.power.battery.millivolts = 3100;
+    fixture.Make();
+    fixture.check->Begin();
+    for (int line = 0; line < PowerCheck::kStopAfterLines; ++line) {
+      fixture.TickAfter(kMinute);
+    }
+    EXPECT_EQ(fixture.power.switchedOff, 1);
+    EXPECT_EQ(fixture.power.sleeps, external ? 0 : 1);
+  }
+}
+
 TEST(PowerCheck, SleepsIfSwitchingOffReturnsWithOrWithoutAPanel) {
   for (const bool panel : {false, true}) {
     PowerFixture fixture;

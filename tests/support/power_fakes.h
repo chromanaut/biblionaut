@@ -48,6 +48,7 @@ class FakePower final : public core::Power {
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeping; }
 
   bool CanSleep() noexcept override { return canSleep; }
+  [[nodiscard]] bool WakeOnlyKey() const noexcept override { return wakeOnlyKey; }
   void Sleep() noexcept override {
     if (canSleep) {
       ++sleeps;
@@ -68,6 +69,7 @@ class FakePower final : public core::Power {
   std::uint16_t switchOffUnderMv = 0;         // Never, unless a test sets one.
   core::SleepStats sleeping;
   bool canSleep = false;
+  bool wakeOnlyKey = false;
   int sleeps = 0;
   int starts = 0;
   int batteryReads = 0;

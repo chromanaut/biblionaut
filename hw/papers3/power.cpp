@@ -5,6 +5,10 @@
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
+#include <esp_rom_sys.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <algorithm>
 #include <climits>
@@ -34,10 +38,9 @@
 //
 // The board has no battery gauge, so the port reports no current.
 //
-// The PaperS3 stays awake and at full speed, and the firmware cannot read
-// its button, which belongs to the power microcontroller. The port does not
-// switch the device off yet: the board switches off on a pulse from GPIO44
-// to the power microcontroller, which has not been tried.
+// The PaperS3 runs at full speed between turns and sleeps by switching
+// off on battery. Its button belongs to the PMS150G, which also accepts
+// a power-off request on GPIO44.
 
 namespace bn::hw {
 
@@ -45,7 +48,14 @@ namespace {
 
 constexpr adc_channel_t kBattery = ADC_CHANNEL_2;    // GPIO 3, ADC1: half the battery's voltage.
 constexpr adc_channel_t kUsbPower = ADC_CHANNEL_4;   // GPIO 5, ADC1: USB_DET.
+constexpr gpio_num_t kPinPowerOff = GPIO_NUM_44;     // PMS150G power-off input.
 constexpr gpio_num_t kPinChargeStatus = GPIO_NUM_4;  // Low while the charger charges.
+// Give the card time to finish its last write before the power goes.
+constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
+// M5Stack's M5Unified gives the count and timing (THIRD_PARTY.md).
+constexpr int kPulses = 5;
+constexpr TickType_t kHalfPulse = pdMS_TO_TICKS(50);
+
 // The number of readings averaged into one voltage.
 constexpr int kReadings = 64;
 // The number of readings averaged into USB_DET's voltage, which only needs
@@ -69,7 +79,9 @@ class PaperS3PowerPort final : public core::Power {
     gpio_config_t pins = {};
     pins.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinChargeStatus)};
     pins.mode = GPIO_MODE_INPUT;
-    gpio_config(&pins);
+    if (gpio_config(&pins) != ESP_OK) {
+      return false;
+    }
 
     for (int attempt = 0; attempt < 2 && !ready_; ++attempt) {
       ready_ = PrepareConverter();
@@ -126,6 +138,21 @@ class PaperS3PowerPort final : public core::Power {
 
   [[nodiscard]] bool ExternalPower() noexcept override { return UsbDetectMillivolts() > kPaperS3UsbPresentMv; }
 
+  // A mean is enough for the status report. To cut power, require every
+  // sample to succeed and show no USB, even if a cable just arrived.
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override {
+    if (!ready_ || Charging()) {
+      return false;
+    }
+    for (int i = 0; i < kUsbReadings; ++i) {
+      const int mv = PinMillivolts(kUsbPower);
+      if (mv < 0 || mv > kPaperS3UsbPresentMv) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // The charger's line shows only whether it charges, and without a gauge
   // the port has nothing to count the battery's charge with.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
@@ -134,11 +161,52 @@ class PaperS3PowerPort final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return false; }
-  void Sleep() noexcept override {}
+  bool CanSleep() noexcept override { return IsPaperS3() && ready_; }
+  [[nodiscard]] bool WakeOnlyKey() const noexcept override { return IsPaperS3(); }
+  [[nodiscard]] bool WakeOnPress() const noexcept override { return IsPaperS3(); }
 
-  // Not yet: see the top of this file.
-  void SwitchOff() noexcept override {}
+  void Sleep() noexcept override {
+    if (!CanSleep()) {
+      return;
+    }
+    SwitchOff();
+    // USB may have arrived during the last refresh. The reader has
+    // stopped and cannot read the power button, so start it again.
+    esp_rom_printf("PaperS3: still powered after sleep request, restarting\n");
+    esp_restart();
+  }
+
+  void SwitchOff() noexcept override {
+    if (!IsPaperS3() || !ready_) {
+      return;
+    }
+    vTaskDelay(kBeforeOff);
+    if (!ConfirmOnBattery()) {
+      return;
+    }
+
+    // Start high so enabling the output does not begin a pulse.
+    gpio_config_t pin = {};
+    pin.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinPowerOff)};
+    pin.mode = GPIO_MODE_OUTPUT;
+    if (gpio_set_level(kPinPowerOff, 1) != ESP_OK || gpio_config(&pin) != ESP_OK) {
+      esp_rom_printf("PaperS3: cannot set up the power-off pin\n");
+      return;
+    }
+    for (int pulse = 0; pulse < kPulses; ++pulse) {
+      if (!ConfirmOnBattery() || gpio_set_level(kPinPowerOff, 0) != ESP_OK) {
+        break;
+      }
+      vTaskDelay(kHalfPulse);
+      if (gpio_set_level(kPinPowerOff, 1) != ESP_OK) {
+        break;
+      }
+      vTaskDelay(kHalfPulse);
+    }
+    // Still powered. Release the line even if the cable came back.
+    (void)gpio_set_direction(kPinPowerOff, GPIO_MODE_INPUT);
+    esp_rom_printf("PaperS3: still powered after the shutdown request\n");
+  }
 
   bool Charging() const noexcept { return ready_ && gpio_get_level(kPinChargeStatus) == 0; }
 

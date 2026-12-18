@@ -6,7 +6,8 @@ namespace bn::hw {
 
 // The PaperS3's power port (hw/papers3/power.cpp): it reads the battery's
 // voltage on an analog pin, whether USB power is present and whether the
-// battery is charging. It returns useful values only after IsPaperS3()
+// battery is charging. On battery it sleeps by asking the PMS150G to
+// switch the board off. It returns useful values only after IsPaperS3()
 // (papers3/board.h) has detected a PaperS3.
 core::Power& PaperS3Power() noexcept;
 

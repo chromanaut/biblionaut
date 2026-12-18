@@ -54,6 +54,8 @@ struct Desk {
   layout::FaceSetting setting;
   GlyphPanel panel;
   MenuDrawer drawer;
+  // Both the book and the library tell the reader how to wake the device.
+  bool wakeOnPress = false;
 };
 
 }  // namespace bn::reader

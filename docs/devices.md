@@ -32,11 +32,11 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer |
-| Switching off | Yes | No | Yes, on its battery | No | Built, not tried | Yes, on its battery |
+| Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery |
 | Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No |
 | Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power |
-| Sleep after ten minutes without input in the reader | On battery | No | On battery | No | On battery | Unless charging or connected to a computer |
+| Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
 | Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | No |
@@ -79,7 +79,10 @@ The PaperS3 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, and it has the
 The panel has no power chip either: the processor's own pins switch on the panel's logic and start the boost and charge pumps that generate its voltages, and resistors set its common voltage.
 The PaperS3 and the T5 share the code that drives the panel, but only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The PaperS3](papers3.md)).
 Touch (a GT911) is its only control.
-Its one button belongs to a small microcontroller that controls its power, which the processor cannot read, and the firmware does not yet switch the device off.
+A small microcontroller controls its power and reads its only button.
+The processor cannot read the button.
+On battery, the PaperS3 [switches off](papers3.md#power) after ten minutes without input in a book or the library, or when the reader chooses Sleep in the book menu.
+A short press wakes it.
 The processor measures the 1,800 mAh battery as a voltage on an analog pin, and the charger has no I2C.
 It has a clock, a motion sensor and a buzzer, and no front light.
 

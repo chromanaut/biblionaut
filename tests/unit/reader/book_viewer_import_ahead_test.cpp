@@ -86,7 +86,11 @@ TEST(BookViewer, ImportsTheNextChapterAheadOnceThePageHasRestedAndReachesItWithN
   fixture.Wait(BookViewer::kImportAheadAfterUs / 2);
   EXPECT_FALSE(fixture.Said("imports it ahead")) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
-  fixture.Wait(BookViewer::kImportAheadAfterUs / 2);
+  EXPECT_TRUE(fixture.viewer->Idle()) << "a future import allows light sleep";
+  fixture.clock.now += BookViewer::kImportAheadAfterUs / 2;
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  EXPECT_FALSE(fixture.viewer->Idle());
+  fixture.Settle();
   EXPECT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
   EXPECT_TRUE(fixture.Said("book: chapter 2 has not been imported: the viewer imports it ahead"));
   EXPECT_TRUE(fixture.Said("book: chapter 2 imported in "));

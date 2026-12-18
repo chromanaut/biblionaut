@@ -926,20 +926,31 @@ BookViewer::Goal BookViewer::ShownAgain() const noexcept {
 
 // ---- What the viewer does ahead of a press ----
 
-BookViewer::AheadWork BookViewer::NextAheadWork(Goal& before) const noexcept {
+BookViewer::RestWork BookViewer::NextRestWork(Goal& before, bool busy) const noexcept {
+  const RestWork page = NextPageWork(before);
+  if (page != RestWork::kNone) {
+    return page;
+  }
+  if (ImportAheadWanted(clock_.NowUs(), busy)) {
+    return RestWork::kImport;
+  }
+  return !busy && tourAsk_ != Asked::kNothing ? RestWork::kTour : RestWork::kNone;
+}
+
+BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
   if (AheadWanted()) {
-    return AheadWork::kLayOutAfter;
+    return RestWork::kLayOutAfter;
   }
   if (DrawAheadWanted()) {
-    return AheadWork::kDrawAfter;
+    return RestWork::kDrawAfter;
   }
   if (CountWanted()) {
-    return AheadWork::kCount;
+    return RestWork::kCount;
   }
   if (BeforeWanted(before)) {
-    return AheadWork::kLayOutBefore;
+    return RestWork::kLayOutBefore;
   }
-  return AheadWork::kNone;
+  return RestWork::kNone;
 }
 
 // ---- Laying out the page after the one shown ahead ----
@@ -982,7 +993,7 @@ bool BookViewer::DrawAheadWanted() const noexcept {
 // ---- Laying out the page before the one shown ahead ----
 
 bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
-  // Only where the viewer draws the page after ahead: NextAheadWork() asks
+  // Only where the viewer draws the page after ahead: NextPageWork() asks
   // for the page before once the page after is laid out, drawn and written.
   // The finder releases no face that the page after was drawn in: where more
   // faces are held than it keeps, the finder lays out the page before at the
@@ -1001,7 +1012,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
 
 bool BookViewer::CountWanted() const noexcept {
   // Only for the line below a page, and where the viewer draws the page after
-  // ahead: NextAheadWork() asks for the count once that page is laid out,
+  // ahead: NextPageWork() asks for the count once that page is laid out,
   // drawn and written, as for the page before.
   if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 ||
       !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_) {
@@ -1226,13 +1237,12 @@ bool BookViewer::WorkWaiting() const noexcept {
   }
   switch (phase_) {
     case Phase::kIdle: {
-      // Drawing the page after ahead leaves a turn nothing to do while it waits
-      // for the panel.
+      if (asked_ != Asked::kNothing || waitingCount_ > 0 || background_.HoldsBundle()) {
+        return true;
+      }
       Goal before;
-      const AheadWork ahead = NextAheadWork(before);
-      const bool aheadNow = ahead == AheadWork::kDrawAfter ? DrawAheadReady() : ahead != AheadWork::kNone;
-      return asked_ != Asked::kNothing || waitingCount_ > 0 || aheadNow || background_.HoldsBundle() ||
-             ImportAheadWanted(clock_.NowUs(), display_.Busy()) || (tourAsk_ != Asked::kNothing && !display_.Busy());
+      const RestWork work = NextRestWork(before, display_.Busy());
+      return work == RestWork::kDrawAfter ? DrawAheadReady() : work != RestWork::kNone;
     }
     case Phase::kOpeningBook:
     case Phase::kSeeking:
@@ -1270,11 +1280,10 @@ bool BookViewer::Idle() const noexcept {
   if (!waits) {
     return false;
   }
-  // Work that the viewer does ahead of a press, and the saves that it makes
-  // half a second after a page is shown, keep the device awake until done.
-  Goal before;
-  return NextAheadWork(before) == AheadWork::kNone && tourAsk_ == Asked::kNothing && !shelf_.PlaceKept() &&
-         !settingsDue_;
+  // WorkWaiting covers runnable work. The panel is at rest here, so no
+  // drawing can still be waiting on it. A deferred save prevents light
+  // sleep even before its deadline. An import still in its delay does not.
+  return tourAsk_ == Asked::kNothing && !SavePending();
 }
 
 void BookViewer::Tick() noexcept {
@@ -1346,34 +1355,34 @@ void BookViewer::Tick() noexcept {
       if ((!busy || panel_.WritingAhead()) && (TakeAskedAhead() || TakeAsked())) {
         return;
       }
-      if (!busy && (shelf_.PlaceKept() || settingsDue_) && now >= saveAtUs_) {
+      if (!busy && SavePending() && now >= saveAtUs_) {
         SaveWhereLeft();
       }
       Goal before;
-      switch (NextAheadWork(before)) {
-        case AheadWork::kLayOutAfter:
+      switch (NextRestWork(before, busy)) {
+        case RestWork::kLayOutAfter:
           finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
           return;
-        case AheadWork::kDrawAfter:
+        case RestWork::kDrawAfter:
           DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
           return;
-        case AheadWork::kCount:
+        case RestWork::kCount:
           CountStep(clock_.NowUs() + kAheadSliceUs);
           return;
-        case AheadWork::kLayOutBefore:
+        case RestWork::kLayOutBefore:
           finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
           return;
-        case AheadWork::kNone:
-          break;
-      }
-      if (ImportAheadWanted(clock_.NowUs(), busy)) {
-        ImportAheadStep(clock_.NowUs() + kAheadSliceUs);
-      } else if (tourAsk_ != Asked::kNothing && !busy) {
-        // The viewer times the requested page from now, as it times a page that
-        // a button requests from the press.
-        asked_ = tourAsk_;
-        tourAsk_ = Asked::kNothing;
-        pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
+        case RestWork::kImport:
+          ImportAheadStep(clock_.NowUs() + kAheadSliceUs);
+          return;
+        case RestWork::kTour:
+          // Time the page from this turn as for a button press.
+          asked_ = tourAsk_;
+          tourAsk_ = Asked::kNothing;
+          pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
+          return;
+        case RestWork::kNone:
+          return;
       }
       return;
     }
@@ -2245,11 +2254,6 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   // the viewer may import ahead has not been imported.
   if (!hasPage_ || needsShow_ || making_ ||
       (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) || !background_.MayRun(chapter_)) {
-    return false;
-  }
-  // Once nothing else is left to do ahead for the page shown.
-  Goal before;
-  if (NextAheadWork(before) != AheadWork::kNone) {
     return false;
   }
   return now >= restSinceUs_ + (tour_ && !tourDone_ ? 0 : kImportAheadAfterUs);

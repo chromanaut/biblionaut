@@ -175,7 +175,7 @@ class PictureMaker {
   const Times& Timing() const noexcept { return times_; }
 
  private:
-  enum class Phase : std::uint8_t { kIdle, kHeader, kMaking };
+  enum class Phase : std::uint8_t { kIdle, kHeader, kMaking, kFinished };
 
   // Between the picture's reader and the scaler: accepts each row that the
   // reader outputs, whole, or from the PNG reader a part at a time.

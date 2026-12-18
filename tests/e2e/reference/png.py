@@ -47,9 +47,20 @@ class Reading:
     exact: bool = True
     # Whether the status is certain where the point is not. After its last row,
     # PngReader reads the rest of the data, so where the data before a faulty
-    # chunk holds every row, the reading ends in that chunk's fault.
+    # chunk holds every row, the reading ends in that chunk's fault unless
+    # the firmware's inflater rejects the stream earlier.
     status_known: bool = False
     header_bytes: int = 0  # How much of the file the header occupies.
+
+    def agrees_with_chunk_failure(self, line: str) -> bool:
+        """Check a known chunk failure against a line from bn-png."""
+        if not self.status_known:
+            return True
+        fields = line.split()
+        # The firmware's inflater may reject a long run of empty blocks
+        # before reaching the last row. Once every row is out, the reader
+        # must report the chunk's fault.
+        return fields[0] == self.status or (fields[0] == "bad-data" and int(fields[6]) < len(self.rows))
 
     def crc(self) -> int:
         crc = 0

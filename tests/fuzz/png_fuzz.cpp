@@ -295,7 +295,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                               whole.rows <= plain.rows;
     BN_FUZZ_CHECK(same || refusedAsBad, "the reading ended otherwise than the plain reading");
   } else if (plain.statusKnown) {
-    BN_FUZZ_CHECK(whole.status == plain.status || whole.status == PngStatus::kBadData,
+    const bool refusedEarly = whole.status == PngStatus::kBadData && whole.rows < plain.rows;
+    BN_FUZZ_CHECK(whole.status == plain.status || refusedEarly,
                   "the rest of the data after the last row was not read, or was read otherwise");
   }
   return 0;

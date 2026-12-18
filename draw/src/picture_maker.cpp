@@ -192,13 +192,12 @@ const char* PictureMaker::ReaderStatusName() const noexcept {
   }
 }
 
-bool PictureMaker::Finished() const noexcept {
-  return status_ == PictureMakeStatus::kOk && ReaderOk() && scaler_.Finished();
-}
+bool PictureMaker::Finished() const noexcept { return phase_ == Phase::kFinished; }
 
 bool PictureMaker::Step() noexcept {
   switch (phase_) {
     case Phase::kIdle:
+    case Phase::kFinished:
       return false;
 
     case Phase::kHeader: {
@@ -273,6 +272,8 @@ bool PictureMaker::Step() noexcept {
             // they begin.
             const bool interlaced = kind_ == core::PictureKind::kGif && gif_.Status() == GifStatus::kInterlaced;
             status_ = interlaced ? PictureMakeStatus::kInterlaced : PictureMakeStatus::kUnreadable;
+          } else if (scaler_.Finished()) {
+            phase_ = Phase::kFinished;
           }
           return false;
         }

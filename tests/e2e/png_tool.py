@@ -24,7 +24,9 @@ stops depends on how far the inflater has read ahead (a wrong checksum on a
 chunk of data, data that zlib refuses), the rows that it produced must be the
 Python decoder's, as far as they go. Where the data before a faulty chunk
 holds every row, bn-png must also end in that chunk's fault, because it
-reads the rest of the data after the last row.
+reads the rest of the data after the last row. Its inflater may reject a
+long run of empty blocks before it reaches that row, even where zlib accepts
+the stream.
 
 It also reads an EPUB-like ZIP file of pictures with `bn-png book`.
 
@@ -243,7 +245,7 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
                f"{expected.line()!r}")
         expect(not said.startswith("ok ") or (expected.header is not None and len(given) == expected.header[1]),
                f"{name}: bn-png reports the picture whole with too few rows: {said!r}")
-        expect(not expected.status_known or said.split(" ", 1)[0] == expected.status,
+        expect(expected.agrees_with_chunk_failure(said),
                f"{name}: bn-png prints {said!r}; the Python decoder reports {expected.status} after every row")
     if expected.exact and expected.header and out.exists():
         expect(pgm_rows(out, expected.header[0]) == expected.rows,
@@ -389,6 +391,16 @@ def main() -> int:
             spoilt += reading.status != "ok"
             not_exact += not reading.exact
             ends_known += reading.status_known
+        # The inflater accepts 16 consecutive empty DEFLATE blocks and rejects
+        # the 17th before reaching the faulty CRC. Python's zlib accepts both.
+        stream = zlib.compress(b"\x00\x33")
+        for empty in (16, 17):
+            padded = stream[:2] + b"\x00\x00\x00\xff\xff" * empty + stream[2:]
+            data = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) +
+                    chunk(b"IDAT", padded, spoil=True) + chunk(b"IEND", b""))
+            reading = check_one(tool, work, f"empty{empty}", data)
+            expect(reading.status_known and reading.status == "bad-checksum",
+                   f"empty{empty}: the Python decoder did not reach the faulty CRC")
         # Interlaced: bn-png reads the header and rejects the rows.
         interlaced = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 0, 0, 0, 1)) +
                       data_chunks(zlib.compress(bytes(20)), 100, 0) + chunk(b"IEND", b""))

@@ -213,8 +213,8 @@ class PngReader final {
 
   // Does the next piece of the reading, a bounded amount (see above). Returns
   // true if there is more to do, and false once the PNG reader has read the
-  // header (without a sink), has passed on every row, or has failed: Status()
-  // reports which.
+  // header (without a sink), has passed on every row and checked the rest
+  // of the data, or has failed. Status() reports which.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), and then Step() until it returns false.

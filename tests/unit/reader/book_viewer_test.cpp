@@ -212,6 +212,7 @@ TEST(BookViewer, IsIdleOnlyOnceThePageShownIsAtRestAndItsPlaceIsSaved) {
   fixture.Start();
   EXPECT_FALSE(fixture.viewer->Idle()) << "the first page is on its way";
   fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->WorkWaiting()) << "the save is not due yet";
   EXPECT_FALSE(fixture.viewer->Idle()) << "the place of the page shown is not saved yet";
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.viewer->Idle());

@@ -483,6 +483,51 @@ TEST(PowerCheck, TurnsNoPagesWithoutThemInItsSettings) {
   }
 }
 
+TEST(PowerCheck, SleepsIfSwitchingOffReturnsWithOrWithoutAPanel) {
+  for (const bool panel : {false, true}) {
+    PowerFixture fixture;
+    fixture.power.external = false;
+    fixture.power.canSleep = true;
+    fixture.power.battery.millivolts = 3399;
+    if (panel) {
+      fixture.StartViewer();
+    }
+    fixture.Make();
+    fixture.check->Begin();
+    for (int line = 0; line < PowerCheck::kStopAfterLines; ++line) {
+      fixture.TickBoth(kMinute);
+    }
+    if (panel) {
+      EXPECT_EQ(fixture.power.sleeps, 0);
+      fixture.TickBoth(100'000);
+      fixture.TickBoth(100'000);
+    }
+    fixture.TickAfter(kMinute);
+    EXPECT_EQ(fixture.storage.OpenCount(), 0);
+    EXPECT_EQ(fixture.power.switchedOff, 1);
+    EXPECT_EQ(fixture.power.sleeps, 1);
+  }
+}
+
+TEST(PowerCheck, WaitsForABusyPanelBeforeFallingBackToSleep) {
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.power.canSleep = true;
+  fixture.power.battery.millivolts = 3399;
+  fixture.StartViewer();
+  fixture.Make();
+  fixture.check->Begin();
+  for (int line = 0; line < PowerCheck::kStopAfterLines; ++line) {
+    fixture.TickBoth(kMinute);
+  }
+  fixture.TickAfter(PowerCheck::kClosingAtMostUs);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_EQ(fixture.power.sleeps, 0);
+  fixture.TickBoth(100'000);
+  fixture.TickBoth(100'000);
+  EXPECT_EQ(fixture.power.sleeps, 1);
+}
+
 TEST(PowerCheck, ShowsABlackScreenBeforeItSwitchesTheDeviceOff) {
   PowerFixture fixture;
   fixture.power.external = false;

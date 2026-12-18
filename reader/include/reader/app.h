@@ -239,9 +239,9 @@ class App {
   // device off once it has read too low kLowReadings times in a row.
   void SwitchOffIfLow(std::uint64_t now) noexcept;
   void GoToSleep() noexcept;
-  // Starts the power port, unless the application has started it already.
-  // Returns what the port's Start() returned.
-  bool StartPower() noexcept;
+  // Starts the power port once. Only a scheduled voltage reading retries
+  // a failed start, so polling USB power never retries on every turn.
+  bool StartPower(bool retry = false) noexcept;
   // Reads the battery, updates its level and logs the level if it changed.
   void ReadBattery() noexcept;
   // Asks the device's port to sleep lightly when the application is idle,

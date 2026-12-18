@@ -115,8 +115,8 @@ class Power {
   // is then charging, not discharging.
   [[nodiscard]] virtual bool ExternalPower() noexcept = 0;
 
-  // When the inactivity timer expires, check for USB power again. Only a
-  // fresh reading that shows no USB power permits automatic sleep.
+  // Check for USB power again before automatic sleep or a low-battery
+  // shutdown. Return true only for a fresh reading that shows no USB power.
   [[nodiscard]] virtual bool ConfirmOnBattery() noexcept { return false; }
 
   // Whether the charger reports that it has finished charging the battery,

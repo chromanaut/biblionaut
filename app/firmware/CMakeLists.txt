@@ -356,9 +356,11 @@ if(BN_METALIO4PLUS_MEASURE_VCOM AND NOT BN_BOARD STREQUAL "metalio4plus")
   message(FATAL_ERROR "BN_METALIO4PLUS_MEASURE_VCOM is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
 endif()
 set(BN_METALIO4PLUS_VCOM_MV "1200" CACHE STRING "Metalio E-Ink 4 Plus: the panel's VCOM, in millivolts below 0")
-if(NOT BN_METALIO4PLUS_VCOM_MV MATCHES "^[0-9]+$" OR BN_METALIO4PLUS_VCOM_MV GREATER 5110)
+# The value becomes a C++ integer literal. A leading zero would make it octal.
+if(NOT BN_METALIO4PLUS_VCOM_MV MATCHES "^(0|[1-9][0-9]*)$" OR BN_METALIO4PLUS_VCOM_MV GREATER 5110)
   message(FATAL_ERROR
-          "BN_METALIO4PLUS_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_METALIO4PLUS_VCOM_MV}'")
+          "BN_METALIO4PLUS_VCOM_MV must be 0 to 5110 mV below 0 without leading zeros. "
+          "Got '${BN_METALIO4PLUS_VCOM_MV}'.")
 endif()
 if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")

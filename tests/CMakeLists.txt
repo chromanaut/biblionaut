@@ -234,6 +234,7 @@ bn_add_unit_test(hw_tests
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
     unit/hw/touch_turns_test.cpp
+    unit/hw/vcom_readings_test.cpp
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
 

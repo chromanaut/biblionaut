@@ -209,8 +209,12 @@ On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`
 So far only the Metalio E-Ink 4 Plus's port names one, 3,400 mV.
 
 The application reads the battery's voltage once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
-A reading at or above the voltage, or USB power, begins the count again, and a reading that fails does not count.
-First it does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep.
+If the power port fails to start, the application tries again at the next scheduled reading.
+A reading at or above the voltage or USB power begins the count again, even if USB power comes and goes between two readings.
+A failed voltage reading does not count.
+After the third low reading, the application asks the port to confirm battery power before putting the screen to sleep.
+If the port detects USB power or cannot confirm the power source, the device stays awake and the count begins again.
+On battery power, the viewer saves where the book was left and shows the screen for sleep.
 Then it switches the device off instead of putting it to sleep.
 Power starts the device again, and the book opens where it was left; if the battery is still low, the device switches off again after the third reading.
 If the device is still on after that, the application puts it to sleep, which draws less than staying awake.
@@ -312,7 +316,9 @@ The check does three things for the device's sake and its owner's:
   Before it switches the device off, it logs that in the file and closes the file.
   Where the panel works, it then shows a screen all black, which the panel keeps with no power, so that anyone can see that the run has ended; it waits at most a minute for the panel.
   When USB power is present, the battery is charging, so the check waits until the reading is 200 mV below that voltage.
-  At that reading it switches the device off even with USB power present, because the USB reading may be wrong.
+  At that reading it asks the port to switch the device off even with USB power present, because the USB reading may be wrong.
+  If the device stays on and can sleep, the check puts it to sleep once the panel is at rest.
+  While the panel stays busy, the check tries to switch off again once a minute.
 
 The check writes to the card only in `/biblionaut-power`, and deletes nothing.
 It can be combined with any of the other checks, though a check that keeps the device busy leaves little to record.
@@ -343,10 +349,13 @@ tools/battery-model.py 0001.log
 The script prints the battery's capacity and its voltage at each tenth of the charge, as the port's code has them.
 It takes the charge from the gauge's count, and each voltage from the median of five lines of the record.
 It fails, and says why, if the record does not show a run from a full battery to the stop voltage, if the voltage does not fall with the charge, or if the gauge's count and the sum of its currents are more than 5% apart.
+The script checks for USB power in both connection events and interval lines, even when the gauge missed a reading.
+The first and last intervals on the battery must each have a voltage and a gauge reading with the same timestamp.
 If the device started again during the run, give the script each file, in order.
+The final file must name a positive stop voltage and end with a battery reading below it.
 For a charger that does not report the charge done, `--from-start` takes the record's first line on the battery as full.
 
-The run ends well only if the device can switch itself off; a device that cannot goes on draining its battery.
+Check that the device can switch itself off before leaving it to discharge, since even a sleeping device still draws some current.
 On a board where that has not been tried, try it first, with a check whose stop voltage is above any the battery reads (`-DBN_POWER_CHECK_STOP_MV=5000`): unplugged within two minutes of its start, the device switches itself off at the check's third line, three minutes after the start.
 
 A table holds for a load like the run's: at a heavier load, the same charge gives a lower voltage.

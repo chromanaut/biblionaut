@@ -273,8 +273,8 @@ bool App::HasChecks() const noexcept {
   return std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
 }
 
-bool App::StartPower() noexcept {
-  if (!powerStarted_) {
+bool App::StartPower(bool retry) noexcept {
+  if (!powerStarted_ || (retry && !powerReady_)) {
     powerStarted_ = true;
     powerReady_ = services_.power.Start();
   }
@@ -352,11 +352,18 @@ void App::SleepIfUnused(std::uint64_t now) noexcept {
 
 void App::SwitchOffIfLow(std::uint64_t now) noexcept {
   const std::uint16_t limitMv = services_.power.SwitchOffUnderMv();
-  if (limitMv == 0 || sleepAsked_ || HasChecks() || now < nextLowReadingUs_) {
+  if (limitMv == 0 || sleepAsked_ || HasChecks()) {
+    return;
+  }
+  if (now < nextLowReadingUs_) {
+    // A cable can come and go between two readings.
+    if (lowReadings_ != 0 && services_.power.ExternalPower()) {
+      lowReadings_ = 0;
+    }
     return;
   }
   nextLowReadingUs_ = now + kBatteryIntervalUs;
-  if (!StartPower()) {
+  if (!StartPower(true)) {
     return;
   }
   // A reading that failed says nothing about the battery, so it neither
@@ -367,6 +374,12 @@ void App::SwitchOffIfLow(std::uint64_t now) noexcept {
     return;
   }
   if (!battery.ok || ++lowReadings_ < kLowReadings) {
+    return;
+  }
+  // Check before putting the screen to sleep. If SwitchOff() returns,
+  // GoToSleep() will still put the device to sleep.
+  if (!services_.power.ConfirmOnBattery()) {
+    lowReadings_ = 0;
     return;
   }
   LogLine line;

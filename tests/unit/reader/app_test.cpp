@@ -712,6 +712,80 @@ TEST(App, SwitchesTheDeviceOffOnceItsBatteryHasReadTooLowThreeTimes) {
                                      "the device switches off"});
 }
 
+TEST(App, RetriesAFailedPowerStartAtTheNextVoltageReading) {
+  Calls calls;
+  calls.sleepAfterUs = 600'000'000;
+  AppFixture fixture;
+  fixture.power.present = false;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3300;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(1'000'000);
+  fixture.power.present = true;
+  fixture.RunFor(58'000'000);
+  EXPECT_EQ(fixture.power.starts, 1);
+  EXPECT_EQ(fixture.power.batteryReads, 0);
+  fixture.RunFor(120'000'000);
+  EXPECT_EQ(fixture.power.starts, 2);
+  EXPECT_EQ(fixture.power.batteryReads, 2);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  fixture.RunFor(2'000'000);
+  EXPECT_EQ(fixture.power.batteryReads, 3);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+}
+
+TEST(App, UsbPowerBetweenVoltageReadingsStartsTheLowCountAgain) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3300;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(65'000'000);
+  fixture.power.external = true;
+  fixture.RunFor(50'000'000);
+  fixture.power.external = false;
+  fixture.RunFor(120'000'000);
+  EXPECT_EQ(fixture.power.batteryReads, 4);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  fixture.RunFor(10'000'000);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+}
+
+TEST(App, StartsTheLowCountAgainWhenBatteryPowerCannotBeConfirmed) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  fixture.power.batteryConfirmed = false;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3300;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(119'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 0);
+  fixture.RunFor(2'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 1);
+  EXPECT_EQ(calls.sleeps, 0);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  EXPECT_EQ(fixture.power.sleeps, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_TRUE(fixture.Texts("power: ").empty());
+
+  fixture.power.batteryConfirmed = true;
+  fixture.RunFor(178'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 1);
+  EXPECT_EQ(calls.sleeps, 0);
+  fixture.RunFor(2'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 2);
+  EXPECT_EQ(calls.sleeps, 1);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+}
+
 TEST(App, SleepsWhereSwitchingOffLeavesTheDeviceOn) {
   Calls calls;
   AppFixture fixture;

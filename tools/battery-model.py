@@ -41,6 +41,7 @@ from pathlib import Path
 INTERVAL = re.compile(r"^t=(\d+) usb=([01]) mv=(\d+) ")
 GAUGE = re.compile(r"^t=(\d+) gauge ma=(-?\d+) .*\bcounted_mah=(-?\d+)\b")
 STOP = re.compile(r"^power check: version .*, off under (\d+) mV")
+USB = re.compile(r"^t=(\d+) USB power (connected|disconnected)$")
 DONE = re.compile(r"^t=\d+ the charger reports the charge done$")
 
 # The median of this many lines gives each voltage.
@@ -61,51 +62,74 @@ class Line:
     """A line of the record at its interval, with the gauge's after it."""
 
     seconds: int  # Since the start of its file.
-    usb: bool
     millivolts: int
     milliamps: int
     counted: int
     file: int
 
 
-def read(paths: list[Path]) -> tuple[list[Line], int | None, int]:
-    """The lines with a gauge's reading; the index of the first after the
-    last charge done, or None; and the voltage the check stops at."""
-    lines: list[Line] = []
-    done_at: int | None = None
+def discharge(paths: list[Path], from_start: bool) -> tuple[list[Line], int]:
+    """Read the final discharge and its stop voltage. Track USB even when
+    the gauge missed an interval or the cable came and went between lines."""
+    run: list[Line] = []
+    # A missing gauge reading at either end would shorten the discharge.
+    # File numbers distinguish times that repeat after a restart.
+    first: tuple[int, int] | None = None
+    last: tuple[int, int] | None = None
+    full = from_start
+    on_battery = False
+    reconnected: int | None = None
     stop = 0
     for number, path in enumerate(paths):
-        interval: tuple[int, bool, int] | None = None
+        stop = 0
+        interval: tuple[int, int] | None = None
         for text in path.read_text(encoding="utf-8", errors="replace").splitlines():
             if found := STOP.match(text):
                 stop = int(found[1])
-            elif DONE.match(text):
-                done_at = len(lines)
-            elif found := INTERVAL.match(text):
-                interval = (int(found[1]), found[2] == "1", int(found[3]))
-            elif (found := GAUGE.match(text)) and interval is not None and interval[2] != 0:
-                lines.append(Line(*interval, int(found[2]), int(found[3]), number))
+            elif not from_start and DONE.match(text):
+                # A later full charge supersedes any earlier discharge.
+                full = True
+                on_battery = False
+                reconnected = None
                 interval = None
-    return lines, done_at, stop
-
-
-def discharge(lines: list[Line], done_at: int | None, from_start: bool) -> list[Line]:
-    """The lines of the run on the battery, from full to the end."""
-    if from_start:
-        begin = next((at for at, line in enumerate(lines) if not line.usb), len(lines))
-    elif done_at is None:
+                run.clear()
+                first = last = None
+            elif not full:
+                continue
+            elif found := USB.match(text):
+                interval = None
+                if found[2] == "disconnected":
+                    on_battery = True
+                elif on_battery and reconnected is None:
+                    reconnected = int(found[1])
+            elif found := INTERVAL.match(text):
+                interval = None
+                if found[2] == "1":
+                    if on_battery and reconnected is None:
+                        reconnected = int(found[1])
+                else:
+                    on_battery = True
+                    interval = (int(found[1]), int(found[3]))
+                    last = (number, interval[0])
+                    if first is None:
+                        first = last
+            elif (found := GAUGE.match(text)) and interval is not None:
+                if int(found[1]) == interval[0] and interval[1] != 0:
+                    run.append(Line(*interval, int(found[2]), int(found[3]), number))
+                interval = None
+    if not full:
         raise Unusable("the charger never reports the charge done, so the run may not begin at full (--from-start)")
-    else:
-        begin = done_at
-        while begin < len(lines) and lines[begin].usb:
-            begin += 1
-    run = lines[begin:]
+    if reconnected is not None:
+        raise Unusable(f"USB power came back at t={reconnected}, during the run")
+    if stop == 0:
+        raise Unusable("the last record has no positive stop voltage")
     if len(run) < 10 * LINES_AROUND:
         raise Unusable(f"only {len(run)} lines on the battery after the charge was done")
-    for line in run:
-        if line.usb:
-            raise Unusable(f"USB power came back at t={line.seconds}, during the run")
-    return run
+    if (run[0].file, run[0].seconds) != first:
+        raise Unusable("the discharge begins without a matching gauge reading")
+    if run[-1].file != len(paths) - 1 or (run[-1].file, run[-1].seconds) != last:
+        raise Unusable("the last record ends without a matching gauge reading")
+    return run, stop
 
 
 def counted_out(run: list[Line]) -> list[int]:
@@ -138,7 +162,7 @@ def model(run: list[Line], stop: int) -> tuple[int, list[int]]:
     capacity = out[-1]
     if capacity <= 0:
         raise Unusable("the gauge counted no charge out of the battery")
-    if stop != 0 and run[-1].millivolts >= stop:
+    if run[-1].millivolts >= stop:
         raise Unusable(f"the run ends at {run[-1].millivolts} mV, and the check switches off under {stop} mV")
     currents = summed(run)
     if abs(currents - capacity) > MOST_APART * capacity:
@@ -163,8 +187,7 @@ def main() -> int:
     parser.add_argument("--from-start", action="store_true", help="the record's first line on the battery is full")
     options = parser.parse_args()
     try:
-        lines, done_at, stop = read(options.records)
-        run = discharge(lines, done_at, options.from_start)
+        run, stop = discharge(options.records, options.from_start)
         capacity, voltages = model(run, stop)
     except (OSError, Unusable) as error:
         print(f"battery-model: {error}", file=sys.stderr)

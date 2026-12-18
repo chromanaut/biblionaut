@@ -521,23 +521,23 @@ class Metalio4PlusPowerPort final : public core::Power {
 
   static void OnTimer(void* self) noexcept { static_cast<Metalio4PlusPowerPort*>(self)->AskCharger(); }
 
-  // Records whether USB power is present, and connects the USB socket while
-  // it is and disconnects it while it is not (metalio4plus/board.h). A
-  // failed read changes nothing.
+  // A failed read of either the input flags or the charging status breaks
+  // the run of consecutive idle readings on USB power.
   void AskCharger() noexcept {
     const Supply supply = ReadSupply();
-    if (supply == Supply::kUnknown) {
-      return;
-    }
     const bool present = supply == Supply::kUsb;
-    external_.store(present, std::memory_order_relaxed);
-    // Whether the charger has been idle on USB power for long enough. A
-    // failed read begins the count again.
     std::uint8_t status = 0;
     const bool idle =
         present && ReadCharger(kChargerStatus, status) && ((unsigned{status} >> kChargingShift) & kChargingMask) == 0;
     idleAsks_ = idle ? std::min(idleAsks_ + 1, kIdleAsks) : 0;
     idle_.store(idleAsks_ == kIdleAsks, std::memory_order_relaxed);
+
+    // Leave the USB socket and the last known power source alone if the
+    // charger could not tell us whether USB power is present.
+    if (supply == Supply::kUnknown) {
+      return;
+    }
+    external_.store(present, std::memory_order_relaxed);
     if (present != usbConnected_) {
       ConnectMetalio4PlusUsb(present);
       usbConnected_ = present;

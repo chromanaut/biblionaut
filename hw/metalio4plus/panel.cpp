@@ -21,6 +21,7 @@
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/vcom_readings.h"
 #include "s3panel/panel_supply.h"
 
 namespace bn::hw {
@@ -75,9 +76,6 @@ constexpr std::uint32_t kDriversOffUs = 20;
 // longer, and the readings show whether that was long enough. As on the T5,
 // a result counts only if the last three readings are within 10 mV of each
 // other and between 0.5 and 3 V.
-constexpr std::uint64_t kVcomFloatUs = 45'000'000;
-constexpr std::uint64_t kVcomFirstReadingUs = 100'000;
-constexpr std::uint64_t kVcomReadingEveryUs = 1'000'000;
 constexpr std::size_t kVcomSettledReadings = 3;
 constexpr unsigned kVcomSettledMv = 10;
 constexpr unsigned kVcomLeastMv = 500;
@@ -357,46 +355,54 @@ class NoDriveRows final : public FrameRows {
 
 // The readings of the floating VCOM, as many as fit in kVcomFloatUs.
 struct VcomReadings {
-  std::array<unsigned, (kVcomFloatUs / kVcomReadingEveryUs) + 1> mv{};
+  std::array<unsigned, kVcomReadingCount> mv{};
   std::size_t count = 0;
 };
 
 // Sends frames that drive nothing for kVcomFloatUs, with the rails up and
-// VCOM floating, and takes a reading each second. Returns false if the chip
-// stopped answering. `idle` is a row of codes that drive nothing, which
+// VCOM floating, and takes a reading each second. Fails if the chip misses
+// a reading or stops answering. `idle` is a row of codes that drive nothing, which
 // serves for every row, because NoDriveRows changes none.
 bool FloatAndRead(Metalio4PlusPanelSupply& supply, S3PanelBus& bus, std::span<std::uint8_t> idle,
                   VcomReadings& readings) noexcept {
   NoDriveRows rows;
   bool measuring = false;
   const std::uint64_t began = Now();
-  while (Now() - began < kVcomFloatUs) {
+  for (;;) {
     (void)ClockFrame(bus, rows, kE0470a14af.rows, idle, idle, idle, kE0470a14af.timing);
     // Lets the idle task run, so that the watchdog does not fire.
     vTaskDelay(1);
     const std::uint64_t floated = Now() - began;
-    if (measuring) {
-      bool done = false;
-      unsigned mv = 0;
-      if (!supply.VcomMeasured(done, mv)) {
+    switch (NextVcomStep(floated, readings.count, measuring)) {
+      case VcomStep::kComplete:
+        return true;
+      case VcomStep::kMissed:
         return false;
+      case VcomStep::kWait:
+        break;
+      case VcomStep::kStart:
+        if (!supply.StartVcomMeasurement()) {
+          return false;
+        }
+        measuring = true;
+        break;
+      case VcomStep::kPoll: {
+        bool done = false;
+        unsigned mv = 0;
+        if (!supply.VcomMeasured(done, mv)) {
+          return false;
+        }
+        if (done) {
+          esp_rom_printf("Metalio 4 Plus: VCOM after %u ms floating: -%u mV\n", static_cast<unsigned>(floated / 1000),
+                         mv);
+          readings.mv[readings.count] = mv;
+          ++readings.count;
+          measuring = false;
+        }
+        break;
       }
-      if (done) {
-        esp_rom_printf("Metalio 4 Plus: VCOM after %u ms floating: -%u mV\n", static_cast<unsigned>(floated / 1000),
-                       mv);
-        readings.mv[readings.count] = mv;
-        ++readings.count;
-        measuring = false;
-      }
-    } else if (readings.count < readings.mv.size() &&
-               floated >= (readings.count == 0 ? kVcomFirstReadingUs : readings.count * kVcomReadingEveryUs)) {
-      if (!supply.StartVcomMeasurement()) {
-        return false;
-      }
-      measuring = true;
     }
   }
-  return true;
 }
 
 // Waits for a volume key or the power key to be pressed and released, and
@@ -460,7 +466,7 @@ void MeasureMetalio4PlusVcom() noexcept {
               last.begin());
   std::sort(last.begin(), last.end());
   const unsigned middle = last[last.size() / 2];
-  if (last.back() - last.front() > kVcomSettledMv || middle < kVcomLeastMv || middle > kVcomMostMv) {
+  if (last.back() - last.front() > kVcomSettledMv || last.front() < kVcomLeastMv || last.back() > kVcomMostMv) {
     esp_rom_printf(
         "Metalio 4 Plus: VCOM did not settle, or settled outside the range of a panel's VCOM: the last readings run "
         "from -%u to -%u mV\n",

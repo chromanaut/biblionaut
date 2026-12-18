@@ -98,8 +98,8 @@ def main() -> int:
     check_model("a count that wraps", [full + falling(0, MINUTES, count_from=32500)])
     check_model("from the start", [FIRST + falling(0, MINUTES)], "--from-start")
 
-    def check_fails(name: str, records: list[str], why: str) -> None:
-        result = run(name, records)
+    def check_fails(name: str, records: list[str], why: str, *options: str) -> None:
+        result = run(name, records, *options)
         check(result.returncode == 1 and why in result.stderr and result.stdout == "", name, result)
 
     check_fails("no charge done", [FIRST + charging() + falling(0, MINUTES)], "never reports the charge done")
@@ -108,6 +108,29 @@ def main() -> int:
         [full + falling(0, 500) + lines(506, True, 3800, 200, 1000) + falling(502, MINUTES)],
         "USB power came back at t=30360",
     )
+    events = "t=30305 USB power connected\nt=30315 USB power disconnected\n"
+    check_fails("USB between lines", [full + falling(0, 500) + events + falling(501, MINUTES)],
+                "USB power came back at t=30305")
+    unread = "t=30360 usb=1 mv=3800 lo=3800 hi=3800\nt=30360 gauge unread\n"
+    check_fails("USB without a gauge reading", [full + falling(0, 500) + unread + falling(502, MINUTES)],
+                "USB power came back at t=30360")
+    check_model("a fresh charge after USB returned", [full + falling(0, 500) + events + full + falling(0, MINUTES)])
+    check_fails("missing header", [DONE + falling(0, 500)], "no positive stop voltage")
+    check_fails("disabled stop", [whole.replace("3400 mV", "0 mV")], "no positive stop voltage")
+    check_fails("missing header after restart", [full + falling(0, 500), falling(501, MINUTES)],
+                "no positive stop voltage")
+    check_fails("empty restart", [whole, FIRST], "without a matching gauge reading")
+    first = "t=300 usb=0 mv=4100 lo=4100 hi=4100\nt=300 gauge unread\n"
+    missing_start = "begins without a matching gauge reading"
+    check_fails("unread first gauge", [full + first + falling(1, MINUTES)], missing_start)
+    check_fails("unread first gauge from start", [FIRST + first + falling(1, MINUTES)], missing_start, "--from-start")
+    check_fails("first gauge missed before restart", [full + first, FIRST + falling(0, MINUTES)], missing_start)
+    check_model("fresh charge after a missed reading", [full + first + full + falling(0, MINUTES)])
+    middle = "t=30300 usb=0 mv=3750 lo=3750 hi=3750\nt=30300 gauge unread\n"
+    check_model("unread gauge inside a run", [full + falling(0, 499) + middle + falling(501, MINUTES)])
+    check_fails("unread last voltage", [whole + lines(1006, False, 0, -60, 1501)], "without a matching gauge reading")
+    check_fails("missing last gauge", [whole + "t=60360 usb=0 mv=3398 lo=3398 hi=3398\n"],
+                "without a matching gauge reading")
     check_fails("an end above the stop voltage", [full + falling(0, 900)], "the check switches off under 3400 mV")
     flat = "".join(lines(5 + minute, False, 3399, -60, minute) for minute in range(MINUTES))
     check_fails("a voltage that does not fall", [full + flat], "does not fall with the charge")

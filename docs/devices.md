@@ -35,6 +35,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Switching off (the power check, and sleep on the X4) | Yes | No | Yes, on its battery | No | No | Yes, on its battery |
 | Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power |
+| Sleep after ten minutes without input in the reader | On battery | No | No | No | On battery | Unless charging or connected to a computer |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
 | Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | No |
@@ -44,7 +45,7 @@ The budgets are in [Import memory budgets](memory-budgets.md).
 
 ### The X4
 
-The X4 sleeps by switching off when Power is held, and Power held again starts it ([Power](power.md)): this project has not found which of its parts the firmware must switch off for the chip itself to sleep and draw little current.
+The X4 sleeps by switching off when Power is held, or ten minutes after the last press in a book, and Power held again starts it ([Power](power.md)): this project has not found which of its parts the firmware must switch off for the chip itself to sleep and draw little current.
 The X4 sleeps lightly while the book viewer waits for a press, and in the power check's firmware ([Light sleep while reading](power.md#light-sleep-while-reading)).
 Plugging a computer into it while the chip sleeps lightly restarts the chip, and this project has not found the cause.
 

@@ -79,6 +79,8 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     return IsEegoreadA4() && (gpio_get_level(kEegoreadA4Charging) != 0 || usb_serial_jtag_is_connected());
   }
 
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return !ExternalPower(); }
+
   // The charger's pin shows only whether it charges.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }

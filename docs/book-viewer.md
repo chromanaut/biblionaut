@@ -281,10 +281,10 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 
 ## Going to sleep
 
-When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
+When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), or the application does so by itself ten minutes after the last press or touch ([Power](power.md#sleep-when-nobody-uses-the-device)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
-Only a device that can sleep shows these screens: so far the desktop's simulated devices, the X4 and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+Only a device that can sleep shows these screens: so far the desktop's simulated devices, the X4, the Eegoread A4 and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
@@ -941,7 +941,8 @@ A drag down from the top opens the menu, which has five items because the T5 has
 A tap on Back closes it.
 Choosing an entry of the contents that points to an id in the first chapter, and then one that points to the third document, shows the pages that `bn-pages contents` prints for those entries.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
+With nothing pressed after Down twice, on the battery, the application puts the device to sleep by itself, and the run that Power then starts opens the book at that page too; on USB power, the same run stays awake.
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.
 The viewer shows the picture at the page's top margin, which `BN_BOOK_MARGIN` makes 20 pixels, and in the middle across, with each pixel at the level it was and nothing else on the page, and logs that it made the picture; the next run shows it the same way from the cache, and logs that.
 With that EPUB alone on a card, the viewer makes its bundle and imports its chapter, logs that, and shows the picture the same way, pixel for pixel; the next run opens the bundle the viewer made, rebuilds nothing, and shows the picture from the cache.
-The desktop rejects a `BN_BOOK_MARGIN` that is not a number.
+The desktop rejects a `BN_BOOK_MARGIN` or a `BN_BOOK_SLEEP_MS` that is not a number.

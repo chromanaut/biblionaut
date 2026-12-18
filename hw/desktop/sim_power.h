@@ -36,6 +36,7 @@ class SimPower final : public core::Power {
   [[nodiscard]] core::BatteryReading Battery() noexcept override;
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return current_; }
   [[nodiscard]] bool ExternalPower() noexcept override { return !onBattery_; }
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return onBattery_; }
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override;
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }

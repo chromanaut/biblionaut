@@ -50,6 +50,7 @@ TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
               bn::epub::kBudgetWithoutPsram);
   EXPECT_EQ(shell.Book().Margin(), kMargin);
   EXPECT_EQ(shell.WantsLightSleep(), shell.Book().WantsLightSleep());
+  EXPECT_EQ(shell.SleepAfterUs(), shell.Book().SleepAfterUs());
 
   shell.OpenFirstIfMissing();
   shell.Start();
@@ -82,6 +83,7 @@ TEST(Shell, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
   fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
   ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->SleepAfterUs(), BookViewer::kSleepAfterUs);
   EXPECT_EQ(fixture.LeftAt("book"), shown);
   fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.shell->Library(), nullptr);

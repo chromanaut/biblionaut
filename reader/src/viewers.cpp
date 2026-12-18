@@ -61,7 +61,7 @@ const ControlsViewer* ViewControls(App& app) noexcept {
 }
 
 const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
-                           bool lines) noexcept {
+                           bool lines, std::optional<std::uint64_t> sleepAfterUs) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
     justification = layout::Justification::kAsTheBook;
@@ -87,6 +87,7 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   viewer->UseLight(device.light);
   viewer->UseHaptics(device.haptics);
   viewer->UseButtonRow(device.buttonRow);
+  viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));
   // An alignment asked for wins over the one the settings keep.
   if (!justify.empty()) {
     viewer->Justify(justification);

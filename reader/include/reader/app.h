@@ -155,6 +155,12 @@ class App {
   // application sends the trace and puts the device to sleep, where a
   // device stays until it starts again. Where sleep returns (on the
   // desktop), this returns true and Tick() does nothing more: the run is over.
+  //
+  // The application puts the device to sleep by itself, in the same way,
+  // once nobody has pressed a button or touched the panel for as long as the
+  // screen says (Screen::SleepAfterUs(), which the shell gets from the book viewer).
+  // It does not while USB power is present, so that a computer can reach the
+  // device, and the count begins again once the power goes.
   bool Asleep() const noexcept { return asleep_; }
 
   // Microseconds since Start(); 0 before it.
@@ -208,7 +214,19 @@ class App {
   // any; Power held (core::InputEventKind::kHold) puts the device to sleep,
   // where there are none.
   void OnPower(std::uint64_t pressedAtUs, bool held) noexcept;
+  bool HasChecks() const noexcept;
+  // Begins putting the device to sleep, if it can sleep and is not on its
+  // way there already: asks whatever has the panel to put it to sleep, after
+  // which Tick() calls GoToSleep(). `askedAtUs` is when Power was pressed for
+  // it, or when the application decided by itself.
+  void BeginSleep(std::uint64_t askedAtUs) noexcept;
+  // Begins putting the device to sleep once nobody has used it for as long
+  // as the screen says.
+  void SleepIfUnused(std::uint64_t now) noexcept;
   void GoToSleep() noexcept;
+  // Starts the power port, unless the application has started it already.
+  // Returns what the port's Start() returned.
+  bool StartPower() noexcept;
   // Reads the battery, updates its level and logs the level if it changed.
   void ReadBattery() noexcept;
   // Asks the device's port to sleep lightly when the application is idle,
@@ -237,14 +255,20 @@ class App {
   const core::CrashReport* crashReport_ = nullptr;  // The report being sent; null if none, or once all of it is sent.
   std::size_t crashSent_ = 0;                       // Bytes of its encoded form sent so far.
   bool started_ = false;
-  // Whether and when Power was pressed to sleep; whether the device is asleep.
+  // Whether the device is on its way to sleep, and since when: the press of
+  // Power, or when the application decided by itself. Whether it is asleep.
   bool sleepAsked_ = false;
-  std::uint64_t sleepPressedAtUs_ = 0;
+  std::uint64_t sleepAskedAtUs_ = 0;
   bool asleep_ = false;
+  // When someone last used the device, as SleepIfUnused() counts it: the last
+  // press or touch, or the last turn at which the device was not to sleep by
+  // itself, such as one on USB power.
+  std::uint64_t usedAtUs_ = 0;
   // The battery's level, and the reading of it: started only on a device
   // whose port knows its battery.
   BatteryLevel battery_;
-  bool powerStarted_ = false;  // The power port's Start() has been called, whatever it returned.
+  bool powerStarted_ = false;  // The power port's Start() has been called,
+  bool powerReady_ = false;    // and returned this.
   bool batteryStarted_ = false;
   // Whether the device sleeps lightly when the application is idle; whether
   // it must stay awake now, for USB power or the first minute; and what the

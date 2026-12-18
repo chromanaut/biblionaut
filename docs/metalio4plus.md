@@ -143,6 +143,8 @@ The port reads whether USB power is present from bit 7 of the charger's register
 On the device the register reads 0x80 on the battery and 0x00 on a computer's port; the maker's driver does not read it.
 The input bits of the status register (0x1E, bits 0 to 2), which the maker's firmware reads, are no sign of USB power once D+ and D- detection is off: they read "none" while the charger charges from a computer's port.
 A timer asks the charger four times a second.
+A failed read leaves the last answer in place.
+When the [inactivity timer](power.md#sleep-when-nobody-uses-the-device) expires, the port reads the input flags again and allows automatic sleep only if the charger reports no USB power.
 
 GPIO36 drives an analog switch between the USB socket and the S31's two USB units.
 High connects the socket to the USB-Serial-JTAG unit, through which the console and flashing pass, and low connects it to the high-speed unit, which the maker's firmware uses to offer the card to a computer as a disk.
@@ -158,7 +160,7 @@ ESP-IDF's driver for the USB-Serial-JTAG unit then sent nothing more: it moves t
 So when a host connects after USB power returns, the timer writes one line straight into the unit, as the ROM writes, and the host's collecting it sets the driver going again.
 On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
-Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
+Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), and so does the application by itself when nobody uses the device ([Power](power.md#sleep-when-nobody-uses-the-device)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
 It turns the front light off first ([The front light](#the-front-light)).
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
@@ -208,6 +210,7 @@ While it is awake, the device stays at full speed.
 
 A firmware built with `-DBN_METALIO4PLUS_PANEL=ON` drives the panel as the display (`hw/metalio4plus/panel.h`).
 It wakes the TPS65185 and brings the panel's voltages up at every refresh.
+With the book viewer as well, the firmware also refreshes the panel with nobody at the device: ten minutes after the last press it shows the screen for sleep ([Power](power.md#sleep-when-nobody-uses-the-device)).
 Flash it only while the device's owner is watching:
 
 ```

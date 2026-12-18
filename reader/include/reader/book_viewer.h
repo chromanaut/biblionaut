@@ -411,6 +411,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // not save each of the pages turned one after another, only the page where
   // the turning stops.
   static constexpr std::uint64_t kSaveAfterUs = 500'000;
+  // How long after the last press or touch the application puts the device
+  // to sleep by itself (SleepAfterUs()), unless SleepAfter() says otherwise.
+  static constexpr std::uint64_t kSleepAfterUs = 600'000'000;
   // How long the importer imports a chapter before the viewer shows a note that
   // it is doing so.
   static constexpr std::uint64_t kImportNoteAfterUs = 1'000'000;
@@ -519,6 +522,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // then labels; it does not unless this says so. Call before Start().
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
   bool ButtonRow() const noexcept { return menu_.ButtonRow(); }
+  // How long after the last press or touch the application puts the device
+  // to sleep by itself, in microseconds: kSleepAfterUs without this, and 0
+  // for never. Call before Start().
+  void SleepAfter(std::uint64_t us) noexcept { sleepAfterUs_ = us; }
   // How far the line above a book's page and the line below it each take
   // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
   // no such lines.
@@ -538,6 +545,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The device may sleep lightly while the viewer waits for a press
   // (docs/power.md, Light sleep while reading).
   bool WantsLightSleep() const noexcept override { return true; }
+  // Never on a tour, which shows its pages with nobody at the buttons, until
+  // the tour is done.
+  std::uint64_t SleepAfterUs() const noexcept override { return tour_ && !tourDone_ ? 0 : sleepAfterUs_; }
 
   State CurrentState() const noexcept { return state_; }
   // The names of the books, in the order the viewer lists them, and which book
@@ -1098,6 +1108,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The chapter that Asked::kEntry goes to, and the id there, if any.
   std::size_t entryChapter_ = 0;
   std::string entryId_;
+  std::uint64_t sleepAfterUs_ = kSleepAfterUs;
   bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 

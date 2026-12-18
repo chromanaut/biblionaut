@@ -58,6 +58,8 @@ class Shell final : public Screen {
   }
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
+  // The same timeout applies while browsing the library.
+  std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
 
  private:
   void ListBooks() noexcept;

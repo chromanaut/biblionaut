@@ -80,6 +80,8 @@ void PrintUsage(const char* program) {
                "BN_BOOK_MARGIN to the margin around the text, in pixels (8; at most a\n"
                "quarter of the panel's narrower side, 120 on an X4); and BN_BOOK_LINES to\n"
                "off for pages without the book's title above and the chapter's below.\n"
+               "BN_BOOK_SLEEP_MS sets how long after the last press the device goes to\n"
+               "sleep by itself when BN_ON_BATTERY is set (600000; 0 for never).\n"
                "The line below shows the battery's charge when BN_ON_BATTERY and\n"
                "BN_BATTERY_MA are set (below): 86%% at the default 4000 mV.\n"
                "Set BN_POWER_CHECK to awake, light or clock to record in that folder what\n"
@@ -174,6 +176,9 @@ struct Checks {
   const char* justify = nullptr;        // How the book viewer justifies lines at first, or null.
   std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the application's default.
   bool lines = true;                    // Whether it draws the lines above and below each page.
+  // How long after the last press the device goes to sleep by itself, if
+  // not after the viewer's own default.
+  std::optional<std::uint64_t> sleepAfterUs;
   // The power check, which records what the battery is used for, and its
   // settings.
   bool power = false;
@@ -228,7 +233,7 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   if (checks.book) {
     // main() checked the name before the run.
     bn::reader::ViewBook(app, checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin,
-                         checks.lines);
+                         checks.lines, checks.sleepAfterUs);
   }
   if (checks.power) {
     bn::checks::CheckPower(app, checks.powerSettings);
@@ -318,6 +323,7 @@ int main(int argc, char** argv) {
                 .justify = std::getenv("BN_BOOK_JUSTIFY"),
                 .margin = {},
                 .lines = true,
+                .sleepAfterUs = {},
                 .power = powerMode != nullptr,
                 .powerSettings = {}};
   const char* textImage = std::getenv("BN_TEXT");
@@ -325,6 +331,7 @@ int main(int argc, char** argv) {
   const char* controlsImage = std::getenv("BN_CONTROLS");
   const char* bookMargin = std::getenv("BN_BOOK_MARGIN");
   const char* bookLines = std::getenv("BN_BOOK_LINES");
+  const char* bookSleep = std::getenv("BN_BOOK_SLEEP_MS");
   // NOLINTEND(concurrency-mt-unsafe)
   if (checks.power) {
     if (!PowerCheckSettings(powerMode, checks.powerSettings)) {
@@ -367,6 +374,14 @@ int main(int argc, char** argv) {
       return 2;
     }
     checks.lines = std::string_view(bookLines) == "on";
+  }
+  if (bookSleep != nullptr) {
+    std::uint64_t ms = 0;
+    if (!NumberFrom("BN_BOOK_SLEEP_MS", 0, ms) || ms > UINT64_MAX / 1000) {
+      std::fprintf(stderr, "BN_BOOK_SLEEP_MS: %s is not a number of milliseconds\n", bookSleep);
+      return 2;
+    }
+    checks.sleepAfterUs = ms * 1000;
   }
   // The hardware layer reads the image, as it reads a device's partition.
   if ((checks.text || checks.controls || checks.book) && bn::hw::SystemFonts().Size() == 0) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "core/input.h"
 
 namespace bn::reader {
@@ -41,6 +43,11 @@ class Screen {
   // once, before Start(): a port may allocate memory for light sleep, and
   // gets it before the screen allocates the rest of its own.
   virtual bool WantsLightSleep() const noexcept { return false; }
+  // How long after the last press or touch the application should put the
+  // device to sleep by itself, as it does when Power is held, in
+  // microseconds; 0 for never. The application asks at every turn, and
+  // begins to count again once this has returned 0.
+  virtual std::uint64_t SleepAfterUs() const noexcept { return 0; }
 
  protected:
   Screen() = default;

@@ -56,6 +56,10 @@ struct Calls {
   bool destroyed = false;
   // What the check answers when the application asks whether it is working.
   bool working = false;
+  // How long after the last press the screen says the device goes to sleep,
+  // and how many times the application put the screen to sleep.
+  std::uint64_t sleepAfterUs = 0;
+  int sleeps = 0;
 };
 
 class CountingCheck final : public bn::reader::DeviceCheck {
@@ -87,9 +91,10 @@ class CountingScreen final : public bn::reader::Screen {
   void Start() noexcept override { ++calls_.starts; }
   void OnInput(const bn::core::InputEvent& /*event*/) noexcept override { ++calls_.inputs; }
   void Tick() noexcept override { ++calls_.ticks; }
-  void Sleep() noexcept override {}
+  void Sleep() noexcept override { ++calls_.sleeps; }
   bool Resting() const noexcept override { return true; }
   bool WantsLightSleep() const noexcept override { return lightSleep_; }
+  std::uint64_t SleepAfterUs() const noexcept override { return calls_.sleepAfterUs; }
 
  private:
   Calls& calls_;
@@ -471,6 +476,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1u);
   EXPECT_EQ(fixture.app.Viewer().CurrentState(), bn::reader::PatternViewer::State::kAsleep);
   EXPECT_EQ(fixture.power.sleeps, 1);
+  EXPECT_EQ(fixture.power.confirmations, 0);
   EXPECT_TRUE(fixture.app.Asleep());
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_FALSE(motor.on);
@@ -597,6 +603,149 @@ TEST(App, AsksTheTestPatternsDeviceForNoPowerMode) {
   EXPECT_TRUE(fixture.power.modesAsked.empty());
   EXPECT_FALSE(fixture.app.SleepsLightly());
   EXPECT_TRUE(fixture.Texts("power: ").empty());
+}
+
+TEST(App, PutsTheDeviceToSleepOnceNobodyHasUsedItForAsLongAsTheScreenSays) {
+  Calls calls;
+  calls.sleepAfterUs = 10'000'000;
+  bn::test::FakeHaptics motor;
+  AppFixture fixture(motor);
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(9'000'000);
+  EXPECT_EQ(calls.sleeps, 0);
+
+  // A press begins the count again, and so does a touch.
+  fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
+  fixture.RunFor(9'000'000);
+  EXPECT_EQ(calls.sleeps, 0);
+  fixture.input.Touch(500, 500, fixture.clock.now);
+  fixture.RunFor(9'000'000);
+  EXPECT_EQ(calls.sleeps, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_TRUE(motor.on);
+
+  fixture.RunFor(1'500'000);
+  EXPECT_EQ(calls.sleeps, 1) << "the screen is put to sleep first, as when Power is held";
+  EXPECT_EQ(fixture.power.sleeps, 1);
+  EXPECT_TRUE(fixture.app.Asleep());
+  EXPECT_FALSE(motor.on);
+  EXPECT_EQ(fixture.Texts("power: "),
+            std::vector<std::string>{"power: no press or touch for 10 s, so the device goes to sleep"});
+}
+
+TEST(App, DoesNotPutTheDeviceToSleepByItselfOnUsbPower) {
+  Calls calls;
+  calls.sleepAfterUs = 10'000'000;
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = true;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  EXPECT_EQ(fixture.power.starts, 0);
+  fixture.RunFor(30'000'000);
+  EXPECT_EQ(fixture.power.starts, 1) << "the port reads USB power once it has started";
+  EXPECT_EQ(fixture.power.confirmations, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+
+  // The count begins as the power goes, not at the last press.
+  fixture.power.external = false;
+  fixture.RunFor(9'000'000);
+  EXPECT_FALSE(fixture.app.Asleep());
+  fixture.RunFor(1'500'000);
+  EXPECT_TRUE(fixture.app.Asleep());
+}
+
+TEST(App, WaitsAnotherIntervalIfBatteryPowerCannotBeConfirmed) {
+  Calls calls;
+  calls.sleepAfterUs = 10'000'000;
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  fixture.power.batteryConfirmed = false;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(9'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 0);
+  fixture.RunFor(1'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 1);
+  EXPECT_EQ(calls.sleeps, 0);
+  EXPECT_TRUE(fixture.Texts("power: ").empty());
+
+  fixture.power.batteryConfirmed = true;
+  fixture.RunFor(9'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 1);
+  EXPECT_FALSE(fixture.app.Asleep());
+  fixture.RunFor(1'000'000);
+  EXPECT_EQ(fixture.power.confirmations, 2);
+  EXPECT_EQ(calls.sleeps, 1);
+  EXPECT_TRUE(fixture.app.Asleep());
+}
+
+TEST(App, StaysAwakeForAsLongAsTheScreenNamesNoTime) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(30'000'000);
+  EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_EQ(fixture.power.starts, 0) << "nothing needs the port";
+
+  // Once the screen names one, as the book viewer does after its tour, the
+  // count begins then.
+  calls.sleepAfterUs = 10'000'000;
+  fixture.RunFor(9'000'000);
+  EXPECT_FALSE(fixture.app.Asleep());
+  fixture.RunFor(1'500'000);
+  EXPECT_TRUE(fixture.app.Asleep());
+}
+
+TEST(App, StaysAwakeWithNobodyUsingItWhereTheDeviceCannotSleep) {
+  Calls calls;
+  calls.sleepAfterUs = 10'000'000;
+  AppFixture fixture;
+  fixture.power.external = false;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(30'000'000);
+  EXPECT_EQ(calls.sleeps, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_EQ(fixture.power.starts, 0);
+}
+
+TEST(App, LeavesTheTestPatternOnForAsLongAsNobodyPresses) {
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  fixture.app.Start();
+  fixture.RunFor(bn::reader::BookViewer::kSleepAfterUs + 1'000'000);
+  EXPECT_FALSE(fixture.app.Asleep());
+}
+
+TEST(App, PutsTheDeviceToSleepTenMinutesAfterTheLastPressInABook) {
+  EXPECT_EQ(bn::reader::BookViewer::kSleepAfterUs, 600'000'000u);
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  fixture.power.external = false;
+  ASSERT_NE(bn::reader::ViewBook(fixture.app), nullptr);
+  fixture.app.Start();
+  fixture.RunFor(bn::reader::BookViewer::kSleepAfterUs - 1'000'000);
+  EXPECT_FALSE(fixture.app.Asleep());
+  fixture.RunFor(1'500'000);
+  EXPECT_TRUE(fixture.app.Asleep());
+
+  // A viewer given another time keeps to it, and 0 is never.
+  AppFixture never;
+  never.power.canSleep = true;
+  never.power.external = false;
+  ASSERT_NE(bn::reader::ViewBook(never.app, false, {}, {}, true, 0), nullptr);
+  never.app.Start();
+  never.RunFor(bn::reader::BookViewer::kSleepAfterUs + 1'000'000);
+  EXPECT_FALSE(never.app.Asleep());
 }
 
 TEST(App, LeavesThePowerButtonToTheChecksWhenThereAreAny) {

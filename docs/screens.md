@@ -67,6 +67,7 @@ The library queues up to sixteen presses or taps while the panel refreshes.
 Once the panel stops, choosing a row returns its index and Back returns no index.
 The library releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.
+The library waits for any refresh in progress, draws the book viewer's sleep message at the foot of the list and waits for that refresh to finish before putting the panel to sleep.
 
 ## Passing the desk to another screen
 

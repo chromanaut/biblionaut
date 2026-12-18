@@ -54,9 +54,13 @@ What the test checks:
     in the menu, and logs the settings it read; and after Down twice
     and Power immediately after, the run woken from sleep opens the book
     at the page last shown before the sleep;
+  - on the battery, with no press for as long as BN_BOOK_SLEEP_MS sets, the
+    application puts the device to sleep by itself, and the run that Power
+    starts opens the book at the page last shown; on USB power, the same
+    run stays awake;
   - with BN_BOOK_TOUR the viewer goes through pages by itself and logs
     when it is done; and the application reports an image that it cannot
-    read, and a BN_BOOK_MARGIN that is not a number;
+    read, and a BN_BOOK_MARGIN or a BN_BOOK_SLEEP_MS that is not a number;
   - for a book that `bn-bundle` makes and imports from an EPUB written
     here, which holds a picture that stands by itself in the middle of its
     page (a PNG of the panel's four grays, also written here), the viewer
@@ -714,6 +718,41 @@ def main() -> int:
                after[0]["chapter"] == before[-1]["chapter"],
                f"the viewer woke at {after[:1]}, not at the last page it showed before the sleep, {before[-1:]}")
 
+        # Down twice and then nothing, on the battery: the application puts
+        # the device to sleep by itself, and the run that Power then starts
+        # opens the book at the page last shown before the sleep. On USB
+        # power, the same run stays awake.
+        def left_alone(apart: int, battery: bool) -> list[str]:
+            shutil.rmtree(places, ignore_errors=True)
+            presses = f"{apart}:down,{2 * apart}:down,{6 * apart}:power:800"
+            power = {"BN_ON_BATTERY": 1} if battery else {}
+            done = run_viewer(app, (8 if battery else 5) * apart, work / "card", image, BN_BOOK_JUSTIFY="book",
+                              BN_SERIAL_OUT=work / "left.bin", BN_INPUT=presses, BN_BOOK_SLEEP_MS=2 * apart, **power)
+            expect(done.returncode == 0, f"the run left alone exited with {done.returncode}: {done.stderr!r}")
+            return log_lines(bn_trace, work / "left.bin")
+
+        def woken_at(lines: list[str]) -> list[int]:
+            return [at for at, line in enumerate(lines) if line.startswith("book: where it was left: ")]
+
+        left: list[str] = []
+        for apart in (1500, 5000, 20000):
+            left = left_alone(apart, battery=True)
+            if woken_at(left) and pages_said(left[woken_at(left)[0]:]):
+                break
+        asked = [line for line in left if line.startswith("power: no press or touch for ")]
+        expect(len(asked) == 1, f"the application did not put the device to sleep by itself, once: {left}")
+        expect(len(woken_at(left)) == 1, f"the run after that sleep did not open the book where it was left: {left}")
+        before, after = pages_said(left[:woken_at(left)[0]]), pages_said(left[woken_at(left)[0]:])
+        expect(any(line.startswith("book: asleep, the screen shows ") for line in left[:woken_at(left)[0]]),
+               f"the viewer did not show a screen as the device went to sleep by itself: {left}")
+        expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
+               after[0]["chapter"] == before[-1]["chapter"],
+               f"the viewer woke at {after[:1]}, not at the last page it showed before that sleep, {before[-1:]}")
+        powered = left_alone(1500, battery=False)
+        expect(pages_said(powered), f"the run on USB power showed no page: {powered}")
+        expect(not any(line.startswith(("power: no press or touch for ", "book: asleep")) for line in powered),
+               f"the application put the device to sleep by itself on USB power: {powered}")
+
         # The tour: six pages forward and two back, and the viewer logs when it is done.
         toured = []
         for seconds in (8, 30, 120):
@@ -734,6 +773,10 @@ def main() -> int:
         done = run_viewer(app, 100, work / "card", image, BN_BOOK_MARGIN="wide")
         expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is not a number of pixels" in done.stderr,
                f"a margin that is not a number: {done.returncode} {done.stderr!r}")
+        # A time before sleep that is not a number.
+        done = run_viewer(app, 100, work / "card", image, BN_BOOK_SLEEP_MS="soon")
+        expect(done.returncode == 2 and b"BN_BOOK_SLEEP_MS: soon is not a number of milliseconds" in done.stderr,
+               f"a time before sleep that is not a number: {done.returncode} {done.stderr!r}")
 
         check_picture(app, bn_bundle, bn_trace, image, work, False)
         check_picture(app, bn_bundle, bn_trace, image, work, True)

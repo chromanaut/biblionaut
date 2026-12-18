@@ -8,9 +8,11 @@ A pull request needs one check to pass before it can be merged: `CI passed`.
 That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
 So a change can add, rename or skip a job without changing the rules for `main`.
 A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
-A new run cancels any run of the same workflow that is still in progress for the same pull request, or for `main`.
+A new run of a pull request cancels the pull request's run that is still in progress.
 Closing or merging a pull request starts a run in which GitHub skips every job, so that run only cancels the run in progress.
 So the project's Mac ([CI's Macs](#cis-macs)) does not run jobs for a pull request that has already merged.
+A push to `main` does not cancel `main`'s run in progress, so every run that starts on `main` ends in a result, and the new run waits for it.
+GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
 To run the checks locally:
 
 | Check | Command |

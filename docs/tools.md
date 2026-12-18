@@ -39,5 +39,6 @@ The scripts:
 | `tools/device-port` | Finds a device's serial port by the device's name, from a list of names and MAC addresses kept outside the repository | [Building](building.md#which-device) |
 | `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings differ from the defaults | [Building](building.md#device-build) |
 | `tools/check-firmware-size.py` | Fails a firmware build that uses more flash or RAM than the limits recorded for it | [Checks](checks.md#the-firmwares-size) |
+| `tools/battery-model.py` | Works out a battery's capacity, and its voltage at each tenth of its charge, from a power check's record | [Power](power.md#measuring-a-battery) |
 | `tools/measure-size.py` | Measures a class, or a source file's code, with the firmware's compiler | [Checks](checks.md#the-size-of-a-class-or-a-files-code) |
 | `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-header-includes.py`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks that CI runs | [Checks](checks.md) |

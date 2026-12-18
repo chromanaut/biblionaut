@@ -684,6 +684,80 @@ TEST(App, WaitsAnotherIntervalIfBatteryPowerCannotBeConfirmed) {
   EXPECT_TRUE(fixture.app.Asleep());
 }
 
+TEST(App, SwitchesTheDeviceOffOnceItsBatteryHasReadTooLowThreeTimes) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3399;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(119'000'000);
+  EXPECT_EQ(calls.sleeps, 0) << "two readings so far, at the start and a minute later";
+
+  // A reading at the limit begins the count again.
+  fixture.power.battery.millivolts = 3400;
+  fixture.RunFor(60'000'000);
+  fixture.power.battery.millivolts = 3390;
+  fixture.RunFor(120'000'000);
+  EXPECT_EQ(calls.sleeps, 0);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+
+  fixture.RunFor(60'000'000);
+  EXPECT_EQ(calls.sleeps, 1) << "the screen is put to sleep first, as when Power is held";
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_TRUE(fixture.app.Asleep());
+  EXPECT_EQ(fixture.Texts("power: "),
+            std::vector<std::string>{"power: the battery has read under 3400 mV 3 times in a row, now 3390 mV, so "
+                                     "the device switches off"});
+}
+
+TEST(App, SleepsWhereSwitchingOffLeavesTheDeviceOn) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.canSleep = true;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3300;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(130'000'000);
+  // The stand-in's SwitchOff() returns, as a device's does where it fails.
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_EQ(fixture.power.sleeps, 1);
+  EXPECT_TRUE(fixture.app.Asleep());
+}
+
+TEST(App, StaysOnWithALowBatteryOnUsbPowerOrWhereThePortNamesNoVoltageOrTheReadingFails) {
+  for (const int why : {0, 1, 2}) {
+    Calls calls;
+    AppFixture fixture;
+    fixture.power.external = why == 0;
+    fixture.power.switchOffUnderMv = why == 1 ? 0 : 3400;
+    fixture.power.battery.millivolts = why == 2 ? 0 : 3000;
+    fixture.power.battery.ok = why != 2;
+    ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+    fixture.app.Start();
+    fixture.RunFor(300'000'000);
+    EXPECT_EQ(calls.sleeps, 0) << why;
+    EXPECT_EQ(fixture.power.switchedOff, 0) << why;
+    EXPECT_FALSE(fixture.app.Asleep()) << why;
+  }
+}
+
+TEST(App, LeavesALowBatteryToTheCheckInAFirmwareWithOne) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.switchOffUnderMv = 3400;
+  fixture.power.battery.millivolts = 3000;
+  ASSERT_TRUE(fixture.app.Add(new CountingCheck(calls)));
+  fixture.app.Start();
+  fixture.RunFor(300'000'000);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+}
+
 TEST(App, StaysAwakeForAsLongAsTheScreenNamesNoTime) {
   Calls calls;
   AppFixture fixture;

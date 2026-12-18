@@ -102,6 +102,9 @@ class App {
 
   // How often the application reads the battery.
   static constexpr std::uint64_t kBatteryIntervalUs = 60'000'000;
+  // How many readings in a row under the port's voltage switch the device
+  // off, so that a moment of heavy load does not.
+  static constexpr int kLowReadings = 3;
   // How much charge the battery has left; never a level on a device whose
   // port does not know its battery.
   const BatteryLevel& Battery() const noexcept { return battery_; }
@@ -161,6 +164,13 @@ class App {
   // screen says (Screen::SleepAfterUs(), which the shell gets from the book viewer).
   // It does not while USB power is present, so that a computer can reach the
   // device, and the count begins again once the power goes.
+  //
+  // The application also switches the device off by itself, on a device
+  // whose port names a voltage for it (core::Power::SwitchOffUnderMv()),
+  // once the battery has read under that voltage kLowReadings times in a
+  // row, a minute apart, without USB power. The screen goes to sleep first,
+  // as when Power is held, so that the book's place is saved. It does not do
+  // this in a firmware with a check, since the power check has its own rule.
   bool Asleep() const noexcept { return asleep_; }
 
   // Microseconds since Start(); 0 before it.
@@ -220,9 +230,14 @@ class App {
   // which Tick() calls GoToSleep(). `askedAtUs` is when Power was pressed for
   // it, or when the application decided by itself.
   void BeginSleep(std::uint64_t askedAtUs) noexcept;
+  // Puts the screen to sleep, after which Tick() calls GoToSleep().
+  void RestScreen(std::uint64_t askedAtUs) noexcept;
   // Begins putting the device to sleep once nobody has used it for as long
   // as the screen says.
   void SleepIfUnused(std::uint64_t now) noexcept;
+  // Reads the battery's voltage once a minute, and begins switching the
+  // device off once it has read too low kLowReadings times in a row.
+  void SwitchOffIfLow(std::uint64_t now) noexcept;
   void GoToSleep() noexcept;
   // Starts the power port, unless the application has started it already.
   // Returns what the port's Start() returned.
@@ -258,6 +273,11 @@ class App {
   // Whether the device is on its way to sleep, and since when: the press of
   // Power, or when the application decided by itself. Whether it is asleep.
   bool sleepAsked_ = false;
+  // Whether the device is to switch off instead, because its battery is low;
+  // how many readings in a row were too low; and when the next one is due.
+  bool switchOff_ = false;
+  int lowReadings_ = 0;
+  std::uint64_t nextLowReadingUs_ = 0;
   std::uint64_t sleepAskedAtUs_ = 0;
   bool asleep_ = false;
   // When someone last used the device, as SleepIfUnused() counts it: the last

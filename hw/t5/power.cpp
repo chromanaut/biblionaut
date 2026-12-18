@@ -139,6 +139,7 @@ class T5PowerPort final : public core::Power {
   }
 
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kT5Battery; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 

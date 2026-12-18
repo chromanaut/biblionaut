@@ -46,6 +46,12 @@ constexpr gpio_num_t kPinExpanderInterrupt = GPIO_NUM_2;
 // (P16). Each reads low on the device while it is an input.
 constexpr std::array<unsigned, 2> kParkedLow = {0x78U, 0x58U};
 
+// P13, on port 1, whose pulses switch the board off, and the pulses, as the
+// maker's firmware sends them (PulseMetalio4PlusOff()).
+constexpr unsigned kSwitchOffPulse = 0x08U;
+constexpr int kSwitchOffPulses = 15;
+constexpr TickType_t kSwitchOffPulseTicks = pdMS_TO_TICKS(100);
+
 // P12, on port 1, which resets the touch controller, the modem and the
 // camera, low to reset.
 constexpr unsigned kSharedReset = 0x04U;
@@ -592,6 +598,15 @@ bool SetMetalio4PlusMotor(bool on) noexcept {
     return false;
   }
   return SetPort(0, kMotor, on ? kMotor : 0);
+}
+
+void PulseMetalio4PlusOff() noexcept {
+  for (int pulse = 0; pulse < kSwitchOffPulses; ++pulse) {
+    (void)SetPort(1, kSwitchOffPulse, kSwitchOffPulse);
+    vTaskDelay(kSwitchOffPulseTicks);
+    (void)SetPort(1, kSwitchOffPulse, 0);
+    vTaskDelay(kSwitchOffPulseTicks);
+  }
 }
 
 bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {

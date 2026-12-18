@@ -3,7 +3,7 @@
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
 It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
-It also puts the device to sleep when Power is held or nobody has used the device for a while, and switches the device off.
+It also puts the device to sleep when Power is held or nobody has used the device for a while, and switches the device off when its battery is low.
 
 Three of these are easy to confuse:
 
@@ -12,7 +12,7 @@ Three of these are easy to confuse:
 - **Sleep** is what the Power button requests, and what the application does by itself when nobody uses the device ([below](#sleep-when-nobody-uses-the-device)), and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
   The X4, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
   The X4 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
-- **Switching off** disconnects the battery, for when the battery has too little charge left, and on the X4 for sleep.
+- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and on the X4 for sleep.
 
 ## The battery, and switching off
 
@@ -203,6 +203,22 @@ The application logs that it puts the device to sleep: `power: no press or touch
 On the desktop, `BN_BOOK_SLEEP_MS` sets the time in milliseconds, and 0 means never.
 The desktop assumes USB power unless `BN_ON_BATTERY` is set, so only a run with `BN_ON_BATTERY` goes to sleep by itself.
 
+## Switching off when the battery is low
+
+On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`), the application switches the device off by itself when the battery is low (`App::SwitchOffIfLow()`).
+So far only the Metalio E-Ink 4 Plus's port names one, 3,400 mV.
+
+The application reads the battery's voltage once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
+A reading at or above the voltage, or USB power, begins the count again, and a reading that fails does not count.
+First it does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep.
+Then it switches the device off instead of putting it to sleep.
+Power starts the device again, and the book opens where it was left; if the battery is still low, the device switches off again after the third reading.
+If the device is still on after that, the application puts it to sleep, which draws less than staying awake.
+
+The application logs why: `power: the battery has read under 3400 mV 3 times in a row, now 3390 mV, so the device switches off`.
+It does not read the battery while the device sleeps.
+A firmware with a check does not switch the device off this way: the power check has its own rule (below).
+
 ## Keeping a record of the battery
 
 A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`checks/power_check.h`), so that one mode can be compared with another.
@@ -218,9 +234,9 @@ tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/
   -DBN_POWER_CHECK=light build flash
 ```
 
-You build a T5's power check the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`).
-It accepts only `awake`.
-Unless it is built with `-DBN_T5_PANEL=ON`, it wakes neither the panel's power chip nor any of the panel's power.
+You build a T5's power check the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`), and a Metalio E-Ink 4 Plus's with `--board metalio4plus`.
+Both accept only `awake`.
+Unless it is built with the board's panel (`-DBN_T5_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`), the check wakes neither the panel's power chip nor any of the panel's power.
 
 To find out what the refreshes cost, build the check with page turns: `-DBN_POWER_CHECK_TURN_S=10` has it alternate 15 minutes in which it turns no page with 15 minutes in which it turns the test pattern's page every 10 seconds, for as long as it runs.
 The two kinds of phase differ only in the refreshes, so the difference between the current the gauge measures in each is what the refreshes cost, measured in one firmware.
@@ -309,3 +325,29 @@ The record ends there, and the next start begins another file.
 
 `e2e.PowerCheck` runs the check on the desktop over a folder that stands for the card, with a battery and a gauge that report the values the test sets.
 It tests the record the check keeps, which part of the previous record the check sends, and how it switches the device off.
+
+### Measuring a battery
+
+One run of the power check gives a port what it knows of its battery (`core::BatteryModel`), from which the application works out the level ([How much charge is left](#how-much-charge-is-left)).
+The device needs a gauge and a card.
+
+1. Build the check with `-DBN_POWER_CHECK=awake` for the device's board, and flash it.
+2. Leave the device on USB power until the record has the line `the charger reports the charge done`.
+3. Unplug it, and leave it until it switches itself off.
+4. Copy the record from `/biblionaut-power` on the card, and give it to `tools/battery-model.py`:
+
+```
+tools/battery-model.py 0001.log
+```
+
+The script prints the battery's capacity and its voltage at each tenth of the charge, as the port's code has them.
+It takes the charge from the gauge's count, and each voltage from the median of five lines of the record.
+It fails, and says why, if the record does not show a run from a full battery to the stop voltage, if the voltage does not fall with the charge, or if the gauge's count and the sum of its currents are more than 5% apart.
+If the device started again during the run, give the script each file, in order.
+For a charger that does not report the charge done, `--from-start` takes the record's first line on the battery as full.
+
+The run ends well only if the device can switch itself off; a device that cannot goes on draining its battery.
+On a board where that has not been tried, try it first, with a check whose stop voltage is above any the battery reads (`-DBN_POWER_CHECK_STOP_MV=5000`): unplugged within two minutes of its start, the device switches itself off at the check's third line, three minutes after the start.
+
+A table holds for a load like the run's: at a heavier load, the same charge gives a lower voltage.
+The end-to-end test `e2e.BatteryModel` runs the script on records of made-up batteries.

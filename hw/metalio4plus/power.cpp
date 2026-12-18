@@ -11,6 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -42,9 +43,14 @@
 //
 // Sleep() waits for the power button and restarts the chip, sleeping
 // lightly meanwhile on the battery (Sleep(), below). Otherwise the device
-// stays awake and at full speed, and the port cannot switch it off yet: the
-// maker's firmware does that with a train of pulses on the expander's P13,
-// which this firmware does not send.
+// stays awake and at full speed.
+//
+// SwitchOff() sends the train of pulses on the expander's P13 with which the
+// maker's firmware switches the board off, after which the power key starts
+// it. The maker's firmware uses the charger instead when the battery is low
+// (register 0x18). This port does not: the charger is register-compatible
+// with TI's BQ25620 where the two have been compared, and that chip's
+// shutdown mode ends only when USB power arrives (its datasheet, 8.3.9.1).
 
 namespace bn::hw {
 
@@ -58,6 +64,32 @@ constexpr unsigned kInputMask = 0x07U;
 constexpr unsigned kInputOtg = 7;
 constexpr unsigned kChargingShift = 3;
 constexpr unsigned kChargingMask = 0x03U;
+
+// The voltage the charger charges the battery to, in 10 mV steps: the low
+// five bits in register 0x04's bits 3 to 7, the high four in register 0x05's
+// bits 0 to 3, as the maker's driver reads it.
+constexpr std::uint8_t kChargeVoltageLow = 0x04;
+constexpr std::uint8_t kChargeVoltageHigh = 0x05;
+constexpr unsigned kChargeVoltageStepMv = 10;
+// The charger has no state that means only "done": it reports 0 both when it
+// has ended the charge and when it does not charge. So the port takes the
+// charge as done when USB power is present, the charger has reported 0 for
+// kIdleAsks readings in a row (10 s), and the battery reads no more than
+// kRechargeMv under the voltage it is charged to. TI's BQ25620 begins to
+// charge again once the battery falls further than that, with the setting
+// that the port gives register 0x14's bit 0 (below). No charge to the end has
+// been watched on the device yet.
+constexpr unsigned kIdleAsks = 40;
+constexpr unsigned kRechargeMv = 200;
+
+// The battery voltage under which the application switches the device off.
+// The maker's firmware counts 3,300 mV as empty, from a discharge at about
+// 1,000 mA. An awake device draws far less, so its battery reads higher at
+// the same charge.
+constexpr std::uint16_t kSwitchOffUnderMv = 3400;
+// How long the card gets to finish its last command before the power goes
+// (as on the X4).
+constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
 // The charger sets bit 7 of register 0x1F while no USB power reaches it: on
 // the device the register reads 0x80 on the battery and 0x00 on a
@@ -160,6 +192,7 @@ class Metalio4PlusPowerPort final : public core::Power {
     // Retrying the gauge must leave a running charger alone.
     if (charger_ == nullptr && AddI2cPart(bus, kCharger, charger_)) {
       chargerSetUp_ = SetUpCharger();
+      ReadChargeVoltage();
       StartAskingCharger();
     }
     ready_ = gauge_.Start(bus);
@@ -203,10 +236,29 @@ class Metalio4PlusPowerPort final : public core::Power {
   // directly before putting an unattended device to sleep.
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return ReadSupply() == Supply::kBattery; }
 
-  // Of the charger's states, none is known to mean that the charge is done
-  // (ChargerStateName()), and no run has measured the battery yet.
-  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  // kIdleAsks says how the port tells that the charge is done. Once it is, it
+  // stays done until the charger charges again or USB power goes.
+  [[nodiscard]] bool ChargeDone() noexcept override {
+    if (!idle_.load(std::memory_order_relaxed)) {
+      chargeDone_ = false;
+      return false;
+    }
+    const std::int64_t now = esp_timer_get_time();
+    if (chargeDone_ || chargeVoltageMv_ == 0 || now < nextDoneLookUs_) {
+      return chargeDone_;
+    }
+    nextDoneLookUs_ = now + static_cast<std::int64_t>(kAskChargerEveryUs);
+    std::uint16_t millivolts = 0;
+    if (gauge_.Millivolts(millivolts) && unsigned{millivolts} + kRechargeMv >= chargeVoltageMv_) {
+      chargeDone_ = true;
+      esp_rom_printf("Metalio 4 Plus: charger: the charge is done: the battery reads %u mV, charged to %u mV\n",
+                     unsigned{millivolts}, chargeVoltageMv_);
+    }
+    return chargeDone_;
+  }
+  // No run has measured the battery yet (docs/metalio4plus.md, Power).
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
@@ -277,8 +329,16 @@ class Metalio4PlusPowerPort final : public core::Power {
     }
   }
 
-  // The port cannot switch the device off yet (above), so it stays on.
-  void SwitchOff() noexcept override {}
+  // Leaves the device on while USB power is present, as the T5's port does:
+  // the battery is then charging.
+  void SwitchOff() noexcept override {
+    vTaskDelay(kBeforeOff);
+    if (!IsMetalio4Plus() || !ConfirmOnBattery()) {
+      return;
+    }
+    PulseMetalio4PlusOff();
+    esp_rom_printf("Metalio 4 Plus: the pulses did not switch the board off\n");
+  }
 
   ChargerReport Charger() noexcept {
     ChargerReport report;
@@ -385,6 +445,17 @@ class Metalio4PlusPowerPort final : public core::Power {
     return (unsigned{flags} & kNoInput) == 0 ? Supply::kUsb : Supply::kBattery;
   }
 
+  // Reads the voltage the charger charges the battery to; 0 if it does not
+  // answer.
+  void ReadChargeVoltage() noexcept {
+    std::uint8_t low = 0;
+    std::uint8_t high = 0;
+    if (ReadCharger(kChargeVoltageLow, low) && ReadCharger(kChargeVoltageHigh, high)) {
+      const unsigned steps = ((unsigned{high} & 0x0FU) << 5U) | (unsigned{low} >> 3U);
+      chargeVoltageMv_ = steps * kChargeVoltageStepMv;
+    }
+  }
+
   bool WriteCharger(std::uint8_t reg, std::uint8_t value) noexcept {
     const std::array<std::uint8_t, 2> bytes = {reg, value};
     return charger_ != nullptr &&
@@ -460,6 +531,13 @@ class Metalio4PlusPowerPort final : public core::Power {
     }
     const bool present = supply == Supply::kUsb;
     external_.store(present, std::memory_order_relaxed);
+    // Whether the charger has been idle on USB power for long enough. A
+    // failed read begins the count again.
+    std::uint8_t status = 0;
+    const bool idle =
+        present && ReadCharger(kChargerStatus, status) && ((unsigned{status} >> kChargingShift) & kChargingMask) == 0;
+    idleAsks_ = idle ? std::min(idleAsks_ + 1, kIdleAsks) : 0;
+    idle_.store(idleAsks_ == kIdleAsks, std::memory_order_relaxed);
     if (present != usbConnected_) {
       ConnectMetalio4PlusUsb(present);
       usbConnected_ = present;
@@ -483,6 +561,16 @@ class Metalio4PlusPowerPort final : public core::Power {
   // Written by the timer's task and read by the loop's. Nothing else depends
   // on it, so it needs no ordering.
   std::atomic<bool> external_{false};
+  // The same, for whether the charger has reported on USB power that it does
+  // not charge for kIdleAsks readings in a row, and how many it has been.
+  // Only AskCharger() reads or changes the count.
+  std::atomic<bool> idle_{false};
+  unsigned idleAsks_ = 0;
+  // ChargeDone()'s: its answer, when it reads the battery next, and the
+  // voltage the charger charges to, which Start() reads.
+  bool chargeDone_ = false;
+  std::int64_t nextDoneLookUs_ = 0;
+  unsigned chargeVoltageMv_ = 0;
   // Whether the socket is connected. IsMetalio4Plus() connected it; after
   // that, only AskCharger() reads or changes it, first in the task that
   // calls Start() and then in the timer's task, which starts after that

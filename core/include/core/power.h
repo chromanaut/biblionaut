@@ -129,6 +129,12 @@ class Power {
   // Start().
   [[nodiscard]] virtual const BatteryModel* Model() noexcept = 0;
 
+  // The battery's voltage, in millivolts, under which the application
+  // switches the device off by itself (reader/app.h); 0 where it does not.
+  // It needs no Start(). Only a port whose SwitchOff() works, or whose
+  // device can sleep, returns a voltage: the application stops either way.
+  [[nodiscard]] virtual std::uint16_t SwitchOffUnderMv() noexcept = 0;
+
   // The light sleep done so far (PowerMode::kLightSleep).
   [[nodiscard]] virtual SleepStats Sleeping() noexcept = 0;
 
@@ -146,7 +152,8 @@ class Power {
 
   // Switches the device off. On a device running from its battery this
   // does not return, and nothing runs again until someone presses its Power
-  // button, which starts the device from scratch. Close files first.
+  // button, which starts the device from scratch. Close files first. Where
+  // it does return, the device is still on.
   virtual void SwitchOff() noexcept = 0;
 
  protected:

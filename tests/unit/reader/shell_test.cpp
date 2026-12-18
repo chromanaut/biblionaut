@@ -37,6 +37,7 @@ void Settle(Fixture& fixture, Shell& shell) {
     ASSERT_EQ(screen.Resting(), book.Resting());
     ASSERT_EQ(screen.WorkWaiting(), book.WorkWaiting());
     ASSERT_EQ(screen.Idle(), book.Idle());
+    ASSERT_EQ(screen.SleepAfterUs(), book.SleepAfterUs());
     quiet = !fixture.display.busy && !shell.WorkWaiting() ? quiet + 1 : 0;
   }
   ASSERT_GT(quiet, 5) << "never settled";

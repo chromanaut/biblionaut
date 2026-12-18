@@ -13,6 +13,7 @@
 #include "core/byte_map.h"
 #include "core/endian.h"
 #include "core/frame.h"
+#include "core/haptics.h"
 #include "core/start.h"
 #include "core/trace_stream.h"
 #include "crash_fakes.h"
@@ -34,12 +35,14 @@ namespace bn::test {
 // includes this header links the hardware layer.
 struct AppFixture {
   AppFixture() = default;
+  explicit AppFixture(core::Haptics& motor) : haptics(&motor) {}
   // A device whose heap allocates that much PSRAM for an ordinary request, and
   // which has a row of buttons below the page, or not.
   explicit AppFixture(std::size_t psram, bool buttons = false) : heapPsramBytes(psram), buttonRow(buttons) {}
 
   std::size_t heapPsramBytes = 0;  // None, as on an X4.
   bool buttonRow = false;
+  core::Haptics* haptics = nullptr;
   test::FakeClock clock;
   test::FakeSync sync;
   test::FakeSink sink;
@@ -61,6 +64,7 @@ struct AppFixture {
                                    .storage = storage,
                                    .fonts = fonts,
                                    .power = power,
+                                   .haptics = haptics,
                                    .buttonRow = buttonRow,
                                    .startCause = core::StartCause::kWatchdog,
                                    .heapPsramBytes = heapPsramBytes}};

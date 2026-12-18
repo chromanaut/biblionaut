@@ -7,6 +7,7 @@
 #include "core/clock.h"
 #include "core/crash.h"
 #include "core/display.h"
+#include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/memory_probe.h"
@@ -137,6 +138,12 @@ core::Power& SystemPower() noexcept;
 // desktop, a device that has a light (hw/desktop/device_profile.h) has one
 // that keeps the level it is set to and lights nothing.
 core::Light* SystemLight() noexcept;
+
+// The vibration motor (core/haptics.h); null on a device without one that the
+// firmware drives. Only the Metalio E-Ink 4 Plus's is driven so far, and its
+// input buzzes it as a finger lands on a control (metalio4plus/input.cpp). No
+// device that the desktop simulates has one.
+core::Haptics* SystemHaptics() noexcept;
 
 // Whether Back, Confirm, Left and Right stand in a row below the page, in that
 // order from the left, each under about a quarter of the page's width, as the

@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
@@ -32,6 +33,7 @@
 //     Alignment         left, as in the book, justified
 //   Sleep screen        the book's cover, a band over the page, a plain page
 //   Light               on a device with a front light: a page with a slider
+//   Vibration           on a device with a vibration motor: on, off
 //   Books               the books on the card
 //
 // The menu holds none of what the reader chose. It requests that from the
@@ -61,7 +63,9 @@
 // a control are one choice.
 //
 // The menu sets the light at each change of its slider, as the finger slides,
-// at once: the light is what the reader watches while sliding.
+// at once: the light is what the reader watches while sliding. It turns the
+// vibration on or off as the reader chooses, at once, so that the next touch
+// shows what was chosen.
 
 namespace bn::reader {
 
@@ -90,6 +94,7 @@ class BookMenu final : private MenuSource {
   enum List : std::uint8_t {
     kTop,
     kSleep,
+    kVibration,
     kBooks,
     kContents,
   };
@@ -144,6 +149,9 @@ class BookMenu final : private MenuSource {
     // Keeps the position that the reader left the light's slider at, from 0
     // to core::kLightMost. The menu has set the light already.
     virtual void MenuKeepLight(std::uint8_t position) noexcept = 0;
+    // Keeps whether a touch buzzes the vibration motor. The menu has turned
+    // the buzz on or off already.
+    virtual void MenuKeepVibration(bool on) noexcept = 0;
 
    protected:
     ~Owner() = default;  // Never destroyed through the interface.
@@ -166,6 +174,9 @@ class BookMenu final : private MenuSource {
   // The device's front light, or null if it has none: the top list then has
   // no Light. The light outlasts the menu.
   void UseLight(core::Light* light) noexcept { light_ = light; }
+  // The device's vibration motor, or null if it has none: the top list then
+  // has no Vibration. The motor outlasts the menu.
+  void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
   // Opens the menu at its top list.
   void Open() noexcept;
@@ -262,8 +273,8 @@ class BookMenu final : private MenuSource {
   std::string_view MenuVerb(std::uint16_t list) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each item of the top list is, where the book may have no table of
-  // contents and the device no light.
-  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kBooks };
+  // contents and the device no light or vibration motor.
+  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kVibration, kBooks };
   TopItem TopItemAt(std::size_t index) const noexcept;
 
   // What a touch at `across` and `down`, in thousandths of the page, lands
@@ -313,6 +324,8 @@ class BookMenu final : private MenuSource {
   // Whether the top list has Contents, which Open() decides, so that the top
   // list keeps its items while the menu is open.
   bool hasContents_ = false;
+  // The vibration motor.
+  core::Haptics* haptics_ = nullptr;
 
   // The front light. The page of controls that the menu shows, if it shows one,
   // whether the panel has shown it since it opened, and whether it changed while

@@ -107,6 +107,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
   void MenuKeepLight(std::uint8_t position) noexcept override { static_cast<void>(position); }
+  void MenuKeepVibration(bool on) noexcept override { static_cast<void>(on); }
 
  private:
   const ScreenSource& source_;

@@ -66,6 +66,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
   settings.sleepScreen = SleepScreen::kBand;
   settings.light = 40;
+  settings.vibration = false;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -80,8 +81,9 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(U16(bytes, 16), 16U);
   EXPECT_EQ(std::string(bytes.begin() + 18, bytes.begin() + 34), "/books/Dune.epub");
   EXPECT_EQ(bytes[273], 41);  // The light's position, plus one.
+  EXPECT_EQ(bytes[274], 1);   // The vibration off.
   for (std::size_t i = 34; i < 508; ++i) {
-    if (i != 273) {
+    if (i != 273 && i != 274) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -142,6 +144,34 @@ TEST(SettingsFile, KeepsTheLightsPositionFromNoneToItsMostAndReadsAnyOtherByteAs
     FAIL() << "no settings read";
   }
   EXPECT_EQ(read->light, std::nullopt);
+}
+
+TEST(SettingsFile, KeepsTheVibrationOnOffOrNoneAndReadsAnyOtherByteAsNone) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  for (const std::optional<bool> vibration :
+       {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+    // A new file each time, whose first slot holds the settings.
+    SettingsFixture fixture;
+    settings.vibration = vibration;
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+    EXPECT_EQ(fixture.OnCard()[274], !vibration ? 0 : *vibration ? 2 : 1);
+  }
+  // A byte past on read from the card is none, as is the zero of a file that
+  // a firmware without the byte wrote.
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  bytes[274] = 3;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(read->vibration, std::nullopt);
+  settings.vibration.reset();
+  EXPECT_EQ(read, settings);
 }
 
 TEST(SettingsFile, KeepsNoBookWhosePathIsTooLong) {

@@ -12,6 +12,7 @@
 
 #include "core/light.h"
 #include "draw/font.h"
+#include "haptics_fakes.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/book_viewer.h"
@@ -20,7 +21,7 @@
 #include "stream_fakes.h"
 #include "viewer_fixture.h"
 
-// The settings that the book viewer keeps, and the light.
+// The settings that the book viewer keeps, the light and the vibration.
 
 namespace {
 
@@ -445,6 +446,44 @@ TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
     FAIL() << "no settings read";
   }
   EXPECT_EQ(kept->light, std::optional<std::uint8_t>(50));
+}
+
+// ---- The vibration ----
+
+TEST(BookViewer, KeepsTheVibrationInItsSettingsAndTurnsItOnOrOffAsItStarts) {
+  bn::test::FakeHaptics haptics;
+  Fixture fixture;
+  fixture.haptics = &haptics;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // With no settings, the buzz stays as the device started it.
+  EXPECT_TRUE(haptics.sets.empty());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Choose({"Vibration", "Off"})) << fixture.AllLines();
+  EXPECT_FALSE(haptics.on);
+  EXPECT_TRUE(fixture.Said("book: vibration chosen: off")) << fixture.AllLines();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
+
+  // The next start turns the buzz off, as kept.
+  bn::test::FakeHaptics next;
+  fixture.haptics = &next;
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("; vibration off")) << fixture.AllLines();
+  EXPECT_EQ(next.sets, std::vector<bool>{false});
+
+  // A device without a motor keeps the choice in the settings it saves.
+  fixture.haptics = nullptr;
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  bn::reader::SettingsFile file(fixture.storage);
+  const auto kept = file.Read(bn::reader::kSettingsPath);
+  if (!kept) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(kept->vibration, std::optional<bool>(false));
 }
 
 }  // namespace

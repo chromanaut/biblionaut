@@ -19,6 +19,7 @@
 #include "crash_fakes.h"
 #include "display_fakes.h"
 #include "font_image.h"
+#include "haptics_fakes.h"
 #include "hw/plane_panel.h"
 #include "hw/trace_ids.h"
 #include "input_fakes.h"
@@ -437,7 +438,8 @@ TEST(App, StartsStorageAndReportsWhetherItStarted) {
 
 TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {
   using Op = bn::test::FakeDisplay::Op;
-  AppFixture fixture;
+  bn::test::FakeHaptics motor;
+  AppFixture fixture(motor);
   fixture.display.present = true;
   fixture.power.canSleep = true;
   fixture.app.Start();
@@ -452,9 +454,11 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {
   EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 0u);
   EXPECT_EQ(fixture.power.sleeps, 0);
   EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_TRUE(motor.on);
 
   fixture.input.PressAndHold(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(50'000);
+  EXPECT_FALSE(motor.on) << "touches must stop buzzing as the panel goes to sleep";
   // The panel's voltages are on after the first picture, so the application
   // turns them off first.
   EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 1u);
@@ -469,6 +473,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {
   EXPECT_EQ(fixture.power.sleeps, 1);
   EXPECT_TRUE(fixture.app.Asleep());
   EXPECT_TRUE(fixture.app.Idle());
+  EXPECT_FALSE(motor.on);
   // The application sent the trace before it slept, and the trace includes the
   // time from the press to sleep.
   int traced = 0;

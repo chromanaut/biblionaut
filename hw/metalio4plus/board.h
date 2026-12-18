@@ -27,8 +27,14 @@
 // the board off (P13), and carries the clock's interrupt (P16).
 //
 // The expander keeps its registers while the processor restarts, so the
-// TPS65185 may still be awake when this firmware starts, as the maker's
-// firmware or a crash left it.
+// TPS65185 may still be awake when this firmware starts, and the motor may
+// still be running, as the maker's firmware or a crash left them.
+//
+// Three tasks change lines of the expander's port 0: the panel's task its
+// TPS65185 lines, the input's timer the motor's, and the power port the
+// lines it parks for sleep. Each change reads the port and writes it back
+// with its own lines changed, so each holds one lock from the read to the
+// write, and no change undoes another.
 
 namespace bn::hw {
 
@@ -40,8 +46,10 @@ namespace bn::hw {
 // When it detects the board, it puts the TPS65185 to sleep, so that the
 // panel stays without power: it lowers VCOM_CTRL and PWRUP and, if WAKEUP
 // was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does
-// (the TPS65185's datasheet, section 8.4). It changes no other line of the
-// expander. Call it first from one task, before other tasks can call it.
+// (the TPS65185's datasheet, section 8.4). It also switches the vibration
+// motor off (kMotor), which a restart in the middle of a buzz would
+// otherwise leave running. It changes no other line of the expander. Call it
+// first from one task, before other tasks can call it.
 bool IsMetalio4Plus() noexcept;
 
 // The I2C bus, once IsMetalio4Plus() has detected the board; null if it has
@@ -58,6 +66,18 @@ inline constexpr unsigned kTpsWakeUp = 0x04U;       // P02.
 // board was not detected or the expander did not take the change. Only the
 // panel's power (metalio4plus/panel.h) calls it, from one task.
 [[nodiscard]] bool SetMetalio4PlusPanelLines(unsigned lines) noexcept;
+
+// The vibration motor's line on the expander's port 0, high while the motor
+// runs, as the maker's firmware drives it.
+inline constexpr unsigned kMotor = 0x08U;  // P03.
+
+// Switches the vibration motor on or off, and leaves the port's other lines
+// as they are. Returns false if the board was not detected, if the expander
+// did not take the change, or if `on` asks to switch the motor on while the
+// board is parked for sleep (ParkMetalio4PlusForSleep()), which holds the
+// motor off. The input calls it before starting its timer and then only
+// from the timer (metalio4plus/input.cpp).
+[[nodiscard]] bool SetMetalio4PlusMotor(bool on) noexcept;
 
 // The keys on the expander's port 1, as bits of the port: each reads low
 // while it is pressed.
@@ -103,10 +123,10 @@ void ConnectMetalio4PlusUsb(bool connect) noexcept;
 // Only the first call parks the board; a call while it is parked, as after a
 // wake that is not for the power button, returns what the first call did.
 // UnparkMetalio4PlusAfterSleep() restores the expander's lines as the first
-// call found them, then wakes the touch controller with a reset and waits up
-// to 2.5 s for its chip ID, since the firmware looks for the controller only
-// once, as it starts. On the device the controller returned it 1.58 s after
-// a reset. It returns false if the expander did not take the change or the
+// call found them, except the motor's, which stays off, then wakes the touch
+// controller with a reset and waits up to 2.5 s for its chip ID, since the
+// firmware looks for the controller only once, as it starts. On the device
+// the controller returned it 1.58 s after a reset. It returns false if the expander did not take the change or the
 // touch controller did not answer. The pins stay held until the panel's
 // power and the card bus start again, as they do after a restart.
 enum class TouchPark : std::uint8_t {

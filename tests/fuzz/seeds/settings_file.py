@@ -16,12 +16,13 @@ SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFo
 
 
 def settings_slot(sequence: int, step: int, kind: int, justification: int, book: bytes,
-                  length: int | None = None, sleep: int = 0, light: int = 0) -> bytes:
+                  length: int | None = None, sleep: int = 0, light: int = 0, vibration: int = 0) -> bytes:
     """A slot of the reader's settings file, whole. `light` is the byte that
-    holds the light: its position plus one, or 0 for none."""
+    holds the light: its position plus one, or 0 for none. `vibration` is the
+    byte that holds the vibration: 1 off, 2 on, or 0 for none."""
     head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, step, kind, justification, sleep,
                                  len(book) if length is None else length) + book
-    head = head + bytes(273 - len(head)) + bytes([light])
+    head = head + bytes(273 - len(head)) + bytes([light, vibration])
     body = head + bytes(508 - len(head))
     return body + struct.pack("<I", zlib.crc32(body))
 
@@ -46,6 +47,9 @@ def make() -> None:
     seed("the-light-at-each-end", 0,
          settings_slot(1, 0, 0, 0, b"/a", light=1) + settings_slot(2, 0, 0, 0, b"/a", light=101))
     seed("a-light-past-its-most", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", light=102))
+    seed("the-vibration-off-and-on", 0,
+         settings_slot(1, 0, 0, 0, b"/a", vibration=1) + settings_slot(2, 0, 0, 0, b"/a", vibration=2))
+    seed("an-unknown-vibration", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", vibration=3))
     seed("the-sequence-numbers-wrapping", 0, settings_slot(0xFFFFFFFF, 0, 0, 0, b"/a") + settings_slot(0, 1, 1, 1, b"/b"))
     seed("a-file-cut-short", 0, first + second[:300])
     seed("other-bytes-repaired", 3, bytes(range(256)) * 4)

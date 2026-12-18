@@ -83,6 +83,7 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   viewer->PageLines(lines);
   viewer->ShowBattery(&app.Battery());
   viewer->UseLight(device.light);
+  viewer->UseHaptics(device.haptics);
   viewer->UseButtonRow(device.buttonRow);
   // An alignment asked for wins over the one the settings keep.
   if (!justify.empty()) {

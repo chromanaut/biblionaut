@@ -14,11 +14,13 @@ A start after the device has slept is a fresh start, so without the settings eve
 - **The light**, as its position from 0 to 100, once the reader has set it ([The light](book-menu.md#the-light)).
   Until then the settings keep no light, and the light starts as the device starts it, which on the T5 is the level the firmware was built with.
   A device without a light keeps the position that the settings hold, so a card moved between two devices keeps it.
+- **The vibration**, on or off, once the reader has chosen ([The vibration](book-menu.md#the-vibration)).
+  Until then the settings keep none, and the motor buzzes as the device starts it, which is on; a device without a motor keeps the choice.
 
 ## When the viewer reads and saves them
 
 The viewer decides when to read and when to save the settings, and applies those it reads.
-`SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen and the light between saves, and logs what it did.
+`SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen, the light and the vibration between saves, and logs what it did.
 
 The keeper retains the saved book path while the shelf lists the folder over one or more turns.
 Once the list is complete, the viewer uses `SavedBook()` to find the book without reading the settings again.
@@ -29,13 +31,14 @@ The viewer reads the settings once, as it starts, before it chooses the faces:
 - it lays out text at the kept size's position, or at the image's largest size if the image has fewer sizes;
 - it aligns text as kept, unless the application chose an alignment (on the desktop, `BN_BOOK_JUSTIFY`), which wins for that run, while the settings keep their own until the reader chooses an alignment in the menu;
 - it sets the light to the kept position, on a device with a light;
+- it turns the vibration on or off as kept, on a device with a vibration motor;
 - and it opens the kept book if the card still has it, and otherwise the first book, and logs that the book it had open is not on the card.
 
 Where the card has no settings, or neither of the file's slots is whole, the viewer starts as it always has: in the first book, the serif, left-aligned, and the size nearest 30 pixels.
-It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified; asleep, the cover`, followed by `; the light at 50` where they keep the light.
+It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified; asleep, the cover`, followed by `; the light at 50` where they keep the light and `; vibration off` or `; vibration on` where they keep the vibration.
 
 Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
-It then saves no settings until it has read them or the reader has chosen a book, size, typeface, alignment or sleep screen in the menu, or set the light, so that such a start does not put the first book and size over the settings.
+It then saves no settings until it has read them or the reader has chosen a book, size, typeface, alignment, sleep screen or vibration in the menu, or set the light, so that such a start does not put the first book and size over the settings.
 Once the card is back and the menu has been opened and closed, as the note that there is no card asks, the viewer reads the settings, and opens the book they name in their size, typeface and alignment.
 
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)): half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
@@ -62,23 +65,26 @@ A slot holds:
 | 16 | 2 | how many bytes the open book's path has, 0 for none |
 | 18 | 255 | the open book's path, without a terminator, then zeros |
 | 273 | 1 | the light's position plus one, 1 to 101; 0 for none kept |
-| 274 | 234 | zeros |
+| 274 | 1 | the vibration: 1 off, 2 on; 0 for none kept |
+| 275 | 233 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
+Version 2 has the vibration's byte or a zero in its place: a firmware that does not know the byte writes a zero there, which reads as none kept, and ignores the byte where another firmware wrote it.
+So the byte needs no new version, and no reader loses the settings on their card to it.
 `SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,076 bytes of flash (both measured with the firmware compiler).
 Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
-A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, and a light's byte above 101 as no light.
+A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, a light's byte above 101 as no light, and a vibration's byte above 2 as none kept.
 
 ## Tests
 
 Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
-They cover each typeface, alignment and sleep screen, a path of the most bytes and none, no light and the light at 0, 1 and 100, a slot that names an unknown typeface, alignment or sleep screen, too long a path or a light past 100, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
+They cover each typeface, alignment and sleep screen, a path of the most bytes and none, no light and the light at 0, 1 and 100, no vibration, off and on, a slot that names an unknown typeface, alignment or sleep screen, too long a path, a light past 100 or an unknown vibration, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
 
-The keeper's tests (`tests/unit/reader/settings_keeper_test.cpp`) cover what it saves, with the sleep screen and the light that the reader chose; a save with nothing changed; a card that it could not read, over which it saves nothing until the reader chooses, whatever the choice; an alignment given for one run, over settings that keep another and where there are none; and a save that fails.
+The keeper's tests (`tests/unit/reader/settings_keeper_test.cpp`) cover what it saves, with the sleep screen, the light and the vibration that the reader chose; a save with nothing changed; a card that it could not read, over which it saves nothing until the reader chooses, whatever the choice; an alignment given for one run, over settings that keep another and where there are none; and a save that fails.
 
-The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses in the menu.
+The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; the vibration likewise; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses in the menu.
 `e2e.BookViewer` checks on the desktop that the run after the one that chose another size in the menu starts in that size, where the book was left.
 
 The fuzz target `settings_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves settings over it and reads them again.

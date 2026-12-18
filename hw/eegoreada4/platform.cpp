@@ -36,6 +36,8 @@ core::Power& SystemPower() noexcept { return EegoreadA4PowerPort(); }
 
 core::Light* SystemLight() noexcept { return nullptr; }
 
+core::Haptics* SystemHaptics() noexcept { return nullptr; }
+
 bool HasButtonRow() noexcept { return false; }
 
 const char* PortName() noexcept { return DeviceFound(); }

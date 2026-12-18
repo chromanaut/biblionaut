@@ -17,7 +17,8 @@ namespace bn::reader {
 // it did. The viewer decides when to read and when to save.
 //
 // It holds the settings that nothing else in the viewer holds: what the screen
-// shows while the device sleeps, and the light's position. The viewer passes
+// shows while the device sleeps, the light's position, and whether a touch
+// buzzes the vibration motor. The viewer passes
 // the size, the typeface, the alignment and the book in force to each save.
 //
 // It saves nothing until it has read the card, or the reader has chosen
@@ -37,11 +38,12 @@ class SettingsKeeper {
   bool Known() const noexcept { return known_; }
 
   // The reader has chosen something in the menu, which the settings then keep,
-  // even over settings that could not be read. The sleep screen, the light and
-  // the alignment have functions of their own, below.
+  // even over settings that could not be read. The sleep screen, the light, the
+  // vibration and the alignment have functions of their own, below.
   void Chosen() noexcept { known_ = true; }
   void ChooseSleepScreen(SleepScreen screen) noexcept;
   void ChooseLight(std::uint8_t position) noexcept;
+  void ChooseVibration(bool on) noexcept;
   SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
 
   // The application gave the alignment for this run. The settings go on keeping
@@ -50,11 +52,11 @@ class SettingsKeeper {
   bool JustificationGiven() const noexcept { return justificationGiven_; }
   void ChooseJustification() noexcept;
 
-  // Saves `now`, with the sleep screen and the light that this keeps, and with
-  // the settings' own alignment where the one in force was given for this run.
-  // Saves nothing while Known() is false, or where nothing has changed since
-  // the settings were read or last saved. After a save that fails, the next
-  // call tries again.
+  // Saves `now`, with the sleep screen, the light and the vibration that this
+  // keeps, and with the settings' own alignment where the one in force was
+  // given for this run. Saves nothing while Known() is false, or where nothing
+  // has changed since the settings were read or last saved. After a save that
+  // fails, the next call tries again.
   void Save(ReaderSettings now) noexcept;
 
  private:
@@ -67,6 +69,8 @@ class SettingsKeeper {
   // The light's position, kept even on a device without a light, for a card
   // that moves between devices.
   std::optional<std::uint8_t> light_;
+  // Whether a touch buzzes the motor, kept even on a device without one.
+  std::optional<bool> vibration_;
   SleepScreen sleepScreen_ = SleepScreen::kCover;
   bool known_ = false;
   bool justificationGiven_ = false;

@@ -272,7 +272,7 @@ TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
   fixture.Settle();
   fixture.Go(Button::kDown);
   ASSERT_TRUE(fixture.Choose({"Books", "b-second"}));
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   fixture.Go(Button::kDown);
   // The first page with a full refresh and the next with a fast one; then the
   // menu's lists, each with a fast one; then the other book's first page with a
@@ -428,10 +428,10 @@ TEST(BookViewer, GoesFromBookToBookAndBackToTheFirstWhereItWasLeft) {
   fixture.storage.Put("/books/._b", {1, 2, 3});
   fixture.Start();
   fixture.Settle();
-  ASSERT_EQ(fixture.viewer->Books().size(), 2U);
+  ASSERT_EQ(fixture.CardBooks().size(), 2U);
   fixture.Go(Button::kDown);
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   ASSERT_EQ(fixture.viewer->Glyphs().size(), 2U);
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSerif, 30) + 3);
@@ -442,7 +442,7 @@ TEST(BookViewer, GoesFromBookToBookAndBackToTheFirstWhereItWasLeft) {
   // passed.
   EXPECT_EQ(fixture.LeftAt("a"), "chapter 1 at 9+0");
   ASSERT_TRUE(fixture.Choose({"Books", "a"}));
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
   EXPECT_EQ(fixture.viewer->Shown(), 4U);
@@ -533,7 +533,7 @@ TEST(BookViewer, YieldsWhileListingAndCountsFilesItSkipsAgainstTheLimit) {
   EXPECT_EQ(fixture.storage.failListingAfter, 24);
   EXPECT_TRUE(fixture.shell->WorkWaiting());
   EXPECT_FALSE(fixture.shell->Idle());
-  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_TRUE(fixture.viewer->BookName().empty());
 
   // One slow read uses the time budget before the entry limit.
   const auto step = fixture.clock.step;
@@ -541,9 +541,9 @@ TEST(BookViewer, YieldsWhileListingAndCountsFilesItSkipsAgainstTheLimit) {
   fixture.shell->Tick();
   fixture.clock.step = step;
   EXPECT_EQ(fixture.storage.failListingAfter, 23);
-  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_TRUE(fixture.viewer->BookName().empty());
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub"}));
+  EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.storage.directoryOpens, fixture.storage.directoryCloses);
 }
@@ -557,12 +557,11 @@ TEST(BookViewer, AMenuPressDuringListingWaitsForTheCompleteList) {
   fixture.clock.step = BookViewer::kSliceUs;
   fixture.Start();
   fixture.clock.step = step;
-  ASSERT_TRUE(fixture.viewer->Books().empty());
+  ASSERT_TRUE(fixture.viewer->BookName().empty());
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub", "b.epub"}));
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
 }
 
 TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
@@ -576,7 +575,7 @@ TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
   EXPECT_EQ(fixture.storage.directoryCloses, 1);
-  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_TRUE(fixture.viewer->BookName().empty());
   EXPECT_FALSE(fixture.viewer->HasPage());
 }
 
@@ -589,13 +588,13 @@ TEST(BookViewer, ReportsAFailedFolderReadAndRetriesOnConfirm) {
   fixture.Start();
   ASSERT_EQ(fixture.storage.directoryCloses, 0);
   fixture.Settle();
-  EXPECT_TRUE(fixture.viewer->Books().empty());
+  EXPECT_TRUE(fixture.CardBooks().empty());
   EXPECT_FALSE(fixture.viewer->HasPage());
   ASSERT_NE(fixture.shell->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("library: Cannot read books folder")) << fixture.AllLines();
   fixture.storage.failListingAfter = -1;
   fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->Books().size(), 2U);
+  EXPECT_EQ(fixture.CardBooks().size(), 2U);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
 }
@@ -789,7 +788,7 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
                                       "chapter 1 at 0+0"}));
   // The buttons and the menu then work as usual.
   ASSERT_TRUE(fixture.Choose({"Books", "a"}));
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
 }
 
 TEST(BookViewer, SortsTheBooksByNameInWhicheverOrderTheCardListsThem) {
@@ -800,7 +799,7 @@ TEST(BookViewer, SortsTheBooksByNameInWhicheverOrderTheCardListsThem) {
   fixture.storage.listBackwards = true;
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub", "b.epub", "c.epub"}));
+  EXPECT_EQ(fixture.CardBooks(), (std::vector<std::string>{"a.epub", "b.epub", "c.epub"}));
   EXPECT_TRUE(fixture.Said("book: a.epub: 1 chapter"));
 }
 

@@ -6,27 +6,48 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "core/input.h"
+#include "core/storage.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_menu.h"
+#include "reader/book_shelf.h"
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
 #include "reader/menu.h"
+#include "reader/row_spots.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::reader {
 
-void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std::size_t> current, std::uint16_t margin,
-                          bool touch, bool hints, core::StorageStatus status) noexcept {
-  status_ = status;
-  list_.Set(books, current);
+namespace {
+
+// How long a turn of the loop may list the books folder for, and how many of
+// its entries at most, counting those the shelf skips.
+constexpr std::uint64_t kListingUs = 20'000;
+constexpr std::size_t kEntriesATurn = 16;
+
+}  // namespace
+
+LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, core::TraceStream& stream) noexcept
+    : desk_(desk), shelf_(shelf), clock_(clock), stream_(stream) {
+  name_.reserve(core::Storage::kMaxPath);
+}
+
+void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
+  list_.Clear();
+  chosen_ = false;
   margin_ = margin;
-  frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = current.has_value()};
+  frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = open};
   count_ = 0;
+  listings_ = 0;
+  drawDue_ = false;
   done_ = false;
+  empty_ = false;
   down_ = false;
   sleep_ = SleepStage::kAwake;
   layout::ReadingChoices choices;
@@ -42,8 +63,110 @@ void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std:
       return;
     }
   }
-  menu_.Open(0);
-  Draw();
+  // The books of the page that holds the open book, whichever of its rows
+  // the book is in, or of the first page.
+  using From = BookShelf::Window::From;
+  constexpr std::size_t kRows = RowSpots::kMostRows;
+  entering_ = true;
+  if (open && !shelf_.Name().empty()) {
+    BeginListing({.from = From::kName, .name = shelf_.Name(), .before = kRows - 1, .after = kRows});
+  } else {
+    BeginListing({.from = From::kStart, .after = kRows});
+  }
+}
+
+void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
+  list_.Forget();
+  shelf_.BeginList(window);
+  listing_ = true;
+  listingSince_ = clock_.NowUs();
+  ++listings_;
+}
+
+void LibraryScreen::ListSome() noexcept {
+  const std::uint64_t until = clock_.NowUs() + kListingUs;
+  for (std::size_t entry = 0; entry < kEntriesATurn; ++entry) {
+    if (const std::optional<core::StorageStatus> status = shelf_.ListStep()) {
+      Listed(*status);
+      return;
+    }
+    if (clock_.NowUs() >= until) {
+      return;
+    }
+  }
+}
+
+void LibraryScreen::Listed(core::StorageStatus status) noexcept {
+  listing_ = false;
+  status_ = status;
+  const bool entering = entering_;
+  entering_ = false;
+  if (status != core::StorageStatus::kOk) {
+    list_.Clear();
+    drawDue_ = true;
+    return;
+  }
+  const std::vector<std::string>& names = shelf_.Listed();
+  list_.Set(shelf_.Books(), shelf_.ListedFirst(), names, shelf_.OpenPlace());
+  LogLine line;
+  line.Text("library: listed ");
+  if (shelf_.Books() == 0) {
+    line.Text("0 books");
+  } else if (names.empty()) {
+    line.Text("none of ").Number(shelf_.Books()).Text(" books");
+  } else {
+    line.Text("books ").Number(shelf_.ListedFirst() + 1).Text(" to ").Number(shelf_.ListedFirst() + names.size());
+    line.Text(" of ").Number(shelf_.Books());
+  }
+  line.Text(" in ").Number((clock_.NowUs() - listingSince_) / 1000).Text(" ms");
+  stream_.SendText(line.View());
+  if (shelf_.Books() == 0) {
+    drawDue_ = true;
+    return;
+  }
+  if (entering) {
+    // A change of case can move the open book outside the old window.
+    // Try its new spelling once, even if the folder changes again.
+    if (listings_ == 1 && !shelf_.OpenPlace() && !shelf_.OtherSpelling().empty()) {
+      constexpr std::size_t kRows = RowSpots::kMostRows;
+      entering_ = true;
+      BeginListing({.from = BookShelf::Window::From::kName,
+                    .name = shelf_.OtherSpelling(),
+                    .before = kRows - 1,
+                    .after = kRows});
+      return;
+    }
+    menu_.Open(0);
+  } else {
+    menu_.MarkAt(menu_.Mark());
+  }
+  ShowMark();
+}
+
+void LibraryScreen::ShowMark() noexcept {
+  const Menu::Page page = menu_.PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, frame_));
+  if (list_.Holds(page.first, page.count)) {
+    drawDue_ = true;
+    return;
+  }
+  // Each listing keeps the most rows that a page can have. The pages before
+  // and after the one shown begin next to a book whose name the list holds.
+  using From = BookShelf::Window::From;
+  constexpr std::size_t kRows = RowSpots::kMostRows;
+  const std::size_t end = page.first + page.count;
+  if (page.first == 0) {
+    BeginListing({.from = From::kStart, .after = kRows});
+  } else if (end >= list_.MenuCount(0)) {
+    BeginListing({.from = From::kEnd, .before = kRows});
+  } else if (const std::string_view before = list_.NameAt(page.first - 1); !before.empty()) {
+    BeginListing({.from = From::kPastName, .name = before, .after = kRows});
+  } else if (const std::string_view after = list_.NameAt(end); !after.empty()) {
+    BeginListing({.from = From::kName, .name = after, .before = kRows});
+  } else {
+    // Only where the books changed while the library listed them.
+    menu_.MarkAt(0);
+    BeginListing({.from = From::kStart, .after = kRows});
+  }
 }
 
 MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
@@ -51,7 +174,7 @@ MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
 }
 
 MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
-  return {.label = std::string(BookMenu::BookLabel(books_[index]))};
+  return {.label = std::string(BookMenu::BookLabel(NameAt(index)))};
 }
 
 MenuAfter LibraryList::MenuChoose(std::uint16_t, std::size_t index) {
@@ -106,14 +229,15 @@ void LibraryScreen::Sleep() noexcept {
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && sleep_ == SleepStage::kAwake && !done_ && count_ == 0 && !desk_.display.Busy();
+  return !showing_ && !listing_ && !drawDue_ && sleep_ == SleepStage::kAwake && !done_ && count_ == 0 &&
+         !desk_.display.Busy();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  return showing_ ? desk_.panel.WorkWaiting() : count_ != 0 || sleep_ != SleepStage::kAwake;
+  return showing_ ? desk_.panel.WorkWaiting() : listing_ || drawDue_ || count_ != 0 || sleep_ != SleepStage::kAwake;
 }
 
 void LibraryScreen::PanelFailed() noexcept {
@@ -150,6 +274,16 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
+  // The library lists the books while the panel refreshes.
+  if (listing_ && sleep_ != SleepStage::kAwake) {
+    shelf_.CancelList();
+    listing_ = false;
+    entering_ = false;
+  }
+  if (listing_) {
+    ListSome();
+    return;
+  }
   if (desk_.panel.Busy(now)) {
     if (desk_.panel.Failed()) {
       PanelFailed();
@@ -167,6 +301,11 @@ void LibraryScreen::Tick() noexcept {
     if (desk_.display.Sleep() || desk_.display.Failed()) {
       sleep_ = SleepStage::kAsleep;
     }
+    return;
+  }
+  if (drawDue_) {
+    drawDue_ = false;
+    Draw();
     return;
   }
   if (const auto event = NextInput()) {
@@ -204,11 +343,22 @@ void LibraryScreen::Take(const core::InputEvent& event) noexcept {
   }
   if (result == Menu::Result::kClosed) {
     last_ = event;
+    empty_ = list_.MenuCount(0) == 0;
+    // A row chosen is on the page drawn, whose books the list holds.
+    if (const std::optional<std::size_t> index = list_.Chosen()) {
+      name_ = list_.NameAt(*index);
+      chosen_ = true;
+    }
     desk_.Release();
     list_.Clear();
+    shelf_.ForgetListed();
     done_ = true;
   } else if (changed || result != Menu::Result::kNothing) {
-    Draw();
+    ShowMark();
+    if (drawDue_) {
+      drawDue_ = false;
+      Draw();
+    }
   }
 }
 

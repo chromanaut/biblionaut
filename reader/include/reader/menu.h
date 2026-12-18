@@ -106,9 +106,11 @@ class MenuSource {
  public:
   virtual std::string MenuTitle(std::uint16_t list) const = 0;
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
-  // What an item is, and the text that its row shows. The menu asks what every
-  // item of a list is to divide the list into pages, and for the text only of
-  // the rows that it draws.
+  // The initial mark, by default the first current option or the first row.
+  virtual std::size_t MenuMark(std::uint16_t list) const;
+  // A list of single-line rows can be divided into pages without visiting its items.
+  virtual bool MenuSingleLine(std::uint16_t /*list*/) const { return false; }
+  // What an item is, and the text of a row the drawer shows.
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;
   // What select does to the list's items, for the hint over its button.
@@ -156,14 +158,16 @@ class Menu {
   std::uint16_t List() const noexcept { return levels_[depth_ - 1].list; }
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Mark() const noexcept { return levels_[depth_ - 1].mark; }
+  // Moves the mark to the item `index` of the list shown, or to its last item
+  // where it has no such item. Does nothing while the menu is closed.
+  void MarkAt(std::size_t index) noexcept;
   // The room that rows have on a page, which the drawer measures each time it
   // draws the menu. Until then, every list is one page.
   void UseRoom(const MenuRoom& room) noexcept { room_ = room; }
   // The page of the list that holds the mark: its first item and how many it
   // has; which page it is, from 0, and of how many; and the first items of the
   // pages before and after it, wrapping around the list. A page holds as many
-  // of the items after its first as fit in the room. Asks what every item of
-  // the list is.
+  // of the items after its first as fit in the room.
   struct Page {
     std::size_t first = 0;
     std::size_t count = 0;

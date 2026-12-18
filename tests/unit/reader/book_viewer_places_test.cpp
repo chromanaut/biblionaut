@@ -98,8 +98,8 @@ TEST(BookViewer, OpensABookWhereItWasLeftAtTheNextStart) {
 
   fixture.StartAgain();
   // The folder of places is not a book.
-  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a.epub", "b.epub"}));
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.CardBooks(), (std::vector<std::string>{"a.epub", "b.epub"}));
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 9+0");
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 2 at 9+0"}));
   EXPECT_TRUE(fixture.Said("book: where it was left: chapter 2 at 9+0")) << fixture.AllLines();

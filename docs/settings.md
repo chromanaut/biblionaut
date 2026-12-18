@@ -25,12 +25,10 @@ A start after the device has slept is a fresh start, so without the settings eve
 The viewer decides when to read and when to save the settings, and applies those it reads.
 `SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen, the light, its warmth and the vibration between saves, and logs what it did.
 
-The keeper retains the saved book path while the shelf lists the folder over one or more turns.
-Once the list is complete, the shell passes `SavedBook()` to [the shelf](book-shelf.md) to find the book without reading the settings again.
-If the folder read fails, the keeper retains the path for the next listing.
-If the settings read also failed, the viewer tries to read them again before the shell lists the folder again.
+At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
+A retry from the library follows the same steps, even if the previous card's settings were readable.
 
-The viewer reads the settings once, as it starts, before it chooses the faces:
+The settings affect startup in the following ways.
 
 - it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;
 - it lays out text at the kept size's position, or at the image's largest size if the image has fewer sizes;
@@ -51,7 +49,8 @@ The shell then opens the saved book if it finds it, or shows the library.
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)): half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
 It saves them only if they differ from the settings it read or last saved, so turning pages writes nothing more, and a choice in the menu is saved with the first page shown after it.
 It logs that it saved them and how long saving took, or why it could not, and then tries again at the next save.
-With no book listed, as when there is no card, it saves nothing, so that the settings keep naming the book.
+With no book chosen, it saves nothing.
+On a library retry the viewer discards the old book and cached settings before it reads the card again, preserving any alignment the application supplied for this run.
 On a tour the viewer neither reads nor saves the settings, so that every tour is the same.
 
 ## The file

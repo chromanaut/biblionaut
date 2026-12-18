@@ -63,7 +63,11 @@ On the T5, PaperS3 and Metalio E-Ink 4 Plus, the book viewer's menu passes each 
 - **A list longer than a page has room for** appears one page of its items at a time, the page that holds the mark (`Menu::ShownPage()`).
   Each page holds as many of the items after the page before it as fit, so a page of rows with second lines holds fewer.
   The drawer measures the room for rows each time it draws the menu, and the menu keeps it (`Menu::UseRoom()`), so that two presses of Right before the panel shows the first turn two pages.
-  To divide a list, the menu asks what every item is, but reads no item's text.
+  A screen that reads the text of a list's items a page at a time, as the [library](screens.md#the-library) does, measures that room before it draws (`MenuDrawer::ListRoom()`), finds which page holds the mark (`Menu::PageIn()`), and reads that page's items first.
+  `Menu::MarkAt()` moves the mark to an item, for a screen whose list changed under it.
+  For lists whose rows all have one line (`MenuSingleLine()`), the menu calculates page boundaries directly from the row height and the number of items.
+  Other lists need a height check for each item.
+  Neither calculation reads the labels.
 - **A list that gets shorter** while it is shown keeps its mark within it.
 
 ## Drawing a menu

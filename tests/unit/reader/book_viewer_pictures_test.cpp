@@ -112,7 +112,7 @@ TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifi
   EXPECT_EQ(said[2], "book: picture 1 of 1, 40x30: from the cache");
   EXPECT_TRUE(fixture.Said("book: 3 pictures on the page, ready in ")) << fixture.AllLines();
   // The menu's only book is this one, which the menu opens again.
-  EXPECT_EQ(fixture.viewer->Books().size(), 1U);
+  EXPECT_EQ(fixture.CardBooks().size(), 1U);
   ASSERT_TRUE(fixture.Choose({"Books", "book"}));
   EXPECT_EQ(fixture.LinesThatBegin("book: book.epub: ").size(), 2U) << fixture.AllLines();
 }

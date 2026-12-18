@@ -1,5 +1,6 @@
 #include "reader/menu.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -18,16 +19,18 @@ void Menu::Enter(std::uint16_t list) noexcept {
   }
   Level& level = levels_[depth_++];
   level.list = list;
-  level.mark = 0;
-  // Puts the mark on the option in force, if the list has one.
-  const std::size_t count = source_.MenuCount(list);
+  level.mark = source_.MenuMark(list);
+}
+
+std::size_t MenuSource::MenuMark(std::uint16_t list) const {
+  const std::size_t count = MenuCount(list);
   for (std::size_t index = 0; index < count; ++index) {
-    const MenuItem item = source_.MenuItemAt(list, index);
+    const MenuItem item = MenuItemAt(list, index);
     if (item.kind == MenuItem::Kind::kOption && item.current) {
-      level.mark = index;
-      break;
+      return index;
     }
   }
+  return 0;
 }
 
 bool Menu::Up() noexcept {
@@ -39,6 +42,14 @@ bool Menu::Up() noexcept {
   }
   Hold();
   return false;
+}
+
+void Menu::MarkAt(std::size_t index) noexcept {
+  if (!IsOpen()) {
+    return;
+  }
+  levels_[depth_ - 1].mark = index;
+  Hold();
 }
 
 void Menu::Hold() noexcept {
@@ -157,6 +168,23 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   const std::uint16_t list = List();
   const std::size_t count = source_.MenuCount(list);
   const std::size_t mark = Mark();
+  if (count != 0 && room.row > 0 && source_.MenuSingleLine(list)) {
+    const auto rows = [&room](std::int32_t height) {
+      return std::min(room.most, static_cast<std::size_t>(std::max<std::int32_t>(height, 0) / room.row));
+    };
+    if (count <= rows(room.whole)) {
+      shown.count = count;
+      return shown;
+    }
+    const std::size_t perPage = std::max<std::size_t>(1, rows(room.footed));
+    shown.pages = 1 + (count - 1) / perPage;
+    shown.number = std::min(mark, count - 1) / perPage;
+    shown.first = shown.number * perPage;
+    shown.count = std::min(perPage, count - shown.first);
+    shown.before = shown.first == 0 ? (shown.pages - 1) * perPage : shown.first - perPage;
+    shown.after = shown.number + 1 == shown.pages ? 0 : shown.first + perPage;
+    return shown;
+  }
   const auto height = [this, list, &room](std::size_t index) {
     return room.row + (source_.MenuItemAt(list, index).second ? room.second : 0);
   };

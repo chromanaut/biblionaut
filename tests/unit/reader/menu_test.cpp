@@ -54,7 +54,11 @@ class FakeSource final : public bn::reader::MenuSource {
   MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
     return {.label = lists[list][index].label};
   }
-  MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override { return lists[list][index].item; }
+  bool MenuSingleLine(std::uint16_t) const override { return singleLine; }
+  MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
+    ++itemsRead;
+    return lists[list][index].item;
+  }
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override {
     chosen.push_back(lists[list][index].label);
     if (list == kSize || list == kTypeface) {
@@ -66,6 +70,8 @@ class FakeSource final : public bn::reader::MenuSource {
     return after;
   }
 
+  bool singleLine = false;
+  mutable std::size_t itemsRead = 0;
   std::vector<Entry> lists[6];
   std::vector<std::string> chosen;
   MenuAfter after = MenuAfter::kClose;
@@ -93,6 +99,32 @@ TEST(Menu, OpensAtTheFirstItemOfItsTopList) {
   EXPECT_EQ(menu.List(), FakeSource::kTop);
   EXPECT_EQ(menu.Depth(), 1U);
   EXPECT_EQ(menu.Mark(), 0U);
+}
+
+TEST(Menu, SingleLinePagesMatchMeasuredPagesWithoutReadingItems) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  for (const MenuRoom room : {MenuRoom{.whole = 50, .footed = 20, .row = 10, .most = 5},
+                              MenuRoom{.whole = 49, .footed = 20, .row = 10, .most = 5},
+                              MenuRoom{.whole = 90, .footed = 60, .row = 10, .most = 3},
+                              MenuRoom{.whole = 5, .footed = -5, .row = 10, .most = 4}}) {
+    for (std::size_t mark = 0; mark < 5; ++mark) {
+      menu.MarkAt(mark);
+      source.singleLine = false;
+      const Menu::Page measured = menu.PageIn(room);
+      source.singleLine = true;
+      source.itemsRead = 0;
+      const Menu::Page page = menu.PageIn(room);
+      EXPECT_EQ(source.itemsRead, 0U);
+      EXPECT_EQ(page.first, measured.first);
+      EXPECT_EQ(page.count, measured.count);
+      EXPECT_EQ(page.pages, measured.pages);
+      EXPECT_EQ(page.number, measured.number);
+      EXPECT_EQ(page.before, measured.before);
+      EXPECT_EQ(page.after, measured.after);
+    }
+  }
 }
 
 TEST(Menu, MovesTheMarkAroundTheListInEitherDirection) {

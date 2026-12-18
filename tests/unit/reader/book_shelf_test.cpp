@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -105,17 +107,21 @@ struct Fixture {
   // A new shelf over the card, as at a new start.
   void NewShelf() { shelf = std::make_unique<BookShelf>(storage, clock, stream); }
 
-  bn::core::StorageStatus List() const {
+  // Lists the books for `window`, by default the first that a listing keeps,
+  // and keeps the names listed in `names`.
+  bn::core::StorageStatus List(const BookShelf::Window& window = {.after = BookShelf::kMostListed}) {
+    shelf->BeginList(window);
     for (;;) {
       if (const auto status = shelf->ListStep()) {
+        names = shelf->Listed();
         return *status;
       }
     }
   }
 
-  // Opens book `index` of the shelf, and returns whether it opened.
+  // Opens the book `index` of `names`, and returns whether it opened.
   bool Open(std::size_t index) const {
-    if (!shelf->BeginOpen(index).empty()) {
+    if (!shelf->BeginOpen(names[index]).empty()) {
       return false;
     }
     while (shelf->OpenStep()) {
@@ -140,7 +146,11 @@ struct Fixture {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   std::unique_ptr<BookShelf> shelf = std::make_unique<BookShelf>(storage, clock, stream);
+  std::vector<std::string> names;
 };
+
+// A number from `random` below `bound`, whatever type the generator returns.
+std::size_t Below(std::mt19937& random, std::size_t bound) { return random() % bound; }
 
 TEST(BookShelf, KeepsThePlaceOfEachOfTwoBooksWithLongNamesThatBeginAlike) {
   // Two EPUBs whose names are 248 bytes, the longest that the folder of
@@ -157,7 +167,7 @@ TEST(BookShelf, KeepsThePlaceOfEachOfTwoBooksWithLongNamesThatBeginAlike) {
   fixture.Book(first);
   fixture.Book(second);
   fixture.List();
-  ASSERT_EQ(fixture.shelf->Names().size(), 2U);
+  ASSERT_EQ(fixture.names.size(), 2U);
 
   ASSERT_TRUE(fixture.Open(0));
   EXPECT_FALSE(fixture.shelf->NameTooLong());
@@ -195,8 +205,8 @@ TEST(BookShelf, ReportsANameTooLongForTheCard) {
   fixture.storage.Put("/books/" + epub, bn::test::Epub(bn::test::BookOfChapters(2, 3)));
   fixture.Book("short.epub");
   fixture.List();
-  ASSERT_EQ(fixture.shelf->Names().size(), 2U);
-  EXPECT_FALSE(fixture.shelf->BeginOpen(0).empty());
+  ASSERT_EQ(fixture.names.size(), 2U);
+  EXPECT_FALSE(fixture.shelf->BeginOpen(fixture.names[0]).empty());
   EXPECT_TRUE(fixture.shelf->NameTooLong());
   EXPECT_EQ(fixture.shelf->ToBeMade(), BookShelf::Remake::kNo);
   ASSERT_TRUE(fixture.Open(1));
@@ -216,63 +226,136 @@ TEST(BookShelf, ListsTheEpubsInNameOrderAndSkipsHiddenFilesOtherFilesAndFolders)
   ASSERT_EQ(fixture.storage.MakeDirectory("/books/folder.epub"), bn::core::StorageStatus::kOk);
   fixture.storage.Put("/books/folder.epub/d.epub", {1});
 
-  fixture.List();
-  EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"A.EPUB", "b.epub", "c.Epub"}));
-  static_cast<void>(fixture.shelf->BeginOpen(2));
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.names, (std::vector<std::string>{"A.EPUB", "b.epub", "c.Epub"}));
+  EXPECT_EQ(fixture.shelf->Books(), 3U);
+  EXPECT_EQ(fixture.shelf->ListedFirst(), 0U);
+  static_cast<void>(fixture.shelf->BeginOpen(fixture.names[2]));
   EXPECT_EQ(fixture.shelf->EpubPath(), "/books/c.Epub");
   EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("c.Epub"));
 }
 
-TEST(BookShelf, ListsTheFirstBooksByNameWhateverOrderTheFolderListsThemIn) {
-  // More EPUBs than the shelf lists, in a folder that lists them last name
-  // first, as a card may.
-  std::vector<std::string> expected;
+TEST(BookShelf, KeepsTheWindowOfBooksItIsAskedForWhateverOrderTheFolderListsThemIn) {
+  // A folder of a thousand books, in an order that is not theirs, listed both
+  // ways, as a card may list them.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same books every run, so that a failure can be found again.
+  std::mt19937 random(20261218);
   Fixture fixture;
-  for (std::size_t i = 0; i < BookShelf::kMostBooks + 20; ++i) {
-    const std::string name = std::to_string(100 + i) + ".epub";
-    fixture.storage.Put("/books/" + name, {1});
-    expected.push_back(name);
+  std::vector<std::string> sorted;
+  while (sorted.size() < 1000) {
+    const std::string name = std::to_string(Below(random, 1000000)) + ".epub";
+    if (!fixture.storage.Has("/books/" + name)) {
+      fixture.storage.Put("/books/" + name, {1});
+      sorted.push_back(name);
+    }
   }
-  std::sort(expected.begin(), expected.end());
-  expected.resize(BookShelf::kMostBooks);
+  std::ranges::sort(sorted);
+  // The place among them of a name, whether or not a book has it.
+  const auto placeOf = [&sorted](std::string_view name) {
+    return static_cast<std::size_t>(std::ranges::lower_bound(sorted, name) - sorted.begin());
+  };
+  using From = BookShelf::Window::From;
+  for (int trial = 0; trial < 200; ++trial) {
+    fixture.storage.listBackwards = trial % 2 == 1;
+    BookShelf::Window window;
+    window.from = static_cast<From>(Below(random, 4));
+    // A book's name, or a name between two books'.
+    std::string name = sorted[Below(random, sorted.size())];
+    if (Below(random, 2) == 0) {
+      name.insert(name.size() - 5, "5");
+    }
+    window.name = name;
+    window.before = Below(random, BookShelf::kMostListed + 10);
+    window.after = Below(random, BookShelf::kMostListed + 10);
+    ASSERT_EQ(fixture.List(window), bn::core::StorageStatus::kOk);
 
-  for (const bool backwards : {false, true}) {
-    fixture.storage.listBackwards = backwards;
-    fixture.List();
-    EXPECT_EQ(fixture.shelf->Names(), expected) << "listed backwards: " << backwards;
+    // The books before the window's start, and the most that it keeps.
+    std::size_t start = 0;
+    switch (window.from) {
+      case From::kStart:
+        start = 0;
+        break;
+      case From::kName:
+        start = placeOf(name);
+        break;
+      case From::kPastName:
+        start = placeOf(name) + (std::ranges::binary_search(sorted, name) ? 1 : 0);
+        break;
+      case From::kEnd:
+        start = sorted.size();
+        break;
+    }
+    const std::size_t before = std::min(window.before, BookShelf::kMostListed);
+    const std::size_t after = std::min(window.after, BookShelf::kMostListed - before);
+    const std::size_t first = start - std::min(start, before);
+    const std::size_t end = std::min(sorted.size(), start + after);
+    const std::vector<std::string> expected(sorted.begin() + static_cast<std::ptrdiff_t>(first),
+                                            sorted.begin() + static_cast<std::ptrdiff_t>(end));
+    EXPECT_EQ(fixture.names, expected) << "trial " << trial;
+    EXPECT_EQ(fixture.shelf->ListedFirst(), first) << "trial " << trial;
+    EXPECT_EQ(fixture.shelf->Books(), sorted.size());
+    EXPECT_LE(fixture.names.size(), BookShelf::kMostListed);
   }
-  EXPECT_NE(fixture.Log().find("more books than the shelf lists"), std::string::npos) << fixture.Log();
+}
+
+TEST(BookShelf, FindsTheOpenBooksPlaceAmongTheBooksInEachListing) {
+  Fixture fixture;
+  for (const char* name : {"c.epub", "a.epub", "d.epub", "b.epub"}) {
+    fixture.storage.Put(std::string("/books/") + name, {1});
+  }
+  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kStart, .after = 1}), bn::core::StorageStatus::kOk);
+  EXPECT_FALSE(fixture.shelf->OpenPlace()) << "no book is open";
+
+  static_cast<void>(fixture.shelf->BeginOpen("c.epub"));
+  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kStart, .after = 1}), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.names, (std::vector<std::string>{"a.epub"}));
+  EXPECT_EQ(fixture.shelf->OpenPlace(), 2U);
+  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kPastName, .name = "c.epub", .after = 1}),
+            bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.names, (std::vector<std::string>{"d.epub"}));
+  EXPECT_EQ(fixture.shelf->ListedFirst(), 3U);
+
+  // Once its EPUB is gone, the book has no place.
+  ASSERT_EQ(fixture.storage.Remove("/books/c.epub"), bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.shelf->Books(), 3U);
+  EXPECT_FALSE(fixture.shelf->OpenPlace());
 }
 
 TEST(BookShelf, ReportsThatABookWithNoBundleNeedsOneMade) {
   Fixture fixture;
   fixture.storage.Put("/books/d.Epub", {1});
-  fixture.List();
-  EXPECT_EQ(fixture.shelf->BeginOpen(0), "not found");
+  EXPECT_EQ(fixture.shelf->BeginOpen("d.Epub"), "not found");
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNoBundle);
   EXPECT_EQ(fixture.shelf->EpubPath(), "/books/d.Epub");
   EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("d.Epub"));
   EXPECT_FALSE(fixture.shelf->Opened());
 }
 
-TEST(BookShelf, DistinguishesTheFirstBookFromAnEmptyOrMissingSavedPath) {
+TEST(BookShelf, FindsABookByItsPathOnlyWhereTheCardHoldsItAtTheTopOfTheBooksFolder) {
   Fixture fixture;
-  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
   EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
 
   fixture.storage.Put("/books/b.epub", {1});
   fixture.storage.Put("/books/a.epub", {1});
-  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  fixture.storage.Put("/books/notes.txt", {1});
+  fixture.storage.Put("/books/.hidden.epub", {1});
+  ASSERT_EQ(fixture.storage.MakeDirectory("/books/folder.epub"), bn::core::StorageStatus::kOk);
+  fixture.storage.Put("/books/folder.epub/d.epub", {1});
 
-  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
-  EXPECT_EQ(fixture.shelf->FindBook("/books/b.epub"), 1U);
+  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), "a.epub");
+  EXPECT_EQ(fixture.shelf->FindBook("/books/b.epub"), "b.epub");
   EXPECT_FALSE(fixture.shelf->FindBook(""));
   EXPECT_FALSE(fixture.shelf->FindBook("/books/gone.epub"));
   EXPECT_FALSE(fixture.shelf->FindBook("/elsewhere/a.epub"));
   EXPECT_FALSE(fixture.shelf->FindBook("/books-a.epub"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/notes.txt"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/.hidden.epub"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/folder.epub"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/folder.epub/d.epub"));
 }
 
-TEST(BookShelf, FindsTheSavedPathOnceTheCardIsBackAndTheListingIsComplete) {
+TEST(BookShelf, FindsTheSavedPathOnceTheCardIsBack) {
   Fixture fixture;
   fixture.storage.Put("/books/a.epub", {1});
   fixture.storage.TakeOut();
@@ -281,31 +364,31 @@ TEST(BookShelf, FindsTheSavedPathOnceTheCardIsBackAndTheListingIsComplete) {
 
   fixture.storage.PutBack();
   ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
-  ASSERT_FALSE(fixture.shelf->ListStep());
-  EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
-  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
+  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), "a.epub");
 }
 
-TEST(BookShelf, PublishesNamesOnlyAfterTheLastEntryAndClosesAnInterruptedListing) {
+TEST(BookShelf, KeepsNamesOnlyAfterTheLastEntryAndClosesAnInterruptedListing) {
   Fixture fixture;
   fixture.storage.Put("/books/a.epub", {1});
   fixture.storage.Put("/books/b.epub", {1});
+  fixture.shelf->BeginList({.after = 2});
   ASSERT_FALSE(fixture.shelf->ListStep());
-  EXPECT_TRUE(fixture.shelf->Names().empty());
+  EXPECT_TRUE(fixture.shelf->Listed().empty());
   EXPECT_EQ(fixture.storage.directoryCloses, 0);
   ASSERT_FALSE(fixture.shelf->ListStep());
-  EXPECT_TRUE(fixture.shelf->Names().empty());
+  EXPECT_TRUE(fixture.shelf->Listed().empty());
   ASSERT_EQ(fixture.shelf->ListStep(), bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.shelf->Names().size(), 2U);
+  EXPECT_EQ(fixture.shelf->Listed().size(), 2U);
   EXPECT_EQ(fixture.storage.directoryCloses, 1);
 
+  // Another listing discards what the last one kept.
+  fixture.shelf->BeginList({.after = 2});
+  EXPECT_TRUE(fixture.shelf->Listed().empty());
   ASSERT_FALSE(fixture.shelf->ListStep());
-  EXPECT_TRUE(fixture.shelf->Names().empty());
   fixture.NewShelf();
   EXPECT_EQ(fixture.storage.directoryCloses, 2);
   ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.shelf->Names().size(), 2U);
+  EXPECT_EQ(fixture.names.size(), 2U);
 }
 
 TEST(BookShelf, DiscardsAnIncompleteListingAndCanListTheFolderAgain) {
@@ -315,14 +398,13 @@ TEST(BookShelf, DiscardsAnIncompleteListingAndCanListTheFolderAgain) {
     fixture.storage.Put("/books/b.epub", {1});
     fixture.storage.failListingAfter = entries;
     EXPECT_EQ(fixture.List(), bn::core::StorageStatus::kFailed);
-    EXPECT_TRUE(fixture.shelf->Names().empty());
-    EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
+    EXPECT_TRUE(fixture.names.empty());
+    EXPECT_EQ(fixture.shelf->Books(), 0U);
     EXPECT_EQ(fixture.storage.directoryCloses, 1);
 
     fixture.storage.failListingAfter = -1;
     ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
-    EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"a.epub", "b.epub"}));
-    EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
+    EXPECT_EQ(fixture.names, (std::vector<std::string>{"a.epub", "b.epub"}));
     EXPECT_EQ(fixture.storage.directoryCloses, 2);
   }
 }
@@ -335,8 +417,10 @@ TEST(BookShelf, ListsNoBookFromACardWithNoBooksFolder) {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   BookShelf shelf(storage, clock, stream);
+  shelf.BeginList({.after = 1});
   EXPECT_EQ(shelf.ListStep(), bn::core::StorageStatus::kNotFound);
-  EXPECT_TRUE(shelf.Names().empty());
+  EXPECT_TRUE(shelf.Listed().empty());
+  EXPECT_EQ(shelf.Books(), 0U);
 }
 
 TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {
@@ -346,7 +430,7 @@ TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {
   fixture.List();
 
   ASSERT_TRUE(fixture.Open(0));
-  EXPECT_EQ(fixture.shelf->Book(), 0U);
+  const std::size_t first = fixture.shelf->Book();
   EXPECT_EQ(fixture.shelf->Name(), "a.epub");
   EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("a.epub"));
   EXPECT_EQ(fixture.shelf->Chapters(), 2U);
@@ -355,6 +439,11 @@ TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {
   ASSERT_TRUE(fixture.Open(1));
   EXPECT_EQ(fixture.shelf->Name(), "b.epub");
   EXPECT_EQ(fixture.shelf->Language(), "");
+  // The number of the book changes only when another book is chosen.
+  EXPECT_NE(fixture.shelf->Book(), first);
+  const std::size_t second = fixture.shelf->Book();
+  ASSERT_TRUE(fixture.Open(1));
+  EXPECT_EQ(fixture.shelf->Book(), second);
 }
 
 TEST(BookShelf, OpensNoBookFromAFileThatIsNotABundleAndReportsItMustBeRebuilt) {
@@ -586,7 +675,7 @@ TEST(BookShelf, ChecksEveryTableOfABookChosenWhileItChecksTheTablesOfAnother) {
                          return call.path == first && call.offset == bn::epub::kBundlePageBytes;
                        });
   };
-  ASSERT_TRUE(fixture.shelf->BeginOpen(0).empty());
+  ASSERT_TRUE(fixture.shelf->BeginOpen(fixture.names[0]).empty());
   while (!tablesRead() && fixture.shelf->OpenStep()) {
   }
   ASSERT_TRUE(tablesRead());

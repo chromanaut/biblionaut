@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <string>
 
 #include "core/byte_map.h"
 #include "core/input.h"
@@ -106,7 +107,7 @@ TEST(Shell, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
   fixture.Press(Button::kDown);
   fixture.Press(Button::kConfirm);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Press(Button::kUp);
@@ -137,8 +138,114 @@ TEST(Shell, StartsInTheLibraryThenResumesTheFirstBookEvenAtIndexZero) {
   const auto place = fixture.Where();
   fixture.StartAgain();
   EXPECT_EQ(fixture.shell->Library(), nullptr);
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), place);
+}
+
+TEST(Shell, OpensTheSavedBookAndMarksItInTheLibraryFarPastTheFirstPage) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  // A hundred books, the last of which is the one read.
+  for (int book = 100; book < 199; ++book) {
+    fixture.storage.Put(Fixture::EpubOf("book " + std::to_string(book)), {1});
+  }
+  fixture.Book("book 199", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kUp);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->BookName(), "book 199.epub");
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto place = fixture.Where();
+
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->BookName(), "book 199.epub");
+  EXPECT_EQ(fixture.Where(), place);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 99U);
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 99).label, "book 199");
+}
+
+// Remove a card with a saved book when the library needs a new window.
+void LoseCardInLibrary(Fixture& fixture) {
+  fixture.openFirst = false;
+  fixture.Book("a", {LongChapter()});
+  for (int book = 0; book < 100; ++book) {
+    fixture.storage.Put(Fixture::EpubOf("z" + std::to_string(book)), {1});
+  }
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.storage.TakeOut();
+  for (int turn = 0; turn < 25 && fixture.shell->Library()->List().Source().MenuCount(0) != 0; ++turn) {
+    fixture.Go(Button::kRight);
+  }
+  ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 0U);
+}
+
+TEST(Shell, RetryAfterAListingFailsReadsTheReplacementCardsSettings) {
+  Fixture replacement;
+  replacement.Book("a", {LongChapter()});
+  replacement.Book("b", {LongChapter()});
+  replacement.Start();
+  replacement.Settle();
+  ASSERT_TRUE(replacement.Choose({"Books", "b"}));
+  ASSERT_TRUE(replacement.ChooseText("Size", "Small"));
+  replacement.Wait(BookViewer::kSaveAfterUs + 1000);
+  replacement.Stop();
+
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LoseCardInLibrary(fixture));
+  fixture.storage.entries.swap(replacement.storage.entries);
+  fixture.storage.PutBack();
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+}
+
+TEST(Shell, RetryOnAFreshCardCannotReturnToThePreviousCardsBook) {
+  Fixture replacement;
+  replacement.Book("a", {LongChapter()});
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LoseCardInLibrary(fixture));
+  fixture.storage.entries.swap(replacement.storage.entries);
+  fixture.storage.PutBack();
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.viewer->BookName().empty());
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.Go(Button::kBack);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+}
+
+TEST(Shell, AListingFailureStopsTheTourWithoutReportingSuccess) {
+  for (const bool first : {true, false}) {
+    Fixture fixture;
+    fixture.tour = true;
+    fixture.Book("a", {LongChapter()});
+    fixture.Book("b", {LongChapter()});
+    if (first) {
+      fixture.storage.failListingAfter = 0;
+    }
+    fixture.Start();
+    fixture.storage.failListingAfter = 0;
+    fixture.Settle();
+    EXPECT_TRUE(fixture.viewer->TourDone());
+    EXPECT_FALSE(fixture.Said("book: the tour is done."));
+    EXPECT_TRUE(fixture.Said("book: the tour stopped: cannot list the books (failed)"));
+  }
 }
 
 TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
@@ -154,7 +261,7 @@ TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
   EXPECT_FALSE(fixture.viewer->HasPage());
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_TRUE(fixture.viewer->HasPage());
 }
 

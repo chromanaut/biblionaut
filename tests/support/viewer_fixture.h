@@ -383,6 +383,33 @@ struct Fixture {
     return "chapter " + std::to_string(place->chapter + 1) + " at " + std::to_string(place->block) + "+" +
            std::to_string(place->into);
   }
+  // The books on the card, in the order of their names, as the library lists
+  // them: none where the card cannot be read.
+  std::vector<std::string> CardBooks() {
+    std::vector<std::string> books;
+    bn::core::DirectoryHandle directory = bn::core::kNoDirectory;
+    if (storage.OpenDirectory(bn::reader::kBooksFolder, directory) != bn::core::StorageStatus::kOk) {
+      return books;
+    }
+    std::array<char, bn::core::Storage::kMaxPath> name{};
+    std::size_t length = 0;
+    bn::core::FileInfo info;
+    while (storage.NextInDirectory(directory, name, length, info) == bn::core::StorageStatus::kOk && length != 0) {
+      const std::string_view found(name.data(), length);
+      if (!info.isDirectory && bn::reader::IsBookName(found)) {
+        books.emplace_back(found);
+      }
+    }
+    storage.CloseDirectory(directory);
+    std::ranges::sort(books);
+    return books;
+  }
+  // The place of the viewer's book among CardBooks(), or how many there are
+  // where the card does not hold it.
+  std::size_t BookPlace() {
+    const std::vector<std::string> books = CardBooks();
+    return static_cast<std::size_t>(std::ranges::find(books, viewer->BookName()) - books.begin());
+  }
   // Close the shelf's files before a test replaces a book on the card.
   void Stop() {
     viewer = nullptr;

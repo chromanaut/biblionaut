@@ -404,6 +404,7 @@ A pending save keeps the device awake until the viewer saves the place or settin
 During the delay before an import, the device can sleep lightly.
 
 **The viewer lays out, draws and writes the next page ahead.**
+[Page preparation](page-preparation.md) keeps the drawing in progress and the chapter count together so that a new page number can invalidate the drawing.
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
 Once the panel is at rest, if the next page turned would be shown with a fast refresh, the viewer has the panel write it into its new-image plane before it is shown ([The text viewer](text-viewer.md)).

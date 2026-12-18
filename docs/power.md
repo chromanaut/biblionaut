@@ -11,10 +11,10 @@ Three of these are easy to confuse:
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
 - **Sleep** begins when the reader holds Power, chooses Sleep in the book menu or [leaves the device idle](#sleep-when-nobody-uses-the-device).
   [Waking](panel-and-buttons.md#sleep) starts the application again.
-  The X4, the T5, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it.
-  The X3 and the PaperS3 stay awake.
-  The X4, the T5 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
-- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5 and Eegoread A4.
+  The X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it.
+  The X3 stays awake.
+  The X4, the T5, the PaperS3 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5, PaperS3 and Eegoread A4.
 
 ## The battery, and switching off
 
@@ -187,11 +187,12 @@ This project has not found the cause.
 
 While the device shows a book, the application puts the device to sleep by itself ten minutes after the last press or touch (`BookViewer::kSleepAfterUs`).
 It does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep, and the device then sleeps ([Going to sleep](book-viewer.md#going-to-sleep)).
-The X4, the T5 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
-Holding Power wakes the device, and the book opens where it was left.
+The X4, the T5, the PaperS3 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
+To wake the device, press Power briefly on the [PaperS3](papers3.md#power) or hold it on the other devices.
+The book opens where the reader left it.
 The same timer runs in the library.
 Whether the timer expires or Power is held, a message at the foot of the list says that the device is asleep and how to wake it.
-The X3 and the PaperS3 stay awake.
+The X3 stays awake.
 
 The screen that the application shows says how long to wait (`Screen::SleepAfterUs()`), and the application counts (`App::SleepIfUnused()`).
 Every event from the buttons or the touch panel begins the count again: a press, a hold, a release, and a finger's touch, move and lift.
@@ -251,8 +252,11 @@ tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/
 ```
 
 You build a T5's power check the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`), and a Metalio E-Ink 4 Plus's with `--board metalio4plus`.
-Both accept only `awake`.
-Unless it is built with the board's panel (`-DBN_T5_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`), the check wakes neither the panel's power chip nor any of the panel's power.
+Use `--board papers3` for the [PaperS3](papers3.md#power).
+All three accept only `awake`.
+The check leaves the panel and its power circuits off unless the build enables the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`).
+If the T5 or PaperS3 stays on after a shutdown request, the check tries sleep only if the port confirms battery power again.
+This keeps USB power from restarting the check each time it stops.
 
 To find out what the refreshes cost, build the check with page turns: `-DBN_POWER_CHECK_TURN_S=10` has it alternate 15 minutes in which it turns no page with 15 minutes in which it turns the test pattern's page every 10 seconds, for as long as it runs.
 The two kinds of phase differ only in the refreshes, so the difference between the current the gauge measures in each is what the refreshes cost, measured in one firmware.

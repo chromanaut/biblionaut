@@ -171,7 +171,7 @@ The test checks that the panel received the same pictures both times.
 On a device that can sleep and read its power key, Power held for 0.6 s puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
 The application waits for the hold (`core::kHoldUs`, the same as for any button's hold), so that a bump of the button, in a bag or as the device is held, does not put the device to sleep.
 The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
-On the T5, the power key only wakes the board, so the [book menu](book-menu.md#its-lists) offers Sleep on battery.
+The T5 and PaperS3 firmware cannot read the power key, so the [book menu](book-menu.md#its-lists) offers Sleep on battery.
 While the device shows a book or the library, the application also puts the device to sleep by itself ten minutes after the last press or touch, unless USB power is present ([Power](power.md#sleep-when-nobody-uses-the-device)).
 When the application begins putting the device to sleep, it turns off vibration for the rest of the run without changing the saved setting.
 It waits for the refresh in progress to finish and puts the panel to sleep (`Display::Sleep()`).
@@ -181,9 +181,10 @@ The application then sends the trace and puts the device to sleep.
 Waking starts the application again.
 The first message in the diagnostic stream reports how the device started.
 
-The desktop's simulated devices, the X4, the T5, the Metalio E-Ink 4 Plus and the Eegoread A4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power)).
-On the X3 and the PaperS3, `Power::CanSleep()` returns false.
-The X4, the T5 and the Eegoread A4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when the reader holds Power again.
+The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power)).
+On the X3, `Power::CanSleep()` returns false.
+The X4, the T5, the PaperS3 and the Eegoread A4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when they wake.
+Press Power briefly on the PaperS3 and hold it on the other three.
 The Metalio wakes by restarting its chip, so the stream reports a software restart.
 
 The desktop simulates sleep.

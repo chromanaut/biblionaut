@@ -136,7 +136,7 @@ void SayTouch() noexcept {
 void SayPower() noexcept {
   core::Power& power = PaperS3Power();
   if (!power.Start()) {
-    esp_rom_printf("PaperS3: battery: the converter could not be set up\n");
+    esp_rom_printf("PaperS3: battery: power monitoring could not be set up\n");
     return;
   }
   const core::BatteryReading battery = power.Battery();

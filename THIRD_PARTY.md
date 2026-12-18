@@ -336,6 +336,17 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The pins and addresses are written into `hw/papers3`, which is our own code.
 - **Shipped in firmware**: Yes (as those values).
 
+### M5Unified, for switching the PaperS3 off
+
+[M5Stack's M5Unified](https://github.com/m5stack/M5Unified/tree/fb20bf98cf73416bf15e004cd4b2237972900f7d), the power pin table in `src/M5Unified.inl` and the shutdown sequence in `src/utility/Power_Class.inl`.
+
+- **Used for**: The PMS150G power-off signal on GPIO44, five pulses of 50 ms low and 50 ms high.
+- **License**: MIT.
+  Copyright (c) 2021 M5Stack.
+- **How it is obtained**: The firmware uses only the pin number and signal timing.
+  The code in `hw/papers3/power.cpp` is our own.
+- **Shipped in firmware**: Yes, as those values.
+
 ### FreeInk, for the Eegoread A4's wiring and its panel
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).

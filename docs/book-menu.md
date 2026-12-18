@@ -13,7 +13,7 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
-- **Sleep** appears on the T5 because its power key can only wake the board.
+- **Sleep** appears on the T5 and PaperS3 because the firmware cannot read their power keys.
   Choosing it closes the menu and asks the application to put the device to sleep.
   If the application cannot confirm battery power, it returns to the book.
   The reader can choose Sleep again after unplugging USB.

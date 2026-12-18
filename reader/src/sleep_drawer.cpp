@@ -47,7 +47,7 @@ SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noex
 }
 
 bool SleepDrawer::BeginMaking(const Page& page, std::uint16_t number) noexcept {
-  bottom_ = drawer_.DrawCaption(kAsleepLine, panel_, page.margin);
+  bottom_ = drawer_.DrawCaption(AsleepLine(page.wakeOnPress), panel_, page.margin);
   // A gap of a thirty-second of the room above the line keeps the cover off
   // the line under it.
   bottom_ -= std::max<std::int32_t>(bottom_ / 32, 1);
@@ -96,11 +96,15 @@ void SleepDrawer::DrawPlain(const Page& page) noexcept {
       text += "Chapter " + std::to_string(*page.chapter + 1) + " of " + std::to_string(chapters) + ". ";
     }
   }
-  text += kHowToWake;
+  auto instruction = AsleepLine(page.wakeOnPress);
+  instruction.remove_prefix(std::string_view("Asleep. ").size());
+  text += instruction;
   page.pictures.Clear();
   drawer_.DrawNote("Asleep", text, panel_, page.margin);
 }
 
-void SleepDrawer::DrawBand(std::uint16_t margin) noexcept { drawer_.DrawBand(kAsleepLine, panel_, margin); }
+void SleepDrawer::DrawBand(std::uint16_t margin, bool wakeOnPress) noexcept {
+  drawer_.DrawBand(AsleepLine(wakeOnPress), panel_, margin);
+}
 
 }  // namespace bn::reader

@@ -5,8 +5,10 @@ The viewer decides which screen to show, has the panel show what the drawer drew
 
 ## The screens
 
-Each screen says how to wake the device, so that whoever picks it up knows: the cover and the band show the line `Asleep. Hold the power button to wake.`, and the plain page has `Asleep` as its title and `Hold the power button to wake.` at the end of its text.
-They say "hold" because a device wakes only once Power has been held for 0.6 s ([The panel and the buttons](panel-and-buttons.md#sleep)).
+Each screen tells the reader how to wake the device.
+The cover and the band show the line `Asleep. Hold the power button to wake.` across the bottom.
+The plain page has `Asleep` as its title and ends with the same instruction.
+On the PaperS3, a short press wakes the device, so all three screens say `Press the power button to wake.` ([The panel and the buttons](panel-and-buttons.md#sleep)).
 
 - **The book's cover**: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line at the page's foot, with its own proportions, centered across the page and in the height above the line.
   A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.

@@ -371,6 +371,17 @@ TEST(SleepDrawer, LooksForTheCoverAgainFromTheFirstPictureEachTime) {
   }
 }
 
+TEST(SleepDrawer, AsksForAPressWhenTheDeviceWakesOnAPress) {
+  Fixture fixture;
+  auto page = fixture.Page();
+  page.wakeOnPress = true;
+  fixture.drawer.DrawPlain(page);
+  EXPECT_TRUE(fixture.HoldsPlainPage("Press the power button to wake."));
+  const std::size_t plain = fixture.Glyphs();
+  fixture.drawer.DrawBand(Fixture::kMargin, page.wakeOnPress);
+  EXPECT_EQ(fixture.Glyphs(), plain + Letters("Asleep. Press the power button to wake."));
+}
+
 TEST(SleepDrawer, SaysOnThePlainPageWhichBookAndChapterAreOpen) {
   Fixture fixture;
   fixture.drawer.DrawPlain(fixture.Page());

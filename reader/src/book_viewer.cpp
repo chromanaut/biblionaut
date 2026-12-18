@@ -1661,7 +1661,8 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
   return {.bundle = shelf_.Bundle(),
           .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
           .pictures = memory_.Pictures(),
-          .margin = margin_};
+          .margin = margin_,
+          .wakeOnPress = desk_.wakeOnPress};
 }
 
 void BookViewer::ShowPlainSleep() noexcept {
@@ -1671,7 +1672,7 @@ void BookViewer::ShowPlainSleep() noexcept {
 }
 
 void BookViewer::ShowBand() noexcept {
-  sleepDrawer_.DrawBand(margin_);
+  sleepDrawer_.DrawBand(margin_, desk_.wakeOnPress);
   ShowSleepScreen(SleepScreen::kBand);
 }
 

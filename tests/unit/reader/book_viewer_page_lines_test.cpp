@@ -34,7 +34,6 @@ namespace {
 
 using bn::core::Button;
 using bn::core::RefreshMode;
-using bn::layout::ChapterPlace;
 using bn::reader::BookViewer;
 using bn::test::BookBlock;
 using bn::test::BookChapter;
@@ -49,7 +48,6 @@ using bn::test::viewer::kMargin;
 using bn::test::viewer::kMono;
 using bn::test::viewer::kRegular;
 using bn::test::viewer::kSans;
-using bn::test::viewer::LongChapter;
 using bn::test::viewer::Refused;
 using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
@@ -57,7 +55,6 @@ using bn::test::viewer::TestFace;
 using bn::test::viewer::TestFaces;
 using bn::test::viewer::TopOfLine;
 using bn::test::viewer::WidthIn;
-using State = BookViewer::State;
 
 // The lines above and below a page are in the smaller of the image's two
 // sizes, 20, whose lines are 24 pixels high. A line's baseline is 17 pixels
@@ -274,17 +271,10 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   // The viewer counts the chapter's pages after it shows the first, which has
   // no number until then.
   EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
-  // Once it has counted them, it shows that page again with its number, as a
-  // page turned: "1/3".
-  fixture.TickUntilShown();
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 3 pages, counted in").size(), 1U);
-  EXPECT_TRUE(fixture.Said("book: chapter 1: the page shown again, with its number"));
-  EXPECT_EQ(fixture.viewer->First().block, 0U);
-  EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast}));
-  EXPECT_EQ(fixture.LeftsAt(kFootTop), kThreeAtLeft);
-  const std::vector<std::uint32_t> first = fixture.PicturesAt(kFootTop);
-  ASSERT_EQ(first.size(), 3U);
   fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 3 pages, counted in").size(), 1U);
+  EXPECT_EQ(fixture.viewer->First().block, 0U);
+  EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull}));
   // It drew the second page ahead before it had counted the pages, and drew it
   // again with its number once it had: "2/3".
   fixture.Press(Button::kDown);
@@ -294,9 +284,6 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop);
   ASSERT_EQ(second.size(), 3U);
   EXPECT_NE(second[0], second[2]);
-  EXPECT_NE(second[0], first[0]);
-  EXPECT_EQ(second[1], first[1]);
-  EXPECT_EQ(second[2], first[2]);
   // "3/3".
   fixture.Settle();
   fixture.Press(Button::kDown);
@@ -307,19 +294,24 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.Press(Button::kUp);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
-  // A page that was shown once the count was done keeps its number: the viewer
-  // does not show it again.
+  // Returning to the first page now shows "1/3".
   fixture.Settle();
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: the page shown again").size(), 1U);
-  // The next chapter: the viewer counts it once its first page is shown, and
-  // then shows that page again with its number, "1/2".
+  fixture.Press(Button::kUp);
+  fixture.TickUntilShown();
+  const auto first = fixture.PicturesAt(kFootTop);
+  ASSERT_EQ(first.size(), 3U);
+  EXPECT_NE(second[0], first[0]);
+  EXPECT_EQ(second[1], first[1]);
+  EXPECT_EQ(second[2], first[2]);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Refreshes().size(), 5U);
   fixture.Press(Button::kRight);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
   EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
-  fixture.TickUntilShown();
+  fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages, counted in").size(), 1U);
-  EXPECT_EQ(fixture.PicturesAt(kFootTop), (std::vector<std::uint32_t>{first[0], second[1], second[0]}));
+  EXPECT_EQ(fixture.Refreshes().size(), 6U);
   // "2/2".
   fixture.Settle();
   fixture.Press(Button::kDown);
@@ -328,7 +320,6 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   // The viewer counts the pages of a chapter once while it is shown.
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages").size(), 1U);
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: the page shown again").size(), 1U);
 }
 
 TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFirstLine) {
@@ -638,63 +629,6 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
       EXPECT_EQ(ellipses, 1U) << title.size() << " bytes, at " << top;
     }
   }
-}
-
-TEST(BookViewer, ReportsOnlyTheTimesOfShowingThePageAgainWithItsNumber) {
-  Fixture fixture;
-  fixture.pageLines = true;
-  fixture.drawAhead = true;
-  fixture.image = ImageWithDigits();
-  fixture.Book("book", {Short(24)});
-  // Opening, laying out and drawing the page each take at least 30 ms the first
-  // time, and no time the second.
-  fixture.clock.step = 30000;
-  fixture.Start();
-  for (int turn = 0; turn < 200000 && !fixture.Said("book: chapter 1: the page shown again"); ++turn) {
-    fixture.display.busy = false;
-    fixture.shell->Tick();
-  }
-  ASSERT_TRUE(fixture.Said("book: chapter 1: the page shown again, with its number")) << fixture.AllLines();
-  fixture.clock.step = 0;
-  fixture.TickUntilShown();
-  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at 0+0, ");
-  ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
-  EXPECT_EQ(pages[0].find(" 0 ms"), std::string::npos) << pages[0];
-  EXPECT_TRUE(pages[1].ends_with(": opened 0 ms, paged 0 ms, drawn 0 ms")) << pages[1];
-}
-
-TEST(BookViewer, KeepsThePageShownWithoutItsNumberWhenTheCardFailsToReadItAgain) {
-  // Long chapters, so that laying the first page out again, after the count
-  // read the chapter to its end, reads the card.
-  Fixture fixture;
-  fixture.pageLines = true;
-  fixture.drawAhead = true;
-  fixture.image = ImageWithDigits();
-  fixture.Book("book", {LongChapter(), LongChapter()});
-  fixture.Start();
-  fixture.TickUntilShown();
-  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
-  // The card fails every read once the count is done, as the viewer begins
-  // laying out the page shown again.
-  for (int turn = 0; turn < 200000 && !fixture.Said("book: chapter 1: the page shown again"); ++turn) {
-    fixture.display.busy = false;
-    fixture.viewer->Tick();
-  }
-  ASSERT_TRUE(fixture.Said("book: chapter 1: the page shown again, with its number")) << fixture.AllLines();
-  fixture.storage.failReads = true;
-  fixture.Settle();
-  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: the page shown stays, without its number"))
-      << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  // The page after, once the card reads again, has its number.
-  fixture.storage.failReads = false;
-  fixture.Settle();
-  fixture.Press(Button::kDown);
-  fixture.TickUntilShown();
-  EXPECT_NE(fixture.viewer->First(), ChapterPlace{});
-  EXPECT_FALSE(fixture.LeftsAt(kFootTop).empty());
 }
 
 }  // namespace

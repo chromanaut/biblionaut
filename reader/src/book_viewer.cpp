@@ -745,7 +745,6 @@ void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
   }
   BeginTimes();
   asShown_ = leg.asShown;
-  numbering_ = false;
   // The finder may have laid out the page after or the page before ahead; the
   // viewer draws only the page after ahead.
   if ((asked == Asked::kNextPage || asked == Asked::kPreviousPage) && finder_.CanTakeAhead(goal)) {
@@ -886,6 +885,9 @@ void BookViewer::RememberShown() noexcept {
                                ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
                                : ImportingAhead() && chapter_ == aheadChooser_.From() && page_.next == aheadEnd_;
   history_.Remember(chapter_, page_, endsChapter);
+  if (count_.Chapter() == chapter_ && setting_.RunsNotHeld() == 0) {
+    count_.Remember(page_);
+  }
 }
 
 void BookViewer::ShowShownAgain() noexcept {
@@ -988,7 +990,7 @@ bool BookViewer::CountWanted() const noexcept {
       !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_) {
     return false;
   }
-  if (count_.Chapter() == chapter_ && count_.Over()) {
+  if (countOnPageUs_ >= kCountPerPageUs || (count_.Chapter() == chapter_ && !count_.Next(page_.next))) {
     return false;
   }
   return finder_.CanCount(chapter_);
@@ -1000,14 +1002,22 @@ void BookViewer::CountStep(std::uint64_t until) noexcept {
     count_.Begin(chapter_);
     countUs_ = 0;
   }
+  const std::optional<PageCount::Page> next = count_.Next(page_.next);
+  if (!next) {
+    return;
+  }
+  const bool counting = !count_.Done();
+  const bool afterHadNumber = count_.NumberOf(chapter_, page_.next).has_value();
   // The count releases no face, so it holds every face that the chapter uses,
   // where a page that Down shows begins with at most kKeptFaces held. Where the
   // image cannot hold one more, the setting lays a run out in another face, and
   // the lines may break where they do not on the page shown. The viewer then
   // gives the count up, rather than number the pages wrongly.
   const std::uint32_t notHeld = setting_.RunsNotHeld();
-  const PageFinder::Counted counted = finder_.CountStep(count_.Next(), until);
-  countUs_ += clock_.NowUs() - began;
+  const PageFinder::Counted counted = finder_.CountStep(next->first, until);
+  const std::uint64_t elapsed = clock_.NowUs() - began;
+  countOnPageUs_ += elapsed;
+  countUs_ += elapsed;
   const bool unheld = setting_.RunsNotHeld() != notHeld;
   if (unheld) {
     count_.Fail();
@@ -1016,62 +1026,56 @@ void BookViewer::CountStep(std::uint64_t until) noexcept {
       case PageFinder::Counted::kMore:
         return;
       case PageFinder::Counted::kPage:
-        count_.Add(finder_.CountedPage(), finder_.End());
+        count_.Add(page_.next, finder_.CountedPage(), finder_.End());
+        if (notHeld == 0) {
+          count_.Remember(page_);
+        }
         break;
       case PageFinder::Counted::kFailed:
         count_.Fail();
         break;
     }
   }
-  if (!count_.Over()) {
+  if (!count_.Done()) {
+    if (!count_.Next(page_.next)) {
+      SayNotCounted(unheld, next->number);
+    }
     return;
   }
-  LogLine line;
-  line.Text("book: chapter ").Number(chapter_ + 1);
-  if (count_.Done()) {
-    line.Text(": ").Count(count_.Pages(), " page", " pages").Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
-  } else if (count_.TooLong()) {
-    line.Text(": its pages are not counted, since it has more than ").Number(PageCount::kMostPages).Text(" pages");
-  } else if (unheld) {
-    line.Text(": its pages are not counted, since the fonts image could not hold all of its faces at once");
-  } else {
-    line.Text(": its pages are not counted, since the viewer could not lay out page ").Number(count_.Pages() + 1);
+  if (counting) {
+    LogLine line;
+    line.Text("book: chapter ").Number(chapter_ + 1).Text(": ").Count(count_.Pages(), " page", " pages");
+    line.Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
+    stream_.SendText(line.View());
+    countUs_ = 0;
+  } else if (!count_.Next(page_.next)) {
+    LogLine line;
+    line.Text("book: chapter ")
+        .Number(chapter_ + 1)
+        .Text(": found nearby page numbers in ")
+        .Number(countUs_)
+        .Text(" us");
+    stream_.SendText(line.View());
+    countUs_ = 0;
   }
-  stream_.SendText(line.View());
-  // The viewer drew the page after ahead without its number, so it draws that
-  // page again. Until then, the list holds that page and not the page shown.
-  if (count_.Done() && drawnAhead_ != DrawnAhead::kNone) {
+  // The current page stays on the panel. Only the drawing prepared for
+  // the next press needs replacing when its number becomes available.
+  if (drawnAhead_ != DrawnAhead::kNone && !afterHadNumber && count_.NumberOf(chapter_, page_.next)) {
     listStale_ = true;
     drawnAhead_ = DrawnAhead::kNone;
   }
-  if (count_.Done() && !shownNumbered_) {
-    NumberShown();
-  }
 }
 
-void BookViewer::NumberShown() noexcept {
-  // The count runs only while the page shown is the current page.
-  if (!hasShown_ || shownBook_ != shelf_.Book() || shownChapter_ != chapter_ || shownNote_ != Note::kNone ||
-      shownPage_.first != page_.first || shownPage_.next != page_.next) {
-    return;
+void BookViewer::SayNotCounted(bool unheld, std::size_t page) noexcept {
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter_ + 1).Text(": its pages are not counted, since ");
+  if (count_.TooLong()) {
+    line.Text("it is too long");
+  } else if (unheld) {
+    line.Text("the fonts image could not hold all of its faces at once");
+  } else {
+    line.Text("the viewer could not lay out page ").Number(page);
   }
-  LogLine line;
-  line.Text("book: chapter ").Number(chapter_ + 1).Text(": the page shown again, with its number");
-  stream_.SendText(line.View());
-  // Use the original direction to reproduce the same lines, as PageHistory
-  // does for Up. The panel shows the numbered page as a page turn.
-  BeginTimes();
-  asShown_ = false;
-  Go(page_.filledDown ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0}
-                      : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.next, .direction = 0});
-  numbering_ = true;
-}
-
-void BookViewer::NotNumbered(std::string_view why) noexcept {
-  numbering_ = false;
-  BackToShown();
-  LogLine line;
-  line.Text("book: ").Text(why).Text(": the page shown stays, without its number");
   stream_.SendText(line.View());
 }
 
@@ -1680,7 +1684,6 @@ void BookViewer::Go(const Goal& goal, std::string_view id) noexcept {
     aheadImport_ = AheadImport::kNone;
   }
   finder_.Go(goal, id);
-  numbering_ = false;
   fromWhereLeft_ = false;
   cardRetried_ = false;
   phase_ = Phase::kSeeking;
@@ -1716,10 +1719,6 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       return;
     case PageFinder::Found::kNotAgain:
       // The finder cannot lay out again the page that was shown.
-      if (numbering_) {
-        NotNumbered("the finder could not lay out the page again");
-        return;
-      }
       NotOpenedNote(NotOpened::kPageNotSet, "the finder could not lay out the page again");
       return;
     case PageFinder::Found::kCardFailed:
@@ -1739,11 +1738,6 @@ void BookViewer::CardFailed() noexcept {
     return;
   }
   cardRetried_ = false;
-  if (numbering_) {
-    // The panel still shows the page, which the viewer keeps.
-    NotNumbered("the viewer could not read the card");
-    return;
-  }
   if (!FromShown()) {
     // The panel shows no page of the book that the viewer could keep.
     NotOpenedNote(NotOpened::kUnreadable, "the viewer could not read the card");
@@ -2501,7 +2495,6 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   BeginTimes();
   drawnAhead_ = DrawnAhead::kNone;
   finder_.Go(goal);
-  numbering_ = false;
   fromWhereLeft_ = false;
   cardRetried_ = false;
   GoOnAtPress();
@@ -2912,21 +2905,11 @@ void BookViewer::Finished() noexcept {
   route_.Clear();
   finder_.ForgetCameAhead();
   times_.ahead.reset();
-  // Drawn while the count was not done, it has no number; a note, or a page
-  // with no line below it, has none to have.
-  shownNumbered_ =
-      !hasPage_ || note_ != Note::kNone || lineRoom_ == 0 || count_.NumberOf(chapter_, page_.first).has_value();
+  countOnPageUs_ = 0;
   SayFaces();
-  // The page shown again with its number is at the place already kept, and is
-  // not a step of the tour, which requested its next page when it was first
-  // shown.
-  const bool renumbered = numbering_;
-  numbering_ = false;
-  if (!renumbered) {
-    KeepPlace();
-  }
+  KeepPlace();
   phase_ = Phase::kIdle;
-  if (tour_ && !tourDone_ && !renumbered) {
+  if (tour_ && !tourDone_) {
     TourOn();
   }
 }

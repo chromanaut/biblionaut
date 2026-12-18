@@ -340,7 +340,7 @@ So the viewer imports chapters while the reader reads:
   The wait keeps a reader who turns pages quickly from setting off imports that the next press would abandon.
   A tour does not wait: it presses nothing until the import is over, and requests its next page only then.
 - **Which chapters**: every chapter that has not been imported, outward from the chapter shown: those after it, nearest first, and then those before it (`kImportAheadReach`).
-  `reader::ImportAheadChooser` chooses each chapter from the chapters' records, which the viewer reads for it, and `ImportAhead()` can set a shorter reach ([The chooser of chapters to import ahead](import-ahead-chooser.md)).
+  `reader::ImportAheadChooser` chooses each chapter from the chapters' records, which the [import coordinator](import-ahead.md) reads for it, and `ImportAhead()` can set a shorter reach ([The chooser of chapters to import ahead](import-ahead-chooser.md)).
   Once every chapter is imported, or the viewer could not import the rest, it does nothing more ahead.
 - **How**: as an import at the press does (above), a step at a time between the viewer's other work, and with no note.
   The viewer keeps the importer from one chapter to the next, with the EPUB open, so the importer opens the EPUB and reads the book's package once for all the chapters it imports in a row ([The shelf importer](shelf-importer.md)).
@@ -349,11 +349,11 @@ So the viewer imports chapters while the reader reads:
   Without PSRAM, the viewer frees its pages' memory first, as for an import at the press, and so stops the finder.
   It keeps what Down needs without the finder: the page after, which the panel wrote ahead into its spare plane, and where the chapter shown ends.
   After the import, it allocates its pages' memory again, and the finder opens the chapter shown again and lays out its page, so that the viewer can lay out, draw and write the pages around it ahead as before.
-  The viewer tracks the import in a single state (`AheadImport`).
+  `reader::ImportAhead` tracks the run from the first search through any recovery.
   It keeps the importer while it works on a chapter, while a press pauses that work and while it looks for the next chapter.
   Sleep releases the importer in all three states, but counts an abandoned chapter only in the first two.
 - **A press during the import pauses it, continues it, or abandons it.**
-  `PressDuringImport()` decides what the press needs before the viewer changes the import or the page.
+  The viewer identifies the requested destination and `ImportAhead::Press()` decides how the run responds.
   `TakeAskedAhead()` applies that decision and tells the viewer whether to handle the press through normal navigation.
   - With PSRAM, any press pauses it: the viewer handles the press as usual, and continues the import at the next rest.
     The finder then reads the bundle through the file that the importer has opened for update, between the importer's steps.

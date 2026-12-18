@@ -14,6 +14,7 @@
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
+#include "reader/import_ahead.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -23,7 +24,12 @@ namespace {
 
 using bn::epub::ChapterState;
 using bn::reader::BookShelf;
+using bn::reader::ImportAhead;
 using bn::reader::ShelfImporter;
+using Work = ImportAhead::Work;
+using Response = ImportAhead::Response;
+using Destination = ImportAhead::Destination;
+using Finish = ImportAhead::Finish;
 using NotImported = ShelfImporter::NotImported;
 using Result = ShelfImporter::Result;
 
@@ -126,6 +132,87 @@ struct Fixture {
   BookShelf shelf{storage, clock, stream};
   ShelfImporter importer{storage, clock, stream, shelf, bn::epub::kBudgetWithoutPsram};
 };
+
+// Use the shelf and importer above without a viewer, page finder or panel.
+TEST(ImportAhead, PausesThenHandsTheSameChapterToTheForeground) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(0, false, 0), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(fixture.importer.Chapter(), 1U);
+  EXPECT_EQ(run.Press(0, Destination::kOther, false), Response::kPass);
+  EXPECT_TRUE(run.InChapter());
+  EXPECT_EQ(run.Press(0, Destination::kKeptPage, true), Response::kShowKept);
+  EXPECT_EQ(run.Press(0, Destination::kNextChapter, true), Response::kContinue);
+  run.HandOver();
+  EXPECT_FALSE(run.Active());
+  ASSERT_EQ(fixture.Run(), Result::kLending);
+  ASSERT_EQ(fixture.Run(), Result::kDone);
+  EXPECT_FALSE(fixture.importer.End());
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
+  EXPECT_EQ(run.Imported(), 0U);
+  EXPECT_EQ(run.Abandoned(), 0U);
+}
+
+TEST(ImportAhead, ReleasesBetweenChaptersWithoutAbandoningOne) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(0, false, 0), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(run.Step(0, false, fixture.clock.NowUs() + 10000000), Work::kMore);
+  ASSERT_EQ(run.Imported(), 1U);
+  EXPECT_TRUE(run.Active());
+  EXPECT_FALSE(run.InChapter());
+  EXPECT_EQ(run.Press(0, Destination::kOther, true), Response::kRelease);
+  EXPECT_EQ(run.End(true, [] { return true; }), Finish::kReady);
+  EXPECT_EQ(run.Abandoned(), 0U);
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);
+}
+
+TEST(ImportAhead, WaitsThroughCommitAndRecovery) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(0, false, 0), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  for (int turn = 0; turn < 100000 && !run.HoldsBundle(); ++turn) {
+    ASSERT_EQ(run.Step(0, false, 0), Work::kMore);
+  }
+  ASSERT_TRUE(run.HoldsBundle());
+  EXPECT_EQ(run.Press(0, Destination::kNextChapter, true), Response::kWait);
+  fixture.storage.failSyncs = true;
+  ASSERT_EQ(run.Step(0, false, fixture.clock.NowUs() + 10000000), Work::kEnd);
+  fixture.storage.failSyncs = false;
+  ASSERT_EQ(run.End(false, [] { return true; }), Finish::kReopen);
+  ASSERT_TRUE(run.Reopen().empty());
+  EXPECT_EQ(run.Press(0, Destination::kOther, false), Response::kWait);
+  EXPECT_EQ(run.Step(0, false, fixture.clock.NowUs() + 10000000), Work::kReopened);
+  EXPECT_FALSE(run.HoldsBundle());
+  EXPECT_EQ(run.Abandoned(), 0U);
+}
+
+TEST(ImportAhead, ReportsFailedPageRestorationAfterReleasingTheImporter) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(0, false, 0), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(fixture.Run(), Result::kLending);
+  EXPECT_EQ(run.Press(0, Destination::kOther, true), Response::kRelease);
+  const auto restored = [&fixture] {
+    EXPECT_EQ(fixture.storage.OpenCount(), 1);
+    return false;
+  };
+  EXPECT_EQ(run.End(true, restored), Finish::kNoMemory);
+  EXPECT_FALSE(run.Active());
+  EXPECT_EQ(run.Abandoned(), 1U);
+}
 
 TEST(ShelfImporter, ImportsAChapterIntoTheShelfsBundleAndGivesTheShelfItsFileBack) {
   Fixture fixture;

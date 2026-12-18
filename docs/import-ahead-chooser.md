@@ -1,7 +1,8 @@
 # The chooser of chapters to import ahead
 
 `reader::ImportAheadChooser` (`reader/import_ahead_chooser.h`) chooses which chapter the [book viewer](book-viewer.md) imports next while the reader reads the page shown.
-The viewer decides when it imports ahead, has the [shelf importer](shelf-importer.md) import the chapter, and decides what a press does to the import ([Importing ahead](book-viewer.md#importing-ahead)).
+The viewer decides when it imports ahead.
+[ImportAhead](import-ahead.md) reads the records for the chooser, steps the [shelf importer](shelf-importer.md) and decides how a press interrupts the run.
 
 ## Which chapter
 
@@ -15,15 +16,15 @@ How far the chooser goes is its reach (`ImportAheadChooser::Reach`):
 The chapter that Down reaches is the first after the chapter shown that has something to show or has not been imported, since the [page finder](page-finder.md) skips chapters with nothing to show (`PageFinder::HoldsOf()`).
 The chooser returns that chapter too (`DownTo()`), so that the viewer knows whether a press needs the chapter being imported.
 
-## How the viewer uses it
+## How the run uses it
 
 The chooser reads nothing itself.
-It names one chapter at a time (`Next()`), the viewer reads that chapter's record in the book's [bundle](bundle.md), and the chooser decides from what the record holds (`Add()`) whether the viewer imports the chapter, reads the next record, or has nothing to import.
-So the viewer can stop between any two records when its turn is over, and goes on from there in the next turn.
+It names one chapter at a time (`Next()`), the run reads that chapter's record in the book's [bundle](bundle.md), and the chooser decides from what the record holds (`Add()`) whether the viewer imports the chapter, reads the next record, or has nothing to import.
+So the run can stop between any two records when its turn is over, and goes on from there in the next turn.
 
-After the viewer has imported a chapter, the chooser names the same chapter again, whose record now has the chapter's contents, and goes on outward from it.
-The viewer begins again from the chapter shown once that chapter changes, after it has freed the importer, and after a press has interrupted it while it was reading the records.
-Where there is nothing to import, or the viewer could not read a chapter's record, the viewer records that (`Finish()`), and does not read the records again from the same chapter.
+After the run has imported a chapter, the chooser names the same chapter again, whose record now has the chapter's contents, and goes on outward from it.
+The run begins again from the chapter shown once that chapter changes, after it has freed the importer, and after a press has interrupted it while it was reading the records.
+Where there is nothing to import, or the viewer could not read a chapter's record, the run records that (`Finish()`), and does not read the records again from the same chapter.
 
 ## Chapters that could not be imported
 

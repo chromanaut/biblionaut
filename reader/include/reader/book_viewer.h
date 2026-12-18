@@ -33,7 +33,7 @@
 #include "reader/chapter_titles.h"
 #include "reader/desk.h"
 #include "reader/glyph_panel.h"
-#include "reader/import_ahead_chooser.h"
+#include "reader/import_ahead.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/page_count.h"
@@ -184,7 +184,7 @@ namespace bn::reader {
 // its spare plane. A press during the import:
 //   - with PSRAM, pauses it, and the finder reads the bundle through the file
 //     that the importer has opened for update. Nothing reads the bundle while
-//     the importer commits a chapter (ImportAheadHolds());
+//     the importer commits a chapter (ImportAhead::HoldsBundle());
 //   - without PSRAM, pauses it for Down onto the page after, where the panel
 //     wrote that page ahead and it has no picture, and abandons it otherwise.
 //     After that Down, the viewer frees the importer once the chapter is
@@ -415,7 +415,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // it is doing so.
   static constexpr std::uint64_t kImportNoteAfterUs = 1'000'000;
   // How far the viewer imports ahead while the reader reads the page shown.
-  using ImportReach = ImportAheadChooser::Reach;
+  using ImportReach = reader::ImportAhead::Reach;
   static constexpr ImportReach kImportAheadReach = ImportReach::kRestOfBook;
   // How long the viewer waits after a press, and after a page is shown, before
   // it imports ahead, so that a reader who turns pages quickly sets off no
@@ -491,7 +491,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // kImportAheadReach unless this says otherwise. Call before Start(). This is
   // for tests, most of which count what an import at the press does, which an
   // import ahead would have done already.
-  void ImportAhead(ImportReach reach) noexcept { aheadChooser_.SetReach(reach); }
+  void ImportAhead(ImportReach reach) noexcept { background_.SetReach(reach); }
   // Whether the viewer draws a line above each page of a book, with the
   // book's title, and a line below it, with the chapter's title and the
   // battery's level: it does unless this turns them off. Call before
@@ -570,11 +570,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whether the viewer is importing ahead, with the importer allocated; how
   // many chapters it imported ahead; and how many imports ahead a press or
   // sleep abandoned.
-  bool ImportingAhead() const noexcept {
-    return ImportingChapterAhead() || aheadImport_ == AheadImport::kBetweenChapters;
-  }
-  std::size_t ChaptersImportedAhead() const noexcept { return importedAhead_; }
-  std::size_t ImportsAheadAbandoned() const noexcept { return aheadAbandoned_; }
+  bool ImportingAhead() const noexcept { return background_.Active(); }
+  std::size_t ChaptersImportedAhead() const noexcept { return background_.Imported(); }
+  std::size_t ImportsAheadAbandoned() const noexcept { return background_.Abandoned(); }
   // Whether the viewer is counting the pages of the chapter shown now, for
   // the line below a page.
   bool Counting() const noexcept {
@@ -663,22 +661,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kReopening,  // The viewer opens the book again.
   };
 
-  // How far importing ahead has progressed.
-  enum class AheadImport : std::uint8_t {
-    kNone,
-    kChecking,         // The viewer looks for the first chapter to import.
-    kImporting,        // The importer works on a chapter.
-    kPaused,           // A press paused the current chapter's import.
-    kBetweenChapters,  // The viewer looks for another chapter with the EPUB still open.
-    kReopening,        // The shelf reopens the bundle after a failed commit.
-    kReseating,        // The finder reopens the chapter it closed to free memory.
-  };
-
   // A press can show the page in the panel's spare plane only once.
   enum class KeptPage : std::uint8_t { kNone, kReady, kShown };
-
-  // What a press needs from the background import before navigation can proceed.
-  enum class AheadPress : std::uint8_t { kPass, kWait, kCancelSearch, kPause, kShowKept, kContinue, kRelease };
 
   // What was requested, which the viewer does when it can.
   enum class Asked : std::uint8_t {
@@ -950,45 +934,18 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void ShowImportNote(bool atOnce) noexcept;
   void ShowNotImported() noexcept;
 
-  // Importing ahead, while the reader reads the page shown. ImportAheadWanted()
-  // returns whether a turn of that work should run now, `now` being the time
-  // and `busy` whether the panel is busy, and ImportAheadStep() does a turn of
-  // it, until `until`. ImportAheadHolds() returns whether the work must go on
-  // before anything else reads the bundle: the importer is committing a
-  // chapter, or the shelf is opening the bundle again. CheckAheadStep() reads
-  // the records of the chapters that aheadChooser_ names until it chooses one
-  // to import, and ImportAheadOf() begins importing it: with the importer kept
-  // from the chapter before, or anew (BeginImportAhead()). AheadStep() does a
-  // step of the shelf importer. PressDuringImport() decides what a press needs
-  // without changing the import. TakeAskedAhead() applies that decision and
-  // returns true if the turn is over. A press can pause the import, continue
-  // it in the foreground (ContinueAheadAtPress()) or abandon it
-  // (DropImportAhead()), and ShowKeptAhead() shows the page after on the panel
-  // while the import waits. GoOnAtPress() turns the import ahead into an import
-  // at the press, for that press or for a search that reaches the chapter
-  // (BeginImport()). ImportAheadFailed() tells the chooser which chapter the
-  // viewer could not import, and why. EndImportAhead() frees the importer once
-  // the import is over or abandoned, and AfterImportAhead() has the finder open
-  // the chapter shown again where it closed it (ReseatStep()).
+  // The viewer schedules turns around the page shown. ImportAhead owns
+  // the run and decides what each interruption allows. The viewer supplies
+  // memory, handles page turns and reconnects the finder after a run.
   bool ImportAheadWanted(std::uint64_t now, bool busy) const noexcept;
-  // A paused chapter can still become the chapter the reader requested.
-  bool ImportingChapterAhead() const noexcept {
-    return aheadImport_ == AheadImport::kImporting || aheadImport_ == AheadImport::kPaused;
-  }
-  bool ImportAheadHolds() const noexcept;
   void ImportAheadStep(std::uint64_t until) noexcept;
-  void CheckAheadStep(std::uint64_t until) noexcept;
-  void ImportAheadOf(std::size_t chapter) noexcept;
-  void BeginImportAhead(std::size_t chapter) noexcept;
-  void AheadStep() noexcept;
-  AheadPress PressDuringImport() const noexcept;
+  void BeginImportAhead() noexcept;
   bool TakeAskedAhead() noexcept;
   void ShowKeptAhead() noexcept;
   void ContinueAheadAtPress() noexcept;
   void GoOnAtPress() noexcept;
-  void ImportAheadFailed() noexcept;
   void DropImportAhead() noexcept;
-  void EndImportAhead() noexcept;
+  void EndImportAhead(bool abandon) noexcept;
   void AfterImportAhead() noexcept;
   void ReseatStep(std::uint64_t until) noexcept;
   void BeginDrawing() noexcept;
@@ -1266,12 +1223,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
-  ImportAheadChooser aheadChooser_{kImportAheadReach};
-  AheadImport aheadImport_ = AheadImport::kNone;
+  reader::ImportAhead background_{shelf_, importer_, clock_, stream_, kImportAheadReach};
   std::uint64_t restSinceUs_ = 0;  // When the viewer last received a press or showed a page.
   bool reseatPaging_ = false;      // The finder has reopened the chapter and is laying out the page.
-  std::size_t importedAhead_ = 0;
-  std::size_t aheadAbandoned_ = 0;
   // While the importer uses the finder's memory, the viewer can still show
   // one picture-free page and recognize the end of a whole chapter.
   KeptPage keptAhead_ = KeptPage::kNone;

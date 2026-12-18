@@ -172,6 +172,7 @@ Laying out text:
 - [The page finder](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
 - [Page history](docs/page-history.md) explains how `reader::PageHistory` helps the book viewer show the same lines when the reader turns back a page.
 - [The shelf importer](docs/shelf-importer.md): `reader::ShelfImporter`, which for the book viewer imports a chapter into the open book's bundle, or makes the bundle of a book that has none, from the book's EPUB, a step at a time.
+- [Importing chapters ahead](docs/import-ahead.md) explains how the reader pauses, continues or ends a run of imports and shares one importer with page turns.
 - [The chooser of chapters to import ahead](docs/import-ahead-chooser.md): `reader::ImportAheadChooser`, which chooses the chapter that the book viewer imports next while the reader reads, and records those it could not import.
 - [Page pictures](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and passes them to the panel.
 

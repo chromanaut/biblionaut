@@ -5,8 +5,7 @@
 #include <cstdint>
 
 // TI's BQ27220 battery gauge, on I2C at 0x55, which the T5, the X3 and the
-// Metalio E-Ink 4 Plus have. The firmware reads it on the T5 and the Metalio
-// E-Ink 4 Plus; the X3's power port does not read its gauge yet.
+// Metalio E-Ink 4 Plus have.
 //
 // The gauge measures the battery itself, through its own resistor in the
 // battery's line. It measures the voltage; the current, once a second, in

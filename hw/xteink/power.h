@@ -13,7 +13,7 @@ namespace bn::hw {
 // it on an X3, where the pins it reads are the I2C wires.
 core::Power& X4Power() noexcept;
 
-// The X3's port, which does none of that yet (hw/x3/power.cpp).
+// The X3's port reads its battery gauge only (hw/x3/power.cpp).
 core::Power& X3Power() noexcept;
 
 // On an X4 that started from power-off on its battery, which only its Power

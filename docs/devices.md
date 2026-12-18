@@ -30,7 +30,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Yes, its brightness and warmth, from the menu | Not yet |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
-| The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
+| The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer |
 | Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery |
 | Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No |
@@ -58,7 +58,8 @@ The X4 Classic, sold in its place, is a different device with an ESP32-S3 (below
 The X3's controller stores no waveforms of its own, so the firmware sends it a waveform before every refresh ([The X3's panel](panel-and-buttons.md#the-x3s-panel)).
 A BQ27220 gauge, the same gauge as the T5's, measures the X3's battery.
 The gauge is on the I2C wires that the firmware probes to distinguish an X3 from an X4.
-The firmware releases that bus after it has probed it, so it does not read the battery.
+The firmware releases the bus after each probe and reopens it only on the X3.
+The [startup report and power check](power.md#the-battery-and-switching-off) include the battery's voltage, current and the gauge's charge estimate.
 This project has not found which of the X3's pins signals that USB power is present, how to switch the X3 off, or which of its pins can wake it.
 Reports say that later X3s have a different controller, a UC8279D, which the firmware does not drive.
 

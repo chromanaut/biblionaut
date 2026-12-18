@@ -9,13 +9,12 @@
 
 // What the boards whose parts are on one I2C bus share: the bus, adding a
 // part to it and reading a part's register, and the lines of a board's
-// startup report that do not depend on the board. The T5, the PaperS3,
-// the Metalio E-Ink 4 Plus and the Eegoread A4 use these (t5/board.h,
-// papers3/board.h, metalio4plus/board.h, eegoreada4/board.h).
+// startup report that do not depend on the board.
 //
-// A board makes its bus the first time the firmware checks whether it runs
-// on that board, and keeps the bus while the firmware runs. The bus serves
-// the board long after it is brought up (hw::BringUpBoard(), hw/platform.h).
+// The Xteink firmware releases the bus after each probe because the X4
+// uses both pins for other purposes. Only on the X3 does it reopen the
+// bus for the battery gauge. Other boards keep the bus from detection
+// onward, long after startup (hw::BringUpBoard(), hw/platform.h).
 // The T5 reads its buttons through it, the touch panels are on it, and so
 // are the T5's and the E-Ink 4 Plus's chargers and panel power chips. The
 // E-Ink 4 Plus also prepares its parts on it before each light sleep.

@@ -37,17 +37,20 @@ On USB power, which would keep the chip powered, the port instead keeps the chip
 When the firmware starts from power-off on the battery, which only the Power button does, it waits for the button to have been held for 0.6 s from the chip's start (`core::kHoldUs`), and switches the device off again if the button is released before then (`X4ConfirmPowerOn()`, `hw/xteink/power.h`), so that a bump of the button does not start it.
 It reads the button at least once, even where the start took longer than 0.6 s, and only after a 20 ms wait, which gives the chip's pull-up time to raise the pin of a button that is up.
 
-On an X3 (`hw/x3/power.cpp`) the firmware reads neither the battery nor USB power.
-A fuel gauge on I2C measures the X3's battery.
-The two pins on which the X4 reads its battery and USB power are the X3's I2C wires.
-So the firmware chooses which power port to use according to which device it detects (`hw/xteink/platform.cpp`), as it does for the panel's driver.
-The X3's port reports that it has nothing to offer: every reading is "not ok", it accepts no mode but awake, and it does not switch the device off.
-The X3's gauge is the same as the T5's, and the code that reads the T5's gauge (`hw/parts/bq27220.h`) is written for both.
-The firmware does not use it on the X3, because the firmware releases the X3's I2C bus after it detects the board.
+The X3 uses the same pins for I2C that the X4 uses to read its battery voltage and detect USB power.
+The firmware [detects the board](building.md#which-device) before it selects a power port or panel driver (`hw/xteink/platform.cpp`).
+After each probe it releases both pins.
+Only on an X3 does it reopen the bus to read the battery gauge (`hw/x3/power.cpp`).
 
-On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, which the firmware reads over I2C (`hw/parts/bq27220.h`).
-On both the T5 and the Metalio E-Ink 4 Plus, the power port checks that the gauge answers by reading its voltage.
-It retries once on failure and can try again on a later start, reusing the gauge's handle and leaving the charger running.
+The X3 logs voltage, current and the gauge's charge estimate on the console at startup.
+The reader has no battery model for the X3, so it leaves the percentage off the page.
+The firmware cannot detect USB power on the X3 or put the device to sleep or switch it off.
+Current alone cannot distinguish a full battery on USB power from a battery under a small load.
+
+The X3, T5 (`hw/t5/power.cpp`) and Metalio E-Ink 4 Plus read TI's BQ27220 gauge over I2C (`hw/parts/bq27220.h`).
+Each power port checks that the gauge answers by reading its voltage.
+It retries once on failure and can try again on a later start, reusing the gauge's handle.
+On the T5 and Metalio, a retry leaves the charger running.
 The gauge reports the battery's voltage as it measures it, the current through the battery, the charge it counts as remaining, the charge it counts a full battery as holding, and the remaining charge as a percentage of the full one.
 It counts those charges against the capacity that its settings give the battery, its design capacity, which is 3,000 mAh in TI's defaults and which a board's maker sets for its own battery.
 The firmware reads the gauge's settings but never changes them, and the T5's startup report shows the design capacity and whether the gauge is sealed ([The startup report](t5.md#the-startup-report)).
@@ -239,7 +242,13 @@ A firmware with a check does not switch the device off this way: the power check
 ## Keeping a record of the battery
 
 A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`checks/power_check.h`), so that one mode can be compared with another.
-For each mode, you charge the device, unplug it, and leave it.
+For each mode, charge the device and unplug it.
+
+On the X3, use only `awake` and supervise the run.
+The check records voltage, current and charge, but `usb=0` means the firmware cannot detect USB power on this board.
+At the voltage limit the check closes the log and stops recording, but the X3 stays on.
+
+On boards that can switch off, you can leave the check running on battery.
 `awake` leaves the firmware's power settings as they are in a build without the check.
 `light` and `clock` need ESP-IDF's power management, which every firmware of the X4 and the X3 has.
 On another board they change ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.

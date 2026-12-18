@@ -12,6 +12,8 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   The [library](screens.md#the-library) lists the folder for each page of books whose names it has not kept, and the [shell](screens.md#the-shell) lists it for the first book, and on a tour for the book after the open one.
   `BeginList()` discards what the last listing kept, and the first call to `ListStep()` opens the folder.
   Each call asks storage for at most one entry, even when the shelf skips that entry.
+  The library and shell call `ListTurn()` to examine up to 16 entries, including skipped names, with a 20 ms deadline checked between reads.
+  A single storage call may run past the deadline.
   While the listing continues, `ListStep()` returns no status and `Listed()` stays empty.
   At the end of the folder the shelf closes the directory and returns `kOk`.
   It then reports the names it kept (`Listed()`), the place of the first of them among all the books (`ListedFirst()`), how many books the folder holds (`Books()`), and the place of the open book among them, if the folder holds it (`OpenPlace()`).

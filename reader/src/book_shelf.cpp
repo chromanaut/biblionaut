@@ -109,6 +109,21 @@ void BookShelf::BeginList(const Window& window) noexcept {
   ambiguous_ = false;
 }
 
+std::optional<core::StorageStatus> BookShelf::ListTurn() noexcept {
+  constexpr std::size_t kEntries = 16;
+  constexpr std::uint64_t kBudgetUs = 20'000;
+  const std::uint64_t until = clock_.NowUs() + kBudgetUs;
+  for (std::size_t entry = 0; entry < kEntries; ++entry) {
+    if (const auto status = ListStep()) {
+      return status;
+    }
+    if (clock_.NowUs() >= until) {
+      break;
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   if (directory_ == core::kNoDirectory) {
     core::DirectoryHandle directory = core::kNoDirectory;

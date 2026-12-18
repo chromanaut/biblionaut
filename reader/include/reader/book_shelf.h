@@ -115,6 +115,9 @@ class BookShelf final {
   // CancelList() closes the folder and discards the work.
   void BeginList(const Window& window) noexcept;
   [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
+  // One turn counts skipped entries too and checks the deadline between
+  // reads. As with ListStep(), no status means the listing continues.
+  [[nodiscard]] std::optional<core::StorageStatus> ListTurn() noexcept;
   void CancelList() noexcept;
   // What the last listing found, once it has returned kOk: the names of the
   // books it kept, in the order of their names; the place of the first of

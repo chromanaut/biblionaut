@@ -37,9 +37,10 @@ using bn::test::BookParagraph;
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
-    now += 10;
+    now += step;
     return now;
   }
+  std::uint64_t step = 10;
   std::uint64_t now = 0;
 };
 
@@ -365,6 +366,30 @@ TEST(BookShelf, FindsTheSavedPathOnceTheCardIsBack) {
   fixture.storage.PutBack();
   ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
   EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), "a.epub");
+}
+
+TEST(BookShelf, LimitsEachTurnEvenForSkippedEntriesAndYieldsAfterASlowRead) {
+  Fixture fixture;
+  for (int i = 0; i < 16; ++i) {
+    fixture.storage.Put("/books/" + std::to_string(i) + ".txt", {1});
+  }
+  fixture.shelf->BeginList({.after = 1});
+  // The seventeenth read will fail. The first turn must stop before it.
+  fixture.storage.failListingAfter = 16;
+  ASSERT_FALSE(fixture.shelf->ListTurn());
+  EXPECT_EQ(fixture.storage.failListingAfter, 0);
+  EXPECT_EQ(fixture.shelf->ListTurn(), bn::core::StorageStatus::kFailed);
+  EXPECT_EQ(fixture.storage.directoryCloses, 1);
+
+  fixture.clock.step = 20'000;
+  fixture.storage.failListingAfter = 2;
+  fixture.shelf->BeginList({.after = 1});
+  ASSERT_FALSE(fixture.shelf->ListTurn());
+  EXPECT_EQ(fixture.storage.failListingAfter, 1);
+  fixture.storage.failListingAfter = -1;
+  fixture.clock.step = 10;
+  EXPECT_EQ(fixture.shelf->ListTurn(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.storage.directoryCloses, 2);
 }
 
 TEST(BookShelf, KeepsNamesOnlyAfterTheLastEntryAndClosesAnInterruptedListing) {

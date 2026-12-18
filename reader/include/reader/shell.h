@@ -70,7 +70,6 @@ class Shell final : public Screen {
   void ListBooks() noexcept;
   void EnterLibrary() noexcept;
 
-  core::Clock& clock_;
   Desk desk_;
   BookShelf shelf_;
   SettingsKeeper keeper_;

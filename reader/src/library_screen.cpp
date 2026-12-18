@@ -24,15 +24,6 @@
 
 namespace bn::reader {
 
-namespace {
-
-// How long a turn of the loop may list the books folder for, and how many of
-// its entries at most, counting those the shelf skips.
-constexpr std::uint64_t kListingUs = 20'000;
-constexpr std::size_t kEntriesATurn = 16;
-
-}  // namespace
-
 LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, core::TraceStream& stream) noexcept
     : desk_(desk), shelf_(shelf), clock_(clock), stream_(stream) {
   name_.reserve(core::Storage::kMaxPath);
@@ -81,19 +72,6 @@ void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
   listing_ = true;
   listingSince_ = clock_.NowUs();
   ++listings_;
-}
-
-void LibraryScreen::ListSome() noexcept {
-  const std::uint64_t until = clock_.NowUs() + kListingUs;
-  for (std::size_t entry = 0; entry < kEntriesATurn; ++entry) {
-    if (const std::optional<core::StorageStatus> status = shelf_.ListStep()) {
-      Listed(*status);
-      return;
-    }
-    if (clock_.NowUs() >= until) {
-      return;
-    }
-  }
 }
 
 void LibraryScreen::Listed(core::StorageStatus status) noexcept {
@@ -281,7 +259,9 @@ void LibraryScreen::Tick() noexcept {
     entering_ = false;
   }
   if (listing_) {
-    ListSome();
+    if (const auto status = shelf_.ListTurn()) {
+      Listed(*status);
+    }
     return;
   }
   if (desk_.panel.Busy(now)) {

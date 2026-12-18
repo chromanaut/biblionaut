@@ -507,25 +507,16 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  EXPECT_TRUE(fixture.Said("book: /books holds no book"));
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "No books");
-  EXPECT_EQ(fixture.viewer->NoteText(),
-            "Copy EPUB files to the books folder on the memory card, then open and close the menu.");
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.Said("library: No books"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
-  EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_TRUE(fixture.Said("book: the note that there are no books in /books"));
-  // The buttons that move through a book do nothing.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kRight);
-  EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_FALSE(fixture.viewer->HasPage());
-  // Closing the menu makes the viewer look in the folder again. First it finds
-  // nothing, and then it finds a book there and opens it.
-  ASSERT_TRUE(fixture.Choose({}));
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Book("book", {Short(1)});
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
@@ -540,14 +531,14 @@ TEST(BookViewer, YieldsWhileListingAndCountsFilesItSkipsAgainstTheLimit) {
   fixture.storage.failListingAfter = 40;
   fixture.Start();
   EXPECT_EQ(fixture.storage.failListingAfter, 24);
-  EXPECT_TRUE(fixture.viewer->WorkWaiting());
-  EXPECT_FALSE(fixture.viewer->Idle());
+  EXPECT_TRUE(fixture.shell->WorkWaiting());
+  EXPECT_FALSE(fixture.shell->Idle());
   EXPECT_TRUE(fixture.viewer->Books().empty());
 
   // One slow read uses the time budget before the entry limit.
   const auto step = fixture.clock.step;
   fixture.clock.step = BookViewer::kSliceUs;
-  fixture.viewer->Tick();
+  fixture.shell->Tick();
   fixture.clock.step = step;
   EXPECT_EQ(fixture.storage.failListingAfter, 23);
   EXPECT_TRUE(fixture.viewer->Books().empty());
@@ -581,7 +572,7 @@ TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
   fixture.Start();
   ASSERT_EQ(fixture.storage.directoryOpens, 1);
   ASSERT_EQ(fixture.storage.directoryCloses, 0);
-  fixture.viewer->Sleep();
+  fixture.shell->Sleep();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
   EXPECT_EQ(fixture.storage.directoryCloses, 1);
@@ -589,7 +580,7 @@ TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
   EXPECT_FALSE(fixture.viewer->HasPage());
 }
 
-TEST(BookViewer, ReportsAFailedFolderReadAndRetriesWhenTheMenuCloses) {
+TEST(BookViewer, ReportsAFailedFolderReadAndRetriesOnConfirm) {
   Fixture fixture;
   fixture.Book("a", {Short(1)});
   fixture.Book("b", {Short(1)});
@@ -600,13 +591,10 @@ TEST(BookViewer, ReportsAFailedFolderReadAndRetriesWhenTheMenuCloses) {
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->Books().empty());
   EXPECT_FALSE(fixture.viewer->HasPage());
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kListFailed);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "Cannot read books folder");
-  EXPECT_EQ(fixture.viewer->NoteText(), "Check the memory card, then open and close the menu to try again.");
-  EXPECT_TRUE(fixture.Said("book: cannot list /books")) << fixture.AllLines();
-
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.Said("library: Cannot read books folder")) << fixture.AllLines();
   fixture.storage.failListingAfter = -1;
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.viewer->Books().size(), 2U);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
@@ -619,22 +607,16 @@ TEST(BookViewer, ReportsWhenThereIsNoCardAndFindsOnePutInLater) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  EXPECT_TRUE(fixture.Said("book: there is no memory card"));
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "No memory card");
-  EXPECT_EQ(fixture.viewer->NoteText(),
-            "Put in a memory card with EPUB files in its books folder, then open and close the menu.");
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.Said("library: No memory card"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
-  EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_TRUE(fixture.Said("book: the note that there is no memory card"));
-  // Closing the menu makes the viewer look for the card again. First there is
-  // none, and then someone has put the card in, and the viewer opens its book.
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Touch(500, 500);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("book: found no memory card (absent)"));
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
   EXPECT_FALSE(fixture.viewer->HasPage());
   fixture.storage.PutBack();
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
@@ -644,13 +626,13 @@ TEST(BookViewer, FindsTheBooksCopiedToTheCardWhileItWasOut) {
   Fixture fixture;
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   // Someone takes the card out, copies a book to it, and puts it back. Until
   // storage starts again, the card answers nothing.
   fixture.Book("book", {Short(1)});
   fixture.storage.TakeOut();
   fixture.storage.PutBack();
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);

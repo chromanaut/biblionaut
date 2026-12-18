@@ -245,35 +245,13 @@ void BookViewer::Start() noexcept {
     return;
   }
   state_ = State::kReady;
-  phase_ = Phase::kListing;
-  ListBooks(clock_.NowUs() + kSliceUs);
 }
 
-void BookViewer::ListBooks(std::uint64_t until) noexcept {
-  std::optional<core::StorageStatus> listed;
-  for (std::size_t entry = 0; entry < kListEntries; ++entry) {
-    listed = shelf_.ListStep();
-    if (listed || clock_.NowUs() >= until) {
-      break;
-    }
-  }
-  if (!listed) {
-    return;
-  }
-  if (shelf_.Names().empty()) {
-    ShowNoBooks(*listed);
-    if (tour_) {
-      tourDone_ = true;
-      stream_.SendText("book: the tour is done.");
-    }
-    return;
-  }
-  if (note_ != Note::kNone) {
+void BookViewer::RetryCard() noexcept {
+  LookForCard();
+  if (ReclaimDesk()) {
     (void)RetrySettings();
   }
-  // A failed listing can leave us with valid settings but no open book.
-  // Look up the saved path after every complete listing.
-  OpenKeptBook();
 }
 
 std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
@@ -320,15 +298,6 @@ bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept 
     }
   }
   return true;
-}
-
-void BookViewer::OpenKeptBook() noexcept {
-  const std::string_view path = keeper_.SavedBook();
-  const std::optional<std::size_t> book = shelf_.FindBook(path);
-  if (!book && !path.empty()) {
-    stream_.SendText("book: the book it had open is not on the card: it opens the first");
-  }
-  OpenBook(book.value_or(0));
 }
 
 ReaderSettings BookViewer::Settings() const {
@@ -729,15 +698,11 @@ bool BookViewer::TakeAsked() noexcept {
     case Asked::kAgain:
     case Asked::kReturn:
       if (!hasPage_) {
-        // With no books, the shelf lists the folder again. Otherwise the book
-        // had nothing to show, and the viewer opens it again. Either way, the
-        // viewer first looks for the card again, since someone may have put
-        // one in, or taken the card out to copy books to it and put it back.
+        // The selected book failed to open. The reader may have replaced
+        // the card since the last attempt.
         LookForCard();
-        if (shelf_.Names().empty()) {
-          phase_ = Phase::kListing;
-        } else if (RetrySettings()) {
-          OpenKeptBook();
+        if (RetrySettings()) {
+          OpenBook(shelf_.FindBook(keeper_.SavedBook()).value_or(shelf_.Book()));
         } else {
           OpenBook(shelf_.Book());
         }
@@ -973,7 +938,6 @@ bool BookViewer::AheadWanted() const noexcept {
       // The finder releases faces only once the panel has released the page
       // shown, which the panel may draw from them until then.
       return finder_.SettingAhead() || fonts_.Held() <= kKeptFaces;
-    case Phase::kListing:
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -1249,7 +1213,6 @@ bool BookViewer::WorkWaiting() const noexcept {
       return asked_ != Asked::kNothing || waitingCount_ > 0 || aheadNow || ImportAheadHolds() ||
              ImportAheadWanted(clock_.NowUs(), display_.Busy()) || (tourAsk_ != Asked::kNothing && !display_.Busy());
     }
-    case Phase::kListing:
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -1393,15 +1356,6 @@ void BookViewer::Tick() noexcept {
       }
       return;
     }
-
-    case Phase::kListing:
-      if (sleepAsked_) {
-        shelf_.CancelList();
-        BeginSleep();
-      } else {
-        ListBooks(until);
-      }
-      return;
 
     case Phase::kOpeningBook: {
       bool more = true;
@@ -1872,39 +1826,6 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   needsShow_ = false;
   finder_.ForgetPage();
   NotOpenedWords(plain, shelf_.Name(), noteTitle_, noteText_);
-  DrawAndShowNote();
-}
-
-void BookViewer::ShowNoBooks(core::StorageStatus listed) noexcept {
-  LogLine line;
-  if (listed == core::StorageStatus::kAbsent) {
-    line.Text("book: there is no memory card");
-    note_ = Note::kNoCard;
-    noteTitle_ = "No memory card";
-    noteText_ = "Put in a memory card with EPUB files in its ";
-    noteText_ += kFolder.substr(1);
-    noteText_ += " folder, then open and close the menu.";
-  } else if (listed == core::StorageStatus::kOk || listed == core::StorageStatus::kNotFound) {
-    line.Text("book: ").Text(kFolder).Text(" holds no book");
-    if (listed != core::StorageStatus::kOk) {
-      line.Text(" (").Text(core::StorageStatusName(listed)).Text(")");
-    }
-    note_ = Note::kNoBooks;
-    noteTitle_ = "No books";
-    noteText_ = "Copy EPUB files to the ";
-    noteText_ += kFolder.substr(1);
-    noteText_ += " folder on the memory card, then open and close the menu.";
-  } else {
-    line.Text("book: cannot list ").Text(kFolder).Text(" (").Text(core::StorageStatusName(listed)).Text(")");
-    note_ = Note::kListFailed;
-    noteTitle_ = "Cannot read books folder";
-    noteText_ = "Check the memory card, then open and close the menu to try again.";
-  }
-  stream_.SendText(line.View());
-  noteReason_ = 0;
-  page_ = layout::ChapterPage{};
-  hasPage_ = false;
-  needsShow_ = false;
   DrawAndShowNote();
 }
 
@@ -2858,15 +2779,8 @@ void BookViewer::Finished() noexcept {
   ++shown_;
   needsShow_ = false;
   LogLine line;
-  if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened || note_ == Note::kNoBooks ||
-      note_ == Note::kNoCard || note_ == Note::kListFailed) {
-    if (note_ == Note::kListFailed) {
-      line.Text("book: the note that the viewer cannot list ").Text(kFolder);
-    } else if (note_ == Note::kNoBooks) {
-      line.Text("book: the note that there are no books in ").Text(kFolder);
-    } else if (note_ == Note::kNoCard) {
-      line.Text("book: the note that there is no memory card");
-    } else if (note_ == Note::kBookNotOpened) {
+  if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened) {
+    if (note_ == Note::kBookNotOpened) {
       line.Text("book: ")
           .Text(shelf_.Name())
           .Text(": the note that it cannot be opened (")
@@ -3242,10 +3156,18 @@ bool BookViewer::LeaveForLibrary() noexcept {
   }
   libraryAsked_ = false;
   SaveWhereLeft();
+  ReleaseDesk();
+  return true;
+}
+
+void BookViewer::ReleaseDesk() noexcept {
+  if (tour_ && shelf_.Names().empty()) {
+    tourDone_ = true;
+    stream_.SendText("book: the tour is done.");
+  }
   finder_.Forget();
   memory_.Pictures().Clear();
   desk_.Release();
-  return true;
 }
 
 std::optional<core::InputEvent> BookViewer::NextInput() noexcept {
@@ -3260,12 +3182,22 @@ std::optional<core::InputEvent> BookViewer::NextInput() noexcept {
                           .down = next.down};
 }
 
-void BookViewer::Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept {
+bool BookViewer::ReclaimDesk() noexcept {
   panel_.UsePictureRows(&memory_.Pictures());
   panel_.UseOwnPictures(memory_.Letters());
   if (!Choose()) {
     Fail();
+    return false;
+  }
+  return true;
+}
+
+void BookViewer::Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept {
+  if (!ReclaimDesk()) {
     return;
+  }
+  if (event.kind == core::InputEventKind::kTouch) {
+    menu_.NoteTouch();
   }
   const GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
   if (chosen) {

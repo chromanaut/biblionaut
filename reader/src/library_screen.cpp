@@ -19,7 +19,8 @@
 namespace bn::reader {
 
 void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std::size_t> current, std::uint16_t margin,
-                          bool touch, bool hints) noexcept {
+                          bool touch, bool hints, core::StorageStatus status) noexcept {
+  status_ = status;
   list_.Set(books, current);
   margin_ = margin;
   frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = current.has_value()};
@@ -58,7 +59,27 @@ MenuAfter LibraryList::MenuChoose(std::uint16_t, std::size_t index) {
   return MenuAfter::kClose;
 }
 
+void LibraryScreen::DrawEmpty() noexcept {
+  const bool absent = status_ == core::StorageStatus::kAbsent;
+  const bool empty = status_ == core::StorageStatus::kOk || status_ == core::StorageStatus::kNotFound;
+  const auto title = absent ? "No memory card" : empty ? "No books" : "Cannot read books folder";
+  const auto text = absent  ? "Insert a memory card with EPUB files in its books folder."
+                    : empty ? "Copy EPUB files to the books folder on the memory card."
+                            : "Check the memory card.";
+  desk_.drawer.DrawNote(title, std::string(text) + " Press Confirm or tap to try again.", desk_.panel, margin_);
+  LogLine line;
+  line.Text("library: ").Text(title).Text(" (").Text(core::StorageStatusName(status_)).Text(")");
+  stream_.SendText(line.View());
+}
+
 void LibraryScreen::Draw() noexcept {
+  if (list_.MenuCount(0) == 0) {
+    spots_ = {};
+    DrawEmpty();
+    desk_.panel.Show(GlyphPanel::Change::kTurn);
+    showing_ = true;
+    return;
+  }
   spots_ = desk_.drawer.Draw(menu_, desk_.panel, margin_, frame_);
   menu_.UseRoom(spots_.room);
   desk_.panel.Show(GlyphPanel::Change::kTurn);
@@ -152,7 +173,12 @@ void LibraryScreen::Take(const core::InputEvent& event) noexcept {
   frame_.mark = !touch;
   frame_.touch = frame_.touch || touch;
   Menu::Result result = Menu::Result::kNothing;
-  if (touch) {
+  if (list_.MenuCount(0) == 0) {
+    if (!touch && ActionOf(event) != Action::kSelect) {
+      return;
+    }
+    result = Menu::Result::kClosed;
+  } else if (touch) {
     const auto x = std::int32_t{desk_.panel.PageWidth()} * event.across / 1000;
     const auto y = std::int32_t{desk_.panel.PageHeight()} * event.down / 1000;
     result = menu_.Tap(spots_.At(x, y));

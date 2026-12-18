@@ -652,7 +652,7 @@ TEST(BookViewer, ReportsOnlyTheTimesOfShowingThePageAgainWithItsNumber) {
   fixture.Start();
   for (int turn = 0; turn < 200000 && !fixture.Said("book: chapter 1: the page shown again"); ++turn) {
     fixture.display.busy = false;
-    fixture.viewer->Tick();
+    fixture.shell->Tick();
   }
   ASSERT_TRUE(fixture.Said("book: chapter 1: the page shown again, with its number")) << fixture.AllLines();
   fixture.clock.step = 0;

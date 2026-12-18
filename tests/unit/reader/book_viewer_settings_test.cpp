@@ -120,7 +120,7 @@ TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSave
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
 }
 
-TEST(BookViewer, OpensTheFirstBookWhenTheBookItKeptIsNoLongerOnTheCard) {
+TEST(BookViewer, OpensTheLibraryWhenTheSavedBookIsGone) {
   Fixture fixture;
   fixture.Book("a", {Short(12)});
   fixture.Book("b", {Short(12)});
@@ -129,10 +129,12 @@ TEST(BookViewer, OpensTheFirstBookWhenTheBookItKeptIsNoLongerOnTheCard) {
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("b")), bn::core::StorageStatus::kOk);
+  fixture.openFirst = false;
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->Book(), 0U);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_TRUE(fixture.Said("book: the book it had open is not on the card: it opens the first")) << fixture.AllLines();
+  EXPECT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved"));
 }
 
 TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
@@ -186,12 +188,13 @@ TEST(BookViewer, OpensTheSavedBookWhenTheFolderReadSucceedsOnRetry) {
 
   // The settings were readable even though the folder was not.
   fixture.storage.failListingAfter = 1;
+  fixture.openFirst = false;
   fixture.StartAgain();
-  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kListFailed);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   ASSERT_TRUE(fixture.Said("book: its settings are read")) << fixture.AllLines();
 
   fixture.storage.failListingAfter = -1;
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   EXPECT_EQ(fixture.LinesThatBegin("book: its settings are read").size(), 1U);
@@ -211,14 +214,15 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
 
-  // The device starts with the card out. Once the card is back, closing the
-  // menu makes the viewer read the settings and open the book they name, in
+  // The device starts with the card out. Once the card is back, pressing
+  // Confirm makes the viewer read the settings and open the book they name, in
   // their size and typeface; it has nothing new to save.
   fixture.storage.TakeOut();
+  fixture.openFirst = false;
   fixture.StartAgain();
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoCard);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.storage.PutBack();
-  ASSERT_TRUE(fixture.Choose({}));
+  fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, ragged"))
       << fixture.AllLines();
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
@@ -228,6 +232,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
 
+  fixture.openFirst = false;
   fixture.StartAgain();
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);

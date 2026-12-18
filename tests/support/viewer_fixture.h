@@ -424,7 +424,10 @@ struct Fixture {
     if (justification) {
       viewer->Justify(*justification);
     }
-    viewer->Start();
+    if (openFirst) {
+      shell->OpenFirstIfMissing();
+    }
+    shell->Start();
   }
   // Runs turns of the loop until the viewer requests nothing more of the panel
   // and has no work waiting. The panel finishes at once whatever the viewer
@@ -680,6 +683,7 @@ struct Fixture {
   bool tour = false;
   bool giveUpMemory = false;  // The viewer frees its pages' memory, or all it can, for each chapter it imports.
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
+  bool openFirst = true;                         // Viewer tests supply the first book as their selection.
   bool drawAhead = false;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
   bool pageLines = false;

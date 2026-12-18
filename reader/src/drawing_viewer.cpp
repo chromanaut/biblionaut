@@ -237,14 +237,24 @@ void DrawingViewer::FinishListing(core::StorageStatus status) noexcept {
 }
 
 void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
-  if (state_ != State::kReady || sleepAsked_ || event.kind != core::InputEventKind::kPress) {
+  if (state_ != State::kReady || sleepAsked_) {
     return;
   }
   const std::size_t count = Drawings();
   if (count == 0 && phase_ != Phase::kListing) {
     return;
   }
-  switch (event.button) {
+  const auto input = menu_.Take(event);
+  if (!input.button && !input.restore) {
+    return;
+  }
+  // Back in the title bar restores the picture with a half refresh.
+  const core::Button button = input.button.value_or(core::Button::kConfirm);
+  if (input.restore) {
+    redrawWanted_ = true;
+    redrawMode_ = core::RefreshMode::kHalf;
+  }
+  switch (button) {
     case core::Button::kDown:
     case core::Button::kRight:
       if (count == 0) {
@@ -267,7 +277,7 @@ void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
         return;  // No drawing to redraw yet.
       }
       redrawWanted_ = true;
-      redrawMode_ = event.button == core::Button::kBack ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
+      redrawMode_ = button == core::Button::kBack ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
       break;
     default:
       return;
@@ -302,7 +312,8 @@ bool DrawingViewer::WorkWaiting() const noexcept {
     case Phase::kRefreshing:
       return display_.WorkWaiting();
     case Phase::kIdle:
-      return !sleepAsked_ && !names_.empty() && (wanted_ != current_ || redrawWanted_) && !display_.Busy();
+      return !sleepAsked_ && !names_.empty() && (wanted_ != current_ || redrawWanted_ || menu_.Requested()) &&
+             !display_.Busy();
   }
   return false;
 }
@@ -359,6 +370,8 @@ void DrawingViewer::TickSome() noexcept {
       }
       if (!names_.empty() && (wanted_ != current_ || redrawWanted_)) {
         Begin(wanted_);
+      } else if (!names_.empty() && menu_.Requested() && !menu_.Show(display_)) {
+        Fail();
       }
       return;
 

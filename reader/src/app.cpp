@@ -1,12 +1,10 @@
 #include "reader/app.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <utility>
 
 #include "core/metrics.h"
-#include "reader/actions.h"
 #include "reader/log_line.h"
 #include "reader/screen.h"
 #include "reader/trace_ids.h"
@@ -22,7 +20,7 @@ constexpr int kMaxFlushRounds = 64;
 // Pieces of a crash report sent by one Start() or Tick(), so a report does
 // not crowd out the trace.
 constexpr int kMaxCrashPiecesPerTick = 4;
-// Most button events that one Tick() reads.
+// Most input events that one Tick() reads.
 constexpr int kMaxInputEventsPerTick = 16;
 
 core::Counter appTicks{"app_ticks"};
@@ -213,37 +211,20 @@ void App::Tick() noexcept {
     }
   }
 
-  core::InputEvent taken{};
-  for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(taken); ++count) {
-    // A screen that reads buttons and not touches, the test pattern among
-    // them, receives a touch as the press and the release of the button it
-    // stands for, and nothing of the finger's moves or its lift.
-    std::array<core::InputEvent, 2> events = {taken};
-    std::size_t eventCount = 1;
-    if (core::IsFinger(taken.kind) && (screen_ == nullptr || !screen_->TakesTouches())) {
-      eventCount = 0;
-      if (taken.kind == core::InputEventKind::kTouch) {
-        const core::Button button = TouchButton(taken.across, taken.down);
-        events[0] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kPress};
-        events[1] = {.timeUs = taken.timeUs, .button = button, .kind = core::InputEventKind::kRelease};
-        eventCount = 2;
-      }
+  core::InputEvent event{};
+  for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(event); ++count) {
+    if (event.button == core::Button::kPower &&
+        (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
+      OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
     }
-    for (std::size_t at = 0; at < eventCount; ++at) {
-      const core::InputEvent& event = events[at];
-      if (event.button == core::Button::kPower &&
-          (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
-        OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
-      }
-      if (screen_ != nullptr) {
-        screen_->OnInput(event);
-      } else {
-        viewer_.OnInput(event);
-      }
-      for (DeviceCheck* check : checks_) {
-        if (check != nullptr) {
-          check->OnInput(event);
-        }
+    if (screen_ != nullptr) {
+      screen_->OnInput(event);
+    } else {
+      viewer_.OnInput(event);
+    }
+    for (DeviceCheck* check : checks_) {
+      if (check != nullptr) {
+        check->OnInput(event);
       }
     }
   }

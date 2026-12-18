@@ -25,6 +25,7 @@
 #include "layout/paragraph_setter.h"
 #include "reader/glyph_panel.h"
 #include "reader/screen.h"
+#include "reader/viewer_menu.h"
 
 namespace bn::reader {
 
@@ -239,6 +240,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void Finished() noexcept;
   void Fail() noexcept;
 
+  ViewerMenu menu_{ViewerMenu::Kind::kText};
   core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;

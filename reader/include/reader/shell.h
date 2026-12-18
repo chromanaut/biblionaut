@@ -49,7 +49,6 @@ class Shell final : public Screen {
   bool WorkWaiting() const noexcept override { return book_.WorkWaiting(); }
   bool Idle() const noexcept override { return book_.Idle(); }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
-  bool TakesTouches() const noexcept override { return book_.TakesTouches(); }
 
  private:
   Desk desk_;

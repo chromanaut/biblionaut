@@ -16,7 +16,7 @@ class Screen {
   // Initializes the panel and shows the screen's first picture. Storage, if
   // there is any, is ready by the time the application calls this.
   virtual void Start() noexcept = 0;
-  // Handles a button event.
+  // Handles a button or finger event.
   virtual void OnInput(const core::InputEvent& event) noexcept = 0;
   // Advances its work when the panel and the clock allow. Call often; it
   // never waits.
@@ -41,12 +41,6 @@ class Screen {
   // once, before Start(): a port may allocate memory for light sleep, and
   // gets it before the screen allocates the rest of its own.
   virtual bool WantsLightSleep() const noexcept { return false; }
-  // Whether it handles a finger's events (core::InputEventKind::kTouch and
-  // the moves and the lift after it) itself. To a screen that does not, the
-  // application passes the press and the release of the button that a touch
-  // stands for (TouchButton(), reader/actions.h), and nothing for a move or
-  // a lift.
-  virtual bool TakesTouches() const noexcept { return false; }
 
  protected:
   Screen() = default;

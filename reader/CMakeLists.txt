@@ -45,6 +45,7 @@ add_library(bn_reader STATIC
   src/sleep_drawer.cpp
   src/storage_meter.cpp
   src/text_viewer.cpp
+  src/viewer_menu.cpp
   src/viewers.cpp)
 target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")

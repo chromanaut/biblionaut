@@ -174,6 +174,22 @@ TEST(PatternViewer, ShowsTheFirstPictureWithAFullRefreshAndWritesTheSecondAhead)
   EXPECT_EQ(fixture.display.Plane(DisplayPlane::kNew), Picture(fixture.display, 2));
 }
 
+TEST(PatternViewer, AnAutomaticTurnClosesTheRefreshMenuAndTheNextTapTurnsNormally) {
+  ViewerFixture fixture;
+  fixture.StartAndSettle();
+  fixture.viewer.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 30});
+  fixture.viewer.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = 400});
+  fixture.Settle();
+  EXPECT_FALSE(fixture.Shows(1));
+  EXPECT_EQ(fixture.viewer.Picture(), 1);
+  fixture.viewer.Turn();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Shows(2));
+  fixture.viewer.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 500});
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Shows(3));
+}
+
 TEST(PatternViewer, StartsOnlyTheRefreshOnDown) {
   ViewerFixture fixture;
   fixture.StartAndSettle();

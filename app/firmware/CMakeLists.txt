@@ -164,7 +164,7 @@ option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at ea
 #   tools/idf -DBN_CONTROLS_VIEWER=ON build flash    (back to normal: -DBN_CONTROLS_VIEWER=OFF)
 #
 # Up and Right raise the marked slider, Down and Left lower it, and Confirm
-# marks the other; on the T5 and the PaperS3, a finger sets a slider where it
+# marks the other; on a touch screen, a finger sets a slider where it
 # lands and slides. It does not use the card. It cannot be combined with
 # BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
 # BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER.

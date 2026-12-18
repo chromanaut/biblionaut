@@ -14,12 +14,10 @@
 // carries the time the change was first seen, which is where the measurement
 // of how long the device takes to respond to a press begins.
 //
-// A device whose touch panel reports where a finger is (the T5 and the
-// PaperS3) queues a touch event when the finger lands, a move event each
-// time it has slid a little way since the last event, and a lift event when
-// it lifts, each with the place on the page. The Metalio E-Ink 4 Plus's touch
-// panel still stands in for buttons (hw/touch_turns.h), and queues the
-// events of those buttons.
+// The T5, PaperS3 and Metalio E-Ink 4 Plus queue a touch when a finger
+// lands on the page, a move each time it slides a little way from the last
+// report, and a lift when it leaves, each with its place on the page.
+// Keys drawn below the page still produce button events.
 
 namespace bn::core {
 

@@ -469,6 +469,11 @@ struct Fixture {
     viewer->OnInput(
         InputEvent{.timeUs = clock.now, .button = Button::kConfirm, .kind = kind, .across = across, .down = down});
   }
+  void SwipeDown() {
+    Touch(500, 30);
+    Touch(500, 400, InputEventKind::kTouchMove);
+    Touch(500, 400, InputEventKind::kTouchLift);
+  }
   // A finger that lands in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {

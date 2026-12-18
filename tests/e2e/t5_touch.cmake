@@ -1,11 +1,8 @@
 # End-to-end check of the desktop simulating a T5, run by CTest:
 #
 #   1. run the desktop application as a T5 (BN_DEVICE=t5), with the
-#      simulated panel saving its pictures and three scripted touches on the
-#      page: on its right, which the test pattern takes as Down; there again
-#      a few seconds later; then in the middle of the page, which it takes
-#      as Confirm, and which shows the same picture again with a half
-#      refresh;
+#      simulated panel saving its pictures. Tap the right and then the
+#      middle to advance twice. Swipe down and tap Half refresh.
 #   2. check that the touches reached the test pattern as Down, that the
 #      pictures are the size of the T5's panel, and that the second step,
 #      made with a fast refresh, left the panel showing exactly what the
@@ -22,12 +19,12 @@
 #
 set(capture "${WORK_DIR}/t5_touch.bin")
 set(panel "${WORK_DIR}/t5_touch_panel")
-file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png")
+file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png" "${panel}-005.png")
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=t5" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
-          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:touch/800/500,3600:touch/800/500,4000:touch/500/500" "${APP}"
-          --run-ms 4400
+          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:touch/800/500,3600:touch/500/500,4000:drag/500/30/500/400,4600:touch/500/160" "${APP}"
+          --run-ms 5200
   RESULT_VARIABLE app_result)
 if(NOT app_result EQUAL 0)
   message(FATAL_ERROR "the desktop application failed: ${app_result}")
@@ -42,16 +39,16 @@ if(NOT tool_result EQUAL 0)
   message(FATAL_ERROR "bn-trace failed: ${tool_result}\n${tool_errors}")
 endif()
 
-# Both touches on the right of the page were Down (button 5).
+# Both taps on the page were Down (button 5).
 string(FIND "${tool_output}" "reader/press_to_refresh button=5" first_step)
 string(FIND "${tool_output}" "reader/press_to_refresh button=5" second_step REVERSE)
 if(first_step EQUAL -1 OR first_step EQUAL second_step)
   message(FATAL_ERROR "the touches did not both turn the page. bn-trace printed:\n${tool_output}")
 endif()
 
-# Four pictures: the first, the two steps, and the half refresh; each is
+# Five pictures: the first, two steps, the menu and the half refresh, each is
 # 960 by 540, the size of the panel, as the PNG header records it.
-foreach(number 001 002 003 004)
+foreach(number 001 002 003 004 005)
   if(NOT EXISTS "${panel}-${number}.png")
     message(FATAL_ERROR "the simulated panel did not save its picture as ${panel}-${number}.png")
   endif()
@@ -62,11 +59,15 @@ foreach(number 001 002 003 004)
 endforeach()
 file(SHA256 "${panel}-002.png" first_step_picture)
 file(SHA256 "${panel}-003.png" second_step_picture)
-file(SHA256 "${panel}-004.png" redrawn_picture)
+file(SHA256 "${panel}-004.png" menu_picture)
+file(SHA256 "${panel}-005.png" redrawn_picture)
+if(menu_picture STREQUAL second_step_picture)
+  message(FATAL_ERROR "the swipe did not bring up the refresh menu")
+endif()
 if(first_step_picture STREQUAL second_step_picture)
   message(FATAL_ERROR "the second step did not change what the panel shows")
 endif()
 if(NOT second_step_picture STREQUAL redrawn_picture)
   message(FATAL_ERROR "the second step's fast refresh left the panel showing something other than the picture: "
-                      "${panel}-003.png differs from ${panel}-004.png, the same picture by a half refresh")
+                      "${panel}-003.png differs from ${panel}-005.png, the same picture by a half refresh")
 endif()

@@ -415,9 +415,8 @@ TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  // A touch in the middle of the page opens the menu, drawn for a touch
-  // screen.
-  fixture.Touch(500, 500);
+  // A swipe down opens the menu, drawn for touch.
+  fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   // The test's panel shows fewer items than the menu has: the mark brings

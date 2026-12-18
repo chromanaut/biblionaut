@@ -28,6 +28,11 @@ Until there are pages to show, the application shows a test pattern, and the but
 | Back | Shows the same picture again with a full refresh |
 | Power | Held for 0.6 s, puts the device to sleep, on a device that can sleep (see Sleep, below) |
 
+On a touch screen, tap the left third for the previous picture and anywhere else for the next.
+Swipe down from the top edge and tap **Half refresh** or **Full refresh** to redraw the same picture.
+The menu uses built-in lettering so it works even without a fonts image.
+Tap **Back** at the top right to return to the picture.
+
 The pattern viewer draws the pattern in the panel's own orientation, which on the X4 is the device turned a quarter-turn counterclockwise from its reading position.
 The panel reports that orientation (`Display::ReadingTurn()`) to the code that draws a page in reading orientation and has to turn it into the panel's rows.
 

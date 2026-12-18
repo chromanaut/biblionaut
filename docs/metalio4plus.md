@@ -49,7 +49,7 @@ While the TPS65185 sleeps, it leaves PWR_GOOD open, and the line reads high, as 
 
 ## The keys and the touch panel
 
-The keys and the touch panel act as buttons (`hw/metalio4plus/input.cpp`):
+The keys on the case and those drawn below the page act as buttons (`hw/metalio4plus/input.cpp`):
 
 | Input | Button | On a page of a book |
 |---|---|---|
@@ -59,14 +59,14 @@ The keys and the touch panel act as buttons (`hw/metalio4plus/input.cpp`):
 | Previous, drawn below the page | Up | The previous page |
 | Next, drawn below the page | Down | The next page |
 | Home, drawn below the page | Back | Back |
-| A finger on the left third of the page | Up | The previous page |
-| A finger anywhere else on the page | Down | The next page |
-| A finger that lands on the band across the bottom | Confirm | The menu |
+| BOOT (GPIO61), inside the case | Confirm | The menu |
 
-The band across the top of the page turns no page, and holds no button (`hw/touch_turns.h`).
-A finger holds the button where it lands until it lifts.
-The T5 and the PaperS3 report a touch as a place on the page instead, which the book viewer acts on as its menu needs ([The buttons and touch](t5.md#the-buttons-and-touch)); the Metalio's touch has not been moved to that yet.
-BOOT (GPIO61) is Confirm as well, but it is not one of the keys on the case.
+The Metalio reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw/metalio4plus/touch.h`, `hw::TouchTrail`).
+Tap the left third for the previous page and anywhere else, including the middle, for the next page.
+Swipe down from the top edge to open the [book menu](book-viewer.md), then tap an item or Back, or drag a slider.
+A finger that lands on a key drawn below the page holds that key until it lifts.
+Sliding between the page and the keys cannot start another action.
+
 The board has no pull-up of its own on BOOT, so the firmware turns on the chip's; without it, the pin floats low within a second.
 
 The volume keys and the power key each read low on the expander while they are pressed.
@@ -78,12 +78,12 @@ The keys drawn below the page come as points far below it, at y 1600: Home at x 
 
 ## The vibration motor
 
-A finger that lands on a key drawn below the page, or on the page where it holds a button, buzzes the vibration motor once, as the maker's firmware buzzes it when a finger lands on a control.
-A finger that lands on the band across the top, which holds no button, does not buzz it, and neither do the keys on the case, which the finger feels.
+A finger landing anywhere on the page or on a key drawn below it buzzes the vibration motor once.
+Moving or lifting the finger and pressing a case key do not buzz it.
 The motor runs while the expander's P03 is high.
 The maker's firmware drives it with pulses at 50 Hz, for 35, 50 or 70 ms, and on for 14, 18 or 20 ms of every 20: at its weakest setting, its default, it is on for 28 ms in all.
 The expander has no pulses of its own to give, so this firmware raises P03 for those 28 ms at once (`kTouchBuzzUs`, `hw/metalio4plus/input.cpp`).
-The timer that reads the touch panel every 5 ms raises the line at the reading that first sees the finger, before the press is debounced, and lowers it at the first reading after the 28 ms, so a buzz lasts 28 to 33 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
+The timer that reads the touch panel every 5 ms raises the line at the reading that first sees the finger, before a drawn key's press is debounced, and lowers it at the first reading after the 28 ms, so a buzz lasts 28 to 33 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
 Before starting the timer, the input lowers P03 again in case both writes at board detection failed.
 If this write or a later attempt to start or stop the motor fails, the timer tries to lower P03 at each reading until it succeeds, even with vibration turned off.
 

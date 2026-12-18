@@ -10,10 +10,11 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Text**: a page where the reader chooses the typeface, the size and the alignment of a book's text ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
+- **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
 
-The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, and "55" under Light.
+The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, "55" under Light, and "On" under Vibration.
 An item that opens a list or a page has `›` at the right of its row.
 A list of options opens with its mark on the option in force.
 
@@ -71,7 +72,7 @@ So the menu decides which lists and pages there are, what each item says, and wh
 | Chosen | The menu then |
 |---|---|
 | A typeface, a size or an alignment | Stays on the Text page, which the screen draws again with its sample in that choice |
-| A sleep screen | Goes up a list |
+| A sleep screen, or On or Off for the vibration | Goes up a list |
 | A book | Closes |
 | An entry of the contents | Closes, or stays on the list if the entry leads to no page |
 | Text, Light | Shows its page in place of the list |
@@ -136,6 +137,15 @@ The menu logs each position a button sets, and the position the slider has when 
 It passes that position to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to it as it starts.
 Until the reader sets the light, the settings keep none, and the light stays as the device started it.
 
+## The vibration
+
+On a device with a vibration motor, the top list has Vibration, which offers On and Off.
+The application passes the viewer the device's motor (`core/haptics.h`), and the viewer passes it to the menu; only the Metalio E-Ink 4 Plus's is driven so far ([The vibration motor](metalio4plus.md#the-vibration-motor)), and no device that the desktop simulates has one.
+The device's own code decides when to buzz, as a finger lands on a control, and the menu only turns that on or off.
+The menu turns it on or off at once, so the next touch shows what the reader chose, and passes the choice to the screen.
+The viewer logs it (`book: vibration chosen: off`), and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer turns the vibration on or off as the settings keep it as it starts.
+Until the reader chooses, the settings keep none, and the motor buzzes as the device starts it, which is on.
+
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
@@ -154,6 +164,8 @@ Until the reader sets the light, the settings keep none, and the light stays as 
 It checks that:
 
 - the top list shows what the reader chose, and has Light only on a device with a light;
+- the top list has Vibration, after Light, only on a device with a vibration motor;
+- choosing On or Off turns the vibration on or off at once and reaches the screen, even when it is the one in force, and the list opens with its mark on the one in force;
 - the Text page opens with what the screen has, each row goes through its choices, and each choice reaches the screen;
 - a choice made while the panel may be refreshing reaches the screen only when the page is drawn, or before the next press that waited;
 - the select action marks the next row on a device with a row of buttons, and changes the marked one on a device without;

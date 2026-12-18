@@ -10,6 +10,7 @@
 #include "core/clock.h"
 #include "core/crash.h"
 #include "core/display.h"
+#include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/memory_probe.h"
@@ -45,6 +46,9 @@ struct Services {
   core::Power& power;
   // The front light (core/light.h); null on a device without one.
   core::Light* light = nullptr;
+  // The vibration motor's buzz (core/haptics.h); null on a device without
+  // one.
+  core::Haptics* haptics = nullptr;
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()), which a menu labels.
   bool buttonRow = false;

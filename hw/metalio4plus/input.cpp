@@ -11,8 +11,10 @@
 #include <optional>
 #include <utility>
 
+#include "core/haptics.h"
 #include "esp32/bring_up.h"
 #include "esp32/polled_input.h"
+#include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "hw/touch_turns.h"
 #include "metalio4plus/board.h"
@@ -41,6 +43,14 @@
 // A timer reads the keys and the touch panel every few milliseconds, as on
 // every board (esp32/polled_input.h), and queues what the readings show as
 // events.
+//
+// A finger that lands on a key drawn below the page, or on the page where it
+// holds a button, buzzes the vibration motor (core/haptics.h), as the maker's
+// firmware buzzes it when a finger lands on a control. The buzz begins at
+// the reading that first sees the finger, before the press is debounced, and
+// ends at the first reading after kTouchBuzzUs (hw/motor_pulse.h). The
+// application turns it off and on (SystemHaptics()). The keys on the case
+// give the finger something to feel, so they do not buzz the motor.
 
 namespace bn::hw {
 
@@ -62,6 +72,14 @@ constexpr unsigned kTouchLifted = 1;
 constexpr TouchFrame kTouchFrame{.xMax = 684, .yMax = 1216, .swap = false, .flipAcross = false, .flipDown = false};
 // A touch with no report for this long counts as lifted.
 constexpr std::uint64_t kTouchLostUs = 100'000;
+
+// How long a buzz drives the motor, at the least. The maker's firmware drives
+// it with 50 Hz pulses for 35 ms at its weakest setting, its default, which
+// is on for 14 ms of every 20: on for 28 ms in all. The board's expander has
+// no pulses of its own to give, so this firmware drives it for those 28 ms
+// at once. The buzz ends at the first reading after them, so it lasts 28 to
+// 33 ms.
+constexpr std::uint64_t kTouchBuzzUs = 28'000;
 
 // The keys drawn below the page, as the maker's firmware finds them: within
 // 30 of a key's point.
@@ -110,9 +128,16 @@ class Metalio4PlusInput final : public PolledInput {
     // pin floats, and reads low within a second (seen on the device).
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     (void)gpio_config(&boot);
+    // The expander keeps its outputs across a restart. If the board's
+    // startup writes failed, the timer must keep trying to stop the motor.
+    buzz_.Stop(SetMetalio4PlusMotor);
     FindTouch();
     return StartReading("input");
   }
+
+  // The buzz of a touch. The timer's task drives the motor through it, and
+  // the application's task turns it on and off (Buzz).
+  MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
  private:
   bool ReadTouch(std::uint8_t reg, std::uint8_t* bytes, std::size_t count) noexcept {
@@ -164,7 +189,8 @@ class Metalio4PlusInput final : public PolledInput {
     }
     const auto x = static_cast<std::uint16_t>(((unsigned{report[1]} & 0x0FU) << 8U) | unsigned{report[2]});
     const auto y = static_cast<std::uint16_t>(((unsigned{report[3]} & 0x0FU) << 8U) | unsigned{report[4]});
-    if (!down_) {
+    const bool landed = !down_;
+    if (landed) {
       down_ = true;
       drawnKey_ = DrawnKeyAt(x, y);
     }
@@ -172,6 +198,10 @@ class Metalio4PlusInput final : public PolledInput {
       // A slide along the top band would set the front light, which the
       // firmware does not drive yet.
       static_cast<void>(finger_.Down(PlaceOnPage(x, y, kTouchFrame)));
+    }
+    // The band across the top holds no button, and does nothing yet.
+    if (landed && (drawnKey_ || finger_.Held())) {
+      buzz_.Touch(now, SetMetalio4PlusMotor);
     }
   }
 
@@ -205,6 +235,7 @@ class Metalio4PlusInput final : public PolledInput {
   void Read(std::uint64_t now) noexcept override {
     core::ButtonSet reading = ReadKeys();
     ReadTouchPanel(now);
+    buzz_.Tick(now, SetMetalio4PlusMotor);
     if (drawnKey_) {
       reading |= core::ButtonBit(*drawnKey_);
     } else if (const std::optional<core::Button> held = finger_.Held()) {
@@ -219,13 +250,28 @@ class Metalio4PlusInput final : public PolledInput {
   bool down_ = false;
   std::optional<core::Button> drawnKey_;
   std::uint64_t lastTouchUs_ = 0;
+  MotorPulse buzz_{kTouchBuzzUs};
+};
+
+Metalio4PlusInput& Input() noexcept {
+  static Metalio4PlusInput instance;
+  return instance;
+}
+
+// The application's switch for the buzz.
+class Buzz final : public core::Haptics {
+ public:
+  bool On() noexcept override { return Input().TouchBuzz().On(); }
+  void SetOn(bool on) noexcept override { Input().TouchBuzz().SetOn(on); }
 };
 
 }  // namespace
 
-core::Input& SystemInput() noexcept {
-  static Metalio4PlusInput instance;
-  return instance;
+core::Input& SystemInput() noexcept { return Input(); }
+
+core::Haptics* SystemHaptics() noexcept {
+  static Buzz instance;
+  return IsMetalio4Plus() ? &instance : nullptr;
 }
 
 }  // namespace bn::hw

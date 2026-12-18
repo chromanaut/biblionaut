@@ -26,7 +26,9 @@
 // which only the X4's and the X3's controller checks use, so that controller
 // is absent too.
 //
-// Its power port is the one in metalio4plus/power.h.
+// Its power port is the one in metalio4plus/power.h, and the switch for its
+// vibration motor (SystemHaptics()) is in metalio4plus/input.cpp, beside the
+// input that buzzes the motor.
 
 namespace bn::hw {
 

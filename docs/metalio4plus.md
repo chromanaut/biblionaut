@@ -22,7 +22,7 @@ On I2C (GPIO 0 for data, 1 for the clock):
 
 | Address | Part | What the firmware does with it |
 |---|---|---|
-| 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185 and reads the keys through it |
+| 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185, buzzes the motor and reads the keys through it |
 | 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
 | 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
 | 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and touch](#the-keys-and-touch)) |
@@ -42,8 +42,9 @@ It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the 
 
 When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.
 It lowers VCOM_CTRL and PWRUP and, if WAKEUP was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does.
+It lowers the vibration motor's line (P03) with both writes, so either can stop the motor.
 It changes no other line of the expander.
-The expander may hold whatever the maker's firmware, or a crash, left in it: the TPS65185 may still be awake when the firmware starts.
+The expander may hold whatever the maker's firmware, or a crash, left in it: the TPS65185 may still be awake when the firmware starts, and a restart in the middle of a buzz would leave the motor running.
 While the TPS65185 sleeps, it leaves PWR_GOOD open, and the line reads high, as on the T5.
 
 ## The keys and the touch panel
@@ -74,6 +75,24 @@ A timer reads them every 5 ms, with the touch panel.
 The touch panel reports in the page's reading orientation, with the keys drawn on the glass below the page: x runs across the page to 684 and y down it to 1216, so the firmware neither swaps nor flips its axes.
 On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
 The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
+
+## The vibration motor
+
+A finger that lands on a key drawn below the page, or on the page where it holds a button, buzzes the vibration motor once, as the maker's firmware buzzes it when a finger lands on a control.
+A finger that lands on the band across the top, which holds no button, does not buzz it, and neither do the keys on the case, which the finger feels.
+The motor runs while the expander's P03 is high.
+The maker's firmware drives it with pulses at 50 Hz, for 35, 50 or 70 ms, and on for 14, 18 or 20 ms of every 20: at its weakest setting, its default, it is on for 28 ms in all.
+The expander has no pulses of its own to give, so this firmware raises P03 for those 28 ms at once (`kTouchBuzzUs`, `hw/metalio4plus/input.cpp`).
+The timer that reads the touch panel every 5 ms raises the line at the reading that first sees the finger, before the press is debounced, and lowers it at the first reading after the 28 ms, so a buzz lasts 28 to 33 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
+Before starting the timer, the input lowers P03 again in case both writes at board detection failed.
+If this write or a later attempt to start or stop the motor fails, the timer tries to lower P03 at each reading until it succeeds, even with vibration turned off.
+
+The book viewer's menu has Vibration, which turns the buzz on or off ([The vibration](book-menu.md#the-vibration)); it is on until the reader turns it off.
+The menu runs in the loop, and the buzz in the timer's task, so the switch between them is an atomic: a buzz under way when the reader turns it off ends at its usual time.
+The motor's line shares port 0 with the TPS65185's lines, which the panel's task changes, and with the lines that a sleep parks ([Power](#power)).
+Each change to a port reads the port and writes it back with its own lines changed, so each holds one FreeRTOS mutex from its read to its write, and no task's change undoes another's.
+The application turns the buzz off when it accepts a request to sleep, even on USB power, where the touch panel keeps reporting touches.
+On battery power, parking the board also lowers P03 and prevents the timer from raising it until the port restores the lines, with P03 low.
 
 ## The card
 
@@ -143,7 +162,7 @@ The power button must then stay down for 0.6 s, as long as any button takes to c
 Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
 On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
 
-Before it restarts, the port puts the expander's lines back as the park found them, and resets the touch controller again, since only a reset wakes it from hibernation.
+Before it restarts, the port puts the expander's lines back as the park found them, except the motor's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation.
 It waits up to 2.5 s for the controller's chip ID, since the firmware looks for the controller only once, as it starts.
 On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it, so waking takes that much longer.
 The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
@@ -220,7 +239,7 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
 - Switching the device off ([Power](#power)), and the ways of using idle time.
 - The front light, on GPIO 6 (cool) and 7 (warm).
 - The clock, beyond the startup report, and the motion sensor, beyond its ID.
-- The camera, the microphone, the speaker, Bluetooth, the modem and the vibration motor.
+- The camera, the microphone, the speaker, Bluetooth and the modem.
 
 ## The startup report
 

@@ -28,7 +28,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
-`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
+`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
@@ -111,9 +111,12 @@ A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbe
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
 On the T5, the loop sets the front light from the book viewer's menu while the task that reads the buttons toggles it from the key below the panel.
 Both go through one `hw::LightLevel` (`hw/light_level.h`), which holds a FreeRTOS mutex while it drives the light and records the level.
+On the Metalio E-Ink 4 Plus, the task that reads the buttons buzzes the vibration motor while the loop turns the buzz on or off from the menu.
+They share one `hw::MotorPulse` (`hw/motor_pulse.h`), whose switch is an atomic and whose buzz only the task that reads the buttons times.
+The motor's line shares a port of the board's expander with the panel's power lines and the lines that a sleep parks, so every change to that port holds one FreeRTOS mutex from its read of the port to its write ([The vibration motor](metalio4plus.md#the-vibration-motor)).
 
 The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff`, `hw::BusyWatch` and `hw::LightLevel` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel` and `hw::MotorPulse` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.

@@ -55,6 +55,11 @@ const char* SleepScreenLabel(SleepScreen screen) noexcept {
   return "";
 }
 
+// The vibration's choices, in the order the menu lists them: on, then off.
+constexpr std::array<const char*, 2> kVibrationLabels = {"On", "Off"};
+
+const char* VibrationLabel(bool on) noexcept { return on ? kVibrationLabels[0] : kVibrationLabels[1]; }
+
 // The kind of face that the Text page's Typeface chooses with its value
 // `index`, where the image has both.
 draw::FaceRole KindAt(std::size_t index) noexcept {
@@ -348,6 +353,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return "Menu";
     case kSleep:
       return "Sleep screen";
+    case kVibration:
+      return "Vibration";
     case kBooks:
       return "Books";
     case kContents:
@@ -361,9 +368,11 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
 std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
-      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0);
+      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0) + (haptics_ != nullptr ? 1 : 0);
     case kSleep:
       return kSleepScreens.size();
+    case kVibration:
+      return kVibrationLabels.size();
     case kBooks:
       return owner_.MenuChosen().books.size();
     case kContents:
@@ -395,6 +404,9 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return {.label = "Light",
                   .second = std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0),
                   .value = kOpens};
+        case TopItem::kVibration:
+          return {
+              .label = "Vibration", .second = VibrationLabel(haptics_ != nullptr && haptics_->On()), .value = kOpens};
         case TopItem::kBooks:
           return {.label = "Books", .value = kOpens};
         case TopItem::kContents:
@@ -403,6 +415,8 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return {};
     case kSleep:
       return {.label = index < kSleepScreens.size() ? SleepScreenLabel(kSleepScreens[index]) : ""};
+    case kVibration:
+      return {.label = index < kVibrationLabels.size() ? kVibrationLabels[index] : ""};
     case kBooks:
       return {.label = index < chosen.books.size() ? std::string(BookLabel(chosen.books[index])) : std::string()};
     case kContents:
@@ -435,6 +449,8 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = MenuItem::Kind::kAction, .second = true};
         case TopItem::kSleep:
           return {.kind = MenuItem::Kind::kList, .list = kSleep, .second = true};
+        case TopItem::kVibration:
+          return {.kind = MenuItem::Kind::kList, .list = kVibration, .second = true};
         case TopItem::kBooks:
           return {.kind = MenuItem::Kind::kList, .list = kBooks};
         case TopItem::kContents:
@@ -444,6 +460,9 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kSleep:
       return {.kind = MenuItem::Kind::kOption,
               .current = index < kSleepScreens.size() && kSleepScreens[index] == chosen.sleepScreen};
+    case kVibration:
+      return {.kind = MenuItem::Kind::kOption,
+              .current = haptics_ != nullptr && index < kVibrationLabels.size() && (index == 0) == haptics_->On()};
     case kBooks:
       return {.kind = MenuItem::Kind::kOption, .current = index == chosen.book};
     case kContents:
@@ -471,6 +490,13 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
     case kSleep:
       owner_.MenuChooseSleepScreen(index < kSleepScreens.size() ? kSleepScreens[index] : chosen.sleepScreen);
       return MenuAfter::kUp;
+    case kVibration:
+      if (haptics_ != nullptr) {
+        const bool on = index < kVibrationLabels.size() ? index == 0 : haptics_->On();
+        haptics_->SetOn(on);
+        owner_.MenuKeepVibration(on);
+      }
+      return MenuAfter::kUp;
     case kBooks:
       owner_.MenuChooseBook(index);
       return MenuAfter::kClose;
@@ -483,10 +509,11 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
 }
 
 BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
-  constexpr std::array<TopItem, 5> kItems = {TopItem::kContents, TopItem::kText, TopItem::kSleep, TopItem::kLight,
-                                             TopItem::kBooks};
+  constexpr std::array<TopItem, 6> kItems = {TopItem::kContents, TopItem::kText,      TopItem::kSleep,
+                                             TopItem::kLight,    TopItem::kVibration, TopItem::kBooks};
   for (const TopItem item : kItems) {
-    if ((item == TopItem::kContents && !hasContents_) || (item == TopItem::kLight && light_ == nullptr)) {
+    if ((item == TopItem::kContents && !hasContents_) || (item == TopItem::kLight && light_ == nullptr) ||
+        (item == TopItem::kVibration && haptics_ == nullptr)) {
       continue;
     }
     if (index == 0) {

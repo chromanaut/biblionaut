@@ -70,16 +70,18 @@ struct Fixture {
   SettingsKeeper keeper{storage, trace.clock, stream};
 };
 
-TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenAndTheLightThatTheReaderChose) {
+TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenLightAndVibrationThatTheReaderChose) {
   Fixture f;
   EXPECT_FALSE(f.keeper.Read().has_value());
   EXPECT_TRUE(f.keeper.Known());  // The card has none, so a save replaces nothing.
   f.keeper.ChooseSleepScreen(SleepScreen::kBand);
   f.keeper.ChooseLight(40);
+  f.keeper.ChooseVibration(false);
   f.keeper.Save(InForce());
   ReaderSettings want = InForce();
   want.sleepScreen = SleepScreen::kBand;
   want.light = 40;
+  want.vibration = false;
   EXPECT_EQ(f.OnCard(), want);
 
   SettingsKeeper next(f.storage, f.trace.clock, f.stream);
@@ -121,14 +123,18 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
     // What the settings then keep.
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;
+    std::optional<bool> vibration = std::nullopt;
   };
-  const std::array<Choice, 4> choices{{
+  const std::array<Choice, 5> choices{{
       {.what = "a size, a typeface or a book", .choose = [](SettingsKeeper& keeper) { keeper.Chosen(); }},
       {.what = "an alignment", .choose = [](SettingsKeeper& keeper) { keeper.ChooseJustification(); }},
       {.what = "a sleep screen",
        .choose = [](SettingsKeeper& keeper) { keeper.ChooseSleepScreen(SleepScreen::kPlain); },
        .sleepScreen = SleepScreen::kPlain},
       {.what = "the light", .choose = [](SettingsKeeper& keeper) { keeper.ChooseLight(40); }, .light = 40},
+      {.what = "the vibration",
+       .choose = [](SettingsKeeper& keeper) { keeper.ChooseVibration(true); },
+       .vibration = true},
   }};
   for (const Choice& choice : choices) {
     SCOPED_TRACE(choice.what);
@@ -143,6 +149,7 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
     ReaderSettings want = InForce(Justification::kJustified);
     want.sleepScreen = choice.sleepScreen;
     want.light = choice.light;
+    want.vibration = choice.vibration;
     EXPECT_EQ(f.OnCard(), want);
   }
 }

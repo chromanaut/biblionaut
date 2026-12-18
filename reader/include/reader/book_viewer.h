@@ -12,6 +12,7 @@
 
 #include "core/clock.h"
 #include "core/display.h"
+#include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/storage.h"
@@ -509,6 +510,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void UseLight(core::Light* light) noexcept {
     light_ = light;
     menu_.UseLight(light);
+  }
+  // The vibration motor's buzz that the menu's Vibration turns on and off
+  // (core/haptics.h); none without this, and the menu then has no Vibration.
+  // `haptics` must outlive the viewer. Call before Start().
+  void UseHaptics(core::Haptics* haptics) noexcept {
+    haptics_ = haptics;
+    menu_.UseHaptics(haptics);
   }
   // Whether the device has a row of four buttons below the page, which the menu
   // then labels; it does not unless this says so. Call before Start().
@@ -1037,6 +1045,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override;
   bool MenuChooseEntry(std::size_t index) noexcept override;
   void MenuKeepLight(std::uint8_t position) noexcept override;
+  void MenuKeepVibration(bool on) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
@@ -1117,8 +1126,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   SwipeChoices swipe_;
 
   // The front light, which the viewer sets as it starts, to the position that
-  // the settings keep for it.
+  // the settings keep for it, and the vibration motor's buzz, which it turns
+  // on or off as the settings keep it.
   core::Light* light_ = nullptr;
+  core::Haptics* haptics_ = nullptr;
 
   // The faces, and the reading choices.
   draw::FontImage& fonts_;

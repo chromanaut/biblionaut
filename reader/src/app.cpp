@@ -305,6 +305,11 @@ void App::OnPower(std::uint64_t pressedAtUs, bool held) noexcept {
   if (held && !sleepAsked_ && services_.power.CanSleep()) {
     sleepAsked_ = true;
     sleepPressedAtUs_ = pressedAtUs;
+    // Input may keep polling through sleep, as on USB power on the Metalio.
+    // Waking starts a new run with the reader's saved choice.
+    if (services_.haptics != nullptr) {
+      services_.haptics->SetOn(false);
+    }
     if (screen_ != nullptr) {
       screen_->Sleep();
     } else {

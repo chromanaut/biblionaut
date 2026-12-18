@@ -86,7 +86,7 @@ It is in the fonts image's sans at a size of its own, whatever size and typeface
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
-`reader::BookMenu` holds the menu's lists (Contents, Sleep screen and Books), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+`reader::BookMenu` holds the menu's lists (Contents, Sleep screen, Vibration and Books), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
 The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size or an alignment, the Text page again, with its sample paragraph in that choice.
 It lays out the book's pages in what was chosen only once the menu closes.
 Choosing a book opens it where it was left and closes the menu.
@@ -98,8 +98,8 @@ If the reader opens the menu while the viewer is still preparing a page, the men
 Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
-The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
-It sets the light to the position that the settings keep as it starts ([The light](book-menu.md#the-light)).
+The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light, the vibration, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
+It sets the light to the position that the settings keep as it starts ([The light](book-menu.md#the-light)), and turns the vibration on or off as they keep it ([The vibration](book-menu.md#the-vibration)).
 
 The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
 The application passes it 8 pixels (`kBookMargin` in `reader/viewers.h`), which reads well on an X4, whose frame matches its paper.
@@ -724,7 +724,7 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer, th
 - `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;
 - `book_viewer_import_ahead_test.cpp`: chapters imported ahead;
 - `book_viewer_failures_test.cpp`: a card or a panel that fails;
-- `book_viewer_settings_test.cpp`: the settings and the light;
+- `book_viewer_settings_test.cpp`: the settings, the light and the vibration;
 - `book_viewer_sleep_test.cpp`: the screen for sleep.
 
 Every one of them belongs to the suite `BookViewer`, so `--gtest_filter='BookViewer.*'` runs them all.
@@ -874,6 +874,7 @@ The tests of the menu check that:
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;
+- the settings keep the vibration the reader chose, a new start turns the vibration on or off as kept, and a start on a device without a motor still keeps it;
 - Back on a page, a held button and a released button request nothing.
 
 The tests of notes in place of a page check that:

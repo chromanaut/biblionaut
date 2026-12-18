@@ -291,6 +291,9 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   if (kept->light && light_ != nullptr) {
     light_->Set(core::LightAt(*kept->light));
   }
+  if (kept->vibration && haptics_ != nullptr) {
+    haptics_->SetOn(*kept->vibration);
+  }
   return kept;
 }
 
@@ -3286,6 +3289,13 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
 }
 
 void BookViewer::MenuKeepLight(std::uint8_t position) noexcept { keeper_.ChooseLight(position); }
+
+void BookViewer::MenuKeepVibration(bool on) noexcept {
+  keeper_.ChooseVibration(on);
+  LogLine line;
+  line.Text(on ? "book: vibration chosen: on" : "book: vibration chosen: off");
+  stream_.SendText(line.View());
+}
 
 bool BookViewer::ChooseSetting() noexcept {
   // Every face held is of the previous size or kind: the panel is at rest, so

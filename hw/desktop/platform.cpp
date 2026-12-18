@@ -61,4 +61,7 @@ std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
 bool HasButtonRow() noexcept { return ChosenDevice().buttonRow; }
 
+// No device that the desktop simulates has a vibration motor.
+core::Haptics* SystemHaptics() noexcept { return nullptr; }
+
 }  // namespace bn::hw

@@ -165,7 +165,8 @@ The test checks that the panel received the same pictures both times.
 On a device that can sleep, Power held for 0.6 s puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
 The application waits for the hold (`core::kHoldUs`, the same as for any button's hold), so that a bump of the button, in a bag or as the device is held, does not put the device to sleep.
 The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
-To sleep, the application waits for the refresh in progress to finish and puts the panel to sleep (`Display::Sleep()`).
+When the application accepts the hold, it turns off vibration for the rest of the run without changing the saved setting.
+It waits for the refresh in progress to finish and puts the panel to sleep (`Display::Sleep()`).
 The book viewer first shows the screen chosen for sleep, the book's cover, a band over the page or a plain page, each with a line that says how to wake the device ([The book viewer](book-viewer.md#going-to-sleep)).
 The panel switches off its drive voltages, puts its controller to sleep, and leaves the picture on the panel.
 The application then sends the trace and puts the device to sleep.

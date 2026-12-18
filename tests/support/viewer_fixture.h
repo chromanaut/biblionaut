@@ -18,6 +18,7 @@
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
+#include "core/haptics.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
@@ -419,6 +420,7 @@ struct Fixture {
       viewer->ShowBattery(battery);
     }
     viewer->UseLight(light);
+    viewer->UseHaptics(haptics);
     if (justification) {
       viewer->Justify(*justification);
     }
@@ -663,6 +665,7 @@ struct Fixture {
   bool pageLines = false;
   const bn::reader::BatteryLevel* battery = nullptr;       // The level the line below a page shows, if any.
   bn::core::Light* light = nullptr;                        // The front light, if any.
+  bn::core::Haptics* haptics = nullptr;                    // The vibration motor's buzz, if any.
   std::optional<bn::layout::Justification> justification;  // How the viewer justifies lines, if not as it starts.
   // The application's default language, as the application passes it.
   std::string_view defaultLanguage = "en";

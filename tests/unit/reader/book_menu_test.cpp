@@ -16,6 +16,7 @@
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
+#include "haptics_fakes.h"
 #include "hw/plane_panel.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -93,6 +94,7 @@ class KeepingOwner final : public BookMenu::Owner {
     return entries[index].leads;
   }
   void MenuKeepLight(std::uint8_t position) noexcept override { calls.push_back("light " + std::to_string(position)); }
+  void MenuKeepVibration(bool on) noexcept override { calls.push_back(on ? "vibration on" : "vibration off"); }
 
   FaceRole kind = FaceRole::kSerif;
   std::uint16_t size = 30;
@@ -165,6 +167,7 @@ struct Fixture {
   bn::core::TraceStream stream{trace.tracer, sink};
   KeepingOwner owner;
   bn::test::FakeLight light;
+  bn::test::FakeHaptics haptics;
   BookMenu menu{owner, stream};
 };
 
@@ -290,6 +293,55 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.menu.ShownCount(), 3U);
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+}
+
+TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
+  Fixture fixture;
+  fixture.light.level = bn::core::LightAt(40);
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
+                                                      "Light / 40", "Vibration / On", "Books"}));
+  // The item after Vibration is Books, with or without the motor.
+  EXPECT_EQ(fixture.Select(4), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Books");
+  fixture.menu.UseHaptics(nullptr);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Books"}));
+  // Without the light, Vibration comes after Sleep screen.
+  fixture.menu.UseLight(nullptr);
+  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Vibration", "Books"}));
+  EXPECT_TRUE(fixture.haptics.sets.empty());
+}
+
+TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndPassesItsOwnerTheChoice) {
+  Fixture fixture;
+  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(2), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Vibration");
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"On", "Off"}));
+  // The mark is on the choice in force.
+  EXPECT_EQ(fixture.menu.TheMenu().Mark(), 0U);
+  EXPECT_EQ(fixture.Select(1), Took::kChanged);
+  EXPECT_FALSE(fixture.haptics.on);
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"vibration off"});
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+  EXPECT_EQ(fixture.Rows()[2], "Vibration / Off");
+  // Off is in force now, and the menu passes the owner a choice of it again.
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.TheMenu().Mark(), 1U);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_TRUE(fixture.haptics.on);
+  EXPECT_EQ(fixture.haptics.sets, (std::vector<bool>{false, false, true}));
+  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"vibration off", "vibration off", "vibration on"}));
 }
 
 TEST(BookMenu, OpensTheTextPageWithWhatItsOwnerHas) {

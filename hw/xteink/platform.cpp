@@ -13,6 +13,8 @@ core::Power& SystemPower() noexcept { return FindBoard() == Board::kX3 ? X3Power
 
 core::Light* SystemLight() noexcept { return nullptr; }
 
+core::Haptics* SystemHaptics() noexcept { return nullptr; }
+
 bool HasButtonRow() noexcept { return true; }
 
 const char* PortName() noexcept { return BoardName(FindBoard()); }

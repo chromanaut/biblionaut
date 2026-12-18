@@ -62,10 +62,10 @@ inline constexpr std::uint16_t kBookMargin = 8;
 // (BookViewer::MostMargin()). Without `margin`, it leaves kBookMargin. With
 // `lines` false, its pages have no lines above and below their text
 // (BookViewer::PageLines()). The viewer shows the application's battery
-// level (App::Battery()) and sets the device's light, where it has one. On a
-// device without PSRAM, where the importer does not fit beside the viewer,
-// the viewer gives up memory to each import
-// (BookViewer::GiveUpMemoryToImport()).
+// level (App::Battery()), sets the device's light, and turns the buzz of its
+// vibration motor on or off, where the device has them. On a device without
+// PSRAM, where the importer does not fit beside the viewer, the viewer gives
+// up memory to each import (BookViewer::GiveUpMemoryToImport()).
 const BookViewer* ViewBook(App& app, bool tour = false, std::string_view justify = {},
                            std::optional<std::uint32_t> margin = {}, bool lines = true) noexcept;
 

@@ -35,6 +35,11 @@ struct PngReference {
   // of the data is bad, or when zlib rejects the data: PngReader may then stop
   // sooner or later, depending on how far ahead its inflater has read.
   bool exact = true;
+  // Whether the status is certain where the point is not. After its last row,
+  // PngReader reads the rest of the data, so where the data before a faulty
+  // chunk holds every row, the reading ends in that chunk's fault, whether
+  // the inflater reached the chunk before the last row or not.
+  bool statusKnown = false;
   // The rows exceeded what the caller requested it to compute, so it stopped.
   // The rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
@@ -305,7 +310,8 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
     above = row;
   }
   if (out.rows == picture.height) {
-    out.status = PngStatus::kOk;
+    out.status = chunkFailed ? failure : PngStatus::kOk;
+    out.statusKnown = chunkFailed;
   } else if (zlibFailed) {
     out.status = PngStatus::kBadData;
   } else {

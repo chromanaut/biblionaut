@@ -262,8 +262,10 @@ bool PictureMaker::Step() noexcept {
           status_ = PictureMakeStatus::kTooLarge;
           return false;
         }
-        // After it passes on its last row, the picture's reader continues to
-        // the end of the file, so that it also checks what follows the rows.
+        // The making ends where the reader stops, not at the last row. After
+        // its last row, the PNG reader reads the rest of the picture's data,
+        // to check the CRC of its last chunks, and a wrong CRC there makes the
+        // picture unreadable. The JPEG and GIF readers stop at their last row.
         if (!more && !scaler_.Ready()) {
           phase_ = Phase::kIdle;
           if (!ReaderOk()) {

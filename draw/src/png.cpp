@@ -207,6 +207,8 @@ bool PngReader::Step() noexcept {
       return StartData();
     case Stage::kRows:
       return ReadRow();
+    case Stage::kRest:
+      return ReadRest();
     case Stage::kDone:
       return false;
   }
@@ -557,6 +559,20 @@ bool PngReader::FinishRow() noexcept {
   ++rowsGiven_;
   filled_ = 0;
   if (rowsGiven_ == header_.height) {
+    // The inflater stops reading where the rows end, which may be before the
+    // end of the last data chunk, and so before that chunk's CRC.
+    stage_ = Stage::kRest;
+  }
+  return true;
+}
+
+bool PngReader::ReadRest() noexcept {
+  // The inflater has finished with its window, which holds what is read.
+  const std::ptrdiff_t read = data_.Read(window_.first(kChunkBytes));
+  if (read < 0) {
+    return Fail(data_.Status());
+  }
+  if (read == 0) {
     return Finish();
   }
   return true;

@@ -45,6 +45,10 @@ class Reading:
     # Whether the point where decoding stops is certain. When it is not,
     # PngReader may stop at the same place or later, with more rows.
     exact: bool = True
+    # Whether the status is certain where the point is not. After its last row,
+    # PngReader reads the rest of the data, so where the data before a faulty
+    # chunk holds every row, the reading ends in that chunk's fault.
+    status_known: bool = False
     header_bytes: int = 0  # How much of the file the header occupies.
 
     def crc(self) -> int:
@@ -354,7 +358,8 @@ def decompress(stream: bytes, failure: str | None, picture: Picture, reading: Re
         reading.rows.append(picture.gray(row))
         above = row
     if len(reading.rows) == picture.height:
-        reading.status = "ok"
+        reading.status = failure or "ok"
+        reading.status_known = failure is not None
     elif zlib_failed:
         reading.status = "bad-data"
     else:

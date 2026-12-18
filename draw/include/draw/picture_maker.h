@@ -154,8 +154,9 @@ class PictureMaker {
   // The status of the picture's reader (PNG, JPEG or GIF): "ok" while that
   // reader has no error.
   const char* ReaderStatusName() const noexcept;
-  // Whether the maker has made and output every row, and has read the file
-  // to its end.
+  // Whether the maker has made and output every row, and the picture's reader
+  // has stopped without an error: a PNG's after the rest of its data, which
+  // the PNG reader reads to check the CRC of its last chunks.
   bool Finished() const noexcept;
   // The picture's size as decoded, before scaling, and for a JPEG the
   // reduction at which it is decoded (kNone for a PNG or a GIF).

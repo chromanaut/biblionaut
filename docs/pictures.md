@@ -34,6 +34,10 @@ Only the filter of the next pixel still refers to that byte, so the PNG reader k
   The PNG reader checks every chunk's CRC.
   A wrong CRC ends the reading if the picture needs the chunk (`IHDR`, `PLTE`, `IDAT`); otherwise the PNG reader skips the chunk and counts it.
   A chunk's CRC follows its data, so by the time the PNG reader finds that a data chunk's CRC is wrong, it has already passed on the rows decoded from that chunk.
+  After the last row, the PNG reader reads the rest of the picture's data, to the end of its last `IDAT` chunk, so that it checks the CRC of every chunk of data.
+  A wrong CRC there ends the reading in `kBadChecksum`, although every row has gone out, and the picture maker then reports the picture as unreadable.
+  Where the file ends inside the data after the last row, the picture is whole, and that chunk has no CRC to check.
+  The PNG reader reads nothing after the data but the start of the chunk that follows it, which tells it that the data has ended.
   The PNG reader does not check the checksum that zlib puts at the end of the compressed data.
   By then the inflater has already read it, because the inflater reads ahead, and every byte of the data has passed a chunk's CRC check.
 - **Memory**: the inflater's 32 KB window, and room for a row's bytes and for 1 KB more, both supplied by the caller (`PngReader::RowBytesFor()`).
@@ -46,6 +50,7 @@ Only the filter of the next pixel still refers to that byte, so the PNG reader k
 - **Work per call**: each call of `Step()` does one of the following things.
   It reads the PNG signature, the start of a chunk, or up to 1 KB of a chunk.
   Or it requests up to 1 KB of a row from the inflater, once, and reverses the row's filter for those bytes; if that completes the row, the PNG reader converts the row to gray and passes it on.
+  Or, after the last row, it reads up to 1 KB of the rest of one data chunk, after the CRCs and starts of the chunks that end before those bytes.
   The inflater's own bound limits the compressed bytes that the inflater consumes.
   Chunk boundaries lie between those bytes: a picture's data may be split into `IDAT` chunks of any length, down to one byte, and the PNG reader skips up to two consecutive empty `IDAT` chunks.
   No encoder writes an empty `IDAT` chunk, and the PNG reader rejects three consecutive empty `IDAT` chunks as invalid data.
@@ -398,7 +403,8 @@ Make(source, width, height, levels, sink); while (Step()) {}
   It decodes a GIF as its first image, on white, at the size of its logical screen.
 - **Output**: one byte per pixel, each the gray of its level, 0 for black and 255 for white.
   The sink owns the row until the next step.
-  A picture is finished (`Finished()`) once the maker has output every row and read the file to its end, so that it also checks what follows the rows.
+  A picture is finished (`Finished()`) once the maker has output every row and the picture's reader has stopped without an error.
+  After its last row, the PNG reader reads the rest of the picture's data, to check the CRC of its last chunks; the JPEG and GIF readers stop at their last row.
 - **Rejected pictures**: the maker rejects a kind of file that is none of the three (`kNotMade`), and an interlaced PNG or GIF (`kInterlaced`).
   It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`), and a JPEG only where they need more even at an eighth of its size; `RowRoom()` reports how much they need.
   It rejects a size of zero, or one wider than its memory (`kBadSize`).

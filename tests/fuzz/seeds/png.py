@@ -69,6 +69,11 @@ def make() -> None:
     seed("a-file-as-it-is-a-byte-at-a-time", sound, piece=0, as_is=True, plain=False)
     seed("a-file-as-it-is-cut-short", sound[: len(sound) // 2], as_is=True, plain=False)
     seed("a-file-with-a-wrong-checksum", sound[:60] + bytes([sound[60] ^ 1]) + sound[61:], as_is=True, plain=False)
+    # The last data chunk's checksum wrong, which the PNG reader reads after the
+    # last row.
+    last_crc = sound.index(b"tIME") - 5
+    seed("the-last-data-chunk-with-a-wrong-checksum", sound[:last_crc] + bytes([sound[last_crc] ^ 1]) +
+         sound[last_crc + 1:], as_is=True, plain=False)
     # A data chunk after the first whose length is more than a chunk may hold.
     cut = sound.index(b"IDAT", sound.index(b"IDAT") + 4) - 4
     seed("a-later-chunk-of-data-too-long", sound[:cut] + b"\x80\x00\x00\x00IDAT" + sound[cut + 8:], as_is=True,

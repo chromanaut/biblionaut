@@ -68,6 +68,9 @@ On the T5 and the PaperS3, the book viewer's menu passes each touch on it to `Ta
 
 ## Drawing a menu
 
+A screen with nowhere to return to can turn off `MenuDrawer::Frame::back` for its list.
+The drawer then omits both the Back button hint and the touch target in the title bar.
+
 `reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
 The drawer decides what goes where, and places it with the text of a screen ([The text of a screen](screen-text.md)) and the glyph panel's rectangles of ink.
 The text is in the fonts image's sans, whatever the reader reads in, so that a menu does not look like a page of a book, and in the reader's typeface where the image has no sans.

@@ -220,8 +220,8 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   spots.list = list;
   spots.depth = menu.Depth();
   spots.parts.width = look.width;
-  spots.parts.back = frame.touch;
-  std::int32_t top = PlaceTitleBar(panel, look, source.MenuTitle(list), frame.touch);
+  spots.parts.back = frame.touch && frame.back;
+  std::int32_t top = PlaceTitleBar(panel, look, source.MenuTitle(list), spots.parts.back);
   spots.parts.barBottom = top;
 
   // The page of the list, in the room between the title bar and the hints.
@@ -238,8 +238,8 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   if (frame.hints) {
     const bool turns = page.pages > 1;
     PlaceHints(panel, look,
-               {kBackLabel, source.MenuVerb(list), turns ? kEarlierPage : std::string_view{},
-                turns ? kLaterPage : std::string_view{}});
+               {frame.back ? kBackLabel : std::string_view{}, source.MenuVerb(list),
+                turns ? kEarlierPage : std::string_view{}, turns ? kLaterPage : std::string_view{}});
   }
   if (page.pages > 1) {
     PlaceFoot(panel, look, page, hintsTop, frame.touch, spots.parts);

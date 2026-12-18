@@ -108,6 +108,8 @@ class MenuDrawer final {
     // Whether the marked row has its outline. A page used with a finger needs
     // no mark until a button is pressed.
     bool mark = true;
+    // A list at startup has no previous screen to return to.
+    bool back = true;
   };
 
   // A row of a page: its label, with a second line under it where it has one;

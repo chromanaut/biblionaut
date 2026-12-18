@@ -1,0 +1,166 @@
+#include "reader/library_screen.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+
+#include "core/input.h"
+#include "draw/font.h"
+#include "layout/reading_choices.h"
+#include "reader/actions.h"
+#include "reader/book_menu.h"
+#include "reader/glyph_panel.h"
+#include "reader/log_line.h"
+#include "reader/menu.h"
+
+namespace bn::reader {
+
+void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std::size_t> current, std::uint16_t margin,
+                          bool touch, bool hints) noexcept {
+  books_ = books;
+  current_ = current;
+  chosen_.reset();
+  margin_ = margin;
+  frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = current.has_value()};
+  count_ = 0;
+  done_ = false;
+  down_ = false;
+  sleeping_ = false;
+  asleep_ = false;
+  layout::ReadingChoices choices;
+  choices.kind = draw::FaceRole::kSerif;
+  choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - 2 * margin, 1));
+  choices.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageHeight() - 2 * margin, 1));
+  choices.pageMargin = margin;
+  if (!desk_.setting.Choose(choices)) {
+    choices.kind = draw::FaceRole::kSans;
+    if (!desk_.setting.Choose(choices)) {
+      stream_.SendText("library: no regular serif or sans face");
+      asleep_ = true;
+      return;
+    }
+  }
+  menu_.Open(0);
+  Draw();
+}
+
+MenuItem LibraryScreen::MenuItemAt(std::uint16_t, std::size_t index) const {
+  return {.kind = MenuItem::Kind::kOption, .current = current_ == index};
+}
+
+MenuText LibraryScreen::MenuTextAt(std::uint16_t, std::size_t index) const {
+  return {.label = std::string(BookMenu::BookLabel(books_[index]))};
+}
+
+MenuAfter LibraryScreen::MenuChoose(std::uint16_t, std::size_t index) {
+  chosen_ = index;
+  return MenuAfter::kClose;
+}
+
+void LibraryScreen::Draw() noexcept {
+  spots_ = desk_.drawer.Draw(menu_, desk_.panel, margin_, frame_);
+  menu_.UseRoom(spots_.room);
+  desk_.panel.Show(GlyphPanel::Change::kTurn);
+  showing_ = true;
+  LogLine line;
+  line.Text("library: ").Count(books_.size(), " book", " books").Text(", the mark on ").Number(menu_.Mark() + 1);
+  stream_.SendText(line.View());
+}
+
+void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
+  if (sleeping_ || asleep_ || done_ || count_ == waiting_.size() ||
+      (event.kind != core::InputEventKind::kTouch && ActionOf(event) == Action::kNone)) {
+    return;
+  }
+  waiting_[(first_ + count_) % waiting_.size()] = event;
+  ++count_;
+}
+
+bool LibraryScreen::Idle() const noexcept {
+  return !showing_ && !sleeping_ && !done_ && !asleep_ && count_ == 0 && !desk_.display.Busy();
+}
+
+bool LibraryScreen::WorkWaiting() const noexcept {
+  if (asleep_ || done_) {
+    return false;
+  }
+  return showing_ ? desk_.panel.WorkWaiting() : count_ != 0 || sleeping_;
+}
+
+void LibraryScreen::PanelFailed() noexcept {
+  stream_.SendText("library: the panel failed, press a button to try again");
+  down_ = true;
+  showing_ = false;
+  count_ = 0;
+}
+
+void LibraryScreen::Tick() noexcept {
+  if (done_ || asleep_) {
+    return;
+  }
+  if (down_) {
+    if (sleeping_) {
+      asleep_ = true;
+    } else if (count_ != 0) {
+      count_ = 0;
+      if (desk_.panel.StartAgain()) {
+        down_ = false;
+        Draw();
+      }
+    }
+    return;
+  }
+  const std::uint64_t now = clock_.NowUs();
+  if (showing_) {
+    const GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, sleeping_ || count_ != 0);
+    if (turn == GlyphPanel::Turn::kFailed) {
+      PanelFailed();
+    } else if (turn == GlyphPanel::Turn::kShown) {
+      showing_ = false;
+    }
+    return;
+  }
+  if (desk_.panel.Busy(now)) {
+    if (desk_.panel.Failed()) {
+      PanelFailed();
+    }
+    return;
+  }
+  if (sleeping_) {
+    asleep_ = desk_.display.Sleep() || desk_.display.Failed();
+    return;
+  }
+  if (count_ != 0) {
+    const core::InputEvent event = waiting_[first_];
+    first_ = (first_ + 1) % waiting_.size();
+    --count_;
+    Take(event);
+  }
+}
+
+void LibraryScreen::Take(const core::InputEvent& event) noexcept {
+  const bool touch = event.kind == core::InputEventKind::kTouch;
+  const bool changed = frame_.mark == touch;
+  frame_.mark = !touch;
+  frame_.touch = frame_.touch || touch;
+  Menu::Result result = Menu::Result::kNothing;
+  if (touch) {
+    const auto x = std::int32_t{desk_.panel.PageWidth()} * event.across / 1000;
+    const auto y = std::int32_t{desk_.panel.PageHeight()} * event.down / 1000;
+    result = menu_.Tap(spots_.At(x, y));
+  } else if (current_ || (ActionOf(event) != Action::kBack && ActionOf(event) != Action::kMenu)) {
+    result = menu_.Act(ActionOf(event));
+  }
+  if (result == Menu::Result::kClosed) {
+    desk_.Release();
+    books_ = {};
+    done_ = true;
+  } else if (changed || result != Menu::Result::kNothing) {
+    Draw();
+  }
+}
+
+}  // namespace bn::reader

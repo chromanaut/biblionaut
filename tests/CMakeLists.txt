@@ -280,6 +280,7 @@ bn_add_unit_test(reader_tests
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
     unit/reader/import_ahead_chooser_test.cpp
+    unit/reader/library_screen_test.cpp
     unit/reader/menu_drawer_test.cpp
     unit/reader/menu_test.cpp
     unit/reader/page_count_test.cpp

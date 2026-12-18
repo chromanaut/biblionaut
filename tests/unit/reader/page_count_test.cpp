@@ -229,7 +229,9 @@ TEST(PageCount, NeedsNoSecondLayoutWalkingForwardAtAnySpacing) {
       chapter->count.Remember(PageOf({.block = page - 1}, next));
       ASSERT_FALSE(chapter->count.Next(next)) << page;
       const auto number = chapter->count.NumberOf(0, next);
-      ASSERT_TRUE(number);
+      if (!number) {
+        FAIL() << "page " << page + 1 << " of " << pages << " has no number";
+      }
       ASSERT_EQ(number->page, page + 1);
     }
   }

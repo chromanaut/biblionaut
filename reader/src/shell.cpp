@@ -1,6 +1,5 @@
 #include "reader/shell.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -10,8 +9,7 @@ namespace bn::reader {
 Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget)
-    : clock_(clock),
-      desk_(display, clock, fonts),
+    : desk_(display, clock, fonts),
       shelf_(storage, clock, stream),
       keeper_(storage, clock, stream),
       book_(desk_, shelf_, keeper_, clock, storage, stream, defaultLanguage, margin, budget),
@@ -56,30 +54,22 @@ void Shell::BeginListing(bool next) noexcept {
 }
 
 void Shell::ListBooks() noexcept {
-  // Count even the entries the shelf skips. A slow read can end the turn
-  // before the entry limit.
-  constexpr std::size_t kListEntries = 16;
-  const std::uint64_t until = clock_.NowUs() + BookViewer::kSliceUs;
-  for (std::size_t entry = 0; entry < kListEntries; ++entry) {
-    if (const auto status = shelf_.ListStep()) {
-      view_ = View::kBook;
-      if (*status == core::StorageStatus::kOk && !shelf_.Listed().empty()) {
-        book_.BeginReading(shelf_.Listed().front());
-        shelf_.ForgetListed();
-      } else {
-        if (book_.Touring()) {
-          book_.EndTour(*status);
-        }
-        if (!listingNext_) {
-          book_.ReleaseDesk();
-          EnterLibrary();
-        }
-      }
-      return;
-    }
-    if (clock_.NowUs() >= until) {
-      return;
-    }
+  const auto status = shelf_.ListTurn();
+  if (!status) {
+    return;
+  }
+  view_ = View::kBook;
+  if (*status == core::StorageStatus::kOk && !shelf_.Listed().empty()) {
+    book_.BeginReading(shelf_.Listed().front());
+    shelf_.ForgetListed();
+    return;
+  }
+  if (book_.Touring()) {
+    book_.EndTour(*status);
+  }
+  if (!listingNext_) {
+    book_.ReleaseDesk();
+    EnterLibrary();
   }
 }
 

@@ -113,7 +113,6 @@ class LibraryScreen final {
   // otherwise begins listing them.
   void ShowMark() noexcept;
   void BeginListing(const BookShelf::Window& window) noexcept;
-  void ListSome() noexcept;
   void Listed(core::StorageStatus status) noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;

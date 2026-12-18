@@ -3,16 +3,18 @@
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
 It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
-It also puts the device to sleep when Power is held or nobody has used the device for a while, and switches the device off when its battery is low.
+It also puts the device to sleep when the reader holds Power, chooses Sleep or leaves the device idle, and switches the device off when its battery is low.
 
 Three of these are easy to confuse:
 
 - **Light sleep** is a way of spending idle time.
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
-- **Sleep** is what the Power button requests, and what the application does by itself when nobody uses the device ([below](#sleep-when-nobody-uses-the-device)), and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
-  The X4, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
-  The X4 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
-- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and on the X4 for sleep.
+- **Sleep** begins when the reader holds Power, chooses Sleep in the book menu or [leaves the device idle](#sleep-when-nobody-uses-the-device).
+  [Waking](panel-and-buttons.md#sleep) starts the application again.
+  The X4, the T5, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it.
+  The X3 and the PaperS3 stay awake.
+  The X4, the T5 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5 and Eegoread A4.
 
 ## The battery, and switching off
 
@@ -54,13 +56,21 @@ With TI's defaults, which the board's maker may have changed, the gauge reports 
 With those defaults, below 10 mA the gauge puts itself to sleep and measures only once every 20 s.
 So the current distinguishes a device that is awake from one with its clock lowered, but it does not show what light sleep draws.
 For that, use the charge that the gauge counts, over a long run.
-The T5's charger, TI's BQ25896, reports whether USB power is present, and the firmware queries it at most four times a second.
-Switching off uses the charger's ship mode, which disconnects the battery.
-The board then has no power until USB power arrives or, according to LilyGo, someone presses the power key, which starts the firmware from nothing.
-When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever command it received, and would only stop charging.
-The firmware also leaves the device on if the charger does not accept the command.
-If the charger does not accept the command, the firmware does not fall back on the chip's deepest sleep: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code would occupy about 2.5 KB.
-The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware cannot read its power key.
+
+The T5 polls its BQ25896 charger for USB power up to four times a second.
+Its power key wakes the board, but the firmware cannot read the key.
+On battery, the reader can choose [Sleep](book-menu.md#its-lists) or wait for the inactivity timer.
+The T5 stays at full speed between turns.
+
+Before saving the page for sleep or low-battery shutdown, the application asks the charger for a fresh reading.
+If the charger reports USB power or fails to answer, the application keeps running.
+After the panel rests, the port waits 200 ms for the card and checks the charger again.
+Only a fresh reading that confirms battery power lets it turn off the front light and disconnect the battery through the charger's ship mode.
+USB power would keep the board running and the command would only stop charging.
+Holding Power or connecting USB starts the device again.
+If the board stays powered after the application has ended its run, the port restarts the reader so it can respond to input again.
+This also covers a cable connected while the panel refreshed.
+The port avoids the chip's deepest sleep, which would cost about 2.5 KB of internal RAM and leave the firmware unable to detect Power.
 
 The desktop has a stand-in (`hw/desktop/sim_power.h`).
 It reports the voltage that `BN_BATTERY_MV` sets (4000 if the variable is not set), and assumes USB power is present unless `BN_ON_BATTERY` is set.
@@ -177,11 +187,11 @@ This project has not found the cause.
 
 While the device shows a book, the application puts the device to sleep by itself ten minutes after the last press or touch (`BookViewer::kSleepAfterUs`).
 It does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep, and the device then sleeps ([Going to sleep](book-viewer.md#going-to-sleep)).
-The X4 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
+The X4, the T5 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
 Holding Power wakes the device, and the book opens where it was left.
 The same timer runs in the library.
 Whether the timer expires or Power is held, a message at the foot of the list says that the device is asleep and how to wake it.
-On the X3, the T5 and the PaperS3, whose ports cannot put them to sleep, nothing happens.
+The X3 and the PaperS3 stay awake.
 
 The screen that the application shows says how long to wait (`Screen::SleepAfterUs()`), and the application counts (`App::SleepIfUnused()`).
 Every event from the buttons or the touch panel begins the count again: a press, a hold, a release, and a finger's touch, move and lift.
@@ -207,7 +217,7 @@ The desktop assumes USB power unless `BN_ON_BATTERY` is set, so only a run with 
 ## Switching off when the battery is low
 
 On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`), the application switches the device off by itself when the battery is low (`App::SwitchOffIfLow()`).
-So far only the Metalio E-Ink 4 Plus's port names one, 3,400 mV.
+The T5 and the Metalio E-Ink 4 Plus both use 3,400 mV.
 
 The application reads the battery's voltage once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
 If the power port fails to start, the application tries again at the next scheduled reading.
@@ -218,7 +228,8 @@ If the port detects USB power or cannot confirm the power source, the device sta
 On battery power, the viewer saves where the book was left and shows the screen for sleep.
 Then it switches the device off instead of putting it to sleep.
 Power starts the device again, and the book opens where it was left; if the battery is still low, the device switches off again after the third reading.
-If the device is still on after that, the application puts it to sleep, which draws less than staying awake.
+If the device still has power after the shutdown attempt, the application calls the sleep routine.
+The T5 tries the charger again and restarts if it still has power.
 
 The application logs why: `power: the battery has read under 3400 mV 3 times in a row, now 3390 mV, so the device switches off`.
 It does not read the battery while the device sleeps.

@@ -48,6 +48,9 @@ class Screen {
   // microseconds; 0 for never. The application asks at every turn, and
   // begins to count again once this has returned 0.
   virtual std::uint64_t SleepAfterUs() const noexcept { return 0; }
+  // Consume a request from the screen's Sleep action. The application
+  // checks the power source before it asks the screen to rest.
+  virtual bool TakeSleepRequest() noexcept { return false; }
 
  protected:
   Screen() = default;

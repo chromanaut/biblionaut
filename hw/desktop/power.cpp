@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "desktop/device_profile.h"
 #include "desktop/sim_power.h"
 #include "hw/platform.h"
 
@@ -54,6 +55,8 @@ const core::BatteryModel* SimPower::Model() noexcept { return &kSimBattery; }
 core::BatteryReading SimPower::Battery() noexcept {
   return {.ok = true, .calibrated = true, .millivolts = millivolts_, .least = millivolts_, .most = millivolts_};
 }
+
+bool SimPower::WakeOnlyKey() const noexcept { return &ChosenDevice() == &T5(); }
 
 void SimPower::SwitchOff() noexcept {
   // Exiting flushes the data still buffered for the files that this program

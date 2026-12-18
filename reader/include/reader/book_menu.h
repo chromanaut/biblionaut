@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/haptics.h"
 #include "core/input.h"
@@ -37,6 +38,7 @@
 //                       light has two colors
 //   Vibration           on a device with a vibration motor: on, off
 //   Books               opens the library
+//   Sleep               on a device whose power key can only wake it
 //
 // The menu holds none of what the reader chose. It requests that from the
 // screen it belongs to (BookMenu::Owner) each time it needs a label, and it
@@ -179,6 +181,11 @@ class BookMenu final : private MenuSource {
   // has no Vibration. The motor outlasts the menu.
   void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
+  // Offer Sleep separately from the choice of sleep screen. The reader
+  // consumes each request once, even when USB power prevents sleep.
+  void OfferSleep(bool offer) noexcept { offerSleep_ = offer; }
+  bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
+
   // Opens the menu at its top list.
   void Open() noexcept;
   // Closes the list that the menu shows. ClosePage() also closes its page of
@@ -277,7 +284,7 @@ class BookMenu final : private MenuSource {
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each item of the top list is, where the book may have no table of
   // contents and the device no light or vibration motor.
-  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kVibration, kBooks };
+  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kVibration, kBooks, kSleepNow };
   TopItem TopItemAt(std::size_t index) const noexcept;
 
   // What a touch at `across` and `down`, in thousandths of the page, lands
@@ -330,6 +337,8 @@ class BookMenu final : private MenuSource {
   // Whether the top list has Contents, which Open() decides, so that the top
   // list keeps its items while the menu is open.
   bool hasContents_ = false;
+  bool offerSleep_ = false;
+  bool sleepRequested_ = false;
   // The vibration motor.
   core::Haptics* haptics_ = nullptr;
 

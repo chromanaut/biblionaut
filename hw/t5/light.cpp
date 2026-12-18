@@ -28,7 +28,14 @@ std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
   return (kFullDuty * std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
 }
 
+// Under the light lock. A toggle that already passed the startup check
+// must not turn the light back on while the charger disconnects the battery.
+bool stopped = false;
+
 bool Drive(std::uint16_t thousandths) noexcept {
+  if (stopped) {
+    return false;
+  }
   return ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, DutyOf(thousandths)) == ESP_OK &&
          ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0) == ESP_OK;
 }
@@ -52,7 +59,7 @@ class LightLock {
 
 LightLevel level(kFirstOn);
 LightLock lock;
-// Set once at start, before any task changes the light.
+// Set at startup and cleared when the power port stops the light.
 std::atomic<bool> started{false};
 
 class Light final : public core::Light {
@@ -105,6 +112,15 @@ std::uint16_t ToggleT5Light() noexcept {
     return 0;
   }
   return level.Toggle(lock, Drive);
+}
+
+void StopT5Light() noexcept {
+  if (started.exchange(false, std::memory_order_acq_rel)) {
+    (void)level.Set(0, lock, [](std::uint16_t) {
+      stopped = true;
+      return ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0) == ESP_OK;
+    });
+  }
 }
 
 }  // namespace bn::hw

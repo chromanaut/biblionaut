@@ -43,6 +43,7 @@ class SimPower final : public core::Power {
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return true; }
+  [[nodiscard]] bool WakeOnlyKey() const noexcept override;
   void Sleep() noexcept override { asleep_ = true; }
 
   // Ends the program, because a device that is switched off runs nothing.

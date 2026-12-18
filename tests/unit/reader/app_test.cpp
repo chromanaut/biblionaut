@@ -59,6 +59,7 @@ struct Calls {
   // How long after the last press the screen says the device goes to sleep,
   // and how many times the application put the screen to sleep.
   std::uint64_t sleepAfterUs = 0;
+  bool sleepRequested = false;
   int sleeps = 0;
 };
 
@@ -95,6 +96,7 @@ class CountingScreen final : public bn::reader::Screen {
   bool Resting() const noexcept override { return true; }
   bool WantsLightSleep() const noexcept override { return lightSleep_; }
   std::uint64_t SleepAfterUs() const noexcept override { return calls_.sleepAfterUs; }
+  bool TakeSleepRequest() noexcept override { return std::exchange(calls_.sleepRequested, false); }
 
  private:
   Calls& calls_;
@@ -784,6 +786,35 @@ TEST(App, StartsTheLowCountAgainWhenBatteryPowerCannotBeConfirmed) {
   EXPECT_EQ(fixture.power.confirmations, 2);
   EXPECT_EQ(calls.sleeps, 1);
   EXPECT_EQ(fixture.power.switchedOff, 1);
+}
+
+TEST(App, RequiresFreshBatteryPowerForEachMenuSleepRequest) {
+  Calls calls;
+  AppFixture fixture;
+  fixture.power.canSleep = true;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  calls.sleepRequested = true;
+  fixture.app.Tick();
+  EXPECT_EQ(calls.sleeps, 0);
+  fixture.power.external = false;
+  fixture.power.batteryConfirmed = false;
+  calls.sleepRequested = true;
+  fixture.app.Tick();
+  EXPECT_EQ(fixture.power.confirmations, 2);
+  EXPECT_EQ(calls.sleeps, 0);
+
+  // A refused request must not put the device to sleep later.
+  fixture.power.batteryConfirmed = true;
+  fixture.app.Tick();
+  EXPECT_FALSE(fixture.app.Asleep());
+  calls.sleepRequested = true;
+  fixture.app.Tick();
+  EXPECT_EQ(fixture.power.confirmations, 3);
+  EXPECT_EQ(calls.sleeps, 1);
+  EXPECT_EQ(fixture.power.sleeps, 1);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  EXPECT_TRUE(fixture.app.Asleep());
 }
 
 TEST(App, SleepsWhereSwitchingOffLeavesTheDeviceOn) {

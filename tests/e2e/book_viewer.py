@@ -46,9 +46,9 @@ What the test checks:
     it was left, which is that page; the viewer logs each list as it shows
     it, and the menu as it closes it;
   - on a T5, with a copy of the card: a touch on the right of the page is
-    the next page, one on its left third the page before, one in its
-    middle opens the menu, and one at the right of the menu's title bar is
-    Back, which closes it, as the viewer logs each touch;
+    the next page, one on its left third the page before, and one in the
+    middle turns forward. A swipe down opens the menu, Back closes it,
+    and choosing Sleep on battery saves the page for the next start;
   - the viewer saves where the book was left and its settings: the next
     run, with no button pressed, opens the book there, in the size chosen
     in the menu, and logs the settings it read; and after Down twice
@@ -667,12 +667,30 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a swipe down did not open the menu: {touch_lines}")
-        # A T5 has a front light, so its menu lists Light among Contents, Text,
-        # Sleep screen and Books.
-        expect(any(line.startswith("book: menu: Menu, 5 items, ") for line in touch_lines),
-               f"the menu on a T5 did not list its light: {touch_lines}")
+        # The T5 adds Light and Sleep to Contents, Text, Sleep screen and Books.
+        expect(any(line.startswith("book: menu: Menu, 6 items, ") for line in touch_lines),
+               f"the T5 menu did not list Light and Sleep: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 1,
                f"a touch on Back did not close the menu: {touch_lines}")
+
+        # Open the T5 menu on battery. The desktop's Up wraps to the last
+        # action, Sleep. Wake after the sleep screen and compare the pages.
+        for apart in (1500, 5000, 20000):
+            presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
+                       f"{3 * apart}:up,{3 * apart + 200}:confirm,{4 * apart}:power:800")
+            done = run_viewer(app, 6 * apart, work / "touch-card", image, BN_DEVICE="t5", BN_ON_BATTERY=1,
+                              BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
+            expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")
+            lines = log_lines(bn_trace, work / "menu-sleep.bin")
+            asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
+            if asleep and pages_said(lines[asleep[0]:]):
+                break
+        expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
+               f"the T5 did not sleep from its menu: {lines}")
+        before, after = pages_said(lines[:asleep[0]]), pages_said(lines[asleep[0]:])
+        expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
+               after[0]["chapter"] == before[-1]["chapter"],
+               f"the T5 woke at {after[:1]} after sleeping at {before[-1:]}")
 
         # The next run, with nothing pressed, opens the book where it was
         # left, in the size chosen in the menu, which the settings keep.

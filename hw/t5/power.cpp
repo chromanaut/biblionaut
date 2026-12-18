@@ -2,6 +2,8 @@
 
 #include <driver/i2c_master.h>
 #include <esp_err.h>
+#include <esp_rom_sys.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -12,6 +14,7 @@
 #include "esp32/bring_up.h"
 #include "parts/bq27220.h"
 #include "t5/board.h"
+#include "t5/light.h"
 
 // The T5's power.
 //
@@ -21,9 +24,8 @@
 // (t5/board.h). The charger's registers are as in TI's datasheet (SLUSC76C,
 // section 9.4).
 //
-// The T5 stays awake and at full speed, and the firmware cannot read its
-// Power key: the ways to spend idle time, and sleep on a press, are not
-// implemented yet.
+// The T5 stays at full speed between turns. The power key wakes the board
+// but the firmware cannot read it, so the book menu offers Sleep.
 //
 // Switching off uses the charger's ship mode: on battery, the board then
 // has no power at all until the power key is pressed or USB power arrives,
@@ -53,6 +55,9 @@ constexpr core::BatteryModel kT5Battery = {
     .capacityMah = 1460,
     .millivoltsAtTenths = {3398, 3484, 3542, 3577, 3603, 3636, 3698, 3776, 3865, 3963, 4098},
 };
+// The end of the discharge run that gave the model above.
+constexpr std::uint16_t kSwitchOffUnderMv = 3400;
+
 // REG09. Bit 5, BATFET_DIS: disconnects the battery, which is ship mode.
 // Bit 3, BATFET_DLY: if set, the disconnect happens only after 10 to 15 s.
 constexpr std::uint8_t kChargerControl = 0x09;
@@ -119,18 +124,13 @@ class T5PowerPort final : public core::Power {
 
   [[nodiscard]] bool ExternalPower() noexcept override {
     const std::int64_t now = esp_timer_get_time();
-    if (asked_ && now - askedUs_ < kAskChargerEveryUs) {
-      return external_;
-    }
-    std::uint8_t status = 0;
-    if (ReadCharger(kChargerStatus, status)) {
-      external_ = (unsigned{status} & kPowerGood) != 0;
-      chargeDone_ = external_ && (unsigned{status} & kChargeStateMask) == kChargeTerminated;
-      asked_ = true;
-      askedUs_ = now;
+    if (!asked_ || now - askedUs_ >= kAskChargerEveryUs) {
+      (void)ReadSupply();
     }
     return external_;
   }
+
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return ReadSupply() && !external_; }
 
   // From the same reading of the charger's status as ExternalPower().
   [[nodiscard]] bool ChargeDone() noexcept override {
@@ -139,33 +139,53 @@ class T5PowerPort final : public core::Power {
   }
 
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kT5Battery; }
-  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return false; }
-  void Sleep() noexcept override {}
+  bool CanSleep() noexcept override { return IsT5() && charger_ != nullptr; }
+  [[nodiscard]] bool WakeOnlyKey() const noexcept override { return IsT5(); }
+
+  void Sleep() noexcept override {
+    if (!CanSleep()) {
+      return;
+    }
+    SwitchOff();
+    // USB may have arrived while the panel refreshed, or the charger may
+    // have refused the command. The reader has ended its run and cannot
+    // see the power key, so start it again.
+    esp_rom_printf("T5: still powered after sleep request, restarting\n");
+    esp_restart();
+  }
 
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
-    asked_ = false;
-    if (charger_ == nullptr || ExternalPower()) {
+    std::uint8_t control = 0;
+    if (!ReadCharger(kChargerControl, control) || !ConfirmOnBattery()) {
       return;
     }
-    std::uint8_t control = 0;
-    if (ReadCharger(kChargerControl, control)) {
-      const unsigned off = (unsigned{control} | kBatteryOff) & ~kBatteryOffLater;
-      const std::array<std::uint8_t, 2> bytes = {kChargerControl, static_cast<std::uint8_t>(off)};
-      (void)i2c_master_transmit(charger_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs);
-      vTaskDelay(kAfterOff);
-    }
-    // Still running: the charger did not accept the write, and the device
-    // stays on. (The chip's deepest sleep would draw less, but its code
-    // occupies about 2.5 KB of internal RAM, for a case that should not
-    // happen.)
+    StopT5Light();
+    const unsigned off = (unsigned{control} | kBatteryOff) & ~kBatteryOffLater;
+    const std::array<std::uint8_t, 2> bytes = {kChargerControl, static_cast<std::uint8_t>(off)};
+    (void)i2c_master_transmit(charger_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs);
+    vTaskDelay(kAfterOff);
   }
 
  private:
+  // Polling may reuse the last reading. Only a successful read now can
+  // authorize sleep or a write to the charger's battery switch.
+  bool ReadSupply() noexcept {
+    asked_ = true;
+    askedUs_ = esp_timer_get_time();
+    std::uint8_t status = 0;
+    if (!ReadCharger(kChargerStatus, status)) {
+      return false;
+    }
+    external_ = (unsigned{status} & kPowerGood) != 0;
+    chargeDone_ = external_ && (unsigned{status} & kChargeStateMask) == kChargeTerminated;
+    return true;
+  }
+
   bool ReadCharger(std::uint8_t reg, std::uint8_t& value) noexcept {
     return charger_ != nullptr &&
            i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;

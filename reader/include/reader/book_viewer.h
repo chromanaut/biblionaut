@@ -518,6 +518,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whether the device has a row of four buttons below the page, which the menu
   // then labels; it does not unless this says so. Call before Start().
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
+  void OfferSleep(bool offer) noexcept { menu_.OfferSleep(offer); }
+  bool TakeSleepRequest() noexcept override { return menu_.TakeSleepRequest(); }
   bool ButtonRow() const noexcept { return menu_.ButtonRow(); }
   // How long after the last press or touch the application puts the device
   // to sleep by itself, in microseconds: kSleepAfterUs without this, and 0

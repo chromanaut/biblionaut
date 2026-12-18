@@ -47,7 +47,8 @@ To find the first book, or the book after the open one, the shell lists the fold
 A sleep request cancels the listing and closes the directory.
 
 The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books in its menu.
-The shell then routes input, work and sleep to the library.
+While the book has the panel, the shell passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
+When the reader chooses Books, the shell routes input, work and sleep to the library.
 It passes any presses queued after a screen change to the incoming screen.
 
 The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).

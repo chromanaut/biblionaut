@@ -289,6 +289,20 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
+TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {
+  Fixture fixture;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.OfferSleep(true);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Books", "Sleep"}));
+  EXPECT_EQ(fixture.Rows().back(), "Sleep / On battery only");
+  EXPECT_FALSE(fixture.menu.TakeSleepRequest());
+  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_TRUE(fixture.menu.TakeSleepRequest());
+  EXPECT_FALSE(fixture.menu.TakeSleepRequest());
+  EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
 TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(40);

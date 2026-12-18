@@ -140,6 +140,9 @@ class Power {
 
   // Whether the device can be put to sleep, to be woken by its Power button.
   virtual bool CanSleep() noexcept = 0;
+  // The power key wakes the device, but the firmware cannot read it to
+  // request sleep. The reader offers a menu action on these devices.
+  [[nodiscard]] virtual bool WakeOnlyKey() const noexcept { return false; }
 
   // Puts the device to sleep. The caller prepares the device first: the
   // panel at rest, with its voltages off and its controller asleep

@@ -32,11 +32,11 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer |
-| Switching off (the power check, and sleep on the X4) | Yes | No | Yes, on its battery | No | Built, not tried | Yes, on its battery |
-| Switching off by itself when the battery is low | No | No | No | No | Built, not tried | No |
+| Switching off | Yes | No | Yes, on its battery | No | Built, not tried | Yes, on its battery |
+| Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No |
 | Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power |
-| Sleep after ten minutes without input in the reader | On battery | No | No | No | On battery | Unless charging or connected to a computer |
+| Sleep after ten minutes without input in the reader | On battery | No | On battery | No | On battery | Unless charging or connected to a computer |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
 | Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | No |
@@ -68,7 +68,8 @@ The T5's panel has no controller.
 The processor generates every frame of a refresh, and drives the panel's high voltages through a dedicated power chip.
 For that reason, only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The T5](t5.md)).
 The T5 spends its idle time awake and at full speed.
-The firmware does not put it to sleep, because the firmware cannot read its power key.
+On battery the T5 switches off after ten minutes without input in the reader or when the reader chooses Sleep in the book menu.
+The firmware cannot read the power key, but holding it wakes the board.
 LilyGo's own page for the Lite lists the pins of an older board.
 The board LilyGo sells is the T5 S3 Pro's board without LoRa and GPS (H752-01), and the firmware uses that board's pins.
 

@@ -373,7 +373,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
 std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
-      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0) + (haptics_ != nullptr ? 1 : 0);
+      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0) + (haptics_ != nullptr ? 1 : 0) +
+             (offerSleep_ ? 1 : 0);
     case kSleep:
       return kSleepScreens.size();
     case kVibration:
@@ -410,6 +411,8 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
         case TopItem::kVibration:
           return {
               .label = "Vibration", .second = VibrationLabel(haptics_ != nullptr && haptics_->On()), .value = kOpens};
+        case TopItem::kSleepNow:
+          return {.label = "Sleep", .second = "On battery only"};
         case TopItem::kBooks:
           return {.label = "Books", .value = kOpens};
         case TopItem::kContents:
@@ -446,6 +449,7 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       switch (TopItemAt(index)) {
         case TopItem::kText:
         case TopItem::kLight:
+        case TopItem::kSleepNow:
           return {.kind = MenuItem::Kind::kAction, .second = true};
         case TopItem::kSleep:
           return {.kind = MenuItem::Kind::kList, .list = kSleep, .second = true};
@@ -475,20 +479,26 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   // An index that the list does not have chooses what is in force.
   const Chosen chosen = owner_.MenuChosen();
   switch (list) {
-    case kTop:
-      if (TopItemAt(index) == TopItem::kBooks) {
+    case kTop: {
+      const TopItem item = TopItemAt(index);
+      if (item == TopItem::kSleepNow) {
+        sleepRequested_ = true;
+        return MenuAfter::kClose;
+      }
+      if (item == TopItem::kBooks) {
         owner_.MenuBooks();
         return MenuAfter::kClose;
       }
-      if (TopItemAt(index) == TopItem::kText) {
+      if (item == TopItem::kText) {
         ReadText();
         OpenPage(Page::kText, kTextRows);
-      } else if (TopItemAt(index) == TopItem::kLight) {
+      } else if (item == TopItem::kLight) {
         ReadLight();
         // Warmth only where the light has two colors.
         OpenPage(Page::kLight, light_ != nullptr && light_->HasWarmth() ? std::size_t{kLightRows} : std::size_t{1});
       }
       return MenuAfter::kStay;
+    }
     case kSleep:
       owner_.MenuChooseSleepScreen(index < kSleepScreens.size() ? kSleepScreens[index] : chosen.sleepScreen);
       return MenuAfter::kUp;
@@ -508,11 +518,11 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
 }
 
 BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
-  constexpr std::array<TopItem, 6> kItems = {TopItem::kContents, TopItem::kText,      TopItem::kSleep,
-                                             TopItem::kLight,    TopItem::kVibration, TopItem::kBooks};
+  constexpr std::array<TopItem, 7> kItems = {TopItem::kContents,  TopItem::kText,  TopItem::kSleep,   TopItem::kLight,
+                                             TopItem::kVibration, TopItem::kBooks, TopItem::kSleepNow};
   for (const TopItem item : kItems) {
     if ((item == TopItem::kContents && !hasContents_) || (item == TopItem::kLight && light_ == nullptr) ||
-        (item == TopItem::kVibration && haptics_ == nullptr)) {
+        (item == TopItem::kVibration && haptics_ == nullptr) || (item == TopItem::kSleepNow && !offerSleep_)) {
       continue;
     }
     if (index == 0) {
@@ -520,7 +530,7 @@ BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
     }
     --index;
   }
-  return kItems.back();
+  return TopItem::kBooks;
 }
 
 // ---- The pages of controls ----

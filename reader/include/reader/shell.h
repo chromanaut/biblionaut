@@ -60,6 +60,7 @@ class Shell final : public Screen {
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
   // The same timeout applies while browsing the library.
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
+  bool TakeSleepRequest() noexcept override { return view_ == View::kBook && book_.TakeSleepRequest(); }
 
  private:
   void ListBooks() noexcept;

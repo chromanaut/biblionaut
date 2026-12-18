@@ -30,4 +30,7 @@ core::Light* T5Light() noexcept;
 // last level above zero that it was set to. Returns the new level.
 std::uint16_t ToggleT5Light() noexcept;
 
+// Turns the light off and ignores the key until the next boot.
+void StopT5Light() noexcept;
+
 }  // namespace bn::hw

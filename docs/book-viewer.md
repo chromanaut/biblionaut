@@ -288,7 +288,9 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 
 ## Going to sleep
 
-When Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), or the application does so by itself ten minutes after the last press or touch ([Power](power.md#sleep-when-nobody-uses-the-device)), the viewer saves where the book was left and its settings, and shows the screen chosen in the menu's Sleep screen list before the panel sleeps.
+The reader can hold [Power](panel-and-buttons.md#sleep) or choose Sleep on the T5.
+The application also puts the device to sleep [after ten minutes without input](power.md#sleep-when-nobody-uses-the-device).
+In each case, the viewer saves the reading position and settings and shows the picture chosen in the Sleep screen list before the panel sleeps.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
 Only a device that can sleep shows these screens: so far the desktop's simulated devices, the X4, the Eegoread A4 and the Metalio E-Ink 4 Plus ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
@@ -949,8 +951,9 @@ One run shows the lines: its first page has as many lines as `bn-pages` puts on 
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, taps on the right and in the middle both turn forward and a tap on the left after each turns back.
-A drag down from the top opens the menu, which has five items because the T5 has a front light.
+A drag down from the top opens a menu with six items, including Light and Sleep.
 A tap on Back closes it.
+Choosing Sleep on battery and waking the simulated T5 opens the book on the page shown before sleep.
 Choosing an entry of the contents that points to an id in the first chapter, and then one that points to the third document, shows the pages that `bn-pages contents` prints for those entries.
 Choosing the book again from the Books list opens it where it was left; the next run, with nothing pressed, opens it there; and after Down twice and Power at once, the run woken from sleep opens it at the page last shown before the sleep.
 With nothing pressed after Down twice, on the battery, the application puts the device to sleep by itself, and the run that Power then starts opens the book at that page too; on USB power, the same run stays awake.

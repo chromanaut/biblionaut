@@ -234,6 +234,11 @@ void App::Tick() noexcept {
   bool resting = false;
   if (screen_ != nullptr) {
     screen_->Tick();
+    if (screen_->TakeSleepRequest() && !sleepAsked_ && !HasChecks() && services_.power.CanSleep() &&
+        services_.power.ConfirmOnBattery()) {
+      (void)stream_.SendText("power: the reader chose Sleep");
+      BeginSleep(now);
+    }
     resting = screen_->Resting();
   } else {
     viewer_.Tick();

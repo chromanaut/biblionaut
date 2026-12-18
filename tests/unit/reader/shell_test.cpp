@@ -69,4 +69,49 @@ TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1u);
 }
 
+TEST(Shell, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const auto shown = fixture.Where();
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kUp);
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.LeftAt("book"), shown);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), shown);
+  fixture.Go(Button::kDown);
+  EXPECT_NE(fixture.Where(), shown);
+}
+
+TEST(Shell, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
+  Fixture fixture;
+  fixture.Book("a", {LongChapter()});
+  fixture.Book("b", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Press(Button::kUp);
+  fixture.TickUntilRefreshing();
+  fixture.shell->Sleep();
+  EXPECT_FALSE(fixture.shell->Resting());
+  fixture.Settle();
+  EXPECT_TRUE(fixture.shell->Resting());
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
 }  // namespace

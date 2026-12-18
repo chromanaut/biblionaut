@@ -3162,8 +3162,6 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
           .sleepScreen = keeper_.SleepScreenChosen(),
-          .books = shelf_.Names(),
-          .book = shelf_.Book(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
           .entry = entryShown_ ? *entryShown_ : contents_.Nearest()};
 }
@@ -3223,10 +3221,59 @@ void BookViewer::MenuChooseSleepScreen(SleepScreen screen) noexcept {
   }
 }
 
-void BookViewer::MenuChooseBook(std::size_t index) noexcept {
-  keeper_.Chosen();
-  asked_ = Asked::kBook;
-  bookAsked_ = index;
+void BookViewer::MenuBooks() noexcept { libraryAsked_ = !shelf_.Names().empty(); }
+
+bool BookViewer::LeaveForLibrary() noexcept {
+  if (!libraryAsked_ || state_ != State::kReady || sleepAsked_ || ImportAheadHolds()) {
+    return false;
+  }
+  // Only the menu requests this change. It handles a choice after the
+  // refresh ends and closes with a request to return to the page shown.
+  if (ImportingChapterAhead()) {
+    stream_.SendText("book: the library abandons the import ahead");
+  }
+  DropImportAhead();
+  if (state_ != State::kReady || ImportAheadHolds()) {
+    return false;
+  }
+  libraryAsked_ = false;
+  SaveWhereLeft();
+  finder_.Forget();
+  memory_.Pictures().Clear();
+  desk_.Release();
+  return true;
+}
+
+std::optional<core::InputEvent> BookViewer::NextInput() noexcept {
+  if (waitingCount_ == 0) {
+    return std::nullopt;
+  }
+  const Waiting next = PopWaiting();
+  return core::InputEvent{.timeUs = next.press.atUs,
+                          .button = next.press.button,
+                          .kind = next.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
+                          .across = next.across,
+                          .down = next.down};
+}
+
+void BookViewer::Resume(std::optional<std::size_t> chosen, const core::InputEvent& event) noexcept {
+  panel_.UsePictureRows(&memory_.Pictures());
+  panel_.UseOwnPictures(memory_.Letters());
+  if (!Choose()) {
+    Fail();
+    return;
+  }
+  const GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
+  if (chosen) {
+    keeper_.Chosen();
+    asked_ = Asked::kNothing;
+    pressAsked_ = {};
+    press_ = press;
+    OpenBook(*chosen);
+  } else {
+    // Back leaves the request that CloseMenu made for the page shown.
+    pressAsked_ = press;
+  }
 }
 
 std::string BookViewer::MenuEntryLabel(std::size_t index) noexcept {

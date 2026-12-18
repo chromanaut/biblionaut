@@ -20,9 +20,7 @@ namespace bn::reader {
 
 void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std::size_t> current, std::uint16_t margin,
                           bool touch, bool hints) noexcept {
-  books_ = books;
-  current_ = current;
-  chosen_.reset();
+  list_.Set(books, current);
   margin_ = margin;
   frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = current.has_value()};
   count_ = 0;
@@ -47,15 +45,15 @@ void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std:
   Draw();
 }
 
-MenuItem LibraryScreen::MenuItemAt(std::uint16_t, std::size_t index) const {
+MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
   return {.kind = MenuItem::Kind::kOption, .current = current_ == index};
 }
 
-MenuText LibraryScreen::MenuTextAt(std::uint16_t, std::size_t index) const {
+MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
   return {.label = std::string(BookMenu::BookLabel(books_[index]))};
 }
 
-MenuAfter LibraryScreen::MenuChoose(std::uint16_t, std::size_t index) {
+MenuAfter LibraryList::MenuChoose(std::uint16_t, std::size_t index) {
   chosen_ = index;
   return MenuAfter::kClose;
 }
@@ -66,7 +64,7 @@ void LibraryScreen::Draw() noexcept {
   desk_.panel.Show(GlyphPanel::Change::kTurn);
   showing_ = true;
   LogLine line;
-  line.Text("library: ").Count(books_.size(), " book", " books").Text(", the mark on ").Number(menu_.Mark() + 1);
+  line.Text("library: ").Count(list_.MenuCount(0), " book", " books").Text(", the mark on ").Number(menu_.Mark() + 1);
   stream_.SendText(line.View());
 }
 
@@ -133,12 +131,19 @@ void LibraryScreen::Tick() noexcept {
     asleep_ = desk_.display.Sleep() || desk_.display.Failed();
     return;
   }
-  if (count_ != 0) {
-    const core::InputEvent event = waiting_[first_];
-    first_ = (first_ + 1) % waiting_.size();
-    --count_;
-    Take(event);
+  if (const auto event = NextInput()) {
+    Take(*event);
   }
+}
+
+std::optional<core::InputEvent> LibraryScreen::NextInput() noexcept {
+  if (count_ == 0) {
+    return std::nullopt;
+  }
+  const core::InputEvent event = waiting_[first_];
+  first_ = (first_ + 1) % waiting_.size();
+  --count_;
+  return event;
 }
 
 void LibraryScreen::Take(const core::InputEvent& event) noexcept {
@@ -151,12 +156,13 @@ void LibraryScreen::Take(const core::InputEvent& event) noexcept {
     const auto x = std::int32_t{desk_.panel.PageWidth()} * event.across / 1000;
     const auto y = std::int32_t{desk_.panel.PageHeight()} * event.down / 1000;
     result = menu_.Tap(spots_.At(x, y));
-  } else if (current_ || (ActionOf(event) != Action::kBack && ActionOf(event) != Action::kMenu)) {
+  } else if (frame_.back || (ActionOf(event) != Action::kBack && ActionOf(event) != Action::kMenu)) {
     result = menu_.Act(ActionOf(event));
   }
   if (result == Menu::Result::kClosed) {
+    last_ = event;
     desk_.Release();
-    books_ = {};
+    list_.Clear();
     done_ = true;
   } else if (changed || result != Menu::Result::kNothing) {
     Draw();

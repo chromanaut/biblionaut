@@ -595,11 +595,11 @@ TEST(BookViewer, AbandonsAnImportAheadForAnotherBookChosenInTheMenu) {
   ASSERT_GT(fixture.storage.Contents(Fixture::BundleOf("a-book")).size(), made);
   ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
   // The importer fits beside the viewer's memory, so the press that opens the
-  // menu pauses the import, and choosing the other book abandons it.
+  // menu pauses the import, and opening the library abandons it.
   ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   EXPECT_EQ(CountSaid(fixture, "book: chapter 2: a press pauses its import ahead"), 1U) << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: another book abandons the import ahead")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the library abandons the import ahead")) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->ImportingAhead());
   EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 1U);
   EXPECT_EQ(fixture.viewer->ChaptersImportedAhead(), 0U);

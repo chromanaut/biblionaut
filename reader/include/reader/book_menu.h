@@ -34,7 +34,7 @@
 //   Sleep screen        the book's cover, a band over the page, a plain page
 //   Light               on a device with a front light: a page with a slider
 //   Vibration           on a device with a vibration motor: on, off
-//   Books               the books on the card
+//   Books               opens the library
 //
 // The menu holds none of what the reader chose. It requests that from the
 // screen it belongs to (BookMenu::Owner) each time it needs a label, and it
@@ -95,7 +95,6 @@ class BookMenu final : private MenuSource {
     kTop,
     kSleep,
     kVibration,
-    kBooks,
     kContents,
   };
 
@@ -111,9 +110,6 @@ class BookMenu final : private MenuSource {
     std::span<const std::uint16_t> sizes;
     layout::Justification justification = layout::Justification::kRagged;
     SleepScreen sleepScreen = SleepScreen::kCover;
-    // The books on the card, each as its file is named, and which is open.
-    std::span<const std::string> books;
-    std::size_t book = 0;
     // How many entries the open book's table of contents has, and which of
     // them the page shown is in. The number may become smaller while the menu
     // is open, where the card fails.
@@ -136,8 +132,8 @@ class BookMenu final : private MenuSource {
     virtual bool MenuChooseKind(draw::FaceRole kind) noexcept = 0;
     virtual void MenuChooseJustification(layout::Justification justification) noexcept = 0;
     virtual void MenuChooseSleepScreen(SleepScreen screen) noexcept = 0;
-    // Chooses the book at `index` of the books. The menu closes.
-    virtual void MenuChooseBook(std::size_t index) noexcept = 0;
+    // Closes the menu to open the library.
+    virtual void MenuBooks() noexcept = 0;
     // The label of the entry at `index` of the table of contents, and how many
     // levels it is nested under other entries.
     virtual std::string MenuEntryLabel(std::size_t index) noexcept = 0;
@@ -198,6 +194,7 @@ class BookMenu final : private MenuSource {
   // then labels. Without them, the select action changes the marked control of a
   // page: such a device may have no Left and Right to change it with.
   void UseButtonRow(bool has) noexcept { buttonRow_ = has; }
+  bool Touched() const noexcept { return touched_; }
   bool ButtonRow() const noexcept { return buttonRow_; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on

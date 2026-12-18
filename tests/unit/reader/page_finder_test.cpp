@@ -21,6 +21,8 @@
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "reader/page_count.h"
+#include "reader/page_preparation.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -336,6 +338,35 @@ TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterThatWasCutShort) {
   EXPECT_TRUE(fixture.finder.Lines().empty());
   fixture.finder.Go({.chapter = 0, .entry = Entry::kEnd, .place = {}, .direction = -1});
   EXPECT_EQ(fixture.Look(), Found::kCutShort);
+}
+
+TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const auto page = fixture.finder.Page();
+  bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream);
+  EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
+  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));
+  fixture.finder.CopyAhead();
+
+  ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
+  preparation.CountStep(0, page, UINT64_MAX);
+  EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
+  EXPECT_FALSE(preparation.NumberOf(0, page.next));
+  preparation.PageShown();
+  ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
+  for (int turn = 0; turn < 10 && preparation.CanCount(0, page.next, UINT64_MAX); ++turn) {
+    preparation.CountStep(0, page, UINT64_MAX);
+  }
+  const auto number = preparation.NumberOf(0, page.next).value_or(bn::reader::PageCount::Number{});
+  EXPECT_EQ(number.page, 2U);
+  EXPECT_EQ(number.pages, 3U);
+  EXPECT_TRUE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kDown, .place = page.next, .direction = 1}));
+  preparation.ResetCount();
+  EXPECT_FALSE(preparation.NumberOf(0, page.next));
 }
 
 TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {

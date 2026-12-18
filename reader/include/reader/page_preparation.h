@@ -1,0 +1,123 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "core/clock.h"
+#include "core/display.h"
+#include "core/trace_stream.h"
+#include "layout/chapter_lines.h"
+#include "layout/face_setting.h"
+#include "reader/glyph_panel.h"
+#include "reader/page_count.h"
+#include "reader/page_finder.h"
+#include "reader/page_pictures.h"
+
+namespace bn::reader {
+
+// One reading session's work on the pages around the one shown. The finder
+// owns the layouts. This owns the drawing in progress, its timings and the
+// page count that can make a completed drawing stale. See docs/page-preparation.md.
+class PagePreparation final {
+ public:
+  PagePreparation(PageFinder& finder, const layout::FaceSetting& setting, core::Clock& clock,
+                  core::TraceStream& stream) noexcept
+      : finder_(finder), setting_(setting), clock_(clock), stream_(stream) {}
+
+  // How far the viewer has drawn the page after the one shown ahead.
+  enum class DrawnAhead : std::uint8_t {
+    kNone,       // Not begun.
+    kDrawing,    // The drawer is placing its glyphs.
+    kPicturing,  // The viewer is making its pictures.
+    kDrawn,      // Drawn, and waiting for the panel to be at rest, so that the panel can write it ahead.
+    kWriting,    // The panel is writing it ahead of showing it.
+    kDone,       // The viewer has done all the work on it that it does ahead.
+  };
+
+  // The work that the viewer did on a page while it drew the page ahead: how
+  // long drawing the page, making its pictures and writing it took; whether the
+  // viewer began its pictures; and whether the panel accepted the page to write
+  // ahead.
+  struct WorkAhead {
+    std::uint64_t drawnUs = 0;
+    std::uint64_t madeUs = 0;
+    std::uint64_t writtenUs = 0;
+    bool made = false;
+    bool written = false;
+  };
+
+  // Taking the drawing transfers even a partial page to the foreground.
+  // Until a fresh page is drawn the list cannot be used for the sleep band.
+  DrawnAhead Take() noexcept;
+  void Discard() noexcept { Take(); }
+  void AbandonList() noexcept { listStale_ = true; }
+  void ListReady() noexcept { listStale_ = false; }
+  bool ListMatchesPage() const noexcept { return !listStale_ && drawnAhead_ == DrawnAhead::kNone; }
+  void PanelFailed() noexcept;
+  bool Written() const noexcept { return drawnAhead_ == DrawnAhead::kDone && ahead_.written; }
+  const WorkAhead& Work() const noexcept { return ahead_; }
+
+  bool NeedsDrawing(std::size_t chapter, layout::ChapterPlace first) const noexcept;
+  bool DrawReady(const GlyphPanel& panel, const core::Display& display) const noexcept;
+  // Draw one step with the viewer's usual page renderer. Only the first
+  // call starts a drawing. False from DrawStep reports a panel failure.
+  template <typename Draw>
+  [[nodiscard]] bool DrawStep(std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
+                              const core::Display& display, Draw draw) noexcept {
+    const std::uint64_t began = clock_.NowUs();
+    const bool begin = drawnAhead_ == DrawnAhead::kNone;
+    if (begin) {
+      listStale_ = false;
+      finder_.CopyAhead();
+      ahead_ = {};
+      drawnAhead_ = DrawnAhead::kDrawing;
+    }
+    if (drawnAhead_ != DrawnAhead::kDrawing) {
+      return FinishDrawing(began, until, pictures, panel, display);
+    }
+    bool done = draw(begin);
+    while (!done && clock_.NowUs() < until) {
+      done = draw(false);
+    }
+    ahead_.drawnUs += clock_.NowUs() - began;
+    if (done) {
+      if (pictures.Count() != 0) {
+        pictures.BeginMaking();
+        ahead_.made = true;
+        drawnAhead_ = DrawnAhead::kPicturing;
+      } else {
+        drawnAhead_ = DrawnAhead::kDrawn;
+      }
+    }
+    return true;
+  }
+
+  void ResetCount() noexcept { count_.Reset(); }
+  void PageShown() noexcept { countOnPageUs_ = 0; }
+  void Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept;
+  std::optional<PageCount::Number> NumberOf(std::size_t chapter, layout::ChapterPlace first) const noexcept {
+    return count_.NumberOf(chapter, first);
+  }
+  bool CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept;
+  void CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept;
+
+ private:
+  bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
+                     const core::Display& display) noexcept;
+  void SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept;
+  PageFinder& finder_;
+  const layout::FaceSetting& setting_;
+  core::Clock& clock_;
+  core::TraceStream& stream_;
+  DrawnAhead drawnAhead_ = DrawnAhead::kNone;
+  WorkAhead ahead_;
+  bool listStale_ = false;
+  // Time spent on the initial count or the current search for missing
+  // starts, and the part of the budget used since the last page was shown.
+  PageCount count_;
+  std::uint64_t countUs_ = 0;
+  std::uint64_t countOnPageUs_ = 0;
+};
+
+}  // namespace bn::reader

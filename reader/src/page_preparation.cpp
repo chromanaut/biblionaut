@@ -1,0 +1,182 @@
+#include "reader/page_preparation.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "reader/log_line.h"
+
+namespace bn::reader {
+
+PagePreparation::DrawnAhead PagePreparation::Take() noexcept {
+  const DrawnAhead drawn = drawnAhead_;
+  listStale_ = listStale_ || drawn != DrawnAhead::kNone;
+  drawnAhead_ = DrawnAhead::kNone;
+  return drawn;
+}
+
+void PagePreparation::PanelFailed() noexcept {
+  Discard();
+  ahead_.written = false;
+}
+
+bool PagePreparation::NeedsDrawing(std::size_t chapter, layout::ChapterPlace first) const noexcept {
+  return drawnAhead_ != DrawnAhead::kDone && finder_.AheadSet(chapter, first);
+}
+
+bool PagePreparation::DrawReady(const GlyphPanel& panel, const core::Display& display) const noexcept {
+  switch (drawnAhead_) {
+    case DrawnAhead::kDrawn:
+      return !display.Busy();
+    case DrawnAhead::kWriting:
+      // Its last turn, once the panel has finished, marks it done.
+      return panel.WorkWaiting() || !display.Busy();
+    case DrawnAhead::kNone:
+    case DrawnAhead::kDrawing:
+    case DrawnAhead::kPicturing:
+    case DrawnAhead::kDone:
+      break;
+  }
+  return drawnAhead_ != DrawnAhead::kDone;
+}
+
+bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
+                                    const core::Display& display) noexcept {
+  switch (drawnAhead_) {
+    case DrawnAhead::kPicturing: {
+      bool more = true;
+      do {
+        more = pictures.Step();
+      } while (more && clock_.NowUs() < until);
+      ahead_.madeUs += clock_.NowUs() - began;
+      if (!more) {
+        // The viewer logs the pictures once it uses the page: until then, it
+        // may discard the page.
+        drawnAhead_ = DrawnAhead::kDrawn;
+      }
+      return true;
+    }
+    case DrawnAhead::kDrawn:
+      if (display.Busy()) {
+        return true;
+      }
+      // Not for a page that the cadence shows with a half refresh, which writes
+      // both planes whatever they held before.
+      ahead_.written = panel.Prepare();
+      drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
+      return true;
+    case DrawnAhead::kWriting:
+      switch (panel.Tick(until, false)) {
+        case GlyphPanel::Turn::kFailed:
+          return false;
+        case GlyphPanel::Turn::kIdle:
+        case GlyphPanel::Turn::kShown:
+          drawnAhead_ = DrawnAhead::kDone;
+          break;
+        case GlyphPanel::Turn::kWorking:
+        case GlyphPanel::Turn::kWaiting:
+          break;
+      }
+      ahead_.writtenUs += clock_.NowUs() - began;
+      return true;
+    case DrawnAhead::kNone:
+    case DrawnAhead::kDrawing:
+    case DrawnAhead::kDone:
+      return true;
+  }
+  return true;
+}
+
+void PagePreparation::Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept {
+  if (count_.Chapter() == chapter && setting_.RunsNotHeld() == 0) {
+    count_.Remember(page);
+  }
+}
+
+bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept {
+  return countOnPageUs_ < budget && (count_.Chapter() != chapter || count_.Next(first)) && finder_.CanCount(chapter);
+}
+
+void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  if (count_.Chapter() != chapter) {
+    count_.Begin(chapter);
+    countUs_ = 0;
+  }
+  const std::optional<PageCount::Page> next = count_.Next(page.next);
+  if (!next) {
+    return;
+  }
+  const bool counting = !count_.Done();
+  const bool afterHadNumber = count_.NumberOf(chapter, page.next).has_value();
+  // The count releases no face, so it holds every face that the chapter uses,
+  // where a page that Down shows begins with at most kKeptFaces held. Where the
+  // image cannot hold one more, the setting lays a run out in another face, and
+  // the lines may break where they do not on the page shown. The viewer then
+  // gives the count up, rather than number the pages wrongly.
+  const std::uint32_t notHeld = setting_.RunsNotHeld();
+  const PageFinder::Counted counted = finder_.CountStep(next->first, until);
+  const std::uint64_t elapsed = clock_.NowUs() - began;
+  countOnPageUs_ += elapsed;
+  countUs_ += elapsed;
+  const bool unheld = setting_.RunsNotHeld() != notHeld;
+  if (unheld) {
+    count_.Fail();
+  } else {
+    switch (counted) {
+      case PageFinder::Counted::kMore:
+        return;
+      case PageFinder::Counted::kPage:
+        count_.Add(page.next, finder_.CountedPage(), finder_.End());
+        if (notHeld == 0) {
+          count_.Remember(page);
+        }
+        break;
+      case PageFinder::Counted::kFailed:
+        count_.Fail();
+        break;
+    }
+  }
+  if (!count_.Done()) {
+    if (!count_.Next(page.next)) {
+      SayNotCounted(chapter, unheld, next->number);
+    }
+    return;
+  }
+  if (counting) {
+    LogLine line;
+    line.Text("book: chapter ").Number(chapter + 1).Text(": ").Count(count_.Pages(), " page", " pages");
+    line.Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
+    stream_.SendText(line.View());
+    countUs_ = 0;
+  } else if (!count_.Next(page.next)) {
+    LogLine line;
+    line.Text("book: chapter ")
+        .Number(chapter + 1)
+        .Text(": found nearby page numbers in ")
+        .Number(countUs_)
+        .Text(" us");
+    stream_.SendText(line.View());
+    countUs_ = 0;
+  }
+  // The current page stays on the panel. Only the drawing prepared for
+  // the next press needs replacing when its number becomes available.
+  if (!afterHadNumber && count_.NumberOf(chapter, page.next)) {
+    Discard();
+  }
+}
+
+void PagePreparation::SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept {
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter + 1).Text(": its pages are not counted, since ");
+  if (count_.TooLong()) {
+    line.Text("it is too long");
+  } else if (unheld) {
+    line.Text("the fonts image could not hold all of its faces at once");
+  } else {
+    line.Text("the viewer could not lay out page ").Number(page);
+  }
+  stream_.SendText(line.View());
+}
+
+}  // namespace bn::reader

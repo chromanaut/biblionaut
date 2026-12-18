@@ -35,11 +35,11 @@
 #include "reader/import_ahead.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
-#include "reader/page_count.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_history.h"
 #include "reader/page_memory.h"
+#include "reader/page_preparation.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/settings_keeper.h"
@@ -695,15 +695,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kReturn,  // Show the page shown before the menu again.
   };
 
-  // How far the viewer has drawn the page after the one shown ahead.
-  enum class DrawnAhead : std::uint8_t {
-    kNone,       // Not begun.
-    kDrawing,    // The drawer is placing its glyphs.
-    kPicturing,  // The viewer is making its pictures.
-    kDrawn,      // Drawn, and waiting for the panel to be at rest, so that the panel can write it ahead.
-    kWriting,    // The panel is writing it ahead of showing it.
-    kDone,       // The viewer has done all the work on it that it does ahead.
-  };
+  using DrawnAhead = PagePreparation::DrawnAhead;
+  using WorkAhead = PagePreparation::WorkAhead;
 
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
@@ -859,23 +852,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // and that page's goal; whatever the work before it, which NextPageWork()
   // puts first.
   bool BeforeWanted(Goal& goal) const noexcept;
-  // CountWanted() returns whether the viewer should count the pages of the
-  // chapter shown, whatever the work before it, which NextPageWork() puts
-  // first; and CountStep() counts them for a turn, until `until`.
   bool CountWanted() const noexcept;
-  void CountStep(std::uint64_t until) noexcept;
-  // Logs why the chapter's pages are not counted: the count is too long, the
-  // image could not hold every face (`unheld`), or the pager could not lay out
-  // the page with the number `page`.
-  void SayNotCounted(bool unheld, std::size_t page) noexcept;
-  // DrawAheadWanted() returns whether the viewer should draw the page after
-  // ahead and has not finished it. DrawAheadReady() returns whether a turn of
-  // that work can run now, without waiting for the panel. DrawAheadStep() does
-  // a turn of it, until `until`. TakeDrawnAhead() uses the page drawn ahead,
-  // as far as `drawn` had progressed, as the requested page.
   bool DrawAheadWanted() const noexcept;
-  bool DrawAheadReady() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
+  // Continue the requested page at the point its preparation reached.
   void TakeDrawnAhead(DrawnAhead drawn) noexcept;
   // Go() has the finder look for the page of `goal`, at `id` in its chapter
   // where there is one. Looked() acts on the result of one of the finder's
@@ -969,7 +949,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void EndImportAhead(bool abandon) noexcept;
   void AfterImportAhead() noexcept;
   void ReseatStep(std::uint64_t until) noexcept;
-  void BeginDrawing() noexcept;
+  void BeginDrawing(layout::ChapterPlace first) noexcept;
   // Begins finding the titles around the page that begins at `first` in the
   // chapter of the page found, unless the titles found, or being found, serve
   // that page.
@@ -1044,30 +1024,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t tourSteps_ = 0;
   Asked tourAsk_ = Asked::kNothing;  // What the tour requests once nothing is left to do ahead.
 
-  // The work that the viewer did on a page while it drew the page ahead: how
-  // long drawing the page, making its pictures and writing it took; whether the
-  // viewer began its pictures; and whether the panel accepted the page to write
-  // ahead.
-  struct WorkAhead {
-    std::uint64_t drawnUs = 0;
-    std::uint64_t madeUs = 0;
-    std::uint64_t writtenUs = 0;
-    bool made = false;
-    bool written = false;
-  };
-
-  // The page after the one shown, drawn ahead: whether the viewer draws it
-  // ahead, how far it has progressed, and the work done on it so far.
   bool drawAhead_ = true;
-  DrawnAhead drawnAhead_ = DrawnAhead::kNone;
-  WorkAhead ahead_;
-  // The list does not hold the page shown as the panel shows it, though
-  // drawnAhead_ is kNone. It holds the page after, drawn ahead, which the viewer
-  // no longer tracks, since a press requested another page or the finder stopped
-  // for an import ahead. Or the viewer abandoned a page, and with it what it had
-  // drawn into the list and the pictures. The list holds the page shown again
-  // once the viewer shows a page.
-  bool listStale_ = false;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
@@ -1199,11 +1156,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::optional<std::size_t> entryDrawn_;
   std::optional<std::size_t> entryShown_;
   const BatteryLevel* battery_ = nullptr;
-  // Time spent on the initial count or the current search for missing
-  // starts, and the part of the budget used since the last page was shown.
-  PageCount count_;
-  std::uint64_t countUs_ = 0;
-  std::uint64_t countOnPageUs_ = 0;
+  PagePreparation preparation_{finder_, setting_, clock_, stream_};
 
   // How long each part of making the page that is shown or pending took; and,
   // where the viewer drew the page ahead, the work it did on the page then.

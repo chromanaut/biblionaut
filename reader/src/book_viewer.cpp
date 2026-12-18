@@ -21,6 +21,7 @@
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
 #include "reader/log_line.h"
+#include "reader/page_count.h"
 #include "reader/page_pictures.h"
 #include "reader/settings_file.h"
 
@@ -348,7 +349,7 @@ void BookViewer::SaveWhereLeft() noexcept {
 
 bool BookViewer::Choose() noexcept {
   // Pages laid out with other choices have other places.
-  count_.Reset();
+  preparation_.ResetCount();
   if (!setting_.Choose(choices_)) {
     return false;
   }
@@ -394,8 +395,8 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   entryShown_.reset();
   bookPending_ = true;
   route_.Clear();
-  drawnAhead_ = DrawnAhead::kNone;
-  count_.Reset();
+  preparation_.Discard();
+  preparation_.ResetCount();
   memory_.Pictures().NoBook();
   epubSaid_ = false;
   finder_.Close();
@@ -649,9 +650,7 @@ bool BookViewer::TakeAsked() noexcept {
   pressAsked_ = {};
   // What the viewer drew ahead is the page after the one shown. The viewer
   // uses it if that is what the press requested, and discards it otherwise.
-  const DrawnAhead drawn = drawnAhead_;
-  listStale_ = listStale_ || drawn != DrawnAhead::kNone;
-  drawnAhead_ = DrawnAhead::kNone;
+  const DrawnAhead drawn = preparation_.Take();
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
@@ -876,7 +875,7 @@ void BookViewer::BackToShown() noexcept {
   // of the page shown are no longer there to draw.
   panel_.GiveUp();
   memory_.Pictures().Clear();
-  listStale_ = true;
+  preparation_.AbandonList();
   page_ = shownPage_;
   chapter_ = shownChapter_;
   note_ = shownNote_;
@@ -902,9 +901,7 @@ void BookViewer::RememberShown() noexcept {
                                ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
                                : ImportingAhead() && background_.From(chapter_) && page_.next == aheadEnd_;
   history_.Remember(chapter_, page_, endsChapter);
-  if (count_.Chapter() == chapter_ && setting_.RunsNotHeld() == 0) {
-    count_.Remember(page_);
-  }
+  preparation_.Remember(chapter_, page_);
 }
 
 void BookViewer::ShowShownAgain() noexcept {
@@ -986,8 +983,8 @@ bool BookViewer::AheadWanted() const noexcept {
 bool BookViewer::DrawAheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not lay out
   // ahead.
-  return drawAhead_ && drawnAhead_ != DrawnAhead::kDone && phase_ == Phase::kIdle && asked_ == Asked::kNothing &&
-         hasPage_ && note_ == Note::kNone && !needsShow_ && !sleepAsked_ && finder_.AheadSet(chapter_, page_.next);
+  return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && hasPage_ && note_ == Note::kNone &&
+         !needsShow_ && !sleepAsked_ && preparation_.NeedsDrawing(chapter_, page_.next);
 }
 
 // ---- Laying out the page before the one shown ahead ----
@@ -1018,185 +1015,18 @@ bool BookViewer::CountWanted() const noexcept {
       !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_) {
     return false;
   }
-  if (countOnPageUs_ >= kCountPerPageUs || (count_.Chapter() == chapter_ && !count_.Next(page_.next))) {
-    return false;
-  }
-  return finder_.CanCount(chapter_);
-}
-
-void BookViewer::CountStep(std::uint64_t until) noexcept {
-  const std::uint64_t began = clock_.NowUs();
-  if (count_.Chapter() != chapter_) {
-    count_.Begin(chapter_);
-    countUs_ = 0;
-  }
-  const std::optional<PageCount::Page> next = count_.Next(page_.next);
-  if (!next) {
-    return;
-  }
-  const bool counting = !count_.Done();
-  const bool afterHadNumber = count_.NumberOf(chapter_, page_.next).has_value();
-  // The count releases no face, so it holds every face that the chapter uses,
-  // where a page that Down shows begins with at most kKeptFaces held. Where the
-  // image cannot hold one more, the setting lays a run out in another face, and
-  // the lines may break where they do not on the page shown. The viewer then
-  // gives the count up, rather than number the pages wrongly.
-  const std::uint32_t notHeld = setting_.RunsNotHeld();
-  const PageFinder::Counted counted = finder_.CountStep(next->first, until);
-  const std::uint64_t elapsed = clock_.NowUs() - began;
-  countOnPageUs_ += elapsed;
-  countUs_ += elapsed;
-  const bool unheld = setting_.RunsNotHeld() != notHeld;
-  if (unheld) {
-    count_.Fail();
-  } else {
-    switch (counted) {
-      case PageFinder::Counted::kMore:
-        return;
-      case PageFinder::Counted::kPage:
-        count_.Add(page_.next, finder_.CountedPage(), finder_.End());
-        if (notHeld == 0) {
-          count_.Remember(page_);
-        }
-        break;
-      case PageFinder::Counted::kFailed:
-        count_.Fail();
-        break;
-    }
-  }
-  if (!count_.Done()) {
-    if (!count_.Next(page_.next)) {
-      SayNotCounted(unheld, next->number);
-    }
-    return;
-  }
-  if (counting) {
-    LogLine line;
-    line.Text("book: chapter ").Number(chapter_ + 1).Text(": ").Count(count_.Pages(), " page", " pages");
-    line.Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
-    stream_.SendText(line.View());
-    countUs_ = 0;
-  } else if (!count_.Next(page_.next)) {
-    LogLine line;
-    line.Text("book: chapter ")
-        .Number(chapter_ + 1)
-        .Text(": found nearby page numbers in ")
-        .Number(countUs_)
-        .Text(" us");
-    stream_.SendText(line.View());
-    countUs_ = 0;
-  }
-  // The current page stays on the panel. Only the drawing prepared for
-  // the next press needs replacing when its number becomes available.
-  if (drawnAhead_ != DrawnAhead::kNone && !afterHadNumber && count_.NumberOf(chapter_, page_.next)) {
-    listStale_ = true;
-    drawnAhead_ = DrawnAhead::kNone;
-  }
-}
-
-void BookViewer::SayNotCounted(bool unheld, std::size_t page) noexcept {
-  LogLine line;
-  line.Text("book: chapter ").Number(chapter_ + 1).Text(": its pages are not counted, since ");
-  if (count_.TooLong()) {
-    line.Text("it is too long");
-  } else if (unheld) {
-    line.Text("the fonts image could not hold all of its faces at once");
-  } else {
-    line.Text("the viewer could not lay out page ").Number(page);
-  }
-  stream_.SendText(line.View());
-}
-
-bool BookViewer::DrawAheadReady() const noexcept {
-  if (!DrawAheadWanted()) {
-    return false;
-  }
-  switch (drawnAhead_) {
-    case DrawnAhead::kDrawn:
-      return !display_.Busy();
-    case DrawnAhead::kWriting:
-      // Its last turn, once the panel has finished, marks it done.
-      return panel_.WorkWaiting() || !display_.Busy();
-    case DrawnAhead::kNone:
-    case DrawnAhead::kDrawing:
-    case DrawnAhead::kPicturing:
-    case DrawnAhead::kDone:
-      break;
-  }
-  return drawnAhead_ != DrawnAhead::kDone;
+  return preparation_.CanCount(chapter_, page_.next, kCountPerPageUs);
 }
 
 void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
-  const std::uint64_t began = clock_.NowUs();
-  switch (drawnAhead_) {
-    case DrawnAhead::kNone:
-      // Into the list that the page shown no longer needs, as a requested page
-      // is drawn.
-      listStale_ = false;
-      finder_.CopyAhead();
-      ahead_ = {};
-      drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
-                    {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, margin_,
-                    static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
-      BeginTitles(page_.next);
-      drawnAhead_ = DrawnAhead::kDrawing;
-      [[fallthrough]];
-    case DrawnAhead::kDrawing: {
-      bool done = false;
-      do {
-        done = DrawStep(page_.next);
-      } while (!done && clock_.NowUs() < until);
-      ahead_.drawnUs += clock_.NowUs() - began;
-      if (done) {
-        if (memory_.Pictures().Count() != 0) {
-          memory_.Pictures().BeginMaking();
-          ahead_.made = true;
-          drawnAhead_ = DrawnAhead::kPicturing;
-        } else {
-          drawnAhead_ = DrawnAhead::kDrawn;
-        }
-      }
-      return;
+  const auto draw = [this](bool begin) {
+    if (begin) {
+      BeginDrawing(page_.next);
     }
-    case DrawnAhead::kPicturing: {
-      bool more = true;
-      do {
-        more = memory_.Pictures().Step();
-      } while (more && clock_.NowUs() < until);
-      ahead_.madeUs += clock_.NowUs() - began;
-      if (!more) {
-        // The viewer logs the pictures once it uses the page: until then, it
-        // may discard the page.
-        drawnAhead_ = DrawnAhead::kDrawn;
-      }
-      return;
-    }
-    case DrawnAhead::kDrawn:
-      if (display_.Busy()) {
-        return;
-      }
-      // Not for a page that the cadence shows with a half refresh, which writes
-      // both planes whatever they held before.
-      ahead_.written = panel_.Prepare();
-      drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
-      return;
-    case DrawnAhead::kWriting:
-      switch (panel_.Tick(until, false)) {
-        case GlyphPanel::Turn::kFailed:
-          PanelFailed();
-          return;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kShown:
-          drawnAhead_ = DrawnAhead::kDone;
-          break;
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
-          break;
-      }
-      ahead_.writtenUs += clock_.NowUs() - began;
-      return;
-    case DrawnAhead::kDone:
-      return;
+    return DrawStep(page_.next);
+  };
+  if (!preparation_.DrawStep(until, memory_.Pictures(), panel_, display_, draw)) {
+    PanelFailed();
   }
 }
 
@@ -1205,7 +1035,7 @@ void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
   chapter_ = finder_.Chapter();
   note_ = Note::kNone;
   hasPage_ = true;
-  times_.ahead = ahead_;
+  times_.ahead = preparation_.Work();
   switch (drawn) {
     case DrawnAhead::kDrawing:
       // As the viewer draws a page after the press: the rest of it now.
@@ -1242,7 +1072,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       }
       Goal before;
       const RestWork work = NextRestWork(before, display_.Busy());
-      return work == RestWork::kDrawAfter ? DrawAheadReady() : work != RestWork::kNone;
+      return work == RestWork::kDrawAfter ? preparation_.DrawReady(panel_, display_) : work != RestWork::kNone;
     }
     case Phase::kOpeningBook:
     case Phase::kSeeking:
@@ -1367,7 +1197,7 @@ void BookViewer::Tick() noexcept {
           DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
           return;
         case RestWork::kCount:
-          CountStep(clock_.NowUs() + kAheadSliceUs);
+          preparation_.CountStep(chapter_, page_, clock_.NowUs() + kAheadSliceUs);
           return;
         case RestWork::kLayOutBefore:
           finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
@@ -1604,7 +1434,7 @@ void BookViewer::BeginSleep() noexcept {
       // Where the image holds so many faces that the band's own may not fit
       // beside them, the viewer draws the page again too: drawing it releases
       // the faces, which the page that the list holds still needs.
-      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && drawnAhead_ == DrawnAhead::kNone && !listStale_ &&
+      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && preparation_.ListMatchesPage() &&
           fonts_.Held() <= kKeptFaces) {
         ShowBand();
         return;
@@ -2291,7 +2121,7 @@ void BookViewer::BeginImportAhead() noexcept {
   }
   // The panel can show a page from its spare plane without the finder.
   // Pictures still need the memory the viewer releases for the importer.
-  if (memory_.GivesUp() && drawnAhead_ == DrawnAhead::kDone && ahead_.written && memory_.Pictures().Count() == 0 &&
+  if (memory_.GivesUp() && preparation_.Written() && memory_.Pictures().Count() == 0 &&
       finder_.AheadSet(chapter_, page_.next)) {
     keptPage_ = finder_.AheadPage();
     keptAhead_ = KeptPage::kReady;
@@ -2300,8 +2130,7 @@ void BookViewer::BeginImportAhead() noexcept {
   if (memory_.Out()) {
     // The finder has stopped, and forgotten what it laid out ahead, whether
     // the importer then fitted or not.
-    listStale_ = listStale_ || drawnAhead_ != DrawnAhead::kNone;
-    drawnAhead_ = DrawnAhead::kNone;
+    preparation_.Discard();
   }
   if (!beside) {
     // The viewer shows no note ahead: the reader is reading the page shown.
@@ -2351,7 +2180,8 @@ void BookViewer::ShowKeptAhead() noexcept {
   asShown_ = false;
   BeginTimes();
   // The viewer keeps only a page with no pictures.
-  times_.ahead = WorkAhead{.drawnUs = ahead_.drawnUs, .writtenUs = ahead_.writtenUs, .written = ahead_.written};
+  const WorkAhead& work = preparation_.Work();
+  times_.ahead = WorkAhead{.drawnUs = work.drawnUs, .writtenUs = work.writtenUs, .written = work.written};
   page_ = keptPage_;
   note_ = Note::kNone;
   hasPage_ = true;
@@ -2372,7 +2202,7 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   route_.Start({.goal = goal, .asked = asked});
   asShown_ = false;
   BeginTimes();
-  drawnAhead_ = DrawnAhead::kNone;
+  preparation_.Discard();
   finder_.Go(goal);
   fromWhereLeft_ = false;
   cardRetried_ = false;
@@ -2432,8 +2262,7 @@ void BookViewer::AfterImportAhead() noexcept {
   // and neither sleep nor another book needs it.
   if (hasPage_ && note_ == Note::kNone && !finder_.HasOpen(chapter_) && phase_ == Phase::kIdle &&
       asked_ == Asked::kNothing && !sleepAsked_ && !panelDown_) {
-    listStale_ = listStale_ || drawnAhead_ != DrawnAhead::kNone;
-    drawnAhead_ = DrawnAhead::kNone;
+    preparation_.Discard();
     reseatPaging_ = false;
     finder_.Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
     background_.Reseat();
@@ -2481,18 +2310,18 @@ void BookViewer::PageFound() noexcept {
   hasPage_ = true;
   // A press that waits for the pager to lay out this page skips it before the
   // viewer draws any of it: the next turn begins with that press (TakeOver()).
-  BeginDrawing();
+  times_.picturedUs = 0;
+  BeginDrawing(page_.first);
+  phase_ = Phase::kDrawing;
 }
 
 // ---- Drawing the page ----
 
-void BookViewer::BeginDrawing() noexcept {
-  times_.picturedUs = 0;
+void BookViewer::BeginDrawing(layout::ChapterPlace first) noexcept {
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                 {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, margin_,
                 static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
-  BeginTitles(page_.first);
-  phase_ = Phase::kDrawing;
+  BeginTitles(first);
 }
 
 void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
@@ -2525,7 +2354,7 @@ void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
     }
   }
   std::array<char, 24> number{};
-  const std::string_view page = PageCount::Write(count_.NumberOf(chapter_, first), number);
+  const std::string_view page = PageCount::Write(preparation_.NumberOf(chapter_, first), number);
   menuDrawer_.DrawPageLines({.head = bookTitle_, .page = page, .chapter = titles_.TitleAt(first), .battery = level},
                             panel_, margin_);
 }
@@ -2553,7 +2382,7 @@ void BookViewer::ShowDrawn() noexcept {
     ShowBand();
     return;
   }
-  listStale_ = false;
+  preparation_.ListReady();
   // The viewer turns to a page of the chapter on the panel, and shows a page of
   // another chapter or book anew.
   const bool turned = hasShown_ && shownBook_ == shelf_.Book() && shownChapter_ == chapter_;
@@ -2767,7 +2596,7 @@ void BookViewer::Finished() noexcept {
   route_.Clear();
   finder_.ForgetCameAhead();
   times_.ahead.reset();
-  countOnPageUs_ = 0;
+  preparation_.PageShown();
   SayFaces();
   KeepPlace();
   phase_ = Phase::kIdle;
@@ -3188,8 +3017,7 @@ void BookViewer::PanelFailed() noexcept {
   waitingAt_ = 0;
   waitingCount_ = 0;
   tourAsk_ = Asked::kNothing;
-  drawnAhead_ = DrawnAhead::kNone;
-  ahead_.written = false;
+  preparation_.PanelFailed();
   importNoteOn_ = false;
   menuShown_ = false;
   if (phase_ == Phase::kImporting) {

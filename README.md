@@ -170,6 +170,7 @@ Laying out text:
 - [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
 - [The sleep drawer](docs/sleep-drawer.md): `reader::SleepDrawer`, which for the book viewer draws the screen that the device shows while it sleeps: the book's cover, a band over the page, or a plain page.
 - [The page finder](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
+- [Page preparation](docs/page-preparation.md) describes how the viewer prepares a drawing for the next turn and counts the chapter's pages.
 - [Page history](docs/page-history.md) explains how `reader::PageHistory` helps the book viewer show the same lines when the reader turns back a page.
 - [The shelf importer](docs/shelf-importer.md): `reader::ShelfImporter`, which for the book viewer imports a chapter into the open book's bundle, or makes the bundle of a book that has none, from the book's EPUB, a step at a time.
 - [Importing chapters ahead](docs/import-ahead.md) explains how the reader pauses, continues or ends a run of imports and shares one importer with page turns.

@@ -231,9 +231,9 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
 
 **How it is tested.**
 The unit tests have a test for each rule above.
-An end-to-end test (`tests/e2e/blocks_tool.py`) computes the blocks a second time in Python, by a different method.
+An end-to-end test (`tests/e2e/blocks_tool.py`) compares them with a second computation of the blocks in Python, by a different method (`tests/e2e/reference/blocks.py`).
 The firmware's code walks through a document once, or twice for a reversed list, and reports what it knows about each block when the block begins.
-The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
+The second computation instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
 The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
 `tools/check-books.py` compares them on the first documents of real books.
 The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads.

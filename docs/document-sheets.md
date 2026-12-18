@@ -194,9 +194,9 @@ The reference gives its XML parser as much memory as the parser that `DocumentSh
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.
 The books name some of their sheets in another case than the files have.
-`e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.
-That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/css_tool.py`.
-The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.
+`e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/reference/sheets.py`), on books that the test generates.
+That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/reference/css.py`.
+The test also compares `bn-css document` with the Python cascade of `tests/e2e/reference/css_cascade.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.
 It also writes into each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
 The checksum is computed three separate ways: by the unit tests from lines written out by hand, by the fuzz target from the reference implementation's result, and by that end-to-end test from the Python implementation's result, never from anything the tool printed.
 `tools/check-books.py` runs these comparisons on real books ([Real books](real-books.md)).

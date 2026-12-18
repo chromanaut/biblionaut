@@ -17,7 +17,8 @@
 // once, examines its chunks one after another, decompresses its data with zlib,
 // undoes its filters, and turns its pixels to gray from their samples
 // (png_builder.h). It follows the rules that draw/png.h states, and shares none
-// of PngReader's code. tests/e2e/png_tool.py does the same decoding in Python.
+// of PngReader's code. tests/e2e/reference/png.py does the same decoding in
+// Python.
 
 namespace bn::test {
 

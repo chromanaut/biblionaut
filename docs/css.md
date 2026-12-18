@@ -162,7 +162,7 @@ The last line shows how much memory one table of all those rules uses ([The rule
 
 The unit tests check what `CssReader` reports for sheets written for them: sheets that cover every property and unit and every kind of selector and of error, the same sheet split into pieces of every size, and four hundred sheets damaged at random.
 An end-to-end test (`tests/e2e/css_tool.py`) compares `bn-css` with a second parser reading the same sheets.
-Python's standard library has no CSS parser, so the test contains a second parser that works a different way (it reads the whole sheet at once and removes comments first).
+Python's standard library has no CSS parser, so the second parser is the tests' own (`tests/e2e/reference/css.py`), and works a different way: it reads the whole sheet at once and removes comments first.
 Every line must agree, on sheets the test generates, on 600 of them damaged at random, and, through `tools/check-books.py`, on the sheets of real books.
 
 **What books lose to `CssReader`.**

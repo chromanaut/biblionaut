@@ -14,11 +14,12 @@ from .registry import E2E, write
 
 
 def make() -> None:
-    # The end-to-end test's own writer writes the segments that are given as
+    # The end-to-end tests' second writer writes the segments that are given as
     # bytes. That writer follows the format's description and shares none of
     # the code under test.
     sys.path.insert(0, str(E2E))
     import segment_tool
+    from reference.segment import write_segment
 
     # Things passed to the writer: a byte whose low four bits select the
     # kind, followed by what that kind needs.
@@ -99,7 +100,7 @@ def make() -> None:
         return segment[:at] + value + segment[at + len(value):]
 
     small = segment_tool.make_chapter(7, 6, [b"fr"], False)
-    segment, record = segment_tool.write_segment(small, 1)
+    segment, record = write_segment(small, 1)
     directory = record["directory_bytes"]
     given("a-chapter-as-it-is-written", 3, segment, directory)
     given("a-record-that-does-not-agree", 1, segment, directory)
@@ -115,14 +116,14 @@ def make() -> None:
 
     # Tables, with a columns page for each of two columns or more.
     tables = segment_tool.with_tables(segment_tool.make_chapter(13, 30, [], False), 13)
-    segment, record = segment_tool.write_segment(tables, 4)
+    segment, record = write_segment(tables, 4)
     given("tables-and-their-columns", 3, segment, record["directory_bytes"], block=2)
 
     # A style in a language that the chapter does not name: the segment
     # reader returns the item before it checks the block's checksum.
     styled = {"state": "whole", "reason": 0, "source_bytes": 9, "languages": [b"fr"], "sizes": {},
               "things": [("block", 1, 0, 0, {}), ("style", 1, 1, 2, False, 1, 900, -20), ("text", b"x"), ("end",)]}
-    segment, record = segment_tool.write_segment(styled, 3)
+    segment, record = write_segment(styled, 3)
     given("a-style-of-a-language-the-chapter-has-not", 3, changed(segment, 13, b"\x09"), record["directory_bytes"])
 
     # Two index pages and two anchor pages, in few bytes.
@@ -134,7 +135,7 @@ def make() -> None:
         things.append(("text", b"%d" % number))
         things.append(("end",))
     pages = {"state": "whole", "reason": 0, "source_bytes": 3000, "languages": [], "sizes": {}, "things": things}
-    segment, record = segment_tool.write_segment(pages, 2)
+    segment, record = write_segment(pages, 2)
     directory = record["directory_bytes"]
     at = record["directory_offset"]
     given("two-index-pages-and-two-anchor-pages", 3, segment, directory, block=260, place=700, looked_for=b"id-38" + b"q" * 120)

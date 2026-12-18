@@ -129,7 +129,7 @@ The unit tests pass the cascade sheets and documents written to exercise each ca
 They also run a second implementation of the same rules (`tests/support/css_reference.h`), which keeps the whole document as a tree and tries every selector on every element.
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
 For each of those documents, a table that holds only the selectors that the document's names may match must agree with the reference implementation too, which has every rule.
-`e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/css_cascade_tool.py`).
-That implementation reads its rules with the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
+`e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/reference/css_cascade.py`).
+That implementation reads its rules with the second CSS parser, the Python one in `tests/e2e/reference/css.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
 `tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.
-It checks the first few documents of each book, and passes the Python cascade the sheets that the Python implementation in `tests/e2e/sheets_tool.py` finds ([A document's style sheets](document-sheets.md)).
+It checks the first few documents of each book, and passes the Python cascade the sheets that the Python implementation in `tests/e2e/reference/sheets.py` finds ([A document's style sheets](document-sheets.md)).

@@ -94,6 +94,7 @@ The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, 
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
 The scripts report what is wrong, and run the tools and the desktop application, through `tests/e2e/support.py`: a run has no `BN_*` variable in its environment but those that its test sets.
+The second implementations that they compare the tools with are in `tests/e2e/reference/`, a module for each piece, which `tools/check-books.py` and the makers of some fuzz seeds use too.
 The fuzz targets are `fuzz_*` in `build/host/tests/fuzz/`; in these builds, the tests named `fuzz.*` run each target over the inputs kept for it in `tests/fuzz/inputs/`.
 A test's name is not its file's name (`fuzz.Font` runs `fuzz_font`, `e2e.PagesTool` runs `pages_tool.py`).
 Every test preset fails when it runs no test (`noTestsAction` in `CMakePresets.json`), so a pattern that matches nothing is an error; `ctest -N -R` shows what a pattern selects.

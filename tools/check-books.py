@@ -79,7 +79,8 @@ paragraphs in a document and the most ids in a document.
 The second readings of the ZIP file, the documents, the package, the style
 sheets, the pictures and the bundle, the second implementation that finds
 a document's sheets, and the second computation of the cascade are the
-ones that the end-to-end tests use on the books they generate (tests/e2e).
+ones that the end-to-end tests use on the books they generate
+(tests/e2e/reference).
 The reading of a table of contents is in this script, since real tables do
 things that the tests' own tables do not.
 
@@ -147,18 +148,20 @@ sys.path.insert(0, str(REPOSITORY / "tests" / "e2e"))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import bundle_tool  # noqa: E402  (found through the path set just above)
-import segment_tool  # noqa: E402
-import css_cascade_tool  # noqa: E402
-import css_tool  # noqa: E402
-import blocks_tool  # noqa: E402
-import styles_tool  # noqa: E402
-import epub_tool  # noqa: E402
-import gif_tool  # noqa: E402
-import jpeg_tool  # noqa: E402
-import png_tool  # noqa: E402
+import reference.blocks  # noqa: E402
+import reference.bundle  # noqa: E402
+import reference.css  # noqa: E402
+import reference.css_cascade  # noqa: E402
+import reference.gif  # noqa: E402
+import reference.jpeg  # noqa: E402
+import reference.png  # noqa: E402
+import reference.segment  # noqa: E402
+import reference.sheets  # noqa: E402
+import reference.styles  # noqa: E402
+import reference.xml_events  # noqa: E402
 import sheets_tool  # noqa: E402
-import xml_tool  # noqa: E402
 import zip_tool  # noqa: E402
+from reference.package import entry_name, first_entries, folded, kind_of_file, package_lines  # noqa: E402
 from support import Failure, run  # noqa: E402
 
 XML_SUFFIXES = (".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx")
@@ -254,10 +257,10 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
     with zipfile.ZipFile(path) as archive:
         # The first entry of each name in any case of ASCII letters, as the package reader finds a book's files,
         # with the names read as UTF-8 whatever the ZIP file states about them.
-        names = epub_tool.first_entries(archive)
-        container = ET.fromstring(archive.read(names[epub_tool.folded("META-INF/container.xml")]))
+        names = first_entries(archive)
+        container = ET.fromstring(archive.read(names[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
-        package = parsed(archive.read(names[epub_tool.folded(package_path)]))
+        package = parsed(archive.read(names[folded(package_path)]))
         base = posixpath.dirname(package_path).encode()
         items = [e for e in package.iter() if local(e.tag) == "item" and resolved(base, e.get("href") or "")]
         by_id: dict[str, ET.Element] = {}
@@ -269,20 +272,20 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
             return resolved(base, item.get("href"))
 
         spine_element = next(e for e in package if local(e.tag) == "spine")
-        spine = [epub_tool.folded(where(by_id[e.get("idref")])) for e in spine_element
+        spine = [folded(where(by_id[e.get("idref")])) for e in spine_element
                  if local(e.tag) == "itemref" and e.get("idref") in by_id]
         nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)
         ncx = by_id.get(spine_element.get("toc")) if spine_element.get("toc") else None
         if ncx is None:
-            ncx = next((e for e in items if epub_tool.kind_of_file(e) == "ncx"), None)
+            ncx = next((e for e in items if kind_of_file(e) == "ncx"), None)
 
         tables: dict[str, list[tuple[bytes, bytes]] | None] = {}
         for kind, item in (("nav", nav), ("ncx", ncx)):
-            if item is None or epub_tool.folded(where(item)) not in names:
+            if item is None or folded(where(item)) not in names:
                 continue
             own = where(item)
             folder = own.rsplit(b"/", 1)[0] if b"/" in own else b""
-            root = parsed(archive.read(names[epub_tool.folded(own)]))
+            root = parsed(archive.read(names[folded(own)]))
             entries: list[tuple[bytes, bytes]] = []
 
             def entry(depth: int, text: ET.Element, reference: str | None) -> None:
@@ -291,8 +294,8 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
                     file = resolved(folder, reference)
                     if file is None and reference.startswith("#"):
                         file = own
-                    if file is not None and epub_tool.folded(file) in spine:
-                        document = spine.index(epub_tool.folded(file))
+                    if file is not None and folded(file) in spine:
+                        document = spine.index(folded(file))
                         if "#" in reference:
                             place = unquote_to_bytes(reference.split("#", 1)[1])
                             fragment = place if 0 < len(place) <= MAX_FRAGMENT else None
@@ -398,18 +401,18 @@ def check_xml(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
             return [f"bn-xml: the {len(said)} documents it parsed are not the {len(wanted)} that Python finds by their "
                     "names"]
         for info in wanted:
-            well_formed, expected = xml_tool.reference_events(archive.read(info))
+            well_formed, expected = reference.xml_events.expat_events(archive.read(info))
             everything += expected
             how, crc, count = said[named[info.filename]]
             if not well_formed:
                 failed += 1
                 if how == "ok":
                     problems.append(f"bn-xml: {info.filename}: the tool accepts it as XML, and Python's expat rejects it")
-            elif (how, crc, count) != ("ok", xml_tool.checksum(expected), len(expected)):
+            elif (how, crc, count) != ("ok", reference.xml_events.checksum(expected), len(expected)):
                 problems.append(f"bn-xml: {info.filename}: {how}, {count} events, checksum {crc:08x}; Python's expat has "
-                                f"{len(expected)} events, checksum {xml_tool.checksum(expected):08x}")
+                                f"{len(expected)} events, checksum {reference.xml_events.checksum(expected):08x}")
     if not failed and not lines[-1].startswith(f"{len(wanted)} documents, 0 failed; {len(everything)} events, "
-                                               f"checksum of all {xml_tool.checksum(everything):08x}; "):
+                                               f"checksum of all {reference.xml_events.checksum(everything):08x}; "):
         problems.append(f"bn-xml: the last line is {lines[-1]!r}")
     figures["documents"] = len(wanted)
     figures["events"] = len(everything)
@@ -419,7 +422,7 @@ def check_xml(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
 
 def check_package(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
     try:
-        expected = epub_tool.reference(path)
+        expected = package_lines(path)
     except Exception as error:  # Whatever a book can do to a parser.
         return [f"bn-epub info: Python could not read the package: {error!r}"]
     result = run(tool, "info", str(path))
@@ -484,7 +487,7 @@ KNOWN_FAMILIES: dict[str, list] = {}
 def known_families(tool: str) -> list:
     """The names of faces that `bn-css` knows, which the script asks it for once."""
     if tool not in KNOWN_FAMILIES:
-        KNOWN_FAMILIES[tool] = css_tool.known_families(tool)
+        KNOWN_FAMILIES[tool] = reference.css.known_families(tool)
     return KNOWN_FAMILIES[tool]
 
 
@@ -516,11 +519,11 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
         if set(said) != set(named.values()) or len(said) != len(wanted):
             return [f"bn-css: the {len(said)} sheets it read are not the {len(wanted)} that Python finds by their names"]
         for info in wanted:
-            expected = css_tool.read_css(archive.read(info), faces=faces)
+            expected = reference.css.read_css(archive.read(info), faces=faces)
             rules = sum(1 for line in expected if line == b"}")
             declarations = sum(1 for line in expected if line.startswith(b"D "))
             dropped = sum(1 for line in expected if line.startswith(b"X "))
-            mine = ("ok", f"{css_tool.checksum(expected):08x}", rules, declarations, dropped)
+            mine = ("ok", f"{reference.css.checksum(expected):08x}", rules, declarations, dropped)
             if said[named[info.filename]] != mine:
                 problems.append(f"bn-css: {info.filename}: {said[named[info.filename]]}; the second reading has {mine}")
             all_rules += rules
@@ -546,12 +549,13 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
     mine_unclassed: dict[str, int] = {}
     known = known_families(tool)
     for written in faces:
-        kind, how = css_tool.class_of_families(written, known)
+        kind, how = reference.css.class_of_families(written, known)
         mine["css_families"] += 1
         mine["css_families_" + kind] += 1
         mine["css_families_" + {"keyword": "keyword", "name": "name", "-": "unclassed"}[how]] += 1
         if how == "-":
-            names = css_tool.families(written).translate(css_tool.ESCAPES).encode("latin-1").decode("utf-8", "replace")
+            names = reference.css.families(written).translate(reference.css.ESCAPES)
+            names = names.encode("latin-1").decode("utf-8", "replace")
             mine_unclassed[names] = mine_unclassed.get(names, 0) + 1
     if families != mine or unclassed != mine_unclassed:
         problems.append(f"bn-css: the family classes of its font-family values: {families}, unclassified "
@@ -588,11 +592,11 @@ def elements_of(document: bytes) -> int | None:
         nonlocal elements
         elements += 1
 
-    parser = xml_tool.expat.ParserCreate()
+    parser = xml.parsers.expat.ParserCreate()
     parser.StartElementHandler = start
     try:
         parser.Parse(document, True)
-    except xml_tool.expat.ExpatError:
+    except xml.parsers.expat.ExpatError:
         return None
     return elements
 
@@ -606,7 +610,7 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+        if len({folded(name) for name in by_name}) != len(archive.infolist()):
             # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
             # the tool should find.
             return []
@@ -624,10 +628,10 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
         # Where the tool ran out of room, or a file is damaged, its result
         # differs from the second implementation's, which does not handle
         # those cases.
-        if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT):
+        if any(left[kind] for kind in reference.sheets.NOT_WORKED_OUT):
             figures["sheets_not_compared"] = 1
             return []
-        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
+        book = reference.sheets.Book(by_name, lambda name: archive.read(by_name[name]))
         expected_left: Counter = Counter()
         most_links = 0
         for name in documents:
@@ -654,11 +658,11 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
     the file: that way, and with each document found in the ZIP file by its name."""
     if "spine" not in figures:
         return []  # A package that could not be read: check_package has reported it.
-    lines = epub_tool.reference(path)
+    lines = package_lines(path)
     spine = [line.split(" ", 2)[2] for line in lines[9:9 + int(lines[8].split()[1])]]
     entries: dict[str, zipfile.ZipInfo] = {}
     for info in archive.infolist():
-        entries.setdefault(epub_tool.entry_name(info), info)
+        entries.setdefault(entry_name(info), info)
     said = sheets_tool.said_by(tool, path, "--spine")
     if isinstance(said, str):
         return [f"bn-css sheets --spine: {said}"]
@@ -679,10 +683,10 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
     # Skip what the second implementation does not handle, as for the
     # documents by their names. Skip a spine with a document that the tool
     # could not open too: the tool reports nothing about that document.
-    if any(left[kind] for kind in sheets_tool.NOT_WORKED_OUT) or took["sheets_unopened"]:
+    if any(left[kind] for kind in reference.sheets.NOT_WORKED_OUT) or took["sheets_unopened"]:
         figures["spine_not_compared"] = 1
         return problems
-    book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
+    book = reference.sheets.Book(by_name, lambda name: archive.read(by_name[name]))
     found = []
     absent = 0
     for name in spine:
@@ -695,10 +699,10 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
     if (took["sheets_documents"], took["sheets_absent"]) != (len(found), absent):
         problems.append(f"bn-css sheets --spine: it processed {took['sheets_documents']} documents and found "
                         f"{took['sheets_absent']} missing; Python has {len(found)} and {absent}")
-    elif took["sheets_checksum"] != sheets_tool.digest_of(found):
+    elif took["sheets_checksum"] != reference.sheets.digest_of(found):
         problems.append(f"bn-css sheets --spine: the sheets that the spine's documents receive have the checksum "
                         f"{took['sheets_checksum']:08x}; the second implementation computes "
-                        f"{sheets_tool.digest_of(found):08x}")
+                        f"{reference.sheets.digest_of(found):08x}")
     return problems
 
 
@@ -709,12 +713,12 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
-        if len({epub_tool.folded(name) for name in by_name}) != len(archive.infolist()):
+        if len({folded(name) for name in by_name}) != len(archive.infolist()):
             # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
             # the tool should find.
             return []
         documents = [(name, info) for name, info in by_name.items() if name.lower().endswith((b".xhtml", b".html", b".htm"))]
-        book = sheets_tool.Book(by_name, lambda name: archive.read(by_name[name]))
+        book = reference.sheets.Book(by_name, lambda name: archive.read(by_name[name]))
         left = MAX_CASCADE_ELEMENTS
         done = 0
         for name, info in documents[:MAX_CASCADE_LOOKED_AT]:
@@ -729,7 +733,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             # those it links, each after the sheets it imports, and then its
             # own.
             listed, _, own = book.sheets_of(name)
-            sheets = [book.contents(sheet) for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
+            sheets = [book.contents(sheet) for sheet in listed if sheet != reference.sheets.OWN_STYLE] + own
 
             result = run(tool, "document", "--sum", str(path), name)
             said = result.stdout.decode("utf-8", "replace").split()
@@ -740,9 +744,9 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             if took["left_out"] or took["too_deep"]:
                 figures["cascade_not_compared"] = figures.get("cascade_not_compared", 0) + 1
                 continue
-            expected, counted = css_cascade_tool.cascade_lines(sheets, document, known_families(tool))
+            expected, counted = reference.css_cascade.cascade_lines(sheets, document, known_families(tool))
             mine = (said[1], took["elements"], took["lines"])
-            theirs = (f"{css_cascade_tool.checksum(expected):08x}", counted, len(expected))
+            theirs = (f"{reference.css.checksum(expected):08x}", counted, len(expected))
             if mine != theirs:
                 # Find where they differ from the lines themselves: the
                 # elements' lines come after the lines for the sheets.
@@ -770,15 +774,16 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
                                 f"{result.stderr[-120:]!r}")
                 continue
             took = {key: int(value) for key, value in (item.split("=") for item in said[2:])}
-            expected, counted, left_out, languages = styles_tool.styles_lines(sheets, document, known_families(tool))
+            expected, counted, left_out, languages = reference.styles.styles_lines(sheets, document,
+                                                                                   known_families(tool))
             theirs = dict(left_out, languages=languages, elements=counted, lines=len(expected))
             mine = {key: took.get(key) for key in theirs}
-            if said[1] != f"{css_cascade_tool.checksum(expected):08x}" or mine != theirs:
+            if said[1] != f"{reference.css.checksum(expected):08x}" or mine != theirs:
                 got = [line for line in run(tool, "document", "--styles", str(path), name).stdout.split(b"\n")[:-1]
                        if line[:2] not in (b"S ", b"X ")]
                 at = next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b), min(len(got), len(expected)))
                 problems.append(f"bn-css document --styles: {name!r}: {said[1]} {mine}; the second computation has "
-                                f"{css_cascade_tool.checksum(expected):08x} {theirs}; line {at + 1} is "
+                                f"{reference.css.checksum(expected):08x} {theirs}; line {at + 1} is "
                                 f"{got[at:at + 1]!r}, and the second computation's is {expected[at:at + 1]!r}")
                 continue
             figures["styles_documents"] = figures.get("styles_documents", 0) + 1
@@ -802,17 +807,17 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
                                 f"{result.stderr[-120:]!r}")
                 continue
             took = {key: int(value) for key, value in (item.split("=") for item in said[2:])}
-            expected, counted, counts, left_out, languages = blocks_tool.blocks_lines(sheets, document,
+            expected, counted, counts, left_out, languages = reference.blocks.blocks_lines(sheets, document,
                                                                                      known_families(tool))
             theirs = dict(counts, **left_out, languages=languages, elements=counted, lines=len(expected), work_over=0)
             mine = {key: took.get(key) for key in theirs}
-            if said[1] != f"{css_cascade_tool.checksum(expected):08x}" or mine != theirs:
+            if said[1] != f"{reference.css.checksum(expected):08x}" or mine != theirs:
                 got = [line for line in run(tool, "document", "--blocks", str(path), name).stdout.split(b"\n")[:-1]
                        if line[:2] != b"X "]
                 at = next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b), min(len(got), len(expected)))
                 differ = {key: (mine[key], theirs[key]) for key in theirs if mine[key] != theirs[key]}
                 problems.append(f"bn-css document --blocks: {name!r}: {said[1]}; the second computation has "
-                                f"{css_cascade_tool.checksum(expected):08x}; they differ in {differ}; line {at + 1} "
+                                f"{reference.css.checksum(expected):08x}; they differ in {differ}; line {at + 1} "
                                 f"is {got[at:at + 1]!r}, and the second computation's is {expected[at:at + 1]!r}, "
                                 f"after {got[max(0, at - 4):at]!r}")
                 continue
@@ -848,7 +853,7 @@ def check_png(tool: str, path: Path, figures: dict) -> list[str]:
             return [f"bn-png: the {len(said)} pictures it read are not the {len(wanted)} that Python finds by their "
                     "names"]
         for info in wanted:
-            expected = png_tool.read_png(archive.read(info))
+            expected = reference.png.read_png(archive.read(info))
             theirs = said[named[info.filename]]
             if expected.exact and theirs != expected.line():
                 problems.append(f"bn-png: {info.filename}: {theirs}; the second reading has {expected.line()}")
@@ -890,7 +895,7 @@ def check_gif(tool: str, path: Path, figures: dict) -> list[str]:
             return [f"bn-gif: the {len(said)} pictures it read are not the {len(wanted)} that Python finds by their "
                     "names"]
         for info in wanted:
-            expected = gif_tool.read_gif(archive.read(info))
+            expected = reference.gif.read_gif(archive.read(info))
             theirs = said[named[info.filename]]
             if theirs != expected.line():
                 problems.append(f"bn-gif: {info.filename}: {theirs}; the second reading has {expected.line()}")
@@ -936,7 +941,7 @@ def check_jpeg(tool: str, path: Path, figures: dict) -> list[str]:
             return [f"bn-jpeg: the {len(said)} pictures it read are not the {len(wanted)} that Python finds by their "
                     "names"]
         for info in wanted:
-            expected = jpeg_tool.read_jpeg(archive.read(info), 8)
+            expected = reference.jpeg.read_jpeg(archive.read(info), 8)
             theirs = said[named[info.filename]]
             if theirs != expected.line():
                 problems.append(f"bn-jpeg: {info.filename}: {theirs}; the second reading has {expected.line()}")
@@ -1010,7 +1015,7 @@ def count_documents(path: Path, figures: dict) -> None:
     nothing with a tool, since no tool reads a document's text yet; it counts them so that the figures are
     available."""
     try:
-        lines = epub_tool.reference(path)
+        lines = package_lines(path)
     except Exception:  # Whatever a book can do to a parser: check_package has reported it.
         return
     # The package's reading has a line for each item of the spine after the
@@ -1022,7 +1027,7 @@ def count_documents(path: Path, figures: dict) -> None:
     with zipfile.ZipFile(path) as archive:
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
-            entries.setdefault(epub_tool.entry_name(info), info)
+            entries.setdefault(entry_name(info), info)
         for _, kind, name in spine:
             if name not in entries:
                 figures["spine not there"] = figures.get("spine not there", 0) + 1
@@ -1055,7 +1060,7 @@ def count_documents(path: Path, figures: dict) -> None:
 def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
     """How each item of the book's spine should end as a chapter, by Python's reading of the book: the state, the
     reasons the importer may give, and the document's name."""
-    lines = epub_tool.reference(path)
+    lines = package_lines(path)
     # The package's reading has a line for each item of the spine after the
     # line that counts them, as count_documents() describes.
     spine = [line.split(" ", 2) for line in lines[9:9 + int(lines[8].split()[1])]]
@@ -1064,7 +1069,7 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
     with zipfile.ZipFile(path) as archive:
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
-            entries.setdefault(epub_tool.entry_name(info), info)
+            entries.setdefault(entry_name(info), info)
         for _, kind, name in spine:
             if name not in entries:
                 expected.append(("refused", ("no-file",), name))
@@ -1073,7 +1078,7 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
             else:
                 if name not in read:
                     try:
-                        whole = xml_tool.reference_events(archive.read(entries[name]))[0]
+                        whole = reference.xml_events.expat_events(archive.read(entries[name]))[0]
                         read[name] = ("whole", ("none",)) if whole else ("cut-short or refused", ("not-XML",))
                     except Exception:  # The entry cannot be read out of the ZIP file.
                         read[name] = ("cut-short or refused", ("unreadable", "no-file"))
@@ -1084,21 +1089,21 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
 def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list[int]:
     """The pictures of a document, in document order, by Python's expat: each `img` by its `src` and each `image`
     by its `href` with or without a prefix, as the number among the book's pictures of the file that its address
-    points to, in any case of ASCII letters (`numbers` is keyed by epub_tool.folded())."""
+    points to, in any case of ASCII letters (`numbers` is keyed by folded())."""
     found: list[int] = []
 
     def start(name: str, attributes: list[str]) -> None:
         pairs = list(zip(attributes[::2], attributes[1::2]))
         source = None
-        if css_tool.lower(name) == "img":
+        if reference.css.lower(name) == "img":
             source = next((value for key, value in pairs if key == "src"), "")
-        elif css_tool.lower(name.rpartition(":")[2]) == "image":
+        elif reference.css.lower(name.rpartition(":")[2]) == "image":
             source = next((value for key, value in pairs if key == "href"), None)
             if source is None:
                 source = next((value for key, value in pairs if key.rpartition(":")[2] == "href"), "")
         if source is not None:
-            file = sheets_tool.resolved(base, source)
-            found.append(numbers.get(epub_tool.folded(file), NO_PICTURE) if file is not None else NO_PICTURE)
+            file = reference.sheets.resolved(base, source)
+            found.append(numbers.get(folded(file), NO_PICTURE) if file is not None else NO_PICTURE)
 
     parser = xml.parsers.expat.ParserCreate()
     parser.ordered_attributes = True
@@ -1125,29 +1130,29 @@ def cells_in(document: bytes) -> list[tuple] | None:
 
     def span(attributes: dict, name: str) -> int:
         text = attributes.get(name, "")
-        if not blocks_tool.WHOLE_NUMBER.match(text) or int(text) < 1:
+        if not reference.blocks.WHOLE_NUMBER.match(text) or int(text) < 1:
             return 1
         return min(int(text), 255)
 
     def start(name: str, attributes: dict) -> None:
-        name = css_tool.lower(name)
+        name = reference.css.lower(name)
         depth = len(open_names)
         open_names.append(name)
         if untracked[0] is not None:
             return
         if name == "table":
-            if len(tables) == blocks_tool.MOST_OPEN_TABLES:
+            if len(tables) == reference.blocks.MOST_OPEN_TABLES:
                 untracked[0] = depth
                 return
             tables.append({"number": min(begun[0], 65535), "rows": 0, "next": 0, "at": depth, "group": None,
-                           "cell": None, "held": [0] * blocks_tool.MOST_TABLE_COLUMNS})
+                           "cell": None, "held": [0] * reference.blocks.MOST_TABLE_COLUMNS})
             begun[0] = min(begun[0] + 1, 65536)
             return
         if not tables:
             return
         table = tables[-1]
         if name in ("thead", "tbody", "tfoot"):
-            table["held"] = [0] * blocks_tool.MOST_TABLE_COLUMNS
+            table["held"] = [0] * reference.blocks.MOST_TABLE_COLUMNS
             table["group"] = depth
         elif name == "tr":
             table["rows"], table["next"] = min(table["rows"] + 1, 65536), 0
@@ -1156,10 +1161,10 @@ def cells_in(document: bytes) -> list[tuple] | None:
                 table["rows"], table["next"] = 1, 0
             row = table["rows"] - 1
             column = table["next"]
-            while column < blocks_tool.MOST_TABLE_COLUMNS and table["held"][column] > row:
+            while column < reference.blocks.MOST_TABLE_COLUMNS and table["held"][column] > row:
                 column += 1
             rows, columns = span(attributes, "rowspan"), span(attributes, "colspan")
-            for at in range(column, min(column + columns, blocks_tool.MOST_TABLE_COLUMNS)):
+            for at in range(column, min(column + columns, reference.blocks.MOST_TABLE_COLUMNS)):
                 table["held"][at] = max(table["held"][at], min(row + rows, 65535))
             table["next"] = min(column + columns, 65536)
             table["cell"] = depth
@@ -1179,7 +1184,7 @@ def cells_in(document: bytes) -> list[tuple] | None:
         if table["cell"] == depth:
             table["cell"] = None
         elif table["group"] == depth:
-            table["held"] = [0] * blocks_tool.MOST_TABLE_COLUMNS
+            table["held"] = [0] * reference.blocks.MOST_TABLE_COLUMNS
             table["group"] = None
         elif table["at"] == depth:
             tables.pop()
@@ -1261,11 +1266,11 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
     with zipfile.ZipFile(path) as archive:
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
-            entries.setdefault(epub_tool.entry_name(info), info)
+            entries.setdefault(entry_name(info), info)
         for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
             if state != "whole":
                 continue
-            chapter = segment_tool.read_segment(data, segment_tool.record_of(data, number))
+            chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
             problems += [f"bn-bundle import: chapter {number} ({name}): {problem}"
                          for problem in starts_problems(chapter["blocks"])]
             written: list[tuple] = []  # Each cell at its first block: a cell around a table appears again after it.
@@ -1363,11 +1368,11 @@ def picture_size(data: bytes, kind: str) -> tuple[int, int] | None | str:
     """A picture's size in pixels read a second way: a PNG's and a JPEG's from their headers, by the second
     readings of those formats; a GIF's from its logical screen; a drawing's as svg_size() computes it."""
     if kind == "png":
-        reading = png_tool.read_png(data, rows_wanted=False)
+        reading = reference.png.read_png(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "jpeg":
         # A header that the second reading can read provides a size, whether or not the firmware draws the picture.
-        reading = jpeg_tool.read_jpeg(data, rows_wanted=False)
+        reading = reference.jpeg.read_jpeg(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "gif":
         if len(data) < 10 or data[:6] not in (b"GIF87a", b"GIF89a"):
@@ -1385,7 +1390,7 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
     number that the manifest assigns to the file its address points to. The pictures the chapter lacks are hidden
     or inside a rule, which only the cascade knows about. And each picture that the chapter's directory lists must
     have the size that a second reading of its file finds, or no size where that reading finds none."""
-    said = bundle_tool.book_says(path)
+    said = reference.bundle.book_says(path)
     numbers, picture_files = said["picture_numbers"], said["picture_files"]
     read: dict[int, tuple[int, int] | None | str] = {}
     data = made.read_bytes()
@@ -1393,16 +1398,16 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
     with zipfile.ZipFile(path) as archive:
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
-            entries.setdefault(epub_tool.entry_name(info), info)
+            entries.setdefault(entry_name(info), info)
         for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
             if state != "whole":
                 continue
-            chapter = segment_tool.read_segment(data, segment_tool.record_of(data, number))
+            chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
             written = [item for block in chapter["blocks"] for item in block["items"] if item[0] == "picture"]
-            alone = sum(1 for block in chapter["blocks"] if block["kind"] == segment_tool.KINDS.index("picture") + 1)
-            wanted = pictures_in(archive.read(entries[name]), sheets_tool.folder_of(name.encode("utf-8",
-                                                                                                "surrogateescape")),
-                                 numbers)
+            picture = reference.segment.KINDS.index("picture") + 1
+            alone = sum(1 for block in chapter["blocks"] if block["kind"] == picture)
+            folder = reference.sheets.folder_of(name.encode("utf-8", "surrogateescape"))
+            wanted = pictures_in(archive.read(entries[name]), folder, numbers)
             left = iter(wanted)
             if not all(any(item[1] == there for there in left) for item in written):
                 problems.append(f"bn-bundle import: chapter {number} ({name}) has the pictures "
@@ -1539,13 +1544,13 @@ def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dic
         made = Path(work) / "book.bundle"
         problems = bundle_tool.compare(tool, path, made, entries, whole)
         if not problems:
-            bundle = bundle_tool.read_bundle(made.read_bytes())
+            bundle = reference.bundle.read_bundle(made.read_bytes())
             figures["bundles"] = 1
             figures["bundle bytes"] = [made.stat().st_size]
             figures["bundle pictures"] = [len(bundle["pictures"])]
             figures["bundle contents"] = [len(bundle["contents"])]
             figures["bundle records"] = len(bundle["spine"]) + len(bundle["pictures"]) + len(bundle["contents"])
-            if bundle["amiss"] & bundle_tool.CONTENTS_NOT_WHOLE:
+            if bundle["amiss"] & reference.bundle.CONTENTS_NOT_WHOLE:
                 figures["bundle contents not whole"] = 1
             if entries is None:
                 figures["bundle contents not compared"] = 1

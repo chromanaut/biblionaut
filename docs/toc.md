@@ -85,4 +85,4 @@ A device's book check reports the same checksum for the same book.
 If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 
 The unit tests check what `TocReader` reports for tables of contents written for them, of both kinds, for one with every bit flipped, and for one truncated at every possible length.
-The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser, written separately for the test: every entry must agree.
+The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser (`tests/e2e/reference/package.py`): every entry must agree.

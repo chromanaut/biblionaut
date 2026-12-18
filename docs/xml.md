@@ -99,4 +99,4 @@ The unit tests check what the parser reports for documents written for them, and
 They parse documents whose tokens are far longer than the parser's memory, and tokens of exactly the limit, with each of several amounts of memory, and check that the parser's memory refuses no allocation.
 The limiter's own tests check what it keeps of documents written for them.
 They also shorten random well-formed documents, and check that each still parses, with the same elements and text and the start of each attribute's value, and that the limiter keeps the same bytes however the document is divided into pieces.
-An end-to-end test (`tests/e2e/xml_tool.py`) compares `bn-xml` with the expat that Python ships, which is a different build and a different version, driven by different code: every event of every document must agree.
+An end-to-end test (`tests/e2e/xml_tool.py`) compares `bn-xml` with the expat that Python ships, which is a different build and a different version, driven by different code (`tests/e2e/reference/xml_events.py`): every event of every document must agree.

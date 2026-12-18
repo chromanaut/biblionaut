@@ -322,7 +322,7 @@ chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, direc
 
   The tests work out a table's columns both by hand and in their own code, for cells that span, blocks a table deeper, a column past the sixteenth, a word passed in two pieces, a table of one column, and a table that begins as another ends.
   A chapter of seventy tables has pages for sixty-four.
-- `e2e.SegmentTool` (`tests/e2e/segment_tool.py`) has a writer and a reader of a segment in Python, built from the format.
+- `e2e.SegmentTool` (`tests/e2e/segment_tool.py`) uses a second writer and a second reader of a segment, in Python, built from the format (`tests/e2e/reference/segment.py`).
   The script reads what `bn-bundle` writes, and `bn-bundle` reads what the script writes.
   The test checks that each side reads back, line for line, the chapter that the other wrote, and that the chapter's tables' columns are what the script works out.
   It checks that the page of characters holds the characters that the script works out from the text, and that a chapter with a character in each of 125 rows keeps the first 120 rows' characters and no more.

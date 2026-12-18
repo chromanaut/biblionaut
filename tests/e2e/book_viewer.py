@@ -97,8 +97,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import epub_tool  # noqa: E402
 import pages_tool  # noqa: E402
-import segment_tool  # noqa: E402
 import text_viewer  # noqa: E402
+from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 from text_viewer import page_of, read_png  # noqa: E402
 
@@ -393,7 +393,7 @@ def main() -> int:
         expect(documents >= 3, f"the book has {documents} documents")
         for number, chapter in chapters.items():
             described = work / f"chapter-{number}.txt"
-            described.write_bytes(segment_tool.to_text(chapter))
+            described.write_bytes(to_text(chapter))
             wrote = run(bn_bundle, "write-chapter", bundle, number, described)
             expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                    f"{wrote.stderr.decode()!r}")

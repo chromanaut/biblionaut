@@ -74,13 +74,16 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/card_bus.cpp"
     "${bn_root}/hw/eegoreada4/cw2015.cpp"
     "${bn_root}/hw/eegoreada4/display.cpp"
+    "${bn_root}/hw/eegoreada4/gslx680.cpp"
     "${bn_root}/hw/eegoreada4/input.cpp"
     "${bn_root}/hw/eegoreada4/platform.cpp"
     "${bn_root}/hw/eegoreada4/power.cpp"
+    "${bn_root}/hw/eegoreada4/touch.cpp"
     "${bn_root}/hw/esp32/bring_up.cpp"
     "${bn_root}/hw/esp32/card_bus.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
-    "${bn_root}/hw/panel/system_display.cpp")
+    "${bn_root}/hw/panel/system_display.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
@@ -162,6 +165,10 @@ if(BN_BOARD STREQUAL "metalio4plus")
     BN_METALIO4PLUS_PANEL=$<BOOL:${BN_METALIO4PLUS_PANEL}>
     BN_METALIO4PLUS_MEASURE_VCOM=$<BOOL:${BN_METALIO4PLUS_MEASURE_VCOM}>
     BN_METALIO4PLUS_VCOM_MV=${BN_METALIO4PLUS_VCOM_MV})
+endif()
+
+if(BN_BOARD STREQUAL "eegoreada4")
+  include("${bn_root}/app/firmware/gslx680.cmake")
 endif()
 
 # Crash reports: every call to ESP-IDF's panic handler goes to

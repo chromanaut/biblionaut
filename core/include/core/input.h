@@ -14,7 +14,7 @@
 // carries the time the change was first seen, which is where the measurement
 // of how long the device takes to respond to a press begins.
 //
-// The T5, PaperS3 and Metalio E-Ink 4 Plus queue a touch when a finger
+// Devices with touch input queue a touch when a finger
 // lands on the page, a move each time it slides a little way from the last
 // report, and a lift when it leaves, each with its place on the page.
 // Keys drawn below the page still produce button events.

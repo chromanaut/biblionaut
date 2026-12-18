@@ -35,17 +35,19 @@ To run the checks locally:
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
-CI builds the firmware six times, in parallel, in six jobs named for what each builds:
+CI builds the firmware in six parallel jobs.
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
-  That firmware is the one for reading books on a device, and no other check builds the firmware with the book viewer.
+  This builds the firmware for reading books on those devices.
 - `T5`: the firmware for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
 - `PaperS3`: the firmware for the PaperS3 (`tools/idf --board papers3 build`).
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
 - `Eegoread A4`: the firmware for the Eegoread A4 and A4 Lite (`tools/idf --board eegoreada4 build`).
 
-After each build, the job runs the three checks that need a firmware build, and passes each of them that build's directory; the job's summary reports the build's size.
+Each job checks the symbols, code and size of the build listed above and reports the size in its summary.
+The Eegoread job also builds the book viewer.
+Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
 The firmware job is a matrix of these six builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
@@ -425,7 +427,7 @@ The folder only grows, since a file whose version has been superseded stays in i
 ## Dependencies
 
 Each library a build downloads is pinned in the file that fetches it, by its version and by the SHA-256 of the download, and has an entry in `THIRD_PARTY.md`.
-No tool that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` compares each pin with the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest and ESP-IDF.
+No tool that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` compares each pin with the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF and the GSLX680 touch program.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.
 It is not the one GitHub calls latest, because a project such as ESP-IDF publishes releases of an older line after those of a newer one.
@@ -446,6 +448,7 @@ check-deps: 4 dependencies have a newer release; update each pin's version and h
 A failed run appears in the Actions tab, and GitHub notifies whoever last changed the workflow's schedule.
 So the project learns of a release the day after it comes out, and a pin left behind fails every day until it is moved.
 Move a pin by hand, the version and its hash together, and update the dependency's entry in `THIRD_PARTY.md`; the pull request's checks show that the new version builds and passes.
+For [Eegoread touch](eegoreada4.md#touch), check both the source archive and the packed program against the release hashes in `app/firmware/gslx680.cmake`.
 
 The workflows pin each action they use to a commit, with its version in a comment after it, so that a tag moved by whoever controls it changes nothing that runs here, including on the project's own Mac.
 Dependabot (`.github/dependabot.yml`) checks every week, and when any action has a newer release, it opens a pull request that moves them all to their newest releases, commit and comment together.

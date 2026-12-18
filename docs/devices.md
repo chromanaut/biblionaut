@@ -26,7 +26,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 |
 |---|---|---|---|---|---|---|
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
-| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 | Its three keys; not touch |
+| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 | Three keys and touch |
 | Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Yes, its brightness and warmth, from the menu | Not yet |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
@@ -100,10 +100,12 @@ It has a two-color front light, a camera, a microphone and a speaker, and one mo
 ### The Eegoread A4 and A4 Lite
 
 The two are one device, the A4 with a front light and the Lite without one: an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
-One firmware runs on both, and drives the panel but not yet the touch panel or the light ([The Eegoread A4 and A4 Lite](eegoreada4.md)).
+One firmware runs on both and drives the panel and [single-finger touch](eegoreada4.md#touch).
+The firmware does not drive the A4's front light.
 Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which this project has found no datasheet.
 The controller stores no waveforms of its own, and the ones known for it come from the maker's firmware.
-It has touch (a GSLX680), which needs its own firmware loaded at every start, and which reads a Home key.
+Biblionaut loads its own program into the GSLX680 touch controller at every start.
+Only the A4 has a Home key on the bezel.
 Up, Down and Power are each on their own pin.
 On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage, which the firmware does not read.
 Its card is on SPI, on its own bus.

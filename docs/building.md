@@ -245,6 +245,7 @@ tools/check-firmware-size.py app/firmware/build-t5
 The board selects the build, and the device selects the port.
 Pass the build's directory to the checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-size.py`), and to `tools/measure-size.py` with `--build`.
 Build switches go after `--board`, as they go after `tools/idf` without it.
+The Eegoread A4 and A4 Lite build also needs [LLVM with the SPARC target](eegoreada4.md#touch) to assemble the touch controller program.
 `tools/setup-idf.sh` installs the compilers and tools for every chip.
 On the ESP32-S31 the bootloader goes at 0x2000 in flash, not at 0x0, and `tools/idf flash` puts it there.
 A T5 firmware built with `-DBN_T5_FIRST_LIGHT=ON` drives its panel at start, a step at a time; flash it only while its owner watches ([First light](t5.md#first-light)).

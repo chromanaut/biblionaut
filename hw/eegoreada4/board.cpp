@@ -34,7 +34,6 @@ constexpr gpio_num_t kPinLightEnable = GPIO_NUM_12;
 // bit.
 constexpr std::uint8_t kClock = 0x51;
 constexpr std::uint8_t kClockSeconds = 0x02;
-constexpr std::uint8_t kTouch = 0x40;
 constexpr std::uint8_t kLight = 0x36;
 
 // How long the light's driver gets to come up once it is enabled.
@@ -69,7 +68,7 @@ bool LooksLikeEegoreadA4(esp_err_t& gauge) noexcept {
     return false;
   }
   gauge = i2c_master_probe(bus, Cw2015::kAddress, kBoardI2cTimeoutMs);
-  return gauge == ESP_OK || Answers(kTouch);
+  return gauge == ESP_OK || Answers(kEegoreadTouchAddress);
 }
 
 // Drives a pin, whose level can also be read back, and then releases any hold

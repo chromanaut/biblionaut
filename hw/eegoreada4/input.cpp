@@ -1,19 +1,21 @@
 #include "core/input.h"
 
 #include <driver/gpio.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <cstdint>
 
 #include "eegoreada4/board.h"
+#include "eegoreada4/touch.h"
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
 
 // The input of the Eegoread A4 and A4 Lite: their three keys, Up, Down and
 // Power, each on a pin of its own (eegoreada4/board.h).
 //
-// The firmware does not read the touch panel or the Home key on it yet: its
-// controller reports nothing until it has been given a firmware of its own
-// (docs/eegoreada4.md).
+// The touch task owns the controller. The timer keeps sampling
+// keys even while the program loads or the I2C bus is busy.
 
 namespace bn::hw {
 
@@ -29,10 +31,29 @@ class EegoreadA4Input final : public PolledInput {
       return false;  // On another board these pins serve other purposes.
     }
     ReadyEegoreadA4Keys();
-    return StartReading("keys");
+    if (!StartReading("keys")) {
+      return false;
+    }
+    // A failed touch task leaves the three physical keys available.
+    if (xTaskCreate(TouchTask, "bn_touch", 4096, this, 4, nullptr) != pdPASS) {
+      TouchUnavailable();
+    }
+    return true;
   }
 
  private:
+  static void TouchTask(void* context) noexcept {
+    auto& input = *static_cast<EegoreadA4Input*>(context);
+    EegoreadTouch touch;
+    if (touch.Start()) {
+      while (!touch.Stopped()) {
+        input.QueueFinger(touch.Next());
+      }
+    }
+    touch.Stop();
+    vTaskDelete(nullptr);
+  }
+
   void Read(std::uint64_t now) noexcept override {
     core::ButtonSet reading = 0;
     if (gpio_get_level(kEegoreadA4Up) == 0) {

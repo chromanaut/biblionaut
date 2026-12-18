@@ -3,6 +3,8 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 
+#include <cstdint>
+
 // Eegoread's A4 and A4 Lite: the parts of the board that the rest of their
 // code shares. The two are one board, which the A4 has with a front light. The
 // maker publishes no schematic: the pins and parts follow FreeInk's notes on
@@ -22,6 +24,8 @@
 // pin, and the card has power whatever the pin's level.
 
 namespace bn::hw {
+
+inline constexpr std::uint8_t kEegoreadTouchAddress = 0x40;
 
 // High keeps the board's power on.
 inline constexpr gpio_num_t kEegoreadA4PowerHold = GPIO_NUM_4;

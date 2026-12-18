@@ -7,8 +7,8 @@
 
 #include "core/input.h"
 
-// The T5 and PaperS3 parse GT911 reports here. They and the Metalio
-// place a finger on the page in reading orientation and queue the events
+// The T5 and PaperS3 parse GT911 reports here. All touch drivers place
+// a finger on the page in reading orientation and queue the events
 // TouchTrail returns. The screen decides what each touch does.
 
 namespace bn::hw {

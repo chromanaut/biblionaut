@@ -11,10 +11,9 @@
 
 #include "core/input.h"
 
-// The part of a board's input that every board shares. No board's buttons or
-// touch panel raises an interrupt the way the firmware reads them, so a timer
-// reads them every few milliseconds, whatever the rest of the firmware is
-// doing, and queues what the readings show as events.
+// A timer samples each board's keys and any polled touch panel every
+// few milliseconds. The Eegoread's touch task uses the same
+// event queue but wakes on an interrupt.
 //
 // A board's input derives from PolledInput. Its Start() sets up what it
 // reads and then calls StartReading(); its Read() takes one reading. A board
@@ -22,10 +21,9 @@
 // and a board that follows a finger on its touch panel gives the finger's
 // events to QueueFinger().
 //
-// Two tasks use an input. ESP-IDF's timer task calls Read(), and with it
-// SampleButtons() and QueueFinger(). The application's task calls Start(),
-// Next() and Stats(). The queue and the counts that Stats() returns are all
-// that the two share.
+// ESP-IDF's timer task calls Read() and SampleButtons(). Either the timer
+// or a board's touch task calls QueueFinger() once StartReading() succeeds.
+// The application's task calls Start(), Next() and Stats().
 
 namespace bn::hw {
 

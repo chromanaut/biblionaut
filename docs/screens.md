@@ -34,7 +34,10 @@ The text viewer and the drawing viewer have no desk: the first chooses its faces
 ## The shell
 
 `reader::Shell` (`reader/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `reader/viewers.h`).
-It owns the desk and the screens that draw at it, and passes each call of the application on to the screen that has the panel.
+The shell owns the desk, the [book shelf](book-shelf.md), the [settings keeper](settings.md) and the screens that use them.
+The shelf holds the list of books and the open bundle, and the keeper holds the saved choices, including the path of the last book.
+Both outlive the screens that use them.
+The shell passes each application call to the screen that has the panel.
 It has one screen, the [book viewer](book-viewer.md), which therefore always has the panel.
 
 The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
@@ -65,4 +68,5 @@ The desk starts once, and the panel stays awake across the change.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
-The book viewer's own tests give it a desk directly (`tests/support/viewer_fixture.h`).
+The book viewer's own tests run the viewer directly inside a shell (`tests/support/viewer_fixture.h`).
+They destroy the shell to close the shelf's files before replacing a book on the simulated card.

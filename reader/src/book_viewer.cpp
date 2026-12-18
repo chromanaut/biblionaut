@@ -11,7 +11,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "core/storage.h"
 #include "draw/font.h"
@@ -182,8 +181,9 @@ constexpr std::string_view kBandNotRedrawn =
 
 }  // namespace
 
-BookViewer::BookViewer(Desk& desk, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       std::string_view defaultLanguage, std::uint16_t margin, const epub::MemoryBudget& budget)
+BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock, core::Storage& storage,
+                       core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
+                       const epub::MemoryBudget& budget)
     : desk_(desk),
       display_(desk.display),
       clock_(clock),
@@ -194,7 +194,8 @@ BookViewer::BookViewer(Desk& desk, core::Clock& clock, core::Storage& storage, c
       fonts_(desk.fonts),
       measure_(desk.measure),
       setting_(desk.setting),
-      shelf_(storage, clock, stream),
+      shelf_(shelf),
+      keeper_(keeper),
       finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
       panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
@@ -265,12 +266,14 @@ void BookViewer::ListBooks(std::uint64_t until) noexcept {
       tourDone_ = true;
       stream_.SendText("book: the tour is done.");
     }
-  } else if (note_ == Note::kNone) {
-    OpenBook(KeptBook());
-  } else {
-    // Closing the menu on a note asked the viewer to retry.
-    RetryBook();
+    return;
   }
+  if (note_ != Note::kNone) {
+    (void)RetrySettings();
+  }
+  // A failed listing can leave us with valid settings but no open book.
+  // Look up the saved path after every complete listing.
+  OpenKeptBook();
 }
 
 std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
@@ -312,22 +315,13 @@ bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept 
   return true;
 }
 
-std::size_t BookViewer::KeptBook() const {
-  const std::string_view kept = keeper_.SavedBook();
-  if (kept.empty()) {
-    return 0;
+void BookViewer::OpenKeptBook() noexcept {
+  const std::string_view path = keeper_.SavedBook();
+  const std::optional<std::size_t> book = shelf_.FindBook(path);
+  if (!book && !path.empty()) {
+    stream_.SendText("book: the book it had open is not on the card: it opens the first");
   }
-  const std::vector<std::string>& names = shelf_.Names();
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    std::string path(BookShelf::kFolder);
-    path += '/';
-    path += names[i];
-    if (path == kept) {
-      return i;
-    }
-  }
-  stream_.SendText("book: the book it had open is not on the card: it opens the first");
-  return 0;
+  OpenBook(book.value_or(0));
 }
 
 ReaderSettings BookViewer::Settings() const {
@@ -374,22 +368,20 @@ bool BookViewer::Choose() noexcept {
   return setting_.Choose(choices_);
 }
 
-void BookViewer::RetryBook() noexcept {
-  std::size_t book = shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0;
-  if (!keeper_.Known()) {
-    // The card may have been absent at startup. Try to recover the saved
-    // book, size, typeface and alignment now that the card is available.
-    const std::optional<ReaderSettings> kept = ReadSettings();
-    if (kept) {
-      // The panel is at rest. Release the startup faces before selecting the
-      // saved typeface or the fallback that worked at startup.
-      fonts_.ReleaseFaces();
-      (void)ChooseKept(kept);
-      finder_.Forget();
-      book = KeptBook();
-    }
+bool BookViewer::RetrySettings() noexcept {
+  if (keeper_.Known()) {
+    return false;
   }
-  OpenBook(book);
+  const std::optional<ReaderSettings> kept = ReadSettings();
+  if (!kept) {
+    return false;
+  }
+  // The panel is at rest. Release the startup faces before selecting the
+  // saved typeface or the fallback that worked at startup.
+  fonts_.ReleaseFaces();
+  (void)ChooseKept(kept);
+  finder_.Forget();
+  return true;
 }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
@@ -737,8 +729,10 @@ bool BookViewer::TakeAsked() noexcept {
         LookForCard();
         if (shelf_.Names().empty()) {
           phase_ = Phase::kListing;
+        } else if (RetrySettings()) {
+          OpenKeptBook();
         } else {
-          RetryBook();
+          OpenBook(shelf_.Book());
         }
         return true;
       }

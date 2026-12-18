@@ -94,6 +94,9 @@ class BookShelf final {
   // publishes names. CancelList() closes the folder and discards the work.
   [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
   void CancelList() noexcept;
+  // The index of the listed EPUB with this exact path. An empty path or
+  // a book absent from the list has no index, even when the list has books.
+  std::optional<std::size_t> FindBook(std::string_view path) const noexcept;
   // The names of the books' EPUBs, in the order the shelf lists them; which
   // book is open, and its EPUB's name; the path of its EPUB; and the path of
   // its bundle.

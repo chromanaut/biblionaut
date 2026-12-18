@@ -160,6 +160,7 @@ In that last case, the count lays some text out in another face than Down does, 
   It also checks the 20 ms deadline between reads, so a slow read can end a turn early.
   A single storage call can take longer than the deadline.
   Presses wait for the complete list, but a request to sleep cancels the listing and closes the directory.
+  After each successful listing with books, the viewer opens the [saved book](settings.md) if the shelf lists it, or the first book otherwise.
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.

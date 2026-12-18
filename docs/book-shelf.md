@@ -1,6 +1,6 @@
 # The book shelf
 
-`reader::BookShelf` (`reader/book_shelf.h`) holds the [book viewer](book-viewer.md)'s books.
+The [shell](screens.md) owns one `reader::BookShelf` (`reader/book_shelf.h`) for the [book viewer](book-viewer.md).
 It lists the EPUBs in the card's `/books` folder, opens the book that the viewer requests from its bundle, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
 
 ## What it does
@@ -11,6 +11,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Each call asks storage for at most one entry, even when the shelf skips that entry.
   While the listing continues, `ListStep()` returns no status and `Names()` stays empty.
   At the end of the folder the shelf closes the directory, publishes the sorted names and returns `kOk`.
+  `FindBook()` looks up an exact EPUB path in the published names without opening a book.
+  It returns the index, including zero for the first book, or no value for an empty or missing path.
+  This also applies when the reader puts the card back and the shelf lists the folder again.
   If the card is absent, the folder is missing or a read fails, `ListStep()` returns the storage error and the shelf lists no books.
   A read failure, a call to `CancelList()` or destruction of the shelf closes an open directory and discards the incomplete list.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.

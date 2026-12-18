@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -167,11 +166,35 @@ TEST(BookViewer, StartsAsItAlwaysHasWhereTheCardHasNoSettingsOrTheyCannotBeRead)
 
   // A card that fails to read them.
   fixture.storage.failReads = true;
-  fixture.viewer.reset();
+  fixture.Stop();
   fixture.sink.received.clear();
   fixture.Start();
   fixture.storage.failReads = false;
   EXPECT_TRUE(fixture.Said("book: the viewer could not read its settings (failed)")) << fixture.AllLines();
+}
+
+TEST(BookViewer, OpensTheSavedBookWhenTheFolderReadSucceedsOnRetry) {
+  Fixture fixture;
+  fixture.Book("a", {Short(12)});
+  fixture.Book("b", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+
+  // The settings were readable even though the folder was not.
+  fixture.storage.failListingAfter = 1;
+  fixture.StartAgain();
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kListFailed);
+  ASSERT_TRUE(fixture.Said("book: its settings are read")) << fixture.AllLines();
+
+  fixture.storage.failListingAfter = -1;
+  ASSERT_TRUE(fixture.Choose({}));
+  ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are read").size(), 1U);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
 }
 
 TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
@@ -223,7 +246,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   // after.
   const auto startFailing = [&fixture] {
     fixture.storage.failReads = true;
-    fixture.viewer.reset();
+    fixture.Stop();
     fixture.sink.received.clear();
     fixture.Start();
     fixture.storage.failReads = false;

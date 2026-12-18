@@ -443,14 +443,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   using Placed = GlyphPanel::Placed;
 
   // `desk` holds the panel and the fonts that the viewer draws with
-  // (reader/desk.h); the viewer's Start() starts it. `defaultLanguage` is the
-  // tag of the application's default language, which the viewer assumes for a
-  // book that names none; both must outlast the viewer. `margin` is the space
+  // (reader/desk.h). The viewer starts it in Start(). The desk, shelf,
+  // settings keeper and default language must outlast the viewer. The viewer
+  // uses `defaultLanguage` for a book that names none. `margin` is the space
   // around the page's text, in pixels, on every side, which Start() limits to
   // MostMargin(). `budget` is the memory budget that the importer imports a
   // chapter with: the device's (epub/memory_budget.h).
-  BookViewer(Desk& desk, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             std::string_view defaultLanguage, std::uint16_t margin,
+  BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock, core::Storage& storage,
+             core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
@@ -723,7 +723,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Read at most this many entries per turn, including hidden files and folders.
   static constexpr std::size_t kListEntries = 16;
   void ListBooks(std::uint64_t until) noexcept;
-  void RetryBook() noexcept;
+  // Open the saved book in a completed, nonempty listing, or the first book.
+  void OpenKeptBook() noexcept;
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
@@ -765,8 +766,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // position `kept` holds, if it holds one. Returns false if the image has
   // no face to lay out text in.
   bool ChooseKept(const std::optional<ReaderSettings>& kept) noexcept;
-  // The book the settings name among the books listed, or the first.
-  std::size_t KeptBook() const;
+  // On retry, return whether the viewer recovered settings it could not
+  // read at startup and should open the book they name.
+  bool RetrySettings() noexcept;
   // Passes the reading choices to the face setting, with the page's text as
   // high as the lines above and below it leave room for. Returns false if
   // the image has no face to lay out text in.
@@ -1130,7 +1132,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // The books, the open book, and where each was left; and when the viewer
   // saves the kept place of the page shown.
-  BookShelf shelf_;
+  BookShelf& shelf_;
   std::uint64_t saveAtUs_ = 0;
 
   // How far showing the screen for sleep has progressed.
@@ -1142,7 +1144,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The reader's settings; and whether the viewer saves them at saveAtUs_,
   // because it has shown a page since it last did, and they may have changed
   // with it.
-  SettingsKeeper keeper_{storage_, clock_, stream_};
+  SettingsKeeper& keeper_;
   bool settingsDue_ = false;
 
   // The panel failed after the viewer started, and the viewer has not started

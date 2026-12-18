@@ -10,17 +10,19 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/memory_budget.h"
+#include "reader/book_shelf.h"
 #include "reader/book_viewer.h"
 #include "reader/desk.h"
 #include "reader/screen.h"
+#include "reader/settings_keeper.h"
 
 namespace bn::reader {
 
 // The screens that the application shows for reading books, as the one Screen
-// that App::Show() takes (docs/screens.md). The shell owns the desk that they
-// draw at (reader/desk.h) and the screens themselves, and passes each call of
-// the application on to the screen that has the panel. So far that is always the
-// book viewer.
+// that App::Show() takes (docs/screens.md). The shell owns the desk, the
+// shelf and the settings keeper that its screens use. It passes each call
+// from the application to the screen that has the panel, currently the book
+// viewer.
 //
 // The desk and the screens are one block of the heap. On a device without PSRAM,
 // the order in which the screens allocate the rest of their memory decides how
@@ -51,6 +53,8 @@ class Shell final : public Screen {
 
  private:
   Desk desk_;
+  BookShelf shelf_;
+  SettingsKeeper keeper_;
   BookViewer book_;
 };
 

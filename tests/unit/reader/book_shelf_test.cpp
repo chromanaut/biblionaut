@@ -255,6 +255,38 @@ TEST(BookShelf, ReportsThatABookWithNoBundleNeedsOneMade) {
   EXPECT_FALSE(fixture.shelf->Opened());
 }
 
+TEST(BookShelf, DistinguishesTheFirstBookFromAnEmptyOrMissingSavedPath) {
+  Fixture fixture;
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
+
+  fixture.storage.Put("/books/b.epub", {1});
+  fixture.storage.Put("/books/a.epub", {1});
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+
+  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
+  EXPECT_EQ(fixture.shelf->FindBook("/books/b.epub"), 1U);
+  EXPECT_FALSE(fixture.shelf->FindBook(""));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/gone.epub"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/elsewhere/a.epub"));
+  EXPECT_FALSE(fixture.shelf->FindBook("/books-a.epub"));
+}
+
+TEST(BookShelf, FindsTheSavedPathOnceTheCardIsBackAndTheListingIsComplete) {
+  Fixture fixture;
+  fixture.storage.Put("/books/a.epub", {1});
+  fixture.storage.TakeOut();
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kAbsent);
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
+
+  fixture.storage.PutBack();
+  ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
+  ASSERT_FALSE(fixture.shelf->ListStep());
+  EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
+}
+
 TEST(BookShelf, PublishesNamesOnlyAfterTheLastEntryAndClosesAnInterruptedListing) {
   Fixture fixture;
   fixture.storage.Put("/books/a.epub", {1});
@@ -284,11 +316,13 @@ TEST(BookShelf, DiscardsAnIncompleteListingAndCanListTheFolderAgain) {
     fixture.storage.failListingAfter = entries;
     EXPECT_EQ(fixture.List(), bn::core::StorageStatus::kFailed);
     EXPECT_TRUE(fixture.shelf->Names().empty());
+    EXPECT_FALSE(fixture.shelf->FindBook("/books/a.epub"));
     EXPECT_EQ(fixture.storage.directoryCloses, 1);
 
     fixture.storage.failListingAfter = -1;
     ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"a.epub", "b.epub"}));
+    EXPECT_EQ(fixture.shelf->FindBook("/books/a.epub"), 0U);
     EXPECT_EQ(fixture.storage.directoryCloses, 2);
   }
 }

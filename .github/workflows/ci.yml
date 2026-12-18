@@ -8,16 +8,21 @@ on:
     # concurrency).
     types: [opened, synchronize, reopened, closed]
 
-# A new run cancels any run in its group that is still in progress. The
-# runs for a pull request share a group keyed by its number, so a push to a
-# pull request cancels the run for its previous push. Closing or merging a
-# pull request starts a run in which GitHub skips every job, so that run
-# only cancels the run in progress. So the project's Mac does not run jobs
-# for a pull request that has already merged (docs/checks.md). A push to
-# main cancels main's run in progress.
+# The runs for a pull request share a group keyed by its number, and a new
+# run cancels the group's run in progress, so a push to a pull request
+# cancels the run for its previous push. Closing or merging a pull request
+# starts a run in which GitHub skips every job, so that run only cancels the
+# run in progress. So the project's Mac does not run jobs for a pull request
+# that has already merged (docs/checks.md).
+#
+# A push to main does not cancel main's run in progress, so that every run
+# that starts on main ends in a result. The new run waits for it. GitHub
+# keeps at most one run waiting in a group, and cancels a waiting run when a
+# newer one arrives, before it starts: the run that waits is always for
+# main's newest commit.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

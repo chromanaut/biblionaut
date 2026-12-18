@@ -165,6 +165,7 @@ Laying out text:
 - [The text viewer](docs/text-viewer.md): the text viewer.
 - [Controls](docs/controls.md): pages of sliders and options that buttons and a finger set, and the controls viewer that shows one.
 - [The book viewer](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces, and builds a book's bundle from its EPUB and imports a chapter when they are needed.
+- [Book input](docs/book-input.md) explains how the viewer queues presses and recognizes a swipe from the top of the page.
 - [The book viewer's menu](docs/book-menu.md): `reader::BookMenu`, which for the book viewer holds the menu's lists and its pages for the text and the front light, and passes each choice to the viewer.
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the EPUBs in `/books`, opens the one requested from its bundle in the reader's hidden folder, and reads and saves where each book was left.
 - [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.

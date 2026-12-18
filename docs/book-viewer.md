@@ -53,6 +53,7 @@ On an X4 or an X3:
 | Confirm | select | Opens the menu | Selects the marked item: opens a list, or chooses an option |
 | Back | back | Does nothing | Goes up one list; from the top list, closes the menu |
 
+[Book input](book-input.md) keeps presses and taps in order until the viewer or its menu takes them.
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 

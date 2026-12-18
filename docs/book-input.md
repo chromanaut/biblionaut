@@ -1,0 +1,30 @@
+# Book input
+
+`reader::BookInput` (`reader/book_input.h`) tracks a finger on the top edge of a page and holds up to sixteen presses or taps in arrival order.
+The [book viewer](book-viewer.md) decides when to take them and which page a press requests.
+The [menu](book-menu.md) interprets a touch using the controls it has shown.
+
+## Following a finger
+
+The viewer calls `FollowEdge()` before passing an event to live controls.
+A finger that starts a swipe on a page still belongs to that gesture when the menu opens.
+The swipe keeps the place and time of the first touch.
+Later moves and the lift produce no further press.
+If a second touch arrives before the first finger has swiped or lifted, the first landing becomes a tap and the second touch still needs handling.
+
+The viewer sends events directly to an active control page when the queue is empty and the panel is working.
+Otherwise `Read()` turns a button press or a landing into a `BookPress`.
+Only a landing on the top edge of a reading page waits for a possible swipe.
+A tap on a failed panel asks the viewer to restart it immediately.
+
+## Waiting for the panel
+
+A full queue keeps its oldest presses and rejects the new one.
+A queued tap retains its coordinates until the viewer takes it for a page, passes it to the menu or hands it to the library.
+When a menu choice changes the items on the screen, the next tap waits for the new items to be shown.
+Clearing queued presses after a panel failure leaves a finger already on the edge free to request a restart when it lifts.
+
+## Tests
+
+`tests/unit/reader/book_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift and a finger still down during a panel failure.
+The viewer and shell tests check the resulting page, menu and library actions.

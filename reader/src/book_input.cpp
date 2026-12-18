@@ -1,0 +1,113 @@
+#include "reader/book_input.h"
+
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+#include "reader/log_line.h"
+
+namespace bn::reader {
+
+void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
+              std::size_t item) noexcept {
+  LogLine line;
+  line.Text(touch.swipe ? "book: a swipe down from " : "book: a touch at ")
+      .Number(touch.across)
+      .Text("/")
+      .Number(touch.down)
+      .Text(" ")
+      .Text(where)
+      .Text(": ")
+      .Text(what);
+  if (item != 0) {
+    line.Text(" ").Number(item);
+  }
+  stream.SendText(line.View());
+}
+
+BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexcept {
+  if (edge_ == Edge::kNone || !core::IsFinger(event.kind)) {
+    return {};
+  }
+  if (event.kind == core::InputEventKind::kTouch) {
+    const bool tap = edge_ == Edge::kLanded;
+    CancelEdge();
+    return tap ? EdgeResult{.press = landing_} : EdgeResult{};
+  }
+  const bool lift = event.kind == core::InputEventKind::kTouchLift;
+  if (edge_ == Edge::kLanded) {
+    if (SwipedDown(landing_.across, landing_.down, event.across, event.down)) {
+      edge_ = lift ? Edge::kNone : Edge::kSwiped;
+      landing_.action = Action::kMenu;
+      landing_.swipe = true;
+      return {.consumed = true, .press = landing_};
+    }
+    if (lift) {
+      CancelEdge();
+      return {.consumed = true, .press = landing_};
+    }
+  } else if (lift) {
+    CancelEdge();
+  }
+  return {.consumed = true, .press = std::nullopt};
+}
+
+std::optional<BookPress> BookInput::Read(const core::InputEvent& event, bool onPage) noexcept {
+  const bool touch = event.kind == core::InputEventKind::kTouch;
+  const Action action = ActionOf(event);
+  if (action == Action::kNone && !touch) {
+    return std::nullopt;
+  }
+  const BookPress press = {.action = action,
+                           .press = {.atUs = event.timeUs, .button = event.button},
+                           .touch = touch,
+                           .across = event.across,
+                           .down = event.down};
+  if (touch && onPage && OnSwipeEdge(event.down)) {
+    edge_ = Edge::kLanded;
+    landing_ = press;
+    return std::nullopt;
+  }
+  return press;
+}
+
+bool BookInput::Push(const BookPress& press) noexcept {
+  if (count_ == kCapacity) {
+    return false;
+  }
+  waiting_[(at_ + count_) % kCapacity] = press;
+  ++count_;
+  return true;
+}
+
+BookPress BookInput::Pop() noexcept {
+  const BookPress oldest = waiting_[at_];
+  at_ = (at_ + 1) % kCapacity;
+  --count_;
+  return oldest;
+}
+
+BookPress BookInput::PopForPage(core::TraceStream& stream) noexcept {
+  BookPress oldest = Pop();
+  if (oldest.touch) {
+    if (!oldest.swipe) {
+      oldest.action = PageTouchAction(oldest.across);
+    }
+    LogTouch(stream, oldest, "on the page", ActionName(oldest.action));
+  }
+  return oldest;
+}
+
+std::optional<core::InputEvent> BookInput::NextInput() noexcept {
+  if (Empty()) {
+    return std::nullopt;
+  }
+  const BookPress next = Pop();
+  return core::InputEvent{.timeUs = next.press.atUs,
+                          .button = next.press.button,
+                          .kind = next.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
+                          .across = next.across,
+                          .down = next.down};
+}
+
+}  // namespace bn::reader

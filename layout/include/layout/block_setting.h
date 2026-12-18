@@ -59,6 +59,8 @@ struct DeclaredPicture {
   epub::StyleLength height = {};
   // What the chapter records about its file, or null if it records nothing.
   const epub::SegmentPicture* file = nullptr;
+  // Whether the line holding the picture takes the block's first-line indent.
+  bool firstLine = true;
 };
 
 // The drop cap that a block begins with: the block's first characters, or a
@@ -122,6 +124,13 @@ inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
 // two up to four times; and three above that. It is none for a picture wider
 // than kWidestDroppedPicture, or of no size.
 std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
+
+// Whether a picture among the words stands on a line of its own, by the size
+// at which the book shows it (BookPictureSize()): where it is at least 1.8
+// times as high as the book's text, as a drop cap of two lines is
+// (DroppedPictureLines()), or wider than kWidestDroppedPicture. A smaller
+// picture stays among the words, and so does a picture of no size.
+bool PictureStandsAlone(const BookPicture& shown) noexcept;
 
 // How many lines a drop cap stands beside, whichever kind it is, by the two
 // rules above.
@@ -235,7 +244,7 @@ class BlockSetting {
   // The measures of a block's drop cap, of letters or a picture.
   virtual void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                               DroppedMeasures& measures) noexcept = 0;
-  // How high the lines of a block that is a picture are.
+  // How high a picture's line is, in a picture block or among the words.
   virtual std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
 
  protected:

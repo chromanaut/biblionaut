@@ -564,6 +564,7 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   flags += line.last ? "l" : "";
   flags += line.beside != 0 ? std::to_string(line.beside) : "";
   flags += line.sameRow ? "r" : "";
+  flags += line.picture ? "p" : "";
   // A line in a row of a table laid out side by side also shows its cell.
   const std::string cell =
       line.room != 0 ? " cell " + std::to_string(line.left) + "+" + std::to_string(line.room) : std::string();
@@ -1040,7 +1041,7 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
         (found->keep ? bn::layout::kLineKept : 0U) | (found->starts ? bn::layout::kLineStarts : 0U) |
         (found->hyphen ? bn::layout::kLineHyphen : 0U) | (found->last ? bn::layout::kLineLast : 0U) |
         (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U) |
-        (found->sameRow ? bn::layout::kLineSameRow : 0U));
+        (found->sameRow ? bn::layout::kLineSameRow : 0U) | (found->picture ? bn::layout::kLinePicture : 0U));
     on.beside = found->beside;
     on.left = found->left;
     on.room = found->room;

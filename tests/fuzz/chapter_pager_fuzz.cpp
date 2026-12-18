@@ -582,6 +582,8 @@ class Giver {
     if (block.capitalEnd == std::string::npos) {
       block.capitalEnd = block.characters.size();
     }
+    block.pictures.push_back(
+        {.at = block.characters.size(), .number = number, .width = StyleLength{}, .height = InPixels(height)});
     Add(std::string_view(&ChapterPager::kPictureByte, 1));
   }
 

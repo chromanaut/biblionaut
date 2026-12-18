@@ -323,8 +323,17 @@ class ParagraphSetter final : private LineSink {
 
   // Ends the line at the current point in the text, as a line feed in the
   // text does, but without adding a byte to the text. Returns true when the
-  // line is ended, and false if the caller must call again.
+  // line is ended, and false if the caller must call again. At the start of a
+  // line, it ends an empty line, as a second line feed in a row does.
   [[nodiscard]] bool EndLine() noexcept;
+  // Whether nothing but spaces has come since the paragraph began or a line
+  // was ended, so that EndLine() would end an empty line. True with no
+  // paragraph begun.
+  bool AtLineStart() const noexcept { return status_ != ParagraphStatus::kOk || (lineStart_ && wordSize_ == 0); }
+
+  // Leading spaces leave the first line free. A line feed counts even
+  // before the breaker has returned the line it ends.
+  bool AtParagraphStart() const noexcept { return AtLineStart() && breaker_.Items() == 0; }
 
   // Ends the paragraph and emits every line not yet emitted. Returns true
   // when the paragraph is finished, and false if the caller must call again.

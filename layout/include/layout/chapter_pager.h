@@ -271,6 +271,9 @@ class ChapterPager final : private TextLineSink {
  public:
   // The byte that stands for a picture among a block's characters.
   static constexpr char kPictureByte = 0x1A;
+  // How many pictures among a block's words stand on lines of their own at
+  // most (PictureStandsAlone()). Those after them stay among the words.
+  static constexpr std::size_t kMostLonePictures = 8;
   // The fewest records for lines that it works with.
   static constexpr std::size_t kMinLines = 8;
   // For how many blocks it remembers what the next block needs, and how many
@@ -415,10 +418,14 @@ class ChapterPager final : private TextLineSink {
     kItems,       // Its items, one after another.
     kCapital,     // Passing a capital that is not dropped to the setter.
     kText,        // Passing the block's text to the setter.
-    // Reading the size of a picture that is the block's drop cap, or that its
-    // lines are as high as.
+    // Reading the size of a picture: one that is the block's drop cap, one
+    // that its lines are as high as, or one among its words.
     kPictureSize,
     kPictureByte,
+    // Ending the line before a picture that stands on a line of its own, and
+    // after it, before whatever comes next (afterLone_).
+    kLoneBefore,
+    kLoneAfter,
     kFinish,      // The setter is returning the last lines.
     kRowHead,     // The head of a block of a row, for where the row ends and how far its cells reach.
     kRowGive,     // Going up: passing each of a row's blocks after its first to the chooser with no line.
@@ -464,6 +471,9 @@ class ChapterPager final : private TextLineSink {
   void TakeHead() noexcept;
   void StepItems() noexcept;
   void GiveSetter(std::string_view& text, std::uint16_t style) noexcept;
+  // Passes the setter the byte that stands for a picture among the words:
+  // on a line of its own, as high as `loneHeight`, where that is not 0.
+  void GivePicture(std::uint16_t loneHeight) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
@@ -630,6 +640,7 @@ class ChapterPager final : private TextLineSink {
   std::uint16_t pictureNumber_ = 0;
   epub::StyleLength pictureWidth_;
   epub::StyleLength pictureHeight_;
+  std::uint32_t blockGiven_ = 0;  // How many bytes of the block the pager has passed to the setter.
   std::uint32_t blockLines_ = 0;
   bool stop_ = false;  // A line showed that no more of the block is wanted.
 
@@ -649,6 +660,32 @@ class ChapterPager final : private TextLineSink {
   ChapterLine held_;
   // The block's end records that the next block continues it.
   bool carriedOn_ = false;
+  // The pictures among the block's words that stand on lines of their own:
+  // where each is among the bytes passed to the setter, and how high its line
+  // is; how many there are, and how many of their lines the setter has
+  // returned. Whether the picture whose byte the pager is passing is one; and
+  // whether the line after the last one is yet to be ended, which the pager
+  // does before the next byte that is neither a space nor a line feed, and
+  // what it then goes on to.
+  struct Lone {
+    std::uint32_t at = 0;
+    std::uint16_t height = 0;
+  };
+  std::array<Lone, kMostLonePictures> lone_{};
+  std::uint8_t lones_ = 0;
+  std::uint8_t lonesLined_ = 0;
+  bool givingLone_ = false;
+  bool endAfterLone_ = false;
+  Feed afterLone_ = Feed::kIdle;
+
+  // Reading the picture directory displaces the reader's text. Remember a
+  // few entries for recurring icons, including absent and unsized files.
+  struct PictureEntry {
+    epub::SegmentPicture file{.number = epub::kSegmentNoPicture};
+    bool found = false;
+  };
+  std::array<PictureEntry, 4> pictures_{};
+  std::uint8_t pictureNext_ = 0;
 
   // Remembered rows of tables.
   std::array<Row, kRowsRemembered> rows_{};

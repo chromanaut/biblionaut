@@ -233,8 +233,11 @@ bool PageDrawer::Step() noexcept {
             CapitalSettled();
           }
           // As the pager laid it out: as high as the picture in a picture block
-          // where it comes first, and as one character otherwise.
-          if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) {
+          // where it comes first, or on a line of its own that is as high as
+          // the picture, and as one character otherwise.
+          if ((head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) ||
+              (lineAt_ < lines_.size() && lines_[lineAt_].block == block_ && lines_[lineAt_].Is(layout::kLinePicture) &&
+               lines_[lineAt_].begin == characters_)) {
             blockSeen_ = true;
             PlacePicture(item);
             break;

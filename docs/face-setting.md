@@ -84,7 +84,8 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A block that is a picture** has lines as high as the document declares the picture, or as high as its declared width makes it, in proportion to the picture's own size.
   Where the document declares both, the picture keeps its own shape and fits within both.
   Where it declares neither, the lines are as high as the picture's own pixels.
-  A picture wider than the block's first line, where the page drawer draws it, is scaled down to that width.
+  A picture wider than its line is scaled down to that width.
+  The same rule applies to a large picture among the words on a line of its own, so the indent affects its size only when it stands on the first line.
   A length in CSS pixels counts as that many of the panel's pixels, as the picture's own pixels do, so that a picture that the document declares at its own size is drawn as one that declares nothing.
   So where the reader's size is above 16 pixels, a picture is smaller beside the text than a browser shows it, whether the document declares its size or not.
   A percentage of the width is of the width of the block's lines, and a percentage of the height counts for nothing, as in CSS, where the block that holds the picture has no height of its own.
@@ -94,6 +95,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The line stays as high as the setting made it: a picture declared 100% wide in a cell of a table of two columns leaves about half of its line blank.
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
+  A large picture among the words, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.
 
 - **Where a block's lines are placed**, for the page drawer that draws them.
   A line begins the block's left margin away from the left edge of the page's text.

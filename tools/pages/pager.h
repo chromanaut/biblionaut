@@ -50,6 +50,7 @@ struct ChapterLine {
   bool last = false;         // It ends its paragraph, or ends at a line end in the text.
   bool overfull = false;     // It is wider than its block's lines may be.
   bool first = false;        // It is its block's first line.
+  bool picture = false;      // It holds nothing but a picture that stands on a line of its own.
   // How many lines beside its block's drop cap there are from this line
   // down, counting this line; 0 for a line that is beside no drop cap.
   std::uint8_t beside = 0;

@@ -459,6 +459,7 @@ For each target, the list below names the code that reads its input, and then wh
   - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above and the marks that its block and the previous block assign it;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
+  - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words;
   - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;

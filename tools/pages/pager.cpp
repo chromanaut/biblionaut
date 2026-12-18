@@ -36,7 +36,8 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
          on.Is(layout::kLineStarts) == line.starts && on.Is(layout::kLineHyphen) == line.hyphen &&
          on.Is(layout::kLineLast) == line.last && on.Is(layout::kLineOverfull) == line.overfull &&
          on.Is(layout::kLineFirst) == line.first && on.beside == line.beside &&
-         on.Is(layout::kLineSameRow) == line.sameRow && on.left == line.left && on.room == line.room;
+         on.Is(layout::kLineSameRow) == line.sameRow && on.Is(layout::kLinePicture) == line.picture &&
+         on.left == line.left && on.room == line.room;
 }
 
 }  // namespace
@@ -175,6 +176,7 @@ bool Pager::Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set) {
       one.first = line.Is(layout::kLineFirst);
       one.beside = line.beside;
       one.sameRow = line.Is(layout::kLineSameRow);
+      one.picture = line.Is(layout::kLinePicture);
       one.left = line.left;
       one.room = line.room;
       one.text = characters.substr(line.begin, line.end - line.begin);

@@ -31,6 +31,10 @@ that the script makes up and `bn-bundle write-chapter` writes:
   - a drop cap that is a picture, where a picture comes first in such a
     block: how many lines stand beside it by the size at which the book
     shows it, and how much narrower its own size makes them;
+  - a picture among the words that stands on a line of its own, by the
+    size at which the book shows it: that its line holds nothing else, is
+    as high as the picture and is marked as such, and that the line before
+    it and the line it is on end there;
   - every page of a chapter, going down from its first line, against the
     pages that this script chooses among those lines by adding up their
     heights over the whole chapter;
@@ -136,6 +140,24 @@ def book_picture(declared_width: tuple, declared_height: tuple, size: tuple | No
         shown = min(from_width, high) if high > 0 else from_width
     shown = max(shown, 1)
     return max((across * shown + down // 2) // down, 1), shown
+
+
+def stands_alone(shown: tuple[int, int]) -> bool:
+    """Whether a picture among the words stands on a line of its own: where it is at least as high as a drop cap of
+    two lines, or wider than one may be. A picture of no size stays among the words."""
+    wide, high = shown
+    return wide != 0 and (wide > 160 or min(high * 1000 // 16, 65535) >= 1800)
+
+
+def picture_line(declared: tuple, size: tuple | None, width: int, height: int) -> int:
+    """How high the made-up rules make a picture's line: as high as the picture, scaled to fit the page's width; or
+    as its declared height; or 100 where nothing is known; and no higher than the page."""
+    line = pixels(declared, width)
+    line = line if line > 0 else 100
+    if size is not None:
+        wide, high = size
+        line = whole(high * (width // 4), wide) if wide > width // 4 else high
+    return held(min(line, height), 1, 65535)
 
 
 def picture_lines(shown: tuple[int, int]) -> int:
@@ -349,12 +371,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["text_line"] = held(line, 1, 65535)
         if made["kind"] == 4 and made["pictures"] and made["pictures"][0][2] == 0:
             picture, declared, _, _ = made["pictures"][0]
-            line = pixels(declared, width)
-            line = line if line > 0 else 100
-            if picture in chapter["sizes"]:
-                wide, high = chapter["sizes"][picture]
-                line = whole(high * (width // 4), wide) if wide > width // 4 else high
-            line = min(line, height)
+            line = picture_line(declared, chapter["sizes"].get(picture), width, height)
         made["picture_line"] = held(line, 1, 65535)
         made["line"] = made["text_line"] if made["picture_beside"] else made["picture_line"]
         most_space = min(share(most_space, height, 65535), 65535)
@@ -432,6 +449,17 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             block["first"] = room - indent if indent < room else room
             block["beside"] = block["capital"] = block["narrower"] = 0
             block["line"] = block["picture_line"]
+    # The pictures among the words that stand on lines of their own, eight at most in a block, by where each is, with
+    # the height of its line: none in a block with a drop cap beside its lines, and not the first picture of a block
+    # that is a picture, whose lines are as high as it.
+    for made in blocks:
+        made["lone"] = {}
+        for picture, declared, at, declared_width in made["pictures"] if not made["beside"] else []:
+            if len(made["lone"]) == 8:
+                break
+            own = chapter["sizes"].get(picture)
+            if not (at == 0 and made["kind"] == 4) and stands_alone(book_picture(declared_width, declared, own)):
+                made["lone"][at] = picture_line(declared, own, width, height)
     return blocks
 
 
@@ -469,7 +497,7 @@ def line_of(printed: bytes) -> dict:
     return {"block": int(block), "begin": int(begin), "end": int(end), "width": int(width), "height": int(height),
             "gap": int(gap), "keep": b"k" in flags, "starts": b"s" in flags, "hyphen": b"h" in flags,
             "last": b"l" in flags, "beside": int(bytes(flag for flag in flags if 0x30 <= flag <= 0x39) or b"0"),
-            "row": b"r" in flags, "cell": cell, "text": unescaped(text)}
+            "row": b"r" in flags, "picture": b"p" in flags, "cell": cell, "text": unescaped(text)}
 
 
 def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list[tuple[dict, list[dict]]]:
@@ -565,6 +593,12 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
         characters = block["characters"]
         # A block laid out by rules other than the made-up ones has no entries for a capital, and no drop cap.
         beside, capital, narrower = block.get("beside", 0), block.get("capital", 0), block.get("narrower", 0)
+        # A picture that stands on a line of its own has a line that holds nothing else and is as high as it.
+        lone = block.get("lone", {})
+        alone = [line["begin"] in lone and line["end"] == line["begin"] + 1 for line in lines]
+        for at in lone:
+            expect(any(line["begin"] == at and line["end"] == at + 1 for line in lines), f"{where}: the picture at "
+                   f"{at} has no line of its own: {[(line['begin'], line['end']) for line in lines]}")
         at = 0
         for index, line in enumerate(lines):
             here = f"{where}, line {index}"
@@ -606,8 +640,11 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             # The last line of a block that has fewer lines than its capital stands beside is also as high as the
             # lines that the block lacks.
             high = block["line"] * (beside - index if index == len(lines) - 1 and index < beside else 1)
+            high = lone[line["begin"]] if alone[index] else high
             expect(line["height"] == min(high, 65535), f"{here}: the line is {line['height']} high, and the block's "
                    f"lines are {block['line']} high")
+            expect(line["picture"] == alone[index], f"{here}: bn-pages marks wrongly whether the line is a picture "
+                   "that stands on a line of its own")
             expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above the line is "
                    f"{line['gap']}")
             # A line in a row laid out side by side is in its cell, and the page chooser counts it as one line
@@ -628,11 +665,13 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect(line["keep"] == (not in_row and kept), f"{here}: bn-pages marks wrongly whether the line is kept")
             expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: bn-pages marks "
                    "wrongly whether the line starts a page")
-            # The last line of its paragraph (a block that continues in the next does not end its paragraph), or
-            # a line that ends at a line end in the text.
+            # The last line of its paragraph (a block that continues in the next does not end its paragraph), a
+            # line that ends at a line end in the text, and a line that a picture on a line of its own ends, or that
+            # such a picture is on.
             asked = b"\n" in characters[line["end"]:len(characters) if final else lines[index + 1]["begin"]]
-            expect(line["last"] == ((final and not carried_on) or asked), f"{here}: bn-pages marks wrongly whether "
-                   "the line is the last of its paragraph")
+            forced = not final and (alone[index] or alone[index + 1])
+            expect(line["last"] == ((final and not carried_on) or asked or forced), f"{here}: bn-pages marks wrongly "
+                   "whether the line is the last of its paragraph")
         expect(not characters[at:].strip(b" \t\r\n"), f"{where}: bn-pages skips text after the block's last line")
         every += lines
     return every
@@ -692,7 +731,8 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
     """The chapter's blocks, with the rows that the made-up rules would lay out side by side but bn-pages laid out in
     order. Each such row must be higher than the page, or have more lines than bn-pages has records for on a page.
     The function checks that from the row's lines on the highest page there may be, where the row is laid out side by
-    side and its lines hold the same characters, taking each line as high as its block's lines are on this page."""
+    side and its lines hold the same characters, taking each line as high as its block's lines are on this page, and
+    a picture that stands on a line of its own as high as its line is on this page."""
     blocks = blocks_of(chapter, width, height, limits=limits)
     rows = {block["row"]["first"]: block["row"] for block in blocks if "row" in block and block["row"]["side"]}
     in_order = frozenset(first for first in rows if printed[first][1][0]["cell"] == (0, 0))
@@ -703,18 +743,21 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
     too_tall = frozenset(first for first in in_order if tall_printed[first][1][0]["cell"] == (0, 0))
     for first in sorted(too_tall):
         # Laid out in order on the highest page as well: each block of the row has at least as many lines as the
-        # widths of its characters, spaces aside, fill in its cell, or in its widest word where that is wider.
+        # widths of its characters, spaces aside, fill in its cell, or in its widest word where that is wider, and a
+        # line for each picture that stands on a line of its own.
         row = rows[first]
         high = least_lines = 0
         for number_in_row in range(row["first"], row["last"] + 1):
             block = tall_blocks[number_in_row]
             characters = block["characters"]
-            set_width = sum(character_width(byte, style) for byte, style in zip(characters, block["styles"])
-                            if byte not in b" \t\r\n")
+            lone = blocks[number_in_row]["lone"]
+            set_width = sum(character_width(byte, style)
+                            for at, (byte, style) in enumerate(zip(characters, block["styles"]))
+                            if byte not in b" \t\r\n" and at not in lone)
             widest = max([sum(character_width(byte, 3) for byte in word) for word in characters.split()] or [0])
             lines = -(-set_width // max(block["cell"][1], widest, 1))
-            least_lines += lines
-            high = max(high, lines * blocks[number_in_row]["line"])
+            least_lines += lines + len(lone)
+            high = max(high, lines * blocks[number_in_row]["line"] + sum(lone.values()))
         expect(high > height or least_lines > max(8, height + 1),
                f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is at least "
                f"{high} high on a page of {height}, in at least {least_lines} lines")
@@ -723,7 +766,8 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
     for first in sorted(in_order - too_tall):
         row = rows[first]
         records = [line for line in tall if row["first"] <= line["block"] <= row["last"]]
-        high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["line"])
+        high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["lone"][line["begin"]]
+                          if line["picture"] else blocks[line["block"]]["line"])
         expect(high > height or len(records) > max(8, height + 1),
                f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is {high} high "
                f"on a page of {height}, in {len(records)} lines")
@@ -1145,18 +1189,24 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     expect([by_block(number)[0]["height"] for number in (9, 10, 11, 12)] == [220, 300, 100, 760], "pictures' heights: "
            f"{[by_block(number)[0]['height'] for number in (9, 10, 11, 12)]}")
     expect(by_block(9)[0]["text"] == bytes([PICTURE]), "a picture that stands by itself is not one character")
-    # A picture among words is one character of its line; and the runs after
-    # it are in the made-up face's second, fourth and third styles.
-    expect(bytes([PICTURE]) in by_block(13)[0]["text"] and sorted(set(blocks[13]["styles"])) == [0, 1, 2, 3],
-           "bn-pages lays out a picture among words wrongly")
+    # A picture among words as large as that one stands on a line of its own,
+    # as high as itself, between the words before it and those after it; and
+    # the runs after it are in the made-up face's second, fourth and third
+    # styles.
+    among = by_block(13)
+    expect([line["text"] for line in among[:2]] == [b"Words, then", bytes([PICTURE])] and among[1]["picture"] and
+           among[1]["height"] == 220 and sorted(set(blocks[13]["styles"])) == [0, 1, 2, 3],
+           f"bn-pages lays out a picture among words wrongly: {among[:3]}")
     expect([line["text"] for line in by_block(14)] == [b"one line", b"and another", b"", b"after an empty one"] and
            all(line["last"] for line in by_block(14)), "bn-pages does not end lines where the text has line ends")
     expect([(line["begin"], line["end"]) for line in by_block(15)] == [(0, 0)], "bn-pages lays out a block of nothing "
            "but spaces wrongly")
     expect([by_block(number)[0]["height"] for number in (16, 17, 18)] == [30, 24, 32], "lines' heights: "
            f"{[by_block(number)[0]['height'] for number in (16, 17, 18)]}")
-    expect(by_block(19)[0]["height"] == 20 and bytes([PICTURE]) in by_block(19)[0]["text"],
-           "a block that is a picture has lines as high as the picture only where the picture comes first")
+    expect([(line["text"], line["height"]) for line in by_block(19)] == [(b"A caption first:", 20),
+                                                                          (bytes([PICTURE]), 220)],
+           "a block that is a picture has lines as high as the picture only where the picture comes first; one after "
+           f"text stands on a line of its own: {by_block(19)}")
     # An em of the reader's 16 pixels is 64 quarters: 192 less in all, and
     # 1,568 hold nine words (1,440) and not ten.
     expect(blocks[20]["rest"] == 1568 and all(len(line["text"].split()) == 9 for line in by_block(20)[:-1]),
@@ -1200,10 +1250,18 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
                blocks[number]["narrower"] == 40 * beside * 2 + 16,
                f"the lines beside a drop cap that is a picture, in block {number}: "
                f"{[(line['beside'], line['width'], line['height'], line['text'][:12]) for line in beside_it[:4]]}")
-    for number in range(first + 3, first + 7):
-        expect(all(line["beside"] == 0 for line in by_block(number)) and
-               by_block(number)[0]["text"].startswith(bytes([PICTURE]) + b"abcd") and by_block(number)[0]["height"] == 20,
-               f"a picture that is not a drop cap stays in its line, in block {number}: {by_block(number)[0]}")
+    # A small picture that is not a drop cap stays in its line, and so does one whose size the chapter does not
+    # record; one wider than a capital, or as high as a capital of two lines, stands on a line of its own.
+    for number, high in ((first + 3, 0), (first + 4, 220), (first + 5, 0), (first + 6, 40)):
+        not_dropped = by_block(number)
+        expect(all(line["beside"] == 0 for line in not_dropped), f"block {number} has a drop cap: {not_dropped[0]}")
+        if high:
+            expect(not_dropped[0]["text"] == bytes([PICTURE]) and not_dropped[0]["picture"] and
+                   not_dropped[0]["height"] == high and not_dropped[1]["text"].startswith(b"abcd"),
+                   f"a picture that is not a drop cap stands on a line of its own, in block {number}: {not_dropped[:2]}")
+        else:
+            expect(not_dropped[0]["text"].startswith(bytes([PICTURE]) + b"abcd") and not_dropped[0]["height"] == 20,
+                   f"a picture that is not a drop cap stays in its line, in block {number}: {not_dropped[0]}")
     expect((by_block(first + 7)[0]["height"], by_block(first + 7)[0]["beside"]) == (220, 0),
            f"a picture too wide to be a drop cap, in a block that is a picture: {by_block(first + 7)[0]}")
 

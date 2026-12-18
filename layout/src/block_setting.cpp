@@ -40,6 +40,15 @@ std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept {
   return DroppedLines(static_cast<std::uint16_t>(std::min<std::uint64_t>(size, 65535)));
 }
 
+bool PictureStandsAlone(const BookPicture& shown) noexcept {
+  if (shown.width == 0) {
+    return false;
+  }
+  const std::uint64_t size = (std::uint64_t{shown.height} * 1000) / kBookTextPixels;
+  return shown.width > kWidestDroppedPicture ||
+         DroppedLines(static_cast<std::uint16_t>(std::min<std::uint64_t>(size, 65535))) != 0;
+}
+
 std::uint8_t DroppedLines(const Capital& capital) noexcept {
   return capital.picture ? DroppedPictureLines(BookPictureSize(*capital.picture)) : DroppedLines(capital.run.size);
 }

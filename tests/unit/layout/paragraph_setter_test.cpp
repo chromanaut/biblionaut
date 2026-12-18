@@ -403,6 +403,42 @@ TEST(ParagraphSetter, EndsALineAtEndLineWithoutAddingAByteOfText) {
   EXPECT_EQ(setter.Text(), 10U);
 }
 
+TEST(ParagraphSetter, IsAtALinesStartUntilAWordComesAndAgainOnceTheLineEnds) {
+  TestMeasure measure = Tens();
+  std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
+  std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
+  ParagraphSetter setter(nodes, records);
+  EXPECT_TRUE(setter.AtLineStart());  // With no paragraph begun.
+  Kept kept;
+  ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 200}, .hyphenPenalty = 0, .hyphenCosts = {}}, measure, kept),
+            ParagraphStatus::kOk);
+  const auto add = [&setter](std::string_view text) {
+    for (int calls = 0; !text.empty() && calls < 100; ++calls) {
+      text.remove_prefix(setter.AddText(text, 0));
+    }
+  };
+  EXPECT_TRUE(setter.AtLineStart());
+  add("  ");
+  EXPECT_TRUE(setter.AtLineStart());  // Spaces at the start of a line are on no line.
+  add("aaa");
+  EXPECT_FALSE(setter.AtLineStart());  // A word, even before it ends.
+  add(" ");
+  EXPECT_FALSE(setter.AtLineStart());
+  int calls = 0;
+  while (!setter.EndLine() && calls < 100) {
+    ++calls;
+  }
+  EXPECT_TRUE(setter.AtLineStart());
+  add("bbb\n");
+  EXPECT_TRUE(setter.AtLineStart());  // A line feed ends a line too.
+  while (!setter.Finish() && calls < 200) {
+    ++calls;
+  }
+  ASSERT_EQ(kept.lines.size(), 2U);
+  EXPECT_EQ(kept.lines[0].end, 5U);
+  EXPECT_EQ(kept.lines[1].begin, 6U);
+}
+
 // ---- Breaking words ----
 
 TEST(ParagraphSetter, BreaksAWordWhereTheHyphenatorAllowsAndShowsAHyphen) {

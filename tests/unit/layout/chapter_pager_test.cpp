@@ -331,6 +331,8 @@ HandBlock HandBlockOf(const TestBlock& block) {
       if (hand.capitalEnd == std::string::npos) {
         hand.capitalEnd = hand.characters.size();
       }
+      hand.pictures.push_back(
+          {.at = hand.characters.size(), .number = piece.picture, .width = piece.width, .height = piece.height});
       hand.characters += ChapterPager::kPictureByte;
       hand.runs.emplace_back(hand.characters.size(), run);
     }
@@ -1362,6 +1364,105 @@ TEST(ChapterPager, PassesAPictureAmongWordsToTheSetterAsOneCharacter) {
   EXPECT_EQ(one[0].width, picture);
 }
 
+// A paragraph of these pieces.
+TestBlock ParagraphOf(std::vector<Piece> pieces) {
+  TestBlock block;
+  block.pieces = std::move(pieces);
+  return block;
+}
+
+TEST(ChapterPager, GivesALargePictureAmongTheWordsALineOfItsOwn) {
+  PagerFixture f;
+  // Picture 1 is 300 wide, more than ten times a book's text, and as high as
+  // its line is; picture 7 is 10 by 10, small.
+  f.Write({ParagraphOf({Words("Before the picture, "), Picture(1), Words(" and a caption after it.")}),
+           ParagraphOf({Picture(1), Words(" A caption.")}), ParagraphOf({Words("Words, then"), Picture(1)}),
+           ParagraphOf({Picture(1), Words("\nA caption")}), ParagraphOf({Picture(1), Picture(1)}),
+           ParagraphOf({Words("word"), Picture(1), Words("word")}), ParagraphOf({Words("a "), Picture(7), Words(" b")}),
+           ParagraphOf({Picture(1), Picture(7), Words(" after")})},
+          {{1, {300, 200}}, {7, {10, 10}}});
+  // Each line as its first and last characters, its height, and whether it
+  // holds nothing but a picture.
+  struct Seen {
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+    std::uint16_t height = 0;
+    bool picture = false;
+    bool last = false;
+    bool operator==(const Seen&) const = default;
+  };
+  const auto seen = [&f](std::uint32_t block) {
+    std::vector<Seen> lines;
+    for (const ChapterLine& line : f.LinesOf(block)) {
+      lines.push_back({.begin = line.begin,
+                       .end = line.end,
+                       .height = line.height,
+                       .picture = line.Is(bn::layout::kLinePicture),
+                       .last = line.Is(bn::layout::kLineLast)});
+    }
+    return lines;
+  };
+  // Between words: the line before it ends at it, without its space, and is
+  // not justified, as at a line feed; and the caption begins a line.
+  EXPECT_EQ(seen(0),
+            (std::vector<Seen>{{0, 19, 20, false, true}, {20, 21, 200, true, true}, {22, 45, 20, false, true}}));
+  // At the start of a paragraph, and at its end: no empty line before or after.
+  EXPECT_EQ(seen(1), (std::vector<Seen>{{0, 1, 200, true, true}, {2, 12, 20, false, true}}));
+  EXPECT_EQ(seen(2), (std::vector<Seen>{{0, 11, 20, false, true}, {11, 12, 200, true, true}}));
+  // Before a line feed, which ends its line anyway, and before another such
+  // picture.
+  EXPECT_EQ(seen(3), (std::vector<Seen>{{0, 1, 200, true, true}, {2, 11, 20, false, true}}));
+  EXPECT_EQ(seen(4), (std::vector<Seen>{{0, 1, 200, true, true}, {1, 2, 200, true, true}}));
+  // Inside a word, which it ends.
+  EXPECT_EQ(seen(5), (std::vector<Seen>{{0, 4, 20, false, true}, {4, 5, 200, true, true}, {5, 9, 20, false, true}}));
+  // A small picture stays among the words, also straight after a large one.
+  EXPECT_EQ(seen(6), (std::vector<Seen>{{0, 5, 20, false, true}}));
+  EXPECT_EQ(seen(7), (std::vector<Seen>{{0, 1, 200, true, true}, {1, 8, 20, false, true}}));
+  // Each block's lines are those that the reference works out.
+  const Lines hand = LinesByHand(f.chapter, f.sizes, f.rules);
+  for (std::uint32_t block = 0; block < 8; ++block) {
+    Lines want;
+    for (const ChapterLine& line : hand) {
+      if (line.block == block) {
+        want.push_back(line);
+      }
+    }
+    const Lines got = f.LinesOf(block);
+    ASSERT_EQ(got.size(), want.size()) << "block " << block;
+    for (std::size_t i = 0; i < got.size(); ++i) {
+      const std::string which = "block " + std::to_string(block) + ", line " + std::to_string(i);
+      EXPECT_EQ(got[i].begin, want[i].begin) << which;
+      EXPECT_EQ(got[i].end, want[i].end) << which;
+      EXPECT_EQ(got[i].width, want[i].width) << which;
+      EXPECT_EQ(got[i].height, want[i].height) << which;
+      EXPECT_EQ(got[i].flags, want[i].flags) << which;
+    }
+  }
+}
+
+TEST(ChapterPager, GivesNoMoreThanEightPicturesOfABlockLinesOfTheirOwn) {
+  PagerFixture f;
+  std::vector<Piece> pieces;
+  for (int picture = 0; picture < 9; ++picture) {
+    pieces.push_back(Words("ab "));
+    pieces.push_back(Picture(1));
+    pieces.push_back(Words(" "));
+  }
+  pieces.push_back(Words("cd"));
+  f.Write({ParagraphOf(pieces)}, {{1, {300, 200}}});
+  const Lines lines = f.LinesOf(0);
+  const auto alone =
+      std::ranges::count_if(lines, [](const ChapterLine& line) { return line.Is(bn::layout::kLinePicture); });
+  EXPECT_EQ(alone, static_cast<std::ptrdiff_t>(ChapterPager::kMostLonePictures));
+  // The ninth, the block's 44th character, is among the words of its last
+  // line, which follows the eighth's line.
+  ASSERT_EQ(lines.size(), 17U);
+  EXPECT_EQ(lines.back().begin, 40U);
+  EXPECT_EQ(lines.back().end, 47U);
+  EXPECT_EQ(lines.back().height, 20);
+  EXPECT_FALSE(lines.back().Is(bn::layout::kLinePicture));
+}
+
 TEST(ChapterPager, AsksTheSettingToMeasureEachRunOfABlock) {
   PagerFixture f;
   TestBlock block = Paragraph("aa ");
@@ -1635,8 +1736,11 @@ TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) 
   PagerFixture f(512);
   f.rules.width = given.width;
   f.pageHeight = given.pageHeight;
+  // Pictures 1 and 4 are wider than ten times a book's text, so they stand on
+  // lines of their own, and low enough that the rows that hold them fit a
+  // page; picture 7 stays among the words.
   f.Write(WithTables(MadeUpChapter(given.seed, given.blocks), given.seed),
-          {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
+          {{1, {300, 60}}, {4, {800, 80}}, {7, {10, 10}}});
   const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, given.pageHeight, f.records.size());
   const Lines& units = hand.units;
   const std::uint32_t blocks = f.Blocks();
@@ -2993,13 +3097,32 @@ TEST(ChapterPager, LaysOutAPictureThatIsNotDroppedAsAnyOtherPicture) {
       EXPECT_EQ(int{with[i].beside}, 0) << what;
     }
   }
-  // In a block that is a picture, the lines are as high as the picture.
+  // In a block that is a picture, the lines are as high as the picture; in a
+  // paragraph, a picture that is not dropped and is large enough stands on a
+  // line of its own, as high as itself, and one of no size stays among the
+  // words.
   EXPECT_EQ(f.LinesOf(6)[0].height, 300);
-  EXPECT_EQ(f.LinesOf(4)[0].height, 20);
+  const Lines wide = f.LinesOf(4);
+  EXPECT_EQ(wide[0].height, 300);
+  EXPECT_TRUE(wide[0].Is(bn::layout::kLinePicture));
   // The pager asks about a picture only in a block whose record states a drop
   // cap.
   EXPECT_EQ(f.rules.droppedPicturesAsked, 6);
   EXPECT_EQ(f.pager.CapitalsDropped(), 0U);
+  EXPECT_EQ(f.LinesOf(1)[0].height, 90);
+  const Lines unknown = f.LinesOf(3);
+  EXPECT_EQ(unknown[0].height, 20);
+  EXPECT_FALSE(unknown[0].Is(bn::layout::kLinePicture));
+}
+
+TEST(ChapterPager, LeavesALargePictureAmongTheWordsOfABlockWithADroppedCapital) {
+  PagerFixture f;
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he start "), Picture(1), Words(" and the end.")})},
+          {{1, {300, 200}}});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(int{lines[0].beside}, 3);
+  EXPECT_TRUE(std::ranges::none_of(lines, [](const ChapterLine& line) { return line.Is(bn::layout::kLinePicture); }));
 }
 
 TEST(ChapterPager, LeavesAPictureThatComesAfterACharacterInItsLine) {

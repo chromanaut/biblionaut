@@ -29,6 +29,9 @@ inline constexpr std::uint8_t kLineFirst = 1U << 5U;     // It is its block's fi
 // It is in the same row of a table as the line before it, and the page
 // chooser counts the two as one line. Its `top` is still its own.
 inline constexpr std::uint8_t kLineSameRow = 1U << 6U;
+// It holds nothing but a picture among the words that stands on a line of its
+// own (PictureStandsAlone()), and is as high as the picture.
+inline constexpr std::uint8_t kLinePicture = 1U << 7U;
 
 // One line of a chapter. 32 bytes.
 struct ChapterLine {

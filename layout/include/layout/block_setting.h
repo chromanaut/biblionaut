@@ -123,6 +123,13 @@ inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
 // than kWidestDroppedPicture, or of no size.
 std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
 
+// Whether a picture among the words stands on a line of its own, by the size
+// at which the book shows it (BookPictureSize()): where it is at least 1.8
+// times as high as the book's text, as a drop cap of two lines is
+// (DroppedPictureLines()), or wider than kWidestDroppedPicture. A smaller
+// picture stays among the words, and so does a picture of no size.
+bool PictureStandsAlone(const BookPicture& shown) noexcept;
+
 // How many lines a drop cap stands beside, whichever kind it is, by the two
 // rules above.
 std::uint8_t DroppedLines(const Capital& capital) noexcept;

@@ -94,6 +94,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The line stays as high as the setting made it: a picture declared 100% wide in a cell of a table of two columns leaves about half of its line blank.
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
+  A large picture among the words, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.
 
 - **Where a block's lines are placed**, for the page drawer that draws them.
   A line begins the block's left margin away from the left edge of the page's text.

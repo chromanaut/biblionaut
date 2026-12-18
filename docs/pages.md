@@ -137,6 +137,7 @@ Its lines follow, one to a line of output, each with:
   - `l`: the last line of its paragraph, or a line that the text forces to end;
   - a number: how many lines beside a drop cap there are from this line down;
   - `r`: in the same row of a table as the line before, so the page chooser counts the two as one line;
+  - `p`: a picture among the words that stands on a line of its own, as high as the picture;
   - `-`: none of these;
 - for a line of a table row laid out side by side, `cell` and then where its block's lines begin in its cell and how wide they may be (`left+width`, in quarters of a pixel);
 - after a bar, its text.

@@ -546,19 +546,48 @@ TEST(BookViewer, DrawsAPictureThatIsADropCapAtTheRightOfABlockReadFromRightToLef
   EXPECT_EQ(third.back() + 15, kMargin + 192);
 }
 
-TEST(BookViewer, LeavesAPictureThatIsTooWideToBeADropCapInItsLine) {
+// A book whose one chapter is `blocks`, with a first picture of `width` by
+// `height` pixels.
+void PutBookOfPicture(Fixture& fixture, std::uint16_t width, std::uint16_t height,
+                      const std::vector<BookBlock>& blocks) {
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(width, height)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = blocks}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+}
+
+TEST(BookViewer, GivesAPictureTooWideToBeADropCapALineOfItsOwn) {
   Fixture fixture;
-  // The chapter records the picture as 200 pixels wide.
-  PutBookWithAPicture(fixture, DroppingAPicture(200, 300, 12));
+  // 180 pixels wide, wider than a drop cap may be, so it stands on a line as
+  // high as itself, at the margin, and the paragraph's words begin below it.
+  PutBookOfPicture(fixture, 180, 60, {DroppingAPicture(180, 60, 12)});
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
-  // No line is narrower: the second begins at the margin, and the first with
-  // the mark for the picture, which is one glyph more than the words' letters.
-  EXPECT_LT(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + 40);
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin);
-  EXPECT_EQ(fixture.viewer->Glyphs().size(), 25U);
-  EXPECT_EQ(PictureTop(fixture, kMargin, 40, 60), -1);
+  EXPECT_EQ(PictureTop(fixture, kMargin, 180, 60), kMargin) << fixture.AllLines();
+  const std::vector<int> below = fixture.LeftsAt(kMargin + 60 + 26 - 15);
+  ASSERT_FALSE(below.empty()) << fixture.AllLines();
+  EXPECT_EQ(below.front(), kMargin);
+  // Every glyph of the page is a letter of the words.
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 24U);
+  EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
+}
+
+TEST(BookViewer, DrawsALargePictureAmongTheWordsOnALineOfItsOwnWithItsCaptionBelowIt) {
+  Fixture fixture;
+  BookBlock paragraph;
+  paragraph.pieces = {BookText("xx xx "), BookPicture(0, 180, 60), BookText(" xx")};
+  PutBookOfPicture(fixture, 180, 60, {paragraph});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  // The words before it on the first line; the picture, as high as itself,
+  // below them; and the caption on the line below that.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{kMargin, kMargin + 15, kMargin + 38, kMargin + 53}));
+  EXPECT_EQ(PictureTop(fixture, kMargin, 180, 60), kMargin + 36) << fixture.AllLines();
+  EXPECT_EQ(fixture.LeftsAt(kMargin + 36 + 60 + 26 - 15), (std::vector<int>{kMargin, kMargin + 15}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
+  EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
 }
 
 TEST(BookViewer, CountsAPictureThatIsADropCapAsNotPlacedWhereThePageHasEightAlready) {

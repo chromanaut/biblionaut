@@ -81,6 +81,21 @@ TEST(DroppedPictureLines, AreALettersForThePicturesHeightAndNoneForAPictureWider
   EXPECT_EQ(DroppedPictureLines({.width = 0, .height = 0}), 0);
 }
 
+TEST(PictureStandsAlone, ForAPictureAsHighAsATwoLineDropCapOrWiderThanTenTimesTheText) {
+  using bn::layout::PictureStandsAlone;
+  // 28 pixels are 1.75 times a book's 16, and 29 are 1.81 times.
+  EXPECT_FALSE(PictureStandsAlone({.width = 14, .height = 14}));
+  EXPECT_FALSE(PictureStandsAlone({.width = 28, .height = 28}));
+  EXPECT_TRUE(PictureStandsAlone({.width = 10, .height = 29}));
+  EXPECT_TRUE(PictureStandsAlone({.width = 75, .height = 75}));
+  EXPECT_TRUE(PictureStandsAlone({.width = 10, .height = 4000000}));
+  EXPECT_FALSE(PictureStandsAlone({.width = 160, .height = 10}));
+  EXPECT_TRUE(PictureStandsAlone({.width = 161, .height = 10}));
+  // A picture of no size stays among the words.
+  EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 0}));
+  EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 300}));
+}
+
 // Limits for these tests alone, none of them the reader's defaults.
 constexpr bn::layout::SpacingLimits kLimits{
     .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};

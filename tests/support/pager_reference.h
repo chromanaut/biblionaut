@@ -13,6 +13,7 @@
 #include "epub/style_values.h"
 #include "layout/block_setting.h"
 #include "layout/chapter_lines.h"
+#include "layout/chapter_pager.h"
 #include "layout/line_breaker.h"
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
@@ -34,6 +35,15 @@
 
 namespace bn::test {
 
+// A picture among a block's characters: where it is, its number among the
+// book's pictures, and the width and height that it declares.
+struct HandPicture {
+  std::size_t at = 0;
+  std::uint16_t number = 0;
+  epub::StyleLength width;
+  epub::StyleLength height;
+};
+
 // A block, as the test passed it to the segment writer.
 struct HandBlock {
   epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
@@ -50,6 +60,8 @@ struct HandBlock {
   std::uint16_t picture = 0;
   epub::StyleLength pictureWidth;
   epub::StyleLength pictureHeight;
+  // Every picture among its characters, the first one included.
+  std::vector<HandPicture> pictures;
   // Where a drop cap at the block's start can extend no further: the first
   // picture, or the first style item that has characters before it. And the
   // last style item that has no characters before it, which a drop cap stands
@@ -173,22 +185,82 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (setter.Begin(settings, face, gathered) != layout::ParagraphStatus::kOk) {
       return false;
     }
+    // The pictures among the words that stand on lines of their own, by where
+    // each is, with the height of its line: as many of them as the pager
+    // allows, in no block with a drop cap beside its lines, and not a block's
+    // first picture where the block is a picture and its lines are as high
+    // as that picture.
+    std::map<std::size_t, std::uint16_t> lone;
+    for (const HandPicture& picture : block.pictures) {
+      if (beside != 0 || lone.size() == layout::ChapterPager::kMostLonePictures) {
+        break;
+      }
+      if (picture.at == 0 && block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture) {
+        continue;
+      }
+      epub::SegmentPicture itsSize;
+      const auto known = sizes.find(picture.number);
+      if (known != sizes.end()) {
+        itsSize = {
+            .number = picture.number, .width = known->second.first, .height = known->second.second, .sized = true};
+      }
+      const layout::DeclaredPicture declared{
+          .width = picture.width, .height = picture.height, .file = known != sizes.end() ? &itsSize : nullptr};
+      if (layout::PictureStandsAlone(layout::BookPictureSize(declared))) {
+        lone[picture.at] = std::max<std::uint16_t>(rules.PictureHeight(head, declared), 1);
+      }
+    }
     // Before a block's first style item, its text is in the style of no item.
     layout::RunMeasures run;
     rules.MeasureRun(head, epub::RunStyle{}, run);
     setter.UseHyphenator(run.hyphenator);
+    // The setter receives the text in runs, and a picture that stands on a
+    // line of its own with the line ended before it, unless nothing is on
+    // that line yet, and after it, before the next byte that is neither a
+    // space nor a line feed.
+    const auto give = [&setter](std::string_view text, std::uint16_t style) {
+      while (!text.empty()) {
+        text.remove_prefix(setter.AddText(text, style));
+      }
+    };
+    const auto endLine = [&setter] {
+      while (!setter.EndLine()) {
+      }
+    };
+    const std::string_view characters = block.characters;
     std::size_t from = droppedBytes;
+    bool endDue = false;
     for (const auto& [end, style] : block.runs) {
       rules.MeasureRun(head, style, run);
       setter.UseHyphenator(run.hyphenator);
-      if (end <= from) {
-        continue;
+      while (from < end) {
+        const auto next = lone.lower_bound(from);
+        std::size_t stop = next != lone.end() && next->first < end ? next->first : end;
+        for (std::size_t at = from; endDue && at < stop; ++at) {
+          if (!layout::ParagraphSetter::IsSpace(characters[at])) {
+            stop = at;
+          }
+        }
+        give(characters.substr(from, stop - from), run.style);
+        from = stop;
+        if (from == end) {
+          break;
+        }
+        if (endDue) {
+          endDue = false;
+          if (characters[from] != '\n') {
+            endLine();
+          }
+        }
+        if (next != lone.end() && next->first == from) {
+          if (!setter.AtLineStart()) {
+            endLine();
+          }
+          give(characters.substr(from, 1), run.style);
+          ++from;
+          endDue = true;
+        }
       }
-      std::string_view text = std::string_view(block.characters).substr(from, end - from);
-      while (!text.empty()) {
-        text.remove_prefix(setter.AddText(text, run.style));
-      }
-      from = end;
     }
     // A block that the next block continues ends no paragraph: the setter lays
     // out its last line as it lays out any other.
@@ -214,6 +286,10 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       std::uint32_t flags = (line.hyphen ? std::uint32_t{layout::kLineHyphen} : 0U) |
                             (line.last ? std::uint32_t{layout::kLineLast} : 0U) |
                             (line.overfull ? std::uint32_t{layout::kLineOverfull} : 0U);
+      if (const auto alone = lone.find(line.begin); alone != lone.end() && line.end == line.begin + 1) {
+        made.height = alone->second;
+        flags |= std::uint32_t{layout::kLinePicture};
+      }
       if (i == 0) {
         made.gap = carries
                        ? std::uint16_t{0}

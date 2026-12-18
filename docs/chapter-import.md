@@ -232,6 +232,7 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   It leaves a picture that a link holds in its line, unless the picture begins its block.
   It leaves a picture that shares its line with anything in that line: with text, such as a caption, or with another picture.
   The importer does not know a picture's size while it reads the text, so it cannot tell a large picture that shares its line from a small one that belongs there.
+  The pager, which reads the size, gives a large one a line of its own as it lays out the block ([The chapter pager](chapter-pager.md)).
 
 To know that a block holds nothing but its picture, or that a picture is alone on its line, the importer holds the picture back until what follows settles the question ([What the importer holds back](#what-the-importer-holds-back)).
 

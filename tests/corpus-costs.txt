@@ -453,21 +453,21 @@ gutenberg/pg28885-images-3.epub: import: read back: 102 reads of 408 KB.
 gutenberg/pg28885-images-3.epub: import: characters: 93 in 3 rows.
 gutenberg/pg28885-images-3.epub: pages: 15 chapters of 15 documents, 1007 blocks, 165661 characters.
 gutenberg/pg28885-images-3.epub: pages: opened: 5 reads; its chapters: 31 reads.
-gutenberg/pg28885-images-3.epub: pages: down: 133 pages, 3749 lines, 0 cut short, 46 lines at the most; checksum dcaa0bf5.
-gutenberg/pg28885-images-3.epub: pages: down: 173 reads of 692 KB.
-gutenberg/pg28885-images-3.epub: pages: down: 1131 blocks set, 0 heads read, 15 found by the index, 151 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: down: 203095 characters set for 163276 shown, 166856 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: down: 208695 steps, 5122 calls of the reader and 203530 of the setter, 4664 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: up: 133 pages, 3966 lines, 0 cut short, 46 lines at the most; checksum 71f440f8.
-gutenberg/pg28885-images-3.epub: pages: up: 592 reads of 2368 KB.
-gutenberg/pg28885-images-3.epub: pages: up: 2271 blocks set, 1069 heads read, 26 found by the index, 2254 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: up: 401940 characters set for 172445 shown, 330293 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: up: 414222 steps, 11467 calls of the reader and 402685 of the setter, 9340 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: entered: 133 pages, 3749 lines, 0 cut short, 46 lines at the most; checksum dcaa0bf5.
-gutenberg/pg28885-images-3.epub: pages: entered: 460 reads of 1840 KB.
-gutenberg/pg28885-images-3.epub: pages: entered: 1269 blocks set, 119 heads read, 133 found by the index, 294 by a place kept, 40 read through.
-gutenberg/pg28885-images-3.epub: pages: entered: 240821 characters set for 163276 shown, 197687 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: entered: 247763 steps, 6210 calls of the reader and 241508 of the setter, 5595 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: down: 142 pages, 3750 lines, 0 cut short, 46 lines at the most; checksum 380d799f.
+gutenberg/pg28885-images-3.epub: pages: down: 229 reads of 916 KB.
+gutenberg/pg28885-images-3.epub: pages: down: 1146 blocks set, 0 heads read, 15 found by the index, 160 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: down: 206825 characters set for 163275 shown, 169952 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: down: 212408 steps, 5250 calls of the reader and 207115 of the setter, 4772 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: up: 142 pages, 3903 lines, 0 cut short, 46 lines at the most; checksum 530b945d.
+gutenberg/pg28885-images-3.epub: pages: up: 662 reads of 2648 KB.
+gutenberg/pg28885-images-3.epub: pages: up: 2245 blocks set, 1068 heads read, 26 found by the index, 2274 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: up: 401532 characters set for 170521 shown, 329928 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: up: 413875 steps, 11459 calls of the reader and 402352 of the setter, 9321 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: entered: 142 pages, 3750 lines, 0 cut short, 46 lines at the most; checksum 380d799f.
+gutenberg/pg28885-images-3.epub: pages: entered: 554 reads of 2216 KB.
+gutenberg/pg28885-images-3.epub: pages: entered: 1299 blocks set, 128 heads read, 142 found by the index, 324 by a place kept, 52 read through.
+gutenberg/pg28885-images-3.epub: pages: entered: 248281 characters set for 163275 shown, 203879 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: entered: 255279 steps, 6550 calls of the reader and 248678 of the setter, 5810 lines taken in.
 
 gutenberg/pg4300-images-3.epub: import: bundle: 21 documents, 4 pictures, 87 entries of the contents; package a28c7cef, directory 017708ef.
 gutenberg/pg4300-images-3.epub: import: opened: 4 reads of 14 KB.
@@ -1384,20 +1384,20 @@ standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 row
 standard-ebooks/herman-melville_moby-dick.epub: pages: 145 chapters of 145 documents, 3104 blocks, 1229523 characters.
 standard-ebooks/herman-melville_moby-dick.epub: pages: opened: 8 reads; its chapters: 294 reads.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 04e9c38a.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 761 reads of 3043 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 763 reads of 3051 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 3684 blocks set, 0 heads read, 145 found by the index, 581 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1722699 characters set for 1214006 shown, 1428651 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1685542 steps, 19151 calls of the reader and 1666367 of the setter, 31410 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1685543 steps, 19152 calls of the reader and 1666367 of the setter, 31410 lines taken in.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25661 lines, 0 cut short, 47 lines at the most; checksum d4e61a1b.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2895 reads of 11577 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2899 reads of 11593 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 7548 blocks set, 3094 heads read, 154 found by the index, 7217 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3478344 characters set for 1336614 shown, 2884860 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406020 steps, 41963 calls of the reader and 3364010 of the setter, 63410 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406022 steps, 41965 calls of the reader and 3364010 of the setter, 63410 lines taken in.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 04e9c38a.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2135 reads of 8537 KB.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2137 reads of 8545 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 4409 blocks set, 577 heads read, 722 found by the index, 1303 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2220640 characters set for 1214006 shown, 1841073 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2174655 steps, 24803 calls of the reader and 2149825 of the setter, 39760 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2174656 steps, 24804 calls of the reader and 2149825 of the setter, 39760 lines taken in.
 
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: bundle: 65 documents, 5 pictures, 65 entries of the contents; package 33601657, directory 2d5e2a3c.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: opened: 5 reads of 12 KB.

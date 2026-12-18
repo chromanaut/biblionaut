@@ -58,6 +58,7 @@ class FakeDisplay final : public hw::PlaneController {
   [[nodiscard]] bool Start() noexcept override {
     calls.push_back({.op = Op::kStart});
     started = present;
+    failed = false;
     busy = false;  // Starting a panel stops whatever it was doing.
     powered = false;
     if (present) {
@@ -182,6 +183,7 @@ class FakeDisplay final : public hw::PlaneController {
   }
 
   bool Busy() noexcept override { return busy; }
+  bool Failed() const noexcept override { return failed; }
 
   [[nodiscard]] bool PowerOff() noexcept override {
     if (!started || busy) {
@@ -203,6 +205,9 @@ class FakeDisplay final : public hw::PlaneController {
       return false;
     }
     calls.push_back({.op = Op::kSleep});
+    if (failSleep) {
+      return false;
+    }
     started = false;
     powered = false;
     return true;
@@ -245,6 +250,8 @@ class FakeDisplay final : public hw::PlaneController {
   bool started = false;
   bool powered = false;  // The drive voltages are on.
   bool busy = false;
+  bool failed = false;
+  bool failSleep = false;
   bool failWrites = false;
   bool readable = true;  // ReadRows() works.
   int reads = 0;         // Bands read back.

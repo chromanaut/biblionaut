@@ -248,7 +248,10 @@ bool PlanePanel::Sleep() noexcept {
     phase_ = Phase::kPoweringOff;
     return false;
   }
-  const bool slept = controller_.Sleep();
+  if (!controller_.Sleep()) {
+    Fail();
+    return false;
+  }
   started_ = false;
   phase_ = Phase::kIdle;
   showing_ = nullptr;
@@ -256,7 +259,7 @@ bool PlanePanel::Sleep() noexcept {
   memory_ = {kUnknown, kUnknown};
   shown_ = kUnknown;
   powered_ = false;
-  return slept;
+  return true;
 }
 
 void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
@@ -682,13 +685,18 @@ void PlanePanel::Done() noexcept {
 }
 
 bool PlanePanel::ControllerFree(std::uint64_t now) noexcept {
-  if (!controller_.Busy()) {
-    return true;
+  if (controller_.Busy()) {
+    if (now - waitSinceUs_ > kGiveUpUs) {
+      Fail();
+    }
+    return false;
   }
-  if (now - waitSinceUs_ > kGiveUpUs) {
+  // Busy() can fail while sending the next command of a refresh.
+  if (controller_.Failed()) {
     Fail();
+    return false;
   }
-  return false;
+  return true;
 }
 
 void PlanePanel::Changed() noexcept {

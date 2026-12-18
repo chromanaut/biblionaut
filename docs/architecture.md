@@ -99,11 +99,11 @@ The first task writes the work and hands it over; the worker receives it, does t
 Each side touches the shared memory only while it holds the work.
 The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
 
-The X4's and the X3's drivers pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
+The panel drivers of the X4, the X3 and the Eegoread A4 pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
 The handler that claims the end also wakes the loop, which continues with the panel at once instead of at the end of its pause.
-Both drivers' handlers call one function for this (`hw/xteink/busy_end.h`), so neither can leave out a step that the other takes.
+The three drivers' handlers call one function for this (`hw/esp32/busy_end.h`), so none can leave out a step that another takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
 Each record names the task that made it by a small number.

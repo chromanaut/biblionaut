@@ -5,8 +5,8 @@ The two are one board: the A4 has a front light, and the Lite has none.
 One firmware, built as a separate board, runs on both: `tools/idf --board eegoreada4` ([Other boards](building.md#other-boards)).
 Its code is in `hw/eegoreada4`.
 
-The firmware drives the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports and the fonts partition.
-It does not drive the panel, the touch panel or the light yet: drawing code finds a panel that fails to start ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
+The firmware drives the panel, the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports and the fonts partition.
+It does not drive the touch panel or the light yet ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
 
 The maker publishes no schematic.
 The pins and parts in this document are those of FreeInk's notes on the A4, checked against what the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite (`THIRD_PARTY.md`).
@@ -58,7 +58,7 @@ Either of the two will do, because an older unit has no gauge, and the touch con
 When it finds the board, the firmware drives GPIO4 high, which keeps the board's power on, and GPIO6 to the level its kind of unit needs.
 It then releases any hold on the two pins.
 The maker's firmware holds pins as it sleeps, and a hold outlasts a restart of the processor.
-The firmware leaves the panel's pins alone.
+Detection leaves the panel's pins alone.
 
 ## The keys
 
@@ -86,10 +86,71 @@ If USB power goes meanwhile, the port switches the device off.
 On an A4 Lite, Power held on the battery switched the device off, and Power held again started it.
 It kept running when its cable was pulled out, and a computer found it again once the cable was back in.
 
+## The panel
+
+The panel is 768 by 552, and its controller is a UC8279C, a relative of the X3's UC8253 (`hw/eegoreada4/display.cpp`).
+It goes under `hw::PlanePanel`, as the X4's and the X3's panels do ([The panel and the buttons](panel-and-buttons.md)).
+The controller has an SPI bus of its own, which the driver runs at 20 MHz.
+
+The driver works as the X3's does ([The X3's panel](panel-and-buttons.md#the-x3s-panel)) in four ways:
+
+- **The controller has no waveform of its own.**
+  Immediately before each refresh, the driver loads a bank of five tables: one for the common electrode (VCOM), and one for each of the four ways the two planes can mark a pixel (`hw/eegoreada4/waveforms.h`).
+- **Every refresh copies the new image into the old,** so the controller keeps its planes by copying ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
+- **Separate commands switch the drive voltages on and off,** so a refresh is a chain of BUSY periods, and the trace shows each: `hw/panel_power_on`, the refresh, and `hw/panel_power_off`.
+- **Its rows run the opposite way across the panel from the X4's,** so the driver sends them in reverse, row y to the controller's row 551 − y, and the panel turns for reading as the X4's does.
+  Whole rows and windows alike go through the controller's partial window, last row first.
+
+It differs in these:
+
+- **The controller's memory has 600 rows,** of which the glass shows the first 552.
+  When it starts the panel, the driver fills all 600 rows of both planes with white; it writes only the first 552 after that.
+- **A fast refresh** lasts 38 frames, of about 12 ms each.
+  It drives a pixel that changes toward its new color for 36 frames, drives a pixel that stays black toward black again, and leaves a pixel that stays white alone.
+  Its tables are the maker's, except that the maker's table for the common electrode lasts 50 frames, the last 14 of which drive nothing.
+  On an A4 Lite, pages drawn with 38 frames looked the same as pages drawn with 50.
+- **A half refresh** lasts 62 frames, which drive every pixel away from its new color and then back toward it.
+  Its tables are the maker's for a pixel that keeps its color, applied to every pixel, so it depends on the new image alone, as `PlanePanel` requires of a half refresh.
+  The maker's bank drives a pixel that changes toward its new color only, which is correct only while the old image holds what the panel shows.
+  Where a page of text was before, a large black area drawn by a half refresh shows the text faintly.
+- **A full refresh** lasts 118 frames: before the half refresh's frames, it drives every pixel to the other color and back, 24 frames each way.
+  On an A4 Lite, it left no trace of a page of text in a large black area.
+- **The gray pass is this project's own.**
+  It drives each gray pixel toward white for 12 frames, lets it rest, and then drives it toward black: 2 frames after 4 at rest for a dark gray, and 1 frame after 10 at rest for a light gray.
+  It leaves every other pixel alone.
+  Grays drawn from white this way showed about half the grain of grays lightened from black, and nothing of the page before.
+  In photographs of an A4 Lite's panel, the dark gray measured 0.32 to 0.39 of the way from black to white and the light gray 0.68, where patches dithered to a third and to two thirds measured 0.26 to 0.29 and 0.60 to 0.64.
+- **The edge around the picture** is driven by a half or a full refresh as a pixel that goes from black to white, and left alone by a fast refresh and the gray pass.
+  On an A4 Lite, it stays white.
+- **The interrupt for the end of a BUSY period fires as a refresh begins.**
+  On an A4 Lite it fired about 25 µs after each refresh's command, although BUSY, sampled every 0.23 µs, fell once about 20 µs after the command and stayed low.
+  So after each command that begins a BUSY period, the driver waits for BUSY to have been low for 0.2 ms, for at most 2 ms, before it expects the period's end.
+  The driver then samples BUSY again in case the period ended while another task ran.
+  If BUSY never settled low and is high again in less than 20 ms, the driver reports a failure.
+  The shortest period measured on an A4 Lite lasted 40 ms.
+- **Stopping the controller** (`PlaneController::Stop()`) first switches the drive voltages off if the controller still accepts a command, as FreeInk's driver does before every reset, because nothing has shown what a reset does to them.
+  It then holds the reset line low for 10 ms: FreeInk's notes say that the 2 ms that reset the X3's controller are too short for this one.
+
+The driver sets the common electrode's voltage to the value that the maker's firmware sets on every unit, although the best value differs a little from one panel to another.
+It does not read its planes back, so the plane check cannot compare them with what `PlanePanel` believes they hold ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
+
+The times below were measured on an A4 Lite with this driver, in the book viewer, each from its own span in the trace.
+A test program timed the two writes with the same code:
+
+| Step | Time |
+|---|---|
+| Starting the panel: its reset, its set-up, and both planes filled with white | 209 ms |
+| Drive voltages switched on | 40 ms |
+| A fast refresh | 530 ms |
+| A half refresh | 814 ms |
+| A full refresh | 1,478 ms |
+| The gray pass | 375 ms |
+| Drive voltages switched off | 47 ms |
+| Writing a whole plane in rows | 25.6 ms |
+| Writing a whole plane in 96 windows one byte wide | 46.7 ms |
+
 ## What the firmware does not drive
 
-- The panel, a UC8279C controller with two images in its memory and no waveforms of its own.
-  In its place the firmware has a stand-in whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/s3panel/absent_panel.h`).
 - The touch panel, and the Home key on it.
   The GSLX680 reports nothing until a firmware of its own has been sent to it, at every start.
 - The A4's front light.

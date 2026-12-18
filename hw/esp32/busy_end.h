@@ -9,10 +9,10 @@
 
 namespace bn::hw {
 
-// What the X4's and the X3's panel drivers do in the interrupt handler of
-// the panel's BUSY line when the line shows that the controller has
-// finished. Both drivers call this one function, so neither can leave out
-// a step that the other takes.
+// What a panel's driver does in the interrupt handler of the panel's BUSY
+// line when the line shows that the controller has finished. The drivers of
+// the X4, the X3 and the Eegoread A4 all call this one function, so none can
+// leave out a step that the others take.
 //
 // It takes the end of the spell from `watch` in one step, so that only one
 // of the two, the handler or the driver, acts on it. If the handler took it,

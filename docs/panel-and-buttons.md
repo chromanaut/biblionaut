@@ -6,6 +6,7 @@ A picture that is produced as it is read or drawn, over many turns of the loop, 
 The panel's controller keeps two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/x4` drives the X4's controller, and `hw/x3` drives the X3's ("The X3's panel", below).
+`hw/eegoreada4` drives the Eegoread A4's, a relative of the X3's ([The panel](eegoreada4.md#the-panel)).
 The T5's panel has no controller, so a firmware built to drive it acts as its controller ([The panel](t5.md#the-panel)).
 That controller keeps the picture shown and the next picture in PSRAM, in four levels; the processor sends every frame of a refresh, and the refresh drives each pixel from its level in the picture shown to its level in the next.
 So the T5's panel is a different kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`).
@@ -213,9 +214,10 @@ What a refresh leaves in the two depends on the controller, and each port report
   Planes read back from an X4 show that this rule holds for fast refreshes alone.
   When a half or full refresh is among the refreshes before the switch-off, or a gray pass follows a fast refresh, the planes read back from the X4 after the switch-off do not match this rule.
   What the controller does in that case is not known.
-- **Copying**, as the X3's controller does.
+- **Copying**, as the X3's and the Eegoread A4's controllers do.
   Every refresh copies the new image into the old, so both planes hold what the panel shows, and switching the voltages off changes neither.
   On the X3, a fast refresh after the driver writes only the new image clears the previous picture completely, and a fast refresh does that only when the old image holds that picture.
+  The A4 Lite's panel showed the same.
 
 `hw/plane_controller.h` describes both ways, and what each requires of the code that drives the planes.
 `hw::PlanePanel` follows them, so that no drawing code needs to know them.
@@ -238,7 +240,10 @@ A half or full refresh needs the picture in both planes, so the panel stops writ
 The simulated panel keeps its planes the way its device's controller does, so the tests catch a mistake here.
 
 A controller can stop answering: its BUSY line never reports the end of a refresh, or it rejects a write.
-`PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than either driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
+`PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than any driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
+On the X3 and the Eegoread A4, the driver sends some commands after the refresh has started.
+If it cannot send one of them, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
+`PlanePanel` also treats a rejected sleep command as a failure.
 A panel that has failed has stopped its controller (`PlaneController::Stop()`): the driver pulses the controller's reset line, which reaches a controller that accepts no command, and ends the refresh.
 Otherwise the drive voltages would stay on for as long as the device has power, because nothing else switches them off.
 The X3's controller disables every function on a reset and releases its outputs, as its datasheet states.

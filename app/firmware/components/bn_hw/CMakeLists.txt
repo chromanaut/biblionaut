@@ -72,6 +72,7 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/board.cpp"
     "${bn_root}/hw/eegoreada4/card_bus.cpp"
     "${bn_root}/hw/eegoreada4/cw2015.cpp"
+    "${bn_root}/hw/eegoreada4/display.cpp"
     "${bn_root}/hw/eegoreada4/input.cpp"
     "${bn_root}/hw/eegoreada4/platform.cpp"
     "${bn_root}/hw/eegoreada4/power.cpp"

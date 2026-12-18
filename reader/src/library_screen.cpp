@@ -15,6 +15,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
 #include "reader/menu.h"
+#include "reader/sleep_drawer.h"
 
 namespace bn::reader {
 
@@ -26,8 +27,7 @@ void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std:
   count_ = 0;
   done_ = false;
   down_ = false;
-  sleeping_ = false;
-  asleep_ = false;
+  sleep_ = SleepStage::kAwake;
   layout::ReadingChoices choices;
   choices.kind = draw::FaceRole::kSerif;
   choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - 2 * margin, 1));
@@ -37,7 +37,7 @@ void LibraryScreen::Enter(std::span<const std::string> books, std::optional<std:
     choices.kind = draw::FaceRole::kSans;
     if (!desk_.setting.Choose(choices)) {
       stream_.SendText("library: no regular serif or sans face");
-      asleep_ = true;
+      sleep_ = SleepStage::kAsleep;
       return;
     }
   }
@@ -69,7 +69,7 @@ void LibraryScreen::Draw() noexcept {
 }
 
 void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
-  if (sleeping_ || asleep_ || done_ || count_ == waiting_.size() ||
+  if (sleep_ != SleepStage::kAwake || done_ || count_ == waiting_.size() ||
       (event.kind != core::InputEventKind::kTouch && ActionOf(event) == Action::kNone)) {
     return;
   }
@@ -77,15 +77,22 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
   ++count_;
 }
 
+void LibraryScreen::Sleep() noexcept {
+  if (!done_ && sleep_ == SleepStage::kAwake) {
+    count_ = 0;
+    sleep_ = SleepStage::kRequested;
+  }
+}
+
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !sleeping_ && !done_ && !asleep_ && count_ == 0 && !desk_.display.Busy();
+  return !showing_ && sleep_ == SleepStage::kAwake && !done_ && count_ == 0 && !desk_.display.Busy();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
-  if (asleep_ || done_) {
+  if (Resting() || done_) {
     return false;
   }
-  return showing_ ? desk_.panel.WorkWaiting() : count_ != 0 || sleeping_;
+  return showing_ ? desk_.panel.WorkWaiting() : count_ != 0 || sleep_ != SleepStage::kAwake;
 }
 
 void LibraryScreen::PanelFailed() noexcept {
@@ -96,12 +103,12 @@ void LibraryScreen::PanelFailed() noexcept {
 }
 
 void LibraryScreen::Tick() noexcept {
-  if (done_ || asleep_) {
+  if (done_ || Resting()) {
     return;
   }
   if (down_) {
-    if (sleeping_) {
-      asleep_ = true;
+    if (sleep_ != SleepStage::kAwake) {
+      sleep_ = SleepStage::kAsleep;
     } else if (count_ != 0) {
       count_ = 0;
       if (desk_.panel.StartAgain()) {
@@ -113,7 +120,8 @@ void LibraryScreen::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   if (showing_) {
-    const GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, sleeping_ || count_ != 0);
+    const bool hurry = sleep_ == SleepStage::kRequested || count_ != 0;
+    const GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, hurry);
     if (turn == GlyphPanel::Turn::kFailed) {
       PanelFailed();
     } else if (turn == GlyphPanel::Turn::kShown) {
@@ -127,8 +135,17 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  if (sleeping_) {
-    asleep_ = desk_.display.Sleep() || desk_.display.Failed();
+  if (sleep_ == SleepStage::kRequested) {
+    desk_.drawer.DrawBand(SleepDrawer::kAsleepLine, desk_.panel, margin_);
+    desk_.panel.Show(GlyphPanel::Change::kTurn);
+    showing_ = true;
+    sleep_ = SleepStage::kBand;
+    return;
+  }
+  if (sleep_ == SleepStage::kBand) {
+    if (desk_.display.Sleep() || desk_.display.Failed()) {
+      sleep_ = SleepStage::kAsleep;
+    }
     return;
   }
   if (const auto event = NextInput()) {

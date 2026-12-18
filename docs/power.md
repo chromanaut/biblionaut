@@ -3,13 +3,13 @@
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
 It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
-It also puts the device to sleep when Power is held, and switches the device off.
+It also puts the device to sleep when Power is held or nobody has used the device for a while, and switches the device off.
 
 Three of these are easy to confuse:
 
 - **Light sleep** is a way of spending idle time.
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
-- **Sleep** is what the Power button requests, and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
+- **Sleep** is what the Power button requests, and what the application does by itself when nobody uses the device ([below](#sleep-when-nobody-uses-the-device)), and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
   The X4, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it, and the X3, the T5 and the PaperS3 do not.
   The X4 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 - **Switching off** disconnects the battery, for when the battery has too little charge left, and on the X4 for sleep.
@@ -171,6 +171,37 @@ Plugging a computer into an X4 while the chip sleeps lightly restarts the firmwa
 The book viewer then opens the book where it was left.
 Plugging the X4 into a wall charger did not restart it when this was tried.
 This project has not found the cause.
+
+### Sleep when nobody uses the device
+
+While the device shows a book, the application puts the device to sleep by itself ten minutes after the last press or touch (`BookViewer::kSleepAfterUs`).
+It does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep, and the device then sleeps ([Going to sleep](book-viewer.md#going-to-sleep)).
+The X4 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
+Holding Power wakes the device, and the book opens where it was left.
+The same timer runs in the library.
+Whether the timer expires or Power is held, a message at the foot of the list says that the device is asleep and how to wake it.
+On the X3, the T5 and the PaperS3, whose ports cannot put them to sleep, nothing happens.
+
+The screen that the application shows says how long to wait (`Screen::SleepAfterUs()`), and the application counts (`App::SleepIfUnused()`).
+Every event from the buttons or the touch panel begins the count again: a press, a hold, a release, and a finger's touch, move and lift.
+The shell reports the book viewer's timeout while reading and in the library.
+The test pattern, other viewers and a firmware running a check stay awake.
+On a tour, which presses nothing, the book viewer names no time until the tour is done.
+
+The application does not put the device to sleep by itself while USB power is present, so that a computer can reach the device.
+The Eegoread A4 detects USB power only while charging or connected to a computer ([The Eegoread A4](eegoreada4.md#power)).
+The count begins when USB power goes, so a device taken off its charger stays on for the ten minutes.
+When the time is up, the application asks the port to confirm that the device is running on its battery (`Power::ConfirmOnBattery()`).
+If the port detects USB power or cannot get a reading, the device stays awake and the count begins again.
+
+Work that the viewer does ahead does not put the sleep off.
+An import ahead that is still running after ten minutes ends as it does when Power is held: the chapters imported so far stay on the card, and the viewer imports the rest after the device wakes.
+A press made after the application has begun to put the device to sleep does not stop it.
+
+The application logs that it puts the device to sleep: `power: no press or touch for 600 s, so the device goes to sleep`.
+
+On the desktop, `BN_BOOK_SLEEP_MS` sets the time in milliseconds, and 0 means never.
+The desktop assumes USB power unless `BN_ON_BATTERY` is set, so only a run with `BN_ON_BATTERY` goes to sleep by itself.
 
 ## Keeping a record of the battery
 

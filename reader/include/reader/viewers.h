@@ -66,7 +66,10 @@ inline constexpr std::uint16_t kBookMargin = 8;
 // vibration motor on or off, where the device has them. On a device without
 // PSRAM, where the importer does not fit beside the viewer, the viewer gives
 // up memory to each import (BookViewer::GiveUpMemoryToImport()).
+// On battery power the reader sleeps after `sleepAfterUs` microseconds
+// without input. The default is BookViewer::kSleepAfterUs and 0 disables it.
 const BookViewer* ViewBook(App& app, bool tour = false, std::string_view justify = {},
-                           std::optional<std::uint32_t> margin = {}, bool lines = true) noexcept;
+                           std::optional<std::uint32_t> margin = {}, bool lines = true,
+                           std::optional<std::uint64_t> sleepAfterUs = {}) noexcept;
 
 }  // namespace bn::reader

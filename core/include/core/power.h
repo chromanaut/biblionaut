@@ -13,10 +13,11 @@
 // - Light sleep (PowerMode::kLightSleep) is a way of spending idle time.
 //   The device enters and leaves it by itself, many times a second, and
 //   everything in memory stays as it was.
-// - Sleep() is what the Power button requests. While asleep, a device draws
-//   as little power as it can, and its panel keeps the last picture it was
-//   given. Its Power button wakes it, and waking is a fresh start: nothing
-//   in memory survives except what a crash store keeps (core/crash.h), and
+// - Sleep() is what the Power button requests, and what the application does
+//   by itself once nobody has used the device for a while. While asleep, a
+//   device draws as little power as it can, and its panel keeps the last
+//   picture it was given. Its Power button wakes it, and waking is a fresh start.
+//   Nothing in memory survives except what a crash store keeps (core/crash.h), and
 //   the start is reported as StartCause::kDeepSleep.
 // - SwitchOff() disconnects the device from its battery, for when the
 //   battery has too little charge left.
@@ -113,6 +114,10 @@ class Power {
   // Whether the device has external power from its USB port. Its battery
   // is then charging, not discharging.
   [[nodiscard]] virtual bool ExternalPower() noexcept = 0;
+
+  // When the inactivity timer expires, check for USB power again. Only a
+  // fresh reading that shows no USB power permits automatic sleep.
+  [[nodiscard]] virtual bool ConfirmOnBattery() noexcept { return false; }
 
   // Whether the charger reports that it has finished charging the battery,
   // which is then full. False without external power, and on a device

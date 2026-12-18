@@ -58,8 +58,8 @@ class LibraryScreen final {
   void Tick() noexcept;
   // Presses after a choice belong to the screen that it opens.
   std::optional<core::InputEvent> NextInput() noexcept;
-  void Sleep() noexcept { sleeping_ = true; }
-  bool Resting() const noexcept { return asleep_; }
+  void Sleep() noexcept;
+  bool Resting() const noexcept { return sleep_ == SleepStage::kAsleep; }
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
   // Once Done(), the desk is free and Chosen() holds the book to open,
@@ -89,8 +89,8 @@ class LibraryScreen final {
   std::size_t count_ = 0;
   bool showing_ = false;
   bool down_ = false;
-  bool sleeping_ = false;
-  bool asleep_ = false;
+  enum class SleepStage : std::uint8_t { kAwake, kRequested, kBand, kAsleep };
+  SleepStage sleep_ = SleepStage::kAwake;
   bool done_ = false;
 };
 

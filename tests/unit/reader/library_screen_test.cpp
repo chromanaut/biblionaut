@@ -81,6 +81,43 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   EXPECT_EQ(library.screen.Chosen(), 1U);
 }
 
+TEST(LibraryScreen, ShowsTheSleepBandOnceBeforePuttingThePanelToSleep) {
+  using Op = bn::test::FakeDisplay::Op;
+  Library library;
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(library.books, 0, 8, false, true);
+  library.Settle();
+  const auto& display = library.device.display;
+  const auto awake = display.shownLevels;
+  const auto refreshes = display.Count(Op::kRefresh);
+
+  library.screen.Sleep();
+  library.screen.Tick();
+  EXPECT_FALSE(library.screen.Resting());
+  EXPECT_EQ(display.Count(Op::kSleep), 0U);
+  library.screen.Sleep();
+  library.Press(Button::kConfirm);
+  library.Settle();
+  EXPECT_TRUE(library.screen.Resting());
+  EXPECT_FALSE(library.screen.Chosen());
+  EXPECT_NE(display.shownLevels, awake);
+  EXPECT_EQ(display.Count(Op::kRefresh), refreshes + 1);
+  EXPECT_EQ(display.Count(Op::kSleep), 1U);
+  EXPECT_EQ(display.refused, 0);
+}
+
+TEST(LibraryScreen, CanRestIfTheSleepBandFailsToRefresh) {
+  Library library;
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(library.books, 0, 8, false, true);
+  library.Settle();
+  library.device.display.failWrites = true;
+  library.screen.Sleep();
+  library.Settle();
+  EXPECT_TRUE(library.screen.Resting());
+  EXPECT_FALSE(library.screen.WorkWaiting());
+}
+
 TEST(LibraryScreen, PagesThroughALongListAndSleepsWithoutChoosing) {
   Library library;
   library.books.resize(40, "Novel.epub");

@@ -118,6 +118,7 @@ void App::StartStorage() noexcept {
 void App::Start() noexcept {
   core::SetActiveTracer(&tracer_);
   startedAtUs_ = services_.clock.NowUs();
+  usedAtUs_ = startedAtUs_;
   nextHeartbeatUs_ = startedAtUs_ + kHeartbeatIntervalUs;
   nextMetricsUs_ = startedAtUs_ + kMetricsIntervalUs;
   started_ = true;
@@ -141,8 +142,7 @@ void App::Start() noexcept {
     // device, starting the power port could change how it detects USB
     // power, for no use.
     battery_ = BatteryLevel(model);
-    batteryStarted_ = services_.power.Start();
-    powerStarted_ = true;
+    batteryStarted_ = StartPower();
     nextBatteryUs_ = startedAtUs_;
   }
   if (screen_ != nullptr && screen_->WantsLightSleep()) {
@@ -213,6 +213,7 @@ void App::Tick() noexcept {
 
   core::InputEvent event{};
   for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(event); ++count) {
+    usedAtUs_ = now;
     if (event.button == core::Button::kPower &&
         (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
       OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
@@ -228,6 +229,7 @@ void App::Tick() noexcept {
       }
     }
   }
+  SleepIfUnused(now);
   bool resting = false;
   if (screen_ != nullptr) {
     screen_->Tick();
@@ -266,10 +268,20 @@ void App::Tick() noexcept {
   }
 }
 
+bool App::HasChecks() const noexcept {
+  return std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
+}
+
+bool App::StartPower() noexcept {
+  if (!powerStarted_) {
+    powerStarted_ = true;
+    powerReady_ = services_.power.Start();
+  }
+  return powerReady_;
+}
+
 void App::OnPower(std::uint64_t pressedAtUs, bool held) noexcept {
-  const bool hasChecks =
-      std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
-  if (hasChecks) {
+  if (HasChecks()) {
     if (held) {
       return;  // The checks run again at the press.
     }
@@ -283,25 +295,60 @@ void App::OnPower(std::uint64_t pressedAtUs, bool held) noexcept {
   }
   // Only a hold puts the device to sleep, so that a bump of the button, in a
   // bag or as the device is held, does not.
-  if (held && !sleepAsked_ && services_.power.CanSleep()) {
-    sleepAsked_ = true;
-    sleepPressedAtUs_ = pressedAtUs;
-    // Input may keep polling through sleep, as on USB power on the Metalio.
-    // Waking starts a new run with the reader's saved choice.
-    if (services_.haptics != nullptr) {
-      services_.haptics->SetOn(false);
-    }
-    if (screen_ != nullptr) {
-      screen_->Sleep();
-    } else {
-      viewer_.Sleep();
-    }
+  if (held) {
+    BeginSleep(pressedAtUs);
   }
 }
 
+void App::BeginSleep(std::uint64_t askedAtUs) noexcept {
+  if (sleepAsked_ || !services_.power.CanSleep()) {
+    return;
+  }
+  sleepAsked_ = true;
+  sleepAskedAtUs_ = askedAtUs;
+  // Input may keep polling through sleep, as on USB power on the Metalio.
+  // Waking starts a new run with the reader's saved choice.
+  if (services_.haptics != nullptr) {
+    services_.haptics->SetOn(false);
+  }
+  if (screen_ != nullptr) {
+    screen_->Sleep();
+  } else {
+    viewer_.Sleep();
+  }
+}
+
+void App::SleepIfUnused(std::uint64_t now) noexcept {
+  const std::uint64_t after = screen_ != nullptr ? screen_->SleepAfterUs() : 0;
+  if (sleepAsked_ || after == 0 || HasChecks() || !services_.power.CanSleep()) {
+    usedAtUs_ = now;
+    return;
+  }
+  // The port reads USB power only once it has started.
+  (void)StartPower();
+  if (services_.power.ExternalPower()) {
+    usedAtUs_ = now;
+    return;
+  }
+  if (now - usedAtUs_ < after) {
+    return;
+  }
+  if (!services_.power.ConfirmOnBattery()) {
+    usedAtUs_ = now;
+    return;
+  }
+  LogLine line;
+  line.Text("power: no press or touch for ")
+      .Number((now - usedAtUs_) / 1'000'000)
+      .Text(" s, so the device goes to sleep");
+  (void)stream_.SendText(line.View());
+  BeginSleep(now);
+}
+
 void App::GoToSleep() noexcept {
-  // Trace times are the low half of the clock that timed the press.
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPressToSleep, static_cast<std::uint32_t>(sleepPressedAtUs_), 0);
+  // Trace times are the low half of the clock that timed the press, or the
+  // turn at which the application decided by itself.
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPressToSleep, static_cast<std::uint32_t>(sleepAskedAtUs_), 0);
   // Sends everything first: on a device, nothing returns from sleep.
   Flush();
   asleep_ = true;
@@ -349,10 +396,7 @@ void App::StartLightSleep() noexcept {
   }
   // The port reads USB power once it has started, whatever its battery
   // reading does.
-  if (!powerStarted_) {
-    (void)services_.power.Start();
-    powerStarted_ = true;
-  }
+  (void)StartPower();
   lightSleep_ = true;
   sleepLogged_ = services_.power.Sleeping();
   sleepLoggedAtUs_ = startedAtUs_;

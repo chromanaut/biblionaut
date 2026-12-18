@@ -50,6 +50,8 @@ class Shell final : public Screen {
   bool Idle() const noexcept override { return inLibrary_ ? library_.Idle() : book_.Idle(); }
   const LibraryScreen* Library() const noexcept { return inLibrary_ ? &library_ : nullptr; }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
+  // The same timeout applies while browsing the library.
+  std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
 
  private:
   Desk desk_;

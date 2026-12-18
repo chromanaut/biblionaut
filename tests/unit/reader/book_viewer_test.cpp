@@ -791,8 +791,12 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
   fixture.Book("b", {Short(2)});
   fixture.tour = true;
   fixture.Start();
+  // Nobody presses a button on a tour, so the device is not to sleep by
+  // itself until the tour is done.
+  EXPECT_EQ(fixture.viewer->SleepAfterUs(), 0U);
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->TourDone());
+  EXPECT_EQ(fixture.viewer->SleepAfterUs(), BookViewer::kSleepAfterUs);
   EXPECT_EQ(fixture.LinesThatBegin("book: the tour is done.").size(), 1U);
   // Six pages forward and two back in the first book, as they were shown. In
   // the second book, which has one page, only that page, because the other

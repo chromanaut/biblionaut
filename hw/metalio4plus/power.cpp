@@ -199,6 +199,10 @@ class Metalio4PlusPowerPort final : public core::Power {
   // What the timer last read (AskCharger()).
   [[nodiscard]] bool ExternalPower() noexcept override { return external_.load(std::memory_order_relaxed); }
 
+  // A failed read leaves the timer's last answer in place. Ask the charger
+  // directly before putting an unattended device to sleep.
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return ReadSupply() == Supply::kBattery; }
+
   // Of the charger's states, none is known to mean that the charge is done
   // (ChargerStateName()), and no run has measured the battery yet.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
@@ -233,7 +237,7 @@ class Metalio4PlusPowerPort final : public core::Power {
       vTaskDelay(kKeyLookTicks);
     }
     for (;;) {
-      if (UsbPowerPresent()) {
+      if (ReadSupply() == Supply::kUsb) {
         usbSeen = true;
         if (ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0 && PowerHeld()) {
           Wake(began, mahBefore, wakes, usbSeen);
@@ -342,7 +346,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   [[noreturn]] void Wake(std::int64_t began, std::optional<std::uint16_t> mahBefore, std::uint32_t wakes,
                          bool usbSeen) noexcept {
     const auto mahAfter = Charge();
-    const bool onUsb = usbSeen || UsbPowerPresent();
+    const bool onUsb = usbSeen || ReadSupply() == Supply::kUsb;
     sleepRecord = SleepRecord{.magic = kSleepMagic,
                               .ms = static_cast<std::uint32_t>((esp_timer_get_time() - began) / 1000),
                               .wakes = wakes,
@@ -371,10 +375,14 @@ class Metalio4PlusPowerPort final : public core::Power {
            i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
-  // Whether the charger reports USB power; false if it does not answer.
-  bool UsbPowerPresent() noexcept {
-    std::uint8_t flags = kNoInput;
-    return ReadCharger(kChargerInputFlags, flags) && (unsigned{flags} & kNoInput) == 0;
+  enum class Supply : std::uint8_t { kUnknown, kBattery, kUsb };
+
+  Supply ReadSupply() noexcept {
+    std::uint8_t flags = 0;
+    if (!ReadCharger(kChargerInputFlags, flags)) {
+      return Supply::kUnknown;
+    }
+    return (unsigned{flags} & kNoInput) == 0 ? Supply::kUsb : Supply::kBattery;
   }
 
   bool WriteCharger(std::uint8_t reg, std::uint8_t value) noexcept {
@@ -446,11 +454,11 @@ class Metalio4PlusPowerPort final : public core::Power {
   // it is and disconnects it while it is not (metalio4plus/board.h). A
   // failed read changes nothing.
   void AskCharger() noexcept {
-    std::uint8_t flags = 0;
-    if (!ReadCharger(kChargerInputFlags, flags)) {
+    const Supply supply = ReadSupply();
+    if (supply == Supply::kUnknown) {
       return;
     }
-    const bool present = (unsigned{flags} & kNoInput) == 0;
+    const bool present = supply == Supply::kUsb;
     external_.store(present, std::memory_order_relaxed);
     if (present != usbConnected_) {
       ConnectMetalio4PlusUsb(present);

@@ -150,7 +150,7 @@ struct Fixture {
 };
 
 // A number from `random` below `bound`, whatever type the generator returns.
-std::size_t Below(std::mt19937& random, std::size_t bound) { return static_cast<std::size_t>(random() % bound); }
+std::size_t Below(std::mt19937& random, std::size_t bound) { return random() % bound; }
 
 TEST(BookShelf, KeepsThePlaceOfEachOfTwoBooksWithLongNamesThatBeginAlike) {
   // Two EPUBs whose names are 248 bytes, the longest that the folder of

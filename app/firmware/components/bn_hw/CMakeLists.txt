@@ -62,6 +62,7 @@ elseif(BN_BOARD STREQUAL "metalio4plus")
     "${bn_root}/hw/metalio4plus/board.cpp"
     "${bn_root}/hw/metalio4plus/card_bus.cpp"
     "${bn_root}/hw/metalio4plus/input.cpp"
+    "${bn_root}/hw/metalio4plus/light.cpp"
     "${bn_root}/hw/metalio4plus/panel.cpp"
     "${bn_root}/hw/metalio4plus/platform.cpp"
     "${bn_root}/hw/metalio4plus/power.cpp")
@@ -110,13 +111,14 @@ endif()
 
 # The crash handler reads the processor's own exception frame, and the
 # panels of the T5, the PaperS3 and the Metalio E-Ink 4 Plus are on the
-# LCD unit of the S3 or the S31. These depend on the chip, not the board,
-# because ESP-IDF resolves what components require before it reads the
+# LCD unit of the S3 or the S31. The front lights of the T5 and the E-Ink 4
+# Plus take a PWM from the LED PWM unit. These depend on the chip, not the
+# board, because ESP-IDF resolves what components require before it reads the
 # project's own settings.
 if(IDF_TARGET STREQUAL "esp32s3")
   set(bn_hw_arch xtensa esp_lcd esp_driver_ledc)
 elseif(IDF_TARGET STREQUAL "esp32s31")
-  set(bn_hw_arch riscv esp_lcd)
+  set(bn_hw_arch riscv esp_lcd esp_driver_ledc)
 else()
   set(bn_hw_arch riscv)
 endif()

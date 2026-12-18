@@ -133,9 +133,10 @@ const char* StartDetail() noexcept;
 core::Power& SystemPower() noexcept;
 
 // The front light (core/light.h); null on a device without one that the
-// firmware drives. On a device only the T5's is driven so far. On the
-// desktop, a device that has a light (hw/desktop/device_profile.h) has one
-// that keeps the level it is set to and lights nothing.
+// firmware drives. On a device, the T5's, of one color, and the Metalio
+// E-Ink 4 Plus's, of two, are driven so far. On the desktop, a device that
+// has a light (hw/desktop/device_profile.h) has one of one color that keeps
+// the level it is set to and lights nothing.
 core::Light* SystemLight() noexcept;
 
 // The vibration motor (core/haptics.h); null on a device without one that the

@@ -4,7 +4,7 @@ Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two R
 Its panel, an E0470A14-AF, has no built-in controller: the processor generates every frame of a refresh itself, as on the T5 and the PaperS3 ([The T5](t5.md), [The PaperS3](papers3.md)), and a TPS65185 makes the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
-The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
 In a build without that option, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
 
@@ -94,6 +94,27 @@ Each change to a port reads the port and writes it back with its own lines chang
 The application turns the buzz off when it accepts a request to sleep, even on USB power, where the touch panel keeps reporting touches.
 On battery power, parking the board also lowers P03 and prevents the timer from raising it until the port restores the lines, with P03 low.
 
+## The front light
+
+The front light has two colors, cool and warm, and each has its own YX6016N LED driver, whose enable pin the chip dims with a PWM: GPIO 6 for the cool color, and GPIO 7 for the warm one (`hw/metalio4plus/light.h`).
+The firmware drives both pins from the chip's LED PWM unit at 20 kHz, as the maker's firmware does, a rate above what an ear hears.
+At that rate, the unit's 80 MHz clock gives a period of 2,048 steps.
+The maker's firmware never gives either color more than a tenth of the period, and this firmware keeps that limit: the light's full current (`core::kLightWhole`) is a duty of 204 steps.
+The maker does not say why it sets the limit, and without a schematic the drivers' current is not known, so this firmware never drives the light harder than the maker's does.
+
+The light's warmth mixes the two colors as the maker's firmware mixes them (`hw/light_mix.h`).
+At half warmth, both colors light at the level set.
+Toward all warm the cool color dims, to nothing at the end, and toward all cool the warm one does.
+So at one level the light is brightest at half warmth, where it is twice as bright as at either end.
+Each color's duty is its share of the level's 204 steps, rounded to the nearest step, and at least one step at any level above 0: the slider's dimmest position lights each color for one step in 2,048.
+
+The light starts off, at half warmth, and the book viewer sets it to what its settings keep as it starts ([The light](book-menu.md#the-light)).
+The menu's Light page has a slider for the light's brightness and another for its warmth.
+Only the loop sets the light, and the port's sleep turns it off in the same task, but each change holds a FreeRTOS mutex all the same (`hw::LightLevel`, `hw/light_level.h`).
+As the device goes to sleep, the port turns the light off and holds both pins low, on USB power as well ([Power](#power)).
+The LED PWM unit gives no output while the chip sleeps lightly, and the hold keeps each driver's enable at a known level meanwhile.
+The hold outlasts the restart that wakes the device, and the light releases it as it starts.
+
 ## The card
 
 The card's slot is wired for the S31's SDMMC host, with four data lines: CLK on GPIO24, CMD on 25, and D0 to D3 on 20 to 23.
@@ -138,6 +159,7 @@ So when a host connects after USB power returns, the timer writes one line strai
 On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
 Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
+It turns the front light off first ([The front light](#the-front-light)).
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
 
@@ -237,7 +259,6 @@ The panel lies in the board as in the T5 and the PaperS3, turned a quarter clock
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
 - Switching the device off ([Power](#power)), and the ways of using idle time.
-- The front light, on GPIO 6 (cool) and 7 (warm).
 - The clock, beyond the startup report, and the motion sensor, beyond its ID.
 - The camera, the microphone, the speaker, Bluetooth and the modem.
 

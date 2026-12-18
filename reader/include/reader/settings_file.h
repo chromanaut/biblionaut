@@ -16,8 +16,9 @@
 // (kSettingsPath, reader/card_paths.h), so that it starts as it was left:
 // in the book it had open, in the same size, typeface and alignment. They
 // also keep what the screen shows while the device sleeps, the front
-// light's position on a device with a light (core/light.h), and whether a
-// touch buzzes the vibration motor on a device with one (core/haptics.h).
+// light's position on a device with a light (core/light.h) and its warmth on
+// a device whose light has two colors, and whether a touch buzzes the
+// vibration motor on a device with one (core/haptics.h).
 //
 // The size is kept as its position in the fonts image's list of sizes, not
 // in pixels: an image made for a denser panel scales the same list of
@@ -42,7 +43,9 @@
 //   273   1  the light's position (core/light.h) plus one, 1 to 101; 0
 //            for none kept
 //   274   1  the vibration: 1 off, 2 on; 0 for none kept
-//   275      zeros
+//   275   1  the light's warmth (core/light.h) plus one, 1 to 101; 0 for
+//            none kept
+//   276      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -50,14 +53,14 @@
 // and a sleep screen that the viewer knows, and a path of at most
 // kMostPathBytes: a slot that names another typeface, alignment or sleep
 // screen reads as the serif, as left or as the cover, one with a longer
-// path reads as having no book, one whose light's byte is above 101 reads
-// as keeping no light, and one whose vibration's byte is above 2 reads as
-// keeping no vibration. The code that uses the size's position must clamp it
-// to the sizes that the fonts image has.
+// path reads as having no book, one whose light's byte or warmth's byte is
+// above 101 reads as keeping no light or no warmth, and one whose vibration's
+// byte is above 2 reads as keeping no vibration. The code that uses the size's
+// position must clamp it to the sizes that the fonts image has.
 //
-// Version 2 has the vibration's byte or a zero in its place: a firmware that
-// does not know the byte writes a zero there, which reads as none kept, and
-// ignores the byte where another firmware wrote it.
+// Version 2 has the vibration's byte and the warmth's, or a zero in their
+// place: a firmware that does not know a byte writes a zero there, which
+// reads as none kept, and ignores the byte where another firmware wrote it.
 
 namespace bn::reader {
 
@@ -100,6 +103,9 @@ struct ReaderSettings {
   // Whether a touch buzzes the vibration motor; none until the reader
   // chooses, so that the motor buzzes as the device starts it.
   std::optional<bool> vibration;
+  // The front light's warmth, 0 to core::kWarmthMost; none until the reader
+  // sets it, so that the light starts at the warmth the device gives it.
+  std::optional<std::uint8_t> warmth;
 
   std::string_view Book() const noexcept { return {bookBytes.data(), bookLength}; }
   // Keeps `path` as the open book's. Returns false, and keeps no book, if

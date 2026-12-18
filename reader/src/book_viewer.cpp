@@ -288,6 +288,10 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   if (!keeper_.JustificationGiven()) {
     choices_.justification = kept->justification;
   }
+  // The warmth first, so that the light comes on at the warmth kept.
+  if (kept->warmth && light_ != nullptr && light_->HasWarmth()) {
+    light_->SetWarmth(*kept->warmth);
+  }
   if (kept->light && light_ != nullptr) {
     light_->Set(core::LightAt(*kept->light));
   }
@@ -3289,6 +3293,8 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
 }
 
 void BookViewer::MenuKeepLight(std::uint8_t position) noexcept { keeper_.ChooseLight(position); }
+
+void BookViewer::MenuKeepWarmth(std::uint8_t warmth) noexcept { keeper_.ChooseWarmth(warmth); }
 
 void BookViewer::MenuKeepVibration(bool on) noexcept {
   keeper_.ChooseVibration(on);

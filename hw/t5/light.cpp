@@ -63,6 +63,10 @@ class Light final : public core::Light {
       static_cast<void>(level.Set(thousandths, lock, Drive));
     }
   }
+  // The T5's light is warm only.
+  bool HasWarmth() noexcept override { return false; }
+  std::uint8_t Warmth() noexcept override { return 0; }
+  void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
 };
 
 Light light;

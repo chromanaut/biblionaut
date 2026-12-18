@@ -27,7 +27,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 |---|---|---|---|---|---|---|
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 | Its three keys; not touch |
-| Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Not yet | Not yet |
+| Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Yes, its brightness and warmth, from the menu | Not yet |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |

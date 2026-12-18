@@ -363,6 +363,8 @@ Before a new dependency lands, add an entry for it here, and check its license a
   How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE and MODE, and XOE low at least 12 us before the rails go down.
   How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
   How it parks the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): the expander's lines made outputs at low, and the panel's pins held low, while the chip sleeps.
+  How long it buzzes the vibration motor on the expander's P03 at a touch (`main/boards/common/haptics/vibration.cc`, and `BOARD_VIBRATION_FEEDBACK_PULSE_MS` in `config.h`): at its weakest, 35 ms of 50 Hz pulses at 70%.
+  How it drives the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN` and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz whose duty it caps at 10%, and how it mixes the two colors by warmth.
 - **License**: MIT.
   Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
 - **How it is obtained**: Nothing is downloaded or copied.

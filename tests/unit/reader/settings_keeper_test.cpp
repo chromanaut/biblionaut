@@ -70,17 +70,19 @@ struct Fixture {
   SettingsKeeper keeper{storage, trace.clock, stream};
 };
 
-TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenLightAndVibrationThatTheReaderChose) {
+TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenLightWarmthAndVibrationThatTheReaderChose) {
   Fixture f;
   EXPECT_FALSE(f.keeper.Read().has_value());
   EXPECT_TRUE(f.keeper.Known());  // The card has none, so a save replaces nothing.
   f.keeper.ChooseSleepScreen(SleepScreen::kBand);
   f.keeper.ChooseLight(40);
+  f.keeper.ChooseWarmth(70);
   f.keeper.ChooseVibration(false);
   f.keeper.Save(InForce());
   ReaderSettings want = InForce();
   want.sleepScreen = SleepScreen::kBand;
   want.light = 40;
+  want.warmth = 70;
   want.vibration = false;
   EXPECT_EQ(f.OnCard(), want);
 
@@ -124,8 +126,9 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;
     std::optional<bool> vibration = std::nullopt;
+    std::optional<std::uint8_t> warmth = std::nullopt;
   };
-  const std::array<Choice, 5> choices{{
+  const std::array<Choice, 6> choices{{
       {.what = "a size, a typeface or a book", .choose = [](SettingsKeeper& keeper) { keeper.Chosen(); }},
       {.what = "an alignment", .choose = [](SettingsKeeper& keeper) { keeper.ChooseJustification(); }},
       {.what = "a sleep screen",
@@ -135,6 +138,7 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
       {.what = "the vibration",
        .choose = [](SettingsKeeper& keeper) { keeper.ChooseVibration(true); },
        .vibration = true},
+      {.what = "the light's warmth", .choose = [](SettingsKeeper& keeper) { keeper.ChooseWarmth(70); }, .warmth = 70},
   }};
   for (const Choice& choice : choices) {
     SCOPED_TRACE(choice.what);
@@ -150,6 +154,7 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
     want.sleepScreen = choice.sleepScreen;
     want.light = choice.light;
     want.vibration = choice.vibration;
+    want.warmth = choice.warmth;
     EXPECT_EQ(f.OnCard(), want);
   }
 }

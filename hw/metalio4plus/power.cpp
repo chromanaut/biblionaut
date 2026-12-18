@@ -20,6 +20,7 @@
 #include "core/input.h"
 #include "esp32/bring_up.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/light.h"
 #include "parts/bq27220.h"
 
 // The E-Ink 4 Plus's power.
@@ -216,10 +217,12 @@ class Metalio4PlusPowerPort final : public core::Power {
   // not wake the device. Either way, the button must stay down for
   // core::kHoldUs, or the port waits or sleeps again, so that a bump of the
   // button does not wake the device. Before it restarts it records what the
-  // sleep cost (Metalio4PlusLastSleep()).
+  // sleep cost (Metalio4PlusLastSleep()). The front light goes off first, on
+  // USB power as well.
   void Sleep() noexcept override {
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
+    HoldMetalio4PlusLightLow();
     const auto mahBefore = Charge();
     const std::int64_t began = esp_timer_get_time();
     std::uint32_t wakes = 0;

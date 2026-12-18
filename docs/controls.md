@@ -3,7 +3,7 @@
 A page of controls is a page of sliders and options that a screen shows apart from its own pages, as it shows a menu's lists (`reader/controls.h`).
 Each control holds a value from 0 to its most, and the screen reads the value after each change.
 The page works the same way on every device: the actions set it on a device with buttons ([Actions and menus](menus.md)), and a finger sets it on a device with a touch panel.
-The book viewer's menu has two such pages: one for the text of a book, with both kinds of control ([The Text page](book-menu.md#the-text-page)), and one for the front light, with a slider ([The light](book-menu.md#the-light)).
+The book viewer's menu has two such pages: one for the text of a book, with both kinds of control ([The Text page](book-menu.md#the-text-page)), and one for the front light, with a slider for its brightness and, where the light has two colors, one for its warmth ([The light](book-menu.md#the-light)).
 The controls viewer shows such a page by itself, for trying the controls on a panel apart from the screens that use them (below).
 
 ## A page of sliders and options

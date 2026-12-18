@@ -9,7 +9,7 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Contents**, for a book that has a table of contents: its entries ([The contents](#the-contents)).
 - **Text**: a page where the reader chooses the typeface, the size and the alignment of a book's text ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
-- **Light**, on a device with a front light that the firmware drives: a page with a slider ([The light](#the-light)).
+- **Light**, on a device with a front light that the firmware drives: a page with a slider for its brightness, and one for its warmth where the light has two colors ([The light](#the-light)).
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Books**: the books on the card, with the open book among them.
   The list names each book as its EPUB is named, without the `.epub` ending.
@@ -123,19 +123,28 @@ On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, 
 ## The light
 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
-The application passes the viewer the device's light (`core/light.h`), and the viewer passes it to the menu; only the T5's is driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
-The page has one slider, Brightness, which starts at the position of the light as it is, which the T5's key may have changed.
+The application passes the viewer the device's light (`core/light.h`), and the viewer passes it to the menu.
+The T5's light and the Metalio E-Ink 4 Plus's are driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
+The page has a slider, Brightness, which starts at the position of the light as it is, which the T5's key may have changed.
 The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
 
-The menu sets the light at each change of the slider, at once: at each move of a finger that holds it, and at each press of Up, Down, Right or Left, which step it by 5.
-The page is due to be drawn again only once no finger holds the slider (`RedrawDue()`), and the viewer then shows it with a fast refresh, so a drag draws one page, when the finger lifts.
+A light of two colors, warm and cool, as the E-Ink 4 Plus has, also has a warmth from 0, all cool, to 100, all warm, which sets how the device mixes the two ([The front light](metalio4plus.md#the-front-light)).
+On such a device the page has a second slider, Warmth, under Brightness, which starts at the light's warmth as it is and steps by 5.
+On the E-Ink 4 Plus, the volume keys move the mark between the two sliders.
+Touch or drag a slider to change its value.
+The slider follows the finger even if a volume key moves the mark.
+The T5's light has one color, and its page has Brightness alone.
+
+The menu sets the light at each change of a slider, at once: at each move of a finger that holds it, and at each press that steps it by 5.
+The page is due to be drawn again only once no finger holds a slider (`RedrawDue()`), and the viewer then shows it with a fast refresh, so a drag draws one page, when the finger lifts.
 The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
 The viewer passes a finger's events on the page to the menu as they come (`TakeEvent()`), as on the Text page, not with the presses that wait for the panel, so the light follows the finger while the panel refreshes; a touch that waited for the panel, from before the page was shown, is a tap.
 Back, or a touch on Back in the title bar, returns to the top list.
 
 The menu logs each position a button sets, and the position the slider has when the finger that holds it lifts: `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
-It passes that position to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to it as it starts.
-Until the reader sets the light, the settings keep none, and the light stays as the device started it.
+It logs the warmth the same way: `book: warmth set to 30 by a finger`.
+It passes that position, or that warmth, to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to them as it starts, the warmth first.
+Until the reader sets the light, or its warmth, the settings keep none, and the light stays as the device started it.
 
 ## The vibration
 
@@ -149,7 +158,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
-`LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, the mark on 2`), or the light's position (`book: menu: Light, at 55`).
+`LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
 
 ## Its limits
 
@@ -184,6 +193,8 @@ It checks that:
 - a change that a press makes is the screen's to draw, so the menu does not report it as due to be drawn;
 - the light's page opens at the light's position, each press steps the light and reaches the screen, and Back returns to the list;
 - a finger on the slider sets the light at each move, and the page is due to be drawn again, and the position reaches the screen, only once the finger lifts;
-- a touch that waited for the light's page is a tap.
+- a touch that waited for the light's page is a tap;
+- the light's page has Warmth under Brightness only where the light has two colors, and logs both;
+- the buttons and a finger set the warmth from its slider and pass it to the screen, and leave the brightness alone.
 
 The book viewer's tests show the menu on a panel, and check what each choice changes on the page ([The book viewer](book-viewer.md#tests)).

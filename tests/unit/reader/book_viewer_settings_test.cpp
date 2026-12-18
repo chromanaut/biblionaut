@@ -20,7 +20,8 @@
 #include "stream_fakes.h"
 #include "viewer_fixture.h"
 
-// The settings that the book viewer keeps, the light and the vibration.
+// The settings that the book viewer keeps, the light, its warmth and the
+// vibration.
 
 namespace {
 
@@ -468,6 +469,58 @@ TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
     FAIL() << "no settings read";
   }
   EXPECT_EQ(kept->light, std::optional<std::uint8_t>(50));
+}
+
+TEST(BookViewer, KeepsTheLightsWarmthInItsSettingsAndSetsItAsItStarts) {
+  bn::test::FakeLight light;
+  light.level = 250;  // Position 50.
+  light.warm = true;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // With no settings, the warmth stays as the device started it.
+  EXPECT_TRUE(light.warmths.empty());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  OpenLight(fixture);
+  EXPECT_TRUE(fixture.Said("book: menu: Light, at 50, warmth 50")) << fixture.AllLines();
+  // The page draws two sliders. Down marks Warmth, and Left lowers it.
+  EXPECT_EQ(fixture.viewer->ShownPageSpots().count, 2U);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kLeft);
+  EXPECT_EQ(light.warmth, 45);
+  EXPECT_TRUE(light.sets.empty());
+  EXPECT_TRUE(fixture.Said("book: warmth set to 45 by a button")) << fixture.AllLines();
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_FALSE(fixture.viewer->MenuOpen());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LinesThatBegin("book: its settings are saved").size(), 2U) << fixture.AllLines();
+
+  // The next start sets the warmth kept. The reader never moved the
+  // brightness, so the settings keep none, and the light stays at its level.
+  bn::test::FakeLight next;
+  next.warm = true;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("; the light's warmth at 45")) << fixture.AllLines();
+  EXPECT_EQ(next.warmths, std::vector<std::uint8_t>{45});
+  EXPECT_TRUE(next.sets.empty());
+
+  // A device whose light has one color keeps the warmth in the settings it
+  // saves.
+  bn::test::FakeLight plain;
+  fixture.light = &plain;
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  bn::reader::SettingsFile file(fixture.storage);
+  const auto kept = file.Read(bn::reader::kSettingsPath);
+  if (!kept) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(kept->warmth, std::optional<std::uint8_t>(45));
 }
 
 // ---- The vibration ----

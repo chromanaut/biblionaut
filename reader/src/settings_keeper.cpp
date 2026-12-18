@@ -33,6 +33,7 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
   saved_ = *read;
   sleepScreen_ = read->sleepScreen;
   light_ = read->light;
+  warmth_ = read->warmth;
   vibration_ = read->vibration;
   line.Text("book: its settings are read: size ")
       .Number(std::size_t{read->sizeStep} + 1)
@@ -44,6 +45,9 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
       .Text(SleepScreenName(read->sleepScreen));
   if (read->light) {
     line.Text("; the light at ").Number(*read->light);
+  }
+  if (read->warmth) {
+    line.Text("; the light's warmth at ").Number(*read->warmth);
   }
   if (read->vibration) {
     line.Text(*read->vibration ? "; vibration on" : "; vibration off");
@@ -59,6 +63,11 @@ void SettingsKeeper::ChooseSleepScreen(SleepScreen screen) noexcept {
 
 void SettingsKeeper::ChooseLight(std::uint8_t position) noexcept {
   light_ = position;
+  known_ = true;
+}
+
+void SettingsKeeper::ChooseWarmth(std::uint8_t warmth) noexcept {
+  warmth_ = warmth;
   known_ = true;
 }
 
@@ -81,6 +90,7 @@ void SettingsKeeper::Save(ReaderSettings now) noexcept {
   }
   now.sleepScreen = sleepScreen_;
   now.light = light_;
+  now.warmth = warmth_;
   now.vibration = vibration_;
   if (saved_ && *saved_ == now) {
     return;

@@ -67,6 +67,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   settings.sleepScreen = SleepScreen::kBand;
   settings.light = 40;
   settings.vibration = false;
+  settings.warmth = 70;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -82,8 +83,9 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(std::string(bytes.begin() + 18, bytes.begin() + 34), "/books/Dune.epub");
   EXPECT_EQ(bytes[273], 41);  // The light's position, plus one.
   EXPECT_EQ(bytes[274], 1);   // The vibration off.
+  EXPECT_EQ(bytes[275], 71);  // The light's warmth, plus one.
   for (std::size_t i = 34; i < 508; ++i) {
-    if (i != 273 && i != 274) {
+    if (i < 273 || i > 275) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -171,6 +173,39 @@ TEST(SettingsFile, KeepsTheVibrationOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   }
   EXPECT_EQ(read->vibration, std::nullopt);
   settings.vibration.reset();
+  EXPECT_EQ(read, settings);
+}
+
+TEST(SettingsFile, KeepsTheLightsWarmthFromNoneToItsMostAndReadsAnyOtherByteAsNone) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  for (const std::optional<std::uint8_t> warmth :
+       {std::optional<std::uint8_t>(), std::optional<std::uint8_t>(0), std::optional<std::uint8_t>(1),
+        std::optional<std::uint8_t>(bn::core::kWarmthMost)}) {
+    // A new file each time, whose first slot holds the settings.
+    SettingsFixture fixture;
+    settings.warmth = warmth;
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+    EXPECT_EQ(fixture.OnCard()[275], warmth ? *warmth + 1 : 0);
+  }
+  // A warmth past the most is kept as the most.
+  SettingsFixture fixture;
+  settings.warmth = 250;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  settings.warmth = bn::core::kWarmthMost;
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  // A byte past the most read from the card is no warmth, as is the zero of a
+  // file that a firmware without the byte wrote.
+  Bytes bytes = fixture.OnCard();
+  bytes[275] = bn::core::kWarmthMost + 2;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(read->warmth, std::nullopt);
+  settings.warmth.reset();
   EXPECT_EQ(read, settings);
 }
 

@@ -65,11 +65,14 @@ constexpr std::array<Entry, 9> kEntries = {
 // The entry that the page shown is in.
 constexpr std::size_t kOpenEntry = 4;
 
-// A front light at the position 40 of 100.
+// A front light of one color at the position 40 of 100.
 class SteadyLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return core::LightAt(40); }
   void Set(std::uint16_t thousandths) noexcept override { static_cast<void>(thousandths); }
+  bool HasWarmth() noexcept override { return false; }
+  std::uint8_t Warmth() noexcept override { return 0; }
+  void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
 };
 
 // The screen that the menu belongs to: the reader reads in the typeface and
@@ -101,6 +104,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
   void MenuKeepLight(std::uint8_t position) noexcept override { static_cast<void>(position); }
+  void MenuKeepWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
   void MenuKeepVibration(bool on) noexcept override { static_cast<void>(on); }
 
  private:

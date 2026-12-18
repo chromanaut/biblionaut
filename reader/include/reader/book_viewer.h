@@ -107,13 +107,14 @@ namespace bn::reader {
 // if its place belongs to the same book's EPUB, and from its start otherwise.
 //
 // The viewer also keeps its settings on the card (reader/settings_file.h): the
-// open book, the size, typeface and alignment, the sleep screen, and the
-// light's position once the reader has set it. It reads them as it starts,
-// opens the book they name if the card still has it, and lays out text as they
-// say, except for an alignment that Justify() chose, which it does not keep. It
-// saves them whenever it saves a place, if they changed. If it could not read
-// them as it started, it reads them once it finds the card again, and saves
-// none until it has read them or the reader has chosen something in the menu.
+// open book, the size, typeface and alignment, the sleep screen, the light's
+// position and warmth once the reader has set them, and the vibration once
+// the reader has chosen it. It reads them as it starts, opens the book they
+// name if the card still has it, and lays out text as they say, except for an
+// alignment that Justify() chose, which it does not keep. It saves them
+// whenever it saves a place, if they changed. If it could not read them as it
+// started, it reads them once it finds the card again, and saves none until
+// it has read them or the reader has chosen something in the menu.
 // On a tour, the viewer neither reads nor saves a place or its settings.
 //
 // The books are the files of the folder, in the order of their names: the
@@ -1051,6 +1052,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override;
   bool MenuChooseEntry(std::size_t index) noexcept override;
   void MenuKeepLight(std::uint8_t position) noexcept override;
+  void MenuKeepWarmth(std::uint8_t warmth) noexcept override;
   void MenuKeepVibration(bool on) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
@@ -1132,9 +1134,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   Waiting edgeTouch_;
   SwipeChoices swipe_;
 
-  // The front light, which the viewer sets as it starts, to the position that
-  // the settings keep for it, and the vibration motor's buzz, which it turns
-  // on or off as the settings keep it.
+  // The front light, which the viewer sets as it starts, to the position and
+  // the warmth that the settings keep for it, and the vibration motor's buzz,
+  // which it turns on or off as the settings keep it.
   core::Light* light_ = nullptr;
   core::Haptics* haptics_ = nullptr;
 

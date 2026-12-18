@@ -6,6 +6,7 @@
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/light.h"
 #include "metalio4plus/panel.h"
 #include "metalio4plus/power.h"
 #include "s3panel/absent_panel.h"
@@ -26,9 +27,10 @@
 // which only the X4's and the X3's controller checks use, so that controller
 // is absent too.
 //
-// Its power port is the one in metalio4plus/power.h, and the switch for its
-// vibration motor (SystemHaptics()) is in metalio4plus/input.cpp, beside the
-// input that buzzes the motor.
+// Its power port is the one in metalio4plus/power.h, its front light the one
+// in metalio4plus/light.h, and the switch for its vibration motor
+// (SystemHaptics()) is in metalio4plus/input.cpp, beside the input that
+// buzzes the motor.
 
 namespace bn::hw {
 
@@ -62,16 +64,18 @@ PlaneController& SystemPlaneController() noexcept {
 
 core::Power& SystemPower() noexcept { return Metalio4PlusPower(); }
 
-core::Light* SystemLight() noexcept { return nullptr; }
+core::Light* SystemLight() noexcept { return Metalio4PlusLight(); }
 
 bool HasButtonRow() noexcept { return false; }
 
 const char* PortName() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }
 
 // The power port starts first, so that the report finds the charger set up
-// and the USB socket following USB power (metalio4plus/power.cpp).
+// and the USB socket following USB power (metalio4plus/power.cpp). The front
+// light starts off (metalio4plus/light.h).
 void BringUpBoard() noexcept {
   (void)Metalio4PlusPower().Start();
+  (void)StartMetalio4PlusLight();
   SayMetalio4PlusBoard();
 }
 

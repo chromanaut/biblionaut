@@ -25,7 +25,8 @@ constexpr std::size_t kAtBookLength = 16;
 constexpr std::size_t kAtBook = 18;
 constexpr std::size_t kAtLight = kAtBook + ReaderSettings::kMostPathBytes;
 constexpr std::size_t kAtVibration = kAtLight + 1;
-static_assert(kAtVibration < core::kSlotAtChecksum);
+constexpr std::size_t kAtWarmth = kAtVibration + 1;
+static_assert(kAtWarmth < core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -37,6 +38,7 @@ constexpr std::uint8_t kBand = 1;
 constexpr std::uint8_t kPlain = 2;
 constexpr std::uint8_t kNoLight = 0;
 constexpr std::uint8_t kNoVibration = 0;
+constexpr std::uint8_t kNoWarmth = 0;
 constexpr std::uint8_t kVibrationOff = 1;
 constexpr std::uint8_t kVibrationOn = 2;
 
@@ -120,7 +122,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
          sleepScreen == other.sleepScreen && Book() == other.Book() && light == other.light &&
-         vibration == other.vibration;
+         vibration == other.vibration && warmth == other.warmth;
 }
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
@@ -136,6 +138,8 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   out[kAtLight] =
       settings.light ? static_cast<std::uint8_t>(std::min(*settings.light, core::kLightMost) + 1) : kNoLight;
   out[kAtVibration] = !settings.vibration ? kNoVibration : *settings.vibration ? kVibrationOn : kVibrationOff;
+  out[kAtWarmth] =
+      settings.warmth ? static_cast<std::uint8_t>(std::min(*settings.warmth, core::kWarmthMost) + 1) : kNoWarmth;
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -160,6 +164,9 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   }
   if (in[kAtVibration] == kVibrationOff || in[kAtVibration] == kVibrationOn) {
     settings.vibration = in[kAtVibration] == kVibrationOn;
+  }
+  if (in[kAtWarmth] != kNoWarmth && in[kAtWarmth] <= core::kWarmthMost + 1) {
+    settings.warmth = static_cast<std::uint8_t>(in[kAtWarmth] - 1);
   }
   return true;
 }

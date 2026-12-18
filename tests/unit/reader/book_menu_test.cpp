@@ -89,6 +89,7 @@ class KeepingOwner final : public BookMenu::Owner {
     return entries[index].leads;
   }
   void MenuKeepLight(std::uint8_t position) noexcept override { calls.push_back("light " + std::to_string(position)); }
+  void MenuKeepWarmth(std::uint8_t warmth) noexcept override { calls.push_back("warmth " + std::to_string(warmth)); }
   void MenuKeepVibration(bool on) noexcept override { calls.push_back(on ? "vibration on" : "vibration off"); }
 
   FaceRole kind = FaceRole::kSerif;
@@ -871,6 +872,106 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"light 100"});
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 100 by a finger"});
+}
+
+TEST(BookMenu, HasAWarmthSliderUnderBrightnessOnlyWhereTheLightHasTwoColors) {
+  Fixture fixture;
+  fixture.light.level = bn::core::LightAt(50);
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.UseButtonRow(true);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(2), Took::kChanged);
+  ASSERT_TRUE(fixture.menu.LightOpen());
+  EXPECT_EQ(fixture.Rows(), std::vector<std::string>{"Brightness / 50"});
+  EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
+  fixture.light.warm = true;
+  fixture.light.warmth = 30;
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  ASSERT_TRUE(fixture.menu.LightOpen());
+  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Brightness / 50", "Warmth / 30"}));
+  EXPECT_EQ(fixture.menu.WarmthAt(), 30);
+  fixture.menu.LogShown();
+  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Light, at 50, warmth 30"});
+}
+
+TEST(BookMenu, SetsTheLightsWarmthFromItsSliderAndLeavesTheBrightnessAsItIs) {
+  Fixture fixture;
+  fixture.light.level = bn::core::LightAt(50);
+  fixture.light.warm = true;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.UseButtonRow(true);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(2), Took::kChanged);
+  ASSERT_TRUE(fixture.menu.LightOpen());
+  // Next marks the Warmth slider, and the next chapter's button raises it by
+  // 5.
+  EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+  EXPECT_EQ(fixture.menu.WarmthAt(), 55);
+  EXPECT_EQ(fixture.light.warmth, 55);
+  EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
+  EXPECT_EQ(fixture.light.warmths, (std::vector<std::uint8_t>{55, 50, 45}));
+  EXPECT_TRUE(fixture.light.sets.empty());
+  EXPECT_EQ(fixture.menu.LightAt(), 50);
+  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"warmth 55", "warmth 50", "warmth 45"}));
+  EXPECT_EQ(fixture.Lines(),
+            (std::vector<std::string>{"book: warmth set to 55 by a button", "book: warmth set to 50 by a button",
+                                      "book: warmth set to 45 by a button"}));
+}
+
+TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLifts) {
+  Fixture fixture;
+  Page page;
+  fixture.light.level = bn::core::LightAt(50);
+  fixture.light.warm = true;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(2), Took::kChanged);
+  page.Draw(fixture.menu);
+  fixture.menu.PanelShowed();
+  ASSERT_TRUE(fixture.menu.TakesEvents());
+  ASSERT_EQ(fixture.menu.ShownCount(), 2U);
+  const bn::reader::RowSpots::Row row = fixture.menu.PageSpots().rows[1];
+  const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
+  // A finger lands before the start of the track.
+  fixture.menu.TakeEvent(
+      {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.from - 2), .down = down});
+  EXPECT_EQ(fixture.menu.WarmthAt(), 0);
+  EXPECT_EQ(fixture.light.warmth, 0);
+  EXPECT_TRUE(fixture.owner.calls.empty());
+  fixture.menu.TakeEvent(
+      {.kind = bn::core::InputEventKind::kTouchLift, .across = Page::Across(row.from - 2), .down = down});
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"warmth 0"});
+  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: warmth set to 0 by a finger"});
+  EXPECT_TRUE(fixture.light.sets.empty());
+}
+
+TEST(BookMenu, FollowsTheWarmthSliderWhenAVolumeKeyMarksBrightnessDuringADrag) {
+  Fixture fixture;
+  Page page;
+  fixture.light.level = bn::core::LightAt(50);
+  fixture.light.warm = true;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  page.Draw(fixture.menu);
+  fixture.menu.PanelShowed();
+  ASSERT_TRUE(fixture.menu.TakesEvents());
+  const auto row = fixture.menu.PageSpots().rows[1];
+  const auto down = Page::Down((row.top + row.bottom) / 2);
+  fixture.menu.TakeEvent(
+      {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.from - 2), .down = down});
+  ASSERT_EQ(fixture.light.warmth, 0);
+  fixture.menu.TakeEvent({.button = bn::core::Button::kDown, .kind = bn::core::InputEventKind::kPress});
+  fixture.menu.TakeEvent(
+      {.kind = bn::core::InputEventKind::kTouchMove, .across = Page::Across(row.to + 2), .down = down});
+  fixture.menu.TakeEvent(
+      {.kind = bn::core::InputEventKind::kTouchLift, .across = Page::Across(row.to + 2), .down = down});
+  EXPECT_EQ(fixture.menu.WarmthAt(), 100);
+  EXPECT_EQ(fixture.light.warmth, 100);
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"warmth 100"});
+  EXPECT_TRUE(fixture.light.sets.empty());
 }
 
 TEST(BookMenu, NamesABookAsItsFileIsNamedWithoutTheEnding) {

@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/input.h"
 #include "core/light.h"
@@ -271,7 +272,10 @@ void BookMenu::LogShown() noexcept {
       stream_.SendText(line.View());
       return;
     case Page::kLight:
-      line.Text("book: menu: Light, at ").Number(controls_[0].value);
+      line.Text("book: menu: Light, at ").Number(LightAt());
+      if (controlPage_.Controls().size() == kLightRows) {
+        line.Text(", warmth ").Number(WarmthAt());
+      }
       stream_.SendText(line.View());
       return;
     case Page::kNone:
@@ -319,7 +323,10 @@ MenuText BookMenu::ShownText(std::size_t index) const {
       }
       return {};
     case Page::kLight:
-      return {.label = "Brightness", .value = std::to_string(controls_[0].value)};
+      if (index == kWarmthRow) {
+        return {.label = "Warmth", .value = std::to_string(WarmthAt())};
+      }
+      return {.label = "Brightness", .value = std::to_string(LightAt())};
     case Page::kNone:
       break;
   }
@@ -478,7 +485,8 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         OpenPage(Page::kText, kTextRows);
       } else if (TopItemAt(index) == TopItem::kLight) {
         ReadLight();
-        OpenPage(Page::kLight, 1);
+        // Warmth only where the light has two colors.
+        OpenPage(Page::kLight, light_ != nullptr && light_->HasWarmth() ? std::size_t{kLightRows} : std::size_t{1});
       }
       return MenuAfter::kStay;
     case kSleep:
@@ -541,11 +549,15 @@ void BookMenu::ReadText() noexcept {
 }
 
 void BookMenu::ReadLight() noexcept {
-  // The slider starts where the light is now, which the T5's key may have
+  static_assert(std::to_underlying(kLightRows) <= std::to_underlying(kTextRows),
+                "the light's page uses the first of the menu's controls");
+  // The sliders start where the light is now, which the T5's key may have
   // changed.
-  controls_[0] = {.value = light_ != nullptr ? core::LightPosition(light_->Level()) : std::uint8_t{0},
-                  .most = core::kLightMost,
-                  .step = 5};
+  controls_[kBrightnessRow] = {.value = light_ != nullptr ? core::LightPosition(light_->Level()) : std::uint8_t{0},
+                               .most = core::kLightMost,
+                               .step = 5};
+  controls_[kWarmthRow] = {
+      .value = light_ != nullptr ? light_->Warmth() : std::uint8_t{0}, .most = core::kWarmthMost, .step = 5};
 }
 
 std::string BookMenu::TypefaceName() const {
@@ -588,12 +600,16 @@ ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action ac
   ControlPage::Result result = ControlPage::Result::kNothing;
   // Whether a finger let a slider go.
   bool released = false;
+  // A button can move the mark while a finger holds another slider. Keep
+  // the row from before Finger() releases it on a lift.
+  const auto held = controlPage_.Held();
+  const bool dragging =
+      event.kind == core::InputEventKind::kTouchMove || event.kind == core::InputEventKind::kTouchLift;
   const bool byFinger = core::IsFinger(event.kind);
   if (byFinger) {
     constexpr std::int32_t kWhole = 1000;
     const std::int32_t x = event.across * std::int32_t{pageWidth_} / kWhole;
     const std::int32_t y = event.down * std::int32_t{pageHeight_} / kWhole;
-    const bool held = controlPage_.Held().has_value();
     result = controlPage_.Finger(event, x, y, pageSpots_);
     if (tap && event.kind == core::InputEventKind::kTouch && controlPage_.Held()) {
       // A lift where the finger landed changes nothing more.
@@ -608,25 +624,36 @@ ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action ac
     result = controlPage_.Act(action);
   }
   if (page_ == Page::kLight) {
-    SetLight(result, byFinger, released);
+    SetLight(result, byFinger, released, dragging && held ? *held : controlPage_.Mark());
   } else if (result == ControlPage::Result::kChanged) {
     textChosen_[controlPage_.Mark()] = true;
   }
   return result;
 }
 
-void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released) noexcept {
-  const std::uint8_t position = LightAt();
+void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released, std::size_t row) noexcept {
+  const bool warmth = row == kWarmthRow;
+  const std::uint8_t value = warmth ? WarmthAt() : LightAt();
   if (result == ControlPage::Result::kChanged && light_ != nullptr) {
-    light_->Set(core::LightAt(position));
+    if (warmth) {
+      light_->SetWarmth(value);
+    } else {
+      light_->Set(core::LightAt(value));
+    }
   }
   const bool byButton = !byFinger && result == ControlPage::Result::kChanged;
   if (byButton || released) {
     // The settings keep where the reader left the light, even over settings
     // that the viewer could not read.
-    owner_.MenuKeepLight(position);
+    if (warmth) {
+      owner_.MenuKeepWarmth(value);
+    } else {
+      owner_.MenuKeepLight(value);
+    }
     LogLine line;
-    line.Text("book: light set to ").Number(position).Text(byButton ? " by a button" : " by a finger");
+    line.Text(warmth ? "book: warmth set to " : "book: light set to ")
+        .Number(value)
+        .Text(byButton ? " by a button" : " by a finger");
     stream_.SendText(line.View());
   }
 }

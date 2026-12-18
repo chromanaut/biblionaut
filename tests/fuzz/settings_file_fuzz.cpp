@@ -22,9 +22,10 @@
 //     than "as in the book" or "justified" as left, a sleep screen other
 //     than the band or the plain page as the cover, a path longer than the
 //     most a path holds as no book, a light's byte of 0 or above 101 as no
-//     light (any other is the position plus one), and a vibration's byte
-//     other than 1 (off) or 2 (on) as none. Reading returns no settings if
-//     neither slot is whole;
+//     light (any other is the position plus one), a vibration's byte other
+//     than 1 (off) or 2 (on) as none, and a warmth's byte of 0 or above 101
+//     as no warmth (any other is the warmth plus one). Reading returns no
+//     settings if neither slot is whole;
 //   - saving settings over the file writes one whole slot where the format
 //     specifies (the one that is not the newer whole one, or the first where
 //     neither is), syncs once, and leaves the other slot unchanged. Reading
@@ -60,11 +61,12 @@ using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
-// The version of the format, and where a slot holds the light and the
-// vibration.
+// The version of the format, and where a slot holds the light, the
+// vibration and the light's warmth.
 constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
+constexpr std::size_t kAtWarmth = 275;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -132,6 +134,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   const std::uint8_t vibration = bytes[at + kAtVibration];
   if (vibration == 1 || vibration == 2) {
     slot.settings.vibration = vibration == 2;
+  }
+  const std::uint8_t warmth = bytes[at + kAtWarmth];
+  if (warmth >= 1 && warmth <= bn::core::kWarmthMost + 1) {
+    slot.settings.warmth = static_cast<std::uint8_t>(warmth - 1);
   }
   return slot;
 }
@@ -225,6 +231,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     saved.vibration = true;
   } else {
     saved.vibration.reset();
+  }
+  // No warmth becomes 0, and a warmth one more, up to the most and then none
+  // again.
+  if (!saved.warmth) {
+    saved.warmth = 0;
+  } else if (*saved.warmth < bn::core::kWarmthMost) {
+    saved.warmth = static_cast<std::uint8_t>(*saved.warmth + 1);
+  } else {
+    saved.warmth.reset();
   }
   storage.written.clear();
   const int syncs = storage.syncs;

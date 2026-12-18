@@ -33,6 +33,8 @@
 //     Alignment         left, as in the book, justified
 //   Sleep screen        the book's cover, a band over the page, a plain page
 //   Light               on a device with a front light: a page with a slider
+//                       for its brightness, and one for its warmth where the
+//                       light has two colors
 //   Vibration           on a device with a vibration motor: on, off
 //   Books               opens the library
 //
@@ -62,7 +64,7 @@
 // that waited comes (Apply()): the panel is at rest then, and several steps of
 // a control are one choice.
 //
-// The menu sets the light at each change of its slider, as the finger slides,
+// The menu sets the light at each change of its sliders, as the finger slides,
 // at once: the light is what the reader watches while sliding. It turns the
 // vibration on or off as the reader chooses, at once, so that the next touch
 // shows what was chosen.
@@ -145,6 +147,9 @@ class BookMenu final : private MenuSource {
     // Keeps the position that the reader left the light's slider at, from 0
     // to core::kLightMost. The menu has set the light already.
     virtual void MenuKeepLight(std::uint8_t position) noexcept = 0;
+    // Keeps the warmth that the reader left the light's Warmth slider at, from
+    // 0 to core::kWarmthMost. The menu has set the light's warmth already.
+    virtual void MenuKeepWarmth(std::uint8_t warmth) noexcept = 0;
     // Keeps whether a touch buzzes the vibration motor. The menu has turned
     // the buzz on or off already.
     virtual void MenuKeepVibration(bool on) noexcept = 0;
@@ -249,10 +254,11 @@ class BookMenu final : private MenuSource {
   const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
   const RowSpots& PageSpots() const noexcept { return pageSpots_; }
   // Whether the menu shows the Text page, or the light's page; and the light's
-  // position while it shows the light's.
+  // position and warmth while it shows the light's.
   bool TextOpen() const noexcept { return page_ == Page::kText; }
   bool LightOpen() const noexcept { return page_ == Page::kLight; }
-  std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_[0].value); }
+  std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_[kBrightnessRow].value); }
+  std::uint8_t WarmthAt() const noexcept { return static_cast<std::uint8_t>(controls_[kWarmthRow].value); }
 
   // "serif" or "sans": what the menu and the viewer's log call a kind of
   // face.
@@ -280,9 +286,11 @@ class BookMenu final : private MenuSource {
   static const char* TapName(MenuTap::Kind kind) noexcept;
 
   // A page of controls in place of the menu's list, and the rows of the Text
-  // page.
+  // page and of the light's, which has Warmth only where the light has two
+  // colors.
   enum class Page : std::uint8_t { kNone, kText, kLight };
   enum TextRow : std::uint8_t { kTypefaceRow, kSizeRow, kAlignmentRow, kTextRows };
+  enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
   // Opens `page`, with its first `count` controls.
   void OpenPage(Page page, std::size_t count) noexcept;
   // Sets the Text page's controls to what the owner has, and the light's to the
@@ -298,9 +306,10 @@ class BookMenu final : private MenuSource {
   // did. A finger's touch from the presses that waited is a tap (`tap`), which
   // lifts where it landed.
   ControlPage::Result PageEvent(const core::InputEvent& event, Action action, bool tap) noexcept;
-  // Sets the light after PageEvent(): `result` is what the page did, and
-  // `released` whether a finger let the slider go.
-  void SetLight(ControlPage::Result result, bool byFinger, bool released) noexcept;
+  // Sets the light after PageEvent(), its level or its warmth as the slider
+  // at `row` says: `result` is what the page did, and `released` whether a
+  // finger let the slider go.
+  void SetLight(ControlPage::Result result, bool byFinger, bool released, std::size_t row) noexcept;
 
   Owner& owner_;
   core::TraceStream& stream_;

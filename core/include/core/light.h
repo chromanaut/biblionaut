@@ -12,6 +12,10 @@
 // levels apart where the light is dim, so the dim end takes up more of a
 // slider. The curve belongs to the light, so every screen that sets the
 // light sets it the same way.
+//
+// A light of two colors, warm and cool, also has a warmth, from 0 (all cool)
+// to kWarmthMost (all warm), which sets how the port mixes the two. A light
+// of one color has none.
 
 namespace bn::core {
 
@@ -19,6 +23,8 @@ namespace bn::core {
 inline constexpr std::uint8_t kLightMost = 100;
 // The thousandths of a light's full current.
 inline constexpr std::uint16_t kLightWhole = 1000;
+// The most a light's warmth can be: all warm.
+inline constexpr std::uint8_t kWarmthMost = 100;
 
 // The thousandths of the light's full current at `position`, on the curve
 // above: 0 at 0, kLightWhole at kLightMost or beyond, and at least 1 at any
@@ -42,6 +48,17 @@ class Light {
   // Sets the light to `thousandths` of its full current, at most
   // kLightWhole; 0 is off.
   virtual void Set(std::uint16_t thousandths) noexcept = 0;
+
+  // Whether the light has two colors, whose mix SetWarmth() sets.
+  [[nodiscard]] virtual bool HasWarmth() noexcept = 0;
+
+  // The light's warmth, from 0 (all cool) to kWarmthMost (all warm); 0 for a
+  // light of one color.
+  [[nodiscard]] virtual std::uint8_t Warmth() noexcept = 0;
+
+  // Sets the light's warmth, at most kWarmthMost, at the level the light is
+  // at. A light of one color ignores it.
+  virtual void SetWarmth(std::uint8_t warmth) noexcept = 0;
 
  protected:
   ~Light() = default;  // Never destroyed through the interface.

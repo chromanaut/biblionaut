@@ -13,6 +13,7 @@ Closing or merging a pull request starts a run in which GitHub skips every job, 
 So the project's Mac ([CI's Macs](#cis-macs)) does not run jobs for a pull request that has already merged.
 A push to `main` does not cancel `main`'s run in progress, so every run that starts on `main` ends in a result, and the new run waits for it.
 GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
+When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 To run the checks locally:
 
 | Check | Command |
@@ -415,6 +416,37 @@ So a change to `tools/llvm-version` needs that LLVM installed there first, or th
 When the project's Mac is off, its jobs wait for it for up to a day.
 `gh variable delete MAC_RUNNER` sends the Mac jobs to GitHub's runners, and `gh variable set MAC_RUNNER --body mini` sends them back.
 Cancel a run that is already waiting and run all its jobs again: re-running only the failed jobs keeps the decision that What changed made the first time.
+
+## Pull requests that conflict with main
+
+A pull request's run tests the merge of the pull request into `main` as `main` was when the run started.
+When a push to `main` makes the pull request conflict, GitHub tells that run nothing, and the run would go on to the end, on the project's Mac among other runners, although the pull request cannot merge until someone pushes to it again.
+While a pull request conflicts, a push to it starts no run, so only a run that started before the conflict goes on.
+On every push to `main`, `.github/workflows/conflicts.yml` runs `tools/stop-conflicting-runs.py` on GitHub's own runner.
+The script cancels every unfinished run of each open pull request into `main` that conflicts with it, of `ci.yml`, `fuzz.yml` or any other workflow.
+GitHub works out whether a pull request conflicts only when something asks (the pull request's page, `gh`, the API), and answers that it does not know until it has.
+So the script asks about every open pull request, then asks again every six seconds about each one that GitHub has not answered, for at most 20 rounds, about two minutes.
+It leaves alone a pull request that GitHub has still not answered then.
+It counts a pull request as merging cleanly only when GitHub's test merge of it is with `main`'s newest commit, because just after a push, GitHub can still give the answer it worked out for the older `main`.
+A canceled run makes the pull request's `CI passed` fail, but the pull request cannot merge anyway, and the push that resolves the conflict starts a new run.
+Only a push to `main` or a person starts the workflow, never a pull request, so no code from a pull request runs with the workflow's permission to cancel runs.
+A newer push to `main` cancels the workflow's run in progress, and the newer run asks about every pull request again.
+
+The script prints a line for each open pull request, and fails only when a request to GitHub fails.
+`--dry-run` reports what it would cancel and cancels nothing.
+The script needs a token, which `gh auth token` prints:
+
+```
+GH_TOKEN=$(gh auth token) tools/stop-conflicting-runs.py --dry-run
+```
+
+This is the output of one run:
+
+```
+#508: merges cleanly with main at c8436440.
+```
+
+`gh workflow run conflicts.yml` runs the workflow on demand.
 
 ## CI's downloads
 

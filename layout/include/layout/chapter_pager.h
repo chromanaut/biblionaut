@@ -156,14 +156,26 @@
 //     The pager lays out a row in order, one block below another as with any
 //     other blocks, where its columns would be narrower than the setting's
 //     narrowestColumn, where a table is inside one of its cells, where the
-//     row is higher than the page, or where it has more lines than there are
-//     records for a page. It also lays out in order a block in a cell that
+//     row is higher than the page, where it has more lines than there are
+//     records for a page, or where one of its cells holds a picture that is
+//     wider than the cell, so that the cell would show it smaller than the
+//     page would (DeclaredPicture::cellRoom). That picture is in a picture
+//     block, or among the words on a line of its own. The pager sizes a
+//     picture that fits its cell as on the page. It also lays out in order a
+//     block in a cell that
 //     does not record where its row begins. Only the row itself, together with
 //     what its blocks record about their table's first row, decides which way
 //     the pager lays it out, so that every way of reaching a page agrees. If
 //     the pager has begun a row side by side and must lay it out in order
 //     after all, it starts again from the block that led it to the row, and
 //     goes to that block the same way as before.
+//
+//     In a row laid out in order, a picture that begins a block after the
+//     row's first, as a block that is a picture or on a line of its own, is
+//     kept with the line before it: a plate stays on a page with a caption in
+//     the cell before it. If the row starts with a picture too wide for
+//     its cell, the next block stays with it too. In a row laid out side by
+//     side, only the row's first line keeps its flags.
 //
 // The pager returns a page as its lines, in records that the caller
 // provides (layout/chapter_lines.h), and not as their text: the code that
@@ -440,7 +452,8 @@ class ChapterPager final : private TextLineSink {
   // A row of a table: its blocks, and how the pager lays it out.
   struct Row {
     bool known = false;
-    bool sideBySide = false;  // Laid out side by side; false if in order.
+    bool sideBySide = false;             // Laid out side by side; false if in order.
+    bool startsWithWidePicture = false;  // Keep the following block with it.
     std::uint32_t first = 0;
     std::uint32_t last = 0;
     std::uint16_t columns = 0;
@@ -474,6 +487,9 @@ class ChapterPager final : private TextLineSink {
   // Passes the setter the byte that stands for a picture among the words:
   // on a line of its own, as high as `loneHeight`, where that is not 0.
   void GivePicture(std::uint16_t loneHeight) noexcept;
+  // Measures a picture block or a picture alone on its line. Restarts
+  // the row in order if the picture would be wider than its cell.
+  void GiveSizedPicture(DeclaredPicture picture, bool block) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
@@ -637,6 +653,7 @@ class ChapterPager final : private TextLineSink {
   std::string_view text_;       // What is left of the current text item. It points into the segment reader's page.
   std::string_view picture_;    // What is left of the byte that stands for a picture.
   bool somethingSeen_ = false;  // Text or a picture has appeared in the block.
+  bool pictureBlock_ = false;   // The block is a picture, and its lines are as high as it.
   std::uint16_t pictureNumber_ = 0;
   epub::StyleLength pictureWidth_;
   epub::StyleLength pictureHeight_;
@@ -725,7 +742,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,
   std::uint16_t rowGap_ = 0;      // the space above it,
   std::uint8_t rowFlags_ = 0;     // and the flags it keeps from its first line.
-  bool rowTooHigh_ = false;       // It is higher than the page, or has more lines than there are records.
+  bool rowGoesInOrder_ = false;   // It is too high (RowTooHigh()), or a picture is wider than its cell.
   std::uint16_t cellColumn_ = 0;  // The current cell: its column,
   bool cellFirst_ = false;        // whether the current block is its first,
   std::uint32_t cellHeight_ = 0;  // and how far down its lines reach so far.

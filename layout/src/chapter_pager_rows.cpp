@@ -91,6 +91,11 @@ bool ChapterPager::EnterRow() noexcept {
   }
   const Row* kept = RowAt(row);
   if (kept != nullptr && !kept->sideBySide) {
+    // A caption can follow its plate. Use the row's decision even when
+    // entering at the caption, without reading the picture a second time.
+    if (kept->startsWithWidePicture && block_ == row + 1) {
+      keptWithBefore_ = true;
+    }
     return false;
   }
   // How many columns: as many as when the pager last laid out the row; or as
@@ -133,7 +138,7 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   rowHeight_ = 0;
   rowGap_ = 0;
   rowFlags_ = 0;
-  rowTooHigh_ = false;
+  rowGoesInOrder_ = false;
   cellHeight_ = 0;
   if (columns == 0) {
     // The table's first row: the pager reads its heads to find how far its
@@ -303,7 +308,7 @@ bool ChapterPager::MeasureCell() noexcept {
 }
 
 void ChapterPager::RowLine(ChapterLine line) noexcept {
-  if (rowTooHigh_) {
+  if (rowGoesInOrder_) {
     return;  // The row will be laid out in order, which lays out this line again.
   }
   line.left = cellLeft_;
@@ -333,7 +338,7 @@ void ChapterPager::RowLine(ChapterLine line) noexcept {
     // it, so the row is laid out in order whatever the rest of it holds. The
     // pager stops the block here rather than laying out the rest of the row
     // side by side, and BlockOver() lays out the row in order.
-    rowTooHigh_ = true;
+    rowGoesInOrder_ = true;
     stop_ = true;
   }
 }

@@ -453,21 +453,21 @@ gutenberg/pg28885-images-3.epub: import: read back: 102 reads of 408 KB.
 gutenberg/pg28885-images-3.epub: import: characters: 93 in 3 rows.
 gutenberg/pg28885-images-3.epub: pages: 15 chapters of 15 documents, 1007 blocks, 165661 characters.
 gutenberg/pg28885-images-3.epub: pages: opened: 5 reads; its chapters: 31 reads.
-gutenberg/pg28885-images-3.epub: pages: down: 142 pages, 3750 lines, 0 cut short, 46 lines at the most; checksum 380d799f.
-gutenberg/pg28885-images-3.epub: pages: down: 197 reads of 788 KB.
-gutenberg/pg28885-images-3.epub: pages: down: 1146 blocks set, 0 heads read, 15 found by the index, 160 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: down: 206825 characters set for 163275 shown, 169952 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: down: 212408 steps, 5234 calls of the reader and 207115 of the setter, 4772 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: up: 142 pages, 3903 lines, 0 cut short, 46 lines at the most; checksum 530b945d.
+gutenberg/pg28885-images-3.epub: pages: down: 142 pages, 3748 lines, 0 cut short, 46 lines at the most; checksum 49972e20.
+gutenberg/pg28885-images-3.epub: pages: down: 196 reads of 784 KB.
+gutenberg/pg28885-images-3.epub: pages: down: 1169 blocks set, 0 heads read, 15 found by the index, 172 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: down: 207338 characters set for 163278 shown, 170347 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: down: 213076 steps, 5296 calls of the reader and 207724 of the setter, 4776 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: up: 142 pages, 3885 lines, 0 cut short, 46 lines at the most; checksum 6b704847.
 gutenberg/pg28885-images-3.epub: pages: up: 542 reads of 2168 KB.
-gutenberg/pg28885-images-3.epub: pages: up: 2245 blocks set, 1068 heads read, 26 found by the index, 2274 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: up: 401532 characters set for 170521 shown, 329928 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: up: 413875 steps, 11397 calls of the reader and 402352 of the setter, 9321 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: entered: 142 pages, 3750 lines, 0 cut short, 46 lines at the most; checksum 380d799f.
-gutenberg/pg28885-images-3.epub: pages: entered: 524 reads of 2096 KB.
-gutenberg/pg28885-images-3.epub: pages: entered: 1299 blocks set, 128 heads read, 142 found by the index, 324 by a place kept, 52 read through.
-gutenberg/pg28885-images-3.epub: pages: entered: 248281 characters set for 163275 shown, 203879 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: entered: 255279 steps, 6534 calls of the reader and 248678 of the setter, 5810 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: up: 2250 blocks set, 1066 heads read, 26 found by the index, 2275 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: up: 399053 characters set for 169827 shown, 327926 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: up: 411215 steps, 11316 calls of the reader and 399777 of the setter, 9257 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: entered: 142 pages, 3748 lines, 0 cut short, 46 lines at the most; checksum 49972e20.
+gutenberg/pg28885-images-3.epub: pages: entered: 520 reads of 2080 KB.
+gutenberg/pg28885-images-3.epub: pages: entered: 1330 blocks set, 128 heads read, 142 found by the index, 344 by a place kept, 52 read through.
+gutenberg/pg28885-images-3.epub: pages: entered: 249099 characters set for 163278 shown, 204495 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: entered: 256334 steps, 6611 calls of the reader and 249659 of the setter, 5806 lines taken in.
 
 gutenberg/pg4300-images-3.epub: import: bundle: 21 documents, 4 pictures, 87 entries of the contents; package a28c7cef, directory 017708ef.
 gutenberg/pg4300-images-3.epub: import: opened: 4 reads of 14 KB.

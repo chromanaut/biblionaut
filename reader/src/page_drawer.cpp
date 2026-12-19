@@ -621,16 +621,17 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   std::int32_t left = margin_ + (first ? place_.firstLeft : place_.restLeft);
   if (line.room != 0) {
     // In a row of a table laid out side by side: within its cell's columns.
-    const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
-    available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 1);
-    left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+    available = place_.CellRoom(line.room, first);
+    left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) +
+           (head_.style.direction != 0 ? 0 : place_.CellIndent(first));
   }
   std::uint32_t height = line.height;
   std::uint32_t width = 0;
   if (known) {
     width = static_cast<std::uint32_t>(shape.WidthAt(height));
     if (line.room != 0 && width > static_cast<std::uint32_t>(available)) {
-      // Wider than its cell: as wide as the cell, with its height reduced in
+      // Wider than its cell, which the pager prevents by laying out such a
+      // row in order: as wide as the cell, with its height reduced in
       // proportion, at the top of its line.
       width = static_cast<std::uint32_t>(available);
       height = static_cast<std::uint32_t>(shape.HeightAt(width));

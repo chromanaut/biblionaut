@@ -143,26 +143,92 @@ TEST(BookViewer, ScalesAPictureWiderThanThePageToThePageWidthAndShowsItFromTheCa
   EXPECT_FALSE(WhiteBetween(fixture, 24, 216, 24, 72));
 }
 
-TEST(BookViewer, DrawsAPictureInATableCellNoWiderThanTheCellAndInItsOwnProportions) {
-  Fixture fixture;
-  // Two columns of 88 pixels, the second 103 in. The viewer makes a picture of
-  // 400 by 100 at 88 by 22 in the second column, at the top of its row.
-  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(400, 100)}};
-  const std::vector<BookChapter> chapters = {
-      {.imported = true, .blocks = {BookParagraph("xx", InCell(0, 0)), BookPictureBlock(0, 400, 100, InCell(0, 1))}}};
+// Shows a book whose one chapter is a table row of two cells: the words "xx",
+// and `cell`, whose picture is `width` by `height` pixels.
+void ShowTableRow(Fixture& fixture, std::uint16_t width, std::uint16_t height, BookBlock cell) {
+  cell.style = InCell(0, 1, cell.style);
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(width, height)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookParagraph("xx", InCell(0, 0)), cell}}};
   ASSERT_TRUE(
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
   fixture.Start();
   fixture.Settle();
+}
+
+TEST(BookViewer, LaysOutATableRowInOrderWhereAPictureAmongTheWordsIsWiderThanItsCell) {
+  // A plate beside its caption: in the second of two columns of 88 pixels, a
+  // picture of 400 by 100 would be 88 by 22 on a line of its own. So the
+  // viewer lays out the row in order: the caption, and below it the picture
+  // across the page, 192 by 48.
+  Fixture fixture;
+  BookBlock plate;
+  plate.pieces = {BookPicture(0, 400, 100), BookText(" ")};
+  ShowTableRow(fixture, 400, 100, plate);
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
-  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x22: made from a PNG", 0), 0U) << said[0];
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 192x48: made from a PNG", 0), 0U) << said[0];
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39}));
-  // Its box has ink in it, and none is beside its cell or below it.
-  EXPECT_FALSE(WhiteBetween(fixture, 24 + 103, 24 + 103 + 88, 24, 46));
-  EXPECT_TRUE(WhiteBetween(fixture, 55, 24 + 103, 24, 46));
-  EXPECT_TRUE(WhiteBetween(fixture, 24 + 103 + 88, 240, 0, 400));
-  EXPECT_TRUE(WhiteBetween(fixture, 24 + 103, 24 + 103 + 88, 46, 400));
+  // Its box has ink in it, and none is beside the caption or below the box.
+  EXPECT_FALSE(WhiteBetween(fixture, 24, 24 + 192, kMargin + 36, kMargin + 36 + 48));
+  EXPECT_TRUE(WhiteBetween(fixture, 55, 240, 0, kMargin + 36));
+  EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 36 + 48, 400));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
+}
+
+TEST(BookViewer, LaysOutATableRowInOrderWhereABlockPictureIsWiderThanItsCell) {
+  Fixture fixture;
+  ShowTableRow(fixture, 400, 100, BookPictureBlock(0, 400, 100));
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 192x48: made from a PNG", 0), 0U) << said[0];
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39}));
+  EXPECT_FALSE(WhiteBetween(fixture, 24, 24 + 192, kMargin + 36, kMargin + 36 + 48));
+  EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 36 + 48, 400));
+}
+
+TEST(BookViewer, KeepsATableRowSideBySideWhenTheDrawnWidthRoundsToTheCellWidth) {
+  // Both pictures are 88 pixels wide at the page's 352-pixel height.
+  // Scaling to 88 first would lose a pixel of height for the shorter one.
+  for (const std::uint16_t height : {std::uint16_t{399}, std::uint16_t{400}}) {
+    Fixture fixture;
+    ShowTableRow(fixture, 100, height, BookPictureBlock(0, 100, height));
+    const auto lines = fixture.viewer->Lines();
+    ASSERT_EQ(lines.size(), 2U) << height;
+    EXPECT_NE(lines[1].room, 0);
+    EXPECT_EQ(lines[1].top, lines[0].top);
+    EXPECT_TRUE(fixture.Said("book: picture 1 of 1, 88x352:")) << fixture.AllLines();
+  }
+}
+
+TEST(BookViewer, StacksATableRowForAWidePictureEvenWhenItIsOnlyOnePixelHigh) {
+  Fixture fixture;
+  ShowTableRow(fixture, 180, 1, BookPictureBlock(0, 180, 1));
+  const auto lines = fixture.viewer->Lines();
+  ASSERT_EQ(lines.size(), 2U);
+  EXPECT_EQ(lines[1].room, 0);
+  EXPECT_GT(lines[1].top, lines[0].top);
+  EXPECT_TRUE(fixture.Said("book: picture 1 of 1, 180x1:")) << fixture.AllLines();
+}
+
+TEST(BookViewer, DrawsAPictureThatFitsItsTableCellAtItsOwnSizeBesideTheRowsOtherCell) {
+  // Two columns of 88 pixels, the second 103 in. A picture of 60 by 40 fits
+  // the second, and the viewer draws it there at its own size, at the top of
+  // the row, whether it is a block or among the words on a line of its own.
+  for (const bool among : {false, true}) {
+    Fixture fixture;
+    BookBlock cell = BookPictureBlock(0, 60, 40);
+    if (among) {
+      cell = BookBlock{};
+      cell.pieces = {BookPicture(0, 60, 40), BookText(" ")};
+    }
+    ShowTableRow(fixture, 60, 40, cell);
+    const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+    ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+    EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 60x40: made from a PNG", 0), 0U) << said[0];
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39})) << among;
+    EXPECT_EQ(PictureTop(fixture, 24 + 103, 60, 40), kMargin) << among;
+    EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 40, 400)) << among;
+  }
 }
 
 TEST(BookViewer, ShowsThePageWithoutAPictureWhoseEpubItCannotFind) {
@@ -554,6 +620,38 @@ void PutBookOfPicture(Fixture& fixture, std::uint16_t width, std::uint16_t heigh
   const std::vector<BookChapter> chapters = {{.imported = true, .blocks = blocks}};
   ASSERT_TRUE(
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+}
+
+TEST(BookViewer, TurnsThePageWithBothCellsOfAStackedPictureAndCaptionInEitherOrder) {
+  // Six lines leave 136 pixels. Either cell fits alone, but together
+  // the plate and its caption need 156 pixels.
+  for (const bool first : {true, false}) {
+    for (const bool among : {true, false}) {
+      Fixture fixture;
+      std::vector<BookBlock> blocks(6, BookParagraph("xx"));
+      BookBlock plate = BookPictureBlock(0, 180, 120);
+      if (among) {
+        plate = BookBlock{};
+        plate.pieces = {BookPicture(0, 180, 120), BookText(" ")};
+      }
+      plate.style = InCell(0, first ? 0 : 1);
+      const BookBlock caption = BookParagraph("xx", InCell(0, first ? 1 : 0));
+      blocks.push_back(first ? plate : caption);
+      blocks.push_back(first ? caption : plate);
+      PutBookOfPicture(fixture, 180, 120, blocks);
+      fixture.Start();
+      fixture.Settle();
+      EXPECT_EQ(fixture.viewer->Lines().size(), 6U);
+      fixture.Go(Button::kDown);
+      const auto lines = fixture.viewer->Lines();
+      ASSERT_EQ(lines.size(), 2U);
+      EXPECT_EQ(lines[0].block, 6U);
+      EXPECT_EQ(lines[1].block, 7U);
+      EXPECT_EQ(lines[1].top, first ? 120U : 36U);
+      fixture.Go(Button::kUp);
+      EXPECT_EQ(fixture.viewer->Lines().size(), 6U);
+    }
+  }
 }
 
 TEST(BookViewer, GivesAPictureTooWideToBeADropCapALineOfItsOwn) {

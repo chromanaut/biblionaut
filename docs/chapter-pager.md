@@ -83,7 +83,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture, unless the picture is the block's drop cap (below).
 - **A large picture among the words stands on a line of its own.**
   The pager looks up the size that the chapter records for each picture among the words, in a step of its own.
-  Where the book shows the picture as high as a drop cap of two lines, or wider than a drop cap may be (`PictureStandsAlone()`, below), the pager gives it a line that holds nothing else and is as high as the setting returns for the picture (`PictureHeight()`), as in a block that is a picture.
+  Where the book shows the picture as high as a drop cap of two lines, or wider than a drop cap may be (`PictureStandsAlone()`, below), the pager gives it a line that holds nothing else and is as high as the setting returns for the picture (`MeasurePicture()`), as in a block that is a picture.
   It has the setter end the line before the picture where anything is on that line (`ParagraphSetter::EndLine()`, `AtLineStart()`), and end the picture's line before the next byte that is neither a space nor a line feed, so the text after it begins a line, and no empty line comes before or after it.
   Neither line end adds a byte, so every place in the chapter is where it would be without them.
   The line before the picture and the picture's line both end at a forced line end, so neither is justified, and the picture's line is marked as one (`kLinePicture`), so that code that draws the page draws the picture there.
@@ -152,11 +152,18 @@ A place in a chapter is a block and a count of characters into it, counted as th
     A page breaks between rows, never inside one.
     A page's records hold every line of every cell of its rows, in the blocks' order.
     Each record states where its block's lines begin in its cell and how wide they may be (`ChapterLine::left`, `room`, in the measure's unit), its `top` is where it stands on the page, and the pager marks each record except the row's first `kLineSameRow`.
-  - The pager lays out a row in order, one block below another as with any other blocks, in four cases: where its columns would be narrower than the setting allows, where a table is inside one of its cells, where the row is higher than the page, or where it has more lines than a page has records.
+  - The pager lays out a row in order, one block below another as with any other blocks, in five cases: where its columns would be narrower than the setting allows, where a table is inside one of its cells, where the row is higher than the page, where it has more lines than a page has records, or where one of its cells holds a picture wider than the cell.
     Only the row itself, together with what its blocks record about the table's first row, decides which way it is laid out, so every way of reaching a page agrees.
     The pager remembers a row laid out in order as such, and it remembers four rows.
     A row's highest cell and its count of lines only grow as the pager lays out more of the row.
     So the pager finds that a row is higher than the page, or has more lines than a page has records for, at the line that makes it so, and stops laying the row out side by side there, however much of the row is left.
+    It finds a picture wider than its cell where it sizes the picture: in a block that is a picture, or among the words on a line of its own.
+    The setting measures the picture once at page width and compares its width at the final line height, rounded to whole pixels, with the room in its cell (`DeclaredPicture::cellRoom`).
+    The pager stops laying out the row side by side if the picture would be wider.
+  - In a row laid out in order, a picture that begins a block after the row's first, as a block that is a picture or on a line of its own, is kept with the line before it.
+    If a wide picture at the start of the row causes the pager to lay it out in order, the pager also keeps the following block with the picture.
+    It remembers this with the row, so opening at the caption gives the same result as turning the page.
+    In a row laid out side by side, only the row's first line keeps its flags, so the rule changes nothing there.
     If the pager finds that a row must be laid out in order after it has started laying it out side by side, it starts again from the block that led it to the row, and goes to that block the same way as the first time, even though laying out the row may have pushed that block out of what the pager keeps.
     The pager lays out a block in a cell that does not record where its row begins, such as one whose row or table begins 65,535 or more blocks back, as it lays out any other block.
   - A page going down from a place in a row begins with the row.
@@ -195,7 +202,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 
 - **Memory**: the caller provides all of it.
   It provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
-  The pager itself is about 2.2 KB on the device, including four tables' columns.
+  The pager itself is about 2.3 KB on the device, including four tables' columns.
   With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
 - **Flash**: about 17.5 KB, as compiled for the device.
 - **What a page lays out but does not show** is bounded, however long a paragraph is.
@@ -277,14 +284,16 @@ Other tests check the pager against the behavior described above:
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.
 The unit tests find the rows by those marks over the whole chapter, and each table's columns by its first row.
 They work out where each cell of a row laid out side by side goes, and take the lines of the cell's blocks, as wide as the cell, from the second implementation.
-They make each such row one line as high as its highest cell, and lay out a row in order in the four cases listed above.
-The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, and rows higher than the page) in this way.
+They make each such row one line as high as its highest cell, and lay out a row in order in the five cases listed above.
+The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, rows higher than the page, and pictures wider than their cells) in this way.
 The tests compare every block's lines, every page going down, the page above each of those and above eighty places inside and outside rows, and the page about 120 places together with the page going down from each.
 Other tests check the pager on:
 - a row's cells placed side by side, and from the right in a row that reads from the right;
 - a cell further over than the first row's columns;
 - a page that breaks only between rows;
-- a row laid out in order for each of the four reasons;
+- a row laid out in order for each of the five reasons;
+- a picture that fits its cell, which stays side by side and as high as on the page, and one wider than its cell, among the words or as a block that is a picture, whose row the pager lays out in order;
+- such a picture that goes to the next page together with its caption in either order;
 - a cell that does not record where its row begins;
 - twenty rows walked down and up, with only the table's first row read through;
 - a page opened in each of those rows with nothing read through;

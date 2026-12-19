@@ -150,13 +150,13 @@ def stands_alone(shown: tuple[int, int]) -> bool:
 
 
 def picture_line(declared: tuple, size: tuple | None, width: int, height: int) -> int:
-    """How high the made-up rules make a picture's line: as high as the picture, scaled to fit the page's width; or
-    as its declared height; or 100 where nothing is known; and no higher than the page."""
+    """The height of a picture scaled to fit the page, or its declared height or 100 if its size is unknown."""
     line = pixels(declared, width)
     line = line if line > 0 else 100
     if size is not None:
         wide, high = size
-        line = whole(high * (width // 4), wide) if wide > width // 4 else high
+        across = width // 4
+        line = whole(high * across, wide) if wide > across else high
     return held(min(line, height), 1, 65535)
 
 
@@ -277,7 +277,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
               limits: tuple = LIMITS) -> list[dict]:
     """Each block of a chapter: its characters, the style of each byte, and what its record amounts to on a page
     whose text has the given width and height. A row of a table that the made-up rules would lay out side by side is
-    laid out that way, except for the rows whose first blocks are in `in_order`. Each block of such a row is in its
+    laid out that way, except for the rows whose first blocks are in `in_order` and the rows that hold a picture wider
+    than its cell. Each block of such a row is in its
     cell's columns, which are as many as its table's first row has and share the page's text less 32 between each
     two, as column_edges() works them out. The block's own margins are inside its cell unless they leave no room, and
     the block has no drop cap."""
@@ -460,6 +461,25 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             own = chapter["sizes"].get(picture)
             if not (at == 0 and made["kind"] == 4) and stands_alone(book_picture(declared_width, declared, own)):
                 made["lone"][at] = picture_line(declared, own, width, height)
+    # At its page height a picture can round to exactly the width of its cell.
+    # Compare whole pixels after rounding, even for a picture only one pixel high.
+    wide = set()
+    captions = set()
+    for number, made in enumerate(blocks):
+        for picture, declared, at, _ in made["pictures"] if "cell" in made else []:
+            own = chapter["sizes"].get(picture)
+            if own and (at in made["lone"] or (at == 0 and made["kind"] == 4)):
+                high = picture_line(declared, own, width, height)
+                across = max(1, (own[0] * high + own[1] // 2) // own[1])
+                if min(across, width // 4) > max(1, made["cell"][1] // 4):
+                    row = made["row"]
+                    wide.add(row["first"])
+                    if number == row["first"] < row["last"] and not made["characters"][:at].strip(b" \t\r"):
+                        captions.add(number + 1)
+    if wide:
+        blocks = blocks_of(chapter, width, height, in_order | wide, limits)
+        for number in captions:
+            blocks[number]["kept"] = True
     return blocks
 
 
@@ -658,9 +678,15 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             # the block's first line or begins with its last. Where a block continues the one before or continues
             # in the next, this applies to the paragraph: its second line may be in the block before, and its
             # last line in the block after.
+            # A picture that begins a block of a table's row after the row's first, as a block that is a picture
+            # or on a line of its own, is kept with the end of the cell before it.
             carries, carried_on, final = block.get("carries", False), block.get("carried_on", False), \
                 index == len(lines) - 1
-            kept = (block["kept"] or (final and carries and not carried_on) if index == 0 else
+            picture_block = (block["kind"] == 4 and block["pictures"] and block["pictures"][0][2] == 0
+                             and not block["picture_beside"])
+            later_in_row = starts_of(block) is not None and starts_of(block)[0] != 0
+            kept = (block["kept"] or (final and carries and not carried_on)
+                    or ((alone[0] or picture_block) and later_in_row) if index == 0 else
                     block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on)
                     or (alone[index - 1] and not alone[index]))
             expect(line["keep"] == (not in_row and kept), f"{here}: bn-pages marks wrongly whether the line is kept")

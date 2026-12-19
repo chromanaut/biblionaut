@@ -61,6 +61,16 @@ struct DeclaredPicture {
   const epub::SegmentPicture* file = nullptr;
   // Whether the line holding the picture takes the block's first-line indent.
   bool firstLine = true;
+  // In a row of a table laid out side by side, how wide its cell lets the
+  // block's lines be (ChapterLine::room, in the measure's unit); 0 elsewhere.
+  std::uint16_t cellRoom = 0;
+};
+
+// A picture's line on the page and whether drawing it at that height
+// would take more room than the cell allows.
+struct PictureMeasures {
+  std::uint16_t height = 0;
+  bool widerThanCell = false;
 };
 
 // The drop cap that a block begins with: the block's first characters, or a
@@ -244,8 +254,11 @@ class BlockSetting {
   // The measures of a block's drop cap, of letters or a picture.
   virtual void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                               DroppedMeasures& measures) noexcept = 0;
-  // How high a picture's line is, in a picture block or among the words.
-  virtual std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
+  // The picture's height on the page and its fit in the proposed cell.
+  virtual PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
+  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
+    return MeasurePicture(block, picture).height;
+  }
 
  protected:
   ~BlockSetting() = default;  // Never destroyed through the interface.

@@ -80,7 +80,7 @@ class MadeUpSetting final : public BlockSetting {
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
-  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
+  PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
 
   // Sets which hyphenator breaks the words of each language of the current
   // chapter; until this is called, no language has one. The code that owns a

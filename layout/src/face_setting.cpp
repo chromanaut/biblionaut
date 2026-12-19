@@ -821,7 +821,15 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
   return true;
 }
 
-std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
+std::int32_t BlockPlace::CellIndent(bool first) const noexcept {
+  return first ? std::max<std::int32_t>(restWidth - firstWidth, 0) : 0;
+}
+
+std::int32_t BlockPlace::CellRoom(std::uint16_t room, bool first) const noexcept {
+  return std::max<std::int32_t>((room / FaceMeasure::kUnitsToAPixel) - CellIndent(first), 1);
+}
+
+PictureMeasures FaceSetting::MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
   // Fit the line the drawer will use. The indent affects only the first
   // line, while a percentage width always refers to the containing block.
   const BlockPlace place = PlaceOf(block);
@@ -840,7 +848,8 @@ std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const 
   // that holds the picture has no height of its own.
   const std::int64_t declaredHeight = pixels(picture.height, 0);
   std::int64_t lineHeight = declaredHeight > 0 ? declaredHeight : kUnknownPicture;
-  if (const PictureShape shape = PictureShape::Of(picture.file); shape.Known()) {
+  const PictureShape shape = PictureShape::Of(picture.file);
+  if (shape.Known()) {
     // As high as the book declares it, or as its declared width makes it,
     // keeping its shape; within both where the book declares both; and as
     // high as its own pixels where the book declares neither.
@@ -851,7 +860,11 @@ std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const 
       lineHeight = (room * shape.down) / shape.across;
     }
   }
-  return Held(std::min<std::int64_t>(lineHeight, choices_.pageHeight), 1, 65535);
+  const std::uint16_t height = Held(std::min<std::int64_t>(lineHeight, choices_.pageHeight), 1, 65535);
+  // Compare the width drawn at the final height, including rounding to whole pixels.
+  const bool wide = picture.cellRoom != 0 && shape.Known() &&
+                    std::min(shape.WidthAt(height), room) > place.CellRoom(picture.cellRoom, picture.firstLine);
+  return {.height = height, .widerThanCell = wide};
 }
 
 }  // namespace bn::layout

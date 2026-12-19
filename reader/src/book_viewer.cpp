@@ -390,7 +390,7 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   // The shelf opens the other book's bundle, in place of opening this one's
   // again.
   background_.HandOver();
-  history_.Clear();
+  route_.ForgetHistory();
   contents_.Forget();
   entryShown_.reset();
   bookPending_ = true;
@@ -592,94 +592,33 @@ bool BookViewer::TakeAsked() noexcept {
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
-  Goal goal;
-  bool go = false;
-  bool asShown = false;
-  switch (asked) {
-    case Asked::kNothing:
-      break;
-    case Asked::kNextPage:
-      if (hasPage_) {
-        // After a chapter's last line there is no page, which the finder finds,
-        // and it moves on to the next chapter. After a note, which is the
-        // chapter's last page, the goal is the next chapter at once.
-        goal = note_ != Note::kNone
-                   ? Goal{.chapter = chapter_ + 1, .entry = Entry::kStart, .place = {}, .direction = 1}
-                   : Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1};
-        go = true;
-      }
-      break;
-    case Asked::kPreviousPage:
-      if (hasPage_) {
-        asShown = PreviousGoal(goal);
-        go = true;
-      }
-      break;
-    case Asked::kNextChapter:
-      if (hasPage_) {
-        goal = Goal{.chapter = chapter_ + 1, .entry = Entry::kStart, .place = {}, .direction = 1};
-        go = true;
-      }
-      break;
-    case Asked::kPreviousChapter:
-      if (hasPage_) {
-        goal = Goal{.chapter = chapter_ - 1, .entry = Entry::kStart, .place = {}, .direction = -1};
-        go = true;
-      }
-      break;
-    case Asked::kEntry:
-      if (hasPage_) {
-        // The page about the id, which the finder finds in the chapter.
-        goal = Goal{.chapter = entryChapter_,
-                    .entry = entryId_.empty() ? Entry::kStart : Entry::kAbout,
-                    .place = {},
-                    .direction = 1};
-        go = true;
-      }
-      break;
-    case Asked::kMenu:
-      // Only from the page shown, which is on the panel and at rest.
-      OpenMenu();
-      return true;
-    case Asked::kBook:
-      if (writing) {
-        panel_.GiveUp();
-      }
-      // The page last shown is where this book was left, if the shelf has not
-      // saved it yet. The shell lists the next book, and opens it.
-      SaveWhereLeft();
-      nextBookAsked_ = true;
-      return true;
-    case Asked::kAgain:
-    case Asked::kReturn:
-      if (!hasPage_) {
-        // The selected book failed to open. The reader may have replaced
-        // the card since the last attempt.
-        LookForCard();
-        // The settings read again may name another book.
-        const std::optional<std::string_view> saved =
-            RetrySettings() ? shelf_.FindBook(keeper_.SavedBook()) : std::nullopt;
-        OpenBook(saved.value_or(std::string_view(shelf_.Name())));
-        return true;
-      }
-      // The page that begins where the page shown began, or, where how pages
-      // are laid out has changed, the page about that place.
-      goal = Goal{.chapter = chapter_,
-                  .entry = asked == Asked::kAgain ? Entry::kAbout : Entry::kDown,
-                  .place = page_.first,
-                  .direction = 0};
-      go = true;
-      break;
+  if (asked == Asked::kMenu) {
+    OpenMenu();
+    return true;
   }
-  if (!go) {
+  if (asked == Asked::kBook) {
+    if (writing) {
+      panel_.GiveUp();
+    }
+    SaveWhereLeft();
+    nextBookAsked_ = true;
+    return true;
+  }
+  if (!hasPage_ && (asked == Asked::kAgain || asked == Asked::kReturn)) {
+    // The selected book failed to open. A new card can name another book.
+    LookForCard();
+    const std::optional<std::string_view> saved = RetrySettings() ? shelf_.FindBook(keeper_.SavedBook()) : std::nullopt;
+    OpenBook(saved.value_or(std::string_view(shelf_.Name())));
+    return true;
+  }
+  const Leg* leg = hasPage_ ? route_.Append(asked, CurrentPage(), entryChapter_, !entryId_.empty()) : nullptr;
+  if (leg == nullptr) {
     if (tour_ && !tourDone_) {
       TourOn();
     }
     return false;
   }
-  const Leg leg{.goal = goal, .asked = asked, .asShown = asShown};
-  route_.Add(leg);
-  BeginPage(leg, drawn);
+  BeginPage(*leg, drawn);
   return true;
 }
 
@@ -718,41 +657,6 @@ void BookViewer::BeginTimes() noexcept {
   finder_.ForgetCameAhead();
 }
 
-bool BookViewer::PreviousGoal(Goal& goal) const noexcept {
-  // The page shown before it, as it was shown, where there was one.
-  if (const auto before = history_.Before(chapter_, page_.first)) {
-    goal = *before;
-    return true;
-  }
-  // Otherwise, before a chapter's first line there is the chapter before.
-  // Before the first chapter there is none, which the finder finds. A refused
-  // chapter has its note at its start, and the note after a chapter that was
-  // cut short is at its end, above which is its last page.
-  goal = page_.first == ChapterPlace{}
-             ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
-             : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
-  return false;
-}
-
-const BookViewer::Leg* BookViewer::Route::Back() noexcept {
-  if (count_ < 2) {
-    return nullptr;
-  }
-  --count_;
-  return &legs_[count_ - 1];
-}
-
-bool BookViewer::Route::Reverses(Asked asked) const noexcept {
-  if (count_ == 0) {
-    return false;
-  }
-  const Asked before = legs_[count_ - 1].asked;
-  return (asked == Asked::kNextPage && before == Asked::kPreviousPage) ||
-         (asked == Asked::kPreviousPage && before == Asked::kNextPage) ||
-         (asked == Asked::kNextChapter && before == Asked::kPreviousChapter) ||
-         (asked == Asked::kPreviousChapter && before == Asked::kNextChapter);
-}
-
 bool BookViewer::FromShown() const noexcept {
   // The viewer requested a book's first page from no page of the book, even
   // where the book is the one that was on the panel before the menu. That
@@ -762,50 +666,40 @@ bool BookViewer::FromShown() const noexcept {
 }
 
 bool BookViewer::TakeOver() noexcept {
-  // The viewer opens the menu from the page once the page is on the panel.
-  if (asked_ == Asked::kMenu) {
-    return false;
+  using Progress = PageRoute::Progress;
+  using Decision = PageRoute::Decision;
+  const Progress progress = phase_ == Phase::kPicturing || phase_ == Phase::kShowing ? Progress::kDrawn
+                            : phase_ == Phase::kSeeking || phase_ == Phase::kPaging  ? Progress::kFinding
+                                                                                     : Progress::kDrawing;
+  switch (route_.Pending(asked_, progress, FromShown())) {
+    case Decision::kWait:
+      return false;
+    case Decision::kAdvance:
+      return TakeAsked();
+    case Decision::kReverse:
+      break;
   }
-  // Drawn, and the viewer is making its pictures or the panel is writing its
-  // rows.
-  const bool drawn = phase_ == Phase::kPicturing || phase_ == Phase::kShowing;
-  if (!FromShown()) {
-    // There is no page of the book to return to: the viewer does what the press
-    // requested from the pending page once that page is drawn.
-    return drawn && TakeAsked();
-  }
-  if (route_.Reverses(asked_)) {
-    asked_ = Asked::kNothing;
-    // Where the viewer skipped pages on the way, the press returns the viewer
-    // to the last of them, and the viewer times that page from this press.
-    press_ = pressAsked_;
-    pressAsked_ = {};
-    if (const Leg* leg = route_.Back()) {
-      stream_.SendText(
-          "book: a press the other way abandons the pending page, and the viewer returns to the last page skipped");
-      BeginPage(*leg, DrawnAhead::kNone);
-      return true;
-    }
-    BackToShown();
-    // The page that stays is the one whose line the viewer logged last.
-    stream_.SendText("book: a press the other way abandons the pending page");
-    // If the panel shows an import's note or the menu in place of that page, as
-    // after the viewer imported a chapter for the pending page, the viewer
-    // shows the page again.
-    if ((importNoteOnPanel_ || menuOnPanel_) && !sleepAsked_) {
-      ShowShownAgain();
-    }
+  asked_ = Asked::kNothing;
+  // Where the viewer skipped pages on the way, the press returns the viewer
+  // to the last of them, and the viewer times that page from this press.
+  press_ = pressAsked_;
+  pressAsked_ = {};
+  if (const Leg* leg = route_.Back()) {
+    stream_.SendText(
+        "book: a press the other way abandons the pending page, and the viewer returns to the last page skipped");
+    BeginPage(*leg, DrawnAhead::kNone);
     return true;
   }
-  // The viewer handles any other press from the pending page, so that every
-  // press counts. Where that page ends is known once the pager has laid it out:
-  // the press waits until then, and skips the page at the turn that would have
-  // begun drawing it. A press waits for the page to be shown while the route
-  // holds as many pages as it can.
-  if (phase_ == Phase::kSeeking || phase_ == Phase::kPaging) {
-    return false;
+  BackToShown();
+  // The page that stays is the one whose line the viewer logged last.
+  stream_.SendText("book: a press the other way abandons the pending page");
+  // If the panel shows an import's note or the menu in place of that page, as
+  // after the viewer imported a chapter for the pending page, the viewer
+  // shows the page again.
+  if ((importNoteOnPanel_ || menuOnPanel_) && !sleepAsked_) {
+    ShowShownAgain();
   }
-  return TakeAsked();
+  return true;
 }
 
 void BookViewer::BackToShown() noexcept {
@@ -838,7 +732,7 @@ void BookViewer::RememberShown() noexcept {
   const bool endsChapter = finder_.HasOpen(chapter_)
                                ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
                                : ImportingAhead() && background_.From(chapter_) && page_.next == aheadEnd_;
-  history_.Remember(chapter_, page_, endsChapter);
+  route_.Remember(chapter_, page_, endsChapter);
   preparation_.Remember(chapter_, page_);
 }
 
@@ -854,10 +748,7 @@ void BookViewer::ShowShownAgain() noexcept {
   Go(ShownAgain());
 }
 
-BookViewer::Goal BookViewer::ShownAgain() const noexcept {
-  return {
-      .chapter = chapter_, .entry = menuChanged_ ? Entry::kAbout : Entry::kDown, .place = page_.first, .direction = 0};
-}
+BookViewer::Goal BookViewer::ShownAgain() const noexcept { return PageRoute::ReturnTo(CurrentPage(), menuChanged_); }
 
 // ---- What the viewer does ahead of a press ----
 
@@ -939,7 +830,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   }
   // The finder lays it out only in the open chapter: not the last page of the
   // chapter before.
-  static_cast<void>(PreviousGoal(goal));
+  goal = route_.Previous(CurrentPage()).goal;
   return finder_.CanSetBefore(goal);
 }
 
@@ -2660,7 +2551,7 @@ void BookViewer::MenuChooseJustification(layout::Justification justification) no
     choices_.justification = justification;
     static_cast<void>(Choose());
     finder_.Forget();
-    history_.Clear();
+    route_.ForgetHistory();
     menuChanged_ = true;
     LogLine line;
     line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
@@ -2812,7 +2703,7 @@ bool BookViewer::ChooseSetting() noexcept {
     return false;
   }
   finder_.Forget();
-  history_.Clear();
+  route_.ForgetHistory();
   menuChanged_ = true;
   LogLine line;
   line.Text("book: laid out in the ")

@@ -42,6 +42,7 @@
 #include "reader/page_history.h"
 #include "reader/page_memory.h"
 #include "reader/page_preparation.h"
+#include "reader/page_route.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/settings_keeper.h"
@@ -435,7 +436,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   static constexpr std::size_t kMostWaiting = BookInput::kCapacity;
   // The most pages that the route from the page shown holds: the pending page
   // and the pages skipped before it.
-  static constexpr std::size_t kMostLegs = 16;
+  static constexpr std::size_t kMostLegs = PageRoute::kCapacity;
   // How many entries after a heading of the contents that leads to no page the
   // viewer looks at, for one under it that does.
   static constexpr std::size_t kMostUnderHeading = 16;
@@ -676,53 +677,17 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // A press can show the page in the panel's spare plane only once.
   enum class KeptPage : std::uint8_t { kNone, kReady, kShown };
 
-  // What was requested, which the viewer does when it can.
-  enum class Asked : std::uint8_t {
-    kNothing,
-    kNextPage,
-    kPreviousPage,
-    kNextChapter,
-    kPreviousChapter,
-    kMenu,    // Open the menu.
-    kBook,    // On a tour, open the next book (NextBookAsked()).
-    kEntry,   // Show the page where the entry chosen in the contents begins (entryChapter_ and entryId_).
-    kAgain,   // Lay out the page shown before the menu again, about its place, with what was chosen.
-    kReturn,  // Show the page shown before the menu again.
-  };
-
+  using Asked = PageRoute::Asked;
+  using Leg = PageRoute::Leg;
   using DrawnAhead = PagePreparation::DrawnAhead;
   using WorkAhead = PagePreparation::WorkAhead;
 
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
 
-  // The last leg leads to the pending page. The earlier ones lead to the
-  // pages skipped since the panel last showed a page.
-  struct Leg {
-    Goal goal;
-    Asked asked = Asked::kNothing;
-    bool asShown = false;
-  };
-
-  class Route {
-   public:
-    void Clear() noexcept { count_ = 0; }
-    bool Full() const noexcept { return count_ == legs_.size(); }
-    // TakeAsked checks for room before it consumes the press.
-    void Add(const Leg& leg) noexcept { legs_[count_++] = leg; }
-    void Start(const Leg& leg) noexcept {
-      Clear();
-      Add(leg);
-    }
-    bool Reverses(Asked asked) const noexcept;
-    // Return to the last page skipped, if any. Otherwise the viewer decides
-    // whether to keep the page on the panel or draw it again.
-    const Leg* Back() noexcept;
-
-   private:
-    std::array<Leg, kMostLegs> legs_{};
-    std::size_t count_ = 0;
-  };
+  PageRoute::Page CurrentPage() const noexcept {
+    return {.chapter = chapter_, .first = page_.first, .next = page_.next, .note = note_ != Note::kNone};
+  }
 
   void ReclaimDesk() noexcept;
   // Apply this card's settings or the startup defaults.
@@ -815,10 +780,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   Goal ShownAgain() const noexcept;
   // Remember a page only once the panel shows it. Notes have no page range.
   void RememberShown() noexcept;
-  // Sets the goal for the page before the one shown: as it was shown, where the
-  // kept pages have it, and returns true; otherwise filled up, or the chapter
-  // before at its end, and returns false.
-  bool PreviousGoal(Goal& goal) const noexcept;
   // The work that the viewer does ahead of a press, for the page shown, in the
   // order in which it does it: laying out the page after, drawing it, counting
   // the chapter's pages, and laying out the page before. Each kind waits
@@ -1007,7 +968,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
   BookInput input_;
-  Route route_;
+  PageRoute route_;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
   // it has changed how pages are laid out since the page shown was.
@@ -1082,7 +1043,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
 
-  PageHistory history_;
   // Whether the pending page was requested as it was shown.
   bool asShown_ = false;
 

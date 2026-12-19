@@ -177,6 +177,7 @@ Laying out text:
 - [Foreground imports](docs/foreground-import.md) explains how the viewer handles a requested chapter or a missing bundle.
 - [The page route](docs/page-route.md) describes pending destinations and reversing a turn.
 - [Sleep in the book viewer](docs/viewer-sleep.md) explains how the viewer shows the last screen and puts the panel to sleep.
+- [Book viewer diagnostics](docs/viewer-diagnostics.md) describes when the viewer reports a page, its pictures and the faces in use.
 - [The displayed page](docs/displayed-page.md) explains which page a reversal or a save can use.
 - [The shelf importer](docs/shelf-importer.md): `reader::ShelfImporter`, which for the book viewer imports a chapter into the open book's bundle, or makes the bundle of a book that has none, from the book's EPUB, a step at a time.
 - [Importing chapters ahead](docs/import-ahead.md) explains how the reader pauses, continues or ends a run of imports and shares one importer with page turns.

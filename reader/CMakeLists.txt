@@ -52,6 +52,7 @@ add_library(bn_reader STATIC
   src/sleep_drawer.cpp
   src/storage_meter.cpp
   src/text_viewer.cpp
+  src/viewer_diagnostics.cpp
   src/viewer_menu.cpp
   src/viewer_sleep.cpp
   src/viewers.cpp)

@@ -50,6 +50,7 @@
 #include "reader/settings_keeper.h"
 #include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
+#include "reader/viewer_diagnostics.h"
 #include "reader/viewer_sleep.h"
 
 namespace bn::reader {
@@ -875,7 +876,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void Finished() noexcept;
   // What a tour does once the viewer has done what the tour requested.
   void TourOn() noexcept;
-  void SayFaces() noexcept;
   // The viewer cannot go on: it does nothing more, and rests.
   void Fail() noexcept;
   // The panel failed after the viewer started: the viewer abandons what was on
@@ -967,7 +967,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
-  std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
   // The books, the open book, and where each was left; and when the viewer
   // saves the kept place of the page shown.
@@ -1008,7 +1007,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // pictures and its own pictures' bytes among it, which it lends to an
   // import where the device has no PSRAM.
   PageMemory memory_;
-  bool epubSaid_ = false;  // The viewer has logged where the open book's EPUB is.
 
   // What finds and lays out the pages.
   PageFinder finder_;
@@ -1036,14 +1034,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // where the viewer drew the page ahead, the work it did on the page then.
   // The page's log lines report them. BeginTimes() clears them for a new page,
   // and for the page shown when the viewer shows it again.
-  struct PageTimes {
-    std::uint64_t openUs = 0;
-    std::uint64_t pagedUs = 0;
-    std::uint64_t drawnUs = 0;
-    std::uint64_t picturedUs = 0;
-    std::optional<WorkAhead> ahead;
-  };
-  PageTimes times_;
+  ViewerDiagnostics::PageTimes times_;
+  ViewerDiagnostics diagnostics_{stream_};
 
   // The foreground and background take turns using the same importer.
   ShelfImporter importer_;

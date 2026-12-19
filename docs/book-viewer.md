@@ -503,6 +503,7 @@ It also logs whether it freed all the memory it could for the import, and whethe
 For the import ahead, it logs each chapter that it imports ahead, and what a press, another book or sleep did to the import ([Importing ahead](#importing-ahead)).
 For each book whose bundle it makes, the viewer logs why (`book: book.epub: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
+[Book viewer diagnostics](viewer-diagnostics.md) describes when these reports are made.
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
 
 - The first line reports where the page is and how long making it took: opening its chapter, paging it and drawing it.

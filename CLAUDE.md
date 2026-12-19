@@ -45,7 +45,7 @@ Where to start:
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
-| The reading session and its diagnostics | `docs/displayed-page.md` |
+| The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md` |
 | The book shelf and imports | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md` |
 | Finding, preparing and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/page-history.md`, `docs/page-route.md`, `docs/page-drawer.md`, `docs/viewer-sleep.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |

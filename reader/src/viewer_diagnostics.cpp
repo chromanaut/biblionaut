@@ -1,0 +1,210 @@
+#include "reader/viewer_diagnostics.h"
+
+#include "reader/log_line.h"
+
+namespace bn::reader {
+
+void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t total, const PageTimes& elapsed) noexcept {
+  if (pictures.EpubFound() && !epubSaid_) {
+    epubSaid_ = true;
+    LogLine line;
+    line.Text("book: the viewer reads its pictures from ").Text(pictures.EpubPath());
+    stream_.SendText(line.View());
+  }
+  for (std::uint32_t i = 0; i < pictures.Count(); ++i) {
+    LogLine line;
+    line.Text("book: picture ")
+        .Number(pictures.Number(i) + 1U)
+        .Text(" of ")
+        .Number(total)
+        .Text(", ")
+        .Number(pictures.Width(i))
+        .Text("x")
+        .Number(pictures.Height(i))
+        .Text(": ");
+    switch (pictures.StateOf(i)) {
+      case PagePictures::State::kKept:
+        if (!pictures.Made(i)) {
+          line.Text("from the cache");
+          break;
+        }
+        {
+          const draw::PictureMaker::Times& times = pictures.Timing(i);
+          line.Text("made from a ")
+              .Text(pictures.FileName(i))
+              .Text(", ")
+              .Text(pictures.KindName(i))
+              .Text(", read at ")
+              .Number(pictures.ReadWidth(i))
+              .Text("x")
+              .Number(pictures.ReadHeight(i))
+              .Text(" in ")
+              .Number(pictures.MakingUs(i) / 1000)
+              .Text(" ms: reading ")
+              .Number(times.reading / 1000)
+              .Text(" ms, scaling ")
+              .Number(times.scaling / 1000)
+              .Text(" ms, dithering ")
+              .Number(times.dithering / 1000)
+              .Text(" ms, caching ")
+              .Number(pictures.KeepingUs(i) / 1000)
+              .Text(" ms");
+        }
+        break;
+      case PagePictures::State::kWaiting:
+        line.Text("not shown, the viewer abandoned the page");
+        break;
+      case PagePictures::State::kNotShown:
+        line.Text("not shown, ").Text(pictures.Note(i) != nullptr ? pictures.Note(i) : "?");
+        break;
+    }
+    stream_.SendText(line.View());
+  }
+  LogLine line;
+  line.Text("book: ")
+      .Count(pictures.Count(), " picture", " pictures")
+      .Text(" on the page, ready in ")
+      .Number(elapsed.picturedUs / 1000)
+      .Text(" ms");
+  if (elapsed.ahead && elapsed.ahead->made) {
+    line.Text(" (made ahead in ").Number(elapsed.ahead->madeUs / 1000).Text(" ms)");
+  }
+  stream_.SendText(line.View());
+}
+
+void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const PageFinder& finder,
+                              const PageDrawer& drawer, const GlyphPanel& panel) const noexcept {
+  LogLine line;
+  if (page.note == BookNote::kBookNotImported || page.note == BookNote::kBookNotOpened) {
+    if (page.note == BookNote::kBookNotOpened) {
+      line.Text("book: ").Text(page.book).Text(": the note that it cannot be opened (").Text(page.notOpened).Text(")");
+    } else {
+      line.Text("book: ")
+          .Text(page.book)
+          .Text(": the note that it could not be imported (")
+          .Text(ShelfImporter::NotImportedName(page.notImported))
+          .Text(")");
+    }
+    stream_.SendText(line.View());
+    line.Clear();
+    line.Text("book: the panel: planes ");
+  } else if (page.note != BookNote::kNone) {
+    line.Text("book: chapter ")
+        .Number(page.chapter + 1)
+        .Text(": the note that it is ")
+        .Text(page.note == BookNote::kRefused    ? "refused"
+              : page.note == BookNote::kCutShort ? "cut short"
+                                                 : "not imported")
+        .Text(" (")
+        .Text(page.note == BookNote::kNotImported ? ShelfImporter::NotImportedName(page.notImported)
+                                                  : epub::ImportReasonName(page.reason))
+        .Text("), made in ")
+        .Number(elapsed.openUs / 1000)
+        .Text(" ms");
+    stream_.SendText(line.View());
+    line.Clear();
+    line.Text("book: the panel: planes ");
+  } else if (page.text != nullptr) {
+    line.Text("book: chapter ")
+        .Number(page.chapter + 1)
+        .Text(" at ")
+        .Number(page.text->first.block)
+        .Text("+")
+        .Number(page.text->first.into)
+        .Text(", ")
+        .Count(page.text->lines, " line, ", " lines, ")
+        .Count(panel.Glyphs().size(), " glyph", " glyphs")
+        .Text(": opened ")
+        .Number(elapsed.openUs / 1000)
+        .Text(" ms, paged ")
+        .Number(elapsed.pagedUs / 1000)
+        .Text(" ms");
+    if (page.asShown) {
+      line.Text(" (as it was shown)");
+    }
+    if (finder.CameAhead()) {
+      line.Text(" (laid out ahead in ").Number(finder.CameAheadUs() / 1000).Text(" ms)");
+    }
+    line.Text(", drawn ").Number(elapsed.drawnUs / 1000).Text(" ms");
+    if (elapsed.ahead) {
+      line.Text(" (drawn ahead in ").Number(elapsed.ahead->drawnUs / 1000).Text(" ms)");
+    }
+    // The panel's figures go on a separate line: with them, a page's line
+    // would be longer than a line of log text can be.
+    stream_.SendText(line.View());
+    line.Clear();
+    line.Text("book: the panel: planes ");
+  } else {
+    line.Text("book: an empty page: planes ");
+  }
+  line.Number(panel.PlanesUs() / 1000).Text(" ms");
+  if (elapsed.ahead && elapsed.ahead->written) {
+    line.Text(" (written ahead in ").Number(elapsed.ahead->writtenUs / 1000).Text(" ms)");
+  }
+  line.Text(", ").Text(panel.RefreshName()).Text(" ").Number(panel.RefreshUs() / 1000).Text(" ms");
+  if (panel.GrayShown()) {
+    line.Text(", gray planes ")
+        .Number(panel.GrayPlanesUs() / 1000)
+        .Text(" ms, gray pass ")
+        .Number(panel.GrayPassUs() / 1000)
+        .Text(" ms");
+  }
+  if (panel.OldPlaneWritten()) {
+    line.Text(", old plane ").Number(panel.OldPlaneUs() / 1000).Text(" ms");
+  }
+  if (!panel.GrayShown() && panel.GrayNote() != nullptr) {
+    line.Text("; no grays: ").Text(panel.GrayNote());
+  }
+  stream_.SendText(line.View());
+  // What did not fit goes on a separate line, which the figures above leave no
+  // room for. The page drawer did not draw a note, so its counts belong to
+  // another page.
+  const PageDrawer::LeftOut left = page.note == BookNote::kNone ? drawer.Left() : PageDrawer::LeftOut{};
+  if (panel.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.pictures > 0) {
+    LogLine notes;
+    notes.Text("book: of that page, ");
+    bool first = true;
+    const auto note = [&notes, &first](std::size_t count, const char* one, const char* many, const char* what) {
+      if (count > 0) {
+        notes.Text(first ? "" : "; ").Count(count, one, many).Text(what);
+        first = false;
+      }
+    };
+    note(panel.LeftOut(), " glyph", " glyphs", " left out");
+    note(left.letters, " letter", " letters", " not drawn, no room left");
+    note(left.markers, " marker", " markers", " not drawn, no room left");
+    note(left.pictures, " picture", " pictures", " not placed");
+    stream_.SendText(notes.View());
+  }
+  if (page.press.atUs != 0) {
+    LogLine pressed;
+    pressed.Text(page.press.asked ? "book: from the tour's request, " : "book: from the press, ")
+        .Number(panel.PressToRefreshUs() / 1000)
+        .Text(" ms to the refresh and ")
+        .Number(panel.PressToShownUs() / 1000)
+        .Text(" ms to the page");
+    stream_.SendText(pressed.View());
+  }
+}
+
+void ViewerDiagnostics::Faces(const Desk& desk) noexcept {
+  if (desk.fonts.Held() == facesSaid_) {
+    return;
+  }
+  facesSaid_ = desk.fonts.Held();
+  LogLine line;
+  line.Text("book: ")
+      .Count(desk.fonts.Held(), " face", " faces")
+      .Text(" held, ")
+      .Number(desk.fonts.HeldBytes() / 1024)
+      .Text(" KB of the image; ")
+      .Number(desk.fontMap.MappedBytes() / 1024)
+      .Text(" KB mapped; ")
+      .Count(desk.setting.RunsGivenUp(), " run", " runs")
+      .Text(" in their block's own face with every number in use, ")
+      .Number(desk.setting.RunsNotHeld())
+      .Text(" with no room to hold their face");
+  stream_.SendText(line.View());
+}
+
+}  // namespace bn::reader

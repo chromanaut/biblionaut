@@ -56,19 +56,19 @@ TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinu
 
 TEST(CapitalGatherer, FinishesACharacterSplitBetweenTextItems) {
   // A mathematical bold capital T, split at each of its three byte boundaries.
-  constexpr std::string_view word = "\xF0\x9D\x90\x93om";
+  constexpr std::string_view kWord = "\xF0\x9D\x90\x93om";
   for (std::size_t split = 1; split < 4; ++split) {
     CapitalGatherer gatherer;
     gatherer.Begin(HeadDropping(1));
-    std::string_view text = word.substr(0, split);
+    std::string_view text = kWord.substr(0, split);
     gatherer.Take(text);
     EXPECT_TRUE(text.empty());
     EXPECT_TRUE(gatherer.Gathering());
     EXPECT_FALSE(gatherer.TakesPicture());
-    text = word.substr(split);
+    text = kWord.substr(split);
     gatherer.Take(text);
     EXPECT_FALSE(gatherer.Gathering());
-    EXPECT_EQ(gatherer.Letters().letters, word.substr(0, 4));
+    EXPECT_EQ(gatherer.Letters().letters, kWord.substr(0, 4));
     EXPECT_EQ(text, "om");
   }
 }

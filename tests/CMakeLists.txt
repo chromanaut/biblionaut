@@ -297,6 +297,7 @@ bn_add_unit_test(reader_tests
     unit/reader/page_finder_test.cpp
     unit/reader/page_history_test.cpp
     unit/reader/page_pictures_test.cpp
+    unit/reader/page_route_test.cpp
     unit/reader/pattern_viewer_test.cpp
     unit/reader/screen_text_test.cpp
     unit/reader/settings_file_test.cpp

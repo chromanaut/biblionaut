@@ -1,0 +1,100 @@
+#include "reader/page_route.h"
+
+#include <cstddef>
+
+namespace bn::reader {
+
+namespace {
+using Entry = PageFinder::Entry;
+}
+
+PageRoute::Decision PageRoute::Pending(Asked asked, Progress progress, bool fromShown) const noexcept {
+  if (asked == Asked::kMenu || asked == Asked::kNothing) {
+    return Decision::kWait;
+  }
+  if (fromShown && Reverses(asked)) {
+    return Decision::kReverse;
+  }
+  // Until there is a page to return to, skip only fully drawn pages.
+  if (Full() || progress == Progress::kFinding || (!fromShown && progress != Progress::kDrawn)) {
+    return Decision::kWait;
+  }
+  return Decision::kAdvance;
+}
+
+PageRoute::Leg PageRoute::Previous(Page page) const noexcept {
+  if (const auto before = history_.Before(page.chapter, page.first)) {
+    return {.goal = *before, .asked = Asked::kPreviousPage, .asShown = true};
+  }
+  // Before the first chapter, the finder recognizes the out-of-range goal.
+  // A refused chapter has a note at its start. A cut-short chapter has its
+  // note at the end, above which is the chapter's last page.
+  const Goal goal = page.first == layout::ChapterPlace{}
+                        ? Goal{.chapter = page.chapter - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
+                        : Goal{.chapter = page.chapter, .entry = Entry::kUp, .place = page.first, .direction = -1};
+  return {.goal = goal, .asked = Asked::kPreviousPage};
+}
+
+PageRoute::Goal PageRoute::ReturnTo(Page page, bool changed) noexcept {
+  return {
+      .chapter = page.chapter, .entry = changed ? Entry::kAbout : Entry::kDown, .place = page.first, .direction = 0};
+}
+
+const PageRoute::Leg* PageRoute::Append(Asked asked, Page page, std::size_t entryChapter, bool hasId) noexcept {
+  if (Full()) {
+    return nullptr;
+  }
+  Leg leg{.goal = {}, .asked = asked};
+  switch (asked) {
+    case Asked::kNextPage:
+      if (!page.note) {
+        leg.goal = {.chapter = page.chapter, .entry = Entry::kDown, .place = page.next, .direction = 1};
+        break;
+      }
+      // A chapter's note is its last page.
+      [[fallthrough]];
+    case Asked::kNextChapter:
+      leg.goal = {.chapter = page.chapter + 1, .entry = Entry::kStart, .place = {}, .direction = 1};
+      break;
+    case Asked::kPreviousPage:
+      leg = Previous(page);
+      break;
+    case Asked::kPreviousChapter:
+      leg.goal = {.chapter = page.chapter - 1, .entry = Entry::kStart, .place = {}, .direction = -1};
+      break;
+    case Asked::kEntry:
+      leg.goal = {.chapter = entryChapter, .entry = hasId ? Entry::kAbout : Entry::kStart, .place = {}, .direction = 1};
+      break;
+    case Asked::kAgain:
+    case Asked::kReturn:
+      leg.goal = ReturnTo(page, asked == Asked::kAgain);
+      break;
+    case Asked::kNothing:
+    case Asked::kMenu:
+    case Asked::kBook:
+      return nullptr;
+  }
+  legs_[count_] = leg;
+  return &legs_[count_++];
+}
+
+const PageRoute::Leg* PageRoute::Back() noexcept {
+  if (count_ < 2) {
+    return nullptr;
+  }
+  --count_;
+  return &legs_[count_ - 1];
+}
+
+bool PageRoute::Reverses(Asked asked) const noexcept {
+  if (count_ == 0) {
+    return false;
+  }
+  const Asked before = legs_[count_ - 1].asked;
+  return (asked == Asked::kNextPage && before == Asked::kPreviousPage) ||
+         (asked == Asked::kPreviousPage && before == Asked::kNextPage) ||
+         (asked == Asked::kNextChapter && before == Asked::kPreviousChapter) ||
+         (asked == Asked::kPreviousChapter && before == Asked::kNextChapter);
+}
+
+}  // namespace bn::reader

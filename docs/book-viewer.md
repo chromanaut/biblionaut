@@ -461,6 +461,7 @@ While a page is pending, the viewer handles a press as soon as it can:
 
 So presses made during a refresh end where the reader expects them to.
 Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.
+[The page route](page-route.md) translates turns into finder goals and decides when another press can supersede a pending turn.
 The viewer keeps a route of up to 16 requests, one for the pending page and up to 15 for pages skipped on the way.
 Each request keeps the goal the finder used, what the reader asked for and whether the page was to match one shown before.
 A press that would extend a full route waits until the pending page is shown, even while a book is opening.

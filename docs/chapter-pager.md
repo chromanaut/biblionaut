@@ -5,11 +5,13 @@
 `bn-pages` ([A chapter in pages](pages.md)) is a tool built on it, the pages check ([Timing pages on a device](pages-check.md)) times it on a device, and the book viewer ([The book viewer](book-viewer.md)) shows a book's pages with it.
 Nothing else in the firmware uses it.
 
-Two headers hold what code can use without the pager, and `layout/chapter_pager.h` includes both.
+Three headers hold what code can use without the pager, and `layout/chapter_pager.h` includes all three.
 `layout/chapter_lines.h` holds the records in which the pager returns its work (`ChapterPlace`, `ChapterLine` and `ChapterPage`), and includes nothing of the project.
 Code that needs only those records includes it instead of the pager's header.
 `layout/block_setting.h` holds the interface through which the pager queries a setting (`BlockSetting`), the measures in which a setting answers, and the rules that every setting shares.
 A setting includes it instead of the pager's header.
+`layout/capital_gatherer.h` holds `CapitalGatherer`, the class with which the pager gathers the characters of a block's drop cap.
+Code that reads a block again to draw it includes that header to find the same capital, as the page drawer does ([The page drawer](page-drawer.md)).
 
 The pager identifies a line by its block and by the character of the block that the line begins with, and a page by its first line.
 A place in a chapter is a block and a count of characters into it, counted as the segment counts them: a byte of text counts as one, and so does a picture among the words.
@@ -247,7 +249,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   The hyphenator receives the word that a capital is cut from without the capital, so if a line ends inside such a word, the word breaks where the rest of it would break on its own.
   The pager reports which lines stand beside a capital and nothing more.
   The code that draws the page, such as the book viewer's page drawer, decides with the setting how large to draw the capital and where.
-  Code that reads a block again to draw it finds the same capital as the pager by using `CapitalGatherer`, the class that the pager itself uses to gather a capital.
+  Code that reads a block again to draw it finds the same capital as the pager by using `CapitalGatherer` (`layout/capital_gatherer.h`), the class that the pager itself uses to gather a capital.
 - **Every failure is a status.**
   The pager does not trust the chapter's bytes: a block that cannot be read ends the work with `kReadFailed`, and `ReaderStatus()` reports how the segment reader failed.
   A block's checksum is at its end, so the segment reader checks it only for a block that it reads to the end.
@@ -280,6 +282,8 @@ Other tests check the pager against the behavior described above:
 - a bit changed anywhere in a chapter's blocks;
 - a chapter whose index assigns a long block the offset of a short block, and the page that ends above the block after the long one;
 - and, in all of these, every step limited to one call of the segment reader or the setter and to two reads of storage.
+
+The tests of `layout/capital_gatherer.h` check the gatherer without a pager: a block whose record declares no capital, characters of several bytes that arrive in separate items, a character with fewer bytes than its first byte declares, the style that the capital stands under, a capital ended early, and which pictures are the capital.
 
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.
 The unit tests find the rows by those marks over the whole chapter, and each table's columns by its first row.

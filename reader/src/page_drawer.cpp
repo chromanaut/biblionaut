@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "draw/marker.h"
+#include "layout/chapter_pager.h"
 #include "layout/picture_shape.h"
 #include "reader/log_line.h"
 

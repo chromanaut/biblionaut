@@ -10,6 +10,7 @@
 add_library(bn_layout STATIC
   src/block_cursor.cpp
   src/block_setting.cpp
+  src/capital_gatherer.cpp
   src/chapter_hyphenators.cpp
   src/chapter_pager.cpp
   src/chapter_pager_rows.cpp

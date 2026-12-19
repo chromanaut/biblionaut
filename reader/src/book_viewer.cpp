@@ -176,11 +176,6 @@ void NotOpenedWords(BookViewer::NotOpened why, std::string_view file, std::strin
   text = "The device could not read it from the memory card.";
 }
 
-// What the viewer logs where it could not draw the page shown again to put
-// the band over it.
-constexpr std::string_view kBandNotRedrawn =
-    "book: asleep: the page shown could not be drawn again, so the screen shows a plain page";
-
 }  // namespace
 
 BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock, core::Storage& storage,
@@ -481,7 +476,7 @@ void BookViewer::KeepPlace() noexcept {
 }
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
-  if (state_ != State::kReady || sleepAsked_) {
+  if (state_ != State::kReady || sleep_.Requested()) {
     input_.CancelEdge();
     return;
   }
@@ -696,7 +691,7 @@ bool BookViewer::TakeOver() noexcept {
   // If the panel shows an import's note or the menu in place of that page, as
   // after the viewer imported a chapter for the pending page, the viewer
   // shows the page again.
-  if ((importNoteOnPanel_ || menuOnPanel_) && !sleepAsked_) {
+  if ((importNoteOnPanel_ || menuOnPanel_) && !sleep_.Requested()) {
     ShowShownAgain();
   }
   return true;
@@ -783,7 +778,7 @@ BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
 
 bool BookViewer::AheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not open ahead.
-  if (!finder_.CanSetAhead(chapter_) || !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_ ||
+  if (!finder_.CanSetAhead(chapter_) || !hasPage_ || note_ != Note::kNone || needsShow_ || sleep_.Requested() ||
       (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
     return false;
   }
@@ -813,7 +808,7 @@ bool BookViewer::DrawAheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not lay out
   // ahead.
   return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && hasPage_ && note_ == Note::kNone &&
-         !needsShow_ && !sleepAsked_ && preparation_.NeedsDrawing(chapter_, page_.next);
+         !needsShow_ && !sleep_.Requested() && preparation_.NeedsDrawing(chapter_, page_.next);
 }
 
 // ---- Laying out the page before the one shown ahead ----
@@ -825,7 +820,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   // faces are held than it keeps, the finder lays out the page before at the
   // press.
   if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || !hasPage_ ||
-      note_ != Note::kNone || needsShow_ || sleepAsked_ || fonts_.Held() > kKeptFaces) {
+      note_ != Note::kNone || needsShow_ || sleep_.Requested() || fonts_.Held() > kKeptFaces) {
     return false;
   }
   // The finder lays it out only in the open chapter: not the last page of the
@@ -841,7 +836,7 @@ bool BookViewer::CountWanted() const noexcept {
   // ahead: NextPageWork() asks for the count once that page is laid out,
   // drawn and written, as for the page before.
   if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() ||
-      !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_) {
+      !hasPage_ || note_ != Note::kNone || needsShow_ || sleep_.Requested()) {
     return false;
   }
   return preparation_.CanCount(chapter_, page_.next, kCountPerPageUs);
@@ -892,7 +887,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     return false;
   }
   if (panelDown_ && phase_ == Phase::kIdle) {
-    return restartAsked_ || sleepAsked_;
+    return restartAsked_ || sleep_.Requested();
   }
   switch (phase_) {
     case Phase::kIdle: {
@@ -921,7 +916,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
       // pause.
-      return sleepStage_ == SleepStage::kDrawingCover || sleepStage_ == SleepStage::kSleeping || panel_.WorkWaiting();
+      return sleep_.WorkWaiting();
   }
   return false;
 }
@@ -930,7 +925,7 @@ bool BookViewer::Idle() const noexcept {
   if (state_ == State::kFailed || state_ == State::kAsleep) {
     return true;  // Nothing will ever be done.
   }
-  if (state_ != State::kReady || panelDown_ || sleepAsked_ || needsShow_ || display_.Busy() || !panel_.Idle() ||
+  if (state_ != State::kReady || panelDown_ || sleep_.Requested() || needsShow_ || display_.Busy() || !panel_.Idle() ||
       WorkWaiting()) {
     return false;
   }
@@ -969,7 +964,7 @@ void BookViewer::Tick() noexcept {
   // way from a page shown, as it abandons a pending page; any other request
   // waits for the page.
   if (phase_ == Phase::kImporting && !foreground_.Canceled()) {
-    if (sleepAsked_) {
+    if (sleep_.Requested()) {
       stream_.SendText(foreground_.Making() ? "book: sleep cancels the bundle being made"
                                             : "book: sleep cancels the chapter's import");
       route_.Clear();
@@ -1003,7 +998,7 @@ void BookViewer::Tick() noexcept {
         PanelFailed();
         return;
       }
-      if (!busy && sleepAsked_) {
+      if (!busy && sleep_.Requested()) {
         BeginSleep();
         return;
       }
@@ -1105,7 +1100,7 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kShowing:
-      switch (panel_.Tick(until, asked_ != Asked::kNothing || sleepAsked_)) {
+      switch (panel_.Tick(until, asked_ != Asked::kNothing || sleep_.Requested())) {
         case GlyphPanel::Turn::kShown:
           Finished();
           return;
@@ -1127,7 +1122,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kMenu: {
       if (!menuShown_) {
-        switch (panel_.Tick(until, !input_.Empty() || sleepAsked_ || menu_.Dirty())) {
+        switch (panel_.Tick(until, !input_.Empty() || sleep_.Requested() || menu_.Dirty())) {
           case GlyphPanel::Turn::kShown:
             menuShown_ = true;
             menu_.PanelShowed();
@@ -1155,7 +1150,7 @@ void BookViewer::Tick() noexcept {
       if (busy) {
         return;
       }
-      if (sleepAsked_) {
+      if (sleep_.Requested()) {
         BeginSleep();
         return;
       }
@@ -1215,7 +1210,7 @@ void BookViewer::Tick() noexcept {
 
 void BookViewer::Sleep() noexcept {
   if (state_ == State::kReady) {
-    sleepAsked_ = true;
+    sleep_.Request();
   }
 }
 
@@ -1243,86 +1238,31 @@ void BookViewer::BeginSleep() noexcept {
   input_.ClearQueue();
   asked_ = Asked::kNothing;
   pressAsked_ = {};
-  switch (keeper_.SleepScreenChosen()) {
-    case SleepScreen::kBand:
-      if (bandRedrawing_) {
-        // The viewer began drawing the page shown again for the band, and
-        // that ended without reaching ShowDrawn(). It does not try again, so
-        // that the device does sleep.
-        bandRedrawing_ = false;
-        stream_.SendText(kBandNotRedrawn);
-        break;
-      }
-      if (!hasPage_ || note_ != Note::kNone) {
-        // The band goes over a page of the book, and not over a note.
-        stream_.SendText(
-            "book: asleep: no page of the book is shown to put the band over, so the screen shows a plain page");
-        break;
-      }
-      // The list holds the page shown, unless the panel shows the menu or an
-      // import's note in its place, the viewer drew the page after it ahead
-      // into the list, or the viewer abandoned another page (BackToShown()).
-      // Where the image holds so many faces that the band's own may not fit
-      // beside them, the viewer draws the page again too: drawing it releases
-      // the faces, which the page that the list holds still needs.
-      if (hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && preparation_.ListMatchesPage() &&
-          fonts_.Held() <= kKeptFaces) {
-        ShowBand();
-        return;
-      }
-      // The page shown, drawn again; ShowDrawn() then draws the band over it.
-      bandRedrawing_ = true;
-      BeginTimes();
-      Go(ShownAgain());
-      return;
-    case SleepScreen::kCover:
-      if (sleepDrawer_.BeginCover(shelf_.Bundle())) {
-        finder_.MakeRoomForScreen();
-        phase_ = Phase::kSleepScreen;
-        sleepStage_ = SleepStage::kDrawingCover;
-        return;
-      }
-      break;
-    case SleepScreen::kPlain:
-      break;
+  using Page = ViewerSleep::Page;
+  const bool current = hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && preparation_.ListMatchesPage();
+  const Page page = !hasPage_ || note_ != Note::kNone ? Page::kMissing : current ? Page::kCurrent : Page::kStale;
+  sleep_.Begin(keeper_.SleepScreenChosen(), SleepPage(), page);
+  if (sleep_.Redrawing()) {
+    BeginTimes();
+    Go(ShownAgain());
+    return;
   }
-  ShowPlainSleep();
+  phase_ = Phase::kSleepScreen;
 }
 
 void BookViewer::SleepStep(std::uint64_t until) noexcept {
-  switch (sleepStage_) {
-    case SleepStage::kDrawingCover:
-      switch (sleepDrawer_.Step(SleepPage(), until)) {
-        case SleepDrawer::Drawn::kWorking:
-          return;
-        case SleepDrawer::Drawn::kMade:
-          SayPictures();
-          ShowSleepScreen(sleepDrawer_.PlaceCover(SleepPage()) ? SleepScreen::kCover : SleepScreen::kPlain);
-          return;
-        case SleepDrawer::Drawn::kPlain:
-          ShowSleepScreen(SleepScreen::kPlain);
-          return;
-      }
+  switch (sleep_.Step(SleepPage(), until)) {
+    case ViewerSleep::Turn::kWorking:
       return;
-    case SleepStage::kShowing:
-      // With its grays: the screen stays on the panel while the device
-      // sleeps, and nothing else is wanted.
-      switch (panel_.Tick(until, false)) {
-        case GlyphPanel::Turn::kShown:
-          sleepStage_ = SleepStage::kSleeping;
-          GoToSleep();
-          return;
-        case GlyphPanel::Turn::kFailed:
-          PanelFailed();
-          return;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
-          return;
-      }
+    case ViewerSleep::Turn::kCoverReady:
+      SayPictures();
+      sleep_.PlaceCover(SleepPage());
       return;
-    case SleepStage::kSleeping:
-      GoToSleep();
+    case ViewerSleep::Turn::kAsleep:
+      state_ = State::kAsleep;
+      return;
+    case ViewerSleep::Turn::kPanelFailed:
+      PanelFailed();
       return;
   }
 }
@@ -1333,36 +1273,6 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
           .pictures = memory_.Pictures(),
           .margin = margin_,
           .wakeOnPress = desk_.wakeOnPress};
-}
-
-void BookViewer::ShowPlainSleep() noexcept {
-  finder_.MakeRoomForScreen();
-  sleepDrawer_.DrawPlain(SleepPage());
-  ShowSleepScreen(SleepScreen::kPlain);
-}
-
-void BookViewer::ShowBand() noexcept {
-  sleepDrawer_.DrawBand(margin_, desk_.wakeOnPress);
-  ShowSleepScreen(SleepScreen::kBand);
-}
-
-void BookViewer::ShowSleepScreen(SleepScreen screen) noexcept {
-  LogLine line;
-  line.Text("book: asleep, the screen shows ").Text(SleepScreenName(screen));
-  stream_.SendText(line.View());
-  // The band goes over the page that the panel shows.
-  panel_.Show(screen == SleepScreen::kBand ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
-  phase_ = Phase::kSleepScreen;
-  sleepStage_ = SleepStage::kShowing;
-}
-
-void BookViewer::GoToSleep() noexcept {
-  // The panel switches the voltages off first, if they are on.
-  if (display_.Sleep()) {
-    state_ = State::kAsleep;
-  } else if (display_.Failed()) {
-    PanelFailed();
-  }
 }
 
 // ---- Finding a page ----
@@ -1719,7 +1629,7 @@ void BookViewer::AfterImport() noexcept {
       return;
     }
     BackToShown();
-    if ((importNoteOnPanel_ || menuOnPanel_) && !sleepAsked_) {
+    if ((importNoteOnPanel_ || menuOnPanel_) && !sleep_.Requested()) {
       ShowShownAgain();
     }
     return;
@@ -1828,7 +1738,8 @@ void BookViewer::ShowNotImported() noexcept {
 // ---- Importing ahead ----
 
 bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept {
-  if (phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || sleepAsked_ || panelDown_ || busy) {
+  if (phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || sleep_.Requested() || panelDown_ ||
+      busy) {
     return false;
   }
   // After the import, the finder opens the chapter shown again at once.
@@ -2012,7 +1923,7 @@ void BookViewer::AfterImportAhead() noexcept {
   // lay out the pages around it ahead. A press does this with its own search,
   // and neither sleep nor another book needs it.
   if (hasPage_ && note_ == Note::kNone && !finder_.HasOpen(chapter_) && phase_ == Phase::kIdle &&
-      asked_ == Asked::kNothing && !sleepAsked_ && !panelDown_) {
+      asked_ == Asked::kNothing && !sleep_.Requested() && !panelDown_) {
     preparation_.Discard();
     reseatPaging_ = false;
     finder_.Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
@@ -2120,17 +2031,9 @@ void BookViewer::Drawn() noexcept {
 }
 
 void BookViewer::ShowDrawn() noexcept {
-  if (bandRedrawing_) {
-    // The page shown, drawn again so that the band goes over it as the device
-    // sleeps (BeginSleep()); or, where the viewer could not draw it again, a
-    // note in its place, for which it shows the plain page.
-    bandRedrawing_ = false;
-    if (note_ != Note::kNone) {
-      stream_.SendText(kBandNotRedrawn);
-      ShowPlainSleep();
-      return;
-    }
-    ShowBand();
+  if (sleep_.Redrawing()) {
+    sleep_.Redrawn(SleepPage(), note_ == Note::kNone);
+    phase_ = Phase::kSleepScreen;
     return;
   }
   preparation_.ListReady();
@@ -2574,7 +2477,7 @@ void BookViewer::MenuChooseSleepScreen(SleepScreen screen) noexcept {
 void BookViewer::MenuBooks() noexcept { libraryAsked_ = true; }
 
 bool BookViewer::LeaveForLibrary() noexcept {
-  if (!libraryAsked_ || state_ != State::kReady || sleepAsked_ || background_.HoldsBundle()) {
+  if (!libraryAsked_ || state_ != State::kReady || sleep_.Requested() || background_.HoldsBundle()) {
     return false;
   }
   // Only the menu requests this change. It handles a choice after the
@@ -2770,7 +2673,7 @@ void BookViewer::PanelFailed() noexcept {
 }
 
 void BookViewer::StartPanelAgain() noexcept {
-  if (sleepAsked_) {
+  if (sleep_.Requested()) {
     // The panel stopped its controller when it failed, so the device can
     // sleep as it is.
     SaveWhereLeft();

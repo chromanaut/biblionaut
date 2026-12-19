@@ -14,6 +14,7 @@
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
+#include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -24,6 +25,7 @@ namespace {
 
 using bn::epub::ChapterState;
 using bn::reader::BookShelf;
+using bn::reader::ForegroundImport;
 using bn::reader::ImportAhead;
 using bn::reader::ShelfImporter;
 using Work = ImportAhead::Work;
@@ -130,6 +132,63 @@ struct Fixture {
   BookShelf shelf{storage, clock, stream};
   ShelfImporter importer{storage, clock, stream, shelf, bn::epub::kBudgetWithoutPsram};
 };
+
+TEST(ForegroundImport, CancelDuringRecoveryStillReopensAfterAFailedCommit) {
+  using Step = ForegroundImport::Work;
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ForegroundImport run(fixture.shelf, fixture.importer);
+  run.BeginChapter(1, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  for (int turn = 0; turn < 100000 && !fixture.importer.Committing(); ++turn) {
+    const Step work = run.Step();
+    ASSERT_TRUE(work == Step::kMore || work == Step::kLend);
+  }
+  ASSERT_TRUE(fixture.importer.Committing());
+  fixture.storage.failSyncs = true;
+  auto result = Step::kMore;
+  for (int turn = 0; turn < 10000 && result == Step::kMore; ++turn) {
+    result = run.Step();
+  }
+  fixture.storage.failSyncs = false;
+  ASSERT_EQ(result, Step::kEnd);
+  ASSERT_TRUE(run.Failed());
+  ASSERT_EQ(run.End([] { return true; }), Step::kMore);
+  EXPECT_EQ(run.Cancel(), Step::kMore);
+  EXPECT_TRUE(run.Canceled());
+  EXPECT_FALSE(run.NoteDue(fixture.clock.NowUs(), 0));
+  result = Step::kMore;
+  for (int turn = 0; turn < 10000 && result == Step::kMore; ++turn) {
+    result = run.Step();
+  }
+  EXPECT_EQ(result, Step::kReady);
+  EXPECT_TRUE(fixture.shelf.Opened());
+  EXPECT_TRUE(run.Canceled());
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);
+}
+
+TEST(ForegroundImport, ReleasesTheImporterBeforeRestoringPagesOnCancellation) {
+  using Step = ForegroundImport::Work;
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ForegroundImport run(fixture.shelf, fixture.importer);
+  run.BeginChapter(1, 100);
+  EXPECT_FALSE(run.NoteDue(109, 10));
+  EXPECT_TRUE(run.NoteDue(110, 10));
+  run.NoteDrawn();
+  EXPECT_FALSE(run.NoteDue(111, 10));
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(fixture.Run(), Result::kLending);
+  ASSERT_EQ(run.Cancel(), Step::kEnd);
+  EXPECT_EQ(run.End([&fixture] {
+    EXPECT_EQ(fixture.storage.OpenCount(), 1);
+    return false;
+  }),
+            Step::kNoMemory);
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kNotImported);
+}
 
 // Use the shelf and importer above without a viewer, page finder or panel.
 TEST(ImportAhead, PausesThenHandsTheSameChapterToTheForeground) {

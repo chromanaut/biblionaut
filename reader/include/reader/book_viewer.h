@@ -32,6 +32,7 @@
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
 #include "reader/desk.h"
+#include "reader/foreground_import.h"
 #include "reader/glyph_panel.h"
 #include "reader/import_ahead.h"
 #include "reader/menu.h"
@@ -661,7 +662,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kPicturing,    // The viewer is making the page's pictures that the cache does not have.
     kShowing,      // The panel is showing the page.
     kMenu,         // The menu is on the panel, or on its way to it.
-    kImporting,    // The importer is importing the chapter that the finder looked for (Import records how far).
+    kImporting,  // The importer is importing the chapter that the finder looked for (ForegroundImport records how far).
     kSleepScreen,  // The viewer shows what the screen shows while the device sleeps (SleepStage records how far).
   };
 
@@ -670,13 +671,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kDrawingCover,  // The sleep drawer finds the cover and makes it.
     kShowing,       // The panel is showing the screen.
     kSleeping,      // The screen is shown: the panel goes to sleep.
-  };
-
-  // How far importing a chapter, or making a book's bundle, has progressed.
-  enum class Import : std::uint8_t {
-    kImporting,  // The shelf importer imports the chapter, or makes the bundle.
-    kRoom,       // The viewer shows the note, then frees its memory for the importer.
-    kReopening,  // The viewer opens the book again.
   };
 
   // A press can show the page in the panel's spare plane only once.
@@ -879,18 +873,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Draws the note `title` and `text` into the panel and shows it.
   void DrawAndShowNote() noexcept;
 
-  // Importing the chapter that the finder looked for. BeginImport() begins it.
-  // The viewer allocates the importer, frees the memory of the pages for it if
-  // it cannot allocate the importer beside them, and allocates that memory
-  // again afterward (below). ImportStep() does a step of the import, and
-  // AfterStep() acts on what a step of the shelf importer came to.
-  // ImportFailed() handles what the importer could not do. FinishImport()
-  // frees the importer and opens the book again where the importer left it
-  // closed. AfterImport() acts once the book is open again: the finder looks
-  // for the page again, or the viewer handles an import that was canceled or
-  // failed. GiveUpImport() cancels the import for a press or for sleep.
-  // ShowImportNote() and ShowNotImported() show the notes that the viewer is
-  // importing the chapter, and that it could not.
+  // ForegroundImport coordinates an import at a press or a new bundle.
+  // The viewer allocates its memory, closes the finder before the shelf
+  // lends its file, and chooses the page or note once the file is usable.
   void BeginImport() noexcept;
   // Making the bundle of the book being opened, which has no bundle that the
   // viewer can use. BeginMaking() begins it, and the shelf importer makes it,
@@ -903,22 +888,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void ShowBookNotImported() noexcept;
   // TakeImporterBeside() allocates the importer beside the viewer's memory,
   // or, without PSRAM, beside the panel's memory once GivePagesUp() has
-  // freed the pages' memory, and returns whether it succeeded. MakeRoom()
-  // shows the note at once and moves to Import::kRoom. In that state,
-  // RoomStep() waits until the panel has the note, then frees all the
-  // viewer's memory (GiveUpMemory()) and allocates the importer.
-  // TakeMemoryBack() allocates whatever memory the viewer freed again
-  // afterward.
+  // freed the pages. If that fails the viewer shows the note first and
+  // frees the remaining buffers once the panel stops reading them.
   bool TakeImporterBeside() noexcept;
-  void MakeRoom() noexcept;
-  void RoomStep() noexcept;
   void GivePagesUp() noexcept;
   void GiveUpMemory() noexcept;
   bool TakeMemoryBack() noexcept;
   void ImportStep() noexcept;
-  void AfterStep(ShelfImporter::Result result) noexcept;
-  void ImportFailed() noexcept;
-  void FinishImport() noexcept;
+  void HandleImport(ForegroundImport::Work work) noexcept;
   void AfterImport() noexcept;
   void GiveUpImport() noexcept;
   // Draws and shows the note that the viewer is preparing a chapter or a
@@ -1152,22 +1129,14 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   };
   PageTimes times_;
 
-  // The state of a chapter's import: what imports it, and how far the import
-  // has progressed; when the import began; whether the note is on its way to
-  // the panel, and whether the viewer has drawn it for this import; whether the
-  // import was canceled, or failed; and whether the viewer has freed its memory
-  // for the import.
+  // The foreground and background take turns using the same importer.
   ShelfImporter importer_;
-  Import import_ = Import::kImporting;
-  std::uint64_t importBeganUs_ = 0;
+  ForegroundImport foreground_{shelf_, importer_};
   bool importNoteOn_ = false;
-  bool importNoteDrawn_ = false;
   // The panel shows an import's note in place of the page shown before it, or is
   // about to, until the viewer has shown a page or another note. It may be the
   // note of an import before the one under way.
   bool importNoteOnPanel_ = false;
-  bool importGivenUp_ = false;
-  bool importFailed_ = false;
   bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.
   // The search under way began where the book was left, and no other search
   // has begun since.
@@ -1183,11 +1152,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   KeptPage keptAhead_ = KeptPage::kNone;
   layout::ChapterPage keptPage_;
   std::optional<layout::ChapterPlace> aheadEnd_;
-  // Making a book's bundle: whether the viewer is making a bundle, and not
-  // importing a chapter; and whether the importer made one when the book was
-  // last chosen, which the viewer does not make again if it still cannot use
-  // it.
-  bool making_ = false;
+  // Do not attempt to remake a bundle twice on the same open.
   bool madeBook_ = false;
 };
 

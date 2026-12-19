@@ -45,7 +45,8 @@ Where to start:
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
-| The parts of the book viewer | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/page-finder.md`, `docs/page-preparation.md`, `docs/page-history.md`, `docs/page-drawer.md`, `docs/sleep-drawer.md` |
+| The book shelf and imports | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md` |
+| Finding, preparing and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/page-history.md`, `docs/page-drawer.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |
 | The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |

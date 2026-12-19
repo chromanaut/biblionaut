@@ -129,6 +129,18 @@ class ShelfImporter final {
   // shelf has closed the bundle, and must open it again.
   [[nodiscard]] bool End() noexcept;
 
+  // Both kinds of import return the file and free the importer before
+  // restoring borrowed page buffers. Only then may a reopen allocate.
+  enum class Finish : std::uint8_t { kReady, kReopen, kNoMemory };
+  template <typename Restore>
+  [[nodiscard]] Finish EndAndRestore(Restore restore) noexcept {
+    const bool closed = End();
+    if (!restore()) {
+      return Finish::kNoMemory;
+    }
+    return closed ? Finish::kReopen : Finish::kReady;
+  }
+
   // Whether the importer is committing a chapter, while nothing else may read
   // the bundle.
   bool Committing() const noexcept;

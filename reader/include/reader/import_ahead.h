@@ -55,18 +55,15 @@ class ImportAhead final {
 
   // Free the importer before restoring the pages. Reopening a bundle can
   // allocate memory too, so the pages have to come first.
-  enum class Finish : std::uint8_t { kReady, kReopen, kNoMemory };
+  using Finish = ShelfImporter::Finish;
   template <typename Restore>
   [[nodiscard]] Finish End(bool abandon, Restore restore) noexcept {
     if (abandon && InChapter()) {
       ++abandoned_;
     }
-    const bool closed = importer_.End();
-    state_ = closed ? State::kReopening : State::kNone;
-    if (!restore()) {
-      return Finish::kNoMemory;
-    }
-    return closed ? Finish::kReopen : Finish::kReady;
+    const Finish result = importer_.EndAndRestore(restore);
+    state_ = result == Finish::kReopen ? State::kReopening : State::kNone;
+    return result;
   }
   [[nodiscard]] std::string_view Reopen() noexcept;
 

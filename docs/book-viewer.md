@@ -163,6 +163,8 @@ In that last case, the count lays some text out in another face than Down does, 
 
 ## What it does
 
+[The displayed page](displayed-page.md) records the page that reached the panel while the viewer prepares another.
+
 - **The books** are the EPUBs at the top of the books folder, in the order of their names, and the viewer opens one by its EPUB's name through the shelf ([The book shelf](book-shelf.md)).
   At startup the shell opens the [saved book](settings.md) where the card holds it, and the [library](screens.md#the-library) otherwise ([The shell](screens.md#the-shell)).
   Presses wait while the shell lists the folder for a book, but a request to sleep cancels the listing and closes the directory.

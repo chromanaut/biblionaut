@@ -23,6 +23,7 @@ add_library(bn_reader STATIC
   src/controls.cpp
   src/controls_viewer.cpp
   src/desk.cpp
+  src/displayed_page.cpp
   src/drawing_viewer.cpp
   src/foreground_import.cpp
   src/glyph_panel.cpp

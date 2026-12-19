@@ -285,6 +285,7 @@ bn_add_unit_test(reader_tests
     unit/reader/controls_test.cpp
     unit/reader/controls_viewer_test.cpp
     unit/reader/desk_test.cpp
+    unit/reader/displayed_page_test.cpp
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp

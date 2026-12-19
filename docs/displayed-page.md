@@ -1,0 +1,27 @@
+# The displayed page
+
+The [book viewer](book-viewer.md) can be finding one page while another remains on the panel.
+`reader::DisplayedPage` records the book, chapter, page boundaries, note and contents entry when the panel finishes showing a page.
+Work on another page leaves the record alone, even when that work has written the next page to the panel's spare plane.
+
+## Returning to a page
+
+A menu or an import notice covers the page as soon as the viewer starts showing it.
+A reversal can still return to the recorded page.
+If it was covered, the viewer must show it again.
+The [page route](page-route.md) keeps the requests made since the last completed page.
+
+Opening a book starts a fresh route even if the reader chose the same book again.
+The previous chapter can still determine the kind of refresh to use.
+Retrying the card forgets the previous book altogether.
+
+## The reading position
+
+The viewer keeps a place only for text whose source is known.
+A chapter note can be the destination of a reversal, but has no reading position of its own.
+A notice that the book could not be opened has no chapter to return to.
+
+## Checks
+
+The `DisplayedPage` tests cover a page hidden while another is prepared, a book opened again, a card retry and notes.
+The `BookViewer` tests exercise the corresponding reversals, menu choices, saves and sleep screens.

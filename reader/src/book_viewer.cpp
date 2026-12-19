@@ -255,7 +255,7 @@ void BookViewer::RetryCard() noexcept {
   // file handles belong to the previous card, even if the same names recur.
   asked_ = Asked::kNothing;
   pressAsked_ = {};
-  hasShown_ = false;
+  displayed_.ForgetCard();
   hasPage_ = false;
   settingsDue_ = false;
   finder_.Close();
@@ -387,8 +387,7 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   background_.HandOver();
   route_.ForgetHistory();
   contents_.Forget();
-  entryShown_.reset();
-  bookPending_ = true;
+  displayed_.OpeningBook();
   route_.Clear();
   preparation_.Discard();
   preparation_.ResetCount();
@@ -465,10 +464,10 @@ void BookViewer::KeepPlace() noexcept {
   // its first block, because its place is not known well enough. Nor does it
   // save a page with nothing on it, or a note, which is not a place in the
   // book.
-  if (tour_ || !hasPage_ || note_ != Note::kNone || !drawer_.SourceKnown() || !shelf_.Bundle().IsOpen()) {
+  if (tour_ || !displayed_.HasText() || !drawer_.SourceKnown() || !shelf_.Bundle().IsOpen()) {
     return;
   }
-  shelf_.KeepPlace(chapter_, page_.first, drawer_.Source());
+  shelf_.KeepPlace(displayed_.Chapter(), displayed_.Page().first, drawer_.Source());
   saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
   // The page may be the first of another book, or laid out in another size,
   // typeface or alignment.
@@ -652,21 +651,13 @@ void BookViewer::BeginTimes() noexcept {
   finder_.ForgetCameAhead();
 }
 
-bool BookViewer::FromShown() const noexcept {
-  // The viewer requested a book's first page from no page of the book, even
-  // where the book is the one that was on the panel before the menu. That
-  // holds until the viewer has shown a page of the book, whatever the presses
-  // since have requested from the pending page.
-  return hasShown_ && shownBook_ == shelf_.Book() && !bookPending_;
-}
-
 bool BookViewer::TakeOver() noexcept {
   using Progress = PageRoute::Progress;
   using Decision = PageRoute::Decision;
   const Progress progress = phase_ == Phase::kPicturing || phase_ == Phase::kShowing ? Progress::kDrawn
                             : phase_ == Phase::kSeeking || phase_ == Phase::kPaging  ? Progress::kFinding
                                                                                      : Progress::kDrawing;
-  switch (route_.Pending(asked_, progress, FromShown())) {
+  switch (route_.Pending(asked_, progress, displayed_.CanReturn(shelf_.Book()))) {
     case Decision::kWait:
       return false;
     case Decision::kAdvance:
@@ -691,7 +682,7 @@ bool BookViewer::TakeOver() noexcept {
   // If the panel shows an import's note or the menu in place of that page, as
   // after the viewer imported a chapter for the pending page, the viewer
   // shows the page again.
-  if ((importNoteOnPanel_ || menuOnPanel_) && !sleep_.Requested()) {
+  if (displayed_.Covered() && !sleep_.Requested()) {
     ShowShownAgain();
   }
   return true;
@@ -703,9 +694,9 @@ void BookViewer::BackToShown() noexcept {
   panel_.GiveUp();
   memory_.Pictures().Clear();
   preparation_.AbandonList();
-  page_ = shownPage_;
-  chapter_ = shownChapter_;
-  note_ = shownNote_;
+  page_ = displayed_.Page();
+  chapter_ = displayed_.Chapter();
+  note_ = displayed_.Note();
   hasPage_ = true;
   needsShow_ = false;
   finder_.ForgetPage();
@@ -736,7 +727,7 @@ void BookViewer::ShowShownAgain() noexcept {
   // the viewer draws and shows the current page again.
   BeginTimes();
   asShown_ = false;
-  if (shownNote_ != Note::kNone) {
+  if (displayed_.Note() != Note::kNone) {
     DrawAndShowNote();
     return;
   }
@@ -971,7 +962,7 @@ void BookViewer::Tick() noexcept {
       GiveUpImport();
       return;
     }
-    if (asked_ != Asked::kNothing && FromShown() && route_.Reverses(asked_)) {
+    if (asked_ != Asked::kNothing && displayed_.CanReturn(shelf_.Book()) && route_.Reverses(asked_)) {
       asked_ = Asked::kNothing;
       // Where the viewer skipped a page on the way to the chapter, it shows
       // that page once the import is canceled (AfterImport()), timed from this
@@ -1239,7 +1230,7 @@ void BookViewer::BeginSleep() noexcept {
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   using Page = ViewerSleep::Page;
-  const bool current = hasShown_ && !menuOnPanel_ && !importNoteOnPanel_ && preparation_.ListMatchesPage();
+  const bool current = displayed_.Visible() && preparation_.ListMatchesPage();
   const Page page = !hasPage_ || note_ != Note::kNone ? Page::kMissing : current ? Page::kCurrent : Page::kStale;
   sleep_.Begin(keeper_.SleepScreenChosen(), SleepPage(), page);
   if (sleep_.Redrawing()) {
@@ -1337,12 +1328,12 @@ void BookViewer::CardFailed() noexcept {
     return;
   }
   cardRetried_ = false;
-  if (!FromShown()) {
+  if (!displayed_.CanReturn(shelf_.Book())) {
     // The panel shows no page of the book that the viewer could keep.
     NotOpenedNote(NotOpened::kUnreadable, "the viewer could not read the card");
     return;
   }
-  if (finder_.Wanted().direction == 0 || importNoteOnPanel_ || menuOnPanel_) {
+  if (finder_.Wanted().direction == 0 || displayed_.Covered()) {
     // The panel shows the menu or a note in place of the page that was shown.
     // Drawing that page needs the card.
     NotOpenedNote(NotOpened::kPageNotRead, "the viewer could not read the card");
@@ -1379,7 +1370,7 @@ void BookViewer::Stay() noexcept {
       .Number(chapter_ + 1)
       .Text(" to show");
   stream_.SendText(line.View());
-  if (needsShow_ || importNoteOnPanel_ || menuOnPanel_) {
+  if (needsShow_ || displayed_.Covered()) {
     // The viewer abandoned the page, or skipped it, for what was requested, or
     // the panel shows an import's note or the menu in its place. The viewer
     // lays the page out again as it was laid out, where the route has it. It
@@ -1617,7 +1608,7 @@ void BookViewer::AfterImport() noexcept {
   }
   importNoteOn_ = false;
   if (foreground_.Canceled()) {
-    if (!FromShown()) {
+    if (!displayed_.CanReturn(shelf_.Book())) {
       // No page of the book is on the panel to go back to.
       phase_ = Phase::kIdle;
       return;
@@ -1629,7 +1620,7 @@ void BookViewer::AfterImport() noexcept {
       return;
     }
     BackToShown();
-    if ((importNoteOnPanel_ || menuOnPanel_) && !sleep_.Requested()) {
+    if (displayed_.Covered() && !sleep_.Requested()) {
       ShowShownAgain();
     }
     return;
@@ -1719,7 +1710,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   panel_.Show(atOnce ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   importNoteOn_ = true;
   foreground_.NoteDrawn();
-  importNoteOnPanel_ = true;
+  displayed_.Cover();
   stream_.SendText(line.View());
 }
 
@@ -2039,7 +2030,7 @@ void BookViewer::ShowDrawn() noexcept {
   preparation_.ListReady();
   // The viewer turns to a page of the chapter on the panel, and shows a page of
   // another chapter or book anew.
-  const bool turned = hasShown_ && shownBook_ == shelf_.Book() && shownChapter_ == chapter_;
+  const bool turned = displayed_.SameChapter(shelf_.Book(), chapter_);
   panel_.Show(turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
@@ -2231,18 +2222,8 @@ void BookViewer::Finished() noexcept {
         .Text(" ms to the page");
     stream_.SendText(pressed.View());
   }
-  bookPending_ = false;
-  hasShown_ = hasPage_;
-  shownBook_ = shelf_.Book();
-  shownChapter_ = chapter_;
-  shownPage_ = page_;
-  shownNote_ = note_;
-  // The panel no longer shows a note that a chapter or a book is being
-  // prepared.
-  importNoteOnPanel_ = false;
-  menuOnPanel_ = false;
+  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, entryDrawn_);
   menuChanged_ = false;
-  entryShown_ = note_ == Note::kNone ? entryDrawn_ : std::nullopt;
   restSinceUs_ = clock_.NowUs();
   RememberShown();
   asShown_ = false;
@@ -2357,7 +2338,7 @@ void BookViewer::ShowMenu() noexcept {
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
-  menuOnPanel_ = true;
+  displayed_.Cover();
   phase_ = Phase::kMenu;
   menu_.LogShown();
 }
@@ -2410,13 +2391,14 @@ void BookViewer::CloseMenu() noexcept {
 // What the menu shows, and what choosing in it does (BookMenu::Owner).
 
 BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
+  const auto entry = displayed_.Entry();
   return {.kind = choices_.kind,
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
           .sleepScreen = keeper_.SleepScreenChosen(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
-          .entry = entryShown_ ? *entryShown_ : contents_.Nearest()};
+          .entry = entry ? *entry : contents_.Nearest()};
 }
 
 bool BookViewer::MenuHasKind(draw::FaceRole kind) const noexcept { return HasRegular(fonts_, kind); }

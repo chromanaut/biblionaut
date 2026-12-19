@@ -1,0 +1,25 @@
+#include "reader/displayed_page.h"
+
+namespace bn::reader {
+
+void DisplayedPage::OpeningBook() noexcept {
+  entry_.reset();
+  if (state_ == State::kCurrent) {
+    state_ = State::kPreviousBook;
+  }
+}
+
+void DisplayedPage::Record(std::size_t book, std::size_t chapter, const layout::ChapterPage* page, BookNote note,
+                           std::optional<std::size_t> entry) noexcept {
+  state_ = page != nullptr ? State::kCurrent : State::kNone;
+  covered_ = false;
+  book_ = book;
+  chapter_ = chapter;
+  if (page != nullptr) {
+    page_ = *page;
+  }
+  note_ = note;
+  entry_ = HasText() ? entry : std::nullopt;
+}
+
+}  // namespace bn::reader

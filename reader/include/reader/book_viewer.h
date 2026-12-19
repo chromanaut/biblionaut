@@ -28,10 +28,12 @@
 #include "reader/battery_level.h"
 #include "reader/book_input.h"
 #include "reader/book_menu.h"
+#include "reader/book_note.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
 #include "reader/desk.h"
+#include "reader/displayed_page.h"
 #include "reader/foreground_import.h"
 #include "reader/glyph_panel.h"
 #include "reader/import_ahead.h"
@@ -356,15 +358,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kAsleep,
   };
 
-  // Which note a page is, if it is a note, and so what the note states.
-  enum class Note : std::uint8_t {
-    kNone,             // A page of the chapter's text.
-    kRefused,          // The importer could import none of the chapter.
-    kCutShort,         // The importer could not import the rest of the chapter, after the page before.
-    kNotImported,      // The chapter is not imported, and the viewer could not import it now.
-    kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
-    kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened holds the reason).
-  };
+  using Note = BookNote;
 
   // Why the viewer cannot open a book, or show the page where the book was,
   // other than for lack of a bundle (NotImported).
@@ -747,9 +741,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // and the viewer did on it ahead, for a page that the viewer begins or shows
   // again.
   void BeginTimes() noexcept;
-  // Whether the pending page was requested from a page of the book that is on
-  // the panel, so that the viewer can abandon it for that page.
-  bool FromShown() const noexcept;
   // Handles a press made while a page is pending, now if it can. Returns true
   // if it did, and the turn is over.
   bool TakeOver() noexcept;
@@ -959,9 +950,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool libraryAsked_ = false;
   bool menuShown_ = false;
   bool menuChanged_ = false;
-  // The panel shows the menu in place of the page shown before it, or is about
-  // to, until the viewer has shown a page or a note.
-  bool menuOnPanel_ = false;
   // Where the entries of the book's table of contents are, for the menu.
   epub::ContentsIndex contents_;
 
@@ -1009,14 +997,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::string noteTitle_;        // and the last note drawn has this title
   std::string noteText_;         // and this text.
   GlyphPanel::Press press_;      // The press that requested it, if any.
-  // The viewer has opened a book and has shown no page or note of it since.
-  // Whatever the panel shows, it is not a page that the viewer can return to.
-  bool bookPending_ = false;
-  bool hasShown_ = false;          // The page on the panel is of a chapter:
-  std::size_t shownBook_ = 0;      // of this book (BookShelf::Book()),
-  std::size_t shownChapter_ = 0;   // this chapter,
-  layout::ChapterPage shownPage_;  // where in it,
-  Note shownNote_ = Note::kNone;   // and whether it is a note.
+  DisplayedPage displayed_;
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
 
@@ -1046,10 +1027,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
   ChapterTitles titles_;
-  // The entry of the table of contents that gives a page its title: of the page
-  // last drawn, which may be the page after, drawn ahead, and of the page shown.
+  // The title entry of the last page drawn, which may be a page drawn ahead.
   std::optional<std::size_t> entryDrawn_;
-  std::optional<std::size_t> entryShown_;
   const BatteryLevel* battery_ = nullptr;
   PagePreparation preparation_{finder_, setting_, clock_, stream_};
 
@@ -1070,10 +1049,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   ShelfImporter importer_;
   ForegroundImport foreground_{shelf_, importer_};
   bool importNoteOn_ = false;
-  // The panel shows an import's note in place of the page shown before it, or is
-  // about to, until the viewer has shown a page or another note. It may be the
-  // note of an import before the one under way.
-  bool importNoteOnPanel_ = false;
   bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.
   // The search under way began where the book was left, and no other search
   // has begun since.

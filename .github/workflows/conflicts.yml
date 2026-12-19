@@ -1,0 +1,55 @@
+name: Conflicts
+
+# On every push to main, this workflow cancels the unfinished runs of each
+# open pull request that now conflicts with main
+# (tools/stop-conflicting-runs.py; docs/checks.md, Pull requests that
+# conflict with main). Such a run tests a merge with an older main, and the
+# pull request cannot merge until someone pushes to it, which starts a new
+# run, so the old run would only hold runners, the project's Mac among them.
+# GitHub works out whether a pull request conflicts only when asked, so a run
+# takes from a few seconds to about two minutes, on GitHub's own runner.
+#
+# Only a push to main or a person starts this workflow, never a pull
+# request, so no code from a pull request runs with its permission to cancel
+# runs.
+#
+#   gh workflow run conflicts.yml     # to run it now
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to main cancels the run in progress, and the newer run asks
+# about every pull request again.
+concurrency:
+  group: conflicts
+  cancel-in-progress: true
+
+permissions:
+  actions: write # To cancel runs.
+  contents: read
+  pull-requests: read
+
+jobs:
+  stop:
+    name: Stop the runs of pull requests that conflict
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cancel the runs of each pull request that conflicts with main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          tools/stop-conflicting-runs.py > stopped.txt || status=$?
+          cat stopped.txt
+          {
+            echo '### Pull requests that conflict with main'
+            echo '```'
+            cat stopped.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

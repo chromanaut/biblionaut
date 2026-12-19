@@ -512,6 +512,14 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_deps.py
       ${PROJECT_SOURCE_DIR}/tools)
 
+  # tools/stop-conflicting-runs.py, which cancels the runs of pull requests
+  # that conflict with main. The test gives it a made-up repository in place
+  # of GitHub.
+  add_test(
+    NAME e2e.StopConflictingRuns
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/stop_conflicting_runs.py
+      ${PROJECT_SOURCE_DIR}/tools)
+
   # tools/check-sdkconfig.py, which stops a firmware build whose ESP-IDF
   # settings differ from its defaults, on files the test writes.
   add_test(

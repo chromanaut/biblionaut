@@ -612,7 +612,8 @@ For each target, the list below names the code that reads its input, and then wh
   No glyph of another face forms a ligature, and the face marks the glyphs that begin a ligature as a simple reading of the image's bytes does.
 
   The target then opens the image a third time, through a map with as much room as the input specifies, where each mapped stretch is a copy of exactly its size.
-  At first the image maps only its tables of faces and of their lines, and a face has the same lines as before.
+  At first the image maps only the header, the tables of faces and of their lines, and the optional layout checksum.
+  The checksum and each face's lines agree with those of the image opened as a span.
   The image holds a face exactly when the map has room for the face's stretch of the image, and maps only that stretch for it.
   While the image holds a face, the face returns the same glyphs as the image opened as a span returns, and kerns them and forms ligatures from them in the same way.
   At the end, nothing remains mapped.

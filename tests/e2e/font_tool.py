@@ -276,8 +276,22 @@ class ImageFace:
         return self.kerning[(first["kern_first"] - 1) * self.kern_seconds + second["kern_second"] - 1]
 
 
+def check_layout_checksum(image: bytes) -> None:
+    """Reconstruct the layout bytes independently of the writer, including drop cap outlines."""
+    expect(image[5] == 1, "bn-font did not set the layout checksum flag")
+    faces, _, outlines, lines = struct.unpack_from("<HIHH", image, 6)
+    at = 16 + faces * 48 + outlines * 36 + lines * 8
+    expected, = struct.unpack_from("<I", image, at)
+    layout = bytearray(image)
+    for number in reversed(range(faces)):
+        pictures, size = struct.unpack_from("<II", image, 16 + number * 48 + 28)
+        del layout[pictures:pictures + size]
+    del layout[at:at + 4]
+    expect(zlib.crc32(layout) == expected, "the layout checksum does not match the font tables")
+
+
 def read_image(image: bytes) -> list[ImageFace]:
-    expect(image[:4] == b"BNFN" and image[4] == 2 and image[5] == 0,
+    expect(image[:4] == b"BNFN" and image[4] == 2,
            "the image does not begin with a fonts image's header")
     faces, length, outlines, lines = struct.unpack_from("<HIHH", image, 6)
     expect(length == len(image), f"the image's header states {length} bytes, and the image is {len(image)}")
@@ -289,8 +303,9 @@ def read_image(image: bytes) -> list[ImageFace]:
     lines_at = 16 + 48 * faces
     for number, face in enumerate(read):
         face.lines = struct.unpack_from("<hHhH", image, lines_at + 8 * number)
-    expect(all(lines_at + 8 * faces <= face.first_table for face in read),
-           "a face's tables begin before the records of the lines end")
+    expect(all(lines_at + 8 * faces + 4 <= face.first_table for face in read),
+           "a face's tables begin before the layout checksum ends")
+    check_layout_checksum(image)
     return read
 
 

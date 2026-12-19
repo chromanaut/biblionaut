@@ -7,6 +7,7 @@ four code points to request, then a fonts image.
 from __future__ import annotations
 
 import struct
+import zlib
 
 from .builders import outline_bytes
 from .registry import write
@@ -107,6 +108,11 @@ def make() -> None:
     seed("many-ranges", font_image([{"role": 2, "style": 0, "size": 12, "glyphs": apart}]), asked=(0x100, 0x101, 0x1BD, 0xFF))
     seed("no-glyphs-but-the-first", font_image([{"role": 0, "style": 0, "size": 20, "glyphs": {}}]))
     seed("no-faces", font_image([]))
+    head = bytearray(font_image([]))
+    head[5] = 1
+    struct.pack_into("<I", head, 8, 20)
+    seed("with-layout-checksum", bytes(head) + struct.pack("<I", zlib.crc32(head)))
+    seed("short-layout-checksum", bytes(head) + bytes(3), mended=True)
 
     whole = font_image(one)
     seed("with-more-after-it", whole + bytes(range(64)))

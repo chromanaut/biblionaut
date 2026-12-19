@@ -571,8 +571,16 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
   {
     FontImage fonts;
     const FontStatus status = fonts.Open(map);
-    const std::size_t head = kHeaderBytes + (whole.Faces() * kFaceBytes) + (whole.OutlineFaces() * kOutlineFaceBytes) +
-                             (whole.HasLines() ? whole.Faces() * kLinesBytes : 0);
+    const std::size_t tables = kHeaderBytes + (whole.Faces() * kFaceBytes) +
+                               (whole.OutlineFaces() * kOutlineFaceBytes) +
+                               (whole.HasLines() ? whole.Faces() * kLinesBytes : 0);
+    const bool checksum = (image[5] & 1U) != 0;
+    const std::size_t head = tables + (checksum ? 4U : 0U);
+    BN_FUZZ_CHECK(head <= Get32(image, 8), "the head runs past the image");
+    BN_FUZZ_CHECK(whole.LayoutChecksum().has_value() == checksum, "the layout checksum flag disagrees");
+    if (checksum) {
+      BN_FUZZ_CHECK(whole.LayoutChecksum() == Get32(image, tables), "wrong layout checksum");
+    }
     if (status == FontStatus::kNoRoom) {
       BN_FUZZ_CHECK(room < head, "there was room for the tables of faces and their lines, and it was not had");
       BN_FUZZ_CHECK(fonts.Faces() == 0 && map.Stretches() == 0, "an image that was refused has faces, or bytes mapped");
@@ -580,8 +588,8 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
     }
     BN_FUZZ_CHECK(status == FontStatus::kOk, "an image that opens whole does not open through a map");
     BN_FUZZ_CHECK(fonts.Faces() == whole.Faces(), "not the faces the whole image has");
-    BN_FUZZ_CHECK(map.Stretches() == 1 && map.MappedBytes() == head,
-                  "more is mapped at first than the header and the tables of faces and their lines");
+    BN_FUZZ_CHECK(fonts.LayoutChecksum() == whole.LayoutChecksum(), "a map gives another layout checksum");
+    BN_FUZZ_CHECK(map.Stretches() == 1 && map.MappedBytes() == head, "the map does not hold just the head");
     BN_FUZZ_CHECK(fonts.HasLines() == whole.HasLines(),
                   "an image has lines through a map and not whole, or the other way");
     CheckOutlinesThroughAMap(fonts, map, whole, asked);

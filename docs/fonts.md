@@ -466,6 +466,15 @@ It forms ligatures only of its own glyphs.
 Two bytes of the header count these records, and are zero in an image that has none.
 Such an image reports no lines, and firmware that does not read line records opens an image that has them as it would open one without.
 
+`bn-font` also writes a checksum so the reader can tell when a change of fonts could affect pagination.
+Bit 0 of header byte 5 marks its presence in a version 2 image.
+The four bytes after the tables of faces, outlines and lines hold the checksum in little-endian order.
+`bn-font` computes the CRC-32 in file order, skipping those four bytes and the pixels of each face's bitmaps.
+It includes the outlines because the pager measures them to fit text beside a drop cap.
+`FontImage::LayoutChecksum()` reads this value without mapping any faces or verifying the image contents.
+It returns an empty optional for older images, distinct from a checksum of zero.
+Older readers ignore the flag and find the glyphs by their offsets as before.
+
 The code that reads the image does not trust it, even though the firmware's own build made it: a partition can hold anything.
 
 - **Opening** checks the header and each face's record, and rejects an image with more than 1,024 faces.
@@ -489,7 +498,7 @@ When code opens an image from a span of bytes, the whole image is readable and e
 The tools and the tests open images this way.
 A device does not have the address space to map a whole image ([Fonts on a device](#fonts-on-a-device)).
 There the firmware opens the image through a `core::ByteMap` (`core/byte_map.h`), which maps a range of bytes on request and unmaps it when it is released.
-Only the header and the tables of faces and of their lines stay readable, at most 58 KB of them.
+Only the header, the tables of faces and of their lines, and the optional checksum stay readable, at most 59,668 bytes.
 A face then reports its role, style, size, metrics and lines, and can be found by them, but has no glyphs until it is held (`FontImage::Hold()`).
 Holding a face maps the one range of the image from the start of the face's first table to the end of its last.
 In an image that `bn-font` made, that range is the face and nothing else, since `bn-font` writes a face's tables and bitmaps together.

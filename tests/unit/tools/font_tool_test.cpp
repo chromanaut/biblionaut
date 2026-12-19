@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/byte_map.h"
 #include "draw/font.h"
 #include "draw/letter.h"
 #include "draw/outline.h"
@@ -571,6 +572,25 @@ TEST(FontBuild, MakesTheSameImageEveryTime) {
     said |= std::size_t{first.image[8 + i]} << (8 * i);
   }
   EXPECT_EQ(said, first.image.size());
+}
+
+TEST(FontBuild, RecordsTheLayoutChecksumWhereAMappedReaderCanReadIt) {
+  const Built first = BuildImage(CourierPreset("sizes 17\ncharacters U+0041-U+005A\n"));
+  const Built other = BuildImage(CourierPreset("sizes 23\ncharacters U+0041-U+005A\n"));
+  ASSERT_TRUE(first.ok) << first.error;
+  ASSERT_TRUE(other.ok) << other.error;
+  bn::core::MemoryByteMap map(first.image);
+  FontImage mapped;
+  ASSERT_EQ(mapped.Open(map), FontStatus::kOk);
+  ASSERT_TRUE(mapped.LayoutChecksum());
+  EXPECT_EQ(map.Maps(), 2U);  // The header, then the head including the checksum.
+  EXPECT_LT(map.MappedBytes(), first.image.size());
+  FontImage whole;
+  ASSERT_EQ(whole.Open(first.image), FontStatus::kOk);
+  EXPECT_EQ(whole.LayoutChecksum(), mapped.LayoutChecksum());
+  ASSERT_EQ(whole.Open(other.image), FontStatus::kOk);
+  ASSERT_TRUE(whole.LayoutChecksum());
+  EXPECT_NE(whole.LayoutChecksum(), mapped.LayoutChecksum());
 }
 
 TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {

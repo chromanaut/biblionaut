@@ -1116,6 +1116,50 @@ TEST(FontImage, RejectsLineRecordsThatAreNotOnePerFaceOrRunOutsideIt) {
   EXPECT_TRUE(EverythingLiesInside(fonts, most));
 }
 
+TEST(FontImage, ReadsTheLayoutChecksumFromTheHeadWithoutHoldingAFace) {
+  FontImage whole;
+  EXPECT_FALSE(whole.LayoutChecksum());
+  const auto old = FontImageBytes({SmallFace()});
+  ASSERT_EQ(whole.Open(old), FontStatus::kOk);
+  EXPECT_FALSE(whole.LayoutChecksum());
+  whole.Close();
+
+  for (const std::uint32_t sum : {0U, 0x12345678U}) {
+    auto image = BareImage(2, 2, 2);
+    const std::size_t at = image.size();
+    image[5] = 1;
+    image.resize(at + 4);
+    PutLe32(image, at, sum);
+    PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
+    ASSERT_EQ(whole.Open(image), FontStatus::kOk);
+    EXPECT_EQ(whole.LayoutChecksum(), sum);
+    whole.Close();
+    EXPECT_FALSE(whole.LayoutChecksum());
+
+    bn::core::MemoryByteMap map(image);
+    FontImage mapped;
+    ASSERT_EQ(mapped.Open(map), FontStatus::kOk);
+    const auto calls = map.Maps();
+    EXPECT_EQ(mapped.LayoutChecksum(), sum);
+    EXPECT_EQ(map.Maps(), calls);
+    EXPECT_EQ(map.MappedBytes(), at + 4);
+    EXPECT_EQ(map.Stretches(), 1U);
+  }
+}
+
+TEST(FontImage, RejectsATruncatedLayoutChecksumEvenWithExtraPartitionBytes) {
+  auto image = BareImage(1, 0, 0);
+  image[5] = 1;
+  image.resize(image.size() + 4);
+  PutLe32(image, 8, static_cast<std::uint32_t>(image.size() - 1));
+  bn::core::MemoryByteMap map(image);
+  FontImage fonts;
+  EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
+  EXPECT_EQ(fonts.Open(map), FontStatus::kBadImage);
+  EXPECT_FALSE(fonts.LayoutChecksum());
+  EXPECT_EQ(map.Stretches(), 0U);
+}
+
 TEST(FontImage, OpenedThroughAMapKeepsItsFacesLinesReadable) {
   const std::vector<std::uint8_t> image =
       bn::test::WithLines(FontImageBytes({SmallFace(), SmallFace(1, kBold, 30)}),

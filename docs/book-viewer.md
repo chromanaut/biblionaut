@@ -289,6 +289,7 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 The reader can hold [Power](panel-and-buttons.md#sleep) or choose Sleep on the T5 or PaperS3.
 The application also puts the device to sleep [after ten minutes without input](power.md#sleep-when-nobody-uses-the-device).
 In each case, the viewer saves the reading position and settings and shows the picture chosen in the Sleep screen list before the panel sleeps.
+[`reader::ViewerSleep`](viewer-sleep.md) manages this final screen, waits for its refresh and puts the display to sleep.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
 The desktop's simulated devices, the X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 Plus can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).

@@ -57,6 +57,25 @@ TEST(BookViewer, SleepsOnceThePendingPageIsShown) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
+TEST(BookViewer, ASecondSleepRequestWaitsForTheSameRefresh) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  const std::size_t refreshes = fixture.Refreshes().size();
+  fixture.viewer->Sleep();
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.busy);
+  fixture.viewer->Sleep();
+  fixture.TickWhileBusy();
+  EXPECT_FALSE(fixture.viewer->Resting());
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 0U);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(fixture.Refreshes().size(), refreshes + 1);
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
 // Whether `glyphs` holds a glyph placed as `glyph` is.
 bool HasPlaced(std::span<const BookViewer::Placed> glyphs, const BookViewer::Placed& glyph) {
   return std::find(glyphs.begin(), glyphs.end(), glyph) != glyphs.end();

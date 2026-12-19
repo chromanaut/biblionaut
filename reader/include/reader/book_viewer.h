@@ -48,6 +48,7 @@
 #include "reader/settings_keeper.h"
 #include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
+#include "reader/viewer_sleep.h"
 
 namespace bn::reader {
 
@@ -664,14 +665,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     kShowing,      // The panel is showing the page.
     kMenu,         // The menu is on the panel, or on its way to it.
     kImporting,  // The importer is importing the chapter that the finder looked for (ForegroundImport records how far).
-    kSleepScreen,  // The viewer shows what the screen shows while the device sleeps (SleepStage records how far).
-  };
-
-  // How far showing the screen for sleep has progressed.
-  enum class SleepStage : std::uint8_t {
-    kDrawingCover,  // The sleep drawer finds the cover and makes it.
-    kShowing,       // The panel is showing the screen.
-    kSleeping,      // The screen is shown: the panel goes to sleep.
+    kSleepScreen,  // ViewerSleep prepares the final screen and puts the panel to sleep.
   };
 
   // A press can show the page in the panel's spare plane only once.
@@ -706,16 +700,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void SleepStep(std::uint64_t until) noexcept;
   // What the sleep drawer draws from and with.
   SleepDrawer::Page SleepPage() noexcept;
-  // Draws the plain page and shows it.
-  void ShowPlainSleep() noexcept;
-  // Places the band over the page in the list, which is the page shown, and
-  // shows it.
-  void ShowBand() noexcept;
-  // Shows the screen that the sleep drawer drew, which is `screen`, and logs
-  // it: the band by a fast refresh where the panel can, and the others anew.
-  void ShowSleepScreen(SleepScreen screen) noexcept;
-  // Puts the panel to sleep, and the viewer once the panel sleeps.
-  void GoToSleep() noexcept;
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
@@ -964,7 +948,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t entryChapter_ = 0;
   std::string entryId_;
   std::uint64_t sleepAfterUs_ = kSleepAfterUs;
-  bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
   BookInput input_;
@@ -1002,12 +985,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // saves the kept place of the page shown.
   BookShelf& shelf_;
   std::uint64_t saveAtUs_ = 0;
-
-  // How far showing the screen for sleep has progressed.
-  SleepStage sleepStage_ = SleepStage::kDrawingCover;
-  // The viewer is drawing the page shown again for the band, because the list
-  // did not hold it (BeginSleep()).
-  bool bandRedrawing_ = false;
 
   // The reader's settings; and whether the viewer saves them at saveAtUs_,
   // because it has shown a page since it last did, and they may have changed
@@ -1060,7 +1037,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   GlyphPanel& panel_;
   PageDrawer drawer_;
   MenuDrawer& menuDrawer_;
-  SleepDrawer sleepDrawer_{clock_, stream_, menuDrawer_, panel_};
+  ViewerSleep sleep_{desk_, finder_, clock_, stream_};
   // The lines above and below a book's page: how much room each takes from
   // the page's text, the book's title, the chapter's titles, and the
   // battery's level.

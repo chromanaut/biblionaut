@@ -339,6 +339,7 @@ A file named as an EPUB that is not a ZIP file is not a book, and shows a note t
 
 ## Importing ahead
 
+[Foreground imports](foreground-import.md) describes how the viewer takes over a chapter already in progress.
 An import at the press makes the reader wait at a chapter's start for as long as the import takes.
 So the viewer imports chapters while the reader reads:
 

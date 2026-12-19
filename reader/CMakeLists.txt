@@ -24,6 +24,7 @@ add_library(bn_reader STATIC
   src/controls_viewer.cpp
   src/desk.cpp
   src/drawing_viewer.cpp
+  src/foreground_import.cpp
   src/glyph_panel.cpp
   src/gray_rows.cpp
   src/import_ahead.cpp

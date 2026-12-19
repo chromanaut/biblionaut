@@ -1077,10 +1077,10 @@ void BookViewer::Tick() noexcept {
   // The viewer cancels a chapter's import for sleep, and for a press the other
   // way from a page shown, as it abandons a pending page; any other request
   // waits for the page.
-  if (phase_ == Phase::kImporting && !importGivenUp_) {
+  if (phase_ == Phase::kImporting && !foreground_.Canceled()) {
     if (sleepAsked_) {
-      stream_.SendText(making_ ? "book: sleep cancels the bundle being made"
-                               : "book: sleep cancels the chapter's import");
+      stream_.SendText(foreground_.Making() ? "book: sleep cancels the bundle being made"
+                                            : "book: sleep cancels the chapter's import");
       route_.Clear();
       GiveUpImport();
       return;
@@ -1305,15 +1305,17 @@ void BookViewer::Tick() noexcept {
       // stops, and the panel writes the note in the turns after.
       do {
         ImportStep();
-      } while (phase_ == Phase::kImporting && (import_ != Import::kRoom || !panel_.Writing()) &&
+        if (state_ != State::kReady) {
+          return;
+        }
+      } while (phase_ == Phase::kImporting && (!foreground_.WaitingForRoom() || !panel_.Writing()) &&
                clock_.NowUs() < until);
       // After the viewer frees its memory, the panel finishes the note's
       // refresh on its own, and this call ticks it.
       if (memory_.Out()) {
         static_cast<void>(panel_.Busy(clock_.NowUs()));
       }
-      if (phase_ == Phase::kImporting && !importNoteDrawn_ && !importGivenUp_ && import_ != Import::kReopening &&
-          clock_.NowUs() - importBeganUs_ >= kImportNoteAfterUs) {
+      if (phase_ == Phase::kImporting && foreground_.NoteDue(clock_.NowUs(), kImportNoteAfterUs)) {
         ShowImportNote(false);
       }
       return;
@@ -1678,33 +1680,23 @@ void BookViewer::BeginImport() noexcept {
     }
   }
   // Where the shelf was to open the bundle again, the import below does so
-  // once it is over (FinishImport()).
+  // once it is over (ForegroundImport::End()).
   background_.HandOver();
-  importBeganUs_ = clock_.NowUs();
-  importer_.BeginChapter(chapter, importBeganUs_);
+  foreground_.BeginChapter(chapter, clock_.NowUs());
   importNoteOn_ = false;
-  importNoteDrawn_ = false;
-  importGivenUp_ = false;
-  importFailed_ = false;
-  import_ = Import::kImporting;
   phase_ = Phase::kImporting;
   LogLine line;
   line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(" has not been imported: the viewer imports it");
   stream_.SendText(line.View());
   if (!TakeImporterBeside()) {
-    MakeRoom();
+    ShowImportNote(true);
+    foreground_.NeedRoom();
   }
 }
 
 void BookViewer::BeginMaking() noexcept {
-  making_ = true;
-  importBeganUs_ = clock_.NowUs();
-  importer_.BeginBundle(kMadeBy, importBeganUs_);
+  foreground_.BeginBundle(kMadeBy, clock_.NowUs());
   importNoteOn_ = false;
-  importNoteDrawn_ = false;
-  importGivenUp_ = false;
-  importFailed_ = false;
-  import_ = Import::kImporting;
   phase_ = Phase::kImporting;
   LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": ");
@@ -1740,137 +1732,78 @@ bool BookViewer::TakeImporterBeside() noexcept {
   return importer_.Allocate();
 }
 
-void BookViewer::MakeRoom() noexcept {
-  // Once the viewer frees its memory, it can draw nothing until the import
-  // is over, so it shows the note first.
-  ShowImportNote(true);
-  import_ = Import::kRoom;
-}
-
-void BookViewer::RoomStep() noexcept {
-  // The panel has the note once it has started the note's refresh, which
-  // continues without the list.
-  if (panel_.Writing()) {
-    return;
-  }
-  GiveUpMemory();
-  if (!importer_.Allocate()) {
-    importer_.Fail(NotImported::kNoMemory);
-    ImportFailed();
-    return;
-  }
-  import_ = Import::kImporting;
-  // To make a bundle, the importer has found the EPUB, and opens it at once.
-  if (making_) {
-    AfterStep(importer_.Step());
-  }
-}
-
 void BookViewer::GivePagesUp() noexcept {
   memory_.GivePagesUp(finder_, drawer_);
-  stream_.SendText(making_ ? "book: the viewer frees its pages' memory to make the book's bundle"
-                           : "book: the viewer frees its pages' memory to import the chapter");
+  stream_.SendText(foreground_.Making() ? "book: the viewer frees its pages' memory to make the book's bundle"
+                                        : "book: the viewer frees its pages' memory to import the chapter");
 }
 
 void BookViewer::GiveUpMemory() noexcept {
   memory_.GiveUpAll(panel_, finder_, drawer_);
   importNoteOn_ = false;
-  stream_.SendText(making_ ? "book: the viewer frees all the memory it can to make the book's bundle"
-                           : "book: the viewer frees all the memory it can to import the chapter");
+  stream_.SendText(foreground_.Making() ? "book: the viewer frees all the memory it can to make the book's bundle"
+                                        : "book: the viewer frees all the memory it can to import the chapter");
 }
 
 bool BookViewer::TakeMemoryBack() noexcept { return memory_.TakeBack(panel_, finder_, drawer_); }
 
 void BookViewer::ImportStep() noexcept {
-  switch (import_) {
-    case Import::kImporting: {
-      ShelfImporter::Result result = importer_.Step();
-      if (result == ShelfImporter::Result::kNeedsImporter) {
-        // To make a bundle, the viewer allocates the importer once the EPUB
-        // has been found, and the importer opens it at once.
+  if (foreground_.WaitingForRoom()) {
+    // A refresh can finish without the glyph list once the write ends.
+    if (!panel_.Writing()) {
+      GiveUpMemory();
+      HandleImport(foreground_.RoomAvailable());
+    }
+    return;
+  }
+  HandleImport(foreground_.Step());
+}
+
+void BookViewer::HandleImport(ForegroundImport::Work work) noexcept {
+  using Work = ForegroundImport::Work;
+  // Some requests must be answered in the same step. The importer opens
+  // the EPUB as soon as it has memory and borrows the bundle as soon as
+  // the finder has stopped reading it.
+  for (;;) {
+    switch (work) {
+      case Work::kMore:
+        return;
+      case Work::kAllocate:
         if (!TakeImporterBeside()) {
-          MakeRoom();
+          ShowImportNote(true);
+          foreground_.NeedRoom();
           return;
         }
-        result = importer_.Step();
-      } else if (result == ShelfImporter::Result::kLending) {
-        // The importer adds the chapter to the shelf's bundle through the
-        // shelf's file, which the shelf opens for update, so that neither
-        // reads the bundle again: the finder stops reading it first, and the
-        // shelf lends the file at once.
+        work = foreground_.Step();
+        break;
+      case Work::kLend:
         finder_.Close();
-        result = importer_.Step();
-      }
-      AfterStep(result);
-      return;
-    }
-
-    case Import::kRoom:
-      RoomStep();
-      return;
-
-    case Import::kReopening:
-      if (shelf_.OpenStep()) {
+        work = foreground_.Step();
+        break;
+      case Work::kEnd:
+        if (foreground_.Failed() && !foreground_.Making()) {
+          background_.Failed();
+        }
+        work = foreground_.End([this] { return !memory_.Out() || TakeMemoryBack(); });
+        break;
+      case Work::kReady:
+        AfterImport();
         return;
-      }
-      if (!shelf_.Opened()) {
-        NotOpenedNote(NotOpened::kUnreadable, epub::BundleStatusName(shelf_.Bundle().Status()));
+      case Work::kBundleEnded:
+        AfterMaking();
         return;
-      }
-      AfterImport();
-      return;
-  }
-}
-
-void BookViewer::AfterStep(ShelfImporter::Result result) noexcept {
-  switch (result) {
-    case ShelfImporter::Result::kWorking:
-    case ShelfImporter::Result::kNeedsImporter:
-    case ShelfImporter::Result::kLending:
-      return;
-    case ShelfImporter::Result::kDone:
-      FinishImport();
-      return;
-    case ShelfImporter::Result::kFailed:
-      ImportFailed();
-      return;
-  }
-}
-
-void BookViewer::ImportFailed() noexcept {
-  // The shelf importer has logged why (ShelfImporter::Why()).
-  importFailed_ = true;
-  if (!making_) {
-    background_.Failed();
-  }
-  FinishImport();
-}
-
-void BookViewer::FinishImport() noexcept {
-  // The importer gives the shelf its bundle's file back, or has the shelf close
-  // the bundle where it may not be as the shelf read it (ShelfImporter::End()).
-  const bool closed = importer_.End();
-  if (memory_.Out() && !TakeMemoryBack()) {
-    stream_.SendText(making_
-                         ? "book: the viewer cannot allocate the memory to set the text after making the bundle"
-                         : "book: the viewer cannot allocate the memory to set the text after importing the chapter");
-    Fail();
-    return;
-  }
-  if (making_) {
-    AfterMaking();
-    return;
-  }
-  if (closed) {
-    if (const std::string_view why = shelf_.BeginReopen(); !why.empty()) {
-      NotOpenedNote(NotOpened::kUnreadable, why);
-      return;
+      case Work::kUnreadable:
+        NotOpenedNote(NotOpened::kUnreadable, foreground_.WhyUnreadable());
+        return;
+      case Work::kNoMemory:
+        stream_.SendText(
+            foreground_.Making()
+                ? "book: the viewer cannot allocate the memory to set the text after making the bundle"
+                : "book: the viewer cannot allocate the memory to set the text after importing the chapter");
+        Fail();
+        return;
     }
-    import_ = Import::kReopening;
-    phase_ = Phase::kImporting;
-    return;
   }
-  AfterImport();
 }
 
 void BookViewer::AfterImport() noexcept {
@@ -1882,7 +1815,7 @@ void BookViewer::AfterImport() noexcept {
     panel_.GiveUp();
   }
   importNoteOn_ = false;
-  if (importGivenUp_) {
+  if (foreground_.Canceled()) {
     if (!FromShown()) {
       // No page of the book is on the panel to go back to.
       phase_ = Phase::kIdle;
@@ -1900,7 +1833,7 @@ void BookViewer::AfterImport() noexcept {
     }
     return;
   }
-  if (importFailed_) {
+  if (foreground_.Failed()) {
     ShowNotImported();
     return;
   }
@@ -1910,19 +1843,18 @@ void BookViewer::AfterImport() noexcept {
 }
 
 void BookViewer::AfterMaking() noexcept {
-  making_ = false;
   // The panel abandons the note that the bundle was being made, if it is still
   // writing the note, for what follows.
   if (importNoteOn_ && panel_.Writing()) {
     panel_.GiveUp();
   }
   importNoteOn_ = false;
-  if (importGivenUp_) {
+  if (foreground_.Canceled()) {
     // Only sleep cancels it, and there is no page of the book to return to.
     phase_ = Phase::kIdle;
     return;
   }
-  if (importFailed_) {
+  if (foreground_.Failed()) {
     // A file named as an EPUB that is not even a ZIP file is not a book.
     if (importer_.NotZip()) {
       NotOpenedNote(NotOpened::kNotABook, BookImporter::FailureName(BookImporter::Failure::kNotZip));
@@ -1954,18 +1886,12 @@ void BookViewer::ShowBookNotImported() noexcept {
   DrawAndShowNote();
 }
 
-void BookViewer::GiveUpImport() noexcept {
-  importGivenUp_ = true;
-  // Once the viewer is opening the book again, it lets that finish.
-  if (import_ != Import::kReopening) {
-    FinishImport();
-  }
-}
+void BookViewer::GiveUpImport() noexcept { HandleImport(foreground_.Cancel()); }
 
 void BookViewer::ShowImportNote(bool atOnce) noexcept {
   std::string text;
   LogLine line;
-  if (making_) {
+  if (foreground_.Making()) {
     // The book's title, once its package has been read whole.
     const std::string_view title = importer_.Title();
     importTitle_ = title.empty() ? std::string("Preparing the book") : "Preparing " + std::string(title);
@@ -1991,7 +1917,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   // The viewer shows the page after the import anew in any case.
   panel_.Show(atOnce ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   importNoteOn_ = true;
-  importNoteDrawn_ = true;
+  foreground_.NoteDrawn();
   importNoteOnPanel_ = true;
   stream_.SendText(line.View());
 }
@@ -2020,7 +1946,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // From a page of the book, or from a chapter's note, while a chapter that
   // the viewer may import ahead has not been imported.
-  if (!hasPage_ || needsShow_ || making_ ||
+  if (!hasPage_ || needsShow_ || foreground_.Making() ||
       (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) || !background_.MayRun(chapter_)) {
     return false;
   }
@@ -2155,12 +2081,8 @@ void BookViewer::GoOnAtPress() noexcept {
   keptAhead_ = KeptPage::kNone;
   // The reader waits for the rest of the import, and sees the note once the
   // wait has lasted kImportNoteAfterUs.
-  importBeganUs_ = clock_.NowUs();
+  foreground_.TakeOver(clock_.NowUs());
   importNoteOn_ = false;
-  importNoteDrawn_ = false;
-  importGivenUp_ = false;
-  importFailed_ = false;
-  import_ = Import::kImporting;
   phase_ = Phase::kImporting;
 }
 

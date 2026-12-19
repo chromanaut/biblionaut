@@ -317,6 +317,10 @@ struct BlockPlace {
   std::uint16_t firstWidth = 0;
   std::uint16_t restWidth = 0;
   LineAlign align = LineAlign::kLeft;
+
+  // Pixels available to a picture within a table cell, after the indent.
+  std::int32_t CellIndent(bool first) const noexcept;
+  std::int32_t CellRoom(std::uint16_t room, bool first) const noexcept;
 };
 
 // The marker before an item of a list, as it is drawn.
@@ -518,7 +522,7 @@ class FaceSetting final : public BlockSetting {
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
-  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
+  PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
 
   // How many times the setting has assigned a number a face; and how many runs
   // it laid out in their block's own face, because every number already had a

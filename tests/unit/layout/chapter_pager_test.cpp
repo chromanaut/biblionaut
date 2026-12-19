@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <set>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -244,18 +244,14 @@ class Rules final : public BlockSetting {
     measures.width = static_cast<std::uint16_t>(droppedWidth + (20 * capital.letters.size()));
   }
 
-  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept override {
+  bn::layout::PictureMeasures MeasurePicture(const SegmentBlock& /*block*/,
+                                             const DeclaredPicture& picture) noexcept override {
     ++picturesAsked;
     if (picture.file != nullptr && picture.file->sized) {
-      // As wide as its file, in the made-up face's quarters of a pixel, and
-      // scaled down to fit a cell narrower than that.
-      if (picture.cellRoom != 0 && picture.file->width > picture.cellRoom) {
-        return static_cast<std::uint16_t>((std::uint32_t{picture.file->height} * picture.cellRoom) /
-                                          picture.file->width);
-      }
-      return picture.file->height;
+      return {.height = picture.file->height,
+              .widerThanCell = picture.cellRoom != 0 && picture.file->width > picture.cellRoom};
     }
-    return Pixels(picture.height) != 0 ? Pixels(picture.height) : unknownPicture;
+    return {.height = Pixels(picture.height) != 0 ? Pixels(picture.height) : unknownPicture};
   }
 
   int width = 1200;  // Of a page's text, in the made-up face's quarters of a pixel.
@@ -353,7 +349,7 @@ HandBlock HandBlockOf(const TestBlock& block) {
 // is as wide as its cell, and has no drop cap. `wide` receives each block in
 // `cells` that holds a picture wider than its cell.
 Lines LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, const Cells& cells = {},
-                  std::set<std::uint32_t>* wide = nullptr) {
+                  std::map<std::uint32_t, bool>* wide = nullptr) {
   std::vector<HandBlock> blocks;
   blocks.reserve(chapter.size());
   for (const TestBlock& block : chapter) {
@@ -1049,7 +1045,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     }
     return laid;
   };
-  std::set<std::uint32_t> wide;
+  std::map<std::uint32_t, bool> wide;
   Lines all = LinesByHand(chapter, sizes, rules, cells, &wide);
   bool changed = false;
   std::size_t wideRows = 0;
@@ -1059,7 +1055,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     }
     const Laid laid = lay(all, rows[r]);
     const auto widePicture = wide.lower_bound(rows[r].first);
-    const bool holdsWide = widePicture != wide.end() && *widePicture <= rows[r].last;
+    const bool holdsWide = widePicture != wide.end() && widePicture->first <= rows[r].last;
     wideRows += holdsWide ? 1U : 0U;
     if (laid.height > pageHeight || laid.lines.size() > recordCount || holdsWide) {
       side[r] = false;
@@ -1070,7 +1066,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     }
   }
   if (changed) {
-    all = LinesByHand(chapter, sizes, rules, cells);
+    all = LinesByHand(chapter, sizes, rules, cells, &wide);
   }
 
   ByHand made;
@@ -2297,6 +2293,22 @@ TEST(ChapterPager, KeepsAPictureThatBeginsALaterCellOfARowLaidOutInOrderWithTheC
     first = end;
   }
   EXPECT_EQ(got, firsts);
+}
+
+TEST(ChapterPager, KeepsACaptionWithAWidePlateEvenWhenOpeningAtTheCaption) {
+  PagerFixture f;
+  f.pageHeight = 200;
+  TestBlock plate = ParagraphOf({Picture(1), Words(" ")});
+  InCell(plate, 0, 0, 0);
+  f.Write({Paragraph("One."), Paragraph("Two."), plate, Cell("A caption", 0, 1)}, {{1, {800, 150}}});
+  const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, f.pageHeight, f.records.size());
+  ASSERT_EQ(hand.units.size(), 4U);
+  ASSERT_TRUE(hand.units[3].Is(bn::layout::kLineKept));
+  // The first request starts at the caption, before any row is remembered.
+  const std::size_t first = HoldingByHand(hand.units, 3, f.pageHeight);
+  ExpectRowPage(f.About({.block = 3, .into = 0}), hand, first, 4, true, f.Blocks(), "about the caption");
+  ExpectRowPage(f.Down({.block = 0, .into = 0}), hand, 0, 2, true, f.Blocks(), "before the plate");
+  ExpectRowPage(f.Up(f.pager.End()), hand, 1, 4, false, f.Blocks(), "above the end");
 }
 
 TEST(ChapterPager, LaysOutInOrderACellThatDoesNotRecordWhereItsRowBegins) {

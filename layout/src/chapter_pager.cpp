@@ -577,6 +577,22 @@ void ChapterPager::GivePicture(std::uint16_t loneHeight) noexcept {
   }
 }
 
+void ChapterPager::GiveSizedPicture(DeclaredPicture picture, bool block) noexcept {
+  picture.cellRoom = inRow_ ? cellRoom_ : 0;
+  const PictureMeasures measured = setting_.MeasurePicture(head_, picture);
+  if (inRow_ && measured.widerThanCell && job_ != Job::kNone) {
+    row_.startsWithWidePicture = block_ == row_.first && picture.firstLine;
+    RowInOrder();
+    return;
+  }
+  const std::uint16_t height = AtLeastOne(measured.height);
+  if (block) {
+    pictureBlock_ = true;
+    lineHeight_ = height;
+  }
+  GivePicture(block ? 0 : height);
+}
+
 void ChapterPager::FeedStep() noexcept {
   switch (feed_) {
     case Feed::kIdle:
@@ -617,11 +633,7 @@ void ChapterPager::FeedStep() noexcept {
         // Not a drop cap: as high as the picture in a block that is a picture,
         // and among the words otherwise.
         if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture)) {
-          lineHeight_ = AtLeastOne(setting_.PictureHeight(head_, picture));
-          pictureBlock_ = true;
-          if (!WiderThanCell(picture, lineHeight_)) {
-            GivePicture(0);
-          }
+          GiveSizedPicture(picture, true);
           return;
         }
       }
@@ -630,10 +642,7 @@ void ChapterPager::FeedStep() noexcept {
       const bool alone = beside_ == 0 && lones_ < kMostLonePictures && PictureStandsAlone(BookPictureSize(picture));
       if (alone) {
         picture.firstLine = setter_.AtParagraphStart();
-        const std::uint16_t height = AtLeastOne(setting_.PictureHeight(head_, picture));
-        if (!WiderThanCell(picture, height)) {
-          GivePicture(height);
-        }
+        GiveSizedPicture(picture, false);
       } else {
         GivePicture(0);
       }
@@ -886,9 +895,7 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
 void ChapterPager::BlockOver(bool whole) noexcept {
   if (inRow_ && job_ != Job::kNone) {
     if (rowGoesInOrder_) {
-      // The pager stopped the block when the row grew too high, or at a
-      // picture wider than its cell: it lays out the row in order, from the
-      // block that led to it.
+      // The row grew too high. Lay it out in order from the block that led to it.
       RowInOrder();
       return;
     }

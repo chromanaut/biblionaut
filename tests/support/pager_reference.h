@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -92,12 +91,13 @@ using HandCells = std::map<std::uint32_t, HandCell>;
 // line breaker has. A block in `cells` is as wide as its cell, and has no drop
 // cap. Where `wide` is given, it receives each block in `cells` that holds a
 // picture wider than its cell: a picture that the block is, or one among its
-// words on a line of its own, that the rules make lower in the cell
-// (layout::DeclaredPicture::cellRoom) than on the page. Returns false, with
+// words on a line of its own. The value says whether the picture starts
+// the block, for keeping a caption on the second pass. Returns false, with
 // the lines so far, if the setter refused to begin a block.
 [[nodiscard]] inline bool LinesByHand(const std::vector<HandBlock>& chapter, const HandSizes& sizes,
                                       layout::BlockSetting& rules, std::size_t nodes, const HandCells& cells,
-                                      std::vector<layout::ChapterLine>& all, std::set<std::uint32_t>* wide = nullptr) {
+                                      std::vector<layout::ChapterLine>& all,
+                                      std::map<std::uint32_t, bool>* wide = nullptr) {
   class Gathered final : public layout::TextLineSink {
    public:
     void OnLine(const layout::TextLine& line) noexcept override { text.push_back(line); }
@@ -135,14 +135,15 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     }
     const layout::DeclaredPicture firstPicture{
         .width = block.pictureWidth, .height = block.pictureHeight, .file = found != sizes.end() ? &sized : nullptr};
-    const auto widerThanCell = [&](layout::DeclaredPicture picture, std::uint16_t height) {
-      if (!inCell || wide == nullptr) {
-        return;
+    const auto pictureHeight = [&](layout::DeclaredPicture picture) {
+      if (inCell) {
+        picture.cellRoom = cell->second.room;
       }
-      picture.cellRoom = cell->second.room;
-      if (std::max<std::uint16_t>(rules.PictureHeight(head, picture), 1) < std::max<std::uint16_t>(height, 1)) {
-        wide->insert(number);
+      const auto measured = rules.MeasurePicture(head, picture);
+      if (wide != nullptr && measured.widerThanCell) {
+        wide->emplace(number, picture.firstLine);
       }
+      return std::max<std::uint16_t>(measured.height, 1);
     };
 
     // The drop cap: as many of the block's first characters as its record
@@ -184,8 +185,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     const bool pictureBlock =
         block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture && (!pictureCapital || beside == 0);
     if (pictureBlock) {
-      lineHeight = rules.PictureHeight(head, firstPicture);
-      widerThanCell(firstPicture, lineHeight);
+      lineHeight = pictureHeight(firstPicture);
     }
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
@@ -226,8 +226,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
           .file = known != sizes.end() ? &itsSize : nullptr,
           .firstLine = std::string_view(block.characters).find_first_not_of(" \t\r") == picture.at};
       if (layout::PictureStandsAlone(layout::BookPictureSize(declared))) {
-        lone[picture.at] = std::max<std::uint16_t>(rules.PictureHeight(head, declared), 1);
-        widerThanCell(declared, lone[picture.at]);
+        lone[picture.at] = pictureHeight(declared);
       }
     }
     // Before a block's first style item, its text is in the style of no item.
@@ -326,7 +325,9 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         flags |= std::uint32_t{layout::kLineFirst};
         // A picture that begins a block of a row after the row's first is
         // kept with the end of the cell before it.
-        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : keptWithBefore) ||
+        const bool afterPlate =
+            laterInRow && style.rowStart == 1 && wide != nullptr && wide->contains(number - 1) && wide->at(number - 1);
+        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : keptWithBefore || afterPlate) ||
                           ((lonePicture || pictureBlock) && laterInRow);
         flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{layout::kLineKept} : 0U;
         flags |= number == 0 || asks(block.style, epub::kBreakPageBefore) ? std::uint32_t{layout::kLineStarts} : 0U;

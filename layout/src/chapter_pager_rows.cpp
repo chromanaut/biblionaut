@@ -91,6 +91,11 @@ bool ChapterPager::EnterRow() noexcept {
   }
   const Row* kept = RowAt(row);
   if (kept != nullptr && !kept->sideBySide) {
+    // A caption can follow its plate. Use the row's decision even when
+    // entering at the caption, without reading the picture a second time.
+    if (kept->startsWithWidePicture && block_ == row + 1) {
+      keptWithBefore_ = true;
+    }
     return false;
   }
   // How many columns: as many as when the pager last laid out the row; or as
@@ -339,25 +344,6 @@ void ChapterPager::RowLine(ChapterLine line) noexcept {
 }
 
 bool ChapterPager::RowTooHigh() const noexcept { return rowHeight_ > pageHeight_ || rowLines_ > lines_.size(); }
-
-bool ChapterPager::WiderThanCell(DeclaredPicture picture, std::uint16_t height) noexcept {
-  if (!inRow_ || job_ == Job::kNone) {
-    return false;
-  }
-  // The cell's room bounds the picture as the page drawer bounds it, so a
-  // picture that fits the cell is as high in it as on the page.
-  picture.cellRoom = cellRoom_;
-  if (std::max<std::uint16_t>(setting_.PictureHeight(head_, picture), 1) >= height) {
-    return false;
-  }
-  // The cell would show the picture smaller than the page would, and leave
-  // its line partly empty, so the pager lays out the row in order whatever
-  // the rest of it holds (BlockOver()).
-  rowGoesInOrder_ = true;
-  stop_ = true;
-  BlockOver(false);
-  return true;
-}
 
 void ChapterPager::RowBlockOver() noexcept {
   if (block_ + 1 < reader_.Blocks()) {

@@ -1476,22 +1476,20 @@ TEST_F(FaceSettingTest, FitsAPictureInACellWithinTheCellLessTheFirstLinesIndent)
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
   const SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
-  // A cell's room is in quarters of a pixel. In a cell 100 pixels wide, the
-  // picture is scaled down to it; in one 200 wide or wider, it is as high as
-  // on the page.
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .cellRoom = 400}), 75);
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .cellRoom = 800}), 150);
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .cellRoom = 1600}), 150);
+  // A cell's room is in quarters of a pixel. The line keeps its page
+  // height even when the picture is too wide for the proposed cell.
+  const auto narrow = setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 400});
+  EXPECT_EQ(narrow.height, 150);
+  EXPECT_TRUE(narrow.widerThanCell);
+  EXPECT_FALSE(setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 800}).widerThanCell);
   // A percentage of the width is still of the block's lines: half of 400.
-  EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &picture, .cellRoom = 400}), 75);
-  EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &picture, .cellRoom = 800}), 150);
-  // The first line's indent of 30 pixels comes off a cell 130 wide, as the
-  // page drawer places the picture; a later line has the cell's whole width.
+  EXPECT_TRUE(setting_.MeasurePicture(block, {.width = Percent(50), .file = &picture, .cellRoom = 400}).widerThanCell);
+  EXPECT_FALSE(setting_.MeasurePicture(block, {.width = Percent(50), .file = &picture, .cellRoom = 800}).widerThanCell);
+  // The first line's indent of 30 pixels comes off a cell 200 wide.
   block.style.indent = Em(96);
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .cellRoom = 520}), 75);
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .firstLine = false, .cellRoom = 520}), 97);
-  // A cell narrower than a pixel leaves the picture one pixel to fit in.
-  EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture, .firstLine = false, .cellRoom = 3}), 1);
+  EXPECT_TRUE(setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 800}).widerThanCell);
+  EXPECT_FALSE(setting_.MeasurePicture(block, {.file = &picture, .firstLine = false, .cellRoom = 800}).widerThanCell);
+  EXPECT_FALSE(setting_.MeasurePicture(block, {.cellRoom = 3}).widerThanCell);
 }
 
 TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {

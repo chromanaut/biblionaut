@@ -621,9 +621,9 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   std::int32_t left = margin_ + (first ? place_.firstLeft : place_.restLeft);
   if (line.room != 0) {
     // In a row of a table laid out side by side: within its cell's columns.
-    const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
-    available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 1);
-    left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+    available = place_.CellRoom(line.room, first);
+    left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) +
+           (head_.style.direction != 0 ? 0 : place_.CellIndent(first));
   }
   std::uint32_t height = line.height;
   std::uint32_t width = 0;

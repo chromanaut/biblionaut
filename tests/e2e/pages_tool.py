@@ -149,15 +149,13 @@ def stands_alone(shown: tuple[int, int]) -> bool:
     return wide != 0 and (wide > 160 or min(high * 1000 // 16, 65535) >= 1800)
 
 
-def picture_line(declared: tuple, size: tuple | None, width: int, height: int, room: int = 0) -> int:
-    """How high the made-up rules make a picture's line: as high as the picture, scaled to fit the page's width, or
-    the width of a cell `room` wide; or as its declared height; or 100 where nothing is known; and no higher than the
-    page."""
+def picture_line(declared: tuple, size: tuple | None, width: int, height: int) -> int:
+    """The height of a picture scaled to fit the page, or its declared height or 100 if its size is unknown."""
     line = pixels(declared, width)
     line = line if line > 0 else 100
     if size is not None:
         wide, high = size
-        across = (room or width) // 4
+        across = width // 4
         line = whole(high * across, wide) if wide > across else high
     return held(min(line, height), 1, 65535)
 
@@ -463,19 +461,25 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             own = chapter["sizes"].get(picture)
             if not (at == 0 and made["kind"] == 4) and stands_alone(book_picture(declared_width, declared, own)):
                 made["lone"][at] = picture_line(declared, own, width, height)
-    # A row laid out side by side is laid out in order instead where one of its cells holds a picture wider than the
-    # cell, which the cell would make lower than the page would: a picture that a block is, or one among the words
-    # on a line of its own.
+    # At its page height a picture can round to exactly the width of its cell.
+    # Compare whole pixels after rounding, even for a picture only one pixel high.
     wide = set()
-    for made in blocks:
+    captions = set()
+    for number, made in enumerate(blocks):
         for picture, declared, at, _ in made["pictures"] if "cell" in made else []:
-            if at in made["lone"] or (at == 0 and made["kind"] == 4):
-                own = chapter["sizes"].get(picture)
-                if picture_line(declared, own, width, height, made["cell"][1]) < picture_line(declared, own, width,
-                                                                                               height):
-                    wide.add(made["row"]["first"])
+            own = chapter["sizes"].get(picture)
+            if own and (at in made["lone"] or (at == 0 and made["kind"] == 4)):
+                high = picture_line(declared, own, width, height)
+                across = max(1, (own[0] * high + own[1] // 2) // own[1])
+                if min(across, width // 4) > max(1, made["cell"][1] // 4):
+                    row = made["row"]
+                    wide.add(row["first"])
+                    if number == row["first"] < row["last"] and not made["characters"][:at].strip(b" \t\r"):
+                        captions.add(number + 1)
     if wide:
-        return blocks_of(chapter, width, height, in_order | wide, limits)
+        blocks = blocks_of(chapter, width, height, in_order | wide, limits)
+        for number in captions:
+            blocks[number]["kept"] = True
     return blocks
 
 

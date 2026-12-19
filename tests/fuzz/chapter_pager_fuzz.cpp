@@ -226,11 +226,13 @@ class Rules final : public BlockSetting {
     measures.width = static_cast<std::uint16_t>(static_cast<std::uint8_t>(letters.back()) * 5U);
   }
 
-  std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept override {
+  bn::layout::PictureMeasures MeasurePicture(const SegmentBlock& /*block*/,
+                                             const DeclaredPicture& picture) noexcept override {
     if (picture.file != nullptr && picture.file->sized) {
-      return picture.file->height;
+      return {.height = picture.file->height,
+              .widerThanCell = picture.cellRoom != 0 && picture.file->width > picture.cellRoom};
     }
-    return Pixels(picture.height) != 0 ? Pixels(picture.height) : std::uint16_t{100};
+    return {.height = Pixels(picture.height) != 0 ? Pixels(picture.height) : std::uint16_t{100}};
   }
 
   int width = 1200;

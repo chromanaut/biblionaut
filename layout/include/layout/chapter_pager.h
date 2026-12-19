@@ -173,8 +173,9 @@
 //     In a row laid out in order, a picture that begins a block after the
 //     row's first, as a block that is a picture or on a line of its own, is
 //     kept with the line before it: a plate stays on a page with a caption in
-//     the cell before it. In a row laid out side by side, only the row's
-//     first line keeps its flags, so this changes nothing there.
+//     the cell before it. If the row starts with a picture too wide for
+//     its cell, the next block stays with it too. In a row laid out side by
+//     side, only the row's first line keeps its flags.
 //
 // The pager returns a page as its lines, in records that the caller
 // provides (layout/chapter_lines.h), and not as their text: the code that
@@ -451,7 +452,8 @@ class ChapterPager final : private TextLineSink {
   // A row of a table: its blocks, and how the pager lays it out.
   struct Row {
     bool known = false;
-    bool sideBySide = false;  // Laid out side by side; false if in order.
+    bool sideBySide = false;             // Laid out side by side; false if in order.
+    bool startsWithWidePicture = false;  // Keep the following block with it.
     std::uint32_t first = 0;
     std::uint32_t last = 0;
     std::uint16_t columns = 0;
@@ -485,6 +487,9 @@ class ChapterPager final : private TextLineSink {
   // Passes the setter the byte that stands for a picture among the words:
   // on a line of its own, as high as `loneHeight`, where that is not 0.
   void GivePicture(std::uint16_t loneHeight) noexcept;
+  // Measures a picture block or a picture alone on its line. Restarts
+  // the row in order if the picture would be wider than its cell.
+  void GiveSizedPicture(DeclaredPicture picture, bool block) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
@@ -551,11 +556,6 @@ class ChapterPager final : private TextLineSink {
   // row too high to lay out side by side (RowTooHigh()).
   void RowLine(ChapterLine line) noexcept;
   bool RowTooHigh() const noexcept;
-  // For a picture in a row being laid out side by side, whose line is
-  // `height` high as the page would show it: returns true, and stops the
-  // block so that the pager lays out the row in order, if its cell would show
-  // it lower, because it is wider than the cell.
-  bool WiderThanCell(DeclaredPicture picture, std::uint16_t height) noexcept;
   // Ends a block of the row being laid out side by side; and ends the row.
   void RowBlockOver() noexcept;
   void RowOver() noexcept;

@@ -131,19 +131,24 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const Capital& cap
   measures.width = static_cast<std::uint16_t>(taken);
 }
 
-std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept {
-  // As high as the picture, scaled to fit the page's width, or its cell's;
+PictureMeasures MadeUpSetting::MeasurePicture(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept {
+  // As high as the picture, scaled to fit the page's width;
   // or its declared height; or the height of a picture whose size nothing
   // specifies.
   const std::int64_t pageWidth = geometry_.width;
+  const std::int64_t widthInPixels = pageWidth / 4;
   std::int64_t lineHeight = Pixels(picture.height, pageWidth);
   lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;
-  if (const PictureShape shape = PictureShape::Of(picture.file); shape.Known()) {
-    const std::int64_t widthInPixels = (picture.cellRoom != 0 ? std::int64_t{picture.cellRoom} : pageWidth) / 4;
+  const PictureShape shape = PictureShape::Of(picture.file);
+  if (shape.Known()) {
     lineHeight = shape.across > widthInPixels ? (std::int64_t{shape.down} * widthInPixels) / shape.across
                                               : std::int64_t{shape.down};
   }
-  return Held(std::min<std::int64_t>(lineHeight, geometry_.height), 1, 65535);
+  const std::uint16_t height = Held(std::min<std::int64_t>(lineHeight, geometry_.height), 1, 65535);
+  // Compare the width drawn at the final height, including rounding to whole pixels.
+  const bool wide = picture.cellRoom != 0 && shape.Known() &&
+                    std::min(shape.WidthAt(height), widthInPixels) > std::max<int>(picture.cellRoom / 4, 1);
+  return {.height = height, .widerThanCell = wide};
 }
 
 }  // namespace bn::layout

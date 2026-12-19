@@ -825,7 +825,14 @@ std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& block, const 
   // Fit the line the drawer will use. The indent affects only the first
   // line, while a percentage width always refers to the containing block.
   const BlockPlace place = PlaceOf(block);
-  const std::int64_t room = std::max<std::int64_t>(picture.firstLine ? place.firstWidth : place.restWidth, 1);
+  std::int64_t room = std::max<std::int64_t>(picture.firstLine ? place.firstWidth : place.restWidth, 1);
+  if (picture.cellRoom != 0) {
+    // In a cell, the page drawer places the picture within the cell's room,
+    // less the first line's indent.
+    const std::int64_t indent =
+        picture.firstLine ? std::max<std::int64_t>(std::int64_t{place.restWidth} - place.firstWidth, 0) : 0;
+    room = std::max<std::int64_t>((picture.cellRoom / FaceMeasure::kUnitsToAPixel) - indent, 1);
+  }
   // A length in CSS pixels counts as that many of the panel's pixels, as the
   // picture's own pixels do, so that a picture that the book declares at its
   // own size is as high as one that declares nothing. A length that is not

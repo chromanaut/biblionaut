@@ -157,6 +157,7 @@ So the size of a book's sheets has no limit of its own.
 | A drop cap | 3 characters, 255 pixels each way | It stands in its line as a large letter | `kMostDroppedGlyphs` |
 
 A row with a table inside one of its cells also has its cells one below another.
+So does a row with a picture wider than its cell, such as a plate beside its caption, so that the picture has the page's width.
 
 A column is at least twice as wide as the text size, with half that size between two columns.
 So these are the most columns that a row has side by side (measured on the desktop, in pages with the viewer's margin of 8 pixels):

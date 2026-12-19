@@ -630,7 +630,8 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   if (known) {
     width = static_cast<std::uint32_t>(shape.WidthAt(height));
     if (line.room != 0 && width > static_cast<std::uint32_t>(available)) {
-      // Wider than its cell: as wide as the cell, with its height reduced in
+      // Wider than its cell, which the pager prevents by laying out such a
+      // row in order: as wide as the cell, with its height reduced in
       // proportion, at the top of its line.
       width = static_cast<std::uint32_t>(available);
       height = static_cast<std::uint32_t>(shape.HeightAt(width));

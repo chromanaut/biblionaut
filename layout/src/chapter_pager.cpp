@@ -83,7 +83,7 @@ PagerStatus ChapterPager::Begin(Job job, std::uint16_t pageHeight) noexcept {
   y_ = 0;
   stop_ = false;
   inRow_ = false;
-  rowTooHigh_ = false;
+  rowGoesInOrder_ = false;
   rowSeeking_ = false;
   pastAsked_ = false;
   if (lines_.size() < kMinLines) {
@@ -224,6 +224,7 @@ void ChapterPager::ResetBlock(std::uint32_t block) noexcept {
   stop_ = false;
   blockLines_ = 0;
   somethingSeen_ = false;
+  pictureBlock_ = false;
   text_ = {};
   picture_ = {};
   keptWithBefore_ = false;
@@ -617,7 +618,10 @@ void ChapterPager::FeedStep() noexcept {
         // and among the words otherwise.
         if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture)) {
           lineHeight_ = AtLeastOne(setting_.PictureHeight(head_, picture));
-          GivePicture(0);
+          pictureBlock_ = true;
+          if (!WiderThanCell(picture, lineHeight_)) {
+            GivePicture(0);
+          }
           return;
         }
       }
@@ -626,7 +630,10 @@ void ChapterPager::FeedStep() noexcept {
       const bool alone = beside_ == 0 && lones_ < kMostLonePictures && PictureStandsAlone(BookPictureSize(picture));
       if (alone) {
         picture.firstLine = setter_.AtParagraphStart();
-        GivePicture(AtLeastOne(setting_.PictureHeight(head_, picture)));
+        const std::uint16_t height = AtLeastOne(setting_.PictureHeight(head_, picture));
+        if (!WiderThanCell(picture, height)) {
+          GivePicture(height);
+        }
       } else {
         GivePicture(0);
       }
@@ -751,6 +758,14 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
                                std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
     flags |= std::uint32_t{kLineFirst};
     flags |= (carriesOn ? Has(breaking, epub::kBreakKeepTogether) : keptWithBefore_) ? std::uint32_t{kLineKept} : 0U;
+    // A picture that begins a block of a row after the row's first is kept
+    // with the end of the cell before it, such as its caption. Side by side,
+    // RowLine() clears the flag, as it does on every line but the row's first.
+    std::uint32_t row = 0;
+    std::uint32_t table = 0;
+    if ((lone || pictureBlock_) && StartsOf(head_, block_, row, table) && row != block_) {
+      flags |= std::uint32_t{kLineKept};
+    }
     flags |= block_ == 0 || Has(breaking, epub::kBreakPageBefore) ? std::uint32_t{kLineStarts} : 0U;
     if (beside_ != 0) {
       made.begin = 0;  // The capital's characters are the line's first.
@@ -870,9 +885,10 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
 
 void ChapterPager::BlockOver(bool whole) noexcept {
   if (inRow_ && job_ != Job::kNone) {
-    if (rowTooHigh_) {
-      // The pager stopped the block when the row grew too high: it lays out
-      // the row in order, from the block that led to it.
+    if (rowGoesInOrder_) {
+      // The pager stopped the block when the row grew too high, or at a
+      // picture wider than its cell: it lays out the row in order, from the
+      // block that led to it.
       RowInOrder();
       return;
     }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -89,11 +90,14 @@ using HandCells = std::map<std::uint32_t, HandCell>;
 // the block's whole text, without the pager. `rules` measures each block, run
 // and drop cap, as it does for the pager, and `nodes` is how many nodes the
 // line breaker has. A block in `cells` is as wide as its cell, and has no drop
-// cap. Returns false, with the lines so far, if the setter refused to begin a
-// block.
+// cap. Where `wide` is given, it receives each block in `cells` that holds a
+// picture wider than its cell: a picture that the block is, or one among its
+// words on a line of its own, that the rules make lower in the cell
+// (layout::DeclaredPicture::cellRoom) than on the page. Returns false, with
+// the lines so far, if the setter refused to begin a block.
 [[nodiscard]] inline bool LinesByHand(const std::vector<HandBlock>& chapter, const HandSizes& sizes,
                                       layout::BlockSetting& rules, std::size_t nodes, const HandCells& cells,
-                                      std::vector<layout::ChapterLine>& all) {
+                                      std::vector<layout::ChapterLine>& all, std::set<std::uint32_t>* wide = nullptr) {
   class Gathered final : public layout::TextLineSink {
    public:
     void OnLine(const layout::TextLine& line) noexcept override { text.push_back(line); }
@@ -131,6 +135,15 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     }
     const layout::DeclaredPicture firstPicture{
         .width = block.pictureWidth, .height = block.pictureHeight, .file = found != sizes.end() ? &sized : nullptr};
+    const auto widerThanCell = [&](layout::DeclaredPicture picture, std::uint16_t height) {
+      if (!inCell || wide == nullptr) {
+        return;
+      }
+      picture.cellRoom = cell->second.room;
+      if (std::max<std::uint16_t>(rules.PictureHeight(head, picture), 1) < std::max<std::uint16_t>(height, 1)) {
+        wide->insert(number);
+      }
+    };
 
     // The drop cap: as many of the block's first characters as its record
     // specifies, from what comes before `capitalEnd`. Where the rules drop
@@ -168,8 +181,11 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     const std::uint32_t droppedBytes = beside == 0 ? 0U : pictureCapital ? 1U : static_cast<std::uint32_t>(capital);
     // A block that is a picture has lines as high as its picture, unless the
     // picture is dropped.
-    if (block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture && (!pictureCapital || beside == 0)) {
+    const bool pictureBlock =
+        block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture && (!pictureCapital || beside == 0);
+    if (pictureBlock) {
       lineHeight = rules.PictureHeight(head, firstPicture);
+      widerThanCell(firstPicture, lineHeight);
     }
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
@@ -211,6 +227,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
           .firstLine = std::string_view(block.characters).find_first_not_of(" \t\r") == picture.at};
       if (layout::PictureStandsAlone(layout::BookPictureSize(declared))) {
         lone[picture.at] = std::max<std::uint16_t>(rules.PictureHeight(head, declared), 1);
+        widerThanCell(declared, lone[picture.at]);
       }
     }
     // Before a block's first style item, its text is in the style of no item.
@@ -276,6 +293,13 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     // no space between them, and its first line is kept with the line before,
     // as a paragraph's lines are kept with each other.
     const bool carries = asks(block.style, epub::kBreakCarriesOn);
+    // A block of a table's row after the row's first, as far as its record
+    // shows where the row and the table begin.
+    const epub::BlockStyle& style = block.style;
+    const bool laterInRow = (style.has & epub::kBlockTable) != 0 && style.tableDepth != 0 &&
+                            (style.has & epub::kBlockTableStart) != 0 && style.rowStart != 65535 &&
+                            style.tableStart != 65535 && style.rowStart <= style.tableStart &&
+                            style.tableStart <= number && style.rowStart != 0;
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const layout::TextLine& line = gathered.text[i];
       const bool last = i + 1 == gathered.text.size();
@@ -289,7 +313,9 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       std::uint32_t flags = (line.hyphen ? std::uint32_t{layout::kLineHyphen} : 0U) |
                             (line.last ? std::uint32_t{layout::kLineLast} : 0U) |
                             (line.overfull ? std::uint32_t{layout::kLineOverfull} : 0U);
-      if (const auto alone = lone.find(line.begin); alone != lone.end() && line.end == line.begin + 1) {
+      const auto alone = lone.find(line.begin);
+      const bool lonePicture = alone != lone.end() && line.end == line.begin + 1;
+      if (lonePicture) {
         made.height = alone->second;
         flags |= std::uint32_t{layout::kLinePicture};
       }
@@ -298,7 +324,10 @@ using HandCells = std::map<std::uint32_t, HandCell>;
                        ? std::uint16_t{0}
                        : static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
         flags |= std::uint32_t{layout::kLineFirst};
-        const bool kept = carries ? asks(block.style, epub::kBreakKeepTogether) : keptWithBefore;
+        // A picture that begins a block of a row after the row's first is
+        // kept with the end of the cell before it.
+        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : keptWithBefore) ||
+                          ((lonePicture || pictureBlock) && laterInRow);
         flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{layout::kLineKept} : 0U;
         flags |= number == 0 || asks(block.style, epub::kBreakPageBefore) ? std::uint32_t{layout::kLineStarts} : 0U;
       } else {

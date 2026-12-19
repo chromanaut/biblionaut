@@ -76,6 +76,8 @@ The pages check lays out pages by the same rules.
   They share it according to what their cells need, and a character counts as wide as the average of the made-up face's `etaoinshrdlu` (32 quarters).
   No column may be narrower than a tenth of the page; if one would be, the pager lays out the table in order, each block below the one before.
   A block's own margins are inside its cell.
+  The pager also lays out in order a row with a picture wider than its cell, which the made-up rules would scale down to the cell's width, lower than on the page.
+  In a row laid out in order, a picture that begins a block after the row's first is kept with the line before it.
 
 With `--fonts`, a block's widths, heights and spaces and each run's face come from `layout::FaceSetting`, in real pixels at the reader's text size.
 `layout::FaceMeasure` measures the text in the image's faces, with kerning and with letters joined ([Fonts](fonts.md)).

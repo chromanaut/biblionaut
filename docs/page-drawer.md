@@ -17,8 +17,8 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   It draws each line in its cell, at its own top, with the pen where its block's lines begin in that cell and with as much room as its block's lines may be wide in the cell.
   The drawer makes the block's first line narrower by its indent and, in a left-to-right block, moves it further in by the indent.
   It draws a picture in such a row within its cell's columns.
-  It sizes a picture wider than those columns down to their width, and reduces its height in proportion.
-  It draws such a picture at the top of its line, and the line keeps the height the picture would have across the full page.
+  The pager lays out in order a row that holds a picture wider than its cell ([The chapter pager](chapter-pager.md)), so a picture in a row laid out side by side fits its columns at its line's height.
+  Should one not fit, the drawer sizes it down to the columns' width, reduces its height in proportion, and draws it at the top of its line.
   It draws a rule's line in such a row within its cell's columns.
   The drawer draws no marker before a list item in such a row.
 - **The drawer draws a drop cap beside its lines**, as the face setting lays it out ([The face setting](face-setting.md#drop-caps)).

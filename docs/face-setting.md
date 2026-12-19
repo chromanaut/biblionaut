@@ -89,10 +89,11 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   A length in CSS pixels counts as that many of the panel's pixels, as the picture's own pixels do, so that a picture that the document declares at its own size is drawn as one that declares nothing.
   So where the reader's size is above 16 pixels, a picture is smaller beside the text than a browser shows it, whether the document declares its size or not.
   A percentage of the width is of the width of the block's lines, and a percentage of the height counts for nothing, as in CSS, where the block that holds the picture has no height of its own.
-  In a row of a table that the pager lays out side by side, the setting does not know the width of the picture's cell, because the pager passes it only the block (`BlockSetting::PictureHeight()`).
-  So it takes a percentage of the width, and fits the picture, against the width of the block's lines on the page.
-  The page drawer then draws a picture that is wider than its cell as wide as the cell, with its height reduced in proportion, at the top of its line ([The page drawer](page-drawer.md)).
-  The line stays as high as the setting made it: a picture declared 100% wide in a cell of a table of two columns leaves about half of its line blank.
+  In a row of a table that the pager lays out side by side, the pager can also pass the width of the picture's cell (`DeclaredPicture::cellRoom`).
+  The setting then fits the picture within the cell, less the first line's indent where the picture stands on the first line, as the page drawer places it there ([The page drawer](page-drawer.md)).
+  A percentage of the width is still of the width of the block's lines on the page.
+  A picture that the cell makes lower than the page does is wider than its cell, and the pager lays out its row in order, where the picture has the page's width ([The chapter pager](chapter-pager.md)).
+  So a picture in a row laid out side by side is as high in its cell as on the page.
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
   A large picture among the words, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.

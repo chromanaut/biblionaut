@@ -133,7 +133,7 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   rowHeight_ = 0;
   rowGap_ = 0;
   rowFlags_ = 0;
-  rowTooHigh_ = false;
+  rowGoesInOrder_ = false;
   cellHeight_ = 0;
   if (columns == 0) {
     // The table's first row: the pager reads its heads to find how far its
@@ -303,7 +303,7 @@ bool ChapterPager::MeasureCell() noexcept {
 }
 
 void ChapterPager::RowLine(ChapterLine line) noexcept {
-  if (rowTooHigh_) {
+  if (rowGoesInOrder_) {
     return;  // The row will be laid out in order, which lays out this line again.
   }
   line.left = cellLeft_;
@@ -333,12 +333,31 @@ void ChapterPager::RowLine(ChapterLine line) noexcept {
     // it, so the row is laid out in order whatever the rest of it holds. The
     // pager stops the block here rather than laying out the rest of the row
     // side by side, and BlockOver() lays out the row in order.
-    rowTooHigh_ = true;
+    rowGoesInOrder_ = true;
     stop_ = true;
   }
 }
 
 bool ChapterPager::RowTooHigh() const noexcept { return rowHeight_ > pageHeight_ || rowLines_ > lines_.size(); }
+
+bool ChapterPager::WiderThanCell(DeclaredPicture picture, std::uint16_t height) noexcept {
+  if (!inRow_ || job_ == Job::kNone) {
+    return false;
+  }
+  // The cell's room bounds the picture as the page drawer bounds it, so a
+  // picture that fits the cell is as high in it as on the page.
+  picture.cellRoom = cellRoom_;
+  if (std::max<std::uint16_t>(setting_.PictureHeight(head_, picture), 1) >= height) {
+    return false;
+  }
+  // The cell would show the picture smaller than the page would, and leave
+  // its line partly empty, so the pager lays out the row in order whatever
+  // the rest of it holds (BlockOver()).
+  rowGoesInOrder_ = true;
+  stop_ = true;
+  BlockOver(false);
+  return true;
+}
 
 void ChapterPager::RowBlockOver() noexcept {
   if (block_ + 1 < reader_.Blocks()) {

@@ -132,13 +132,14 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const Capital& cap
 }
 
 std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept {
-  // As high as the picture, scaled to fit the page's width; or its declared
-  // height; or the height of a picture whose size nothing specifies.
+  // As high as the picture, scaled to fit the page's width, or its cell's;
+  // or its declared height; or the height of a picture whose size nothing
+  // specifies.
   const std::int64_t pageWidth = geometry_.width;
   std::int64_t lineHeight = Pixels(picture.height, pageWidth);
   lineHeight = lineHeight > 0 ? lineHeight : kUnknownPicture;
   if (const PictureShape shape = PictureShape::Of(picture.file); shape.Known()) {
-    const std::int64_t widthInPixels = pageWidth / 4;
+    const std::int64_t widthInPixels = (picture.cellRoom != 0 ? std::int64_t{picture.cellRoom} : pageWidth) / 4;
     lineHeight = shape.across > widthInPixels ? (std::int64_t{shape.down} * widthInPixels) / shape.across
                                               : std::int64_t{shape.down};
   }

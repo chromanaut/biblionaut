@@ -262,6 +262,7 @@ void BookViewer::RetryCard() noexcept {
   displayed_.ForgetCard();
   hasPage_ = false;
   progress_.ForgetCard();
+  preparation_.ResetCount();
   finder_.Close();
   contents_.Forget();
   memory_.Pictures().NoBook();
@@ -550,6 +551,7 @@ bool BookViewer::TakeAsked() noexcept {
   pressAsked_ = {};
   // What the viewer drew ahead is the page after the one shown. The viewer
   // uses it if that is what the press requested, and discards it otherwise.
+  preparation_.CancelLoad();
   const DrawnAhead drawn = preparation_.Take();
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
@@ -633,6 +635,7 @@ bool BookViewer::TakeOver() noexcept {
     case Decision::kReverse:
       break;
   }
+  preparation_.CancelLoad();
   asked_ = Asked::kNothing;
   // Where the viewer skipped pages on the way, the press returns the viewer
   // to the last of them, and the viewer times that page from this press.
@@ -724,6 +727,9 @@ BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
   if (DrawAheadWanted()) {
     return RestWork::kDrawAfter;
   }
+  if (preparation_.Saving()) {
+    return RestWork::kSaveCount;
+  }
   if (CountWanted()) {
     return RestWork::kCount;
   }
@@ -789,6 +795,20 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
 }
 
 // ---- Counting the chapter's pages ----
+
+bool BookViewer::LoadCountStep() noexcept {
+  if (tour_ || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || !preparation_.NeedsLoad(chapter_)) {
+    return false;
+  }
+  BN_TRACE_PROFILE_SCOPE(kSpanViewerLoadCount);
+  preparation_.LoadStep(shelf_, chapter_, page_);
+  return true;
+}
+
+void BookViewer::SaveCountStep() noexcept {
+  BN_TRACE_PROFILE_SCOPE(kSpanViewerSaveCount);
+  preparation_.SaveStep(shelf_);
+}
 
 bool BookViewer::CountWanted() const noexcept {
   // Only for the line below a page, and where the viewer draws the page after
@@ -871,12 +891,13 @@ bool BookViewer::WorkWaiting() const noexcept {
       // The presses that wait go to the menu once the panel has finished showing
       // it (Tick()). Until then they leave the turns nothing to do, and the end
       // of the refresh ends the loop's pause (hw::WaitForTurn()).
-      return panel_.WorkWaiting() || contents_.Reading() || (menuShown_ && (!input_.Empty() || menu_.RedrawDue()));
+      return panel_.WorkWaiting() || contents_.Reading() ||
+             (menuShown_ && (!input_.Empty() || menu_.RedrawDue() || preparation_.Saving()));
     case Phase::kSleepScreen:
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
       // pause.
-      return sleep_.WorkWaiting();
+      return preparation_.Saving() || sleep_.WorkWaiting();
   }
   return false;
 }
@@ -986,7 +1007,13 @@ void BookViewer::Tick() noexcept {
         case RestWork::kDrawAfter:
           DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
           return;
+        case RestWork::kSaveCount:
+          SaveCountStep();
+          return;
         case RestWork::kCount: {
+          if (LoadCountStep()) {
+            return;
+          }
           BN_TRACE_PROFILE_SCOPE(kSpanViewerCount);
           preparation_.CountStep(chapter_, page_, clock_.NowUs() + kAheadSliceUs);
           return;
@@ -1047,6 +1074,9 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kDrawing: {
+      if (LoadCountStep()) {
+        return;
+      }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
       bool done = false;
       do {
@@ -1139,11 +1169,17 @@ void BookViewer::Tick() noexcept {
         TakeMenuPresses();
       } else if (menu_.RedrawDue()) {
         ShowMenu();
+      } else if (preparation_.Saving()) {
+        SaveCountStep();
       }
       return;
     }
 
     case Phase::kSleepScreen:
+      if (preparation_.Saving()) {
+        SaveCountStep();
+        return;
+      }
       SleepStep(until);
       return;
 
@@ -1189,6 +1225,7 @@ void BookViewer::Tick() noexcept {
 
 void BookViewer::Sleep() noexcept {
   if (state_ == State::kReady) {
+    preparation_.CancelLoad();
     sleep_.Request();
   }
 }
@@ -1970,6 +2007,7 @@ void BookViewer::PageFound() noexcept {
   // A press that waits for the pager to lay out this page skips it before the
   // viewer draws any of it: the next turn begins with that press (TakeOver()).
   times_.picturedUs = 0;
+  preparation_.CheckPage(chapter_, page_);
   BeginDrawing(page_.first);
   phase_ = Phase::kDrawing;
 }
@@ -2298,6 +2336,7 @@ bool BookViewer::LeaveForLibrary() noexcept {
 }
 
 void BookViewer::ReleaseDesk() noexcept {
+  preparation_.ResetCount();
   finder_.Forget();
   memory_.Pictures().Clear();
   desk_.Release();
@@ -2421,6 +2460,7 @@ bool BookViewer::ChooseSetting() noexcept {
 }
 
 void BookViewer::Fail() noexcept {
+  preparation_.ResetCount();
   shelf_.File().Close();
   state_ = State::kFailed;
 }

@@ -10,6 +10,7 @@ Look inside it for these spans.
 | `viewer_draw`, `viewer_pictures` | Drawing the page and decoding its pictures |
 | `viewer_panel` | A call to advance the panel, including a poll that finds it busy |
 | `viewer_layout_ahead`, `viewer_layout_before`, `viewer_draw_ahead`, `viewer_count` | Preparing nearby pages and counting pages |
+| `viewer_load_count`, `viewer_save_count` | One step of a chapter count lookup or save |
 | `viewer_import`, `viewer_import_ahead` | Foreground and background import work |
 | `viewer_save`, `viewer_sleep`, `viewer_contents` | Saving a place, preparing for sleep and reading the contents |
 
@@ -20,4 +21,8 @@ Compare their positions on the timeline before adding times together.
 
 A panel poll can return quickly even when the display takes a long time to refresh.
 Use `press_to_refresh` and `press_to_shown` to measure what a reader experiences across turns.
+Compare a first visit and a return to the same chapter under the same reading choices.
+A one-sector hit takes three `viewer_load_count` visits to open the file, read the directory pair and read the record.
+A dense hit needs no `viewer_count` or `viewer_save_count` work.
+A sparse hit can still use `viewer_count` to find nearby starts.
 The levels below 3 omit the extra scopes.

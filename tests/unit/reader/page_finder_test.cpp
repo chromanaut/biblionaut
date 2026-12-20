@@ -390,7 +390,8 @@ TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const auto page = fixture.finder.Page();
-  bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream);
+  bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
+                                          fixture.storage);
   EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
   fixture.finder.AheadStep(0, page.next, UINT64_MAX);
   ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));

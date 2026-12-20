@@ -1,7 +1,7 @@
 # Saved chapter counts
 
 `reader::PageIndex` stores a completed [chapter count](book-viewer.md) and the page starts that `PageCount` keeps for the whole chapter.
-The storage component works independently of the viewer.
+[Page preparation](page-preparation.md#saved-counts) schedules the lookup and save with the book viewer.
 It saves no unfinished counts, temporary starts within a stretch or reading positions.
 
 ## Using the index
@@ -57,6 +57,51 @@ The file retains superseded and interrupted records.
 A record costs 512 bytes for up to 120 starts and at most 4,608 bytes.
 At the card's file size limit or when the card fills up, saving fails and leaves earlier counts in place.
 Deleting an index discards only reproducible counts.
+
+## Example file
+
+A 200-chapter book needs two groups of offsets.
+The diagram shows the file after visits to chapters 7, 8 and 142, in that order, with chapter numbers starting at zero.
+Chapter 142 has 150 pages and needs two record sectors.
+
+```text
+Byte offset    512-byte sectors
+             +---------------------------------------+
+       0     | Group 0, copy A    chapters 0–123     |
+     512     | Group 0, copy B    chapters 0–123     |
+             +---------------------------------------+
+   1,024     | Group 1, copy A    chapters 124–199   |
+   1,536     | Group 1, copy B    chapters 124–199   |
+             +---------------------------------------+
+   2,048     | Chapter 7          starts 1–30        |
+   2,560     | Chapter 8          starts 1–60        |
+   3,072     | Chapter 142        starts 1–120       |
+   3,584     | Chapter 142        starts 121–150     |
+             +---------------------------------------+
+```
+
+To find chapter 142, read the pair at byte 1,024 and take offset number 18 from the newer valid copy.
+It points to byte 3,072.
+The two record sectors there supply all 150 starts without a read of chapter 7 or 8.
+
+## Space on the card
+
+Each layout has its own directory.
+The table assumes one completed record per chapter with at most 120 starts each, no replacements and no interrupted writes.
+Sizes exclude file system overhead.
+
+| Chapters | Directory | Records | Total per layout |
+|---:|---:|---:|---:|
+| 10 | 1 KiB | 5 KiB | 6 KiB |
+| 50 | 1 KiB | 25 KiB | 26 KiB |
+| 100 | 1 KiB | 50 KiB | 51 KiB |
+| 455 | 4 KiB | 227.5 KiB | 231.5 KiB |
+| 1,000 | 9 KiB | 500 KiB | 509 KiB |
+
+For larger records, divide the number of retained starts by 120 and round up to whole sectors.
+A 1,024-page chapter takes nine sectors.
+A 5,762-page chapter keeps every eighth start, so its 721 starts take seven sectors.
+A partial sector costs the same as a full one because a later write to the same sector could damage the earlier record.
 
 ## Format 1
 

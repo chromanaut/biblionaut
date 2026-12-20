@@ -18,6 +18,29 @@ Otherwise the drawing is discarded.
 In either case the glyph list can no longer be assumed to match the page on the panel.
 The viewer checks this before drawing the sleep band.
 
+## Saved counts
+
+Before drawing the first footer for a chapter, the viewer asks the finder for its [pagination key](pagination-key.md).
+Preparation uses that key to load the [page index](page-index.md) one step per turn.
+A press that abandons the drawing cancels the lookup.
+The viewer checks a reliable page against the restored boundaries before using its number, including when it draws the next page ahead.
+A disagreement starts a new count with the same key so a successful recount can replace the bad record.
+A miss or a read error falls back to counting.
+Without a key the viewer counts in memory only.
+
+Reaching the end of an initial count schedules one save.
+A restored count and the temporary starts found while filling gaps need no save.
+The viewer gives input, due reading-position saves and preparation of the next page priority over index writes.
+A save gets one step per idle turn and can continue while the menu waits for input.
+Before sleep the viewer saves reading progress first and finishes any pending index save before putting the panel to sleep.
+A failed write leaves the in-memory count available and ends the attempt.
+
+The index and the live count share the same array of starts.
+If a press reaches another chapter during a save, the viewer shows the page without waiting for the write.
+It finishes the save before reusing the array to look up the new chapter in idle turns.
+A change of book or layout or a card reset cancels outstanding index work.
+A canceled save can leave the new count absent from the card.
+
 ## Counting
 
 Once the finder has freed its pager, preparation counts from the chapter's start or fills gaps in the saved page starts.
@@ -26,7 +49,7 @@ A change of layout or book resets the count.
 If a new number belongs on the next page, preparation discards its drawing and keeps the layout.
 The page on the panel stays as it was.
 
-The first pass must reach the end of the chapter before the viewer can show any numbers.
+On a miss the first pass must reach the end of the chapter before the viewer can show any numbers.
 Once the count is complete, a failed read or an unavailable face while filling a gap pauses only that lookup.
 The viewer keeps the total and every known start, including the part of the gap it already filled.
 It leaves an unknown number blank and waits until it shows another page before looking for missing starts again.
@@ -34,9 +57,11 @@ The new page determines which starts it needs, so a jump does not force it to fi
 
 If the pager successfully lays out a page but contradicts a known boundary, the viewer stops using the count.
 It also discards a prepared drawing that carries a number from that count.
+If the count came from the card, preparation starts again from the chapter's first line.
 
 ## Tests
 
 The `PagePreparation` test in `tests/unit/reader/page_finder_test.cpp` checks the count budget and reuse of a layout.
 The tests in `tests/unit/reader/page_count_test.cpp` check partial stretches, changes of target, and inconsistent page boundaries.
 The viewer's drawing, numbering, sleep and import tests cover interruptions and the pages that reach the panel.
+Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*PageIndex*'` to check saved numbers, recovery and [timing spans](viewer-work-timing.md).

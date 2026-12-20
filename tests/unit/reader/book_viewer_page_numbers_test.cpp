@@ -1,17 +1,28 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/checksum.h"
+#include "core/endian.h"
 #include "core/input.h"
+#include "core/storage.h"
+#include "core/trace.h"
 #include "epub/segment.h"
+#include "font_image.h"
 #include "reader/book_viewer.h"
+#include "reader/card_paths.h"
+#include "reader/trace_ids.h"
 #include "storage_fakes.h"
+#include "trace_fakes.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -47,11 +58,11 @@ BookChapter OneLineAPage(std::size_t pages, std::size_t part = 0) {
 // of a chapter, from "2/10" to "9/10".
 class NumberReader {
  public:
-  NumberReader() {
+  explicit NumberReader(bool checksum = false) {
     Fixture fixture;
     fixture.pageLines = true;
     fixture.drawAhead = true;
-    fixture.image = ImageWithDigits();
+    fixture.image = checksum ? bn::test::WithLines(ImageWithDigits(), {}, 0) : ImageWithDigits();
     fixture.Book("book", {OneLineAPage(10)});
     fixture.Start();
     fixture.TickUntilShown();
@@ -106,6 +117,298 @@ class NumberReader {
  private:
   std::map<std::uint32_t, char> characters_;
 };
+
+void EnablePageIndex(Fixture& fixture) {
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = bn::test::WithLines(ImageWithDigits(), {}, 0);
+}
+
+std::vector<std::string> IndexFiles(const Fixture& fixture) {
+  std::vector<std::string> paths;
+  for (const auto& [path, entry] : fixture.storage.entries) {
+    if (!entry.isDirectory && path.starts_with(bn::reader::kPageIndexFolder)) {
+      paths.push_back(path);
+    }
+  }
+  return paths;
+}
+
+std::size_t Transfers(const std::vector<bn::test::FakeStorage::ReadCall>& calls) {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      calls, [](const auto& call) { return call.path.starts_with(bn::reader::kPageIndexFolder); }));
+}
+
+TEST(BookViewer, PageIndexRestoresTheFirstFooterOnReturnAndRestartWithoutRewriting) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10), OneLineAPage(3)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(IndexFiles(fixture).size(), 1U) << fixture.AllLines();
+  fixture.Go(Button::kRight);
+  fixture.storage.written.clear();
+  fixture.storage.reads.clear();
+  fixture.Press(Button::kLeft);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "1/10") << fixture.AllLines();
+  fixture.Settle();
+  EXPECT_EQ(Transfers(fixture.storage.reads), 2U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 10 pages, counted in").size(), 1U);
+  fixture.Go(Button::kDown);
+  fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 1000);
+  fixture.Stop();
+  fixture.storage.PowerOff();
+  fixture.storage.PowerOn();
+  fixture.sink.received.clear();
+  fixture.Start();
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/10") << fixture.AllLines();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("restored 10 pages"));
+  EXPECT_FALSE(fixture.Said("counted in"));
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+}
+
+TEST(BookViewer, PageIndexKeepsBothSizesAndChecksFontIdentity) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(7)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  ASSERT_EQ(IndexFiles(fixture).size(), 2U) << fixture.AllLines();
+  fixture.storage.written.clear();
+  ASSERT_TRUE(fixture.ChooseText("Size", "Large"));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: restored 7 pages").size(), 2U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+  fixture.Stop();
+  fixture.image = bn::test::WithLines(ImageWithDigits(), {}, 17);
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("7 pages, counted in"));
+  EXPECT_EQ(IndexFiles(fixture).size(), 3U);
+}
+
+TEST(BookViewer, PageIndexSkipsUnidentifiedFontsAndTours) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(7)});
+  fixture.image = ImageWithDigits();
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("7 pages, counted in"));
+  EXPECT_TRUE(IndexFiles(fixture).empty());
+  fixture.Stop();
+  EnablePageIndex(fixture);
+  fixture.tour = true;
+  fixture.StartAgain();
+  EXPECT_TRUE(IndexFiles(fixture).empty());
+}
+
+TEST(BookViewer, PageIndexRequiresTheSameContentEvenAtTheSamePathAndBlockCount) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Said("10 pages, counted in"));
+  fixture.Stop();
+  fixture.Book("book", {bn::test::viewer::Short(10)});
+  fixture.StartAgain();
+  EXPECT_FALSE(fixture.Said("restored"));
+  EXPECT_FALSE(fixture.Said("page boundaries changed"));
+  EXPECT_TRUE(fixture.Said("2 pages, counted in")) << fixture.AllLines();
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("restored 2 pages"));
+}
+
+TEST(BookViewer, PageIndexRejectsContradictoryBoundariesAndReplacesOnlyTheBadCount) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10), OneLineAPage(3)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Stop();
+  const auto paths = IndexFiles(fixture);
+  ASSERT_EQ(paths.size(), 1U);
+  auto& bytes = fixture.storage.entries.at(paths.front()).data;
+  // Keep a valid checksum and increasing starts but move the start of
+  // page two a character forward. The first Down page exposes the error.
+  constexpr std::size_t kRecord = 1024;
+  ASSERT_GE(bytes.size(), kRecord + 512);
+  bytes[kRecord + 32] += 1;
+  bn::core::StoreLe32(bytes, kRecord + 508, bn::core::Crc32(std::span(bytes).subspan(kRecord, 508)));
+  fixture.sink.received.clear();
+  fixture.Start();
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "");
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("page boundaries changed")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("10 pages, counted in"));
+  fixture.Go(Button::kRight);
+  EXPECT_TRUE(fixture.Said("restored 3 pages"));
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("restored 10 pages"));
+}
+
+TEST(BookViewer, PageIndexRestoresSparseStartsWithoutCountingOrCheckingEveryBlock) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(5762)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Said("5762 pages, counted in")) << fixture.AllLines();
+  fixture.storage.reads.clear();
+  fixture.storage.written.clear();
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Said("restored 5762 pages")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("counted in"));
+  EXPECT_EQ(Transfers(fixture.storage.reads), 8U);
+  EXPECT_LT(fixture.storage.reads.size(), 100U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/5762");
+}
+
+TEST(BookViewer, PageIndexReadFailureFallsBackAndSaveFailureKeepsTheLiveCount) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.storage.reads.clear();
+  fixture.storage.written.clear();
+  fixture.Start();
+  for (int i = 0; i < 2000 && Transfers(fixture.storage.reads) == 0; ++i) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_EQ(Transfers(fixture.storage.reads), 1U);
+  fixture.storage.failReadAfter = 0;
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("could not load page count"));
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 10 pages, counted in").size(), 2U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+  fixture.Stop();
+  fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  fixture.image = bn::test::WithLines(ImageWithDigits(), {}, 1);
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Said("could not save page count")) << fixture.AllLines();
+  EXPECT_EQ(Transfers(fixture.storage.written), 1U);
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/10");
+  fixture.Settle();
+  EXPECT_EQ(Transfers(fixture.storage.written), 1U);
+}
+
+TEST(BookViewer, PageIndexLetsAPressAndADuePlaceSaveGoFirst) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10), OneLineAPage(3)});
+  fixture.Start();
+  for (int i = 0; i < 2000 && Transfers(fixture.storage.written) == 0; ++i) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_EQ(Transfers(fixture.storage.written), 1U);
+  fixture.Press(Button::kRight);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 1U);
+  fixture.clock.now += bn::reader::BookViewer::kSaveAfterUs + 1000;
+  fixture.display.busy = false;
+  fixture.shell->Tick();
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("3 pages, counted in"));
+  fixture.Go(Button::kLeft);
+  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexFinishesAPendingSaveBeforeSleepAfterSavingThePlace) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  fixture.Start();
+  for (int i = 0; i < 2000 && !fixture.Said("10 pages, counted in"); ++i) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_TRUE(fixture.Said("10 pages, counted in"));
+  ASSERT_EQ(Transfers(fixture.storage.written), 0U);
+  fixture.storage.written.clear();
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  ASSERT_FALSE(fixture.storage.written.empty());
+  EXPECT_EQ(fixture.storage.written.front().path, Fixture::PlaceOf("book"));
+  EXPECT_GT(Transfers(fixture.storage.written), 0U);
+  fixture.Stop();
+  fixture.storage.PowerOff();
+  fixture.storage.PowerOn();
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexDropsAPartialLookupOnAChapterChange) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(121), OneLineAPage(3)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.storage.reads.clear();
+  fixture.storage.written.clear();
+  fixture.sink.received.clear();
+  fixture.Press(Button::kLeft);
+  for (int i = 0; i < 2000 && Transfers(fixture.storage.reads) < 2; ++i) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_EQ(Transfers(fixture.storage.reads), 2U);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_FALSE(fixture.Said("restored 121 pages")) << fixture.AllLines();
+  fixture.Press(Button::kLeft);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "1/121");
+  fixture.Settle();
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+}
+
+TEST(BookViewer, PageIndexProfilesTheLookupAndSaveSeparatelyFromCounting) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  fixture.Start();
+  bn::test::TraceFixture<1024> captured;
+  std::array<bn::core::TraceRecord, 1024> records{};
+  const auto drain = [&] { return std::span{records}.first(captured.tracer.Drain(records)); };
+  fixture.Settle();
+  const auto cold = drain();
+  EXPECT_EQ(std::ranges::count(cold, bn::reader::kSpanViewerSaveCount, &bn::core::TraceRecord::id) > 0,
+            BN_TRACE_LEVEL >= 3);
+  EXPECT_EQ(std::ranges::count(cold, bn::reader::kSpanViewerCount, &bn::core::TraceRecord::id) > 0,
+            BN_TRACE_LEVEL >= 3);
+  fixture.StartAgain();
+  const auto warm = drain();
+  // Open, directory, record. No further visits for the next page.
+  EXPECT_EQ(std::ranges::count(warm, bn::reader::kSpanViewerLoadCount, &bn::core::TraceRecord::id),
+            BN_TRACE_LEVEL >= 3 ? 3 : 0);
+  EXPECT_EQ(std::ranges::count(warm, bn::reader::kSpanViewerSaveCount, &bn::core::TraceRecord::id), 0);
+  EXPECT_EQ(std::ranges::count(warm, bn::reader::kSpanViewerCount, &bn::core::TraceRecord::id), 0);
+}
 
 TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
   // A chapter of 2,000 pages, of which the count keeps where every fourth
@@ -212,19 +515,25 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
   }
 }
 
-TEST(BookViewer, KeepsTheCountWhenTheCardFailsWhileItLaysPagesOutAgain) {
+void CheckRecoveryAfterReadFailure(bool restore) {
   // On the way back the count must recover earlier page starts. Fail only
   // its reads so a press can still reach the next page.
-  const NumberReader reader;
+  const NumberReader reader(restore);
   Fixture fixture;
   fixture.pageLines = true;
   fixture.drawAhead = true;
-  fixture.image = ImageWithDigits();
+  fixture.image = restore ? bn::test::WithLines(ImageWithDigits(), {}, 0) : ImageWithDigits();
   fixture.clock.step = 0;
   fixture.Book("book", {OneLineAPage(15360, 12015)}, 700, {}, {},
                {.title = "", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "part"}}});
   fixture.Start();
   fixture.Settle();
+  if (restore) {
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.Said("restored 15360 pages")) << fixture.AllLines();
+    fixture.storage.written.clear();
+  }
   const std::string failed = "book: chapter 1: paused finding nearby page numbers at page ";
   ASSERT_TRUE(fixture.Choose({"Contents", "part"})) << fixture.AllLines();
   for (int page = 0; page < 300 && !fixture.Said(failed); ++page) {
@@ -254,7 +563,12 @@ TEST(BookViewer, KeepsTheCountWhenTheCardFailsWhileItLaysPagesOutAgain) {
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 15360 pages, counted in").size(), 1U);
   EXPECT_EQ(fixture.LinesThatBegin(failed).size(), 1U);
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
 }
+
+TEST(BookViewer, KeepsTheCountWhenTheCardFailsWhileItLaysPagesOutAgain) { CheckRecoveryAfterReadFailure(false); }
+
+TEST(BookViewer, PageIndexKeepsTheRestoredCountWhenALookupFails) { CheckRecoveryAfterReadFailure(true); }
 
 TEST(BookViewer, ReusesTheEndsOfPagesFilledDownThroughLongParagraphs) {
   const NumberReader reader;

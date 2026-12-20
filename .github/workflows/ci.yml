@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   pull_request:
     # GitHub's default activity types for a pull request, and closed (see
     # concurrency).
@@ -20,8 +22,11 @@ on:
 # keeps at most one run waiting in a group, and cancels a waiting run when a
 # newer one arrives, before it starts: the run that waits is always for
 # main's newest commit.
+#
+# Each merge group tests its own commit. A new group for the same pull
+# request must not wait for the previous commit's run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -30,7 +35,7 @@ permissions:
 jobs:
   # Builds and tests do not read Markdown files or PNGs under docs/images/.
   # A pull request limited to those files runs just the documentation checks.
-  # A push to main runs every job.
+  # A push to main or a merge group runs every job.
   # A renamed file counts under both its names. GitHub skips this job, and
   # every job that needs it, in the run that closing a pull request starts.
   changes:
@@ -66,11 +71,13 @@ jobs:
       # Where the jobs for macOS run. When the repository variable MAC_RUNNER
       # names the project's own Mac, they run there for a push to main and
       # for a pull request from a branch of this repository. Otherwise they
-      # run on GitHub's Macs, as they always do for a pull request from a
-      # fork. This keeps a fork off the project's Mac only while the pull
-      # request leaves this file unchanged. What reliably keeps a fork off is
-      # the repository's setting that makes a workflow from an outside
-      # contributor wait for approval (docs/checks.md, CI's Macs).
+      # run on GitHub-hosted Macs.
+      # Merge groups always use GitHub-hosted Macs because they
+      # may include pull requests from forks.
+      #
+      # A pull request can change this workflow. The repository requires
+      # approval for workflows from all outside contributors. Review workflow
+      # changes before approving a run (docs/checks.md, CI's Macs).
       - name: Where the Mac jobs run
         id: mac
         env:

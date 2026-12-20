@@ -29,7 +29,9 @@ Configure the matching preset once before using a build command below, for examp
 
 ## How CI runs the checks
 
-CI (`.github/workflows/ci.yml`) runs all checks on every push to `main`.
+CI (`.github/workflows/ci.yml`) runs all checks on every push to `main` and whenever GitHub's merge queue requests checks for a merge group.
+Each group runs on its own temporary commit, which combines the pull request with the latest `main` and any changes ahead of it in the queue.
+The queue waits for `CI passed` on that commit, even for a pull request that changed only documents.
 For pull requests, the **What changed** job queries GitHub for the changed paths and checks both names of each renamed file.
 If every path ends in `.md` or names a `.png` file under `docs/images/`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds and tests.
 Any other path triggers the full suite.
@@ -410,6 +412,7 @@ The import check allocates its inflater's window and the working memory of its p
 The macOS jobs (lint, two of the host builds, and the threads job) run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it by its label (`mini`), and on GitHub's own runners (`macos-latest`) when the variable is not set.
 GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
 The project's Mac runs the jobs for a push to `main` and for a pull request from a branch of the repository; a pull request from a fork goes to GitHub's runners, whatever the variable holds.
+Merge groups use GitHub's runners because a group can include pull requests from forks.
 The job What changed decides this, and logs where the Mac jobs run.
 
 That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` unchanged, since a pull request runs its own version of the workflow.

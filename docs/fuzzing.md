@@ -261,6 +261,11 @@ For each target, the list below names the code that reads its input, and then wh
   By its own rules, it is in its block or in the chapter's last block, at the place's offset into that block.
   By its source position, it is in the block that the lookup found, at the place's offset, where that block began at that position; otherwise it is at the start of a block.
 
+- `page_index` feeds a file to `reader::PageIndex`, optionally repairing the sector checksums.
+  It checks the bounds on transfers and steps and that loading publishes a complete count or leaves the destination empty.
+  Saving a count just loaded must write nothing.
+  A fresh count must survive a power cycle even when the old file was damaged.
+
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
   It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, alignment, sleep screen or vibration, too long a path, or a light or a warmth past its most, reads.

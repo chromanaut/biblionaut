@@ -11,6 +11,17 @@
 
 namespace bn::reader {
 
+namespace {
+
+void AppendHex(std::string& name, std::uint32_t value, unsigned bits) {
+  constexpr std::string_view kHex = "0123456789abcdef";
+  for (unsigned shift = bits; shift != 0; shift -= 4) {
+    name += kHex[(value >> (shift - 4)) & 0xFU];
+  }
+}
+
+}  // namespace
+
 std::string BundleName(std::string_view epubPath) {
   constexpr std::string_view kBundleEnding = ".bundle";
   const std::size_t slash = epubPath.rfind('/');
@@ -35,12 +46,20 @@ std::string BundleName(std::string_view epubPath) {
   }
   std::string bundle(name);
   bundle += '~';
-  constexpr std::string_view kHex = "0123456789abcdef";
-  for (unsigned shift = 32; shift != 0; shift -= 4) {
-    bundle += kHex[(sum >> (shift - 4)) & 0xFU];
-  }
+  AppendHex(bundle, sum, 32);
   bundle += kBundleEnding;
   return bundle;
+}
+
+std::string PageIndexPath(std::string_view epubPath, std::uint16_t documents, std::uint32_t layout) {
+  std::string path(kPageIndexFolder);
+  path += '/';
+  path += BundleName(epubPath);
+  path += '.';
+  AppendHex(path, documents, 16);
+  path += '.';
+  AppendHex(path, layout, 32);
+  return path;
 }
 
 }  // namespace bn::reader

@@ -32,6 +32,7 @@ bundle              8192  -                bn_epub
 book_bundle        16384  xml              bn_epub
 place_file          2048  -                bn_epub
 settings_file       2048  -                bn_reader bn_layout
+page_index          8192  -                bn_reader bn_layout
 segment            32768  -                bn_epub
 xml                16384  xml              bn_epub
 package            16384  xml              bn_epub

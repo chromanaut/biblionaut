@@ -335,10 +335,7 @@ TEST(BookViewer, PageIndexLetsAPressAndADuePlaceSaveGoFirst) {
   EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
 }
 
-TEST(BookViewer, PageIndexFinishesAPendingSaveBeforeSleepAfterSavingThePlace) {
-  Fixture fixture;
-  EnablePageIndex(fixture);
-  fixture.Book("book", {OneLineAPage(10)});
+void StartWithPendingCount(Fixture& fixture) {
   fixture.Start();
   for (int i = 0; i < 2000 && !fixture.Said("10 pages, counted in"); ++i) {
     fixture.display.busy = false;
@@ -346,6 +343,137 @@ TEST(BookViewer, PageIndexFinishesAPendingSaveBeforeSleepAfterSavingThePlace) {
   }
   ASSERT_TRUE(fixture.Said("10 pages, counted in"));
   ASSERT_EQ(Transfers(fixture.storage.written), 0U);
+}
+
+void AskForBooks(Fixture& fixture) {
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kConfirm);
+}
+
+TEST(BookViewer, PageIndexSavesUnderTheOriginalBookWhileOpeningAnotherAtTheSameChapter) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("a", {OneLineAPage(10)});
+  fixture.Book("b", {OneLineAPage(3)});
+  StartWithPendingCount(fixture);
+  AskForBooks(fixture);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kConfirm);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.BookPlace(), 1U) << fixture.AllLines();
+  EXPECT_TRUE(reader.Read(fixture).empty());
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("3 pages, counted in"));
+  EXPECT_EQ(IndexFiles(fixture).size(), 2U);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/3");
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexReleasesTheBufferWhenThePreviousBooksSaveFails) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("a", {OneLineAPage(10)});
+  fixture.Book("b", {OneLineAPage(3)});
+  StartWithPendingCount(fixture);
+  fixture.viewer->BeginReading("b.epub");
+  fixture.TickUntilShown();
+  fixture.storage.failWriteAfter = 0;
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: could not save page count").size(), 1U);
+  EXPECT_TRUE(fixture.Said("3 pages, counted in")) << fixture.AllLines();
+  fixture.Stop();
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  EXPECT_TRUE(fixture.Said("restored 3 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexDropsThePreviousCardsSaveWhenRetryingABook) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("a", {OneLineAPage(10)});
+  StartWithPendingCount(fixture);
+  fixture.storage.TakeOut();
+  fixture.viewer->BeginReading("b.epub");
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->PageNote(), bn::reader::BookViewer::Note::kBookNotOpened);
+  Fixture replacement;
+  replacement.Book("b", {OneLineAPage(3)});
+  fixture.storage.entries.swap(replacement.storage.entries);
+  fixture.storage.PutBack();
+  // Close the menu on the note before the next idle turn to retry the card.
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kBack);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Said("3 pages, counted in")) << fixture.AllLines();
+  EXPECT_EQ(IndexFiles(fixture).size(), 1U);
+}
+
+TEST(BookViewer, PageIndexFinishesAnOpenSaveAcrossASizeChange) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  StartWithPendingCount(fixture);
+  for (int turn = 0; turn < 100 && Transfers(fixture.storage.written) == 0; ++turn) {
+    fixture.shell->Tick();
+  }
+  ASSERT_EQ(Transfers(fixture.storage.written), 1U);
+  // Open Text, move to Size and choose Small before the next idle turn.
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kLeft);
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kBack);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->Size(), 20U) << fixture.AllLines();
+  EXPECT_EQ(Transfers(fixture.storage.written), 1U);
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 10 pages, counted in").size(), 2U);
+  ASSERT_TRUE(fixture.ChooseText("Size", "Large"));
+  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexFinishesInTheLibraryBeforeSleep) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  StartWithPendingCount(fixture);
+  AskForBooks(fixture);
+  for (int turn = 0; turn < 2000 && !fixture.shell->Library(); ++turn) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_EQ(Transfers(fixture.storage.written), 0U);
+  for (int turn = 0; turn < 2000 && Transfers(fixture.storage.written) == 0; ++turn) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_EQ(Transfers(fixture.storage.written), 1U);
+  EXPECT_TRUE(fixture.shell->WorkWaiting());
+  EXPECT_FALSE(fixture.shell->Idle());
+  fixture.shell->Sleep();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.shell->Resting());
+  fixture.Stop();
+  fixture.storage.PowerOff();
+  fixture.storage.PowerOn();
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
+}
+
+TEST(BookViewer, PageIndexFinishesAPendingSaveBeforeSleepAfterSavingThePlace) {
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(10)});
+  StartWithPendingCount(fixture);
   fixture.storage.written.clear();
   fixture.viewer->Sleep();
   fixture.Settle();

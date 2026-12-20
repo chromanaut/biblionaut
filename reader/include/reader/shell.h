@@ -47,12 +47,16 @@ class Shell final : public Screen {
   void OnInput(const core::InputEvent& event) noexcept override;
   void Tick() noexcept override;
   void Sleep() noexcept override;
-  bool Resting() const noexcept override { return view_ == View::kLibrary ? library_.Resting() : book_.Resting(); }
+  bool Resting() const noexcept override {
+    return view_ == View::kLibrary ? library_.Resting() && !book_.SavingCount() : book_.Resting();
+  }
   bool WorkWaiting() const noexcept override {
-    return view_ == View::kListing || (view_ == View::kLibrary ? library_.WorkWaiting() : book_.WorkWaiting());
+    return view_ == View::kListing ||
+           (view_ == View::kLibrary ? library_.WorkWaiting() || LibrarySaveDue() : book_.WorkWaiting());
   }
   bool Idle() const noexcept override {
-    return view_ != View::kListing && (view_ == View::kLibrary ? library_.Idle() : book_.Idle());
+    return view_ != View::kListing &&
+           (view_ == View::kLibrary ? library_.Idle() && !book_.SavingCount() : book_.Idle());
   }
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
@@ -69,6 +73,7 @@ class Shell final : public Screen {
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
   void EnterLibrary() noexcept;
+  bool LibrarySaveDue() const noexcept { return book_.SavingCount() && (library_.Idle() || library_.Sleeping()); }
 
   Desk desk_;
   BookShelf shelf_;

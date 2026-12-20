@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "core/clock.h"
 #include "core/display.h"
@@ -104,16 +105,22 @@ class PagePreparation final {
   void LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept;
   void CancelLoad() noexcept;
   bool Saving() const noexcept { return indexState_ == IndexState::kPending || indexState_ == IndexState::kSaving; }
-  void SaveStep(const BookShelf& shelf) noexcept;
+  void SaveStep() noexcept;
+  // A new book or layout must not see the old count, even for the same
+  // chapter number. Let an outstanding save finish with the only array.
+  void LeaveCount() noexcept;
+  // Drop even an outstanding save when leaving the card.
   void ResetCount() noexcept;
   void CheckPage(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   void PageShown() noexcept {
     countOnPageUs_ = 0;
-    count_.Resume();
+    if (!Saving()) {
+      count_.Resume();
+    }
   }
   void Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   std::optional<PageCount::Number> NumberOf(std::size_t chapter, layout::ChapterPlace first) const noexcept {
-    return count_.NumberOf(chapter, first);
+    return retired_ ? std::nullopt : count_.NumberOf(chapter, first);
   }
   bool CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept;
   void CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept;
@@ -132,7 +139,12 @@ class PagePreparation final {
   bool listStale_ = false;
   PageCount count_;
   PageIndex index_;
-  std::optional<PageIndexEntry> entry_;
+  struct CountLocation {
+    std::string epubPath;
+    PageIndexEntry entry;
+  };
+  std::optional<CountLocation> location_;
+  bool retired_ = false;
   enum class IndexState : std::uint8_t { kNone, kLoading, kRestored, kPending, kSaving };
   IndexState indexState_ = IndexState::kNone;
   // Time spent on the initial count or the current search for missing

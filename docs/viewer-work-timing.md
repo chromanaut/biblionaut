@@ -25,4 +25,6 @@ Compare a first visit and a return to the same chapter under the same reading ch
 A one-sector hit takes three `viewer_load_count` visits to open the file, read the directory pair and read the record.
 A dense hit needs no `viewer_count` or `viewer_save_count` work.
 A sparse hit can still use `viewer_count` to find nearby starts.
+When a press interrupts a save, follow its remaining `viewer_save_count` spans across the screen change.
+They can appear in the library or after the new page appears, before the next `viewer_load_count`.
 The levels below 3 omit the extra scopes.

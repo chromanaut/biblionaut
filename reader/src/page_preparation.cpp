@@ -89,10 +89,19 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
   return true;
 }
 
+void PagePreparation::LeaveCount() noexcept {
+  if (Saving()) {
+    retired_ = true;
+  } else {
+    ResetCount();
+  }
+}
+
 void PagePreparation::ResetCount() noexcept {
   index_.Cancel();
   indexState_ = IndexState::kNone;
-  entry_.reset();
+  location_.reset();
+  retired_ = false;
   count_.Reset();
   countUs_ = 0;
 }
@@ -105,7 +114,7 @@ void PagePreparation::CancelLoad() noexcept {
 
 void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept {
   PageIndexStatus status = PageIndexStatus::kMiss;
-  if (indexState_ == IndexState::kLoading && entry_ && entry_->chapter == chapter) {
+  if (indexState_ == IndexState::kLoading && location_ && location_->entry.chapter == chapter) {
     status = index_.Step();
   } else {
     ResetCount();
@@ -114,9 +123,12 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
       count_.Begin(chapter);
       return;
     }
-    entry_ = PageIndexEntry{
-        .documents = shelf.Bundle().Book().documents, .chapter = chapter, .blocks = finder_.End().block, .key = *key};
-    status = index_.Load(shelf.EpubPath(), *entry_, count_);
+    location_ = CountLocation{.epubPath = shelf.EpubPath(),
+                              .entry = {.documents = shelf.Bundle().Book().documents,
+                                        .chapter = chapter,
+                                        .blocks = finder_.End().block,
+                                        .key = *key}};
+    status = index_.Load(location_->epubPath, location_->entry, count_);
   }
   if (status == PageIndexStatus::kMore) {
     indexState_ = IndexState::kLoading;
@@ -148,17 +160,26 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   stream_.SendText(line.View());
 }
 
-void PagePreparation::SaveStep(const BookShelf& shelf) noexcept {
-  if (!entry_ || !Saving()) {
+void PagePreparation::SaveStep() noexcept {
+  if (!location_ || !Saving()) {
     return;
   }
   const auto status =
-      indexState_ == IndexState::kPending ? index_.Save(shelf.EpubPath(), *entry_, count_) : index_.Step();
-  indexState_ = status == PageIndexStatus::kMore ? IndexState::kSaving : IndexState::kNone;
+      indexState_ == IndexState::kPending ? index_.Save(location_->epubPath, location_->entry, count_) : index_.Step();
+  if (status == PageIndexStatus::kMore) {
+    indexState_ = IndexState::kSaving;
+    return;
+  }
   if (status == PageIndexStatus::kStoreFailed) {
     LogLine line;
     line.Text("book: could not save page count (").Text(core::StorageStatusName(index_.StoreStatus())).Text(")");
     stream_.SendText(line.View());
+  }
+  if (retired_) {
+    ResetCount();
+  } else {
+    indexState_ = IndexState::kNone;
+    location_.reset();
   }
 }
 
@@ -182,13 +203,14 @@ void PagePreparation::CheckPage(std::size_t chapter, const layout::ChapterPage& 
 }
 
 void PagePreparation::Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept {
-  if (indexState_ != IndexState::kSaving && count_.Chapter() == chapter && setting_.RunsNotHeld() == 0) {
+  if (!Saving() && count_.Chapter() == chapter && setting_.RunsNotHeld() == 0) {
     count_.Remember(page);
   }
 }
 
 bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept {
-  return countOnPageUs_ < budget && (count_.Chapter() != chapter || count_.Next(first)) && finder_.CanCount(chapter);
+  return !Saving() && countOnPageUs_ < budget && (count_.Chapter() != chapter || count_.Next(first)) &&
+         finder_.CanCount(chapter);
 }
 
 void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept {
@@ -249,7 +271,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     return;
   }
   if (counting) {
-    if (entry_) {
+    if (location_) {
       indexState_ = IndexState::kPending;
     }
     LogLine line;

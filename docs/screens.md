@@ -38,7 +38,7 @@ The text viewer and the drawing viewer have no desk: the first chooses its faces
 The shell owns the desk, the [book shelf](book-shelf.md), the [settings keeper](settings.md) and the screens that use them.
 The shelf lists the books and holds the open bundle, and the keeper holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
-The shell passes each application call to the screen that has the panel.
+The shell routes input to the screen that has the panel.
 At startup the shell opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.
 Otherwise it starts in the library and waits for a choice.
 A tour, and a test that asks for it, starts at the first book instead, and a tour ignores the saved settings.
@@ -51,6 +51,9 @@ The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books
 While the book has the panel, the shell passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
 When the reader chooses Books, the shell routes input, work and sleep to the library.
 It passes any presses queued after a screen change to the incoming screen.
+While the library waits for input, the shell gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.
+The save uses the book viewer’s memory and needs no access to the panel.
+The shell finishes the save before the library puts the panel to sleep.
 
 The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.

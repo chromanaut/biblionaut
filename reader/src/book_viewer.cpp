@@ -262,7 +262,6 @@ void BookViewer::RetryCard() noexcept {
   displayed_.ForgetCard();
   hasPage_ = false;
   progress_.ForgetCard();
-  preparation_.ResetCount();
   finder_.Close();
   contents_.Forget();
   memory_.Pictures().NoBook();
@@ -328,7 +327,7 @@ void BookViewer::SaveWhereLeft() noexcept {
 
 bool BookViewer::Choose() noexcept {
   // Pages laid out with other choices have other places.
-  preparation_.ResetCount();
+  preparation_.LeaveCount();
   if (!setting_.Choose(choices_)) {
     return false;
   }
@@ -374,7 +373,7 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   displayed_.OpeningBook();
   route_.Clear();
   preparation_.Discard();
-  preparation_.ResetCount();
+  preparation_.LeaveCount();
   memory_.Pictures().NoBook();
   diagnostics_.SampleMemory("open_book");
   diagnostics_.NewBook();
@@ -818,7 +817,7 @@ bool BookViewer::LoadCountStep() noexcept {
 
 void BookViewer::SaveCountStep() noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerSaveCount);
-  preparation_.SaveStep(shelf_);
+  preparation_.SaveStep();
 }
 
 bool BookViewer::CountWanted() const noexcept {
@@ -1452,6 +1451,8 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
 }
 
 void BookViewer::LookForCard() noexcept {
+  // Start may find a different card, even when retrying the same book.
+  preparation_.ResetCount();
   const core::StorageStatus found = storage_.Start();
   if (found != core::StorageStatus::kOk) {
     LogLine line;
@@ -2347,7 +2348,7 @@ bool BookViewer::LeaveForLibrary() noexcept {
 }
 
 void BookViewer::ReleaseDesk() noexcept {
-  preparation_.ResetCount();
+  preparation_.LeaveCount();
   finder_.Forget();
   memory_.Pictures().Clear();
   desk_.Release();

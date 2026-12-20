@@ -87,6 +87,15 @@ ControlPage::Result ControlPage::Finger(const core::InputEvent& event, std::int3
       if (controls_[*row].kind == Control::Kind::kOption) {
         return Step(1, true) ? Result::kChanged : (marked ? Result::kMarked : Result::kNothing);
       }
+      const auto& track = spots.rows[*row];
+      if (track.buttonGap > 0 && (x < track.from - track.buttonGap || x > track.to + track.buttonGap)) {
+        // Only the landing counts. Moves and the lift cannot become a drag.
+        const int delta = x < track.from ? -1 : 1;
+        if (Set(*row, controls_[*row].value + delta)) {
+          return Result::kChanged;
+        }
+        return marked ? Result::kMarked : Result::kNothing;
+      }
       held_ = row;
       if (Set(*row, spots.ValueAt(*row, x, controls_[*row].most))) {
         return Result::kChanged;

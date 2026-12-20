@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -96,11 +97,18 @@ class BookMenu final : private MenuSource {
     std::span<const std::uint16_t> sizes;
     layout::Justification justification = layout::Justification::kRagged;
     SleepScreen sleepScreen = SleepScreen::kCover;
+    std::optional<std::uint8_t> light = std::nullopt;
     // How many entries the open book's table of contents has, and which of
     // them the page shown is in. The number may become smaller while the menu
     // is open, where the card fails.
     std::size_t entries = 0;
     std::size_t entry = 0;
+
+    // Several dim positions give the same current. Prefer the exact choice
+    // while it still matches the light, including after an off/on toggle.
+    std::uint8_t LightPosition(std::uint16_t level) const noexcept {
+      return light && core::LightAt(*light) == level ? *light : core::LightPosition(level);
+    }
   };
 
   // The screen that a menu belongs to: what the reader has chosen, and what

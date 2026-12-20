@@ -34,7 +34,9 @@ Choosing Text opens a page of controls in place of the list ([Controls](controls
 | Size | A slider over the sizes that the fonts image has, by name ([Sizes](#sizes)) |
 | Alignment | Left, As in the book, or Justified |
 
-Up and Down mark a row, and Right and Left change it; a finger slides Size, and a touch on either other row goes on to its next choice.
+Up and Down mark a row, and Right and Left change it.
+Drag Size or tap **−** or **+** to move one size at a time.
+Tap either other row to advance to its next choice.
 On the X4 and the X3, the strip at the page's foot says so: "Done", "Next", "− Less" and "More +".
 Back, or a touch on Back in the title bar, returns to the top list.
 Where the image has faces of one typeface only, Typeface shows that one with "The only one on this device" under it, and nothing changes it.
@@ -141,23 +143,26 @@ They leave warmth and saved settings alone.
 When the device wakes, the viewer uses the brightness and warmth saved from the sliders.
 
 The Brightness slider starts at the current light level.
+When several positions map to the same level, the slider and the top list show the saved position if it still matches.
+For example, positions 1, 2 and 3 all request one thousandth of full current, so the light can look the same at adjacent positions.
 When a shortcut changes the light, `SyncLight()` updates the top list or the slider and requests a redraw.
 The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
 
 The [E-Ink 4 Plus](metalio4plus.md#the-front-light) and [A4](eegoreada4.md#the-front-light) each mix two colors at a warmth from 0 (coolest) to 100 (warmest).
-On such a device the page has a second slider, Warmth, under Brightness, which starts at the light's warmth as it is and steps by 5.
+On such a device, a second slider below Brightness shows the current Warmth.
 On the E-Ink 4 Plus, the volume keys move the mark between the two sliders.
-Touch or drag a slider to change its value.
+Tap **−** or **+** beside either slider to adjust it by one, or tap or drag the track to set a value directly.
 The slider follows the finger even if a volume key moves the mark.
 The T5's light has one color, and its page has Brightness alone.
 
-The menu sets the light at each change of a slider, at once: at each move of a finger that holds it, and at each press that steps it by 5.
+The menu sets the light immediately as the finger moves, on each tap of **−** or **+**, and on each physical adjustment button press.
+Physical buttons still adjust the light in steps of five.
 The page is due to be drawn again only once no finger holds a slider (`RedrawDue()`), and the viewer then shows it with a fast refresh, so a drag draws one page, when the finger lifts.
 The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
 The viewer passes a finger's events on the page to the menu as they come (`TakeEvent()`), as on the Text page, not with the presses that wait for the panel, so the light follows the finger while the panel refreshes; a touch that waited for the panel, from before the page was shown, is a tap.
 Back, or a touch on Back in the title bar, returns to the top list.
 
-The menu logs each position a button sets, and the position the slider has when the finger that holds it lifts: `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
+The menu logs each button adjustment immediately and each drag when the finger lifts, for example `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
 It logs the warmth the same way: `book: warmth set to 30 by a finger`.
 It passes that position, or that warmth, to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to them as it starts, the warmth first.
 Until the reader uses a slider, the settings keep no value for it.

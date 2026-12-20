@@ -212,7 +212,7 @@ class MenuDrawer final {
   // page, above `bottom`, and return where they begin.
   std::int32_t PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title, bool back) noexcept;
   std::int32_t PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
-                        RowSpots& spots) noexcept;
+                        RowSpots& spots, bool sliderButtons = false) noexcept;
   std::int32_t PlaceFoot(GlyphPanel& panel, const Look& look, const Menu::Page& page, std::int32_t bottom, bool touch,
                          RowSpots& spots) noexcept;
   std::int32_t PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept;

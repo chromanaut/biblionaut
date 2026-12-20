@@ -2196,6 +2196,7 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
           .sleepScreen = keeper_.SleepScreenChosen(),
+          .light = keeper_.LightChosen(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
           .entry = entry ? *entry : contents_.Nearest()};
 }

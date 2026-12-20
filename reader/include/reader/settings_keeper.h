@@ -48,6 +48,7 @@ class SettingsKeeper {
   void ChooseLight(std::uint8_t position) noexcept;
   void ChooseWarmth(std::uint8_t warmth) noexcept;
   void ChooseVibration(bool on) noexcept;
+  std::optional<std::uint8_t> LightChosen() const noexcept { return light_; }
   SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
 
   // The application gave the alignment for this run. The settings go on keeping

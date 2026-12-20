@@ -552,7 +552,7 @@ TEST(MenuDrawer, DrawsNoTrackInARowWithAnOption) {
 
 // A row with a slider is 67 tall: its line of text, a third of a line, and the
 // knob, two thirds of a line tall, with 9 above and below and the line between
-// rows. The knob is 12 wide, so its middle goes from 22 to 378.
+// rows. A touch screen has a button on each side of the track.
 TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
   Fixture fixture;
   const std::array<MenuDrawer::Row, 3> rows = {
@@ -566,8 +566,16 @@ TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
   EXPECT_EQ(spots.rows[1].top, Fixture::kRowsTop + 67);
   EXPECT_EQ(spots.rows[2].top, Fixture::kRowsTop + 134);
   EXPECT_EQ(spots.rows[2].bottom, Fixture::kRowsTop + 134 + Fixture::kRow);
-  EXPECT_EQ(spots.rows[0].from, 22);
-  EXPECT_EQ(spots.rows[0].to, 378);
+  EXPECT_EQ(spots.rows[0].from, 66);
+  EXPECT_EQ(spots.rows[0].to, 334);
+  EXPECT_EQ(spots.rows[0].buttonGap, 12);
+  // Both boxes have a horizontal stroke. Only the plus has a vertical one.
+  EXPECT_TRUE(fixture.InkAlong(16, 84, 32));
+  EXPECT_TRUE(fixture.InkAlong(352, 84, 32));
+  EXPECT_TRUE(fixture.InkAlong(26, 95, 12));
+  EXPECT_TRUE(fixture.InkAlong(362, 95, 12));
+  EXPECT_FALSE(fixture.InkAlong(31, 91, 2));
+  EXPECT_TRUE(fixture.InkAlong(367, 91, 2));
   // The value that each knob stands on is the one that a finger there sets.
   EXPECT_EQ(spots.ValueAt(0, 200, 100), 50);
   // The knob's top is at 47 + 9 + 24 + 8, and it is 16 tall, with its middle at
@@ -575,11 +583,16 @@ TEST(MenuDrawer, DrawsASliderUnderItsLabelWithItsKnobOnTheValue) {
   EXPECT_TRUE(fixture.InkAlong(194, 88, 12));
   EXPECT_TRUE(fixture.InkAlong(194, 103, 12));
   EXPECT_FALSE(fixture.InkAlong(194, 104, 1));
-  EXPECT_TRUE(fixture.InkAlong(16, 95, 184));
-  EXPECT_TRUE(fixture.InkAlong(206, 96, 178));
+  EXPECT_TRUE(fixture.InkAlong(60, 95, 140));
+  EXPECT_TRUE(fixture.InkAlong(206, 96, 134));
   EXPECT_FALSE(fixture.InkAlong(206, 95, 1));
   // The second slider is at its most.
-  EXPECT_TRUE(fixture.InkAlong(372, 88 + 67, 12));
+  EXPECT_TRUE(fixture.InkAlong(328, 88 + 67, 12));
+
+  const RowSpots keys = fixture.drawer.DrawRows("Controls", rows, 1, fixture.panel, Fixture::kMargin, {.hints = true});
+  EXPECT_EQ(keys.rows[0].buttonGap, 0);
+  EXPECT_EQ(keys.rows[0].from, 22);
+  EXPECT_EQ(keys.rows[0].to, 378);
 }
 
 TEST(MenuDrawer, LeavesOutARowThatWouldNotFitOnThePage) {

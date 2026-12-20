@@ -11,12 +11,12 @@ sets them with a finger. It checks what the viewer logs:
     most however often a button presses past them;
   - on the T5, a finger that lands on a slider's row and slides past the end
     of its track sets the slider to its most, and one that slides past its
-    start sets it to 0, wherever across the row it landed; a tap sets a
-    slider where it lands, and a touch on Back in the title bar leaves the
-    page, which has nothing to go back to;
+    start sets it to 0. Tapping minus or plus changes the value by one.
+    A touch on Back in the title bar leaves the page, which has nothing
+    to go back to;
   - after each run, the last page shown shows the values the buttons and the
     finger left; and while a finger holds a slider, the viewer shows no
-    page, so a drag or a tap shows one page, when the finger lifts.
+    page, so each drag and each button tap shows one page.
 
 The viewer logs where the sliders' rows run down the page after its first
 page, so the test runs it once on the T5 to read them and aims the finger
@@ -105,18 +105,18 @@ def main() -> int:
                f"the rows are not one below the other on the page: {rows[0].group(0)}")
         light, warmth = ((1000 * (top + bottom) // 2) // height for top, bottom in zip(tops, bottoms))
 
-        # A finger on the T5: Light dragged past its track's end and then past
-        # its start, Warmth tapped at the right edge, and Back touched.
-        presses = (f"1000:drag/500/{light}/1000/{light}:300,2000:drag/900/{light}/0/{light}:300,"
-                   f"3000:touch/1000/{warmth},4000:touch/990/10")
-        lines = run_viewer(app, bn_trace, image, work, "finger", "t5", presses, 4)
+        # Drag across both buttons, then tap them to adjust by one.
+        presses = (f"1000:drag/500/{light}/1000/{light}:300,2000:drag/500/{light}/0/{light}:300,"
+                   f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/990/10")
+        lines = run_viewer(app, bn_trace, image, work, "finger", "t5", presses, 6)
         set_lines = [line for line in lines if " set to " in line or "back, to nothing" in line]
         expect(set_lines == ["controls: Light set to 100 by a finger", "controls: Light set to 0 by a finger",
-                             "controls: Warmth set to 10 by a finger", "controls: back, to nothing"],
+                             "controls: Light set to 1 by a finger", "controls: Light set to 0 by a finger",
+                             "controls: Warmth set to 6 by a finger", "controls: back, to nothing"],
                "the finger set:\n" + "\n".join(set_lines))
         shown = [(int(match.group(1)), int(match.group(2))) for match in map(SHOWN.match, lines) if match]
-        expect(shown == [(50, 5), (100, 5), (0, 5), (0, 10)],
-               "the pages shown, not one at each lift:\n" + "\n".join(lines))
+        expect(shown == [(50, 5), (100, 5), (0, 5), (1, 5), (0, 5), (0, 6)],
+               "the pages shown, expected one per gesture:\n" + "\n".join(lines))
     except Failure as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1

@@ -76,6 +76,8 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/display.cpp"
     "${bn_root}/hw/eegoreada4/gslx680.cpp"
     "${bn_root}/hw/eegoreada4/input.cpp"
+    "${bn_root}/hw/eegoreada4/light.cpp"
+    "${bn_root}/hw/eegoreada4/lm3630a.cpp"
     "${bn_root}/hw/eegoreada4/platform.cpp"
     "${bn_root}/hw/eegoreada4/power.cpp"
     "${bn_root}/hw/eegoreada4/touch.cpp"

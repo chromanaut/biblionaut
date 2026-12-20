@@ -181,7 +181,7 @@ The test checks that the panel received the same pictures both times.
 
 ## Front light shortcuts
 
-The [T5 face button](t5.md#the-buttons-and-touch) and the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) work the same way.
+The [T5 face button](t5.md#the-buttons-and-touch), [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) and [A4 Home sensor](eegoreada4.md#touch) work the same way.
 A short press opens the book menu as soon as you release the button.
 Hold it for 0.6 s to [toggle the front light](book-menu.md#the-light) once, even with the menu open.
 Releasing the button after a hold leaves the menu alone.

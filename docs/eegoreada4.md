@@ -20,7 +20,7 @@ On I2C (GPIO 2 for data, 1 for the clock):
 | 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
 | 0x62 | CW2015 battery gauge | Detects the board by it, and reads the battery through it ([Power](#power)) |
 | 0x40 | GSLX680 touch controller | Checks it if the gauge does not answer and reads touch |
-| 0x36 | LM3630A, which drives the A4's front light | Looks for it once, for the startup report |
+| 0x36 | LM3630A, which drives the A4's front light | Checks the chip at startup and sets [brightness and warmth](#the-front-light) |
 
 On other pins:
 
@@ -104,13 +104,14 @@ On sleep the task holds the controller in reset.
 While reading, tap the left third of the page to go back and the rest of the page to go forward.
 Swipe down from the top or tap and release the center of the bottom bezel to open the menu.
 Aim halfway between the visible display and the bottom of the case, where the A4 has its Home mark.
-The Lite senses the same spot without a mark.
-A bezel press opens the menu only if it stays clear of the screen until release.
+On the A4, [hold Home for 0.6 s](panel-and-buttons.md#front-light-shortcuts) to toggle the light once, even while the menu is open.
+Lifting after a hold leaves the menu alone.
+The Lite senses the same spot without a mark and opens the menu on release even after a long press.
 
 The program reports up to two screen contacts and Home independently.
 The reader follows one finger and maps the upright 640 by 896 sensor grid to thousandths of the page.
 This mapping is provisional, especially near the edges.
-If a second finger joins, the ID changes, the controller cancels tracking or a finger slides between the screen and bezel, the reader cancels any pending tap and waits for all contacts to clear.
+If a second finger joins, the ID changes, the controller cancels tracking or a finger slides between the screen and bezel, the reader cancels any pending tap or hold and waits for all contacts to clear.
 Page turns that already started when the first finger landed still finish.
 
 ## Power
@@ -210,9 +211,34 @@ A test program timed the two writes with the same code.
 | Writing a whole plane in rows | 25.6 ms |
 | Writing a whole plane in 96 windows one byte wide | 46.7 ms |
 
+## The front light
+
+On the A4, [Light](book-menu.md#the-light) in the book menu sets brightness and warmth.
+The toggle restores the last nonzero level in this session.
+The A4 Lite has no light and shows neither control.
+Both readers run the same firmware.
+At startup the firmware raises GPIO12, checks the revision and reset values of the LM3630A with the LEDs off, then lowers GPIO12.
+Only a successful check makes the controls available.
+
+Bank A drives the warm LEDs and bank B drives the cool ones.
+The firmware sets the requested mix before enabling both banks together for a 261 ms ramp.
+As a slider moves, only the two brightness registers change.
+The warm share of the current ranges from 10% to 90% so that both banks stay lit even at the ends of the warmth slider.
+The driver splits the requested current between the two colors before converting each share to a code on the [LM3630A's exponential curve](https://www.ti.com/lit/ds/symlink/lm3630a.pdf) (section 7.3.1.13).
+Each bank uses the 5 mA range, and full brightness targets 1.5 mA in total.
+Each lit bank needs at least code 4, so the lowest slider positions can give the same light.
+
+The LM3630A keeps its normal voltage and current limits, including the 24 V ceiling.
+Its extra shutdown latch is for manufacturing tests and stays off.
+The [interrupt status register](https://www.ti.com/lit/ds/symlink/lm3630a.pdf#page=35) records events until the firmware reads it.
+On the A4 it can report overvoltage on waking with both outputs off, then overvoltage or overcurrent when both banks start.
+The firmware checks the first event before enabling the banks and waits 35 ms to check the second because the dimmest setting can take longer to start.
+Each flag must clear on the next read, and a further check 15 ms later must still be clear.
+A repeated flag, any other fault, a failed transfer or an unexpected readback cuts power to the light.
+Turning the light off or putting the reader to sleep lowers GPIO12 even when USB power keeps the board awake.
+
 ## What the firmware does not drive
 
-- The A4's front light.
 - The battery of an older unit ([Two kinds of unit](#two-kinds-of-unit)).
 - The ways of using idle time: the processor stays awake and at full speed.
 - The clock, beyond the startup report.

@@ -132,7 +132,8 @@ On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, 
 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
 The application passes the viewer the device's light (`core/light.h`), and the viewer passes it to the menu.
-The T5's light and the Metalio E-Ink 4 Plus's are driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
+The T5, Metalio E-Ink 4 Plus and Eegoread A4 support the light controls.
+The desktop’s simulated T5 keeps the level it is set to.
 Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
 The [button shortcuts](panel-and-buttons.md#front-light-shortcuts) work with the menu open or closed.
 Both methods restore the last nonzero level in this run, or 2% of full current if the light has stayed off since startup.
@@ -143,7 +144,7 @@ The Brightness slider starts at the current light level.
 When a shortcut changes the light, `SyncLight()` updates the top list or the slider and requests a redraw.
 The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
 
-A light of two colors, warm and cool, as the E-Ink 4 Plus has, also has a warmth from 0, all cool, to 100, all warm, which sets how the device mixes the two ([The front light](metalio4plus.md#the-front-light)).
+The [E-Ink 4 Plus](metalio4plus.md#the-front-light) and [A4](eegoreada4.md#the-front-light) each mix two colors at a warmth from 0 (coolest) to 100 (warmest).
 On such a device the page has a second slider, Warmth, under Brightness, which starts at the light's warmth as it is and steps by 5.
 On the E-Ink 4 Plus, the volume keys move the mark between the two sliders.
 Touch or drag a slider to change its value.

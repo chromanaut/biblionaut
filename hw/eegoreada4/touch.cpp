@@ -19,6 +19,7 @@
 #include "core/metrics.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/gslx680.h"
+#include "eegoreada4/light.h"
 #include "esp32/bring_up.h"
 
 namespace bn::hw {
@@ -104,7 +105,7 @@ bool EegoreadTouch::Start() noexcept {
   config.device_address = kEegoreadTouchAddress;
   config.scl_speed_hz = 100'000;  // Keep the lab bus speed for this part only.
   if (!bus || parking.load() || i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK ||
-      !controller_.Start(*this, kGslx680Program)) {
+      !controller_.Start(*this, kGslx680Program, EegoreadLight() != nullptr)) {
     return false;
   }
 

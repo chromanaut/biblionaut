@@ -40,7 +40,7 @@ The T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models support taps a
 Swipe down from the top edge to open the menu.
 On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the bottom bezel.
 Tap the [T5 face button](t5.md#the-buttons-and-touch) or the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) to open the menu on release.
-Hold the same button for 0.6 s to toggle the light.
+Hold either button or the A4’s Home mark for 0.6 s to [toggle the light](panel-and-buttons.md#front-light-shortcuts).
 Tap a menu entry to select it or **Back** to return.
 
 | Where | Action |

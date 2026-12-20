@@ -31,7 +31,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 |---|---|---|---|---|---|---|
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch |
-| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | A4 unsupported, Lite has none |
+| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
@@ -108,12 +108,12 @@ It has a two-color front light, a camera, a microphone and a speaker, and one mo
 
 The two are one device, the A4 with a front light and the Lite without one: an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
 One firmware runs on both and drives the panel and [single-finger touch](eegoreada4.md#touch).
-The firmware does not drive the A4's front light.
+The [Light page](book-menu.md#the-light) appears when the light driver answers at startup.
 Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which this project has found no datasheet.
 The controller stores no waveforms of its own, and the ones known for it come from the maker's firmware.
 Biblionaut loads its own program into the GSLX680 touch controller at every start.
 On both models, tapping the center of the bottom bezel opens the reader menu.
-Only the A4 marks the spot.
+Only the A4 marks the spot, and holding it for 0.6 s toggles the [front light](eegoreada4.md#the-front-light).
 Up, Down and Power are each on their own pin.
 On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage, which the firmware does not read.
 Its card is on SPI, on its own bus.

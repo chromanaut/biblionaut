@@ -143,8 +143,11 @@ Every task, and an interrupt handler too, records trace spans into one ring (`co
 Each record names the task that made it by a small number.
 A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and acquires the lock only the first time, to add itself.
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
-The input task queues taps and holds of the T5 face button and the Metalio Menu button.
-The loop handles the light shortcut and menu changes through the same `hw::LightLevel` (`hw/light_level.h`), which holds a FreeRTOS mutex while it drives the light and records the level.
+The input task queues taps and holds of the T5 face button, the Metalio Menu button and the A4 Home sensor.
+The loop handles the [light shortcut](panel-and-buttons.md#front-light-shortcuts) and the menu through the same light port.
+Each port holds a FreeRTOS mutex while driving the light and recording its level.
+The T5 and Metalio share `hw::LightLevel` (`hw/light_level.h`).
+The A4 records zero if its driver cuts power after a fault and keeps the last working level for the next toggle.
 On the Metalio E-Ink 4 Plus, the task that reads the buttons buzzes the vibration motor while the loop turns the buzz on or off from the menu.
 They share one `hw::MotorPulse` (`hw/motor_pulse.h`), whose switch is an atomic and whose buzz only the task that reads the buttons times.
 The motor's line shares a port of the board's expander with the panel's power lines and the lines that a sleep parks, so every change to that port holds one FreeRTOS mutex from its read of the port to its write ([The vibration motor](metalio4plus.md#the-vibration-motor)).

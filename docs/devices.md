@@ -201,7 +201,7 @@ A board must provide the rest of the firmware with the interfaces of `core` and 
 
 - **its panel**: for a panel with a controller, a `PlaneController` (`hw/plane_controller.h`) that sends the controller's commands, under a `PlanePanel`; for a panel without a controller, a `LevelController` (`hw/level_controller.h`) that generates the frames of each refresh, under a `LevelPanel`, as on the T5;
 - **its controls**, each mapped to an action ([Actions and menus](menus.md));
-- **its card**, on SPI as on these three devices ([Storage](storage.md));
+- **its card**, on SPI as on every board ([Storage](storage.md));
 - **its power**: the battery, USB power, switching off, and the ways of spending idle time, and the board may report that it cannot do any of these ([Power](power.md));
 - **detecting itself**: before it drives anything, a firmware checks for something that only its own board has, because on another board the same pins may be connected to anything.
 

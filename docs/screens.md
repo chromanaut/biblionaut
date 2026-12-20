@@ -5,6 +5,7 @@ A screen has the panel and the buttons: it draws what the device shows, and hand
 The test pattern is what the application shows when an entry point gives it no screen.
 
 This document describes the two pieces that let several screens share one panel: the shell, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
+It also describes the library, the screen that lists the books on the card.
 
 ## The desk
 

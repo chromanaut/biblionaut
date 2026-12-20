@@ -279,7 +279,7 @@ Other tests check the pager against the behavior described above:
 - a capital left in its line;
 - a picture dropped beside its block's first lines, under a style item and in a block that is a picture, and a picture that the setting does not drop, laid out as any other picture;
 - a large picture among the words on a line of its own, as high as the picture: between words, at a paragraph's start and at its end, before a line feed, straight after another such picture and inside a word, each with the lines that the second implementation works out; a small picture among the words, also straight after a large one; no more than eight in a block; and none in a block whose capital is dropped;
-- a small picture among the words as wide as the setting returns for it, in the style of the text around it, two side by side inside a word, a picture whose size the chapter does not record, one in a cell measured against the cell's room, and a large picture after the eighth and one beside a dropped capital, each measured in its line;
+- a small picture among the words as wide as the setting returns for it, in the style of the text around it, two side by side inside a word, a picture whose size the chapter does not record, one in a cell measured against the cell's room, and a large picture after the eighth and one beside a drop cap, each measured in its line;
 - the size at which a book shows a picture, and the lines that size calls for;
 - which of a block's first characters the pager treats as its capital, in whatever items they arrive;
 - a block that has a capital and cannot be read to its end, or that the setter rejects;

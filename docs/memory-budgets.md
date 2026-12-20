@@ -8,11 +8,12 @@ A book with more rules than its table holds still imports whole under either, as
 | Budget | Devices | Package reader | XML parser | Table of rules |
 |---|---|---|---|---|
 | Without PSRAM | X4, X3 (ESP32-C3) | 24,576 | 24,576 | 24,576 |
-| With PSRAM | T5 (ESP32-S3, 8 MB of PSRAM) | 131,072 | 65,536 | 65,536 |
+| With PSRAM | T5, PaperS3, Eegoread A4 and A4 Lite (ESP32-S3, 8 MB of PSRAM); Metalio E-Ink 4 Plus (ESP32-S31, 16 MB) | 131,072 | 65,536 | 65,536 |
 
 - **Without PSRAM**, the package reader also has the memory that the importer lends it (below), and the two hold the package of nearly every book.
   A book that lists more than about 3,100 files, or 2,107 where each of them is a chapter, needs more, and an X4 or an X3 rejects it.
 - **With PSRAM** provides each reader with several times as much.
+  The table of rules uses at most 65,535 bytes of its 65,536, because it stores places in 16 bits (`CssRules::kMaxBytes`).
   Every region is larger than 16 KB, and the heap of an ESP32 with PSRAM serves any request larger than 16 KB from PSRAM on its own (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` in `app/firmware/sdkconfig.defaults.esp32s3`).
   So the heap allocates all three regions in PSRAM, and they use none of the chip's internal memory.
 - **The importer gives the package reader and the table of rules one piece**, as large as the larger of their two budgets, because it never uses both at once ([Importing a book](book-importer.md)).

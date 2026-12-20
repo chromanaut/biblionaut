@@ -278,9 +278,10 @@ namespace bn::reader {
 // pages are laid out changed (PageCount). It borrows the finder's pager, which
 // lays the chapter out page by page from its first line, as Down shows the
 // pages, a turn at a time. The count releases no face, so it holds every face
-// that the chapter uses, and the viewer gives it up where the image cannot
-// hold them all, since it would lay some text out in another face than Down
-// does. A press abandons the page being counted, and the count goes on from
+// that the chapter uses. If the image cannot hold them all, some text uses
+// a different face than Down uses, so the viewer gives up the initial count.
+// Once counted, a failure to recover a nearby start leaves the total intact.
+// A press abandons the page being counted, and the count goes on from
 // that page when the pager is free. The viewer limits the time it spends
 // counting while each page is on the panel, then resumes on the next page.
 // Once it knows the next page's number, it draws that page ahead again.

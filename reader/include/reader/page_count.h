@@ -59,13 +59,14 @@ class PageCount {
   };
   // Count the whole chapter, then find the number at `target` (the start
   // of the next page) and fill the preceding stretch for a turn back.
-  // Returns nothing when ready or when counting has failed.
+  // Returns nothing when ready, paused or unable to count.
   std::optional<Page> Next(layout::ChapterPlace target) const noexcept;
   // Use a page the viewer already laid out if it supplies a missing start.
   void Remember(const layout::ChapterPage& page) noexcept;
-  // Whether the whole chapter is counted.
-  bool Done() const noexcept { return done_; }
-  bool TooLong() const noexcept { return tooLong_; }
+  // A pause in finding nearby starts leaves the completed count intact.
+  bool Done() const noexcept { return state_ == State::kDone || Paused(); }
+  bool Paused() const noexcept { return state_ == State::kPaused; }
+  bool TooLong() const noexcept { return state_ == State::kTooLong; }
   // How many of the chapter's pages it has counted so far.
   std::size_t Pages() const noexcept { return pages_; }
 
@@ -74,9 +75,10 @@ class PageCount {
   // on from where it began ends the count as failed, and so does a page that
   // runs past its stretch when it is laid out again.
   void Add(layout::ChapterPlace target, const layout::ChapterPage& page, layout::ChapterPlace end) noexcept;
-  // Ends the count as failed, for example because the pager could not lay out
-  // a page. No page of the chapter has a number from then on.
-  void Fail() noexcept;
+  // The pager could not supply a reliable page. Stop an unfinished count,
+  // or pause a lookup until the viewer shows another page.
+  void LayoutFailed() noexcept;
+  void Resume() noexcept;
 
   // A page's number and the chapter's page count, once the count is done.
   struct Number {
@@ -130,9 +132,8 @@ class PageCount {
   std::size_t pages_ = 0;
   // How many pages apart the pages in kept_ are.
   std::uint8_t apart_ = 1;
-  bool done_ = false;
-  bool tooLong_ = false;
-  bool failed_ = false;
+  enum class State : std::uint8_t { kCounting, kDone, kPaused, kTooLong, kFailed };
+  State state_ = State::kCounting;
   std::array<std::uint32_t, kMostKept> kept_{};
 };
 

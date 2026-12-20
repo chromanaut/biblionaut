@@ -183,8 +183,9 @@ After a jump it lays out only enough pages to locate the next page, then fills t
 Each takes at most 15 layouts.
 The viewer logs the initial count and its total time, for example `book: chapter 2: 7 pages, counted in 9 ms`.
 It reports the time spent finding missing starts separately, in microseconds.
-Where the chapter is too long, the pager could not lay out a page, or the fonts image could not hold every face that the chapter uses at once, the viewer logs that it did not count the pages, and the chapter's pages have no number.
-In that last case, the count lays some text out in another face than Down does, so its lines could break elsewhere.
+The viewer logs an unsuccessful initial count and leaves numbers blank if the chapter is too long, the pager cannot lay out a page or the fonts image cannot hold every face the chapter uses at once.
+In that last case, the count uses a different face for some text than Down does, so its lines could break elsewhere.
+Once the count is complete, a failed lookup of nearby starts [pauses until the next page](page-preparation.md#counting).
 
 ## What it does
 
@@ -704,7 +705,8 @@ The pages are the ones the desktop shows for the same bundle.
     Up pressed during a count lays out the page before after the press.
     So does Up after a count of a chapter that uses more than eight faces, since the count holds them all.
   - A chapter of more than 15,360 pages shows no number, and neither does a chapter where a page begins past its 262,144th block.
-    A chapter where the card failed a read while the viewer counted, or while it laid out a stretch again, shows none until the viewer counts it again.
+    A card read failure during the initial count leaves the chapter without numbers until the viewer counts it again.
+    If a read fails while the viewer fills a gap, it keeps the total and the numbers it already knows.
   - A chapter that uses more faces than the fonts image holds at once shows no number: more than sixteen, or fewer at large sizes on a device, where they fill its room for mapping the image ([Fonts on a device](fonts.md#fonts-on-a-device)).
   - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
     The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` and `BN_BATTERY_MA` are set.
@@ -793,7 +795,7 @@ They check:
   - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as that page;
   - the correct numbers on forward and backward turns, and either the correct number or a blank after rapid presses;
   - no extra layouts for numbering while turning forward through long paragraphs after the count;
-  - no number from then on where the card fails while the viewer lays out pages of a long chapter again;
+  - recovery of page numbers without recounting a long chapter after a card read fails while the viewer fills a gap;
   - no count of a chapter that uses more faces than the image holds at once, though Down shows each of its pages with all of that page's faces held;
   - that a long count pauses for the device to sleep and resumes on the next page;
 - the count of a chapter's pages: a page's number from where the counted pages begin, no number before the count is done or for another chapter, and no count for a page that does not move on, for more pages than it counts, or for a page that begins too far into the chapter to keep;

@@ -94,7 +94,10 @@ class PagePreparation final {
   }
 
   void ResetCount() noexcept { count_.Reset(); }
-  void PageShown() noexcept { countOnPageUs_ = 0; }
+  void PageShown() noexcept {
+    countOnPageUs_ = 0;
+    count_.Resume();
+  }
   void Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   std::optional<PageCount::Number> NumberOf(std::size_t chapter, layout::ChapterPlace first) const noexcept {
     return count_.NumberOf(chapter, first);

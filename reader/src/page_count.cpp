@@ -9,6 +9,14 @@ namespace bn::reader {
 using layout::ChapterPage;
 using layout::ChapterPlace;
 
+namespace {
+
+bool Before(ChapterPlace a, ChapterPlace b) noexcept {
+  return a.block < b.block || (a.block == b.block && a.into < b.into);
+}
+
+}  // namespace
+
 void PageCount::Begin(std::size_t chapter) noexcept {
   Reset();
   chapter_ = chapter;
@@ -21,14 +29,21 @@ void PageCount::Reset() noexcept {
   next_ = {};
   pages_ = 0;
   apart_ = 1;
-  done_ = false;
-  tooLong_ = false;
-  failed_ = false;
+  state_ = State::kCounting;
 }
 
-void PageCount::Fail() noexcept {
-  failed_ = true;
-  done_ = false;
+void PageCount::LayoutFailed() noexcept {
+  if (state_ == State::kCounting) {
+    state_ = State::kFailed;
+  } else if (state_ == State::kDone) {
+    state_ = State::kPaused;
+  }
+}
+
+void PageCount::Resume() noexcept {
+  if (Paused()) {
+    state_ = State::kDone;
+  }
 }
 
 // ---- Places in 4 bytes ----
@@ -93,11 +108,11 @@ std::optional<std::size_t> PageCount::Missing(ChapterPlace target) const noexcep
 // ---- Counting ----
 
 std::optional<PageCount::Page> PageCount::Next(ChapterPlace target) const noexcept {
-  if (!chapter_ || tooLong_ || failed_) {
-    return std::nullopt;
-  }
-  if (!done_) {
+  if (chapter_ && state_ == State::kCounting) {
     return Page{.first = next_, .number = pages_ + 1};
+  }
+  if (state_ != State::kDone) {
+    return std::nullopt;
   }
   const std::optional<std::size_t> which = Missing(target);
   if (!which) {
@@ -109,7 +124,7 @@ std::optional<PageCount::Page> PageCount::Next(ChapterPlace target) const noexce
 }
 
 void PageCount::Remember(const ChapterPage& page) noexcept {
-  if (!done_ || apart_ == 1 || !page.filledDown || page.cutShort) {
+  if (state_ != State::kDone || apart_ == 1 || !page.filledDown || page.cutShort) {
     return;
   }
   // Up can fill a different page. Even Down after a jump can start inside
@@ -125,12 +140,18 @@ void PageCount::Add(ChapterPlace target, const ChapterPage& page, ChapterPlace e
   if (!asked) {
     return;
   }
-  // A page that does not move on would be counted again and again.
-  if (!page.found || page.lines == 0 || page.next == asked->first) {
-    Fail();
+  if (!page.found || page.lines == 0 || !page.filledDown) {
+    LayoutFailed();
     return;
   }
-  if (!done_) {
+  // After the first page we always request an exact line start. A page
+  // that contradicts a known boundary makes the numbers unreliable.
+  if ((pages_ != 0 && page.first != asked->first) || !Before(page.first, page.next) || Before(end, page.next) ||
+      (Done() && end != next_)) {
+    state_ = State::kFailed;
+    return;
+  }
+  if (!Done()) {
     AddToChapter(page, end);
   } else {
     AddToStretch((asked->number - 1) / apart_, page.next, end);
@@ -141,7 +162,7 @@ void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept
   // Where the page begins, as the finder reports a page that Down shows.
   const std::optional<std::uint32_t> begins = Pack(page.first);
   if (!begins) {
-    tooLong_ = true;
+    state_ = State::kTooLong;
     return;
   }
   const std::size_t capacity = apart_ == 1 ? kMostKept : kSparse;
@@ -163,10 +184,11 @@ void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept
   }
   ++pages_;
   next_ = page.next;
-  done_ = next_ == end;
-  // A further page would exceed the limit. No need to lay it out.
-  if (!done_ && pages_ == kMostPages) {
-    tooLong_ = true;
+  if (next_ == end) {
+    state_ = State::kDone;
+  } else if (pages_ == kMostPages) {
+    // A further page would exceed the limit. No need to lay it out.
+    state_ = State::kTooLong;
   }
 }
 
@@ -175,7 +197,7 @@ void PageCount::AddToStretch(std::size_t which, ChapterPlace next, ChapterPlace 
   // out otherwise than it did when the whole chapter was counted.
   const std::uint32_t begins = PackOrLast(next);
   if (begins >= (which + 1 < Kept() ? kept_[which + 1] : PackOrLast(end))) {
-    Fail();
+    state_ = State::kFailed;
     return;
   }
   const std::size_t slot = Slot(which);
@@ -187,7 +209,7 @@ void PageCount::AddToStretch(std::size_t which, ChapterPlace next, ChapterPlace 
 // ---- Numbers ----
 
 std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, ChapterPlace first) const noexcept {
-  if (!done_ || chapter_ != chapter || pages_ == 0) {
+  if (!Done() || chapter_ != chapter || !Before(first, next_)) {
     return std::nullopt;
   }
   const std::uint32_t packed = PackOrLast(first);

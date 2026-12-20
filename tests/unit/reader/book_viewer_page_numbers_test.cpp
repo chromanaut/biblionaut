@@ -212,7 +212,7 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
   }
 }
 
-TEST(BookViewer, GivesTheNumbersUpWhereTheCardFailsWhileItLaysPagesOutAgain) {
+TEST(BookViewer, KeepsTheCountWhenTheCardFailsWhileItLaysPagesOutAgain) {
   // On the way back the count must recover earlier page starts. Fail only
   // its reads so a press can still reach the next page.
   const NumberReader reader;
@@ -225,7 +225,7 @@ TEST(BookViewer, GivesTheNumbersUpWhereTheCardFailsWhileItLaysPagesOutAgain) {
                {.title = "", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "part"}}});
   fixture.Start();
   fixture.Settle();
-  const std::string failed = "its pages are not counted, since the viewer could not lay out page ";
+  const std::string failed = "book: chapter 1: paused finding nearby page numbers at page ";
   ASSERT_TRUE(fixture.Choose({"Contents", "part"})) << fixture.AllLines();
   for (int page = 0; page < 300 && !fixture.Said(failed); ++page) {
     fixture.Press(Button::kUp);
@@ -239,15 +239,21 @@ TEST(BookViewer, GivesTheNumbersUpWhereTheCardFailsWhileItLaysPagesOutAgain) {
   fixture.storage.failReads = false;
   ASSERT_TRUE(fixture.Said(failed)) << fixture.AllLines();
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  // The viewer can still turn pages. Check one drawn after the failure.
+  // Even with a stopped clock, the failed lookup lets the viewer rest.
+  EXPECT_FALSE(fixture.viewer->Counting());
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_EQ(fixture.LinesThatBegin(failed).size(), 1U);
+  EXPECT_FALSE(fixture.Said("its pages are not counted"));
+  // A turn lets the viewer fill gaps again, without counting from the start.
   const std::uint32_t block = fixture.viewer->First().block;
   fixture.Go(Button::kDown);
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, block + 2);
-  EXPECT_EQ(reader.Read(fixture), "");
+  EXPECT_EQ(reader.Read(fixture), std::to_string(block + 3) + "/15360");
   fixture.Settle();
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: " + failed).size(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 15360 pages, counted in").size(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin(failed).size(), 1U);
 }
 
 TEST(BookViewer, ReusesTheEndsOfPagesFilledDownThroughLongParagraphs) {

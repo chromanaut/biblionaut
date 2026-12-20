@@ -112,32 +112,39 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
   // The count releases no face, so it holds every face that the chapter uses,
   // where a page that Down shows begins with at most kKeptFaces held. Where the
   // image cannot hold one more, the setting lays a run out in another face, and
-  // the lines may break where they do not on the page shown. The viewer then
-  // gives the count up, rather than number the pages wrongly.
+  // the lines may break where they do not on the page shown. The viewer
+  // cannot use that layout to count or to fill a gap.
   const std::uint32_t notHeld = setting_.RunsNotHeld();
   const PageFinder::Counted counted = finder_.CountStep(next->first, until);
   const std::uint64_t elapsed = clock_.NowUs() - began;
   countOnPageUs_ += elapsed;
   countUs_ += elapsed;
   const bool unheld = setting_.RunsNotHeld() != notHeld;
-  if (unheld) {
-    count_.Fail();
+  if (unheld || counted == PageFinder::Counted::kFailed) {
+    count_.LayoutFailed();
+  } else if (counted == PageFinder::Counted::kMore) {
+    return;
   } else {
-    switch (counted) {
-      case PageFinder::Counted::kMore:
-        return;
-      case PageFinder::Counted::kPage:
-        count_.Add(page.next, finder_.CountedPage(), finder_.End());
-        if (notHeld == 0) {
-          count_.Remember(page);
-        }
-        break;
-      case PageFinder::Counted::kFailed:
-        count_.Fail();
-        break;
+    count_.Add(page.next, finder_.CountedPage(), finder_.End());
+    if (notHeld == 0) {
+      count_.Remember(page);
     }
   }
+  if (count_.Paused()) {
+    LogLine line;
+    line.Text("book: chapter ")
+        .Number(chapter + 1)
+        .Text(": paused finding nearby page numbers at page ")
+        .Number(next->number);
+    stream_.SendText(line.View());
+    countUs_ = 0;
+    return;
+  }
   if (!count_.Done()) {
+    if (afterHadNumber) {
+      // The replay contradicted the count. Drop the drawing with its old number.
+      Discard();
+    }
     if (!count_.Next(page.next)) {
       SayNotCounted(chapter, unheld, next->number);
     }

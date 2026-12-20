@@ -119,6 +119,34 @@ TEST(PageCount, FailsOnAPageThatDoesNotMoveOn) {
   EXPECT_FALSE(count.Done());
 }
 
+TEST(PageCount, ResumingALookupCannotReviveAnIncompleteCount) {
+  PageCount count;
+  count.Begin(0);
+  count.Add({}, PageOf({}, {.block = 3}), kEnd);
+  count.LayoutFailed();
+  count.Resume();
+  EXPECT_FALSE(count.Paused());
+  EXPECT_FALSE(count.Done());
+  EXPECT_FALSE(count.Next({}));
+  EXPECT_FALSE(count.NumberOf(0, {}));
+}
+
+TEST(PageCount, RejectsOutOfOrderStartsAndPagesPastTheEnd) {
+  for (const ChapterPage& page :
+       {PageOf({.block = 2}, kEnd), PageOf({.block = 3}, {.block = 2}), PageOf({.block = 3}, {.block = 31})}) {
+    PageCount count;
+    count.Begin(0);
+    count.Add({}, PageOf({}, {.block = 3}), kEnd);
+    count.Add({}, page, kEnd);
+    EXPECT_FALSE(count.Next({}));
+    EXPECT_FALSE(count.Done());
+  }
+  PageCount count;
+  CountThree(count);
+  EXPECT_FALSE(count.NumberOf(4, kEnd));
+  EXPECT_FALSE(count.NumberOf(4, {.block = 31}));
+}
+
 // A chapter whose pages begin where `starts` says, the first at its start, and
 // what the book viewer does to count it: it lays out the page that the count
 // asks for, and passes it on.
@@ -312,6 +340,47 @@ TEST(PageCount, KeepsThePagesOfAStretchWhereTheReaderTurnsBackBeforeItHasThemAll
   EXPECT_EQ(Shown(chapter->count, 0, shown), "1608/15360");
 }
 
+TEST(PageCount, KeepsTheTotalAndPartialStretchWhenALookupFails) {
+  const auto chapter = OnePageABlock(2000);
+  chapter->CountChapter();
+  PageCount& count = chapter->count;
+  const ChapterPlace target{.block = 10};
+  // Every fourth page is kept. Recover the start at 9, then fail at 10.
+  ASSERT_TRUE(chapter->Step(target));
+  count.LayoutFailed();
+  EXPECT_TRUE(count.Done());
+  EXPECT_TRUE(count.Paused());
+  EXPECT_EQ(count.Pages(), 2000U);
+  EXPECT_EQ(Shown(count, 0, {.block = 8}), "9/2000");
+  EXPECT_EQ(Shown(count, 0, {.block = 9}), "10/2000");
+  EXPECT_EQ(Shown(count, 0, target), "");
+  EXPECT_EQ(Shown(count, 0, {.block = 12}), "13/2000");
+  EXPECT_FALSE(count.Next(target));
+  count.Resume();
+  ASSERT_TRUE(chapter->Step(target));
+  EXPECT_EQ(Shown(count, 0, target), "11/2000");
+  EXPECT_EQ(chapter->laidOut, 2002U);
+}
+
+TEST(PageCount, CanChangeTargetOrChapterAfterAPausedLookup) {
+  const auto chapter = OnePageABlock(2000);
+  chapter->CountChapter();
+  PageCount& count = chapter->count;
+  const ChapterPlace target{.block = 7};
+  count.Add(target, ChapterPage{}, chapter->End());
+  EXPECT_TRUE(count.Paused());
+  count.Resume();
+  EXPECT_EQ(chapter->Settle({.block = 101}), 4U);
+  EXPECT_EQ(Shown(count, 0, {.block = 101}), "102/2000");
+  count.LayoutFailed();
+  count.Begin(1);
+  count.Resume();
+  EXPECT_FALSE(count.Done());
+  EXPECT_FALSE(count.Paused());
+  EXPECT_FALSE(count.NumberOf(0, {}));
+  EXPECT_EQ(NextFirst(count), ChapterPlace{});
+}
+
 TEST(PageCount, FailsWhereAPageLaidOutAgainRunsPastItsStretch) {
   const auto chapter = OnePageABlock(PageCount::kMostKept + 1);
   chapter->CountChapter();
@@ -320,6 +389,7 @@ TEST(PageCount, FailsWhereAPageLaidOutAgainRunsPastItsStretch) {
   EXPECT_TRUE(chapter->count.NumberOf(0, {.block = 4}).has_value());
   // The next page that the count keeps begins at block 6.
   chapter->count.Add(shown, PageOf({.block = 4}, {.block = 6, .into = 0}), chapter->End());
+  chapter->count.Resume();
   EXPECT_FALSE(chapter->count.Done());
   EXPECT_FALSE(chapter->count.Next(shown).has_value());
   EXPECT_FALSE(chapter->count.NumberOf(0, shown).has_value());

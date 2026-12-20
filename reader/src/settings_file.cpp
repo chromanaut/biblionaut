@@ -26,7 +26,8 @@ constexpr std::size_t kAtBook = 18;
 constexpr std::size_t kAtLight = kAtBook + ReaderSettings::kMostPathBytes;
 constexpr std::size_t kAtVibration = kAtLight + 1;
 constexpr std::size_t kAtWarmth = kAtVibration + 1;
-static_assert(kAtWarmth < core::kSlotAtChecksum);
+constexpr std::size_t kAtMargin = kAtWarmth + 1;
+static_assert(kAtMargin + 2 <= core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -122,7 +123,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
          sleepScreen == other.sleepScreen && Book() == other.Book() && light == other.light &&
-         vibration == other.vibration && warmth == other.warmth;
+         vibration == other.vibration && warmth == other.warmth && margin == other.margin;
 }
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
@@ -140,6 +141,10 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   out[kAtVibration] = !settings.vibration ? kNoVibration : *settings.vibration ? kVibrationOn : kVibrationOff;
   out[kAtWarmth] =
       settings.warmth ? static_cast<std::uint8_t>(std::min(*settings.warmth, core::kWarmthMost) + 1) : kNoWarmth;
+  if (settings.margin) {
+    core::StoreLe16(out.subspan<kAtMargin, 2>(),
+                    static_cast<std::uint16_t>(std::min(*settings.margin, ReaderSettings::kMostMargin) + 1));
+  }
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -167,6 +172,10 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   }
   if (in[kAtWarmth] != kNoWarmth && in[kAtWarmth] <= core::kWarmthMost + 1) {
     settings.warmth = static_cast<std::uint8_t>(in[kAtWarmth] - 1);
+  }
+  const std::uint16_t margin = core::LoadLe16(in.subspan<kAtMargin, 2>());
+  if (margin != 0 && margin <= ReaderSettings::kMostMargin + 1) {
+    settings.margin = static_cast<std::uint16_t>(margin - 1);
   }
   return true;
 }

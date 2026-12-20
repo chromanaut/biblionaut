@@ -10,12 +10,14 @@
 #include <vector>
 
 #include "core/light.h"
+#include "core/slot_file.h"
 #include "draw/font.h"
 #include "haptics_fakes.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "viewer_fixture.h"
@@ -61,6 +63,58 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   // Nothing changed, so the viewer does not save the settings again.
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+}
+
+TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRestarts) {
+  Fixture fixture;
+  fixture.margin = 32;
+  fixture.Book("a", {Short(60)});
+  fixture.Book("b", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const auto place = fixture.Where();
+  ASSERT_EQ(fixture.viewer->Margin(), 32);
+  ASSERT_EQ(fixture.viewer->Lines().size(), 9U);
+  ASSERT_TRUE(fixture.ChooseText("Margins", "40 px"));
+  EXPECT_EQ(fixture.Where(), place);
+  EXPECT_EQ(fixture.viewer->Margin(), 40);
+  EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
+  const auto lefts = fixture.LeftsAt(bn::test::viewer::TopOfLine(0, 40));
+  ASSERT_FALSE(lefts.empty());
+  EXPECT_EQ(lefts.front(), 40);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Margin(), 40);
+  EXPECT_EQ(fixture.Where(), place);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  EXPECT_EQ(fixture.viewer->Margin(), 40);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
+}
+
+TEST(BookViewer, LimitsTheSavedMarginWithoutReplacingItOnASmallerPanel) {
+  Fixture fixture;
+  fixture.Book("a", {Short(20)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  bn::reader::SettingsFile file(fixture.storage);
+  auto settings = file.Read(bn::reader::kSettingsPath);
+  if (!settings) {
+    FAIL() << "no settings read";
+  }
+  settings->margin = 100;
+  ASSERT_EQ(file.Write(bn::reader::kSettingsPath, *settings), bn::core::SlotStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Margin(), 60);
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto saved = file.Read(bn::reader::kSettingsPath);
+  if (!saved) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(saved->margin, 100);
 }
 
 TEST(BookViewer, SavesItsSettingsOnlyWhenTheyChange) {
@@ -334,6 +388,51 @@ void FingerAt(Fixture& fixture, std::int32_t x, std::int32_t y, InputEventKind k
   const std::int32_t height = fixture.viewer->PageHeight();
   fixture.Touch(static_cast<std::uint16_t>(((x * 1000) + width - 1) / width),
                 static_cast<std::uint16_t>(((y * 1000) + height - 1) / height), kind);
+}
+
+TEST(BookViewer, TouchAdjustsAllFourMarginsWithoutMovingTheControls) {
+  Fixture fixture;
+  fixture.Book("book", {Short(50)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->TextOpen());
+  ASSERT_EQ(fixture.viewer->ShownPageSpots().count, 4U);
+  const auto row = fixture.viewer->ShownPageSpots().rows[3];
+  const int y = (row.top + row.bottom) / 2;
+  ASSERT_GT(row.buttonGap, 0);
+  FingerAt(fixture, row.from, y, InputEventKind::kTouch);
+  FingerAt(fixture, row.to, y, InputEventKind::kTouchMove);
+  EXPECT_EQ(fixture.viewer->Margin(), 24);
+  FingerAt(fixture, row.to, y, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Margin(), 60);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "60 px");
+  EXPECT_EQ(fixture.viewer->ShownPageSpots().rows[3].from, row.from);
+  EXPECT_EQ(fixture.viewer->ShownPageSpots().rows[3].to, row.to);
+  const auto tap = [&](int x) {
+    FingerAt(fixture, x, y, InputEventKind::kTouch);
+    FingerAt(fixture, x, y, InputEventKind::kTouchLift);
+    fixture.Settle();
+  };
+  tap(1);
+  EXPECT_EQ(fixture.viewer->Margin(), 59);
+  tap(fixture.viewer->PageWidth() - 1);
+  EXPECT_EQ(fixture.viewer->Margin(), 60);
+  fixture.TouchBack();
+  fixture.Settle();
+  fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Lines().size(), 7U);
+  for (const auto& glyph : fixture.viewer->Glyphs()) {
+    EXPECT_GE(glyph.x, 60);
+    EXPECT_GE(glyph.y, 60);
+    EXPECT_LT(glyph.x, fixture.viewer->PageWidth() - 60);
+    EXPECT_LT(glyph.y, fixture.viewer->PageHeight() - 60);
+  }
 }
 
 TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {

@@ -238,7 +238,7 @@ void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin,
   TextSample sample;
   if (page_ == Page::kText) {
     hints[0] = "Done";
-    sample = {.text = kTextSample, .page = page};
+    sample = {.text = kTextSample, .page = page, .margin = controls_[kMarginRow].value};
   }
   if (count == 1) {
     // There is no other control to mark.
@@ -259,6 +259,9 @@ void BookMenu::LogShown() noexcept {
           .Text(SizeName())
           .Text(", ")
           .Text(AlignmentName())
+          .Text(", margin ")
+          .Number(controls_[kMarginRow].value)
+          .Text(" px")
           .Text(", the mark on ")
           .Number(controlPage_.Mark() + 1);
       stream_.SendText(line.View());
@@ -310,6 +313,8 @@ MenuText BookMenu::ShownText(std::size_t index) const {
           return {.label = "Size", .value = SizeName()};
         case kAlignmentRow:
           return {.label = "Alignment", .value = AlignmentName()};
+        case kMarginRow:
+          return {.label = "Margins", .value = std::to_string(controls_[kMarginRow].value) + " px"};
         default:
           break;
       }
@@ -555,6 +560,7 @@ void BookMenu::ReadText() noexcept {
   controls_[kSizeRow] = option(SizeIndex(chosen.sizes, chosen.size), chosen.sizes.size());
   controls_[kSizeRow].kind = Control::Kind::kSlider;
   controls_[kAlignmentRow] = option(JustificationIndex(chosen.justification), kJustifications.size());
+  controls_[kMarginRow] = {.value = chosen.margin, .most = chosen.mostMargin};
 }
 
 void BookMenu::SyncLight() noexcept {
@@ -611,6 +617,9 @@ void BookMenu::Apply() noexcept {
   }
   if (changed[kAlignmentRow]) {
     owner_.MenuChooseJustification(kJustifications[controls_[kAlignmentRow].value]);
+  }
+  if (changed[kMarginRow]) {
+    owner_.MenuChooseMargin(controls_[kMarginRow].value);
   }
   if (page_ == Page::kText && !controlPage_.Held()) {
     // What the owner made of it.

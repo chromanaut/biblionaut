@@ -188,7 +188,7 @@ BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, cor
       storage_(storage),
       stream_(stream),
       defaultLanguage_(defaultLanguage),
-      margin_(margin),
+      defaultMargin_(margin),
       fonts_(desk.fonts),
       measure_(desk.measure),
       setting_(desk.setting),
@@ -200,6 +200,7 @@ BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, cor
       menuDrawer_(desk.drawer),
       importer_(storage, clock, stream, shelf_, budget) {
   choices_.justification = layout::Justification::kRagged;
+  choices_.pageMargin = margin;
 }
 
 BookViewer::~BookViewer() = default;
@@ -233,16 +234,14 @@ void BookViewer::Start() noexcept {
   }
 
   diagnostics_.SampleMemory("allocated");
-  margin_ = std::min(margin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
-  choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
-  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
-  choices_.pageMargin = margin_;
+  defaultMargin_ = std::min(defaultMargin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   StartCard();
 }
 
 void BookViewer::StartCard() noexcept {
   choices_.kind = draw::FaceRole::kSerif;
   choices_.size = kFirstSize;
+  choices_.pageMargin = defaultMargin_;
   if (!keeper_.JustificationGiven()) {
     choices_.justification = layout::Justification::kRagged;
   }
@@ -281,6 +280,9 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
     return std::nullopt;
   }
   choices_.kind = kept->kind;
+  if (!marginGiven_ && kept->margin) {
+    choices_.pageMargin = std::min(*kept->margin, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
+  }
   if (!keeper_.JustificationGiven()) {
     choices_.justification = kept->justification;
   }
@@ -328,12 +330,14 @@ void BookViewer::SaveWhereLeft() noexcept {
 bool BookViewer::Choose() noexcept {
   // Pages laid out with other choices have other places.
   preparation_.LeaveCount();
+  const std::int32_t full = panel_.PageHeight() - (2 * Margin());
+  choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * Margin()), 1));
+  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full, 1));
   if (!setting_.Choose(choices_)) {
     return false;
   }
   // The lines above and below the page take their room from the page's
   // text, unless they would leave it less than half the panel.
-  const std::int32_t full = panel_.PageHeight() - (2 * margin_);
   const std::int32_t room = pageLines_ ? menuDrawer_.PageLineRoom() : 0;
   const bool lines = room > 0 && full - (2 * room) >= panel_.PageHeight() / 2;
   lineRoom_ = lines ? static_cast<std::uint16_t>(room) : 0;
@@ -1299,7 +1303,7 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
   return {.bundle = shelf_.Bundle(),
           .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
           .pictures = memory_.Pictures(),
-          .margin = margin_,
+          .margin = MenuMargin(),
           .wakeOnPress = desk_.wakeOnPress};
 }
 
@@ -1481,7 +1485,7 @@ void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, margin_);
+  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, Margin());
   ShowDrawn();
 }
 
@@ -1757,7 +1761,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   }
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menuDrawer_.DrawNote(importTitle_, text, panel_, margin_);
+  menuDrawer_.DrawNote(importTitle_, text, panel_, MenuMargin());
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
   // The viewer shows the page after the import anew in any case.
@@ -2028,8 +2032,8 @@ void BookViewer::PageFound() noexcept {
 
 void BookViewer::BeginDrawing(layout::ChapterPlace first) noexcept {
   drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
-                {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, margin_,
-                static_cast<std::uint16_t>(margin_ + lineRoom_), choices_.pageHeight);
+                {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, Margin(),
+                static_cast<std::uint16_t>(Margin() + lineRoom_), choices_.pageHeight);
   BeginTitles(first);
 }
 
@@ -2065,7 +2069,7 @@ void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
   std::array<char, 24> number{};
   const std::string_view page = PageCount::Write(preparation_.NumberOf(chapter_, first), number);
   menuDrawer_.DrawPageLines({.head = bookTitle_, .page = page, .chapter = titles_.TitleAt(first), .battery = level},
-                            panel_, margin_);
+                            panel_, Margin());
 }
 
 void BookViewer::Drawn() noexcept {
@@ -2203,7 +2207,7 @@ void BookViewer::ShowMenu() noexcept {
                                                      std::span<const std::string_view>())
                               .For(0)};
   }
-  menu_.Draw(menuDrawer_, panel_, margin_, page);
+  menu_.Draw(menuDrawer_, panel_, MenuMargin(), page);
   panel_.Show(GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
@@ -2265,6 +2269,8 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
+          .margin = Margin(),
+          .mostMargin = MostMargin(panel_.PageWidth(), panel_.PageHeight()),
           .sleepScreen = keeper_.SleepScreenChosen(),
           .light = keeper_.LightChosen(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
@@ -2279,6 +2285,15 @@ void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
     static_cast<void>(ChooseSetting());
   }
   keeper_.Chosen();
+}
+
+void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {
+  marginGiven_ = false;
+  keeper_.ChooseMargin(margin);
+  if (margin != Margin()) {
+    choices_.pageMargin = margin;
+    static_cast<void>(ChooseSetting());
+  }
 }
 
 bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {

@@ -59,7 +59,8 @@ inline constexpr std::uint16_t kBookMargin = 8;
 // ragged where it keeps none. For any other name, ViewBook() returns null
 // and shows nothing. The viewer leaves `margin` pixels around a page's text,
 // limited to a quarter of the panel's narrower side
-// (BookViewer::MostMargin()). Without `margin`, it leaves kBookMargin. With
+// (BookViewer::MostMargin()). Without `margin`, it uses the saved margin
+// or kBookMargin if the reader has never chosen one. With
 // `lines` false, its pages have no lines above and below their text
 // (BookViewer::PageLines()). The viewer shows the application's battery
 // level (App::Battery()), sets the device's light, and turns the buzz of its

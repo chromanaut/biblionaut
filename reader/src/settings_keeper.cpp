@@ -17,6 +17,7 @@ namespace bn::reader {
 
 void SettingsKeeper::ForgetCard() noexcept {
   saved_.reset();
+  margin_.reset();
   light_.reset();
   warmth_.reset();
   vibration_.reset();
@@ -42,6 +43,7 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
   known_ = true;
   saved_ = *read;
   sleepScreen_ = read->sleepScreen;
+  margin_ = read->margin;
   light_ = read->light;
   warmth_ = read->warmth;
   vibration_ = read->vibration;
@@ -53,6 +55,9 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
       .Text(layout::JustificationName(read->justification))
       .Text("; asleep, ")
       .Text(SleepScreenName(read->sleepScreen));
+  if (read->margin) {
+    line.Text("; margin ").Number(*read->margin).Text(" px");
+  }
   if (read->light) {
     line.Text("; the light at ").Number(*read->light);
   }
@@ -99,6 +104,7 @@ void SettingsKeeper::Save(ReaderSettings now) noexcept {
     now.justification = saved_ ? saved_->justification : layout::Justification::kRagged;
   }
   now.sleepScreen = sleepScreen_;
+  now.margin = margin_;
   now.light = light_;
   now.warmth = warmth_;
   now.vibration = vibration_;

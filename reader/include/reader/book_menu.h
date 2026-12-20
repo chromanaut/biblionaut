@@ -34,6 +34,7 @@
 //     Size              the sizes the fonts image has, by name: smallest,
 //                       small, medium, large, largest
 //     Alignment         left, as in the book, justified
+//     Margins           a slider for the inset on all four sides, in pixels
 //   Sleep screen        the book's cover, a band over the page, a plain page
 //   Light               on a device with a front light: a page with a slider
 //                       for its brightness, and one for its warmth where the
@@ -96,6 +97,8 @@ class BookMenu final : private MenuSource {
     // The sizes that the fonts image has, in pixels, smallest first.
     std::span<const std::uint16_t> sizes;
     layout::Justification justification = layout::Justification::kRagged;
+    std::uint16_t margin = 0;
+    std::uint16_t mostMargin = 0;
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;
     // How many entries the open book's table of contents has, and which of
@@ -121,6 +124,7 @@ class BookMenu final : private MenuSource {
     // Whether the fonts image has a face to lay out text of `kind` in.
     virtual bool MenuHasKind(draw::FaceRole kind) const noexcept = 0;
     virtual void MenuChooseSize(std::uint16_t size) noexcept = 0;
+    virtual void MenuChooseMargin(std::uint16_t margin) noexcept = 0;
     // Returns false if the screen could not lay out text in `kind`, and
     // left the choice as it was.
     virtual bool MenuChooseKind(draw::FaceRole kind) noexcept = 0;
@@ -295,7 +299,7 @@ class BookMenu final : private MenuSource {
   // page and of the light's, which has Warmth only where the light has two
   // colors.
   enum class Page : std::uint8_t { kNone, kText, kLight };
-  enum TextRow : std::uint8_t { kTypefaceRow, kSizeRow, kAlignmentRow, kTextRows };
+  enum TextRow : std::uint8_t { kTypefaceRow, kSizeRow, kAlignmentRow, kMarginRow, kTextRows };
   enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
   // Opens `page`, with its first `count` controls.
   void OpenPage(Page page, std::size_t count) noexcept;

@@ -75,7 +75,7 @@ void Shell::ListBooks() noexcept {
 
 void Shell::EnterLibrary() noexcept {
   view_ = View::kLibrary;
-  library_.Enter(!shelf_.Name().empty(), book_.Margin(), book_.Touched(), book_.ButtonRow());
+  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), book_.Touched(), book_.ButtonRow());
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
   }

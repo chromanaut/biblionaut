@@ -325,7 +325,8 @@ RowSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows,
     top = PlaceRow(panel, look, rows[index], top, frame.mark && index == mark, spots, !frame.hints);
   }
   if (!sample.text.empty()) {
-    text_.PlaceParagraph(panel, sample.text, sample.page, look.line, top + look.plain.lineHeight, bottom - look.pad);
+    const Room preview = sample.margin ? Room{.left = *sample.margin, .right = look.width - *sample.margin} : look.line;
+    text_.PlaceParagraph(panel, sample.text, sample.page, preview, top + look.plain.lineHeight, bottom - look.pad);
   }
   return spots;
 }

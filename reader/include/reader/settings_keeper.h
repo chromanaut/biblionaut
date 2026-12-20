@@ -17,7 +17,7 @@ namespace bn::reader {
 // it did. The viewer reads them and ReadingProgress coordinates saves.
 //
 // It holds the settings that nothing else in the viewer holds: what the screen
-// shows while the device sleeps, the light's position and warmth, and whether
+// shows while the device sleeps, the saved margin, the light levels and whether
 // a touch buzzes the vibration motor. The viewer passes the size, the
 // typeface, the alignment and the book in force to each save.
 //
@@ -45,6 +45,10 @@ class SettingsKeeper {
   // below.
   void Chosen() noexcept { known_ = true; }
   void ChooseSleepScreen(SleepScreen screen) noexcept;
+  void ChooseMargin(std::uint16_t margin) noexcept {
+    margin_ = margin;
+    known_ = true;
+  }
   void ChooseLight(std::uint8_t position) noexcept;
   void ChooseWarmth(std::uint8_t warmth) noexcept;
   void ChooseVibration(bool on) noexcept;
@@ -71,6 +75,9 @@ class SettingsKeeper {
   SettingsFile file_;
   // The settings as the card has them, once they have been read or saved.
   std::optional<ReaderSettings> saved_;
+  // Keep the original margin when another device limits it or the
+  // application supplies a temporary override.
+  std::optional<std::uint16_t> margin_;
   // The light's position and warmth, kept even on a device without a light,
   // or with a light of one color, for a card that moves between devices.
   std::optional<std::uint8_t> light_;

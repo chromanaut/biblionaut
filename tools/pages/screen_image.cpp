@@ -15,6 +15,7 @@
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_menu.h"
+#include "reader/book_viewer.h"
 #include "reader/glyph_panel.h"
 #include "reader/library_screen.h"
 #include "reader/menu.h"
@@ -81,13 +82,16 @@ class SteadyLight final : public core::Light {
 // and has chosen nothing else.
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
-  explicit MenuOwner(const ScreenSource& source) : source_(source) {}
+  MenuOwner(const ScreenSource& source, const reader::GlyphPanel& panel)
+      : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   reader::BookMenu::Chosen MenuChosen() const noexcept override {
     return {.kind = source_.kind,
             .size = source_.setting.Size(),
             .sizes = source_.setting.Steps(),
             .justification = source_.justification,
+            .margin = source_.margin,
+            .mostMargin = mostMargin_,
             .entries = kEntries.size(),
             .entry = kOpenEntry};
   }
@@ -95,6 +99,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
     return source_.fonts.Nearest(kind, 0, source_.setting.Size()).Valid();
   }
   void MenuChooseSize(std::uint16_t size) noexcept override { static_cast<void>(size); }
+  void MenuChooseMargin(std::uint16_t margin) noexcept override { static_cast<void>(margin); }
   bool MenuChooseKind(draw::FaceRole kind) noexcept override { return kind == source_.kind; }
   void MenuChooseJustification(layout::Justification justification) noexcept override {
     static_cast<void>(justification);
@@ -110,6 +115,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
 
  private:
   const ScreenSource& source_;
+  std::uint16_t mostMargin_;
 };
 
 // What the code that draws a screen works with.
@@ -122,7 +128,7 @@ struct Drawing {
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
 // draws what it shows then.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
-  MenuOwner owner(drawing.source);
+  MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   SteadyLight light;
   reader::BookMenu menu(owner, drawing.desk.Stream());
   if (drawing.source.light) {

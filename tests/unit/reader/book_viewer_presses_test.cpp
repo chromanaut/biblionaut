@@ -571,7 +571,7 @@ TEST(BookViewer, LaysTextOutOnceForTheChoicesMadeOnTheTextPageBetweenTwoDrawings
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Text"}, true));
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Text");
-  EXPECT_TRUE(fixture.Said("book: menu: Text: Serif, Large, Left, the mark on 1")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Text: Serif, Large, Left, margin 24 px, the mark on 1")) << fixture.AllLines();
   const std::size_t shown = fixture.LinesThatBegin("book: menu: Text: ").size();
   // Presses that come while the panel refreshes count at once: the typeface,
   // and then Size, marked and lowered.
@@ -586,7 +586,7 @@ TEST(BookViewer, LaysTextOutOnceForTheChoicesMadeOnTheTextPageBetweenTwoDrawings
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: Text: ").size(), shown + 2) << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: menu: Text: Sans, Small, Left, the mark on 2")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Text: Sans, Small, Left, margin 24 px, the mark on 2")) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin("book: laid out in the ").size(), 2U) << fixture.AllLines();
   // No page of the book is laid out until the menu closes.
   EXPECT_EQ(fixture.viewer->Shown(), 1U);

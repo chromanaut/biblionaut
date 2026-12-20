@@ -23,6 +23,8 @@ namespace bn::reader {
 struct TextSample {
   std::string_view text = "";
   ScreenText::PageSetter page = {};
+  // The sample follows the reading margin while the controls stay in place.
+  std::optional<std::uint16_t> margin = std::nullopt;
 };
 
 // Draws the pages of a screen's own, each placed in a glyph panel

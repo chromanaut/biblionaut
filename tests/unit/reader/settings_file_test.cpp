@@ -68,6 +68,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   settings.light = 40;
   settings.vibration = false;
   settings.warmth = 70;
+  settings.margin = 300;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -84,8 +85,9 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[273], 41);  // The light's position, plus one.
   EXPECT_EQ(bytes[274], 1);   // The vibration off.
   EXPECT_EQ(bytes[275], 71);  // The light's warmth, plus one.
+  EXPECT_EQ(U16(bytes, 276), 301U);
   for (std::size_t i = 34; i < 508; ++i) {
-    if (i < 273 || i > 275) {
+    if (i < 273 || i > 277) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -174,6 +176,23 @@ TEST(SettingsFile, KeepsTheVibrationOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   EXPECT_EQ(read->vibration, std::nullopt);
   settings.vibration.reset();
   EXPECT_EQ(read, settings);
+}
+
+TEST(SettingsFile, DistinguishesZeroMarginFromOldOrInvalidSettings) {
+  SettingsFixture fixture;
+  ReaderSettings settings = Settings(1, FaceRole::kSans, Justification::kJustified, "/books/a.epub");
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  EXPECT_EQ(U16(fixture.OnCard(), 276), 0U);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  Bytes bytes = fixture.OnCard();
+  bytes[277] = 255;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  settings.margin = 0;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  EXPECT_EQ(U16(fixture.OnCard(), 512 + 276), 1U);
 }
 
 TEST(SettingsFile, KeepsTheLightsWarmthFromNoneToItsMostAndReadsAnyOtherByteAsNone) {

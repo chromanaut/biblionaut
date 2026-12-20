@@ -153,21 +153,19 @@ It differs in these:
 
 - **The controller's memory has 600 rows,** of which the glass shows the first 552.
   When it starts the panel, the driver fills all 600 rows of both planes with white; it writes only the first 552 after that.
-- **A fast refresh** lasts 38 frames, of about 12 ms each.
-  It drives a pixel that changes toward its new color for 36 frames, drives a pixel that stays black toward black again, and leaves a pixel that stays white alone.
-  Its tables are the maker's, except that the maker's table for the common electrode lasts 50 frames, the last 14 of which drive nothing.
-  On an A4 Lite, pages drawn with 38 frames looked the same as pages drawn with 50.
+- **A fast refresh** lasts 18 frames.
+  For 16 frames it drives changed pixels toward their new color, reinforces black and leaves white alone.
+  The final two frames let the panel rest.
 - **A half refresh** lasts 62 frames, which drive every pixel away from its new color and then back toward it.
   Its tables are the maker's for a pixel that keeps its color, applied to every pixel, so it depends on the new image alone, as `PlanePanel` requires of a half refresh.
   The maker's bank drives a pixel that changes toward its new color only, which is correct only while the old image holds what the panel shows.
   Where a page of text was before, a large black area drawn by a half refresh shows the text faintly.
 - **A full refresh** lasts 118 frames: before the half refresh's frames, it drives every pixel to the other color and back, 24 frames each way.
   On an A4 Lite, it left no trace of a page of text in a large black area.
-- **The gray pass is this project's own.**
-  It drives each gray pixel toward white for 12 frames, lets it rest, and then drives it toward black: 2 frames after 4 at rest for a dark gray, and 1 frame after 10 at rest for a light gray.
-  It leaves every other pixel alone.
-  Grays drawn from white this way showed about half the grain of grays lightened from black, and nothing of the page before.
-  In photographs of an A4 Lite's panel, the dark gray measured 0.32 to 0.39 of the way from black to white and the light gray 0.68, where patches dithered to a third and to two thirds measured 0.26 to 0.29 and 0.60 to 0.64.
+- **The gray pass** lasts seven frames after a fast, half or full refresh that needs grays.
+  The first pass draws both grays as black.
+  The second pass drives light gray toward white for the first three frames and dark gray for frames four and five.
+  It leaves other pixels alone.
 - **The edge around the picture** is driven by a half or a full refresh as a pixel that goes from black to white, and left alone by a fast refresh and the gray pass.
   On an A4 Lite, it stays white.
 - **The interrupt for the end of a BUSY period fires as a refresh begins.**
@@ -182,17 +180,32 @@ It differs in these:
 The driver sets the common electrode's voltage to the value that the maker's firmware sets on every unit, although the best value differs a little from one panel to another.
 It does not read its planes back, so the plane check cannot compare them with what `PlanePanel` believes they hold ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
 
+### Page turn timing
+
+A side-by-side test used the same prepared text page on both readers.
+The times include switching the drive voltages on, the fast refresh, preparing the gray planes, the gray pass and switching the voltages off.
+They exclude preparing the first plane and restoring the old plane.
+
+| Reader | 38 + 25 frames | 18 + 7 frames |
+|---|---:|---:|
+| A4 | 1,197 ms | 710 ms |
+| A4 Lite | 1,112 ms | 664 ms |
+
+The tester preferred the seven-frame gray pass in all four comparisons against the 18-frame and 25-frame passes, including after swapping the settings between devices.
+The seven-frame pass also changes how the grays are made.
+Illustration tones and ghosting over many page turns still need evaluation.
+
 The times below were measured on an A4 Lite with this driver, in the book viewer, each from its own span in the trace.
-A test program timed the two writes with the same code:
+A test program timed the two writes with the same code.
 
 | Step | Time |
 |---|---|
 | Starting the panel: its reset, its set-up, and both planes filled with white | 209 ms |
 | Drive voltages switched on | 40 ms |
-| A fast refresh | 530 ms |
+| A fast refresh | 293 ms |
 | A half refresh | 814 ms |
 | A full refresh | 1,478 ms |
-| The gray pass | 375 ms |
+| The gray pass | 162 ms |
 | Drive voltages switched off | 47 ms |
 | Writing a whole plane in rows | 25.6 ms |
 | Writing a whole plane in 96 windows one byte wide | 46.7 ms |

@@ -7,7 +7,7 @@ The [X4 Classic](#xteink-x4-classic), [X4 Pro](#xteink-x4-pro) and [other simila
 - [Install the reader on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3)
 - [Select another board and enable its panel](building.md#other-boards)
 - [Compare hardware support](#what-the-firmware-drives-on-each-device)
-- [Simulate an X4, X3 or T5 on the desktop](panel-and-buttons.md#desktop-simulation)
+- [Simulate an X4, X3, T5, A4 or A4 Lite on the desktop](panel-and-buttons.md#desktop-simulation)
 
 ## The devices it runs on
 
@@ -43,7 +43,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
-| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | No |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | Yes, panel, buttons, screen touch and PSRAM on both |
 
 The [book viewer](book-viewer.md#open-a-book) imports EPUBs on the device as you read.
 For batch preparation, use [`bn-bundle` on a computer](book-viewer.md#optional-pre-import) or the [import check on the device](import-check.md).

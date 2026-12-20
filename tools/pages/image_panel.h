@@ -27,6 +27,7 @@ struct ImagePanel {
   std::uint16_t width = 0;
   std::uint16_t height = 0;
   std::uint32_t levels = 4;
+  std::uint16_t cornerRadius = 0;
 };
 
 // What the panel shows, and the list that the glyph panel made it from.

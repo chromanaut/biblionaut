@@ -346,6 +346,10 @@ void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRe
     // back a device's planes after a switch-off made as part of a refresh.
     newIs_ = 0;
   }
+  // A gray pass directly after a monochrome pass shares its power cycle.
+  if (!powered_) {
+    durationUs += device_.times.powerOnUs;
+  }
   powered_ = !powerOff;
   const std::uint64_t now = clock_.NowUs();
   refresh.startUs = now;

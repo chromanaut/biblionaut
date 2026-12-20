@@ -79,14 +79,14 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
   It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern), and a lift event there 80 ms later, or as many milliseconds later as a third field gives.
   `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
-  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3 and 1.1 s on a T5.
-- `BN_DEVICE` names the simulated device: `x4`, which is the default, `x3` or `t5`.
-  The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5 has 8 MB ([Import memory budgets](memory-budgets.md)).
+  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 1.1 s on a T5, 1.6 s on an A4 and 1.5 s on an A4 Lite.
+- Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4` or `a4lite`.
+  The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5 and both A4 models have 8 MB ([Import memory budgets](memory-budgets.md)).
 
 Each device's profile describes, in one place, which parts of that device the desktop simulates (`hw/desktop/device_profile.h`):
 
-- the panel's size;
-- how long each kind of refresh takes, and how long switching off takes;
+- the panel's size and corner radius for layout;
+- how long each kind of refresh takes, including any time spent switching the panel on and off;
 - which way the panel is turned for reading;
 - how many levels the panel shows;
 - which buttons the device has, on which edges, and where along them, and whether four of them stand in a row below the page, which the reader's menu labels (`hw::HasButtonRow()`);
@@ -105,9 +105,13 @@ There, a fast refresh drives only the pixels whose level in the new image differ
 The X4's times were measured on an X4, except the gray pass's, which is derived: the measured time of the pass and the switch-off after it, minus the switch-off's time.
 The X3's times were measured on an X3 with this project's driver, except the gray pass's, which was timed separately from the driver, with the same LUTs.
 The T5's times were measured on a T5 in the book viewer.
+The [A4 and A4 Lite](eegoreada4.md#the-panel) use their own measured times with 18 frames for a fast refresh and 7 for the gray pass.
+The two passes share one power-up.
+The A4's half refresh time is an estimate from the Lite's, scaled by the ratio of their full refresh times.
 The buttons' positions along the edges are approximate.
 The number of grays is a property of each panel: the drawing code draws in 256 levels and dithers to as many levels as the panel shows.
-The X4, the X3 and the T5 each show four levels: the X4 and the X3 reach them with a gray pass, and the T5 within a single refresh.
+All five simulated devices show four levels.
+The X4, X3 and both A4 models reach them with a gray pass, and the T5 within a single refresh.
 The simulated panel keeps a level for each pixel and shows the levels in the window.
 It saves its picture at one bit per pixel while it shows only black and white, and at two bits per pixel once it shows grays.
 
@@ -143,8 +147,9 @@ The window places the buttons where the device's profile puts them.
 On an X4 held for reading, Back, Confirm, Left and Right are in a row under the panel, and Power, Up and Down run down the right edge (`hw/desktop/device_layout.h`).
 An X3 has the same four buttons under its panel, Power on the top edge at the right, and one button on each side near the top: Up on the left edge, Down on the right.
 A T5 has the two buttons that its firmware reads on its left edge near the bottom: BOOT, which acts as Right, above the user key, which acts as Left.
+On both A4 models, Up and Down are near the top of the right edge, with Up above Down, and Power is near the right end of the top edge.
 Clicking a button presses it, and holding the mouse button down holds it.
-On a device with a touch panel, as the T5 has, pressing the mouse button on the page is a finger that lands there, dragging the mouse slides it, and releasing the button lifts it, with the move events a device's finger has ([The buttons and touch](t5.md#the-buttons-and-touch)).
+On the T5, A4 and A4 Lite, pressing the mouse button on the page is a finger that lands there, dragging the mouse slides it, and releasing the button lifts it, with the move events a device's finger has ([The buttons and touch](t5.md#the-buttons-and-touch)).
 Dragged off the panel, the finger stays at the nearest place on it.
 The keyboard presses the buttons too, for the buttons the device has:
 

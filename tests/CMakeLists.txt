@@ -407,16 +407,22 @@ add_test(
     -DDEVICE=x3
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
 
-# The desktop simulating a T5: touches on its page turn the page, and a
-# fast refresh of its panel of levels leaves the panel showing what a half
-# refresh then shows.
-add_test(
-  NAME e2e.T5Touch
-  COMMAND ${CMAKE_COMMAND}
-    -DAPP=$<TARGET_FILE:biblionaut-desktop>
-    -DTOOL=$<TARGET_FILE:bn-trace>
-    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/t5_touch.cmake)
+# Check page turns, the swipe menu and a redraw on each touch panel.
+function(add_touch_test name device png_size)
+  add_test(
+    NAME e2e.${name}Touch
+    COMMAND ${CMAKE_COMMAND}
+      -DAPP=$<TARGET_FILE:biblionaut-desktop>
+      -DTOOL=$<TARGET_FILE:bn-trace>
+      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
+      -DDEVICE=${device}
+      -DPNG_SIZE=${png_size}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_touch.cmake)
+endfunction()
+# Width and height as two big-endian integers in the PNG header.
+add_touch_test(T5 t5 000003c00000021c)  # 960 by 540
+add_touch_test(A4 a4 0000030000000228)  # 768 by 552
+add_touch_test(A4Lite a4lite 0000030000000228)
 
 # The Power button on the desktop: the device goes to sleep, and wakes into
 # a new run.

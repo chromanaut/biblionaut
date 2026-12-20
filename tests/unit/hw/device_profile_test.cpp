@@ -26,6 +26,8 @@ TEST(DeviceProfile, FindsEachDeviceByItsName) {
   }
   EXPECT_EQ(FindDevice("x4"), &X4());
   EXPECT_EQ(FindDevice("t5"), &T5());
+  EXPECT_EQ(FindDevice("a4"), &bn::hw::A4());
+  EXPECT_EQ(FindDevice("a4lite"), &bn::hw::A4Lite());
   EXPECT_EQ(FindDevice("X4"), nullptr);
   EXPECT_EQ(FindDevice(""), nullptr);
   EXPECT_EQ(FindDevice("x9"), nullptr);
@@ -121,9 +123,27 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 
-TEST(DeviceProfile, DescribesOnlyTheT5WithATouchPanelAndALevelPanel) {
+TEST(DeviceProfile, DescribesTheEegoreadButtonsAndMemory) {
+  for (const DeviceProfile* device : {&bn::hw::A4(), &bn::hw::A4Lite()}) {
+    SCOPED_TRACE(device->name);
+    ASSERT_EQ(device->buttons.size(), 3u);
+    EXPECT_EQ(device->buttons[0].button, bn::core::Button::kUp);
+    EXPECT_EQ(device->buttons[1].button, bn::core::Button::kDown);
+    EXPECT_EQ(device->buttons[2].button, bn::core::Button::kPower);
+    EXPECT_EQ(device->buttons[0].edge, Edge::kRight);
+    EXPECT_EQ(device->buttons[1].edge, Edge::kRight);
+    EXPECT_LT(device->buttons[0].start, device->buttons[1].start);
+    EXPECT_EQ(device->buttons[2].edge, Edge::kTop);
+    EXPECT_FALSE(device->buttonRow);
+    EXPECT_EQ(device->heapPsramBytes, 8388608u);
+    EXPECT_EQ(device->fontPages, 370u);
+  }
+}
+
+TEST(DeviceProfile, DescribesTouchAndPanelKindIndependently) {
   for (const DeviceProfile& device : Devices()) {
-    EXPECT_EQ(device.touch, &device == &T5()) << device.name;
+    EXPECT_EQ(device.touch, &device == &T5() || &device == &bn::hw::A4() || &device == &bn::hw::A4Lite())
+        << device.name;
     EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
   }
 }

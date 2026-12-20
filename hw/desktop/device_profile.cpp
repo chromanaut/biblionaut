@@ -47,7 +47,29 @@ constexpr std::array<ButtonSpot, 2> kT5Buttons = {{
     {.button = core::Button::kLeft, .label = "Left", .edge = Edge::kLeft, .start = 830, .length = 110},
 }};
 
-constexpr std::array<DeviceProfile, 3> kDevices = {{
+// Approximate positions in reading orientation.
+constexpr std::array<ButtonSpot, 3> kA4Buttons = {{
+    {.button = core::Button::kUp, .label = "Up", .edge = Edge::kRight, .start = 150, .length = 90},
+    {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 250, .length = 90},
+    {.button = core::Button::kPower, .label = "Power", .edge = Edge::kTop, .start = 408, .length = 84},
+}};
+
+constexpr DeviceProfile Eegoread(const char* name, PanelTimes times) noexcept {
+  return {.name = name,
+          .panel = {.width = 768, .height = 552, .cornerRadius = 64},
+          .turn = ReadingTurn::kClockwise,
+          .levels = 4,
+          .planes = hw::PlaneKeeping::kCopying,
+          .times = times,
+          .buttons = kA4Buttons,
+          .touch = true,
+          // The S3 has 512 mapping pages. PSRAM takes 128 and the reader
+          // maps 11 pages of instructions and 3 of constants.
+          .fontPages = 370,
+          .heapPsramBytes = 8388608};
+}
+
+constexpr std::array<DeviceProfile, 5> kDevices = {{
     {.name = "x4",
      .panel = {.width = 800, .height = 480},
      // The panel's rows run across the device when it is turned a
@@ -135,6 +157,20 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
      .fontPages = 376,
      // As the T5's firmware finds it at start: 8 MB.
      .heapPsramBytes = 8388608},
+    // BUSY spans in the book viewer with the 18 + 7 frame tables. The
+    // A4's half refresh is scaled from the Lite by their full refresh times.
+    Eegoread("a4", {.fullRefreshUs = 1'603'000,
+                    .halfRefreshUs = 883'000,
+                    .fastRefreshUs = 318'000,
+                    .grayRefreshUs = 176'000,
+                    .powerOffUs = 51'000,
+                    .powerOnUs = 43'000}),
+    Eegoread("a4lite", {.fullRefreshUs = 1'478'000,
+                        .halfRefreshUs = 814'000,
+                        .fastRefreshUs = 293'000,
+                        .grayRefreshUs = 162'000,
+                        .powerOffUs = 47'000,
+                        .powerOnUs = 40'000}),
 }};
 
 const DeviceProfile& Chosen() noexcept {
@@ -165,6 +201,10 @@ const DeviceProfile& X4() noexcept { return kDevices[0]; }
 const DeviceProfile& X3() noexcept { return kDevices[1]; }
 
 const DeviceProfile& T5() noexcept { return kDevices[2]; }
+
+const DeviceProfile& A4() noexcept { return kDevices[3]; }
+
+const DeviceProfile& A4Lite() noexcept { return kDevices[4]; }
 
 std::span<const DeviceProfile> Devices() noexcept { return kDevices; }
 

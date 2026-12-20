@@ -599,6 +599,42 @@ TEST(SimDisplay, SimulatesTheX3sPanelSizePlaneCopyingAndRefreshTimes) {
   EXPECT_FALSE(display.Busy());
 }
 
+TEST(SimDisplay, EegoreadPowersUpOnceForBothPasses) {
+  for (const auto* device : {&bn::hw::A4(), &bn::hw::A4Lite()}) {
+    SCOPED_TRACE(device->name);
+    bn::test::FakeClock clock;
+    SimDisplay display(clock, *device, "");
+    EXPECT_EQ(display.Size().width, 768u);
+    EXPECT_EQ(display.Size().height, 552u);
+    EXPECT_EQ(display.Size().cornerRadius, 64u);
+    EXPECT_EQ(display.ReadingTurn(), bn::core::PanelTurn::kClockwise);
+    EXPECT_EQ(display.Levels(), 4u);
+    EXPECT_EQ(display.PlanesKept(), bn::hw::PlaneKeeping::kCopying);
+    ASSERT_TRUE(display.Start());
+
+    const auto& times = device->times;
+    ASSERT_GT(times.powerOnUs, 0u);
+    std::vector<std::uint8_t> row(display.Size().RowBytes(), 0);
+    ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, row));
+    ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
+    clock.now = times.powerOnUs + times.fastRefreshUs - 1;
+    EXPECT_TRUE(display.Busy());
+    ++clock.now;
+    EXPECT_FALSE(display.Busy());
+    EXPECT_EQ(display.Plane(DisplayPlane::kOld).front(), 0);
+
+    std::ranges::fill(row, 0xFF);
+    ASSERT_TRUE(display.WriteRows(DisplayPlane::kOld, 0, row));
+    ASSERT_TRUE(display.StartGrayRefresh(AfterRefresh::kPowerOff));
+    clock.now += times.grayRefreshUs + times.powerOffUs - 1;
+    EXPECT_TRUE(display.Busy());
+    ++clock.now;
+    EXPECT_FALSE(display.Busy());
+    EXPECT_FALSE(display.Powered());
+    EXPECT_EQ(display.ShownLevels().front(), 2);
+  }
+}
+
 TEST(SimDisplay, AcceptsNothingWhileItIsBusy) {
   SimFixture fixture;
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);

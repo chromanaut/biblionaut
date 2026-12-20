@@ -11,6 +11,20 @@ Both models support [single-finger touch and the Home sensor](#touch) alongside 
 The maker publishes no schematic.
 The pins and parts in this document are those of FreeInk's notes on the A4, checked against what the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite (`THIRD_PARTY.md`).
 
+## Try the desktop simulator
+
+After [building the window](panel-and-buttons.md#a-window-on-the-desktop), run either model with the following commands.
+
+```
+BN_DEVICE=a4 ./build/window/app/desktop/biblionaut-desktop --window
+BN_DEVICE=a4lite ./build/window/app/desktop/biblionaut-desktop --window
+```
+
+Click or drag on the page to simulate a finger, or click Up, Down and Power on the edges.
+The window shows the whole 552 by 768 rectangle, including the corners the housing covers.
+The reader uses the same 64-pixel corner radius for layout as the hardware.
+The desktop omits the Home sensor and the A4's front light.
+
 ## The board's parts
 
 On I2C (GPIO 2 for data, 1 for the clock):

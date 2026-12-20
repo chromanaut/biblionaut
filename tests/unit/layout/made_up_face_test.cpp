@@ -36,6 +36,22 @@ TEST(MadeUpFace, MakesEachStyleFourWiderThanTheOneBefore) {
   EXPECT_EQ(MadeUpFace::HyphenWidth(1), 26);
 }
 
+TEST(MadeUpFace, MeasuresEachCharacterInAPicturesStyleAsWideAsTheStyleStates) {
+  const std::uint16_t picture = bn::layout::PictureStyle(57);
+  EXPECT_EQ(MadeUpFace::CharacterWidth('\x1A', picture), 57);
+  EXPECT_EQ(MadeUpFace::CharacterWidth('\xCC', picture), 57);
+  EXPECT_EQ(MadeUpFace::CharacterWidth('\xA9', picture), 0);
+  MadeUpFace face;
+  EXPECT_EQ(face.SpaceWidth(picture), 18);
+  EXPECT_EQ(MadeUpFace::HyphenWidth(picture), 0);
+  const std::array<std::uint8_t, 2> ends = {1, 3};
+  std::array<std::uint16_t, 2> widths{};
+  std::array<std::uint16_t, 2> hyphens{};
+  face.Measure("\x1A\x1A\x80", picture, ends, widths, hyphens);
+  EXPECT_EQ(widths, (std::array<std::uint16_t, 2>{57, 57}));
+  EXPECT_EQ(hyphens, (std::array<std::uint16_t, 2>{0, 0}));
+}
+
 TEST(MadeUpFace, MeasuresEachPieceOfAWordAndCountsTheBytes) {
   MadeUpFace face;
   // "hyph" "en" "ation": 4 + 2 + 5 bytes.

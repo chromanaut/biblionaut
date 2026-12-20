@@ -14,6 +14,7 @@
 #include "hyphen_patterns.h"
 #include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
+#include "layout/paragraph_setter.h"
 
 namespace {
 
@@ -556,6 +557,38 @@ TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   EXPECT_EQ(setting.PictureHeight(block, {}), 100);
   const StyleLength less{.em = -64, .px = 0, .percent = 0};
   EXPECT_EQ(setting.PictureHeight(block, {.height = less}), 100);
+}
+
+TEST(MadeUpSetting, SizesAPictureAmongTheWordsAsTheBookShowsItWithinItsLineAndItsRoom) {
+  MadeUpSetting setting({}, kNoSpacingLimits);  // A page 440 pixels wide, and lines 20 high.
+  SegmentBlock block;
+  // As high as the book shows it, whatever the run's style, and as wide as
+  // that makes it, in quarters of a pixel.
+  const SegmentPicture cross{.number = 1, .width = 14, .height = 14, .sized = true};
+  bn::layout::InlinePicture fitted = setting.MeasureInline(block, {.file = &cross}, 3);
+  EXPECT_TRUE(fitted.drawn);
+  EXPECT_EQ(fitted.style, bn::layout::PictureStyle(4 * 14));
+  EXPECT_EQ(fitted.height, 14);
+  // No higher than its line.
+  const SegmentPicture tall{.number = 1, .width = 10, .height = 28, .sized = true};
+  fitted = setting.MeasureInline(block, {.file = &tall}, 0);
+  EXPECT_EQ(fitted.height, 20);
+  EXPECT_EQ(fitted.width, 7);
+  // No wider than the narrower of the block's first line and its other
+  // lines: here a first line of 1760 - 1360 quarters, 100 pixels.
+  const SegmentPicture band{.number = 1, .width = 160, .height = 10, .sized = true};
+  EXPECT_EQ(setting.MeasureInline(block, {.file = &band}, 0).width, 160);
+  block.style.indent = {.em = 0, .px = 2 * 1360, .percent = 0};
+  fitted = setting.MeasureInline(block, {.file = &band}, 0);
+  EXPECT_EQ(fitted.width, 100);
+  EXPECT_EQ(fitted.height, 6);
+  // A drop cap replaces the indent and leaves 120 pixels beside it.
+  EXPECT_EQ(setting.MeasureInline(block, {.file = &band, .besideRoom = 480}, 0).width, 120);
+  // In a cell, no wider than its room less the indent.
+  block.style.indent = {.em = 0, .px = 2 * 40, .percent = 0};
+  EXPECT_EQ(setting.MeasureInline(block, {.file = &band, .cellRoom = 400}, 0).width, 90);
+  // A picture whose size is not known is not drawn.
+  EXPECT_FALSE(setting.MeasureInline(block, {.height = {.em = 0, .px = 80, .percent = 0}}, 0).drawn);
 }
 
 }  // namespace

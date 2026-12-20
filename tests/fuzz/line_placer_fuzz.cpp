@@ -9,12 +9,14 @@
 //            bits 2 to 7:  the extra width, in pixels, that justifies the
 //                          line
 //
-//   then the line's text. Six bytes in it are not text: 1, 2 and 3 put
+//   then the line's text. Seven bytes in it are not text: 1, 2 and 3 put
 //   what follows in the serif, in its italic and in a style that has no face
-//   of its own, and 4, 5 and 6 give the style they stand in letter spacing,
-//   of 3, -2 and -30 pixels, for the whole line. A byte of 0 is not text
-//   either: the target passes the text to the placer in pieces, cut at each
-//   0. The target drops text past
+//   of its own; 4, 5 and 6 give the style they stand in letter spacing, of 3,
+//   -2 and -30 pixels, for the whole line; and 7 puts what follows in a style
+//   that stands for a picture among the words, 3 to 31 pixels wide by how
+//   much text comes before it. A byte of 0 is not text either: the target
+//   passes the text to the placer in pieces, cut at each 0. The target drops
+//   text past
 //   kMostText bytes. It passes the text with marks that change every few
 //   bytes, which it computes from each byte's position, and also cuts the
 //   text where the marks change.
@@ -35,14 +37,16 @@
 //         measure finds it when it measures the stretch by itself, and the
 //         placer draws a stretch that is too long to draw as one in the
 //         parts that the header specifies;
-//       - each space is as wide as its style's space;
+//       - each space is as wide as its style's space, and as style 0's in a
+//         picture's style;
 //       - the line includes all of the extra width, if it has a place
 //         between words;
 //       - where a line that ends in a stretch shows a hyphen, the line
 //         includes the width that the measure finds for a hyphen there;
 //   - the pen never moves back, and the placer reports each glyph at the
-//     pen position at that moment: the first glyph at the line's start, in
-//     a line with no space in it, and no glyph past the line's end;
+//     pen position at that moment: the first glyph, or a picture before it,
+//     at the line's start, in a line with no space in it, and no glyph past
+//     the line's end;
 //   - a justified line has the same glyphs as the same line without
 //     justification, each at the same position or further on, moved by no
 //     less than the glyph before it and by no more than the extra width;
@@ -53,9 +57,11 @@
 //     text is cut into pieces;
 //   - the placer reports every pen move: from the line's start to its end,
 //     each starting where the one before ended; one move for each glyph,
-//     after the glyph, from the pen position reported with it; and moves
-//     over spaces that add up to the spaces and the extra width. Each move
-//     has its style's rise, and the moves are the same however the text is
+//     after the glyph, from the pen position reported with it; one move for
+//     each picture, after the picture, from the pen position reported with
+//     it and as far as the picture is wide; and moves over spaces that add
+//     up to the spaces and the extra width. Each move has its style's rise,
+//     none for a picture, and the moves are the same however the text is
 //     cut;
 //   - the marks change nothing about the glyphs or the pen moves, and a
 //     line with one mark throughout carries that mark on every move;
@@ -67,6 +73,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "draw/font.h"
@@ -74,6 +81,7 @@
 #include "fuzz_support.h"
 #include "layout/face_measure.h"
 #include "layout/line_placer.h"
+#include "layout/paragraph_setter.h"
 
 namespace {
 
@@ -153,8 +161,10 @@ class Teller final : public bn::layout::GlyphSink {
     told.push_back({.index = glyph.index, .face = glyph.face, .pen = pen, .rise = rise});
   }
   void OnStep(const Step& step) noexcept override { steps.push_back(step); }
+  void OnPicture(std::int32_t pen, std::uint16_t width) noexcept override { pictures.emplace_back(pen, width); }
   std::vector<Told> told;
   std::vector<Step> steps;
+  std::vector<std::pair<std::int32_t, std::uint16_t>> pictures;
 };
 
 // Whether two lines' moves are the same, with or without their marks.
@@ -206,7 +216,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     } else if (byte <= 3) {
       style = static_cast<std::uint16_t>(byte - 1);
     } else if (byte <= 6) {
-      spacings.at(style) = kSpacings.at(std::size_t{byte} - 4);
+      if (style < spacings.size()) {
+        spacings.at(style) = kSpacings.at(std::size_t{byte} - 4);
+      }
+    } else if (byte == 7) {
+      style = bn::layout::PictureStyle(static_cast<std::uint16_t>(4 * (3 + (text.size() % 29))));
     } else if (text.size() < kMostText) {
       text.push_back(static_cast<char>(byte));
       styles.push_back(style);
@@ -269,12 +283,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       flush();
     }
     // A stretch too long to draw as one goes in parts, with a character in
-    // progress finished first.
+    // progress finished first, and in that character's style.
     if (stretch.size() >= LinePlacer::kMostStretchBytes &&
         (!goesOn || stretch.size() == LinePlacer::kMostStretchBytes + 3)) {
       flush();
     }
-    if (stretch.empty()) {
+    if (stretch.empty() && !goesOn) {
       stretchStyle = styles[at];
     }
     stretch.push_back(ch);
@@ -327,8 +341,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(told.pen >= before && told.pen <= end, "the pen went back, or past the line's end");
     before = told.pen;
   }
-  BN_FUZZ_CHECK(inPieces.told.empty() || places > 0 || inPieces.told[0].pen == kStart,
-                "the first glyph of a line with no space in it is not at its start");
+  // What the line begins with: its first glyph, or a picture before it.
+  const bool pictureFirst =
+      !inPieces.pictures.empty() && (inPieces.told.empty() || inPieces.pictures[0].first <= inPieces.told[0].pen);
+  BN_FUZZ_CHECK(inPieces.told.empty() || places > 0 || inPieces.told[0].pen == kStart ||
+                    (pictureFirst && inPieces.pictures[0].first == kStart),
+                "the first glyph or picture of a line with no space in it is not at its start");
   for (const Told& told : inPieces.told) {
     // The faces are the image's first three, in order.
     const bool own = told.face < 2 && told.rise == kRises[told.face];
@@ -336,34 +354,48 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(own || lent, "a glyph is told of as standing where its style does not");
   }
 
-  // Every pen move, in order, with a glyph's move after the glyph.
+  // Every pen move, in order, with a glyph's move after the glyph and a
+  // picture's after the picture.
   std::int32_t movedTo = kStart;
   std::size_t glyph = 0;
+  std::size_t picture = 0;
   std::uint32_t spaced = 0;
   for (const Step& step : inPieces.steps) {
     BN_FUZZ_CHECK(step.from == movedTo, "a move of the pen does not begin where the one before ended");
     movedTo = step.to;
-    // The style with no face of its own stands where the serif does.
-    BN_FUZZ_CHECK(step.style < kRises.size() && step.rise == kRises[step.style < 2 ? step.style : 0] &&
+    // The style with no face of its own stands where the serif does, and a
+    // picture on the baseline.
+    const bool drawn = bn::layout::IsPictureStyle(step.style);
+    BN_FUZZ_CHECK((drawn ? step.rise == 0 && !step.space
+                         : step.style < kRises.size() && step.rise == kRises[step.style < 2 ? step.style : 0]) &&
                       step.marks <= LinePlacer::kMarks,
                   "a move is told with a style, a rise or marks it cannot have");
     if (step.space) {
       spaced += static_cast<std::uint32_t>(step.to - step.from);
       continue;
     }
+    if (drawn) {
+      BN_FUZZ_CHECK(picture < inPieces.pictures.size() && inPieces.pictures[picture].first == step.from &&
+                        step.to - step.from == inPieces.pictures[picture].second &&
+                        step.to - step.from == bn::layout::PictureWidth(step.style) / FaceMeasure::kUnitsToAPixel,
+                    "a picture's move is not told after it, from where it was told the pen is and as wide as it");
+      ++picture;
+      continue;
+    }
     BN_FUZZ_CHECK(glyph < inPieces.told.size() && inPieces.told[glyph].pen == step.from,
                   "a glyph's move is not told after it, from where it was told the pen is");
     ++glyph;
   }
-  BN_FUZZ_CHECK(movedTo == end && glyph == inPieces.told.size(),
-                "the moves told do not come to the line's end, or a glyph's is missing");
+  BN_FUZZ_CHECK(movedTo == end && glyph == inPieces.told.size() && picture == inPieces.pictures.size(),
+                "the moves told do not come to the line's end, or a glyph's or a picture's is missing");
   BN_FUZZ_CHECK(spaced == spacedBy, "the moves over spaces are not as far as the spaces and the spread");
 
   // The line passed whole, except where its style or its marks change: the
   // same glyphs at the same positions, and the same moves.
   Teller whole;
   BN_FUZZ_CHECK(place({}, whole, marks) == end, "a line ends otherwise when its text is cut otherwise");
-  BN_FUZZ_CHECK(whole.told == inPieces.told, "a line's glyphs are others when its text is cut otherwise");
+  BN_FUZZ_CHECK(whole.told == inPieces.told && whole.pictures == inPieces.pictures,
+                "a line's glyphs or pictures are others when its text is cut otherwise");
   BN_FUZZ_CHECK(SameSteps(whole.steps, inPieces.steps, true),
                 "a line's moves are others when its text is cut otherwise");
 

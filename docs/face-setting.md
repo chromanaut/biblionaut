@@ -99,6 +99,14 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
   A large picture among the words, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.
+- **A small picture among the words is as large beside its text as the book shows it beside a text of 16 pixels** (`MeasureInline()`).
+  The setting scales the size at which the book shows the picture by the size of the face that the text around it is in: a CSS pixel is a sixteenth of that size, so a cross that a book shows 14 pixels high beside its 16 is 26 high beside text of 30.
+  It keeps the picture's shape, and holds it to the block's line height and to the narrower of the block's first line and its other lines, or, in a row of a table laid out side by side, to its cell's room less the first line's indent; where the picture is larger, the setting scales it down.
+  A drop cap replaces the first line's indent.
+  The room beside it limits the width of every picture among the block's words, because the setter receives each picture's width before it chooses the picture's line.
+  The picture stands on the line's baseline where it is no higher than the line is above the baseline, and otherwise reaches down from the line's top (`FitInline()`).
+  The setting returns the picture's size, how far its foot is below the baseline, and a style number that stands for its width ([The paragraph setter](paragraph-setter.md)), which the pager passes to the setter with the picture's byte.
+  A picture whose size the chapter does not record is a character of the text around it, which the face draws as a character it lacks.
 
 - **Where a block's lines are placed**, for the page drawer that draws them.
   A line begins the block's left margin away from the left edge of the page's text.
@@ -332,7 +340,7 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
 
 - **Memory**: about 340 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
   The measure whose faces it sets belongs to the caller, and occupies about 0.9 KB on the device.
-- **Flash**: about 15 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
+- **Flash**: about 16 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
 - **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
   Accepting the reader's choices looks at each face once for each step that it keeps.
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
@@ -359,6 +367,7 @@ The tests check each behavior described above:
 - the hyphenator of a run's language given to the run, none to a run in a language that no hyphenator serves, and none to a heading
 - the widths, heights, spaces and pictures of blocks
 - a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
+- a small picture among the words, sized by the face of the text around it, standing on the baseline or reaching down from the line's top, held to the line's height, to the narrower of the block's first line and its other lines, and to its cell's room less the indent
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 - letter spacing in proportion to a run's step, rounded, limited, and with a number of its own only where it comes to a pixel
 

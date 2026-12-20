@@ -93,10 +93,16 @@ namespace bn::reader {
 // rows those pictures fill. It does not place a picture whose size the chapter
 // does not know, or that the page has no room for, and Left() counts it.
 //
-// What the drawer does not draw yet: a picture among the words of a line, whose
-// place it leaves empty except for the mark a face has for a character it
-// lacks; a drawing, whose place it leaves empty; and the line under or through
-// a drop cap.
+// The drawer draws a picture among the words of a line where the line placer
+// reports it (layout::GlyphSink::OnPicture()), at the size and height that
+// the setting returns for it (layout::FaceSetting::MeasureInline()), which are
+// those that the pager laid it out at. It passes the picture's byte to the
+// placer in the style that the setting returns, as the pager passed it to the
+// setter. A picture whose size the chapter does not record stays a character
+// of the text around it, which the face draws as a character it lacks.
+//
+// What the drawer does not draw yet: a drawing, whose place it leaves empty;
+// and the line under or through a drop cap.
 //
 // Nothing here waits. Step() does one piece of the drawing and returns: it goes
 // to a block by the chapter's index or reads a piece of the chapter, passes the
@@ -237,6 +243,10 @@ class PageDrawer final : private layout::GlyphSink {
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
+  void OnPicture(std::int32_t pen, std::uint16_t width) noexcept override;
+  // Measures a picture among the words that is not on a line of its own, as
+  // the pager measured it, and passes its byte to the placer next.
+  void GiveInline(const epub::SegmentItem& item) noexcept;
   // Draws the line under or through the stretch of the line being placed, if
   // such a stretch is open: `kind` is 0 for under and 1 for through.
   void EndTextLine(std::size_t kind) noexcept;
@@ -272,7 +282,12 @@ class PageDrawer final : private layout::GlyphSink {
   std::uint16_t ownStyle_ = 0;    // the style of a run that specifies none,
   std::uint8_t marks_ = 0;        // whether it is underlined and struck through (kUnderlined, kStruck),
   std::uint32_t characters_ = 0;  // and how many of its characters the drawer has passed.
-  std::string_view text_;         // What is left of the current text item: it lies in the segment reader's page.
+  std::string_view text_;         // What is left of the current text item: it lies in the segment reader's page;
+  std::uint16_t textStyle_ = 0;   // and the style it is passed in.
+  // The picture among the words whose byte the drawer passes, and how it is
+  // drawn.
+  std::uint16_t inlineNumber_ = 0;
+  layout::InlinePicture inline_;
   std::int32_t baseline_ = 0;     // Of the line being placed.
   std::uint16_t lineHeight_ = 0;  // The block's.
   bool blockSeen_ = false;        // The block has had text or a picture.

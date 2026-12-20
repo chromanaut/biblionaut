@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -51,7 +52,7 @@ using bn::test::viewer::Short;
 using bn::test::viewer::TestFaces;
 using bn::test::viewer::TopOfLine;
 
-TEST(BookViewer, DrawsAPictureAmongWordsAsTheMissingGlyphMark) {
+TEST(BookViewer, DrawsAPictureAmongWordsWhoseSizeIsNotRecordedAsTheMissingGlyphMark) {
   Fixture fixture;
   BookBlock block;
   block.pieces = {BookText("xx"), BookPicture(), BookText("xx")};
@@ -65,6 +66,34 @@ TEST(BookViewer, DrawsAPictureAmongWordsAsTheMissingGlyphMark) {
   EXPECT_EQ(glyphs[2].height, 12);
   EXPECT_EQ(glyphs[2].x, 24 + 30);
   EXPECT_EQ(glyphs[3].x, 24 + 30 + 10);
+}
+
+TEST(BookViewer, DrawsASmallPictureAmongTheWordsInItsLineOnTheBaselineOrFromTheLinesTop) {
+  Fixture fixture;
+  // Beside text of 30, a picture that a book shows 8 pixels high is 15 high
+  // (and 16, 30), so the files are made at those sizes and come out as they
+  // are.
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(15, 15)},
+                                          {.name = "OEBPS/b.png", .bytes = LevelsPng(30, 30)}};
+  BookBlock small;
+  small.pieces = {BookText("xx"), BookPicture(0, 8, 8), BookText("xx")};
+  BookBlock high;
+  high.pieces = {BookText("xx"), BookPicture(1, 16, 16), BookText("xx")};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files,
+                                       {{.imported = true, .blocks = {small, high}}}));
+  fixture.Start();
+  fixture.Settle();
+  // Each stands after the two letters of 15, its line's baseline 26 below the
+  // line's top. The first stands on the baseline; the second, higher than the
+  // line is above its baseline, reaches down from the line's top.
+  EXPECT_EQ(PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
+  EXPECT_EQ(PictureTop(fixture, 24 + 30, 30, 30), 24 + 36);
+  // The letters after each picture follow it, and no mark is drawn.
+  const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+  ASSERT_EQ(glyphs.size(), 8U);
+  EXPECT_EQ(glyphs[2].x, glyphs[1].x + 15 + 15);
+  EXPECT_EQ(glyphs[6].x, glyphs[5].x + 15 + 30);
+  EXPECT_TRUE(fixture.Said("book: 2 pictures on the page, ready in ")) << fixture.AllLines();
 }
 
 // Whether the panel is white from `left` to `right` across and `top` to
@@ -229,6 +258,25 @@ TEST(BookViewer, DrawsAPictureThatFitsItsTableCellAtItsOwnSizeBesideTheRowsOther
     EXPECT_EQ(PictureTop(fixture, 24 + 103, 60, 40), kMargin) << among;
     EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 40, 400)) << among;
   }
+}
+
+TEST(BookViewer, DrawsASmallPictureAmongTheWordsOfATableCellNoWiderThanTheCell) {
+  // In the second of two columns of 88 pixels, 103 in, a picture that a book
+  // shows 150 by 10 would be 285 by 19 beside text of 30. The viewer keeps
+  // the row side by side and draws the picture 88 by 6, as wide as the cell,
+  // on the baseline of the cell's line.
+  Fixture fixture;
+  BookBlock cell;
+  cell.pieces = {BookPicture(0, 150, 10)};
+  ShowTableRow(fixture, 88, 6, cell);
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x6: made from a PNG", 0), 0U) << said[0];
+  EXPECT_EQ(PictureTop(fixture, 24 + 103, 88, 6), kMargin + 26 - 6);
+  const auto lines = fixture.viewer->Lines();
+  ASSERT_EQ(lines.size(), 2U);
+  EXPECT_NE(lines[1].room, 0);
+  EXPECT_EQ(lines[1].top, lines[0].top);
 }
 
 TEST(BookViewer, ShowsThePageWithoutAPictureWhoseEpubItCannotFind) {
@@ -620,6 +668,68 @@ void PutBookOfPicture(Fixture& fixture, std::uint16_t width, std::uint16_t heigh
   const std::vector<BookChapter> chapters = {{.imported = true, .blocks = blocks}};
   ASSERT_TRUE(
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+}
+
+TEST(BookViewer, FitsPicturesAmongTheWordsBesideADropCapAndKeepsTheirWidthOnTheNextPage) {
+  // A 40-pixel drop cap and its 10-pixel gap leave 142 of the 192 pixels.
+  // The same band appears beside it and again on a page without the capital.
+  for (const bool rtl : {false, true}) {
+    Fixture fixture;
+    BlockStyle style;
+    style.has = bn::epub::kBlockDirection;
+    style.direction = rtl ? 1 : 0;
+    BookBlock block = DroppingAPicture(40, 60, 0, style);
+    block.pieces = {BookPicture(0, 40, 60), BookPicture(1, 150, 10), BookText("\nxx\nxx\nxx\nxx\nxx\nxx\nxx\nxx\n"),
+                    BookPicture(1, 150, 10), BookText("\nxx\nxx")};
+    const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(40, 60)},
+                                            {.name = "OEBPS/b.png", .bytes = LevelsPng(142, 9)}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files,
+                                         {{.imported = true, .blocks = {block}}}));
+    fixture.Start();
+    fixture.Settle();
+    const auto first = fixture.viewer->Lines();
+    ASSERT_EQ(first.size(), 9U);
+    EXPECT_EQ(first.front().beside, 2);
+    EXPECT_FALSE(first.front().Is(bn::layout::kLineOverfull));
+    EXPECT_EQ(first.front().width, 142U * 4);
+    EXPECT_EQ(PictureTop(fixture, kMargin + (rtl ? 0 : 50), 142, 9), kMargin + 26 - 9) << fixture.AllLines();
+
+    fixture.Go(Button::kDown);
+    const auto next = fixture.viewer->Lines();
+    ASSERT_FALSE(next.empty());
+    EXPECT_EQ(next.front().beside, 0);
+    EXPECT_EQ(next.front().width, 142U * 4);
+    EXPECT_EQ(PictureTop(fixture, kMargin + (rtl ? 50 : 0), 142, 9), kMargin + 26 - 9) << fixture.AllLines();
+  }
+}
+
+TEST(BookViewer, SkipsPictureSizeReadsForEarlierPagesOfTheSameBlock) {
+  // Make the block long enough that the picture directory and the text
+  // near its start do not share the file buffer.
+  Fixture fixture;
+  BookBlock block;
+  for (int i = 0; i < 96; ++i) {
+    block.pieces.push_back(BookPicture(0, 8, 8));
+    block.pieces.push_back(BookText(" xx xx xx xx xx\n"));
+  }
+  PutBookOfPicture(fixture, 8, 8, {block});
+  fixture.Start();
+  fixture.Settle();
+  for (int i = 0; i < 8; ++i) {
+    fixture.Go(Button::kDown);
+  }
+  fixture.storage.reads.clear();
+  fixture.Go(Button::kDown);
+  const auto lines = fixture.viewer->Lines();
+  ASSERT_FALSE(lines.empty());
+  EXPECT_GT(lines.front().begin, 600U);
+  // Allow a trip to the directory and back per line, plus the reads for
+  // positioning the reader. Looking up all preceding pictures takes over 90.
+  const std::string bundle = Fixture::BundleOf("book");
+  const auto count =
+      std::ranges::count_if(fixture.storage.reads, [&](const auto& read) { return read.path == bundle; });
+  EXPECT_GT(count, 0);
+  EXPECT_LE(count, 2 * static_cast<std::ptrdiff_t>(lines.size()) + 4);
 }
 
 TEST(BookViewer, TurnsThePageWithBothCellsOfAStackedPictureAndCaptionInEitherOrder) {

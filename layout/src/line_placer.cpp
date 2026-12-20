@@ -23,6 +23,7 @@ void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, 
   keptStyle_ = 0;
   keptMarks_ = 0;
   lastMarks_ = 0;
+  afterPicture_ = false;
 }
 
 void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t marks) noexcept {
@@ -32,6 +33,7 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
   marks &= kMarks;
   for (const char ch : text) {
     if (ParagraphSetter::IsSpace(ch) || ch == '\n') {
+      afterPicture_ = false;
       Flush(true);
       std::int32_t by = 0;
       if (!inSpace_) {
@@ -47,13 +49,15 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
         by += extra_ + more;
         inSpace_ = true;
       }
+      // A space in a style that stands for a picture is as wide as in style 0.
+      const std::uint16_t spaced = IsPictureStyle(style) ? std::uint16_t{0} : style;
       draw::Glyph space;
-      if (ch != '\n' && measure_->GlyphFor(style, ' ', space)) {
+      if (ch != '\n' && measure_->GlyphFor(spaced, ' ', space)) {
         // As wide as the measure reports a space (FaceMeasure::SpaceWidth()).
-        by += measure_->PenStep(style, space);
+        by += measure_->PenStep(spaced, space);
       }
       if (by != 0) {
-        Move(by, style, marks, true);
+        Move(by, spaced, marks, true);
       }
       continue;
     }
@@ -61,14 +65,31 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
     // A byte that continues a character is in the style the character began
     // in, as in the setter.
     const bool goesOn = core::ContinuesCharacter(ch) && stretchSize_ != 0;
+    if (core::ContinuesCharacter(ch) && (afterPicture_ || (!goesOn && IsPictureStyle(style)))) {
+      // It continues a picture, or begins nothing in a picture's style: no
+      // width, and, as after a picture, no hyphen.
+      afterPicture_ = true;
+      continue;
+    }
+    if (IsPictureStyle(style) && !goesOn) {
+      // A picture: what comes before it is drawn first, and nothing is kerned
+      // with it.
+      Flush(true);
+      sink_->OnPicture(pen_, static_cast<std::uint16_t>(PictureWidth(style) / FaceMeasure::kUnitsToAPixel));
+      Move(PictureWidth(style) / FaceMeasure::kUnitsToAPixel, style, marks, false);
+      lastMarks_ = marks;
+      afterPicture_ = true;
+      continue;
+    }
+    afterPicture_ = false;
     if (!goesOn && stretchSize_ != 0 && style != style_) {
       Flush(true);
     }
     if (stretchSize_ >= kMostStretchBytes && (!goesOn || stretchSize_ == kStretchBufferBytes)) {
       Flush(true);
     }
-    if (stretchSize_ == 0) {
-      style_ = style;
+    if (stretchSize_ == 0 && !goesOn) {
+      style_ = style;  // A byte that continues a character keeps the character's style.
     }
     stretch_[stretchSize_] = ch;
     SetMarks(stretchSize_, marks);
@@ -85,7 +106,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   // The last glyph of a line that ends inside a word, where a hyphen is
   // shown, has the hyphen after it, and is kerned with the hyphen.
   draw::Glyph mark;
-  const bool shown = hyphen && measure_->HyphenGlyph(style_, mark);
+  const bool shown = hyphen && !afterPicture_ && measure_->HyphenGlyph(style_, mark);
   PlaceKept(shown ? &mark : nullptr);
   if (shown) {
     // In the style and with the marks of the text before it.

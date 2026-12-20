@@ -187,7 +187,10 @@ BlockStyle StyleThat(const Says& says) {
 // many lines as hundreds of pixels it is high, and is `droppedWidth` wide plus
 // its own width; one whose size the chapter does not record is not dropped.
 // A picture's line is as high as its file, scaled down in a cell narrower than
-// the file is wide.
+// the file is wide. A picture among the words that does not stand on a line of
+// its own is as wide as its file, plus 10 for each step of its run's style,
+// and no wider than its cell's room; one whose size the chapter does not
+// record is not drawn.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -254,6 +257,26 @@ class Rules final : public BlockSetting {
     return {.height = Pixels(picture.height) != 0 ? Pixels(picture.height) : unknownPicture};
   }
 
+  bn::layout::InlinePicture MeasureInline(const SegmentBlock& /*block*/, const DeclaredPicture& picture,
+                                          std::uint16_t style) noexcept override {
+    ++inlinesAsked;
+    inlineRuns.push_back(style);
+    inlineRooms.push_back(picture.cellRoom);
+    if (picture.file == nullptr || !picture.file->sized) {
+      return {};
+    }
+    int across = picture.file->width + (10 * style);
+    if (picture.besideRoom != 0) {
+      across = std::min<int>(across, picture.besideRoom);
+    } else if (picture.cellRoom != 0) {
+      across = std::min<int>(across, picture.cellRoom);
+    }
+    return {.drawn = true,
+            .style = bn::layout::PictureStyle(static_cast<std::uint16_t>(std::min(across, 65535))),
+            .width = static_cast<std::uint16_t>(std::min(across, 65535)),
+            .height = picture.file->height};
+  }
+
   int width = 1200;  // Of a page's text, in the made-up face's quarters of a pixel.
   std::uint16_t usualLineHeight = 20;
   std::uint16_t unknownPicture = 100;
@@ -275,6 +298,11 @@ class Rules final : public BlockSetting {
   int runsAsked = 0;
   int picturesAsked = 0;
   int droppedPicturesAsked = 0;
+  // How many pictures among the words the pager measured in their lines, the
+  // style of the text around each, and the room of its cell.
+  int inlinesAsked = 0;
+  std::vector<std::uint16_t> inlineRuns;
+  std::vector<std::uint16_t> inlineRooms;
   // Where every block of a chapter has this many characters, how many blocks
   // the pager requested that reported some other number of characters before
   // them.
@@ -1508,6 +1536,52 @@ TEST(ChapterPager, GivesNoMoreThanEightPicturesOfABlockLinesOfTheirOwn) {
   EXPECT_EQ(lines.back().end, 47U);
   EXPECT_EQ(lines.back().height, 20);
   EXPECT_FALSE(lines.back().Is(bn::layout::kLinePicture));
+  // It is as wide there as the setting makes it: by the tests' rules, 300.
+  EXPECT_EQ(lines.back().width, (4U * 36U) + (2U * 18U) + 300U);
+}
+
+TEST(ChapterPager, LaysOutASmallPictureAmongTheWordsAsWideAsTheSettingReturnsForItsText) {
+  PagerFixture f;
+  // Picture 7 is 10 by 10, small; the chapter records no size for picture 2.
+  // By the tests' rules, a picture among the words is as wide as its file,
+  // plus 10 for each step of its run's style.
+  f.Write({ParagraphOf({Words("ab "), Picture(7), Words(" cd")}),
+           ParagraphOf({Words("ab "), InStyle(1), Picture(7), InStyle(0), Words(" cd")}),
+           ParagraphOf({Words("ab"), InStyle(3), Picture(7), Picture(7), InStyle(0), Words("cd")}),
+           ParagraphOf({Words("ab "), Picture(2), Words(" cd")})},
+          {{7, {10, 10}}});
+  const auto only = [&f](std::uint32_t block) {
+    const Lines lines = f.LinesOf(block);
+    EXPECT_EQ(lines.size(), 1U) << "block " << block;
+    return lines.empty() ? ChapterLine{} : lines.front();
+  };
+  // Two words of two letters, two spaces between them and the picture, and
+  // the picture.
+  constexpr std::uint32_t kWords = (4U * 36U) + (2U * 18U);
+  f.rules.inlineRuns.clear();
+  EXPECT_EQ(only(0).width, kWords + 10U);
+  EXPECT_EQ(f.rules.inlineRuns, (std::vector<std::uint16_t>{0}));
+  // In the style of the text around it.
+  f.rules.inlineRuns.clear();
+  EXPECT_EQ(only(1).width, kWords + 20U);
+  EXPECT_EQ(f.rules.inlineRuns, (std::vector<std::uint16_t>{1}));
+  // Two side by side, inside a word: one word of four letters and two
+  // pictures, still each a character of the block.
+  const ChapterLine inside = only(2);
+  EXPECT_EQ(inside.width, (4U * 36U) + (2U * 40U));
+  EXPECT_EQ(inside.end, 6U);
+  EXPECT_EQ(inside.spaces, 0);
+  // A picture whose size is not recorded stays a character of its text.
+  EXPECT_EQ(only(3).width, kWords + MadeUpFace::CharacterWidth(ChapterPager::kPictureByte, 0));
+  // As the reference works the lines out.
+  const Lines hand = LinesByHand(f.chapter, f.sizes, f.rules);
+  for (std::uint32_t block = 0; block < 4; ++block) {
+    const ChapterLine got = only(block);
+    const auto want = std::ranges::find_if(hand, [block](const ChapterLine& line) { return line.block == block; });
+    ASSERT_NE(want, hand.end());
+    EXPECT_EQ(got.width, want->width) << "block " << block;
+    EXPECT_EQ(got.end, want->end) << "block " << block;
+  }
 }
 
 TEST(ChapterPager, AsksTheSettingToMeasureEachRunOfABlock) {
@@ -2309,6 +2383,22 @@ TEST(ChapterPager, KeepsACaptionWithAWidePlateEvenWhenOpeningAtTheCaption) {
   ExpectRowPage(f.About({.block = 3, .into = 0}), hand, first, 4, true, f.Blocks(), "about the caption");
   ExpectRowPage(f.Down({.block = 0, .into = 0}), hand, 0, 2, true, f.Blocks(), "before the plate");
   ExpectRowPage(f.Up(f.pager.End()), hand, 1, 4, false, f.Blocks(), "above the end");
+}
+
+TEST(ChapterPager, MeasuresASmallPictureAmongTheWordsOfACellAgainstItsCellsRoom) {
+  PagerFixture f;
+  f.pageHeight = 1000;
+  // Two even columns of 590, with their gap of 20. Picture 7 is 10 by 10,
+  // small, among the words of the second.
+  TestBlock among = ParagraphOf({Words("a "), Picture(7), Words(" b")});
+  InCell(among, 0, 0, 1);
+  f.Write({Cell("Beside", 0, 0), among}, {{7, {10, 10}}});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.lines.size(), 2U);
+  EXPECT_EQ(got.lines[1].room, 590);
+  EXPECT_EQ(got.lines[1].width, 36U + 18U + 10U + 18U + 36U);
+  ASSERT_FALSE(f.rules.inlineRooms.empty());
+  EXPECT_TRUE(std::ranges::all_of(f.rules.inlineRooms, [](std::uint16_t room) { return room == 590; }));
 }
 
 TEST(ChapterPager, LaysOutInOrderACellThatDoesNotRecordWhereItsRowBegins) {
@@ -3283,6 +3373,14 @@ TEST(ChapterPager, LeavesALargePictureAmongTheWordsOfABlockWithADroppedCapital) 
   ASSERT_FALSE(lines.empty());
   EXPECT_EQ(int{lines[0].beside}, 3);
   EXPECT_TRUE(std::ranges::none_of(lines, [](const ChapterLine& line) { return line.Is(bn::layout::kLinePicture); }));
+  // The setting measures it in its line, as the reference does.
+  EXPECT_GT(f.rules.inlinesAsked, 0);
+  const Lines hand = LinesByHand(f.chapter, f.sizes, f.rules);
+  ASSERT_EQ(hand.size(), lines.size());
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    EXPECT_EQ(lines[i].width, hand[i].width) << "line " << i;
+    EXPECT_EQ(lines[i].end, hand[i].end) << "line " << i;
+  }
 }
 
 TEST(ChapterPager, LeavesAPictureThatComesAfterACharacterInItsLine) {

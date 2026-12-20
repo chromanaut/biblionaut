@@ -138,6 +138,12 @@
 // The hyphen shown where a line ends inside a word is the style's U+2010,
 // or its hyphen-minus if it has none.
 //
+// A style that stands for a picture among the words (PictureStyle(),
+// layout/paragraph_setter.h) has no face and no rise. The measure counts its
+// text as pictures as wide as the style states, which the caller makes a whole
+// number of pixels, with no kerning on either side, no hyphen and nothing added
+// at a line's end; and a space in it as a space in style 0.
+//
 // The measure finds a style's hyphen, and which of its glyphs begin a ligature,
 // the first time it measures text in the style or a GlyphRun walks such
 // text, and keeps them until the caller sets the style's face or its fallback.
@@ -169,7 +175,7 @@ class FaceMeasure final : public TextMeasure {
   draw::Face FallbackOf(std::uint16_t style) const noexcept;
   // How many pixels above its line's baseline text in `style` is drawn; a
   // negative number means below it. 0 until it is set; and a style with no face
-  // uses style 0's.
+  // uses style 0's, but one that stands for a picture has none.
   void SetRise(std::uint16_t style, std::int16_t pixels) noexcept;
   std::int16_t RiseOf(std::uint16_t style) const noexcept;
   // Whether text in `style` uses small capitals. False until it is set; it

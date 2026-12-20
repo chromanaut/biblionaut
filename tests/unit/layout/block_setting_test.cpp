@@ -8,6 +8,8 @@
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
+#include "layout/paragraph_setter.h"
+#include "layout/picture_shape.h"
 #include "layout/spacing_limits.h"
 
 namespace {
@@ -94,6 +96,55 @@ TEST(PictureStandsAlone, ForAPictureAsHighAsATwoLineDropCapOrWiderThanTenTimesTh
   // A picture of no size stays among the words.
   EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 0}));
   EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 300}));
+}
+
+TEST(FitInline, StandsAPictureOnTheBaselineOrReachesDownFromTheLinesTopKeepingItsShape) {
+  using bn::layout::FitInline;
+  // A picture twice as wide as it is high, in a line 40 pixels high whose
+  // baseline is 30 below its top, with room for 500, for a measure of 4 units
+  // to a pixel.
+  const bn::layout::PictureShape shape{.across = 200, .down = 100};
+  bn::layout::InlinePicture fitted = FitInline(shape, 20, 40, 30, 500, 4);
+  EXPECT_TRUE(fitted.drawn);
+  EXPECT_EQ(fitted.width, 40);
+  EXPECT_EQ(fitted.height, 20);
+  EXPECT_EQ(fitted.below, 0);
+  EXPECT_EQ(fitted.style, bn::layout::PictureStyle(4 * 40));
+  // As high as the line is above its baseline, it still stands on the
+  // baseline; higher, it reaches down from the line's top.
+  fitted = FitInline(shape, 30, 40, 30, 500, 4);
+  EXPECT_EQ(fitted.height, 30);
+  EXPECT_EQ(fitted.below, 0);
+  fitted = FitInline(shape, 36, 40, 30, 500, 4);
+  EXPECT_EQ(fitted.width, 72);
+  EXPECT_EQ(fitted.height, 36);
+  EXPECT_EQ(fitted.below, 6);
+  // Higher than the line, it is as high as the line, and scaled down.
+  fitted = FitInline(shape, 50, 40, 30, 500, 4);
+  EXPECT_EQ(fitted.width, 80);
+  EXPECT_EQ(fitted.height, 40);
+  EXPECT_EQ(fitted.below, 10);
+}
+
+TEST(FitInline, ScalesDownAPictureWiderThanItsRoomOrThanAStyleCanState) {
+  using bn::layout::FitInline;
+  const bn::layout::PictureShape shape{.across = 200, .down = 100};
+  bn::layout::InlinePicture fitted = FitInline(shape, 30, 40, 30, 50, 4);
+  EXPECT_EQ(fitted.width, 50);
+  EXPECT_EQ(fitted.height, 25);
+  EXPECT_EQ(fitted.style, bn::layout::PictureStyle(4 * 50));
+  // A style states no more than 32767 units: 8191 pixels of 4.
+  fitted = FitInline({.across = 100000, .down = 1}, 1, 40, 30, 100000, 4);
+  EXPECT_EQ(fitted.width, 8191);
+  EXPECT_EQ(fitted.height, 1);
+  EXPECT_EQ(bn::layout::PictureWidth(fitted.style), 4 * 8191);
+  // At least a pixel each way, in a line and a room of none.
+  fitted = FitInline(shape, 0, 0, 0, 0, 4);
+  EXPECT_TRUE(fitted.drawn);
+  EXPECT_EQ(fitted.width, 1);
+  EXPECT_EQ(fitted.height, 1);
+  // A picture whose shape is not known is not drawn.
+  EXPECT_FALSE(FitInline({}, 20, 40, 30, 500, 4).drawn);
 }
 
 // Limits for these tests alone, none of them the reader's defaults.

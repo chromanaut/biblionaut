@@ -40,6 +40,18 @@
 // A line that ends inside a word where a hyphen is shown has the hyphen
 // after its last glyph, kerned with that glyph and in its style.
 //
+// Text in a style that stands for a picture among the words (PictureStyle(),
+// layout/paragraph_setter.h) is pictures, as the measure counts it: each byte
+// that does not continue a character is a picture as wide as the style states,
+// and a byte that continues one has no width. The placer reports each picture
+// at once (GlyphSink::OnPicture()), with the pen where its left edge goes, and
+// moves the pen past it. Nothing before a picture is kerned with it, and a
+// line that ends with a picture shows no hyphen. A byte that continues a
+// character straight after a picture has no width, whatever style it comes
+// in, as in the setter, which puts such a byte in the style of the byte
+// before it; so has such a byte in a picture's style that continues nothing,
+// and a line that ends with one shows no hyphen either.
+//
 // The placer reports each glyph with how far above the line's baseline the
 // text of its style is drawn (FaceMeasure::RiseOf()). The pen advances for a
 // raised or lowered glyph as for any other glyph, so raising or lowering
@@ -91,6 +103,10 @@ class GlyphSink {
     bool space = false;  // Over a space, a tab or what ends a line, and not a glyph.
   };
   virtual void OnStep(const Step& step) noexcept = 0;
+  // A picture among the words, `width` pixels wide, whose left edge goes at
+  // `pen`. The placer reports the pen's movement over it afterward. It must
+  // not call the placer. A sink that draws no pictures ignores it.
+  virtual void OnPicture(std::int32_t pen, std::uint16_t width) noexcept = 0;
 
  protected:
   ~GlyphSink() = default;  // Never destroyed through the interface.
@@ -166,6 +182,9 @@ class LinePlacer {
   std::uint16_t keptStyle_ = 0;
   std::uint8_t keptMarks_ = 0;
   std::uint8_t lastMarks_ = 0;  // The marks of the last byte of text, which a hyphen receives.
+  // The last byte of text was a picture's, or a byte of no width in a
+  // picture's style or after a picture.
+  bool afterPicture_ = false;
 };
 
 }  // namespace bn::layout

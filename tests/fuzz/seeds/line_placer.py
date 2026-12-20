@@ -1,8 +1,8 @@
 """The seeds of the fuzz target line_placer (tests/fuzz/line_placer_fuzz.cpp).
 
 Its input: byte 0 (a hyphen, the fallback face, the spread), then a line's text In the text a byte
-of 1, 2 or 3 is a change of style, a byte of 4, 5 or 6 letter spacing for that style, and a byte of
-0 a cut between pieces.
+of 1, 2 or 3 is a change of style, a byte of 4, 5 or 6 letter spacing for that style, a byte of 7
+a change to a style that stands for a picture, and a byte of 0 a cut between pieces.
 """
 
 from __future__ import annotations
@@ -49,6 +49,16 @@ def make() -> None:
     seed("a-long-stretch", b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
     seed("a-long-stretch-that-ends-inside-a-character", b"b" * 251 + "éééé".encode() + b"q" * 260 + "é".encode())
     seed("a-long-stretch-of-two-styles", b"k" * 200 + b"\x02" + b"z" * 300 + b"\x01k")
+    # A stretch cut where its buffer is full, inside a character with more bytes than it may have, and a byte that
+    # continues it in another style, which stays in the character's style.
+    seed("a-character-cut-in-a-long-stretch", b"b" * 251 + b"\xf0\x80\x80\x80\x02\x80 k")
     seed("a-cut-after-every-byte", b"\0".join(bytes([byte]) for byte in b"quo office kz fi of f i"), spread=6)
     seed("only-cuts-and-styles", b"\0\x02\0\x01\x03\0")
+    # Pictures among the words: between words, inside one, two side by side, at the line's start and at its end
+    # where it shows no hyphen, with letter spacing that does not reach them, and with bytes that continue a
+    # character after one.
+    seed("pictures", b"a \x07\x1a\x01 b\x07\x1a\x01c q\x07\x1a\x1a\x01u", spread=5)
+    seed("a-picture-first-and-last", b"\x07\x1a\x01of\x07\x1a", hyphen=True)
+    seed("a-picture-apart", b"\x04k\x07\x1a\x01k \x07\x1a \x01z", spread=2)
+    seed("after-a-picture", b"o\x07\x1a\x80\x01\x80\xa9f\x07\x80\x01i", hyphen=True)
     write("line_placer", "nothing", b"")

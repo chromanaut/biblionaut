@@ -1383,17 +1383,17 @@ standard-ebooks/herman-melville_moby-dick.epub: import: read back: 709 reads of 
 standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 rows.
 standard-ebooks/herman-melville_moby-dick.epub: pages: 145 chapters of 145 documents, 3104 blocks, 1229523 characters.
 standard-ebooks/herman-melville_moby-dick.epub: pages: opened: 8 reads; its chapters: 294 reads.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 04e9c38a.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 82592ff3.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 763 reads of 3051 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 3684 blocks set, 0 heads read, 145 found by the index, 581 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1722699 characters set for 1214006 shown, 1428651 bytes measured.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1685543 steps, 19152 calls of the reader and 1666367 of the setter, 31410 lines taken in.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25661 lines, 0 cut short, 47 lines at the most; checksum d4e61a1b.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25661 lines, 0 cut short, 47 lines at the most; checksum efe04330.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2893 reads of 11570 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 7548 blocks set, 3094 heads read, 154 found by the index, 7217 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3478344 characters set for 1336614 shown, 2884860 bytes measured.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406022 steps, 41960 calls of the reader and 3364010 of the setter, 63410 lines taken in.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 04e9c38a.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23342 lines, 0 cut short, 43 lines at the most; checksum 82592ff3.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2135 reads of 8538 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 4409 blocks set, 577 heads read, 722 found by the index, 1303 by a place kept, 4 read through.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2220640 characters set for 1214006 shown, 1841073 bytes measured.

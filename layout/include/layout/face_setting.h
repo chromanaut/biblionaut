@@ -152,6 +152,19 @@
 // page drawer fits a picture wider than its cell to the cell, leaving its line
 // higher than the picture (docs/face-setting.md).
 //
+// A picture among the words that does not stand on a line of its own is as
+// large beside the text around it as the book shows it beside a text of 16
+// pixels (BookPictureSize()): a CSS pixel is a sixteenth of the size of the
+// face that the text around it is in. It keeps its shape, and is held to the
+// block's line height and to the narrower of the block's first line and its
+// other lines, or to its cell's room less the first line's indent; where it is
+// larger, it is scaled down. It stands on the baseline, and where it is higher
+// than the line is above the baseline, it reaches down from the line's top
+// (FitInline()). A picture whose size the chapter does not record is a
+// character of the text around it, which the face draws as a character it
+// lacks. A drop cap replaces the first line's indent, so the room beside it
+// limits the width of every picture among the block's words.
+//
 // The hyphenator of a run's language breaks the run's words, as the code that
 // opened the chapter worked out (layout/chapter_hyphenators.h, HyphenateIn()).
 // Nothing breaks the words of a run in a language that no hyphenator serves, or
@@ -531,6 +544,8 @@ class FaceSetting final : public BlockSetting {
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
   PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
+  InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
+                              std::uint16_t style) noexcept override;
 
   // How many times the setting has assigned a number a face; and how many runs
   // it laid out in their block's own face, because every number already had a

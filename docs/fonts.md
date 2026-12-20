@@ -535,6 +535,8 @@ A style may have letter spacing (`SetLetterSpacing()`), a whole number of pixels
 The letters of such a style form no ligatures.
 For a character, the measure uses the glyph of its style's face if that face has one, otherwise the glyph of the style's fallback face if that face has one, and otherwise the style's face's glyph 0.
 A byte that is not valid UTF-8 is drawn as U+FFFD, which the measure finds as it finds any other character (among the presets' typefaces, Noto and IBM Plex have a glyph for it, and Source and Courier Prime do not).
+A style number from 0x8000 up stands for a picture among the words, and states the picture's width (`PictureStyle()`, [The paragraph setter](paragraph-setter.md)).
+Such a style has no face and no rise: the measure counts each byte in it that does not continue a character as a picture of that width, with no kerning beside it and no hyphen after it.
 
 Some characters are never drawn and occupy no space, whatever glyph a face has for them.
 They are the 4,174 code points that Unicode recommends displaying as nothing when no glyph is available for them (the property `Default_Ignorable_Code_Point`; `FaceMeasure::Drawn()`).

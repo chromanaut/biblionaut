@@ -103,11 +103,17 @@
 // Bytes that are not UTF-8 are part of their word, and the setter passes
 // them to the measure unchanged.
 //
-// What the setter does not do: put anything on a line but text (such as a
-// picture among the words); keep the spaces at the start of a line, as text
-// laid out exactly as it is written requires; break lines by the rules of
-// scripts that are written without spaces between words; or justify a line
-// to its full width, though it reports what the code that does so needs.
+// A picture among the words reaches the setter as a byte of text in a style
+// that stands for the picture (PictureStyle(), below), which the measure counts
+// as the picture's width. The setter treats that style as any other: a picture
+// beside letters is part of their word, and a line ends beside it only where a
+// line could end beside a letter.
+//
+// What the setter does not do: put anything on a line but text; keep the
+// spaces at the start of a line, as text laid out exactly as it is written
+// requires; break lines by the rules of scripts that are written without
+// spaces between words; or justify a line to its full width, though it reports
+// what the code that does so needs.
 //
 // Its memory is the caller's: the breaker's nodes, and a 4-byte record for
 // each of the paragraph's items that is not yet on a line passed to the
@@ -170,6 +176,28 @@ class TextMeasure {
  protected:
   ~TextMeasure() = default;  // Never destroyed through the interface.
 };
+
+// The style numbers from kPictureStyle up stand for a picture among the
+// words, and each carries the picture's width in the measure's unit: no more
+// than kWidestPicture. In such a style, a measure counts every byte that does
+// not continue a character as a picture that wide, and a byte that continues
+// one as no width; a hyphen shown after a picture, or a line's end after it,
+// adds nothing; and a space is as wide as in style 0. A measure's own styles
+// are numbered below kPictureStyle.
+inline constexpr std::uint16_t kPictureStyle = 0x8000;
+inline constexpr std::uint16_t kWidestPicture = 0x7FFF;
+
+// Whether `style` stands for a picture.
+constexpr bool IsPictureStyle(std::uint16_t style) noexcept { return style >= kPictureStyle; }
+// The style that stands for a picture `width` wide, or kWidestPicture wide
+// where it is wider.
+constexpr std::uint16_t PictureStyle(std::uint16_t width) noexcept {
+  return static_cast<std::uint16_t>(kPictureStyle | (width < kWidestPicture ? width : kWidestPicture));
+}
+// The width that a style stands for: 0 for a style that is not a picture's.
+constexpr std::uint16_t PictureWidth(std::uint16_t style) noexcept {
+  return IsPictureStyle(style) ? static_cast<std::uint16_t>(style - kPictureStyle) : std::uint16_t{0};
+}
 
 // One line of a paragraph, as text.
 struct TextLine {

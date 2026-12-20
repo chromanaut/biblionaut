@@ -19,6 +19,9 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   If a run ends partway through a character, the setter puts the bytes that complete the character in that style.
   So a word changes style only where a character begins.
   The setter splits a word in more than eight styles into parts, as it does a run of bytes too long to be one word, and splits it only where a character begins.
+- **A picture among the words** reaches the setter as a byte in a style that stands for the picture (`PictureStyle()`), whose number states the picture's width.
+  The measure counts each such byte as that wide, with no hyphen after it and nothing added at a line's end ([The chapter pager](chapter-pager.md)).
+  The setter treats the style as any other, so a picture beside letters is part of their word, and a line ends beside it only where a line could end beside a letter.
 - **Where a line may end inside a word**:
   - Where the hyphenator allows a break, at a penalty the caller sets, with a hyphen shown.
   - At a soft hyphen, in the same way.
@@ -91,7 +94,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   The setter scans a word once, a byte at a time, for soft hyphens and for whether it is an address, in the call that first cuts the word into pieces.
   The hyphenator and the breaker bound their own work.
 - **Not done**:
-  - anything on a line that is not text, such as a picture among the words;
+  - anything on a line that is not text, but for a picture among the words that the caller passes as a byte in a style that stands for it;
   - the spaces at the start of a line of text that is laid out exactly as it is written;
   - the line-breaking rules of scripts written without spaces between words;
   - justifying a line, which the line placer does when the caller draws the line ([The line placer](line-placer.md)).

@@ -35,6 +35,10 @@ that the script makes up and `bn-bundle write-chapter` writes:
     size at which the book shows it: that its line holds nothing else, is
     as high as the picture and is marked as such, and that the line before
     it and the line it is on end there;
+  - a picture among the words that does not: that its line counts it as
+    wide as the made-up setting draws it, as high as the book shows it but
+    no higher than the line, and no wider than the block's lines or its
+    cell;
   - every page of a chapter, going down from its first line, against the
     pages that this script chooses among those lines by adding up their
     heights over the whole chapter;
@@ -71,6 +75,8 @@ from reference.segment import MOST_COLUMNS, facts_of, record_of, to_text  # noqa
 from support import Failure, expect, run  # noqa: E402
 
 PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
+# The first style that stands for a picture among the words: the style is this plus the picture's width.
+PICTURE_STYLE = 0x8000
 TEXT_SIZE = 16
 # The limits on a book's spacing that this test passes to bn-pages, which are the test's own and not the application's
 # defaults: the most that a margin, an indent and a space may be, in thousandths of the page's width or height, and the
@@ -160,6 +166,16 @@ def picture_line(declared: tuple, size: tuple | None, width: int, height: int) -
     return held(min(line, height), 1, 65535)
 
 
+def inline_width(size: tuple, shown: int, line: int, room: int) -> int:
+    """How wide a picture among the words is in its line, in quarters of a pixel, where the book shows it `shown`
+    pixels high: as high as that, but no higher than its line, and as wide as that makes it, keeping its shape, but no
+    wider than `room` pixels, or than a style can state."""
+    across, down = size
+    high = held(shown, 1, held(line, 1, 65535))
+    wide = max((across * high + down // 2) // down, 1)
+    return min(wide, held(room, 1, 0x7FFF // 4)) * 4
+
+
 def picture_lines(shown: tuple[int, int]) -> int:
     """How many lines a picture that is a drop cap stands beside: as many as a letter as large as the picture is
     high, in a text of 16 pixels, and none for a picture wider than 160 pixels or of no size."""
@@ -171,7 +187,10 @@ def picture_lines(shown: tuple[int, int]) -> int:
 
 
 def character_width(first: int, style: int) -> int:
-    """The width, in the made-up face, of the character that begins with this byte."""
+    """The width, in the made-up face, of the character that begins with this byte. In a style that stands for a
+    picture, every byte that does not continue a character is a picture as wide as the style states."""
+    if style >= PICTURE_STYLE:
+        return 0 if (first & 0xC0) == 0x80 else style - PICTURE_STYLE
     if (first & 0xC0) == 0x80 or first in (0xCC, 0xCD):
         return 0
     if first in NARROW:
@@ -345,6 +364,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["left"] = left
         made["rest"] = width - left - right
         made["first"] = width - start - (left if from_right else right)
+        # On the page, whatever a cell makes of them later.
+        made["page_rest"], made["page_first"] = made["rest"], made["first"]
         # Lines are one and a quarter times the text's size apart where the block specifies no line height, or zero,
         # which is `line-height: normal`. Otherwise they are as far apart as the block specifies, held to their
         # limits in terms of the text's size, with the least winning where the two limits cross.
@@ -461,6 +482,24 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             own = chapter["sizes"].get(picture)
             if not (at == 0 and made["kind"] == 4) and stands_alone(book_picture(declared_width, declared, own)):
                 made["lone"][at] = picture_line(declared, own, width, height)
+    # The other pictures among the words, but for a dropped capital and the first picture of a block that is a
+    # picture, are drawn in their lines, each in a style that stands for its width: as high as the book shows it, no
+    # higher than the block's lines, and no wider than the narrower of its first line and its other lines, or than its
+    # cell's room less the first line's indent. A picture whose size is not known stays in the style of its text.
+    for made in blocks:
+        dropped = made["picture_beside"] and made["beside"]
+        for picture, declared, at, declared_width in made["pictures"]:
+            if at in made["lone"] or (at == 0 and (dropped or made["kind"] == 4)):
+                continue
+            own = chapter["sizes"].get(picture)
+            _, shown = book_picture(declared_width, declared, own)
+            if shown == 0:
+                continue
+            indent = max(made["page_rest"] - made["page_first"], 0)
+            room = made["cell"][1] - indent if "cell" in made else min(made["page_first"], made["page_rest"])
+            if made["beside"]:
+                room = made["rest"] - made["narrower"]
+            made["styles"][at] = PICTURE_STYLE + inline_width(own, shown, made["text_line"], whole(room, 4))
     # At its page height a picture can round to exactly the width of its cell.
     # Compare whole pixels after rounding, even for a picture only one pixel high.
     wide = set()
@@ -1180,11 +1219,20 @@ def particular_chapter() -> dict:
     # A block that is a picture, whose record states a drop cap and whose picture is too wide to be one: its first
     # line is as high as the picture.
     things += [("block", 4, 0, 189, dropped), ("picture", 7, 0, nothing, nothing, b"wide"), ("end",)]
+    # Two small pictures among the words, and nine large ones, of which the ninth stays among the words.
+    things += [("block", 1, 0, 189, {}), ("text", b"Small pictures "), ("picture", 13, 1, nothing, nothing, b"x"),
+               ("text", b" in "), ("picture", 14, 1, nothing, nothing, b"y"), ("text", b" a line."), ("end",)]
+    things += [("block", 1, 0, 189, {})]
+    for _ in range(9):
+        things += [("text", b"Nine "), ("picture", 7, 1, nothing, nothing, b""), ("text", b" ")]
+    things += [("text", b"large."), ("end",)]
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),
                                                                                            9: (100, 5000),
-                                                                                           11: (40, 40)},
+                                                                                           11: (40, 40),
+                                                                                           13: (14, 14),
+                                                                                           14: (10, 28)},
             "things": things}
 
 
@@ -1260,6 +1308,18 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     # 220 in from each side, and its lines hold eight words. One at 50% would
     # be 440 in from each side, but the limit of a fifth of the page holds it
     # to 352, so its lines are 1,056 wide and hold six.
+    # Small pictures among the words, each in a style that stands for its width: 14 pixels, as the book shows it;
+    # and 7, for a picture 10 by 28 held to the line's 20. Of nine large pictures, the ninth stays among the words,
+    # held to the line's height: 2,000 by 1,000 becomes 40 by 20.
+    small = next(number for number, block in enumerate(blocks) if block["characters"].startswith(b"Small pictures"))
+    styles = [style for byte, style in zip(blocks[small]["characters"], blocks[small]["styles"]) if byte == PICTURE]
+    expect(styles == [PICTURE_STYLE + 56, PICTURE_STYLE + 28] and len(by_block(small)) == 1 and
+           not by_block(small)[0]["picture"], f"small pictures among the words: {styles}, {by_block(small)}")
+    nine = small + 1
+    styles = [style for byte, style in zip(blocks[nine]["characters"], blocks[nine]["styles"]) if byte == PICTURE]
+    expect(sum(1 for line in by_block(nine) if line["picture"]) == 8 and styles[8] == PICTURE_STYLE + 160 and
+           by_block(nine)[-1]["text"].startswith(b"Nine " + bytes([PICTURE])), "the ninth large picture among the "
+           f"words: {styles}, {[line['text'] for line in by_block(nine)]}")
     centered = [number for number, block in enumerate(blocks) if "width" in block["style"]]
     expect([(blocks[number]["left"], blocks[number]["rest"]) for number in centered] == [(220, 1320), (352, 1056)],
            f"centered blocks: {[(blocks[number]['left'], blocks[number]['rest']) for number in centered]}")
@@ -1345,6 +1405,7 @@ def main() -> int:
         # Blocks marked as beginning with a drop cap, those whose capital is dropped, and those whose capital is
         # a picture.
         capitals = [0, 0, 0]
+        inlines = [0, 0]  # Pictures among the words drawn in their lines, and those of them in cells.
         rows = [0, 0]  # Rows laid out side by side, and those of more than one line.
         for number, chapter in chapters.items():
             # On the smaller page, no limit applies to a book's spacing.
@@ -1377,7 +1438,13 @@ def main() -> int:
                     capitals[0] += sum(1 for block in blocks if block["says"])
                     capitals[1] += sum(1 for block in blocks if block["beside"])
                     capitals[2] += sum(1 for block in blocks if block["picture_beside"] and block["beside"])
+                    for block in blocks:
+                        drawn = sum(1 for style in block["styles"] if style >= PICTURE_STYLE)
+                        inlines[0] += drawn
+                        inlines[1] += drawn if "cell" in block else 0
 
+        expect(inlines[0] >= 20 and inlines[1] >= 2, f"only {inlines[0]} pictures among the words are drawn in their "
+               f"lines in the chapters that this test writes, {inlines[1]} of them in cells")
         # The whole book: every chapter that was imported, and no other.
         ran = run(tool, "walk", bundle, *spacing(LIMITS))
         expect(capitals[1] >= 6 and capitals[2] >= 6, f"only {capitals[1]} capitals are dropped in the chapters that "

@@ -25,7 +25,9 @@
 //   - a space is 18, and the hyphen shown at a line's end 22.
 //
 // In each style after the first, everything is 4 wider than in the one
-// before.
+// before. A style that stands for a picture (layout/paragraph_setter.h,
+// PictureStyle()) is not one of them: in it, a character is as wide as the
+// style states, a space is 18, and the hyphen has no width.
 //
 // Measuring looks at each byte once, which costs less than measuring in a real
 // face.

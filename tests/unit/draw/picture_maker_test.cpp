@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/byte_source.h"
+#include "core/byte_store.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
 #include "draw/png.h"
@@ -37,14 +38,16 @@ constexpr std::size_t kRoom = 4096;
 // A `PictureMaker` and its memory, for making pictures up to kWidest pixels
 // wide.
 struct Maker {
-  explicit Maker(bn::core::Clock* clock = nullptr, std::size_t room = kRoom) : rows(room), maker(Memory(), clock) {}
+  explicit Maker(bn::core::Clock* clock = nullptr, std::size_t room = kRoom,
+                 std::size_t windowBytes = PngReader::kWindowBytes)
+      : window(windowBytes), rows(room), maker(Memory(), clock) {}
 
   PictureMaker::Memory Memory() {
     return PictureMaker::Memory{
         .window = window, .rows = rows, .sums = sums, .scaled = scaled, .row = row, .errors = errors};
   }
 
-  std::vector<std::uint8_t> window = std::vector<std::uint8_t>(PngReader::kWindowBytes);
+  std::vector<std::uint8_t> window;
   std::vector<std::uint8_t> rows;
   std::vector<std::uint32_t> sums = std::vector<std::uint32_t>(Scaler::SumsFor(kWidest));
   std::vector<std::uint8_t> scaled = std::vector<std::uint8_t>(kWidest);
@@ -266,6 +269,131 @@ TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise)
   EXPECT_EQ(Make(m, file, PictureKind::kJpeg, 40, 30, 2, rows), PictureMakeStatus::kNoRoom);
   EXPECT_EQ(m.maker.RowRoom(), 8U);
   EXPECT_TRUE(rows.rows.empty());
+}
+
+// A gray picture of 64 by 48 whose blocks differ, as a baseline file or as a
+// progressive one with the same coefficients.
+Bytes MixedJpeg(bool progressive) {
+  bn::test::JpegPicture picture;
+  picture.width = 64;
+  picture.height = 48;
+  picture.components = {bn::test::JpegComponent{1, 1, 1, 0}};
+  picture.Make(4);
+  for (std::uint32_t y = 0; y < 6; ++y) {
+    for (std::uint32_t x = 0; x < 8; ++x) {
+      auto& block = picture.Block(0, x, y);
+      block[0] = static_cast<std::int16_t>((((x * 37) + (y * 91)) % 200) - 100);
+      block[1] = static_cast<std::int16_t>(((x * 5) % 23) - 11);
+      block[8] = static_cast<std::int16_t>(((y * 7) % 19) - 9);
+      block[(x + (y * 8)) % 63 + 1] = static_cast<std::int16_t>(x % 2 == 0 ? 6 : -3);
+    }
+  }
+  bn::test::JpegOptions options;
+  if (progressive) {
+    options.frame = 0xC2;
+    options.scans = bn::test::JpegUsualScans(picture);
+  }
+  return bn::test::JpegFile(picture, options);
+}
+
+// Reads the header of `file`, then makes the picture from a file that the
+// maker reads at any place.
+PictureMakeStatus MakeFromFile(Maker& m, const Bytes& file, PictureKind kind, std::uint32_t width, std::uint32_t height,
+                               std::uint32_t levels, Rows& rows) {
+  MemoryByteSource header(file);
+  m.maker.BeginHeader(header, kind);
+  while (m.maker.Step()) {
+  }
+  if (m.maker.Status() != PictureMakeStatus::kOk) {
+    return m.maker.Status();
+  }
+  bn::core::MemoryByteStore store(file);
+  if (!m.maker.Make(store, width, height, levels, rows)) {
+    return m.maker.Status();
+  }
+  while (m.maker.Step()) {
+  }
+  return m.maker.Status();
+}
+
+TEST(PictureMaker, MakesAProgressiveJpegFromAFileAsItsBaselineTwin) {
+  Maker plain;
+  Rows expected;
+  ASSERT_EQ(Make(plain, MixedJpeg(false), PictureKind::kJpeg, 40, 30, 4, expected), PictureMakeStatus::kOk);
+  EXPECT_FALSE(plain.maker.WantsFile());
+  EXPECT_EQ(plain.maker.ScansDecoded(), 0U);
+
+  Maker m;
+  Rows rows;
+  ASSERT_EQ(MakeFromFile(m, MixedJpeg(true), PictureKind::kJpeg, 40, 30, 4, rows), PictureMakeStatus::kOk);
+  EXPECT_TRUE(m.maker.WantsFile());
+  EXPECT_TRUE(m.maker.Finished());
+  EXPECT_STREQ(m.maker.KindName(), "progressive gray");
+  // Read at its full size, as its twin is: half of it is narrower than 40.
+  EXPECT_EQ(m.maker.ReadWidth(), 64U);
+  EXPECT_EQ(m.maker.ReadHeight(), 48U);
+  EXPECT_EQ(m.maker.Reduction(), bn::draw::JpegReduction::kNone);
+  EXPECT_EQ(m.maker.ScansDecoded(), 6U);
+  EXPECT_EQ(m.maker.ScansLeftOut(), 0U);
+  EXPECT_EQ(rows.rows, expected.rows);
+}
+
+TEST(PictureMaker, MakesAProgressiveJpegFromASourceByItsFirstScanAtAnEighth) {
+  Maker m;
+  Rows rows;
+  ASSERT_EQ(Make(m, MixedJpeg(true), PictureKind::kJpeg, 40, 30, 4, rows), PictureMakeStatus::kOk);
+  EXPECT_TRUE(m.maker.WantsFile());
+  EXPECT_TRUE(m.maker.Finished());
+  EXPECT_EQ(m.maker.ReadWidth(), 8U);
+  EXPECT_EQ(m.maker.ReadHeight(), 6U);
+  EXPECT_EQ(m.maker.ScansDecoded(), 0U);
+  EXPECT_EQ(rows.rows.size(), 30U);
+}
+
+TEST(PictureMaker, MakesAProgressiveJpegByItsFirstScanWhereItsMemoryHasNoRoomForItsScans) {
+  Maker source;
+  Rows expected;
+  ASSERT_EQ(Make(source, MixedJpeg(true), PictureKind::kJpeg, 40, 30, 4, expected), PictureMakeStatus::kOk);
+
+  Maker m(nullptr, kRoom, 256);
+  Rows rows;
+  ASSERT_EQ(MakeFromFile(m, MixedJpeg(true), PictureKind::kJpeg, 40, 30, 4, rows), PictureMakeStatus::kOk);
+  EXPECT_FALSE(m.maker.WantsFile());
+  EXPECT_TRUE(m.maker.Finished());
+  EXPECT_EQ(m.maker.ReadWidth(), 8U);
+  EXPECT_EQ(m.maker.ScansDecoded(), 0U);
+  EXPECT_EQ(rows.rows, expected.rows);
+}
+
+TEST(PictureMaker, MakesAnyOtherPictureFromAFileAsFromASource) {
+  const auto gray = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>((x * 9) + (y * 5)); };
+  const struct {
+    Bytes file;
+    PictureKind kind;
+  } files[] = {{GrayPng(24, 18, gray), PictureKind::kPng},
+               {GrayGif(24, 18, gray), PictureKind::kGif},
+               {MixedJpeg(false), PictureKind::kJpeg}};
+  for (const auto& file : files) {
+    Maker a;
+    Rows expected;
+    ASSERT_EQ(Make(a, file.file, file.kind, 20, 15, 4, expected), PictureMakeStatus::kOk);
+    Maker b;
+    Rows rows;
+    ASSERT_EQ(MakeFromFile(b, file.file, file.kind, 20, 15, 4, rows), PictureMakeStatus::kOk);
+    EXPECT_FALSE(b.maker.WantsFile());
+    EXPECT_TRUE(b.maker.Finished());
+    EXPECT_EQ(rows.rows, expected.rows);
+  }
+}
+
+TEST(PictureMaker, ReportsATruncatedProgressiveJpegFromAFileAsUnfinished) {
+  Bytes file = MixedJpeg(true);
+  file.resize(file.size() - 30);
+  Maker m;
+  Rows rows;
+  EXPECT_EQ(MakeFromFile(m, file, PictureKind::kJpeg, 40, 30, 4, rows), PictureMakeStatus::kUnreadable);
+  EXPECT_FALSE(m.maker.Finished());
+  EXPECT_STREQ(m.maker.ReaderStatusName(), "truncated");
 }
 
 TEST(PictureMaker, MakesAGifAsItsFirstImageOnWhite) {

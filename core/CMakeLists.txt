@@ -4,6 +4,7 @@ add_library(bn_core STATIC
   src/block_file.cpp
   src/byte_map.cpp
   src/byte_source.cpp
+  src/byte_store.cpp
   src/checksum.cpp
   src/crash.cpp
   src/file_replacement.cpp

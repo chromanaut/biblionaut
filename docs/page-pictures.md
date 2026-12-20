@@ -15,13 +15,22 @@ It checks the file once, a step at a time, and lists no folder.
 It does not open the EPUB for a book whose pictures the cache already has.
 It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.
 
+An entry of an EPUB is compressed, so `PagePictures` can read it only from its start, and a progressive JPEG has every block of the picture in each of its scans ([JPEG](pictures.md#jpeg)).
+So `PagePictures` first copies a progressive JPEG out of the EPUB into a file of its own, `scans.tmp` in the cache's folder, and the picture maker makes the picture from that file, which it reads at any offset: from every scan that holds Y, as sharp as any other JPEG.
+`PagePictures` removes the file once the picture is made, or when the viewer abandons the page, and the next copy overwrites one that a power loss leaves behind.
+It copies a JPEG of at most 8 MB (`kMostCopyBytes`).
+It opens the cache file first so that the cache gets the last available file handle if there is only one left.
+If the JPEG is larger or the copy cannot be opened or written, the picture maker reads the first scan from the EPUB and enlarges it from an eighth of the picture's size.
+If reading the entry fails during the copy or its checksum is wrong, the viewer leaves the picture blank and tries again the next time it needs it.
+So a JPEG whose entry fails its checksum every time costs a whole copy on each visit to its page.
+
 A picture's key in the cache comes from what the bundle records about it: the key's source is the checksum of the EPUB's directory and where the picture's entry begins, and the key's size and time are the entry's size and checksum.
 So a picture made for one bundle serves every bundle of the same EPUB, and `PagePictures` rebuilds a picture whose file changes.
 
 ## What it does
 
 - **A page's pictures**: the page drawer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at ([The page drawer](page-drawer.md)).
-  Then `PagePictures` makes the ones the cache does not have, one after another: it reads the picture's record from the bundle, looks in the cache, finds the EPUB, reads the picture's header, and then makes the picture and stores it a row at a time.
+  Then `PagePictures` makes the ones the cache does not have, one after another: it reads the picture's record from the bundle, looks in the cache, finds the EPUB, reads the picture's header, copies the picture out of the EPUB if it is a progressive JPEG, and then makes the picture and stores it a row at a time.
   It does not store a picture that it did not read in full, since the card may have failed.
 - **A picture fitted to a box**: `AddFitted()` adds a picture to be shown as large as fits in a box with its own proportions, scaled down or enlarged until it is as wide or as tall as the box, as the book viewer shows a book's cover while the device sleeps ([The sleep drawer](sleep-drawer.md)).
   The size it is shown at is not known until `PagePictures` has read the picture's header, so for such a picture it finds the EPUB and reads the header first, then looks in the cache at that size, and makes the picture only if the cache does not have it.
@@ -50,9 +59,9 @@ Reading a page's pictures from the cache allocates about 4.5 KB: the buffer in w
 Making a picture that the cache does not have allocates about 106 KB more:
 
 - the EPUB's 4 KB block and the ZIP reader's 32 KB window;
-- PNG's 32 KB window, which for a GIF holds the tables that the GIF reader decodes the compressed data with;
+- PNG's 32 KB window, which for a GIF holds the tables that the GIF reader decodes the compressed data with, and for a progressive JPEG what the JPEG reader records of its scans;
 - 16 KB for a picture's rows as they are read, or more on a page wider than 512 pixels (`RowBytesFor()`, below);
-- the picture maker, 13,432 bytes;
+- the picture maker, 13,888 bytes;
 - the scaler's and the ditherer's rows for a picture as wide as the page.
 
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
@@ -67,13 +76,17 @@ A step does one of these:
 
 - one look for the EPUB: reading a file's size and, for a file of the right length, opening the file and opening it as a ZIP file; or one read of that ZIP file's directory;
 - reading one record from the bundle and looking for its picture in the cache;
+- one read of a progressive JPEG's entry into the 4 KB in which the cache gathers its sectors, and, once that is full or the entry has ended, one write of it to the copy;
 - one step of the picture maker, together with storing the row that step produces.
 
-The object occupies 1,760 bytes on the device, and its code 6.9 KB.
+The copy uses memory that `PagePictures` already has, and costs a read of the whole entry and a write of the whole file before the picture maker begins.
+For a picture made from a copy, the viewer reports on a separate line how long the copying took and how many scans the JPEG reader decoded and left out ([The book viewer](book-viewer.md)).
+
+The object occupies 2,024 bytes on the device, and its code 8.8 KB.
 
 ## Tests
 
-The unit tests build books whose pictures are PNG and GIF files in an EPUB, with their bundles, and check:
+The unit tests build books whose pictures are PNG, GIF and JPEG files in an EPUB, with their bundles, and check:
 
 - that `PagePictures` makes a picture from its book's EPUB and returns it row by row as the levels it was made from, for a PNG and for a GIF;
 - that it uses the EPUB even though the EPUB's file was written at another time;
@@ -82,7 +95,11 @@ The unit tests build books whose pictures are PNG and GIF files in an EPUB, with
 - what it reports for each kind of picture it does not show, among them an interlaced GIF, and a GIF of a few bytes whose screen is too large;
 - that it does not store a truncated picture;
 - that it returns the right rows for two pictures side by side, whose rows all differ, read 16 rows of each in turn, after a pass that stops halfway as well as after a whole pass, and reads from the card no more than those rows, a header's sector and two sectors more for each return to a picture, and one gathering of rows for each picture;
-- that it rebuilds a picture whose making its caller abandoned.
+- that it rebuilds a picture whose making its caller abandoned;
+- that a progressive JPEG, stored or deflated in the EPUB, gives the same rows as a baseline JPEG with the same coefficients;
+- that it removes the copy when the picture is made, when its caller abandons the page, and when it is destroyed;
+- that a read error or a bad checksum during the copy leaves no picture in the cache that it can use;
+- that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle or the JPEG is too large to copy.
 
 ```
 ./build/host/tests/reader_tests --gtest_filter='PagePictures.*'

@@ -1,7 +1,7 @@
 """The seeds of the fuzz target picture_maker (tests/fuzz/picture_maker_fuzz.cpp).
 
 Its input: byte 0 (JPEG or PNG, the levels, the piece), the size to make, byte 5 (the room for rows,
-and GIF), then the file.
+GIF, and whether the maker reads the file at any place), then the file.
 """
 
 from __future__ import annotations
@@ -59,11 +59,12 @@ def make() -> None:
     rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
 
     def seed(name: str, file: bytes, *, jpeg: bool, width: int, height: int, level: int = 4, piece: int = 15,
-             room: int = 16384, gif: bool = False) -> None:
+             room: int = 16384, gif: bool = False, from_file: bool = False) -> None:
         # Sizes as the target reads them: the target adds one to 1 to 96,
         # and reads 0 as it is.
         first = int(jpeg) | (levels[level] << 1) | (piece << 4)
-        header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0)])
+        header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0) |
+                                                                            (8 if from_file else 0)])
         write("picture_maker", name, header + file)
 
     pngs = made_for("png")
@@ -90,3 +91,18 @@ def make() -> None:
     seed("png-read-as-gif", png, jpeg=False, width=29, height=29, gif=True)
     seed("gif-too-little-room", gifs[0][1], jpeg=False, width=29, height=29, room=0, gif=True)
     seed("nothing", b"", jpeg=False, width=29, height=29)
+    # From a file that the maker reads at any place: progressive JPEGs, which it makes from every scan, cut short
+    # and with little room among them, and a picture of each other kind.
+    scans = dict(made_for("jpeg_scans"))
+    for number, name in enumerate((
+            "gray", "ycbcr-2x2", "ycbcr-4x1", "at-a-quarter", "a-coefficient-to-a-scan", "a-bit-to-a-scan",
+            "the-averages-of-each-component-apart", "the-averages-last", "restarts", "restarts-in-runs-of-blocks",
+            "no-end", "more-scans-than-are-decoded", "the-standard-tables-and-no-runs-of-blocks",
+            "cut-short-in-its-last-scan", "cut-short-in-its-first-scan", "a-wrong-restart-marker", "a-table-left-out",
+            "a-byte-of-data-changed")):
+        width, height, level = shapes[(number + 2) % len(shapes)]
+        seed(f"file-jpeg-{name}", scans[name][1:], jpeg=True, width=width, height=height, level=level,
+             from_file=True, room=(512 if number % 4 == 3 else 16384))
+    seed("file-jpeg-baseline", jpegs[0][1][2:], jpeg=True, width=29, height=19, from_file=True)
+    seed("file-png", png, jpeg=False, width=29, height=19, from_file=True)
+    seed("file-gif", gifs[0][1], jpeg=False, width=29, height=19, gif=True, from_file=True)

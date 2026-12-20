@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -349,6 +350,216 @@ TEST(PagePictures, ShowsAJpegWhoseRowsDoNotFitByReadingItSmaller) {
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   EXPECT_EQ(fixture.pictures.ReadWidth(0), 300U);
   EXPECT_EQ(fixture.Rows(0, 524, 28).size(), 28U);
+}
+
+// A gray picture of 64 by 48 whose blocks differ, as a baseline file or as a
+// progressive one with the same coefficients; `before` are segments that the
+// file holds before its frame header.
+Bytes TwinJpeg(bool progressive, std::vector<Bytes> before = {}) {
+  bn::test::JpegPicture picture;
+  picture.width = 64;
+  picture.height = 48;
+  picture.Make(4);
+  for (std::uint32_t y = 0; y < 6; ++y) {
+    for (std::uint32_t x = 0; x < 8; ++x) {
+      auto& block = picture.Block(0, x, y);
+      block[0] = static_cast<std::int16_t>((((x * 37) + (y * 91)) % 200) - 100);
+      block[1] = static_cast<std::int16_t>(((x * 5) % 23) - 11);
+      block[8] = static_cast<std::int16_t>(((y * 7) % 19) - 9);
+    }
+  }
+  bn::test::JpegOptions options;
+  options.before = std::move(before);
+  if (progressive) {
+    options.frame = 0xC2;
+    options.scans = bn::test::JpegUsualScans(picture);
+  }
+  return bn::test::JpegFile(picture, options);
+}
+
+bool OnTheCard(bn::test::FakeStorage& storage, const std::string& path) {
+  bn::core::FileInfo info;
+  return storage.Stat(path, info) == bn::core::StorageStatus::kOk;
+}
+
+TEST(PagePictures, MakesAProgressiveJpegFromACopyOfItThatItRemovesAfterward) {
+  for (const bool deflate : {true, false}) {
+    Fixture fixture;
+    const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg},
+                                            {.name = "b.jpg", .bytes = TwinJpeg(false), .kind = MediaType::kJpeg}};
+    ASSERT_TRUE(
+        bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, deflate));
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+    ASSERT_EQ(fixture.pictures.Add(1, 64, 48), 1U);
+    const int open = fixture.storage.OpenCount();
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    ASSERT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
+    EXPECT_STREQ(fixture.pictures.KindName(0), "progressive gray");
+    // Read by every scan at its full size, as its twin is.
+    EXPECT_TRUE(fixture.pictures.Copied(0));
+    EXPECT_EQ(fixture.pictures.Scans(0), 6U);
+    EXPECT_EQ(fixture.pictures.ScansLeftOut(0), 0U);
+    EXPECT_EQ(fixture.pictures.ReadWidth(0), 64U);
+    EXPECT_EQ(fixture.pictures.ReadHeight(0), 48U);
+    EXPECT_FALSE(fixture.pictures.Copied(1));
+    EXPECT_EQ(fixture.pictures.Scans(1), 0U);
+    const std::vector<Bytes> rows = fixture.Rows(0, 64, 48);
+    ASSERT_EQ(rows.size(), 48U);
+    EXPECT_EQ(rows, fixture.Rows(1, 64, 48));
+    // The copy is gone, and its file is closed. The EPUB stays open.
+    EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+    EXPECT_EQ(fixture.storage.OpenCount(), open + 1);
+  }
+}
+
+TEST(PagePictures, MakesAProgressiveJpegFromItsFirstScanWhereItCannotWriteTheCopy) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  // A folder stands where the copy would be written.
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_FALSE(fixture.pictures.Copied(0));
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
+  EXPECT_EQ(fixture.pictures.ReadHeight(0), 6U);
+  EXPECT_EQ(fixture.Rows(0, 64, 48).size(), 48U);
+}
+
+TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
+  // Segments that a reader passes over make the file larger than the limit.
+  std::vector<Bytes> before;
+  for (std::size_t bytes = 0; bytes <= PagePictures::kMostCopyBytes; bytes += 65535) {
+    before.push_back(bn::test::JpegSegment(0xE5, Bytes(65533, 0x20)));
+  }
+  Fixture fixture;
+  const std::vector<PictureFile> files = {
+      {.name = "a.jpg", .bytes = TwinJpeg(true, std::move(before)), .kind = MediaType::kJpeg}};
+  ASSERT_GT(files[0].bytes.size(), PagePictures::kMostCopyBytes);
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_FALSE(fixture.pictures.Copied(0));
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
+  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+}
+
+// Leave the copy open before its first read. A comment after the scans
+// spans several storage blocks, so the copy must read beyond the header.
+void StartCopy(Fixture& fixture, PagePictures& pictures) {
+  Bytes jpeg = TwinJpeg(true);
+  const Bytes comment = bn::test::JpegSegment(0xFE, Bytes(9000, 0x39));
+  jpeg.insert(jpeg.end() - 2, comment.begin(), comment.end());
+  const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = jpeg, .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  fixture.Open("/pages/book.bundle");
+  pictures.Book(fixture.bundle, "/pages/book.epub");
+  ASSERT_EQ(pictures.Add(0, 64, 48), 0U);
+  pictures.BeginMaking();
+  for (int step = 0; step < 1000; ++step) {
+    ASSERT_TRUE(pictures.Step());
+    if (OnTheCard(fixture.storage, "/.picture-cache/scans.tmp")) {
+      return;
+    }
+  }
+  FAIL() << "the copy never began";
+}
+
+TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
+  for (const bool badChecksum : {false, true}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
+    if (badChecksum) {
+      // Change only the comment, leaving all the JPEG's scans readable.
+      const Bytes& epub = fixture.storage.Contents("/pages/book.epub");
+      const auto comment = std::search_n(epub.begin(), epub.end(), 9000, 0x39);
+      ASSERT_NE(comment, epub.end());
+      fixture.storage.spoiledByte = static_cast<std::uint32_t>(comment - epub.begin()) + 7000;
+    } else {
+      fixture.storage.failReadAfter = 0;
+    }
+    while (fixture.pictures.Step()) {
+    }
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+    EXPECT_STREQ(fixture.pictures.Note(0), badChecksum ? "bad checksum" : "storage failed");
+    EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+    // Reading the sound file again must make a full-sized picture.
+    fixture.storage.spoiledByte.reset();
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_TRUE(fixture.pictures.Made(0));
+    EXPECT_TRUE(fixture.pictures.Copied(0));
+    EXPECT_EQ(fixture.pictures.ReadWidth(0), 64U);
+  }
+}
+
+TEST(PagePictures, ReadsTheFirstScanWhenWritingTheCopyFailsPartwayThrough) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
+  fixture.storage.failWriteAfter = 1;
+  while (fixture.pictures.Step()) {
+  }
+  EXPECT_EQ(fixture.storage.writesFailed, 1);
+  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_FALSE(fixture.pictures.Copied(0));
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
+  EXPECT_EQ(fixture.Rows(0, 64, 48).size(), 48U);
+}
+
+TEST(PagePictures, LeavesTheLastFileHandleForTheCache) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  // Leave room only for the bundle, the EPUB and the cache.
+  std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 3> handles{};
+  for (auto& handle : handles) {
+    ASSERT_EQ(fixture.storage.Open("/pages/book.epub", bn::core::OpenMode::kRead, handle),
+              bn::core::StorageStatus::kOk);
+  }
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_FALSE(fixture.pictures.Copied(0));
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
+  EXPECT_EQ(fixture.Rows(0, 64, 48).size(), 48U);
+  for (const auto handle : handles) {
+    fixture.storage.Close(handle);
+  }
+}
+
+TEST(PagePictures, DestructionClosesAndRemovesAnUnfinishedCopy) {
+  Fixture fixture;
+  {
+    PagePictures pictures(fixture.storage, fixture.clock, "/.picture-cache", 4, 100);
+    ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, pictures));
+  }
+  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);  // Only the fixture's bundle.
+}
+
+TEST(PagePictures, RemovesTheCopyOfAProgressiveJpegWhoseMakingIsAbandoned) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
+  fixture.pictures.Clear();
+  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  EXPECT_EQ(fixture.storage.OpenCount(), 2);  // The bundle and the EPUB.
+  // The page's pictures again: made whole.
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_TRUE(fixture.pictures.Copied(0));
+  EXPECT_EQ(fixture.Rows(0, 64, 48).size(), 48U);
 }
 
 TEST(PagePictures, ShowsAPngWhoseRowFitsInItsRoomWithAKilobyteMore) {

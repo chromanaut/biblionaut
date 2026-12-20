@@ -29,6 +29,7 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
       levels_(levels),
       pageWidth_(pageWidth),
       cache_(storage, cacheFolder),
+      scansPath_(std::string(cacheFolder) + "/scans.tmp"),
       keptSink_(*this) {
   // A panel of one level shows no ink at all.
   const std::uint32_t top = levels_ > 1 ? levels_ - 1 : 0;
@@ -62,6 +63,7 @@ void PagePictures::Clear() noexcept {
   // Closing the cache leaves a partly written picture without its header,
   // and PagePictures makes it again when it next needs it.
   cache_.Close();
+  CloseScans();
   reading_ = kNone;
   count_ = 0;
   at_ = 0;
@@ -198,6 +200,8 @@ bool PagePictures::Step() noexcept {
 }
 
 void PagePictures::Done(const char* why) noexcept {
+  cache_.Close();
+  CloseScans();
   Picture& picture = pictures_[at_];
   picture.state = why == nullptr ? State::kKept : State::kNotShown;
   picture.note = why;
@@ -272,7 +276,6 @@ void PagePictures::MakeStep() noexcept {
       };
       // A fitted picture's size is known only once its header is read.
       if (!picture.fitted && cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
-        cache_.Close();
         Done(nullptr);
         return;
       }
@@ -319,7 +322,6 @@ void PagePictures::MakeStep() noexcept {
       if (picture.fitted) {
         Fit(picture, maker_->Width(), maker_->Height());
         if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
-          cache_.Close();
           Done(nullptr);
           return;
         }
@@ -329,19 +331,28 @@ void PagePictures::MakeStep() noexcept {
         Done("the viewer cannot open its entry in the EPUB");
         return;
       }
+      // Reserve the cache's file first. If it takes the last handle, the
+      // picture maker can still read the first scan straight from the EPUB.
       if (cache_.BeginWrite(picture.key) != draw::PictureCacheStatus::kOk) {
         Done("the cache failed to store it");
         return;
       }
-      if (!maker_->Make(*entry_, picture.width, picture.height, levels_, keptSink_)) {
-        cache_.Close();
-        Done(draw::PictureMakeStatusName(maker_->Status()));
+      if (maker_->WantsFile() && picture.entry.size <= kMostCopyBytes && BeginCopy()) {
+        making_ = Making::kCopy;
+        break;
+      }
+      BeginRows();
+      if (making_ != Making::kRows) {
         return;
       }
-      picture.readWidth = maker_->ReadWidth();
-      picture.readHeight = maker_->ReadHeight();
-      keptWell_ = true;
-      making_ = Making::kRows;
+      break;
+
+    case Making::kCopy:
+      CopyStep();
+      picture.copyingUs += clock_.NowUs() - started;
+      if (making_ == Making::kRecord) {
+        return;  // The picture is done with: its rows could not be begun.
+      }
       break;
 
     case Making::kRows: {
@@ -349,11 +360,12 @@ void PagePictures::MakeStep() noexcept {
         break;
       }
       picture.times = maker_->Timing();
+      picture.scans = maker_->ScansDecoded();
+      picture.scansLeftOut = maker_->ScansLeftOut();
       picture.makingUs += clock_.NowUs() - started;
       if (!maker_->Finished()) {
         // The maker did not read the whole picture: the card may have
         // failed, so the cache stores nothing.
-        cache_.Close();
         Done(maker_->Status() == draw::PictureMakeStatus::kUnreadable ? maker_->ReaderStatusName()
                                                                       : draw::PictureMakeStatusName(maker_->Status()));
         return;
@@ -361,12 +373,80 @@ void PagePictures::MakeStep() noexcept {
       const std::uint64_t finishing = clock_.NowUs();
       const bool kept = keptWell_ && cache_.FinishWrite() == draw::PictureCacheStatus::kOk;
       picture.keepingUs += clock_.NowUs() - finishing;
-      cache_.Close();
       Done(kept ? nullptr : "the cache failed to store it");
       return;
     }
   }
   picture.makingUs += clock_.NowUs() - started;
+}
+
+bool PagePictures::BeginCopy() noexcept {
+  if (storage_.Open(scansPath_, core::OpenMode::kCreate, scansFile_) != core::StorageStatus::kOk) {
+    scansFile_ = core::kNoFile;
+    return false;
+  }
+  copied_ = 0;
+  copyHeld_ = 0;
+  return true;
+}
+
+void PagePictures::CopyStep() noexcept {
+  // BeginWrite has written the empty header. The cache needs its buffer
+  // again only when the first row arrives.
+  const std::span<std::uint8_t> block(gather_.get(), kGatherBytes);
+  const std::ptrdiff_t read = entry_->Read(block.subspan(copyHeld_));
+  // The ZIP reader can report a bad checksum alongside the last bytes.
+  // Never cache a first scan from an entry known to be damaged.
+  if (read < 0 || entry_->Status() != epub::ZipStatus::kOk) {
+    Done(epub::ZipStatusName(entry_->Status()));
+    return;
+  }
+  copyHeld_ += static_cast<std::size_t>(read);
+  if (copyHeld_ < kGatherBytes && !entry_->Finished()) {
+    return;
+  }
+  if (copyHeld_ > kMostCopyBytes - copied_ ||
+      storage_.WriteAt(scansFile_, copied_, block.first(copyHeld_)) != core::StorageStatus::kOk) {
+    // Only the copy failed. Start the entry again for the first scan.
+    CloseScans();
+    if (!OpenEntry()) {
+      Done("the viewer cannot open its entry in the EPUB");
+      return;
+    }
+    BeginRows();
+    return;
+  }
+  copied_ += static_cast<std::uint32_t>(copyHeld_);
+  copyHeld_ = 0;
+  if (entry_->Finished()) {
+    scansStore_.emplace(storage_, scansFile_);
+    BeginRows();
+  }
+}
+
+void PagePictures::CloseScans() noexcept {
+  if (scansFile_ == core::kNoFile) {
+    return;
+  }
+  scansStore_.reset();
+  storage_.Close(scansFile_);
+  scansFile_ = core::kNoFile;
+  static_cast<void>(storage_.Remove(scansPath_));
+}
+
+void PagePictures::BeginRows() noexcept {
+  Picture& picture = pictures_[at_];
+  picture.copied = scansStore_.has_value();
+  const bool begun = scansStore_ ? maker_->Make(*scansStore_, picture.width, picture.height, levels_, keptSink_)
+                                 : maker_->Make(*entry_, picture.width, picture.height, levels_, keptSink_);
+  if (!begun) {
+    Done(draw::PictureMakeStatusName(maker_->Status()));
+    return;
+  }
+  picture.readWidth = maker_->ReadWidth();
+  picture.readHeight = maker_->ReadHeight();
+  keptWell_ = true;
+  making_ = Making::kRows;
 }
 
 void PagePictures::Kept::Row(std::uint32_t /*y*/, std::span<const std::uint8_t> gray) noexcept { owner_.KeepRow(gray); }

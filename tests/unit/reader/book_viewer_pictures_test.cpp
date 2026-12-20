@@ -14,6 +14,7 @@
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
+#include "jpeg_builder.h"
 #include "outline_image.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
@@ -108,6 +109,29 @@ bool WhiteBetween(const Fixture& fixture, std::uint32_t left, std::uint32_t righ
     }
   }
   return true;
+}
+
+TEST(BookViewer, ReportsProgressiveJpegScanCountsOnTheirOwnLine) {
+  Fixture fixture;
+  bn::test::JpegPicture picture;
+  picture.Make();
+  bn::test::JpegOptions options;
+  options.frame = 0xC2;
+  for (std::uint8_t k = 0; k <= 20; ++k) {
+    options.scans.push_back({{0}, k, k, 0, 0});
+  }
+  options.scans.push_back({{0}, 21, 63, 0, 0});
+  const std::vector<PictureFile> files = {
+      {.name = "a.jpg", .bytes = bn::test::JpegFile(picture, options), .kind = bn::epub::MediaType::kJpeg}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 40, 30)}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: picture ").size(), 1U);
+  const auto scans = fixture.LinesThatBegin("book: JPEG 1, copying ");
+  ASSERT_EQ(scans.size(), 1U) << fixture.AllLines();
+  EXPECT_TRUE(scans.front().ends_with(" ms, 16 scans, 6 left out")) << scans.front();
 }
 
 TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifies) {

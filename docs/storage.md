@@ -13,7 +13,7 @@ For desktop simulation, set `BN_STORAGE` to a directory with the same layout.
 
 ## File access
 
-Four parts of `core` handle file access.
+Five parts of `core` handle file access.
 
 - `core/storage.h` is the bare interface that a hardware port implements: open, read and write at an offset, sync, the few calls that work on names, and directory listing.
   Every call except `Close()` and `CloseDirectory()` returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
@@ -30,6 +30,10 @@ Four parts of `core` handle file access.
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
   So a caller can distinguish a card that failed a read from a file that is damaged.
+- `core/byte_store.h` declares `ByteStore`, bytes that a reader reads at any offset, in any order, as often as it needs (`ReadAt()`), where a `ByteSource` yields its bytes once, in order.
+  `FileByteStore` is an open file of the storage, read with one call of the storage for each read and no buffer of its own, and it counts its reads; `MemoryByteStore` is a span of bytes.
+  `ByteStoreSource` is a `ByteSource` over a store, from its start to its end, for a reader that needs no more than that.
+  The JPEG reader reads a progressive picture's scans through a `ByteStore`, each from its own offset ([JPEG](pictures.md#jpeg)).
 - `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
   An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
 - `core/slot_file.h` saves a small record that changes from time to time, such as where a book was left ([Where a book was left](place-file.md)) or the reader's settings ([The reader's settings](settings.md)), so that a power loss while it is being saved loses that change and no other.

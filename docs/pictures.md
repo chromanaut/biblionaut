@@ -114,10 +114,12 @@ The PNG reader has a fuzz target ([Fuzzing](fuzzing.md)).
 
 `JpegReader` (`draw/jpeg.h`) reads a JPEG picture in the same way: from a `ByteSource`, a piece at a time, the header first and then the rows, top first, passing each row to a `RowSink`.
 It keeps one MCU row of the picture: the rows of pixels that it decodes together, 8 to 32 at full size and fewer when it decodes smaller.
+It can also read the picture from a `core::ByteStore` (`core/byte_store.h`, [Storage](storage.md#file-access)), a file that it reads at any offset, which it needs to read every scan of a progressive picture (below).
 
 - **Supported pictures**: baseline and extended sequential pictures with Huffman coding and 8 bits per sample.
   They may be grayscale (one component) or YCbCr color (three components), with any sampling factors the standard allows, in one scan or several.
-  The JPEG reader also handles restart markers, and progressive pictures by their first scan (below).
+  The JPEG reader also handles restart markers.
+  It reads a progressive picture by every scan that holds Y from a `ByteStore`, and by its first scan from a `ByteSource` (below).
 - **Output**: one byte per pixel, from black (0) to white (255).
   A JPEG's gray is its first component, Y (luma), which is 0.299 of red, 0.587 of green and 0.114 of blue: the rule that `draw/gray.h` applies to every picture.
   So the JPEG reader turns only the Y component's coefficients back into pixels.
@@ -137,7 +139,28 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   For example, the rows of a 4:2:0 JPEG 1,040 pixels wide need 16,640 bytes at full size, so in 16 KB it is decoded at a half and enlarged from 520 pixels.
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
   Keeping every block's coefficients between scans would need about two bytes per pixel.
-  The first scan that holds the gray's DC coefficients provides each block's average, which is the picture at an eighth of its size; the JPEG reader skips any scan before it.
+  The JPEG reader keeps one block's coefficients instead, in one of two ways (`JpegScans`).
+- **Every scan, from a `ByteStore`** (`JpegScans::kAll`): a scan changes a block only from the block's earlier coefficients and from what the scan itself carries from one block to the next.
+  Every scan of Y visits Y's blocks in the same order, except a DC scan that also holds the chroma components, which visits them an MCU at a time.
+  So the JPEG reader first reads the file from its start to its end, and records where the data of each scan that holds Y begins, with a copy of the Huffman tables that the scan uses.
+  It skips a scan that holds only chroma, and never reads it again.
+  Then it reads the recorded scans in step, each from its own offset in the file, through a 512-byte buffer of its own.
+  For each MCU row, it reads the row's DC values from the DC scans into a row of 16-bit values.
+  Then, for each of Y's blocks, it applies every AC scan in the file's order, multiplies the finished coefficients by their quantization steps, and turns the block into pixels with the transform that it uses for any other picture.
+  The rows are exactly those of a baseline picture with the same coefficients, at every reduction.
+  At an eighth, the JPEG reader reads only the DC scans.
+  After a scan's first read, each read of its data begins and ends on a multiple of 512 bytes in the file, so a card reads whole sectors.
+- **The memory for scans**: what the JPEG reader records is in memory that the caller supplies.
+  A scan needs 600 bytes on the device, most of them its buffer, and 912 bytes for each Huffman table that it uses and no earlier recorded scan uses unchanged.
+  The DC values need two bytes for each of Y's blocks in an MCU row.
+  The six scans of Y that libjpeg's encoder writes by default need about 10 KB for a picture 1,400 pixels wide (calculated from those sizes).
+  The JPEG reader records at most 16 scans (`kMostScans`).
+  It leaves out a scan that it has no room to record, and every scan of Y after it (`ScansLeftOut()`), since a later scan refines what an earlier one holds.
+  The rows are then the picture as the recorded scans leave it: the whole picture, less exact.
+  `ScanBytesFor()` returns the least room: the row of DC values, and one DC scan with a table for each component.
+  With less, the reading ends with `kNoRoom`.
+  A picture has rows only if a recorded scan holds the first bits of Y's DC values: without one, the reading ends with `kTruncated`, or with `kNoRoom` if the JPEG reader left that scan out.
+- **The first scan alone, from a `ByteSource`** (`JpegScans::kFirst`), which yields its bytes only once: the first scan that holds Y's DC coefficients provides each block's average, which is the picture at an eighth of its size; the JPEG reader skips any scan before it.
   So the JPEG reader decodes a progressive picture at an eighth, whatever reduction the caller requests, from that scan alone, and where the picture is shown larger than an eighth, the scaler enlarges it: the result is soft.
   The JPEG reader treats as zero the low bits of each DC value that a later successive-approximation scan would add.
   The `jpegtran` program from libjpeg rewrites a progressive file as baseline without changing a coefficient.
@@ -153,18 +176,22 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   More than 16 fill bytes end the coded data, as a marker that JPEG does not define would, and data that runs into that marker is invalid.
   Coded data that runs into the end of the file, or into the picture's end marker, is truncated.
   In either case, the JPEG reader has already passed on the pixel rows of the MCU rows completed before the error.
-- **Memory**: room for one MCU row, supplied by the caller (`JpegReader::RowBytesFor()`), and the object itself.
-  The object holds eight Huffman tables, four quantization tables and the values of one block: 9,052 bytes on the device.
-  Reading only the header needs no room for rows.
+  Reading every scan of a progressive picture, it finds such an error in a scan when it reaches the first MCU row that the scan's data does not cover, and has passed on the rows above that one.
+  A file that ends before its end marker, between segments or inside a scan, is read as far as its recorded scans go.
+- **Memory**: room for one MCU row, supplied by the caller (`JpegReader::RowBytesFor()`), room for a progressive picture's scans where it reads them all (above), and the object itself.
+  The object holds eight Huffman tables, four quantization tables, and the coefficients and values of one block: 9,500 bytes on the device.
+  Reading only the header needs no room for rows or scans.
   The JPEG reader reads its source 512 bytes at a time, and a header is in the first 512 bytes unless metadata segments come before it.
 - **Work per call**: each call of `Step()` does one of the following things.
   It reads JPEG's first marker, one table, or a frame or scan header.
   Or it skips up to 1 KB of what lies between segments (while looking for a marker), of a segment that it does not use, or of a scan that it does not decode.
   Or it decodes up to eight of a scan's MCUs and turns the Y blocks among them back into pixels (by the inverse DCT at full size, and by a reduced transform or the block's average when reading smaller).
+  Or, reading every scan of a progressive picture, it decodes up to 80 blocks of the scans (`kScanBlocksPerStep`), where a block counts once for each scan that the JPEG reader reads it from: blocks of one DC scan, or the AC scans' parts of as many of Y's blocks as that allows, which it turns into pixels.
   Or it passes on one row.
   So, whatever the file, one call consumes at most 301,616 bytes (`JpegReader::MostInputPerStep()`).
   That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, with 16 fill bytes between the two, a restart marker with its fill bytes after each MCU, and the bytes that the JPEG reader reads ahead.
   A file with no fill bytes inside its data consumes at most 34,096.
+  From a `ByteStore`, one call reads at most 310,592 bytes (`JpegReader::MostFilePerStep()`): 80 such blocks, each after a restart marker, and a buffer for each of 16 scans.
 
 `bn-jpeg` (`tools/jpeg`) runs `JpegReader` on a file, or on every JPEG in an EPUB:
 
@@ -172,6 +199,7 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
 ./build/host/tools/jpeg/bn-jpeg read picture.jpg --out picture.pgm
 ./build/host/tools/jpeg/bn-jpeg read picture.jpg --width 480 --out small.pgm
 ./build/host/tools/jpeg/bn-jpeg read picture.jpg --reduce 8
+./build/host/tools/jpeg/bn-jpeg read picture.jpg --scans first
 ./build/host/tools/jpeg/bn-jpeg header picture.jpg
 ./build/host/tools/jpeg/bn-jpeg book book.epub
 ```
@@ -182,6 +210,8 @@ With `--out`, it writes the rows to a PGM file for viewing.
 `--reduce` decodes the picture smaller.
 `--width` and `--height` pass the rows through the scaler, decoding at the reduction the firmware would choose for that size.
 `--rows` and `--pieces` work as in `bn-png`.
+The tool reads a progressive picture by every scan, from the whole file in memory, and the line then ends with how many scans the JPEG reader decoded and how many it left out.
+`--scans first` reads such a picture by its first scan instead, as the JPEG reader reads it from a `ByteSource`, and `--scan-room` sets how many bytes the JPEG reader has for its scans (1 MB by default).
 For the cover of *Pride and Prejudice* from Standard Ebooks, in `corpus/`:
 
 ```
@@ -195,7 +225,13 @@ Scaled to the panel's width, and decoded at a half on the way:
 ok 1194a0f2 1400 2100 4:2:0 2 720 5632 1 0 0 scaled 480 720
 ```
 
-The same cover converted to progressive by `jpegtran`, and decoded at an eighth from its first scan:
+The same cover converted to progressive by `jpegtran` has the same rows, read from the six of its ten scans that hold Y; the JPEG reader skips the other four:
+
+```
+ok 34521b35 1400 2100 progressive-4:2:0 1 2100 22528 1 4 0 scans 6 0
+```
+
+With `--scans first --width 480`, decoded at an eighth from its first scan and enlarged:
 
 ```
 ok 0a856cdf 1400 2100 progressive-4:2:0 8 720 352 1 0 0 scaled 480 720
@@ -215,10 +251,14 @@ They compare the JPEG reader's output with what real arithmetic computes from th
 The output must be within one gray level of that, and exact at an eighth.
 One test checks every pixel, at full size, a half and a quarter, against the value that multiplying the block by the whole table produces, in integers rounded as the JPEG reader rounds them, with tables that the test computes from the cosines itself.
 Further tests cover pictures of each kind that the JPEG reader rejects, and pictures corrupted in each way it checks for, with every step held to its bound.
+The tests of progressive pictures (`tests/unit/draw/jpeg_scans_test.cpp`) write the same coefficients twice, as a progressive file and as a baseline file, and require the same rows from both, pixel for pixel, at every reduction.
+They cover every sampling, scans divided by frequency and by bit in several orders, restart markers, runs of blocks with no further coefficient up to the longest kind that a scan codes, tables redefined between scans, and the largest coefficients.
+They also check the scans that the JPEG reader leaves out for lack of room or past its limit, with every scan after the first one left out, files that end early, each kind of corrupted scan, a run of blocks that counts more blocks than its restart interval has, a file whose reads fail, and that each step reads no more from the file than its bound.
 An end-to-end test (`tests/e2e/jpeg_tool.py`) compares `bn-jpeg` with an independent Python decoder (`tests/e2e/reference/jpeg.py`), on random pictures from the test's own encoder.
 It checks 160 pictures covering every kind that the JPEG reader decodes, which must match line for line and byte for byte at an eighth, and within one gray level at the other sizes; 12 pictures of the kinds it rejects; and 300 corrupted ones.
+The Python decoder reads a progressive picture one whole scan after another, keeping every coefficient, which is not how the JPEG reader reads it; the test reads each progressive picture by every scan and by its first scan alone.
 `tools/check-books.py` compares the two decoders, at an eighth and byte for byte, on every JPEG in a folder of books ([Real books](real-books.md)).
-The JPEG reader has a fuzz target ([Fuzzing](fuzzing.md)).
+The JPEG reader has two fuzz targets, one for each way it reads a file ([Fuzzing](fuzzing.md)).
 
 ## GIF
 
@@ -395,12 +435,17 @@ It decodes a PNG, JPEG or GIF file, scales it to the size at which it is shown, 
 ```
 BeginHeader(source, kind); while (Step()) {}           // how large it is
 Make(source, width, height, levels, sink); while (Step()) {}
+Make(file, width, height, levels, sink); while (Step()) {}   // or from a ByteStore
 ```
 
 - **Two passes from the start**: the maker reads the header alone, so that the size at which the picture is shown can depend on the picture's own size.
   It then reads the file again from its start; a caller that reads a ZIP entry reopens the entry for that.
   It decodes a JPEG as small as it can while the result is still at least as large as the shown size, or smaller where the rows do not fit in its memory otherwise (`JpegReader::ReductionThatFits()`).
   It decodes a GIF as its first image, on white, at the size of its logical screen.
+- **A progressive JPEG**: from a source, the maker makes one from its first scan, at an eighth of its size, enlarged.
+  Given the file as a `core::ByteStore`, it makes one from every scan that holds Y, at the reduction it would choose for any other JPEG, and keeps what the JPEG reader records of the scans in the window that a PNG would use.
+  Once it has read the header, `WantsFile()` reports whether the file makes that difference: the picture is a progressive JPEG, and the window has the least room that its scans need.
+  The maker makes any other picture from a `ByteStore` as it does from a source.
 - **Output**: one byte per pixel, each the gray of its level, 0 for black and 255 for white.
   The sink owns the row until the next step.
   A picture is finished (`Finished()`) once the maker has output every row and the picture's reader has stopped without an error.
@@ -415,12 +460,12 @@ Make(source, width, height, levels, sink); while (Step()) {}
   So `Make()` accepts an interlaced GIF, and its steps end with `kInterlaced` as soon as the image's own descriptor states that the GIF is interlaced, before any row.
   When the decoder stops on a file, the maker returns `kUnreadable`, and `ReaderStatusName()` reports why, in the decoder's words: "truncated", "not png", "unsupported".
 - **Memory**: supplied by the caller (`PictureMaker::Memory`).
-  It holds PNG's 32 KB window, which also holds a GIF's 16 KB of LZW tables, and the room for a picture's rows as they are decoded.
+  It holds PNG's 32 KB window, which also holds a GIF's 16 KB of LZW tables or what the JPEG reader records of a progressive picture's scans, and the room for a picture's rows as they are decoded.
   For the widest picture to be made, it also holds the scaler's nine bytes per pixel, a row of a byte per pixel, and the ditherer's two rows of 16-bit values.
-  The object holds the three decoders, the scaler and the ditherer: 13,432 bytes on the device.
+  The object holds the three decoders, the scaler and the ditherer: 13,888 bytes on the device.
 - **Work per call**: `Step()` outputs one row of the picture at its new size, scaled and dithered, if one is ready.
   Otherwise it steps the decoder once.
-  That step consumes at most `MostInputPerStep()` from the decoder's source and produces at most one row, which the scaler accepts as it comes.
+  That step consumes at most `MostInputPerStep()` from the decoder's source, or reads at most `MostFilePerStep()` from a file, and produces at most one row, which the scaler accepts as it comes.
   The number of steps depends on the picture: about one for each of its rows and each new row, plus the steps that read what lies between.
 - **The work for a picture** grows with its number of pixels, and a few bytes of a file can produce very many.
   A GIF's screen is white where its image is not, so 35 bytes can specify a picture of 16384 by 65535.
@@ -442,6 +487,8 @@ The unit tests check:
 - that a picture made of levels comes out unchanged at its own size;
 - that the output equals what the decoder, the scaler and the ditherer produce in sequence, at three sizes;
 - a JPEG decoded at a quarter, and one decoded at each reduction in turn as its rows have less room;
+- a progressive JPEG made from a file, which comes out as a baseline file with the same coefficients does, and made by its first scan from a source, or from a file where the window has no room for its scans;
+- that a truncated progressive JPEG made from a file is not finished, and that any other picture comes out the same from a file as from a source;
 - a GIF's first image on white, of either version, and a GIF made at three sizes that comes out as a PNG of the same grays does;
 - each rejection and the status it reports, including an interlaced GIF's;
 - that a GIF, a PNG and a JPEG of one pixel more than the limit are rejected once their headers are read, and ones at the limit are not;
@@ -451,5 +498,5 @@ The unit tests check:
 - and that none of the sink's time is counted in the maker's.
 
 The maker has a fuzz target ([Fuzzing](fuzzing.md)).
-The target makes pictures from the PNG and JPEG targets' seeds and from GIFs made for it, at sizes, levels and row memory that its input chooses.
+The target makes pictures from the PNG and JPEG targets' seeds and from GIFs made for it, at sizes, levels and row memory that its input chooses, from a source or, where its input chooses, from a file that the maker reads at any offset.
 The target holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.

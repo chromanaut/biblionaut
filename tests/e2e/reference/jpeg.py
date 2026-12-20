@@ -8,6 +8,14 @@ for byte. At larger sizes, it turns each block into pixels in floating point
 by T.81's inverse transform (at a half or a quarter, each pixel is the average
 of the pixels it represents), and every pixel that the firmware's decoder
 returns must be within a gray level of it.
+
+It reads a progressive picture as the firmware's decoder does when it has the
+picture in a file that it can read at any place: by every scan that holds Y.
+The firmware's decoder reads those scans in step, a block at a time. This one
+decodes each scan over the whole picture, one scan after another, into every
+block's coefficients, and turns the blocks into pixels at the end. It can also
+read such a picture by its first scan alone, as the firmware's decoder reads
+one from a source.
 """
 
 from __future__ import annotations
@@ -33,6 +41,8 @@ MOST_FILL = 16
 MOST_COEFFICIENT = 16383
 MOST_AVERAGE = 32767
 INPUT_BYTES = 512
+# The most scans of a progressive picture that the JPEG reader decodes.
+MOST_SCANS = 16
 # The most memory bn-jpeg provides the JPEG reader for rows: a picture that
 # needs more fails with no-room.
 MOST_ROOM = 268435456
@@ -57,6 +67,11 @@ class Reading:
     junk: int = 0
     header_bytes: int = 0  # How far into the file the header ends.
     frame: Header | None = None  # The whole frame header, once it is read.
+    # A progressive picture read by every scan: the scans decoded, and those
+    # that hold Y left out.
+    every_scan: bool = False
+    decoded: int = 0
+    left_out: int = 0
 
     def crc(self) -> int:
         crc = 0
@@ -70,8 +85,9 @@ class Reading:
         if self.header is None:
             return f"{self.status} {crc} - - - - 0 0 {self.passed} {self.scans} {self.junk}"
         width, height, kind = self.header
-        return (f"{self.status} {crc} {width} {height} {kind} {self.reduction} {len(self.rows)} {self.room} "
+        line = (f"{self.status} {crc} {width} {height} {kind} {self.reduction} {len(self.rows)} {self.room} "
                 f"{self.passed} {self.scans} {self.junk}")
+        return f"{line} scans {self.decoded} {self.left_out}" if self.every_scan else line
 
 
 @dataclass
@@ -94,18 +110,19 @@ class Header:
             name = "ycbcr"
         return f"progressive-{name}" if self.progressive else name
 
-    def taken(self, asked: int) -> int:
-        return 8 if self.progressive else asked
+    def taken(self, asked: int, every: bool = False) -> int:
+        """The reduction at which the picture is read; `every` if a progressive picture is read by every scan."""
+        return 8 if self.progressive and not every else asked
 
-    def size_at(self, asked: int) -> tuple[int, int]:
-        by = self.taken(asked)
+    def size_at(self, asked: int, every: bool = False) -> tuple[int, int]:
+        by = self.taken(asked, every)
         return (self.width + by - 1) // by, (self.height + by - 1) // by
 
-    def room(self, asked: int) -> int:
+    def room(self, asked: int, every: bool = False) -> int:
         across, down = self.gray
         if self.width == 0 or self.height == 0 or across == 0 or down == 0:
             return 0
-        side = 8 // self.taken(asked)
+        side = 8 // self.taken(asked, every)
         if self.components == 1:
             return (self.width + 7) // 8 * side * side
         if self.components != 3 or self.colour[0] > across or self.colour[1] > down:
@@ -114,12 +131,13 @@ class Header:
         return units * across * side * down * side
 
 
-def reduction_for(header: Header, width: int, height: int) -> int:
-    """The reduction at which the firmware decodes a picture to show it at a given size."""
-    if header.progressive:
+def reduction_for(header: Header, width: int, height: int, every: bool = False) -> int:
+    """The reduction at which the firmware decodes a picture to show it at a given size; `every` if it reads a
+    progressive picture by every scan."""
+    if header.progressive and not every:
         return 8
     for reduction in (8, 4, 2):
-        across, down = header.size_at(reduction)
+        across, down = header.size_at(reduction, every)
         if across >= width and down >= height:
             return reduction
     return 1
@@ -213,6 +231,29 @@ class Bits:
             number -= (1 << count) - 1
         return number
 
+    def number(self, count: int) -> int:
+        """Reads `count` bits, at most 16, as a number that is not negative."""
+        if count == 0:
+            return 0
+        at = self.at
+        i = at >> 3
+        window = int.from_bytes(self.data[i:i + 3], "big")
+        self.at = at + count
+        return (window >> (24 - (at & 7) - count)) & ((1 << count) - 1)
+
+
+@dataclass
+class Scan:
+    """A scan of a progressive picture that is read by every scan."""
+    pos: int  # Where its coded data begins.
+    chosen: list[int]  # Its components.
+    start: int
+    end: int
+    high: int
+    low: int
+    restart: int  # The restart interval that it found.
+    tables: list[Table]  # For averages, one for each component; for other coefficients, one; to refine averages, none.
+
 
 def _transform_table(side: int) -> list[list[float]]:
     """[u][X]: what frequency u contributes to pixel X of a block `side` pixels across, averaged over the pixels X
@@ -232,11 +273,18 @@ TRANSFORMS = {side: _transform_table(side) for side in (8, 4, 2)}
 class _Reader:
     """The second reading of one file."""
 
-    def __init__(self, data: bytes, reduction: int, rows_wanted: bool, rows_given: int | None):
+    def __init__(self, data: bytes, reduction: int, rows_wanted: bool, rows_given: int | None, scans: str,
+                 scan_room: int | None):
         self.data = data
         self.asked = reduction
         self.rows_wanted = rows_wanted
         self.rows_given = rows_given  # Memory for rows, if not what the picture needs.
+        self.all_scans = scans == "all"
+        self.scan_room = scan_room  # Memory for scans, if not ample.
+        self.every = False  # A progressive picture that is read by every scan.
+        self.averages_left_out = False  # A scan left out holds the first bits of Y's averages.
+        self.recorded: list[Scan] = []
+        self.gray_steps: list[int] | None = None  # Y's steps, as the first recorded scan found them.
         self.reading = Reading()
         self.pos = 2
         self.frame_seen = False
@@ -266,7 +314,7 @@ class _Reader:
         while True:
             # Between segments: anything until a marker.
             if self.pos >= len(data):
-                return self.fail("truncated" if self.frame_seen else "bad-header")
+                return self.ended("truncated" if self.frame_seen else "bad-header")
             byte = data[self.pos]
             self.pos += 1
             if not saw_ff:
@@ -291,13 +339,13 @@ class _Reader:
             if marker == 0xD8:
                 return self.fail("bad-marker")
             if marker == 0xD9:
-                return self.fail("truncated" if self.frame_seen else "bad-header")
+                return self.ended("truncated" if self.frame_seen else "bad-header")
             if marker == 0x01 or 0xD0 <= marker <= 0xD7:
                 self.reading.passed += 1
                 return None
             length = self.take(2)
             if length is None:
-                return self.fail("truncated")
+                return self.ended("truncated")
             left = (length[0] << 8 | length[1]) - 2
             if left < 0:
                 return self.fail("bad-marker")
@@ -336,6 +384,13 @@ class _Reader:
             if self.take(left) is None:
                 return self.fail("truncated")
             return None
+
+    def ended(self, otherwise: str) -> Reading:
+        """The file's scans have ended, with the end marker or without: the rows of a progressive picture from the
+        scans recorded, or the failure `otherwise`."""
+        if self.every:
+            return self.every_scan()
+        return self.fail(otherwise)
 
     def huffman(self, left: int) -> Reading | None:
         while left > 0:
@@ -409,8 +464,9 @@ class _Reader:
         reading = self.reading
         reading.frame = header
         reading.header = (width, height, header.kind())
-        reading.reduction = header.taken(self.asked)
-        reading.room = header.room(self.asked)
+        self.every = reading.every_scan = self.all_scans and self.rows_wanted and header.progressive
+        reading.reduction = header.taken(self.asked, self.every)
+        reading.room = header.room(self.asked, self.every)
         reading.header_bytes = self.pos
         unsupported = marker not in READ_FRAMES or precision != 8 or height == 0 or count not in (1, 3)
         if count == 3:
@@ -423,6 +479,9 @@ class _Reader:
             return reading
         memory = reading.room if self.rows_given is None else self.rows_given
         if reading.room > memory or memory > MOST_ROOM:
+            return self.fail("no-room")
+        # The JPEG reader needs room for a row of averages and for one scan at least.
+        if self.every and self.scan_room == 0:
             return self.fail("no-room")
         return None
 
@@ -460,6 +519,8 @@ class _Reader:
         if progressive and (start > end or end > 63 or (start == 0 and end != 0) or (start > 0 and count != 1) or
                             high > 13 or low > 13):
             return self.fail("bad-scan")
+        if self.every:
+            return self.record(chosen, start, end, high, low)
         if 0 not in chosen or (progressive and (start != 0 or high != 0)):
             self.reading.scans += 1
             return self.pass_scan()
@@ -471,12 +532,39 @@ class _Reader:
             return self.fail("bad-scan")
         return self.rows(chosen, low if progressive else 0)
 
+    def record(self, chosen: list[int], start: int, end: int, high: int, low: int) -> Reading | int:
+        """Records a scan of a progressive picture that is read by every scan, or leaves it out, and passes over
+        its data."""
+        reading = self.reading
+        # At an eighth, a block is its average.
+        if 0 not in chosen or (start > 0 and reading.reduction == 8):
+            reading.scans += 1
+            return self.pass_scan()
+        if start > 0:
+            needed = [(1, self.components[0][5])]
+        elif high == 0:
+            needed = [(0, self.components[index][4]) for index in chosen]
+        else:
+            needed = []
+        if any(key not in self.tables for key in needed) or self.components[0][3] not in self.steps:
+            return self.fail("bad-scan")
+        if reading.left_out or reading.decoded == MOST_SCANS:
+            reading.left_out += 1
+            self.averages_left_out = self.averages_left_out or (start == 0 and high == 0)
+            return self.pass_scan()
+        if self.gray_steps is None:
+            self.gray_steps = list(self.steps[self.components[0][3]])
+        self.recorded.append(Scan(self.pos, list(chosen), start, end, high, low, self.restart,
+                                  [self.tables[key] for key in needed]))
+        reading.decoded += 1
+        return self.pass_scan()
+
     def pass_scan(self) -> Reading | int:
         data = self.data
         saw_ff = False
         while True:
             if self.pos >= len(data):
-                return self.fail("truncated")
+                return self.ended("truncated")
             byte = data[self.pos]
             self.pos += 1
             if not saw_ff:
@@ -609,6 +697,218 @@ class _Reader:
                 return reading
 
 
+    def every_scan(self) -> Reading:
+        """The rows of a progressive picture from its recorded scans: each scan decoded over the whole picture, in the
+        file's order, and then every block turned into pixels.
+
+        The JPEG reader reads the scans in step. It stops at the first row of units for which a scan's data is
+        invalid or missing, with that scan's failure: of the scans of averages first, in the file's order, and then
+        of the other scans, block by block. A scan's part of a block depends on nothing but that scan's data before
+        it and the block's coefficients from the scans before, so a scan decoded on its own fails where it fails
+        in step, or after another scan's failure."""
+        header = self.header
+        reading = self.reading
+        # A picture has its rows only from a scan that holds the first bits of Y's averages.
+        if not any(scan.start == 0 and scan.high == 0 for scan in self.recorded):
+            return self.fail("no-room" if self.averages_left_out else "truncated")
+        side = 8 // reading.reduction
+        gray = self.components[0]
+        across = (header.width + 7) // 8  # Y's own blocks.
+        down = (header.height + 7) // 8
+        rows_per_unit = 1 if header.components == 1 else gray[2]  # Rows of Y's blocks in a row of units.
+        units_across = across if header.components == 1 else (header.width + 8 * gray[1] - 1) // (8 * gray[1])
+        unit_rows = (down + rows_per_unit - 1) // rows_per_unit
+        memory = reading.room if self.rows_given is None else self.rows_given
+        if across * side * rows_per_unit * side > memory:
+            return self.fail("no-room")
+        # Y's averages, out to whole units, and its other coefficients in the order they are coded.
+        averages = [[0] * (units_across * 4) for _ in range(unit_rows * rows_per_unit)]
+        others = [[[0] * 64 for _ in range(across)] for _ in range(down)]
+        failures = []  # (the place in the JPEG reader's order, the status).
+
+        def after(bits: Bits, decoded: bool) -> str | None:
+            if bits.at > bits.real:
+                return "truncated" if bits.marker in (0, 0xD9) else "bad-data"
+            return None if decoded else "bad-data"
+
+        def restarted(bits: Bits, expected: int) -> str | None:
+            if bits.real - bits.at >= 8:
+                return "bad-data"
+            if bits.marker in (0, 0xD9):
+                return "truncated"
+            return None if bits.marker == 0xD0 + expected else "bad-data"
+
+        for number, scan in enumerate(self.recorded):
+            bits = Bits(self.data, scan.pos)
+            to_restart = scan.restart
+            next_restart = 0
+            plus = 1 << scan.low
+            if scan.start == 0:
+                # Averages: a row of units at a time if the scan holds several components, and otherwise Y's own
+                # blocks.
+                together = len(scan.chosen) > 1
+                last = [0] * len(scan.chosen)
+                rows = unit_rows if together else down
+                for row in range(rows):
+                    where = (row if together else row // rows_per_unit, 0, number, 0, 0)
+                    for unit in range(units_across if together else across):
+                        failed = None
+                        if scan.restart:
+                            if to_restart == 0:
+                                failed = restarted(bits, next_restart)
+                                next_restart = (next_restart + 1) & 7
+                                last = [0] * len(scan.chosen)
+                                bits = Bits(self.data, bits.after) if failed is None else bits
+                                to_restart = scan.restart
+                            to_restart -= 1
+                        decoded = True
+                        for at, index in enumerate(scan.chosen):
+                            if failed is not None or not decoded:
+                                break
+                            wide = self.components[index][1] if together else 1
+                            high = self.components[index][2] if together else 1
+                            for y in range(high):
+                                for x in range(wide):
+                                    if not decoded:
+                                        break
+                                    line = averages[row * rows_per_unit + y] if together else averages[row]
+                                    column = unit * wide + x
+                                    if scan.high:
+                                        if bits.number(1) and index == 0:
+                                            line[column] |= plus
+                                        continue
+                                    size = bits.symbol(scan.tables[at])
+                                    if size < 0 or size > 11:
+                                        decoded = False
+                                        break
+                                    last[at] = clamp(last[at] + bits.value(size), MOST_AVERAGE)
+                                    if index == 0:
+                                        line[column] = clamp(last[at] * plus, MOST_AVERAGE)
+                        failed = failed or after(bits, decoded)
+                        if failed is not None:
+                            failures.append((where, failed))
+                            break
+                    else:
+                        continue
+                    break
+                continue
+            # Other coefficients: Y's own blocks, row by row.
+            table = scan.tables[0]
+            run_of_blocks = 0
+            failed = None
+            for y in range(down):
+                for x in range(across):
+                    block = others[y][x]
+                    if scan.restart:
+                        if to_restart == 0:
+                            failed = restarted(bits, next_restart)
+                            if failed is not None:
+                                break
+                            next_restart = (next_restart + 1) & 7
+                            bits = Bits(self.data, bits.after)
+                            run_of_blocks = 0
+                            to_restart = scan.restart
+                        to_restart -= 1
+                    decoded = True
+                    k = scan.start
+                    if scan.high == 0 and run_of_blocks > 0:
+                        run_of_blocks -= 1
+                        continue
+                    if scan.high == 0:
+                        while k <= scan.end:
+                            symbol = bits.symbol(table)
+                            if symbol < 0:
+                                decoded = False
+                                break
+                            run, size = symbol >> 4, symbol & 15
+                            if size == 0:
+                                if run == 15:
+                                    k += 16
+                                    continue
+                                run_of_blocks = (1 << run) - 1 + bits.number(run)
+                                break
+                            k += run
+                            if k > scan.end or size > 10:
+                                decoded = False
+                                break
+                            block[k] = bits.value(size) * plus
+                            k += 1
+                    else:
+                        # One more bit of each coefficient that has a value, and between them, a first bit for some
+                        # that have none (T.81 G.1.2.3).
+                        while run_of_blocks == 0 and k <= scan.end:
+                            symbol = bits.symbol(table)
+                            if symbol < 0:
+                                decoded = False
+                                break
+                            run, size = symbol >> 4, symbol & 15
+                            fresh = 0
+                            if size:
+                                if size != 1:
+                                    decoded = False
+                                    break
+                                fresh = plus if bits.number(1) else -plus
+                            elif run != 15:
+                                run_of_blocks = (1 << run) + bits.number(run)
+                                break
+                            while k <= scan.end:
+                                if block[k]:
+                                    if bits.number(1) and not block[k] & plus:
+                                        block[k] += plus if block[k] > 0 else -plus
+                                elif run == 0:
+                                    break
+                                else:
+                                    run -= 1
+                                k += 1
+                            if fresh:
+                                if k > scan.end:
+                                    decoded = False
+                                    break
+                                block[k] = fresh
+                            k += 1
+                        if decoded and run_of_blocks > 0:
+                            while k <= scan.end:
+                                if block[k] and bits.number(1) and not block[k] & plus:
+                                    block[k] += plus if block[k] > 0 else -plus
+                                k += 1
+                            run_of_blocks -= 1
+                    failed = after(bits, decoded)
+                    if failed is not None:
+                        break
+                if failed is not None:
+                    failures.append(((y // rows_per_unit, 1, y, x, number), failed))
+                    break
+
+        good_rows = unit_rows
+        if failures:
+            where, status = min(failures)
+            good_rows = where[0]
+            reading.status = status
+        out_width, out_height = header.size_at(self.asked, True)
+        steps = self.gray_steps
+        transform = TRANSFORMS.get(side)
+        for unit_row in range(good_rows):
+            buffer = [bytearray(across * side) if side == 1 else [0.0] * (across * side)
+                      for _ in range(rows_per_unit * side)]
+            for inner in range(rows_per_unit):
+                y = unit_row * rows_per_unit + inner
+                if y >= down:
+                    break
+                for x in range(across):
+                    coefficients = {0: clamp(averages[y][x] * steps[0], MOST_COEFFICIENT)}
+                    if side > 1:
+                        block = others[y][x]
+                        for k in range(1, 64):
+                            if block[k]:
+                                coefficients[NATURAL[k]] = clamp(block[k] * steps[k], MOST_COEFFICIENT)
+                    place(buffer, coefficients, side, transform, x * side, inner * side)
+            for row in buffer:
+                if len(reading.rows) == out_height:
+                    break
+                reading.rows.append(bytes(row[:out_width]) if side == 1 else row[:out_width])
+        return reading
+
+
 def place(buffer: list, coefficients: dict[int, int], side: int, transform: list[list[float]] | None, left: int,
           top: int) -> None:
     """Writes a block's pixels at their position in a row of blocks: at an eighth, its average as the JPEG reader
@@ -634,7 +934,11 @@ def place(buffer: list, coefficients: dict[int, int], side: int, transform: list
             row[left + x] = min(255.0, max(0.0, total))
 
 
-def read_jpeg(data: bytes, reduction: int = 1, *, rows_wanted: bool = True, rows_given: int | None = None) -> Reading:
+def read_jpeg(data: bytes, reduction: int = 1, *, rows_wanted: bool = True, rows_given: int | None = None,
+              scans: str = "all", scan_room: int | None = None) -> Reading:
     """What the JPEG reader should return for `data` read at a reduction, by the rules its header states.
-    `rows_given` is the memory for rows, if not what the picture needs."""
-    return _Reader(data, reduction, rows_wanted, rows_given).read()
+    `rows_given` is the memory for rows, if not what the picture needs. `scans` is "all" to read a progressive
+    picture by every scan that holds Y, as bn-jpeg does unless told otherwise, or "first" to read it by its first scan
+    alone, at an eighth. `scan_room` is the memory for scans, if not ample: with none, the JPEG reader reads no
+    progressive picture by every scan."""
+    return _Reader(data, reduction, rows_wanted, rows_given, scans, scan_room).read()

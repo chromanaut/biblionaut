@@ -129,7 +129,10 @@ class PictureCache {
   // is the right size: a picture then needs only a few reads and writes.
   // Storage may need the buffer at an address that is a multiple of four to
   // use it directly. The buffer must outlive the cache, or last until the
-  // next call of GatherIn(), which ends whatever was begun.
+  // next call of GatherIn(), which ends whatever was begun. The cache keeps
+  // nothing in the buffer while no picture is open, or between BeginWrite()
+  // and the first WriteRows(), so the caller may use it for something else
+  // until then.
   void GatherIn(std::span<std::uint8_t> buffer) noexcept;
   ~PictureCache() { Close(); }
   PictureCache(const PictureCache&) = delete;

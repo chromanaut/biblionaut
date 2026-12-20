@@ -6,6 +6,7 @@
 #include <span>
 
 #include "core/byte_source.h"
+#include "core/byte_store.h"
 #include "core/clock.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
@@ -54,6 +55,13 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // with kInterlaced as soon as the image's own descriptor states that the
 // image is interlaced, before any row.
 //
+// A progressive JPEG has every block of the picture in each of its scans.
+// From a source, which yields its bytes once, the maker makes one from its
+// first scan, an eighth of its size enlarged. From a file that it can read at
+// any place (a core::ByteStore), it makes one from every scan that holds Y,
+// as sharp as any other JPEG (draw/jpeg.h). WantsFile() reports a picture
+// for which the file makes that difference.
+//
 // An output row has one byte per pixel, each the gray of its level as the
 // ditherer defines it: 0 for black, 255 for white, and the levels evenly
 // spaced between them. The sink may change the row; the sink owns it until
@@ -94,7 +102,9 @@ class PictureMaker {
   // Memory that the caller supplies. `widest` is the width of the widest
   // picture that the maker will make.
   struct Memory {
-    std::span<std::uint8_t> window;  // PngReader::kWindowBytes: PNG's inflater, or GIF's tables.
+    // PngReader::kWindowBytes: PNG's inflater, GIF's tables, or what the JPEG
+    // reader records of a progressive JPEG's scans.
+    std::span<std::uint8_t> window;
     std::span<std::uint8_t> rows;    // The picture reader's rows: the most room a picture's rows may need as decoded.
     std::span<std::uint32_t> sums;   // Scaler::SumsFor(widest).
     std::span<std::uint8_t> scaled;  // `widest` bytes: the scaler's row.
@@ -116,6 +126,10 @@ class PictureMaker {
   // file.
   static constexpr std::size_t MostInputPerStep() noexcept {
     return std::max({PngReader::MostInputPerStep(), JpegReader::MostInputPerStep(), GifReader::MostInputPerStep()});
+  }
+  // The most bytes that one Step() reads from a file, whatever the file.
+  static constexpr std::size_t MostFilePerStep() noexcept {
+    return std::max(MostInputPerStep(), JpegReader::MostFilePerStep());
   }
 
   // `clock` may be null, and then the maker times nothing.
@@ -146,6 +160,17 @@ class PictureMaker {
   // make the picture.
   [[nodiscard]] bool Make(core::ByteSource& source, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
                           RowSink& sink) noexcept;
+  // The same, from a file that the maker reads at any place. It reads a
+  // progressive JPEG by every scan that holds Y, and so makes it from its
+  // real size, if the memory has room for what the JPEG reader records of
+  // its scans; and every other file from its start to its end, as from a
+  // source.
+  [[nodiscard]] bool Make(core::ByteStore& file, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
+                          RowSink& sink) noexcept;
+  // Once the header is known: whether the maker makes the picture sharper
+  // from a file than from a source. True for a progressive JPEG whose scans
+  // the memory has room for.
+  bool WantsFile() const noexcept;
 
   // Does one step. Returns true while there is more to do.
   [[nodiscard]] bool Step() noexcept;
@@ -165,6 +190,11 @@ class PictureMaker {
   JpegReduction Reduction() const noexcept {
     return kind_ == core::PictureKind::kJpeg ? jpeg_.Reduction() : JpegReduction::kNone;
   }
+  // Of a progressive JPEG that the maker is reading by every scan: how many
+  // scans the JPEG reader decodes, and how many scans that hold Y it left
+  // out for lack of room. 0 for any other picture.
+  std::uint32_t ScansDecoded() const noexcept { return kind_ == core::PictureKind::kJpeg ? jpeg_.ScansRecorded() : 0; }
+  std::uint32_t ScansLeftOut() const noexcept { return kind_ == core::PictureKind::kJpeg ? jpeg_.ScansLeftOut() : 0; }
   // The room that the picture's rows need as they are decoded, once the
   // caller has called Make(). If that is more than the memory holds, the
   // maker rejected the picture (kNoRoom): a JPEG only where its rows do not
@@ -199,6 +229,10 @@ class PictureMaker {
     PictureMaker& maker_;
   };
 
+  // Begins making the picture from `source`, or from `file` if `source` is
+  // null.
+  bool Make(core::ByteSource* source, core::ByteStore* file, std::uint32_t width, std::uint32_t height,
+            std::uint32_t levels, RowSink& sink) noexcept;
   bool ReaderStep() noexcept;
   bool ReaderOk() const noexcept;
   bool ReaderHeaderKnown() const noexcept;
@@ -214,6 +248,7 @@ class PictureMaker {
   Taken taken_;
   Dithered dithered_;
   RowSink* sink_ = nullptr;
+  core::ByteStoreSource fileSource_;  // A file read from its start to its end.
 
   Phase phase_ = Phase::kIdle;
   core::PictureKind kind_ = core::PictureKind::kOther;  // A PNG, a JPEG or a GIF, once BeginHeader() accepts it.

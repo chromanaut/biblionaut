@@ -34,7 +34,7 @@ PictureMaker::PictureMaker(const Memory& memory, core::Clock* clock) noexcept
     : memory_(memory),
       clock_(clock),
       png_(memory.window, memory.rows),
-      jpeg_(memory.rows),
+      jpeg_(memory.rows, memory.window),
       gif_(memory.window, memory.rows),
       scaler_(memory.sums, memory.scaled),
       taken_(*this),
@@ -84,8 +84,23 @@ const char* PictureMaker::KindName() const noexcept {
   }
 }
 
+bool PictureMaker::WantsFile() const noexcept {
+  return headerKnown_ && kind_ == core::PictureKind::kJpeg && jpegHeader_.progressive &&
+         JpegReader::ScanBytesFor(jpegHeader_) <= memory_.window.size();
+}
+
 bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
                         RowSink& sink) noexcept {
+  return Make(&source, nullptr, width, height, levels, sink);
+}
+
+bool PictureMaker::Make(core::ByteStore& file, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
+                        RowSink& sink) noexcept {
+  return Make(nullptr, &file, width, height, levels, sink);
+}
+
+bool PictureMaker::Make(core::ByteSource* source, core::ByteStore* file, std::uint32_t width, std::uint32_t height,
+                        std::uint32_t levels, RowSink& sink) noexcept {
   phase_ = Phase::kIdle;
   if (!headerKnown_ || status_ != PictureMakeStatus::kOk) {
     if (status_ == PictureMakeStatus::kOk) {
@@ -99,15 +114,17 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   }
   std::uint64_t room = 0;
   JpegReduction reduction = JpegReduction::kNone;
+  // A progressive JPEG by every scan, from a file, if its scans fit.
+  const JpegScans scans = file != nullptr && WantsFile() ? JpegScans::kAll : JpegScans::kFirst;
   switch (kind_) {
     case core::PictureKind::kJpeg:
       // The largest reduction at which the decoded picture is still at least
       // as large as the size it is made at, or a larger one where its rows do
       // not fit at that: the scaler then enlarges it.
-      reduction = JpegReader::ReductionThatFits(jpegHeader_, width, height, memory_.rows.size());
-      readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
-      readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
-      room = JpegReader::RowBytesFor(jpegHeader_, reduction);
+      reduction = JpegReader::ReductionThatFits(jpegHeader_, width, height, memory_.rows.size(), scans);
+      readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction, scans);
+      readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction, scans);
+      room = JpegReader::RowBytesFor(jpegHeader_, reduction, scans);
       break;
     case core::PictureKind::kGif:
       readWidth_ = gifHeader_.width;
@@ -133,15 +150,23 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   newWidth_ = width;
   sink_ = &sink;
   times_ = {};
+  if (file != nullptr) {
+    fileSource_.Begin(*file);
+    source = &fileSource_;
+  }
   switch (kind_) {
     case core::PictureKind::kJpeg:
-      jpeg_.Begin(source, &taken_, reduction);
+      if (file != nullptr) {
+        jpeg_.Begin(*file, &taken_, reduction, scans);
+      } else {
+        jpeg_.Begin(*source, &taken_, reduction);
+      }
       break;
     case core::PictureKind::kGif:
-      gif_.Begin(source, &taken_);
+      gif_.Begin(*source, &taken_);
       break;
     default:
-      png_.Begin(source, &taken_);
+      png_.Begin(*source, &taken_);
       break;
   }
   phase_ = Phase::kMaking;

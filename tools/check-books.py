@@ -41,7 +41,8 @@ over every EPUB under the folders it is given, and compares, book by book:
     an eighth of their size: its header, the status that the reading ended
     with, what it skipped, and the checksum of every row of gray, which at
     an eighth both readings compute in whole numbers, so that it matches
-    byte for byte;
+    byte for byte; and for a progressive picture, which both read by every
+    scan that holds Y, how many scans they decoded and left out;
   - bn-bundle make with a second reading of the bundle that it builds from
     the book, at the offsets that the format defines: what its header page
     records about the EPUB, its strings, a record for every document of the
@@ -929,8 +930,11 @@ def check_jpeg(tool: str, path: Path, figures: dict) -> list[str]:
         if line.startswith("unreadable "):
             said[line[len("unreadable "):]] = "unreadable"
         else:
-            fields = line.split(" ", 11)
-            said[fields[11]] = " ".join(fields[:11])
+            # A progressive picture's line has how many scans the tool decoded and left out before the name.
+            fields = line.split(" ", 14)
+            count = 14 if len(fields) == 15 and fields[4].startswith("progressive") and fields[11] == "scans" else 11
+            fields = line.split(" ", count)
+            said[fields[count]] = " ".join(fields[:count])
     problems = []
     pictures = 0
     pixels = 0
@@ -949,7 +953,7 @@ def check_jpeg(tool: str, path: Path, figures: dict) -> list[str]:
             pictures += 1
             if expected.frame:
                 pixels += expected.frame.width * expected.frame.height
-                most_room = max(most_room, expected.frame.room(1))
+                most_room = max(most_room, expected.frame.room(1, expected.every_scan))
             if expected.status != "ok":
                 figures[f"jpeg {expected.status}"] = figures.get(f"jpeg {expected.status}", 0) + 1
     figures["jpegs"] = pictures
@@ -1863,9 +1867,8 @@ def main() -> int:
     for key in sorted(key for key in totals if key.startswith("gif ") and key != "gif room"):
         print(f"{totals[key]} GIF pictures end with the status {key[4:]}, by the tool and by Python alike.")
     if totals.get("jpeg room"):
-        print(f"Memory for the rows of a book's widest JPEG picture read at its whole size (a progressive one at an "
-              f"eighth), in bytes: {spread(totals['jpeg room'])}; over the {len(totals['jpeg room'])} books that have "
-              "one.")
+        print(f"Memory for the rows of a book's widest JPEG picture read at its whole size, in bytes: "
+              f"{spread(totals['jpeg room'])}; over the {len(totals['jpeg room'])} books that have one.")
     for key in sorted(key for key in totals if key.startswith("jpeg ") and key != "jpeg room"):
         print(f"{totals[key]} JPEG pictures end with the status {key[5:]}, by the tool and by Python alike.")
     if totals.get("bundle bytes"):

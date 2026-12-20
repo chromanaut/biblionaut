@@ -12,8 +12,8 @@ that picture a quarter turn, as the X4's panel is rotated, and centers it
 on the page. The test compares the pictures in the same way with what
 `bn-png read`, `bn-jpeg read` or `bn-gif read` produces from each at the
 size it should be shown at: a PNG file; a baseline JPEG large enough to be
-decoded at a half; a progressive JPEG, decoded from its first scan at an
-eighth and enlarged; and a GIF whose image does not fill its screen, with a
+decoded at a half; a progressive JPEG, decoded from every scan at its own
+size and enlarged; and a GIF whose image does not fill its screen, with a
 color that marks transparent pixels. The simulated X4 shows four levels:
 the viewer dithers each drawing and picture, all of which have grays, to
 the four levels, and shows it first in black and white and then with a gray
@@ -96,7 +96,8 @@ def made_jpegs() -> dict[str, bytes]:
     """Two JPEG pictures, made by jpeg_tool's encoder. A baseline gray one of 960 by 576, wider than the page for
     its height, so that it is as wide as the page and decoded at a half: a dark bar and a gray disc on a light
     background. And a progressive one in color, sampled 4:2:0, of 240 by 384, also as wide as the page and decoded
-    at an eighth: its gray is a dark band across a light background, with a gradient below it."""
+    at its own size from every scan, some of which refine the scans before them: its gray is a dark band across a
+    light background, with a gradient below it."""
     width, height = 960, 576
     rows = []
     for y in range(height):
@@ -122,8 +123,8 @@ def made_jpegs() -> dict[str, bytes]:
     progressive = jpeg_tool.Plan(
         width, height, 0xC2, [(1, 2, 2, 0), (2, 1, 1, 1), (3, 1, 1, 1)], [gray, colour, colour],
         {0: jpeg_tool.STANDARD_STEPS[0], 1: jpeg_tool.STANDARD_STEPS[1]},
-        scans=[([0, 1, 2], 0, 0, 0, 1), ([0], 1, 5, 0, 0), ([1], 1, 63, 0, 0), ([2], 1, 63, 0, 0),
-               ([0], 6, 63, 0, 0), ([0, 1, 2], 0, 0, 1, 0)])
+        scans=[([0, 1, 2], 0, 0, 0, 1), ([0], 1, 5, 0, 1), ([1], 1, 63, 0, 0), ([2], 1, 63, 0, 0),
+               ([0], 6, 63, 0, 1), ([0], 1, 63, 1, 0), ([0, 1, 2], 0, 0, 1, 0)])
     rng = jpeg_tool.random.Random(1)
     return {"e-photograph.jpg": jpeg_tool.encode(baseline, rng, extras=False),
             "f-progressive.jpeg": jpeg_tool.encode(progressive, rng, extras=False)}
@@ -319,7 +320,7 @@ def main() -> int:
                f"the viewer does not log that it left out the text: {lines[2]!r}")
         expect(", 90x200 gray shown 360x800: reading " in lines[3], f"the picture's line: {lines[3]!r}")
         expect(", 960x576 gray read at 1/2 shown 480x288: reading " in lines[4], f"the baseline JPEG's line: {lines[4]!r}")
-        expect(", 240x384 progressive 4:2:0 read at 1/8 shown 480x768: reading " in lines[5],
+        expect(", 240x384 progressive 4:2:0 shown 480x768: reading " in lines[5],
                f"the progressive JPEG's line: {lines[5]!r}")
         expect(", 160x120 89a shown 480x360: reading " in lines[6], f"the GIF's line: {lines[6]!r}")
         # Each reports its gray pass: a picture on its timed line, a

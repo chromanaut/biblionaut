@@ -849,6 +849,25 @@ TEST(PictureCache, RejectsEveryCallUntilItHasASectorToGatherIn) {
   EXPECT_EQ(cache.ReadRows(into), PictureCacheStatus::kMisused);
 }
 
+TEST(PictureCache, KeepsNothingInItsMemoryBeforeAPicturesFirstRows) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering gathering(storage);
+  const PictureKey key = Key();
+  const Bytes rows = RowsFor(key);
+  // The caller uses the memory while no picture is open, and again once the
+  // cache has begun one.
+  std::ranges::fill(gathering.buffer, std::uint8_t{0xA5});
+  ASSERT_EQ(gathering.cache.BeginWrite(key), PictureCacheStatus::kOk);
+  std::ranges::fill(gathering.buffer, std::uint8_t{0x5A});
+  ASSERT_EQ(gathering.cache.WriteRows(rows), PictureCacheStatus::kOk);
+  ASSERT_EQ(gathering.cache.FinishWrite(), PictureCacheStatus::kOk);
+  std::ranges::fill(gathering.buffer, std::uint8_t{0xA5});
+  Bytes read;
+  EXPECT_EQ(ReadBack(gathering.cache, key, read), PictureCacheStatus::kOk);
+  EXPECT_EQ(read, rows);
+}
+
 TEST(PictureCache, ReportsAFailedRowWriteHoweverLateItFindsOut) {
   // The cache does not write rows as it receives them, so it finds out that a
   // card has failed, or is full, only when the memory is full or the picture is

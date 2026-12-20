@@ -1059,7 +1059,10 @@ std::vector<std::uint8_t> GrayJpeg(std::uint32_t width, std::uint32_t height, Bl
     }
   }
   bn::test::JpegOptions options;
-  options.frame = progressive ? 0xC2 : 0xC0;
+  if (progressive) {
+    options.frame = 0xC2;
+    options.scans = bn::test::JpegUsualScans(picture);
+  }
   return bn::test::JpegFile(picture, options);
 }
 
@@ -1080,38 +1083,27 @@ TEST(DrawingViewer, ShowsAJpegDecodedAtTheSmallestSizeThatIsAtLeastTheSizeShown)
   EXPECT_EQ(line.rfind("picture 1 of 1: p.jpg, ok, 160x96 gray read at 1/4 shown 40x24: reading ", 0), 0U) << line;
 }
 
-TEST(DrawingViewer, ShowsAProgressiveJpegFromItsFirstScanAtAnEighth) {
+TEST(DrawingViewer, ShowsAProgressiveJpegByEveryScanAtTheSizeOfAnyOtherJpeg) {
+  // The same picture as a progressive file: the viewer reads its scans in
+  // step through a second handle on the file, at a quarter, and shows what it
+  // shows of the baseline file.
   Fixture fixture;
-  std::vector<std::uint8_t> file =
-      GrayJpeg(160, 96, [](std::uint32_t x, auto) { return x < 10; }, /*progressive=*/true);
-  // The scans after the first name a component that the picture does not have,
-  // so a JPEG reader that read their headers would reject the picture.
-  std::size_t scans = 0;
-  for (std::size_t at = 0; at + 5 < file.size(); ++at) {
-    if (file[at] == 0xFF && file[at + 1] == 0xDA) {
-      ++scans;
-      if (scans > 1) {
-        file[at + 5] = 9;
-      }
-    }
-  }
-  ASSERT_EQ(scans, 3U);
-  fixture.storage.Put("/drawings/p.JPEG", file);
+  fixture.storage.Put("/drawings/p.JPEG",
+                      GrayJpeg(160, 96, [](std::uint32_t x, auto) { return x < 10; }, /*progressive=*/true));
+  const int before = fixture.storage.OpenCount();
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U) << (fixture.Lines().empty() ? "" : fixture.Lines().back());
-  // Read at 20 by 12 and scaled to twice that size: still black on the left
-  // half, away from the middle, where black and white are blended.
   for (std::size_t y = 0; y < 24; ++y) {
     for (std::size_t x = 0; x < 40; ++x) {
-      if (x < 18 || x >= 22) {
-        EXPECT_EQ(fixture.Black(x, y), x < 20) << x << "," << y;
-      }
+      EXPECT_EQ(fixture.Black(x, y), x < 20) << x << "," << y;
     }
   }
   const std::string line = fixture.Lines().back();
-  EXPECT_EQ(line.rfind("picture 1 of 1: p.JPEG, ok, 160x96 progressive gray read at 1/8 shown 40x24: reading ", 0), 0U)
+  EXPECT_EQ(line.rfind("picture 1 of 1: p.JPEG, ok, 160x96 progressive gray read at 1/4 shown 40x24: reading ", 0), 0U)
       << line;
+  // It closes both handles once the picture is shown.
+  EXPECT_EQ(fixture.storage.OpenCount(), before);
 }
 
 TEST(DrawingViewer, LogsWhyItDoesNotShowAJpeg) {

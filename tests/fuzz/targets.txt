@@ -59,6 +59,7 @@ svg                 8192  svg              bn_draw
 png                 8192  png              bn_draw
 gif                 8192  gif              bn_draw
 jpeg                8192  jpeg             bn_draw
+jpeg_scans          8192  jpeg             bn_draw
 picture_size        4096  -                bn_draw
 scale               4096  -                bn_draw
 picture_cache       4096  -                bn_draw

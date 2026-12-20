@@ -487,4 +487,5 @@ The tag reader, the style sheet reader, the attribute value parsers, the path da
 
 Another end-to-end test (`tests/e2e/drawing_viewer.py`) runs the desktop application over a folder of drawings and images (a PNG, a JPEG and a progressive JPEG), and steps from one to the next and back around to the first.
 It compares each picture that the simulated panel shows with `bn-svg`'s rendering of the same file, or with `bn-png`'s or `bn-jpeg`'s decoding of it, at the size it should have on the page and rotated onto the panel.
+The viewer's log line must report that it read the progressive JPEG at its own size, as it does only from every scan.
 The comparison works in blocks of 16 by 16 pixels: each block must be within a fifth of its expected darkness, and all of them together within a hundredth.

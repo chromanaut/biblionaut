@@ -7,6 +7,9 @@
 #include <span>
 #include <utility>
 
+#include "core/arena.h"
+#include "core/byte_source.h"
+#include "core/byte_store.h"
 #include "draw/fixed.h"
 
 namespace bn::draw {
@@ -235,13 +238,13 @@ const char* JpegKindName(const JpegHeader& header) noexcept {
   return header.progressive ? "progressive ycbcr" : "ycbcr";
 }
 
-JpegReduction JpegReader::ReductionFor(const JpegHeader& header, std::uint32_t shownWidth,
-                                       std::uint32_t shownHeight) noexcept {
-  if (header.progressive) {
+JpegReduction JpegReader::ReductionFor(const JpegHeader& header, std::uint32_t shownWidth, std::uint32_t shownHeight,
+                                       JpegScans scans) noexcept {
+  if (header.progressive && scans == JpegScans::kFirst) {
     return JpegReduction::kEighth;
   }
   for (const JpegReduction reduction : {JpegReduction::kEighth, JpegReduction::kQuarter, JpegReduction::kHalf}) {
-    if (WidthAt(header, reduction) >= shownWidth && HeightAt(header, reduction) >= shownHeight) {
+    if (WidthAt(header, reduction, scans) >= shownWidth && HeightAt(header, reduction, scans) >= shownHeight) {
       return reduction;
     }
   }
@@ -249,18 +252,19 @@ JpegReduction JpegReader::ReductionFor(const JpegHeader& header, std::uint32_t s
 }
 
 JpegReduction JpegReader::ReductionThatFits(const JpegHeader& header, std::uint32_t shownWidth,
-                                            std::uint32_t shownHeight, std::size_t roomBytes) noexcept {
-  const JpegReduction best = ReductionFor(header, shownWidth, shownHeight);
+                                            std::uint32_t shownHeight, std::size_t roomBytes,
+                                            JpegScans scans) noexcept {
+  const JpegReduction best = ReductionFor(header, shownWidth, shownHeight, scans);
   for (const JpegReduction reduction : {JpegReduction::kNone, JpegReduction::kHalf, JpegReduction::kQuarter}) {
-    if (reduction >= best && RowBytesFor(header, reduction) <= roomBytes) {
+    if (reduction >= best && RowBytesFor(header, reduction, scans) <= roomBytes) {
       return reduction;
     }
   }
   return JpegReduction::kEighth;
 }
 
-JpegReduction JpegReader::ReductionTaken(const JpegHeader& header, JpegReduction asked) noexcept {
-  if (header.progressive) {
+JpegReduction JpegReader::ReductionTaken(const JpegHeader& header, JpegReduction asked, JpegScans scans) noexcept {
+  if (header.progressive && scans == JpegScans::kFirst) {
     return JpegReduction::kEighth;
   }
   switch (asked) {
@@ -273,21 +277,21 @@ JpegReduction JpegReader::ReductionTaken(const JpegHeader& header, JpegReduction
   return JpegReduction::kNone;
 }
 
-std::uint32_t JpegReader::WidthAt(const JpegHeader& header, JpegReduction asked) noexcept {
-  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked))};
+std::uint32_t JpegReader::WidthAt(const JpegHeader& header, JpegReduction asked, JpegScans scans) noexcept {
+  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked, scans))};
   return (header.width + by - 1) / by;
 }
 
-std::uint32_t JpegReader::HeightAt(const JpegHeader& header, JpegReduction asked) noexcept {
-  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked))};
+std::uint32_t JpegReader::HeightAt(const JpegHeader& header, JpegReduction asked, JpegScans scans) noexcept {
+  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked, scans))};
   return (header.height + by - 1) / by;
 }
 
-std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction asked) noexcept {
+std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction asked, JpegScans scans) noexcept {
   if (header.width == 0 || header.height == 0 || header.grayAcross == 0 || header.grayDown == 0) {
     return 0;
   }
-  const std::uint64_t side = 8 / std::uint64_t{std::to_underlying(ReductionTaken(header, asked))};
+  const std::uint64_t side = 8 / std::uint64_t{std::to_underlying(ReductionTaken(header, asked, scans))};
   if (header.components == 1) {
     // A single component is always in a scan by itself, one block per MCU.
     return ((header.width + 7) / 8) * side * side;
@@ -302,20 +306,82 @@ std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction as
   return units * across * side * header.grayDown * side;
 }
 
-JpegReader::JpegReader(std::span<std::uint8_t> rows) noexcept : rowMemory_(rows) {}
+namespace {
+
+// How many of Y's averages the JPEG reader keeps for an MCU row of a
+// progressive picture, and how many of them to each row of blocks: as many
+// as the MCUs reach across, so that a scan of averages that holds every
+// component has a place for each of Y's.
+struct Averages {
+  std::uint64_t across = 0;
+  std::uint64_t rows = 0;
+};
+Averages AveragesOf(const JpegHeader& header) noexcept {
+  if (header.components == 1) {
+    return {(std::uint64_t{header.width} + 7) / 8, 1};
+  }
+  const std::uint64_t across = header.grayAcross;
+  return {((header.width + (8 * across) - 1) / (8 * across)) * across, header.grayDown};
+}
+
+}  // namespace
+
+std::uint64_t JpegReader::ScanBytesFor(const JpegHeader& header) noexcept {
+  if (!header.progressive || RowBytesFor(header, JpegReduction::kEighth, JpegScans::kAll) == 0) {
+    return 0;
+  }
+  const Averages averages = AveragesOf(header);
+  // Each piece begins where its type must, which costs up to
+  // alignof(std::max_align_t) before it.
+  constexpr std::uint64_t kPieces = 4 + kMostComponents;
+  return (averages.across * averages.rows * sizeof(std::int16_t)) + sizeof(std::array<std::uint16_t, 64>) +
+         sizeof(Scan) + kInputBytes + (std::uint64_t{header.components} * sizeof(Huffman)) +
+         (kPieces * alignof(std::max_align_t));
+}
+
+JpegReader::JpegReader(std::span<std::uint8_t> rows, std::span<std::uint8_t> scans) noexcept
+    : rowMemory_(rows), scanMemory_(scans.data(), scans.size()) {}
+
+void JpegReader::Begin(core::ByteStore& file, RowSink* sink, JpegReduction reduction, JpegScans scans) noexcept {
+  Reset(sink, reduction);
+  file_ = &file;
+  scansAsked_ = scans;
+}
 
 void JpegReader::Begin(core::ByteSource& source, RowSink* sink, JpegReduction reduction) noexcept {
+  Reset(sink, reduction);
   source_ = &source;
+}
+
+void JpegReader::Reset(RowSink* sink, JpegReduction reduction) noexcept {
+  source_ = nullptr;
+  file_ = nullptr;
+  scansAsked_ = JpegScans::kFirst;
   sink_ = sink;
   status_ = JpegStatus::kOk;
   stage_ = Stage::kStart;
   asked_ = reduction;
   reduction_ = JpegReduction::kNone;
-  inputAt_ = 0;
-  inputEnd_ = 0;
-  ended_ = false;
-  failed_ = false;
+  in_ = Input{};
+  in_.data = input_.data();
   sawFF_ = false;
+  scanMemory_.Reset();
+  recorded_ = {};
+  recording_ = false;
+  scans_ = {};
+  scanTotal_ = 0;
+  scansLeftOut_ = 0;
+  averagesLeftOut_ = false;
+  steps_ = nullptr;
+  averages_ = {};
+  averagesAcross_ = 0;
+  blocksAcross_ = 0;
+  blocksDown_ = 0;
+  blockRowsPerMcu_ = 1;
+  otherScans_ = 0;
+  scanAt_ = 0;
+  unitX_ = 0;
+  unitRow_ = 0;
   header_ = JpegHeader{};
   headerKnown_ = false;
   frameSeen_ = false;
@@ -353,6 +419,13 @@ JpegStatus JpegReader::Read(core::ByteSource& source, RowSink* sink, JpegReducti
   return status_;
 }
 
+JpegStatus JpegReader::Read(core::ByteStore& file, RowSink* sink, JpegReduction reduction, JpegScans scans) noexcept {
+  Begin(file, sink, reduction, scans);
+  while (Step()) {
+  }
+  return status_;
+}
+
 bool JpegReader::Step() noexcept {
   switch (stage_) {
     case Stage::kStart:
@@ -365,6 +438,10 @@ bool JpegReader::Step() noexcept {
       return SkipScan();
     case Stage::kDecode:
       return Decode();
+    case Stage::kAverages:
+      return DecodeAverages();
+    case Stage::kBlocks:
+      return DecodeBlocks();
     case Stage::kGive:
       return Give();
     case Stage::kDone:
@@ -387,30 +464,36 @@ bool JpegReader::Finish() noexcept {
 // ---- Bytes ----
 
 bool JpegReader::Byte(std::uint8_t& out) noexcept {
-  if (inputAt_ == inputEnd_) {
-    if (ended_ || failed_) {
+  if (in_.at == in_.end) {
+    if (in_.ended || in_.failed) {
       return false;
     }
-    const std::ptrdiff_t read = source_->Read(input_);
+    // A read of a file ends where a read of kInputBytes from the file's start
+    // would, so that on a card every read after a place's first is of whole
+    // sectors.
+    const std::ptrdiff_t read = file_ != nullptr
+                                    ? file_->ReadAt(in_.offset, {in_.data, kInputBytes - (in_.offset % kInputBytes)})
+                                    : source_->Read({in_.data, kInputBytes});
     if (read < 0) {
-      failed_ = true;
+      in_.failed = true;
       return false;
     }
     if (read == 0) {
-      ended_ = true;
+      in_.ended = true;
       return false;
     }
-    inputAt_ = 0;
-    inputEnd_ = static_cast<std::size_t>(read);
+    in_.at = 0;
+    in_.end = static_cast<std::size_t>(read);
+    in_.offset += static_cast<std::uint32_t>(read);
   }
-  out = input_[inputAt_++];
+  out = in_.data[in_.at++];
   return true;
 }
 
 bool JpegReader::Fill(std::span<std::uint8_t> dst) noexcept {
   for (std::uint8_t& byte : dst) {
     if (!Byte(byte)) {
-      return Fail(failed_ ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
+      return Fail(in_.failed ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
     }
   }
   segmentLeft_ -= std::min(segmentLeft_, dst.size());
@@ -423,7 +506,7 @@ bool JpegReader::ReadStart() noexcept {
   std::array<std::uint8_t, 2> start{};
   for (std::uint8_t& byte : start) {
     if (!Byte(byte)) {
-      return Fail(failed_ ? JpegStatus::kSourceFailed : JpegStatus::kNotJpeg);
+      return Fail(in_.failed ? JpegStatus::kSourceFailed : JpegStatus::kNotJpeg);
     }
   }
   if (start[0] != 0xFF || start[1] != kStartOfImage) {
@@ -437,10 +520,7 @@ bool JpegReader::FindMarker() noexcept {
   for (std::size_t count = 0; count < kSegmentBytes; ++count) {
     std::uint8_t byte = 0;
     if (!Byte(byte)) {
-      if (failed_) {
-        return Fail(JpegStatus::kSourceFailed);
-      }
-      return Fail(frameSeen_ ? JpegStatus::kTruncated : JpegStatus::kBadHeader);
+      return EndOfFile(frameSeen_ ? JpegStatus::kTruncated : JpegStatus::kBadHeader);
     }
     if (!sawFF_) {
       if (byte == 0xFF) {
@@ -463,11 +543,21 @@ bool JpegReader::FindMarker() noexcept {
   return true;
 }
 
+bool JpegReader::EndOfFile(JpegStatus otherwise) noexcept {
+  if (in_.failed) {
+    return Fail(JpegStatus::kSourceFailed);
+  }
+  if (recording_) {
+    return StartScans();
+  }
+  return Fail(otherwise);
+}
+
 bool JpegReader::SkipScan() noexcept {
   for (std::size_t count = 0; count < kSegmentBytes; ++count) {
     std::uint8_t byte = 0;
     if (!Byte(byte)) {
-      return Fail(failed_ ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
+      return EndOfFile(JpegStatus::kTruncated);
     }
     if (!sawFF_) {
       sawFF_ = byte == 0xFF;
@@ -491,6 +581,9 @@ bool JpegReader::TakeMarker(std::uint8_t marker) noexcept {
     return Fail(JpegStatus::kBadMarker);
   }
   if (marker == kEndOfImage) {
+    if (recording_) {
+      return StartScans();
+    }
     // The end marker came before the scan that holds the picture's rows.
     return Fail(frameSeen_ ? JpegStatus::kTruncated : JpegStatus::kBadHeader);
   }
@@ -502,7 +595,7 @@ bool JpegReader::TakeMarker(std::uint8_t marker) noexcept {
   std::array<std::uint8_t, 2> length{};
   for (std::uint8_t& byte : length) {
     if (!Byte(byte)) {
-      return Fail(failed_ ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
+      return EndOfFile(JpegStatus::kTruncated);
     }
   }
   const std::size_t whole = (std::size_t{length[0]} << 8U) | length[1];
@@ -541,7 +634,7 @@ bool JpegReader::ReadSegment() noexcept {
       for (std::size_t i = 0; i < count; ++i) {
         std::uint8_t byte = 0;
         if (!Byte(byte)) {
-          return Fail(failed_ ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
+          return Fail(in_.failed ? JpegStatus::kSourceFailed : JpegStatus::kTruncated);
         }
       }
       segmentLeft_ -= count;
@@ -625,6 +718,7 @@ bool JpegReader::ReadHuffman() noexcept {
   }
   Huffman& table = huffman_[(kind * 4) + number];
   table = Huffman{};
+  recorded_[(kind * 4) + number] = nullptr;
   if (!Fill(std::span(table.values).first(total))) {
     return false;
   }
@@ -758,14 +852,27 @@ bool JpegReader::ReadFrame(std::uint8_t marker, std::size_t length) noexcept {
   if (unsupported) {
     return Fail(JpegStatus::kUnsupported);
   }
-  reduction_ = ReductionTaken(header_, asked_);
-  outWidth_ = WidthAt(header_, asked_);
-  outHeight_ = HeightAt(header_, asked_);
+  reduction_ = ReductionTaken(header_, asked_, scansAsked_);
+  outWidth_ = WidthAt(header_, asked_, scansAsked_);
+  outHeight_ = HeightAt(header_, asked_, scansAsked_);
   if (sink_ == nullptr) {
     return Finish();
   }
-  if (RowBytesFor(header_, asked_) > rowMemory_.size()) {
+  if (RowBytesFor(header_, asked_, scansAsked_) > rowMemory_.size()) {
     return Fail(JpegStatus::kNoRoom);
+  }
+  if (header_.progressive && scansAsked_ == JpegScans::kAll) {
+    const Averages averages = AveragesOf(header_);
+    if (ScanBytesFor(header_) > scanMemory_.Capacity()) {
+      return Fail(JpegStatus::kNoRoom);
+    }
+    averages_ = scanMemory_.AllocateArray<std::int16_t>(static_cast<std::size_t>(averages.across * averages.rows));
+    if (averages_.empty()) {
+      return Fail(JpegStatus::kNoRoom);
+    }
+    averagesAcross_ = static_cast<std::uint32_t>(averages.across);
+    blockRowsPerMcu_ = static_cast<std::uint32_t>(averages.rows);
+    recording_ = true;
   }
   stage_ = Stage::kMarker;
   return true;
@@ -826,6 +933,9 @@ bool JpegReader::ReadScan(std::size_t length) noexcept {
     if (start > end || end > 63 || (start == 0 && end != 0) || (start > 0 && count != 1) || high > 13 || low > 13) {
       return Fail(JpegStatus::kBadScan);
     }
+  }
+  if (recording_) {
+    return RecordScan(count, start, end, high, low);
   }
   // The JPEG reader decodes the first scan that has Y: in a progressive
   // picture, the first scan of Y's averages. It skips every other scan.
@@ -907,7 +1017,7 @@ bool JpegReader::Give() noexcept {
     return Finish();
   }
   if (rowsGiven_ == rowsMade_) {
-    stage_ = Stage::kDecode;
+    stage_ = recording_ ? Stage::kAverages : Stage::kDecode;
   }
   return true;
 }
@@ -915,9 +1025,12 @@ bool JpegReader::Give() noexcept {
 bool JpegReader::DecodeMcu() noexcept {
   if (restartInterval_ != 0) {
     if (mcusToRestart_ == 0) {
-      const JpegStatus restarted = Restart();
+      const JpegStatus restarted = Restart(nextRestart_);
       if (restarted != JpegStatus::kOk) {
         return Fail(restarted);
+      }
+      for (Component& component : components_) {
+        component.last = 0;
       }
       mcusToRestart_ = restartInterval_;
     }
@@ -944,13 +1057,17 @@ bool JpegReader::DecodeMcu() noexcept {
       MakePixels(mcuX_, 0);
     }
   }
-  if (failed_) {
+  return Check(decoded);
+}
+
+bool JpegReader::Check(bool decoded) noexcept {
+  if (in_.failed) {
     return Fail(JpegStatus::kSourceFailed);
   }
-  if (ranOut_) {
+  if (in_.ranOut) {
     // Data that runs into the end of the file or of the picture is
     // truncated. Data that runs into any other marker is invalid.
-    return Fail(dataMarker_ == 0 || dataMarker_ == kEndOfImage ? JpegStatus::kTruncated : JpegStatus::kBadData);
+    return Fail(in_.dataMarker == 0 || in_.dataMarker == kEndOfImage ? JpegStatus::kTruncated : JpegStatus::kBadData);
   }
   return decoded || Fail(JpegStatus::kBadData);
 }
@@ -1040,56 +1157,438 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
   }
 }
 
-JpegStatus JpegReader::Restart() noexcept {
+JpegStatus JpegReader::Restart(std::uint8_t& next) noexcept {
   // Before the marker, the only data left can be the bits that pad out the
   // last byte.
-  if (bitCount_ - zeroBits_ >= 8) {
+  if (in_.bitCount - in_.zeroBits >= 8) {
     return JpegStatus::kBadData;
   }
-  if (!dataEnded_) {
-    bits_ = 0;
-    bitCount_ = 0;
-    zeroBits_ = 0;
+  if (!in_.dataEnded) {
+    in_.bits = 0;
+    in_.bitCount = 0;
+    in_.zeroBits = 0;
     MoreBits();
   }
-  if (failed_) {
+  if (in_.failed) {
     return JpegStatus::kSourceFailed;
   }
-  if (!dataEnded_) {
+  if (!in_.dataEnded) {
     return JpegStatus::kBadData;
   }
-  if (dataMarker_ == 0 || dataMarker_ == kEndOfImage) {
+  if (in_.dataMarker == 0 || in_.dataMarker == kEndOfImage) {
     return JpegStatus::kTruncated;
   }
-  if (dataMarker_ != kFirstRestart + nextRestart_) {
+  if (in_.dataMarker != kFirstRestart + next) {
     return JpegStatus::kBadData;
   }
-  nextRestart_ = static_cast<std::uint8_t>((nextRestart_ + 1U) & 7U);
-  for (Component& component : components_) {
-    component.last = 0;
-  }
+  next = static_cast<std::uint8_t>((next + 1U) & 7U);
   ResetBits();
   return JpegStatus::kOk;
+}
+
+// ---- Every scan of a progressive picture ----
+
+bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsigned high, unsigned low) noexcept {
+  const auto skip = [this]() noexcept {
+    sawFF_ = false;
+    stage_ = Stage::kSkipScan;
+    return true;
+  };
+  const auto leaveOut = [this, &skip, start, high]() noexcept {
+    ++scansLeftOut_;
+    averagesLeftOut_ = averagesLeftOut_ || (start == 0 && high == 0);
+    return skip();
+  };
+  bool hasGray = false;
+  for (unsigned i = 0; i < count; ++i) {
+    hasGray = hasGray || scanComponents_[i] == 0;
+  }
+  // At an eighth, a block is its average.
+  if (!hasGray || (start > 0 && reduction_ == JpegReduction::kEighth)) {
+    ++scansPassedOver_;
+    return skip();
+  }
+  // The tables that the scan decodes with: one for each component's averages,
+  // one for other coefficients, and none where it adds a bit to each average.
+  std::array<std::size_t, kMostComponents> tables{};
+  std::size_t tableCount = 0;
+  if (start > 0) {
+    tables[tableCount++] = 4U + components_[0].acTable;
+  } else if (high == 0) {
+    for (unsigned i = 0; i < count; ++i) {
+      tables[tableCount++] = components_[scanComponents_[i]].dcTable;
+    }
+  }
+  for (std::size_t i = 0; i < tableCount; ++i) {
+    if (!huffman_[tables[i]].defined) {
+      return Fail(JpegStatus::kBadScan);
+    }
+  }
+  if (!quantizationDefined_[components_[0].table]) {
+    return Fail(JpegStatus::kBadScan);
+  }
+  // A scan after one that the JPEG reader left out may refine coefficients
+  // that it does not have.
+  if (scansLeftOut_ > 0 || scanTotal_ == kMostScans) {
+    return leaveOut();
+  }
+  if (steps_ == nullptr) {
+    steps_ = scanMemory_.Create<std::array<std::uint16_t, 64>>(quantization_[components_[0].table]);
+  }
+  Scan* scan = scanMemory_.Create<Scan>();
+  const std::span<std::uint8_t> buffer = scanMemory_.AllocateArray<std::uint8_t>(kInputBytes);
+  bool room = steps_ != nullptr && scan != nullptr && !buffer.empty();
+  for (std::size_t i = 0; i < tableCount && room; ++i) {
+    if (recorded_[tables[i]] == nullptr) {
+      recorded_[tables[i]] = scanMemory_.Create<Huffman>(huffman_[tables[i]]);
+    }
+    scan->tables[i] = recorded_[tables[i]];
+    room = scan->tables[i] != nullptr;
+  }
+  if (!room) {
+    return leaveOut();
+  }
+  // The scan's data begins at the next byte that the JPEG reader has not yet
+  // taken from its buffer.
+  scan->in.data = buffer.data();
+  scan->in.offset = in_.offset - static_cast<std::uint32_t>(in_.end - in_.at);
+  scan->count = static_cast<std::uint8_t>(count);
+  for (unsigned i = 0; i < count; ++i) {
+    scan->components[i] = scanComponents_[i];
+  }
+  scan->start = static_cast<std::uint8_t>(start);
+  scan->end = static_cast<std::uint8_t>(end);
+  scan->high = static_cast<std::uint8_t>(high);
+  scan->low = static_cast<std::uint8_t>(low);
+  scan->restartInterval = restartInterval_;
+  scan->toRestart = restartInterval_;
+  scans_[scanTotal_++] = scan;
+  return skip();
+}
+
+bool JpegReader::StartScans() noexcept {
+  // A picture has its rows only from a scan that holds the first bits of Y's
+  // averages, as a picture read by its first scan has.
+  bool averagesGiven = false;
+  for (std::uint32_t i = 0; i < scanTotal_; ++i) {
+    averagesGiven = averagesGiven || (scans_[i]->start == 0 && scans_[i]->high == 0);
+  }
+  if (!averagesGiven) {
+    // The file ended before that scan, or the JPEG reader left it out.
+    return Fail(averagesLeftOut_ ? JpegStatus::kNoRoom : JpegStatus::kTruncated);
+  }
+  blockSide_ = 8 / std::uint32_t{std::to_underlying(reduction_)};
+  blocksAcross_ = (header_.width + 7) / 8;
+  blocksDown_ = (header_.height + 7) / 8;
+  // Y's own blocks, which every scan of Y alone holds. A scan of averages
+  // that holds other components too has more of them, out to whole MCUs.
+  bufferWidth_ = blocksAcross_ * blockSide_;
+  rowsPerMcu_ = blockRowsPerMcu_ * blockSide_;
+  mcusAcross_ = averagesAcross_ / (componentCount_ == 1 ? 1U : components_[0].across);
+  mcusDown_ = (blocksDown_ + blockRowsPerMcu_ - 1) / blockRowsPerMcu_;
+  if (std::uint64_t{bufferWidth_} * rowsPerMcu_ > rowMemory_.size()) {
+    return Fail(JpegStatus::kNoRoom);
+  }
+  std::fill(averages_.begin(), averages_.end(), std::int16_t{0});
+  mcuY_ = 0;
+  scanAt_ = 0;
+  unitX_ = 0;
+  unitRow_ = 0;
+  otherScans_ = 0;
+  for (std::uint32_t i = 0; i < scanTotal_; ++i) {
+    otherScans_ += scans_[i]->start != 0 ? 1U : 0U;
+  }
+  in_ = Input{};
+  stage_ = Stage::kAverages;
+  return true;
+}
+
+bool JpegReader::RestartScan(Scan& scan) noexcept {
+  if (scan.restartInterval == 0) {
+    return true;
+  }
+  if (scan.toRestart == 0) {
+    const JpegStatus restarted = Restart(scan.nextRestart);
+    if (restarted != JpegStatus::kOk) {
+      return Fail(restarted);
+    }
+    scan.last = {};
+    scan.endOfBand = 0;
+    scan.toRestart = scan.restartInterval;
+  }
+  --scan.toRestart;
+  return true;
+}
+
+bool JpegReader::DecodeAverages() noexcept {
+  while (scanAt_ < scanTotal_ && scans_[scanAt_]->start != 0) {
+    ++scanAt_;
+  }
+  if (scanAt_ == scanTotal_) {
+    scanAt_ = 0;
+    unitX_ = 0;
+    unitRow_ = 0;
+    stage_ = Stage::kBlocks;
+    return true;
+  }
+  Scan& scan = *scans_[scanAt_];
+  // A scan of Y alone holds Y's own blocks, row by row. A scan of several
+  // components holds a row of MCUs.
+  const bool together = scan.count > 1;
+  const std::uint32_t across = together ? mcusAcross_ : blocksAcross_;
+  const std::uint32_t rows = together ? 1 : std::min(blockRowsPerMcu_, blocksDown_ - (mcuY_ * blockRowsPerMcu_));
+  std::size_t blocksPerUnit = 1;
+  if (together) {
+    blocksPerUnit = 0;
+    for (unsigned i = 0; i < scan.count; ++i) {
+      const Component& component = components_[scan.components[i]];
+      blocksPerUnit += std::size_t{component.across} * component.down;
+    }
+  }
+  in_ = scan.in;
+  for (std::size_t blocks = 0; blocks == 0 || blocks + blocksPerUnit <= kScanBlocksPerStep; blocks += blocksPerUnit) {
+    if (!DecodeAverageUnit(scan, unitX_, unitRow_)) {
+      return false;
+    }
+    if (++unitX_ == across) {
+      unitX_ = 0;
+      if (++unitRow_ == rows) {
+        unitRow_ = 0;
+        ++scanAt_;
+        break;
+      }
+    }
+  }
+  scan.in = in_;
+  return true;
+}
+
+bool JpegReader::DecodeAverageUnit(Scan& scan, std::uint32_t unitX, std::uint32_t unitRow) noexcept {
+  if (!RestartScan(scan)) {
+    return false;
+  }
+  const bool together = scan.count > 1;
+  bool decoded = true;
+  for (unsigned i = 0; i < scan.count && decoded; ++i) {
+    const Component& component = components_[scan.components[i]];
+    const bool gray = scan.components[i] == 0;
+    const std::uint32_t blocksAcross = together ? component.across : 1;
+    const std::uint32_t blocksDown = together ? component.down : 1;
+    for (std::uint32_t down = 0; down < blocksDown && decoded; ++down) {
+      for (std::uint32_t across = 0; across < blocksAcross && decoded; ++across) {
+        const std::size_t at =
+            (std::size_t{unitRow + down} * averagesAcross_) + (std::size_t{unitX} * blocksAcross) + across;
+        if (scan.high != 0) {
+          // One more bit of each average.
+          if (Bit() && gray) {
+            // The bit of an average as two's complement holds it.
+            const std::uint32_t bits = static_cast<std::uint16_t>(averages_[at]) | (1U << scan.low);
+            averages_[at] = static_cast<std::int16_t>(static_cast<std::uint16_t>(bits));
+          }
+          continue;
+        }
+        const std::int32_t size = DecodeValue(*scan.tables[i]);
+        if (size < 0 || size > 11) {
+          decoded = false;
+          break;
+        }
+        scan.last[i] = std::clamp<std::int32_t>(scan.last[i] + ReceiveExtend(static_cast<unsigned>(size)),
+                                                -kMostAverage, kMostAverage);
+        if (gray) {
+          averages_[at] = static_cast<std::int16_t>(Clamp(
+              std::int64_t{scan.last[i]} * static_cast<std::int64_t>(std::uint64_t{1} << scan.low), kMostAverage));
+        }
+      }
+    }
+  }
+  return Check(decoded);
+}
+
+bool JpegReader::DecodeBlocks() noexcept {
+  const std::uint32_t rows = std::min(blockRowsPerMcu_, blocksDown_ - (mcuY_ * blockRowsPerMcu_));
+  // A block of Y takes a block of each scan of its other coefficients.
+  const std::size_t each = std::max<std::size_t>(otherScans_, 1);
+  for (std::size_t blocks = 0; blocks == 0 || blocks + each <= kScanBlocksPerStep; blocks += each) {
+    if (!FinishBlock(unitX_, unitRow_)) {
+      return false;
+    }
+    if (++unitX_ == blocksAcross_) {
+      unitX_ = 0;
+      if (++unitRow_ == rows) {
+        unitRow_ = 0;
+        ++mcuY_;
+        rowsMade_ = std::min(outHeight_, rowsMade_ + rowsPerMcu_);
+        stage_ = Stage::kGive;
+        return true;
+      }
+    }
+  }
+  return true;
+}
+
+bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexcept {
+  scanned_.fill(0);
+  scanned_[0] = averages_[(std::size_t{blockRow} * averagesAcross_) + blockX];
+  for (std::uint32_t i = 0; i < scanTotal_; ++i) {
+    Scan& scan = *scans_[i];
+    if (scan.start == 0) {
+      continue;
+    }
+    // A block that a scan of first bits has no coefficient for needs none of
+    // the scan's data.
+    if (scan.high == 0 && scan.endOfBand > 0 && scan.restartInterval == 0) {
+      --scan.endOfBand;
+      continue;
+    }
+    in_ = scan.in;
+    if (!RestartScan(scan) || !Check(scan.high == 0 ? DecodeFirstBits(scan) : DecodeRefinement(scan))) {
+      return false;
+    }
+    scan.in = in_;
+  }
+  block_.fill(0);
+  block_[0] = Clamp(std::int64_t{scanned_[0]} * (*steps_)[0], kMostCoefficient);
+  acSeen_ = false;
+  lastAcross_ = 0;
+  lastDown_ = 0;
+  for (std::size_t k = 1; k < 64; ++k) {
+    if (scanned_[k] != 0) {
+      const std::uint8_t at = kNatural[k];
+      block_[at] = Clamp(std::int64_t{scanned_[k]} * (*steps_)[k], kMostCoefficient);
+      acSeen_ = true;
+      lastAcross_ = std::max<std::uint32_t>(lastAcross_, at & 7U);
+      lastDown_ = std::max<std::uint32_t>(lastDown_, at >> 3U);
+    }
+  }
+  MakePixels(blockX, blockRow);
+  return true;
+}
+
+// T.81 G.1.2.2: the first bits of the coefficients from `start` to `end`.
+bool JpegReader::DecodeFirstBits(Scan& scan) noexcept {
+  if (scan.endOfBand > 0) {
+    --scan.endOfBand;
+    return true;
+  }
+  const Huffman& table = *scan.tables[0];
+  for (std::uint32_t k = scan.start; k <= scan.end;) {
+    const std::int32_t value = DecodeValue(table);
+    if (value < 0) {
+      return false;
+    }
+    const std::uint32_t run = static_cast<std::uint32_t>(value) >> 4U;
+    const std::uint32_t bits = static_cast<std::uint32_t>(value) & 15U;
+    if (bits == 0) {
+      if (run == 15) {
+        k += 16;
+        continue;
+      }
+      // This block and the next 2^run - 1 blocks, plus the number in the
+      // next `run` bits, have no further coefficient here.
+      scan.endOfBand = (1U << run) - 1U;
+      if (run > 0) {
+        scan.endOfBand += PeekBits(run);
+        SkipBits(run);
+      }
+      break;
+    }
+    k += run;
+    if (k > scan.end || bits > 10) {
+      return false;
+    }
+    scanned_[k] = ReceiveExtend(bits) * static_cast<std::int32_t>(1U << scan.low);
+    ++k;
+  }
+  return true;
+}
+
+// T.81 G.1.2.3: one more bit of the coefficients from `start` to `end`. Each
+// coefficient that has a value has a bit here, which adds to its size if it
+// is set. Between them, the scan gives a value, of that bit alone, to
+// coefficients that have none.
+bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
+  const std::uint32_t bit = 1U << scan.low;
+  const auto plus = static_cast<std::int32_t>(bit);
+  const auto refine = [this, bit, plus](std::int32_t& coefficient) noexcept {
+    // The bit of a coefficient as two's complement holds it.
+    if (Bit() && (static_cast<std::uint32_t>(coefficient) & bit) == 0) {
+      coefficient += coefficient >= 0 ? plus : -plus;
+    }
+  };
+  std::uint32_t k = scan.start;
+  if (scan.endOfBand == 0) {
+    const Huffman& table = *scan.tables[0];
+    for (; k <= scan.end; ++k) {
+      const std::int32_t value = DecodeValue(table);
+      if (value < 0) {
+        return false;
+      }
+      std::uint32_t run = static_cast<std::uint32_t>(value) >> 4U;
+      const std::uint32_t bits = static_cast<std::uint32_t>(value) & 15U;
+      std::int32_t fresh = 0;
+      if (bits != 0) {
+        if (bits != 1) {
+          return false;
+        }
+        fresh = Bit() ? plus : -plus;
+      } else if (run != 15) {
+        // This block and the next 2^run - 1 blocks, plus the number in the
+        // next `run` bits, get no new coefficient here.
+        scan.endOfBand = 1U << run;
+        if (run > 0) {
+          scan.endOfBand += PeekBits(run);
+          SkipBits(run);
+        }
+        break;
+      }
+      // Passes `run` coefficients that have no value, and refines each one
+      // that has a value on the way to the next one that has none.
+      for (; k <= scan.end; ++k) {
+        if (scanned_[k] != 0) {
+          refine(scanned_[k]);
+        } else if (run == 0) {
+          break;
+        } else {
+          --run;
+        }
+      }
+      if (fresh != 0) {
+        if (k > scan.end) {
+          return false;
+        }
+        scanned_[k] = fresh;
+      }
+    }
+  }
+  if (scan.endOfBand > 0) {
+    for (; k <= scan.end; ++k) {
+      if (scanned_[k] != 0) {
+        refine(scanned_[k]);
+      }
+    }
+    --scan.endOfBand;
+  }
+  return true;
 }
 
 // ---- Bits ----
 
 void JpegReader::ResetBits() noexcept {
-  bits_ = 0;
-  bitCount_ = 0;
-  zeroBits_ = 0;
-  dataEnded_ = false;
-  dataMarker_ = 0;
-  ranOut_ = false;
+  in_.bits = 0;
+  in_.bitCount = 0;
+  in_.zeroBits = 0;
+  in_.dataEnded = false;
+  in_.dataMarker = 0;
+  in_.ranOut = false;
 }
 
 void JpegReader::MoreBits() noexcept {
-  while (bitCount_ <= 24) {
+  while (in_.bitCount <= 24) {
     std::uint8_t byte = 0;
-    if (!dataEnded_) {
+    if (!in_.dataEnded) {
       if (!Byte(byte)) {
-        dataEnded_ = true;
-        dataMarker_ = 0;
+        in_.dataEnded = true;
+        in_.dataMarker = 0;
       } else if (byte == 0xFF) {
         std::uint8_t next = 0xFF;
         bool more = true;
@@ -1097,40 +1596,46 @@ void JpegReader::MoreBits() noexcept {
           more = Byte(next);
         }
         if (!more) {
-          dataEnded_ = true;
-          dataMarker_ = 0;
+          in_.dataEnded = true;
+          in_.dataMarker = 0;
         } else if (next != 0x00) {
           // A marker, or more fill bytes than allowed, which the JPEG reader
           // treats as a marker that JPEG does not define.
-          dataEnded_ = true;
-          dataMarker_ = next;
+          in_.dataEnded = true;
+          in_.dataMarker = next;
         }
       }
     }
-    if (dataEnded_) {
+    if (in_.dataEnded) {
       byte = 0;
-      zeroBits_ += 8;
+      in_.zeroBits += 8;
     }
-    bits_ |= std::uint32_t{byte} << (24U - bitCount_);
-    bitCount_ += 8;
+    in_.bits |= std::uint32_t{byte} << (24U - in_.bitCount);
+    in_.bitCount += 8;
   }
 }
 
 std::uint32_t JpegReader::PeekBits(unsigned count) noexcept {
-  if (bitCount_ < count) {
+  if (in_.bitCount < count) {
     MoreBits();
   }
-  return bits_ >> (32U - count);
+  return in_.bits >> (32U - count);
 }
 
 void JpegReader::SkipBits(unsigned count) noexcept {
-  const unsigned real = bitCount_ - zeroBits_;
+  const unsigned real = in_.bitCount - in_.zeroBits;
   if (count > real) {
-    ranOut_ = true;
-    zeroBits_ -= count - real;
+    in_.ranOut = true;
+    in_.zeroBits -= count - real;
   }
-  bits_ <<= count;
-  bitCount_ -= count;
+  in_.bits <<= count;
+  in_.bitCount -= count;
+}
+
+bool JpegReader::Bit() noexcept {
+  const bool bit = PeekBits(1) != 0;
+  SkipBits(1);
+  return bit;
 }
 
 std::int32_t JpegReader::ReceiveExtend(unsigned count) noexcept {

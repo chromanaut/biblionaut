@@ -1212,6 +1212,15 @@ void DrawingViewer::CloseFile() noexcept {
   if (pictureFile_) {
     pictureFile_->Close();
   }
+  ClosePictureStore();
+}
+
+void DrawingViewer::ClosePictureStore() noexcept {
+  pictureStore_.reset();
+  if (pictureStoreFile_ != core::kNoFile) {
+    storage_.Close(pictureStoreFile_);
+    pictureStoreFile_ = core::kNoFile;
+  }
 }
 
 // ---- Pictures ----
@@ -1284,6 +1293,17 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   if (!ReadPictureHeader()) {
     return false;
   }
+  // The picture maker reads a progressive JPEG by every scan, each from its
+  // own place in the file. Without the second handle, it reads the picture's
+  // first scan alone.
+  ClosePictureStore();
+  if (maker_->WantsFile()) {
+    if (storage_.Open(path, core::OpenMode::kRead, pictureStoreFile_) == core::StorageStatus::kOk) {
+      pictureStore_.emplace(storage_, pictureStoreFile_);
+    } else {
+      pictureStoreFile_ = core::kNoFile;
+    }
+  }
   // As large as fits on the page in the orientation in which the device is
   // read, keeping its shape, and centered.
   const core::DisplaySize size = display_.Size();
@@ -1307,8 +1327,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   // Check whether the maker can make it that size before looking in the cache:
   // the viewer neither shows nor stores a picture whose rows need more room
   // than there is.
-  if (!pictureFile_->Seek(0) ||
-      !maker_->Make(*pictureFile_, shownWidth_, shownHeight_, static_cast<std::uint32_t>(levels_), pictureRows_)) {
+  if (!MakePicture()) {
     if (maker_->Status() == draw::PictureMakeStatus::kNoRoom) {
       LogLine why;
       why.Text("its rows need ").Number(maker_->RowRoom()).Text(" bytes");
@@ -1342,6 +1361,14 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   return true;
 }
 
+bool DrawingViewer::MakePicture() noexcept {
+  const auto levels = static_cast<std::uint32_t>(levels_);
+  if (pictureStore_) {
+    return maker_->Make(*pictureStore_, shownWidth_, shownHeight_, levels, pictureRows_);
+  }
+  return pictureFile_->Seek(0) && maker_->Make(*pictureFile_, shownWidth_, shownHeight_, levels, pictureRows_);
+}
+
 bool DrawingViewer::ReadPictureHeader() noexcept {
   // The header alone, which states its size: a few steps.
   maker_->BeginHeader(*pictureFile_, pictureKind_);
@@ -1365,8 +1392,7 @@ bool DrawingViewer::StartPictureRead() noexcept {
   // Read the picture from its start, into the page's strips from the first.
   ResetStrips();
   cachedRows_ = 0;
-  if (!pictureFile_->Seek(0) ||
-      !maker_->Make(*pictureFile_, shownWidth_, shownHeight_, static_cast<std::uint32_t>(levels_), pictureRows_)) {
+  if (!MakePicture()) {
     return false;
   }
   phase_ = Phase::kPicturing;

@@ -18,7 +18,7 @@ namespace {
 // The bytes that each file begins with, and the version of the format that
 // follows them.
 constexpr std::array<std::uint8_t, 4> kMagic = {'B', 'N', 'P', 'C'};
-constexpr std::uint16_t kVersion = 3;
+constexpr std::uint16_t kVersion = 4;
 // Offsets in the header: the length of the checksummed part, and the end of
 // its checksum, which is the last field the header records.
 constexpr std::size_t kHeaderChecked = 40;

@@ -78,6 +78,7 @@ bn_add_unit_test(core_tests
     unit/core/block_file_test.cpp
     unit/core/byte_map_test.cpp
     unit/core/byte_source_test.cpp
+    unit/core/byte_store_test.cpp
     unit/core/checksum_test.cpp
     unit/core/crash_test.cpp
     unit/core/file_replacement_test.cpp
@@ -112,6 +113,7 @@ bn_add_unit_test(draw_tests
     unit/draw/font_outlines_test.cpp
     unit/draw/font_test.cpp
     unit/draw/gif_test.cpp
+    unit/draw/jpeg_scans_test.cpp
     unit/draw/jpeg_test.cpp
     unit/draw/letter_test.cpp
     unit/draw/marker_test.cpp

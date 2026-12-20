@@ -60,8 +60,8 @@ inline constexpr std::uint8_t kFastFrames = kFastDrive + 2;
 static_assert(kFastDrive > 0 && kFastFrames <= 0x3F);
 inline constexpr Table kFastCommon = {{0x01, kFastFrames, 0x00, 0x00, 0x00, 0x01, 0x01}};
 inline constexpr Table kFastHold = {{0x01, kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
-inline constexpr Table kFastToWhite = {{0x01, 0x80 | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
-inline constexpr Table kFastToBlack = {{0x01, 0x40 | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
+inline constexpr Table kFastToWhite = {{0x01, 0x80U | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
+inline constexpr Table kFastToBlack = {{0x01, 0x40U | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
 
 // Gray pass. Both grays start black. Light gray moves toward white for
 // the first three frames. Dark gray rests for three frames, then moves

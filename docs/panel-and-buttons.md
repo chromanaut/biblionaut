@@ -119,7 +119,7 @@ The window shows the simulated panel as it would look at each moment, and the de
 The window uses SDL, which CMake fetches and builds for such a build (`third_party/sdl`); no other build includes SDL.
 Install the Linux packages below before configuring on Linux.
 The following commands build the application alone and show the test pattern.
-To open an EPUB, also build the fonts and set the [book viewer variables](../README.md#try-it-on-your-desktop).
+To open an EPUB, follow the [desktop walkthrough](../README.md#try-it-on-your-desktop), which builds the reader and fonts together in `build/demo`.
 
 ```
 cmake --preset window

@@ -49,7 +49,7 @@ Tap a menu entry to select it or **Back** to return.
 
 | Symptom | What to check |
 |---|---|
-| The desktop prints a version and quits | Build the `window` preset and run its executable with `--window` as in the [walkthrough](../README.md#try-it-on-your-desktop). |
+| The desktop prints a version and quits | Launch the demo with `--window` from the repository root using the [Windows](building.md#open-the-reader) or [macOS and Linux](../README.md#try-it-on-your-desktop) commands. |
 | The display shows a test pattern | On desktop, set `BN_BOOK` to the fonts image file. On hardware, build with `-DBN_BOOK_VIEWER=ON` and [flash the fonts](fonts.md#fonts-on-a-device). |
 | A book is missing | Check that the filename ends in `.epub` and has no leading dot. The library skips subfolders. On desktop, point `BN_STORAGE` at the folder **containing** `books`. |
 | A book opens at the beginning | Renaming or moving the file can change where the reader looks for its saved position. Restore the original path to use the old position. |

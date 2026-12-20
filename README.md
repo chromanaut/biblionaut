@@ -27,28 +27,38 @@ See [reading limits](docs/limits.md#the-limits-that-show-most) for details.
 
 ## Try it on your desktop
 
-You need CMake 3.25 or newer, Ninja, C and C++23 compilers, zlib and an internet connection for the first build.
-Linux also needs [SDL build dependencies](docs/panel-and-buttons.md#a-window-on-the-desktop).
-On Windows, use the [Visual Studio command prompt instructions](docs/building.md#on-windows).
+**On Windows**, follow the [native Windows walkthrough](docs/building.md#on-windows) to install the tools, build the reader and open *Alice* without WSL.
 
-On macOS or Linux, run these commands from the repository root.
-They build the simulator and fonts, then copy the [included edition of *Alice*](corpus/README.md#from-project-gutenberg) to a folder that acts as the SD card.
+**On macOS or Linux**, install Git and the [host build tools](docs/building.md#host-build).
+Linux also needs the [SDL build dependencies](docs/panel-and-buttons.md#a-window-on-the-desktop).
+If you already have a checkout, start in its root and skip the first two commands.
+The first build downloads dependencies and builds the simulator and fonts in `build/demo`.
 
 ```sh
-cmake --preset window
-cmake --build build/window --target biblionaut-desktop fonts
+git clone https://github.com/chromanaut/biblionaut.git
+cd biblionaut
+cmake --preset host-release -B build/demo -DBN_DESKTOP_WINDOW=ON -DBN_BUILD_TESTS=OFF
+cmake --build build/demo --target biblionaut-desktop fonts
 mkdir -p build/demo-card/books
 cp corpus/gutenberg/pg28885-images-3.epub build/demo-card/books/Alice.epub
-BN_STORAGE=build/demo-card BN_BOOK=build/window/fonts/fonts.bnfn \
-  ./build/window/app/desktop/biblionaut-desktop --window
+```
+
+The folder `build/demo-card` acts as the SD card and now holds the [illustrated edition of *Alice*](corpus/README.md#from-project-gutenberg).
+Run this command from the repository root each time you want to read.
+
+```sh
+BN_STORAGE=build/demo-card BN_BOOK=build/demo/fonts/fonts.bnfn \
+  ./build/demo/app/desktop/biblionaut-desktop --window
 ```
 
 The simulated X4 takes a few seconds to refresh.
 Press **Return** to open *Alice* in the library.
+From the cover, press **Right** twice to reach “Down the Rabbit-Hole”.
 Use **Down / Up** for pages, **Right / Left** for chapters, **Return** for the menu and **Esc** to go back.
 
-To try another book, copy its EPUB directly into `build/demo-card/books/` and rerun the last command.
+To try another book, copy its EPUB directly into `build/demo-card/books/` and restart the reader.
 The reader remembers your place, so choose **Books** from the menu to return to the library.
+Keep `build/demo-card` if you clean out the build directory and want to save your books and reading positions.
 See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 
 ## Device support
@@ -70,6 +80,7 @@ Follow the [X4 and X3 installation guide](docs/building.md#install-the-reader-on
 
 For development, the [host build](docs/building.md#host-build) includes the command-line tools and tests.
 It runs without a display or a connected reader.
+On Windows, use the [Native Tools Command Prompt](docs/building.md#on-windows) for your processor.
 
 ```sh
 cmake --preset host

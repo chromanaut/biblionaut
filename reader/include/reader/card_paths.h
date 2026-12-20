@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -39,6 +40,9 @@ inline constexpr std::string_view kBundleFolder = "/.biblionaut/bundles";
 // make again.
 inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
 
+// Completed chapter counts, one file for each book and layout.
+inline constexpr std::string_view kPageIndexFolder = "/.biblionaut/page-counts";
+
 // The cache of the pictures that the book viewer and the drawing viewer
 // make, at the size shown and in the panel's levels (draw::PictureCache).
 inline constexpr std::string_view kPictureCacheFolder = "/.biblionaut/picture-cache";
@@ -54,6 +58,7 @@ inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
 // Each is in the folder.
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');
 static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
+static_assert(kPageIndexFolder.starts_with(kReaderFolder) && kPageIndexFolder[kReaderFolder.size()] == '/');
 static_assert(kPictureCacheFolder.starts_with(kReaderFolder) && kPictureCacheFolder[kReaderFolder.size()] == '/');
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
 static_assert(kSettingsPath.starts_with(kReaderFolder) && kSettingsPath[kReaderFolder.size()] == '/');
@@ -72,5 +77,8 @@ inline constexpr std::size_t kBundleNameStart = 64;
 // at most 80 bytes, and a bundle's path or a place's fits on the card
 // whatever the EPUB's name. An EPUB renamed or moved has another bundle.
 std::string BundleName(std::string_view epubPath);
+
+// The spine length determines how much space the directory needs.
+std::string PageIndexPath(std::string_view epubPath, std::uint16_t documents, std::uint32_t layout);
 
 }  // namespace bn::reader

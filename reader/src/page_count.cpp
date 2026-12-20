@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <limits>
 
+#include "epub/segment.h"
+
 namespace bn::reader {
 
 using layout::ChapterPage;
@@ -61,6 +63,82 @@ std::uint32_t PageCount::PackOrLast(ChapterPlace place) noexcept {
 
 ChapterPlace PageCount::Unpack(std::uint32_t packed) noexcept {
   return {.block = packed >> kIntoBits, .into = packed & kMostInto};
+}
+
+// ---- Saved starts ----
+
+std::uint8_t PageCount::ApartFor(std::size_t pages) noexcept {
+  std::uint8_t apart = 1;
+  while (apart < kMostApart && pages > (apart == 1 ? kMostKept : kSparse) * apart) {
+    apart *= 2;
+  }
+  return apart;
+}
+
+std::size_t PageCount::KeptFor(std::size_t pages) noexcept {
+  const std::size_t apart = ApartFor(pages);
+  return (pages + apart - 1) / apart;
+}
+
+bool PageCount::ValidStarts(std::size_t pages, ChapterPlace end) const noexcept {
+  // Even if every block were full and every page advanced just one
+  // character, each stretch must have room for its missing starts.
+  const auto limit = [](ChapterPlace place) {
+    return std::uint64_t{place.block} * epub::kSegmentMostBlockCharacters + place.into;
+  };
+  const std::size_t apart = ApartFor(pages);
+  const std::size_t kept = KeptFor(pages);
+  for (std::size_t i = 0; i < kept; ++i) {
+    const ChapterPlace start = Unpack(kept_[i]);
+    const ChapterPlace after = i + 1 < kept ? Unpack(kept_[i + 1]) : end;
+    const std::size_t stretch = std::min(apart, pages - i * apart);
+    if (start.into >= epub::kSegmentMostBlockCharacters || limit(start) + stretch > limit(after)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void PageCount::ClearSlots() noexcept {
+  for (std::size_t i = 0; i < kStretches; ++i) {
+    kept_[Slot(i)] = 0;
+  }
+}
+
+void PageCount::Restore(std::size_t chapter, std::size_t pages, ChapterPlace end) noexcept {
+  chapter_ = chapter;
+  pages_ = pages;
+  apart_ = ApartFor(pages);
+  if (apart_ != 1) {
+    ClearSlots();
+  }
+  next_ = end;
+  state_ = State::kDone;
+}
+
+bool PageCount::Fits(const ChapterPage& page) const noexcept {
+  if (!Done() || !page.found || !page.filledDown || page.cutShort || page.lines == 0) {
+    return true;
+  }
+  const auto first = Pack(page.first);
+  if (!first || *first < kept_[0] || !Before(page.first, page.next) || Before(next_, page.next)) {
+    return false;
+  }
+  const std::size_t which = StretchAt(*first);
+  const auto starts = StartsIn(which);
+  std::size_t at = 0;
+  if (*first != kept_[which]) {
+    const auto found = std::ranges::lower_bound(starts, *first);
+    if (found == starts.end() || *found != *first) {
+      return true;
+    }
+    at = static_cast<std::size_t>(found - starts.begin()) + 1;
+  }
+  if (at < starts.size()) {
+    return page.next == Unpack(starts[at]);
+  }
+  const ChapterPlace after = which + 1 < Kept() ? Unpack(kept_[which + 1]) : next_;
+  return at == PagesAfterFirst(which) ? page.next == after : Before(page.next, after);
 }
 
 // ---- Stretches ----
@@ -173,9 +251,7 @@ void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept
     }
     if (apart_ == 1) {
       // The last slots no longer hold chapter starts. Clear their tags.
-      for (std::size_t i = 0; i < kStretches; ++i) {
-        kept_[Slot(i)] = 0;
-      }
+      ClearSlots();
     }
     apart_ *= 2;
   }
@@ -213,6 +289,9 @@ std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, Chapte
     return std::nullopt;
   }
   const std::uint32_t packed = PackOrLast(first);
+  if (packed < kept_[0]) {
+    return std::nullopt;
+  }
   const std::size_t which = StretchAt(packed);
   const std::size_t number = (which * apart_) + 1;
   if (packed == kept_[which]) {

@@ -80,6 +80,10 @@ class PageCount {
   void LayoutFailed() noexcept;
   void Resume() noexcept;
 
+  // Does a reliable page laid out from a known start agree with the
+  // boundaries we kept? A jump or a page filled upward can differ.
+  bool Fits(const layout::ChapterPage& page) const noexcept;
+
   // A page's number and the chapter's page count, once the count is done.
   struct Number {
     std::size_t page = 0;
@@ -94,6 +98,15 @@ class PageCount {
   static std::string_view Write(std::optional<Number> number, std::span<char> out) noexcept;
 
  private:
+  // PageIndex decodes directly into an idle count. Only Restore makes
+  // the starts visible, after the last sector passes its checks.
+  friend class PageIndex;
+  static std::uint8_t ApartFor(std::size_t pages) noexcept;
+  static std::size_t KeptFor(std::size_t pages) noexcept;
+  bool ValidStarts(std::size_t pages, layout::ChapterPlace end) const noexcept;
+  void Restore(std::size_t chapter, std::size_t pages, layout::ChapterPlace end) noexcept;
+  void ClearSlots() noexcept;
+
   // A place in 4 bytes, in the same order as places: the block in the high 18
   // bits and the characters into it in the low 14. A block holds at most
   // epub::kSegmentMostBlockCharacters (8,192), so the characters fit.

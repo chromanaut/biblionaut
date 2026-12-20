@@ -4,6 +4,9 @@ Use this procedure to check whether the viewer can repeatedly lend memory to the
 It requires a device for heap measurements.
 The desktop port has no heap probe.
 The unit tests supply known values to check the reports and force allocation failure to check recovery.
+The viewer tests also leave the drawer stopped after the finder restarts.
+They check that a failed restore closes the book, preserves chapter commits and prevents further drawing or a switch to the library.
+Only host builds with tests include this failure control.
 
 ## Capture a run
 

@@ -59,6 +59,13 @@ bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
   }
   const bool panelBack = panel.TakeMemoryBack();
   const bool finderStarted = finder.Start(hyphenators_);
+#ifdef BN_TEST_PAGE_RESTORE
+  // Leave the drawer stopped to simulate a partial restoration without
+  // exhausting the host heap or changing any other allocation.
+  if (failDrawerRestore_) {
+    return false;
+  }
+#endif
   const bool drawerStarted = drawer.Start();
   return letters_ && panelBack && finderStarted && drawerStarted;
 }

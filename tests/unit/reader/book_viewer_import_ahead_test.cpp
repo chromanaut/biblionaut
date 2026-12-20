@@ -14,6 +14,7 @@
 #include "epub/place_file.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/shell.h"
 #include "storage_fakes.h"
 #include "viewer_fixture.h"
 
@@ -503,6 +504,79 @@ TEST(BookViewer, ImportsNothingMoreAheadForABookTooLargeForTheImportersMemory) {
   EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0") << fixture.AllLines();
   fixture.Wait(BookViewer::kImportAheadAfterUs);
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 4 has not been imported").size(), 0U) << fixture.AllLines();
+}
+
+// Failure after the finder has restarted must stop both the original turn
+// and any queued work. The shell must never give the desk to the library.
+void CheckFailedRestore(Fixture& fixture, ChapterState chapter) {
+  ASSERT_EQ(fixture.viewer->CurrentState(), State::kFailed) << fixture.AllLines();
+  EXPECT_TRUE(fixture.shell->Resting());
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  EXPECT_EQ(fixture.StateOf("book", 1), chapter);
+  const auto calls = fixture.display.calls.size();
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kConfirm);
+  fixture.shell->Sleep();
+  for (int turn = 0; turn < 5; ++turn) {
+    fixture.shell->Tick();
+  }
+  EXPECT_EQ(fixture.display.calls.size(), calls);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kFailed);
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+}
+
+TEST(BookViewer, StopsWhenPageRestorationFailsAfterForegroundImportOrCancellation) {
+  for (const bool cancel : {false, true}) {
+    SCOPED_TRACE(cancel);
+    Fixture fixture;
+    fixture.giveUpMemory = true;
+    fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.viewer->FailDrawerRestore();
+    fixture.Press(Button::kDown);
+    for (int turn = 0; turn < 1000 && !fixture.viewer->Importing(); ++turn) {
+      fixture.shell->Tick();
+    }
+    ASSERT_TRUE(fixture.viewer->Importing());
+    ASSERT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+    if (cancel) {
+      fixture.Press(Button::kUp);
+    }
+    fixture.Settle();
+    EXPECT_TRUE(fixture.Said("cannot allocate the memory to set the text after importing the chapter"));
+    CheckFailedRestore(fixture, cancel ? ChapterState::kNotImported : ChapterState::kWhole);
+  }
+}
+
+TEST(BookViewer, StopsWhenPageRestorationFailsAfterImportAheadOrAnInterruption) {
+  enum class Request : std::uint8_t { kFinish, kSleep, kBooks };
+  for (const auto request : {Request::kFinish, Request::kSleep, Request::kBooks}) {
+    SCOPED_TRACE(static_cast<int>(request));
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kRestOfBook;
+    fixture.giveUpMemory = true;
+    fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.viewer->FailDrawerRestore();
+    RestUntilImportingAhead(fixture);
+    TickSlowly(fixture, 5);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead());
+    ASSERT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+    if (request == Request::kSleep) {
+      fixture.shell->Sleep();
+    } else if (request == Request::kBooks) {
+      // The menu needs the same buffers as the library it would open.
+      fixture.Press(Button::kConfirm);
+      fixture.Press(Button::kConfirm);
+    }
+    fixture.Settle();
+    EXPECT_TRUE(fixture.Said("cannot allocate the memory to set the text after the import ahead"));
+    CheckFailedRestore(fixture, request == Request::kFinish ? ChapterState::kWhole : ChapterState::kNotImported);
+  }
 }
 
 TEST(BookViewer, AbandonsAnImportAheadToSleep) {

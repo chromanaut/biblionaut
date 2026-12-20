@@ -538,9 +538,14 @@ TEST(Hyphenator, KeepsNothingOfAPreviousTableWhenItOpensAnother) {
   ASSERT_LT(fewTable.size(), manyTable.size());
 
   Hyphenator hyphenator;
+  EXPECT_TRUE(hyphenator.Table().empty());
   ASSERT_EQ(hyphenator.Open(manyTable), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Table().data(), manyTable.data());
+  EXPECT_EQ(hyphenator.Table().size(), manyTable.size());
   EXPECT_EQ(PlacesByTable(hyphenator, "hyphenation"), PlacesByHand(many, "hyphenation", 1, 1));
   ASSERT_EQ(hyphenator.Open(fewTable), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Table().data(), fewTable.data());
+  EXPECT_EQ(hyphenator.Table().size(), fewTable.size());
   for (int n = 0; n < 200; ++n) {
     const std::string word = MadeUpWord(dice, dice.Between(1, 30), 5);
     ASSERT_EQ(PlacesByTable(hyphenator, word), PlacesByHand(few, word, 1, 1)) << word;
@@ -554,6 +559,7 @@ TEST(Hyphenator, KeepsNothingOfAPreviousTableWhenItOpensAnother) {
   Table refused = manyTable;
   refused[0] ^= 0xFFU;
   ASSERT_EQ(hyphenator.Open(refused), HyphenStatus::kBadTable);
+  EXPECT_TRUE(hyphenator.Table().empty());
   EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
 }
 

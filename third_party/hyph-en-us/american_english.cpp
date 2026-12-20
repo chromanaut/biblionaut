@@ -1,5 +1,5 @@
 #include <array>
-#include <cstdint>
+#include <cstdint>  // IWYU pragma: keep (the generated table uses std::uint8_t and std::uint32_t)
 #include <span>
 
 #include "hyphenation/built_in.h"
@@ -7,10 +7,8 @@
 namespace bn::hyphenation {
 namespace {
 
-// The table bn-hyphen made, as the build wrote it out (bytes.cmake).
-constexpr std::uint8_t kTable[] = {
+// The table bn-hyphen made and its identifier (bytes.cmake).
 #include "american_english_bytes.inc"
-};
 
 // From the header of hyph-en-us.tex, the source of the patterns. BuiltIn()
 // returns both the table and the notice, so that a program that has the
@@ -23,7 +21,7 @@ constexpr char kNotice[] =
 
 // The built-in tables: TeX's patterns for American English, whose table
 // names its language as `en-US` (third_party/hyph-en-us/CMakeLists.txt).
-constexpr std::array<Patterns, 1> kBuiltIn = {Patterns{.table = kTable, .notice = kNotice}};
+constexpr std::array<Patterns, 1> kBuiltIn = {Patterns{.table = kTable, .notice = kNotice, .id = kTableId}};
 
 }  // namespace
 

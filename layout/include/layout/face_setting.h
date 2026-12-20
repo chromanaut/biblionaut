@@ -435,6 +435,13 @@ class FaceSetting final : public BlockSetting {
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
   std::uint16_t Size() const noexcept { return size_; }
 
+  // The choices in use, with the role, width and size that Choose settled on.
+  ReadingChoices Choices() const noexcept {
+    ReadingChoices choices = choices_;
+    choices.size = size_;
+    return choices;
+  }
+
   // Records that the image's faces were released: after this, no
   // number has a face.
   void Forget() noexcept;
@@ -443,6 +450,7 @@ class FaceSetting final : public BlockSetting {
   // chapter. Until this is called, no language has one. Choose() leaves this
   // unchanged.
   void HyphenateIn(const ChapterHyphenators& hyphenators) noexcept { hyphenators_ = hyphenators; }
+  const ChapterHyphenators& Hyphenators() const noexcept { return hyphenators_; }
 
   // The step for text whose target size is `blockSize` thousandths of the
   // reader's size, multiplied by `runSize` thousandths.

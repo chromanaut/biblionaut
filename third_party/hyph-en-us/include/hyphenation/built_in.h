@@ -22,6 +22,8 @@ struct Patterns {
   // The patterns' copyright line and notice, which go with every copy of
   // them, the table included.
   std::string_view notice;
+  // First 32 bits of the packed table's SHA-256, computed by the build.
+  std::uint32_t id = 0;
 };
 
 // Every built-in table, in no meaningful order.

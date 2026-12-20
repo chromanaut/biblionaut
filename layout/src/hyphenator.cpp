@@ -50,7 +50,7 @@ const char* HyphenStatusName(HyphenStatus status) noexcept {
 
 HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   status_ = HyphenStatus::kBadTable;
-  language_ = {};
+  table_ = {};
   listed_ = {};
   edges_ = {};
   values_ = {};
@@ -98,7 +98,7 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
     before = codePoint;
   }
 
-  language_ = table.subspan(kHeaderBytes, languageBytes);
+  table_ = table;
   listed_ = list;
   edges_ = table.subspan(listedAt + listedBytes, edgeBytes);
   values_ = table.subspan(listedAt + listedBytes + edgeBytes, values);
@@ -131,7 +131,7 @@ std::string_view Hyphenator::Language() const noexcept {
   if (status_ != HyphenStatus::kOk) {
     return {};
   }
-  return core::TextOf(language_);
+  return core::TextOf(table_.subspan(kHeaderBytes, table_[15]));
 }
 
 std::uint32_t Hyphenator::MostWorkFor(std::size_t letters) const noexcept {

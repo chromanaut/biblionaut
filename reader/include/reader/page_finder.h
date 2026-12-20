@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@
 #include "layout/line_breaker.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
+#include "reader/pagination_key.h"
 
 namespace bn::reader {
 
@@ -231,6 +233,10 @@ class PageFinder final {
   // its. Never true between Stop() and the next Start(), when the finder has
   // no pager.
   bool HasOpen(std::size_t chapter) const noexcept { return chapterOpen_ && openChapter_ == chapter && pager_; }
+
+  // The identity of this chapter's pagination, if it is open and the reader
+  // knows the layout of the fonts and the tables in use. Reads no files.
+  std::optional<PaginationKey> CountKey(std::size_t chapter) const noexcept;
 
   // Whether the finder can lay out ahead now the page after the one shown, in
   // `chapter` and beginning at `from`: the chapter is open and nothing else is

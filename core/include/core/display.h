@@ -57,8 +57,8 @@ constexpr bool IsQuarterTurn(PanelTurn turn) noexcept {
 }
 
 struct DisplaySize {
-  std::uint16_t width;   // Pixels in a row.
-  std::uint16_t height;  // Rows.
+  std::uint16_t width = 0;   // Pixels in a row.
+  std::uint16_t height = 0;  // Rows.
   // Radius in pixels of each corner of the visible area. The panel still
   // accepts the full rectangle. Layouts can opt to keep text clear of the corners.
   std::uint16_t cornerRadius = 0;

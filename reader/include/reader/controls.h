@@ -30,7 +30,8 @@
 // A slider stops at its ends. An option goes on from its last choice to its
 // first, and back.
 //
-// A finger that lands on a slider's row grabs that slider and sets it to
+// A tap on minus or plus adjusts the slider by one, regardless of the
+// physical buttons' step. A finger on the track sets the slider to
 // the value under the finger along its track, as each of the finger's moves
 // does, wherever on the page the finger slides; its lift lets the slider go.
 // So a tap sets a slider where it lands, and a drag follows the finger. A

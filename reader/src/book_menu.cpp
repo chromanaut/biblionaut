@@ -393,7 +393,7 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
         case TopItem::kSleep:
           return {.label = "Sleep screen", .second = SleepScreenLabel(chosen.sleepScreen), .value = kOpens};
         case TopItem::kLight:
-          return {.label = "Light", .second = std::to_string(core::LightPosition(lightLevel_)), .value = kOpens};
+          return {.label = "Light", .second = std::to_string(chosen.LightPosition(lightLevel_)), .value = kOpens};
         case TopItem::kToggleLight:
           return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
         case TopItem::kVibration:
@@ -561,7 +561,7 @@ void BookMenu::SyncLight() noexcept {
   if (level != lightLevel_) {
     lightLevel_ = level;
     if (page_ == Page::kLight) {
-      controls_[kBrightnessRow].value = core::LightPosition(level);
+      controls_[kBrightnessRow].value = owner_.MenuChosen().LightPosition(level);
     }
     dirty_ = true;
   }
@@ -572,7 +572,8 @@ void BookMenu::ReadLight() noexcept {
                 "the light's page uses the first of the menu's controls");
   // The shortcut can change the brightness without changing the saved setting.
   lightLevel_ = light_ != nullptr ? light_->Level() : 0;
-  controls_[kBrightnessRow] = {.value = core::LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};
+  controls_[kBrightnessRow] = {
+      .value = owner_.MenuChosen().LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};
   controls_[kWarmthRow] = {
       .value = light_ != nullptr ? light_->Warmth() : std::uint8_t{0}, .most = core::kWarmthMost, .step = 5};
 }
@@ -659,8 +660,9 @@ void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released
       light_->Set(lightLevel_);
     }
   }
-  const bool byButton = !byFinger && result == ControlPage::Result::kChanged;
-  if (byButton || released) {
+  // A tap on minus or plus completes on landing. Only a drag needs to
+  // wait for the finger to lift before saving its value.
+  if (released || (result == ControlPage::Result::kChanged && (!byFinger || !controlPage_.Held()))) {
     // The settings keep where the reader left the light, even over settings
     // that the viewer could not read.
     if (warmth) {
@@ -671,7 +673,7 @@ void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released
     LogLine line;
     line.Text(warmth ? "book: warmth set to " : "book: light set to ")
         .Number(value)
-        .Text(byButton ? " by a button" : " by a finger");
+        .Text(byFinger ? " by a finger" : " by a button");
     stream_.SendText(line.View());
   }
 }

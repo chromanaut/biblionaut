@@ -70,6 +70,8 @@ void ControlsViewer::OnInput(const core::InputEvent& event) noexcept {
     result = page_.Finger(event, x, y, spots_);
     if (event.kind == core::InputEventKind::kTouchLift && held) {
       LogSet(*held, "a finger");
+    } else if (event.kind == core::InputEventKind::kTouch && result == ControlPage::Result::kChanged && !page_.Held()) {
+      LogSet(page_.Mark(), "a finger");
     }
   } else {
     result = page_.Act(ActionOf(event));

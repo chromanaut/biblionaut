@@ -179,6 +179,37 @@ TEST(ControlPage, ChangesTheMarkedControlAtSelectWhereItIsAskedToAroundItsEnds) 
   EXPECT_EQ(controls[1].value, 0);
 }
 
+TEST(ControlPage, SliderButtonsStepByOneOncePerTouchAndStopAtTheEnds) {
+  std::array<Control, 2> sliders{Control{.value = 50}, Control{.most = 2, .step = 5}};
+  ControlPage page(sliders);
+  RowSpots spots = TwoRows();
+  spots.rows[1].buttonGap = 10;
+  const auto tap = [&](int x) { return page.Finger(Finger(InputEventKind::kTouch), x, 200, spots); };
+  EXPECT_EQ(tap(89), Result::kMarked);
+  EXPECT_EQ(page.Mark(), 1U);
+  EXPECT_EQ(tap(89), Result::kNothing);
+  EXPECT_EQ(tap(311), Result::kChanged);
+  EXPECT_EQ(sliders[1].value, 1);
+  EXPECT_FALSE(page.Held());
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 0, 100, spots), Result::kNothing);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 0, 100, spots), Result::kNothing);
+  EXPECT_EQ(sliders[1].value, 1);
+  EXPECT_EQ(tap(399), Result::kChanged);
+  EXPECT_EQ(tap(399), Result::kNothing);
+  EXPECT_EQ(sliders[1].value, 2);
+  EXPECT_EQ(tap(0), Result::kChanged);
+  EXPECT_EQ(sliders[1].value, 1);
+  EXPECT_EQ(sliders[0].value, 50);
+
+  // The track still owns both endpoints and a drag across a button.
+  EXPECT_EQ(tap(90), Result::kChanged);
+  EXPECT_TRUE(page.Held());
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 399, 200, spots), Result::kChanged);
+  EXPECT_EQ(sliders[1].value, 2);
+  EXPECT_EQ(tap(310), Result::kNothing);
+  EXPECT_TRUE(page.Held());
+}
+
 TEST(ControlPage, CancellingADragReleasesTheSliderAtItsLastValue) {
   std::array<Control, 2> sliders{Control{.most = 10}, Control{.most = 10}};
   ControlPage page(sliders);

@@ -112,6 +112,8 @@ At half warmth, both colors light at the level set.
 Toward all warm the cool color dims, to nothing at the end, and toward all cool the warm one does.
 So at one level the light is brightest at half warmth, where it is twice as bright as at either end.
 Each color's duty is its share of the level's 204 steps, rounded to the nearest step, and at least one step at any level above 0: the slider's dimmest position lights each color for one step in 2,048.
+At a fixed warmth, brightness positions 1 through 8 all give the same output on this device.
+At position 9, at least one color rises to two steps.
 
 The light starts off, at half warmth, and the book viewer sets it to what its settings keep as it starts ([The light](book-menu.md#the-light)).
 The menu's Light page has a slider for the light's brightness and another for its warmth.

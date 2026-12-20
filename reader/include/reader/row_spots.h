@@ -26,6 +26,9 @@ struct RowSpots {
     std::int16_t bottom = 0;
     std::int16_t from = 0;
     std::int16_t to = 0;
+    // Distance from each endpoint to the start of its button's touch area.
+    // Zero means the slider has no buttons.
+    std::int16_t buttonGap = 0;
   };
 
   enum class Part : std::uint8_t { kNothing, kRow, kBack, kEarlier, kLater };

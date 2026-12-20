@@ -396,6 +396,45 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   EXPECT_EQ(fixture.viewer->LightShown(), 0);
 }
 
+TEST(BookViewer, StepsThroughTheDimmestPositionsAndRestoresTheExactChoice) {
+  bn::test::FakeLight light;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  OpenLight(fixture);
+  const auto row = fixture.viewer->ShownPageSpots().rows[0];
+  ASSERT_GT(row.buttonGap, 0);
+  const auto tap = [&](int x) {
+    const int y = (row.top + row.bottom) / 2;
+    FingerAt(fixture, x, y, InputEventKind::kTouch);
+    FingerAt(fixture, x, y, InputEventKind::kTouchLift);
+  };
+  for (int position = 1; position <= 5; ++position) {
+    tap(fixture.viewer->PageWidth() - 1);
+    EXPECT_EQ(fixture.viewer->LightShown(), position);
+  }
+  tap(1);
+  tap(1);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->LightShown(), 3);
+  EXPECT_EQ(light.level, bn::core::LightAt(3));
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "3");
+  fixture.Go(Button::kBack);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.StartAgain();
+  OpenLight(fixture);
+  EXPECT_EQ(fixture.viewer->LightShown(), 3);
+  light.Toggle();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->LightShown(), 0);
+  light.Toggle();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->LightShown(), 3);
+}
+
 TEST(BookViewer, FollowsTheLightShortcutInTheTopListAndOnTheBrightnessSlider) {
   bn::test::FakeLight light;
   light.Set(bn::core::LightAt(60));

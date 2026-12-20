@@ -46,6 +46,23 @@ bool HasTrack(const MenuDrawer::Row& row) noexcept {
   return row.control && row.control->kind == Control::Kind::kSlider;
 }
 
+// Draw both signs as strokes, even when the font lacks a minus sign.
+void PlaceStepButton(GlyphPanel& panel, const GlyphPanel::Area& box, std::int32_t stroke, bool plus) noexcept {
+  const std::int32_t right = box.left + box.width;
+  const std::int32_t bottom = box.top + box.height;
+  panel.PlaceInk({.left = box.left, .top = box.top, .width = box.width, .height = stroke});
+  panel.PlaceInk({.left = box.left, .top = bottom - stroke, .width = box.width, .height = stroke});
+  panel.PlaceInk({.left = box.left, .top = box.top, .width = stroke, .height = box.height});
+  panel.PlaceInk({.left = right - stroke, .top = box.top, .width = stroke, .height = box.height});
+  const std::int32_t x = box.left + box.width / 2;
+  const std::int32_t y = box.top + box.height / 2;
+  const std::int32_t arm = box.height / 4;
+  panel.PlaceInk({.left = x - arm, .top = y - stroke, .width = 2 * arm, .height = 2 * stroke});
+  if (plus) {
+    panel.PlaceInk({.left = x - stroke, .top = y - arm, .width = 2 * stroke, .height = 2 * arm});
+  }
+}
+
 }  // namespace
 
 MenuDrawer::MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept : text_(setting, measure) {}
@@ -96,7 +113,7 @@ std::int32_t MenuDrawer::TitleBarHeight(const Look& look) noexcept {
 }
 
 std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
-                                  RowSpots& spots) noexcept {
+                                  RowSpots& spots, bool sliderButtons) noexcept {
   const std::int32_t line = look.plain.lineHeight;
   const std::int32_t texts = row.second.empty() ? line : 2 * line;
   const std::int32_t bottom = top + RowHeight(look, row);
@@ -121,18 +138,28 @@ std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row
     const std::int32_t knobHalf = line / 4;
     const std::int32_t trackTop = top + look.pad + texts + (line / 3);
     const std::int32_t middle = trackTop + (knobHeight / 2);
-    const std::int32_t from = rowRoom.left + knobHalf;
-    const std::int32_t to = std::max<std::int32_t>(rowRoom.right - knobHalf, from + 1);
+    Room track = rowRoom;
+    const std::int32_t width = (4 * line) / 3;
+    const std::int32_t gap = line / 2;
+    if (sliderButtons && track.right - track.left >= 2 * (width + gap) + line) {
+      const std::int32_t buttonTop = middle - (line / 2);
+      PlaceStepButton(panel, {.left = track.left, .top = buttonTop, .width = width, .height = line}, look.thin, false);
+      PlaceStepButton(panel, {.left = track.right - width, .top = buttonTop, .width = width, .height = line}, look.thin,
+                      true);
+      track.left += width + gap;
+      track.right -= width + gap;
+      // Split each gap between the adjacent button and the track.
+      spot.buttonGap = static_cast<std::int16_t>(knobHalf + gap / 2);
+    }
+    const std::int32_t from = track.left + knobHalf;
+    const std::int32_t to = std::max<std::int32_t>(track.right - knobHalf, from + 1);
     const std::int32_t most = std::max<std::int32_t>(row.control->most, 1);
     const std::int32_t at = std::clamp<std::int32_t>(row.control->value, 0, most);
     const std::int32_t knob = from + static_cast<std::int32_t>((std::int64_t{to - from} * at) / most);
     const std::int32_t filled = look.thin * 3;
-    panel.PlaceInk({.left = rowRoom.left,
-                    .top = middle - (look.thin / 2),
-                    .width = rowRoom.right - rowRoom.left,
-                    .height = look.thin});
     panel.PlaceInk(
-        {.left = rowRoom.left, .top = middle - (filled / 2), .width = knob - rowRoom.left, .height = filled});
+        {.left = track.left, .top = middle - (look.thin / 2), .width = track.right - track.left, .height = look.thin});
+    panel.PlaceInk({.left = track.left, .top = middle - (filled / 2), .width = knob - track.left, .height = filled});
     panel.PlaceInk({.left = knob - knobHalf, .top = trackTop, .width = 2 * knobHalf, .height = knobHeight});
     spot.from = static_cast<std::int16_t>(from);
     spot.to = static_cast<std::int16_t>(to);
@@ -293,7 +320,9 @@ RowSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows,
     if (top + RowHeight(look, rows[index]) > bottom) {
       break;
     }
-    top = PlaceRow(panel, look, rows[index], top, frame.mark && index == mark, spots);
+    // Devices without a physical button row need the buttons even before
+    // the first touch brings up Back.
+    top = PlaceRow(panel, look, rows[index], top, frame.mark && index == mark, spots, !frame.hints);
   }
   if (!sample.text.empty()) {
     text_.PlaceParagraph(panel, sample.text, sample.page, look.line, top + look.plain.lineHeight, bottom - look.pad);

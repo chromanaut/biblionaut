@@ -42,7 +42,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-contents` | X4, margin 8, size 30 | Nested entries, and labels that end with an ellipsis |
 | `menu-text` | X4, margin 8, size 30, justified | Options and a slider on one page, and a sample laid out as a page is, with hyphens |
 | `menu-books` | T5, margin 8, size 34 | Back, an option in force among more items than fit, and the foot of a long list |
-| `menu-light` | T5, margin 8, size 30 | One slider, with no mark |
+| `menu-light` | T5, margin 8, size 30 | One slider between minus and plus buttons, with no mark |
 | `controls` | X3, margin 24, size 26 | Sliders at their least, between and at their most, and the mark |
 | `note` | X4, margin 8, size 38 | A title and a text that each take several lines |
 | `page-lines` | X4, margin 8, size 30 | The smallest size, and a title that ends with an ellipsis |

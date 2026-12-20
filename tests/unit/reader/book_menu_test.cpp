@@ -559,6 +559,23 @@ void ShowTextPage(Fixture& fixture, Page& page) {
   ASSERT_TRUE(fixture.menu.TakesEvents());
 }
 
+TEST(BookMenu, SizeButtonsChooseOneFontSizeWithoutDragging) {
+  Fixture fixture;
+  Page page;
+  ShowTextPage(fixture, page);
+  const auto row = fixture.menu.PageSpots().rows[1];
+  const auto down = Page::Down((row.top + row.bottom) / 2);
+  using enum bn::core::InputEventKind;
+  fixture.menu.TakeEvent({.kind = kTouch, .across = Page::Across(32), .down = down});
+  fixture.menu.TakeEvent({.kind = kTouchLift, .across = Page::Across(368), .down = down});
+  EXPECT_TRUE(fixture.menu.RedrawDue());
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.owner.size, 24);
+  fixture.menu.TakeEvent({.kind = kTouch, .across = Page::Across(368), .down = down});
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.owner.size, 30);
+}
+
 TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn) {
   using Kind = bn::core::InputEventKind;
   Fixture fixture;
@@ -911,6 +928,27 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"light 100"});
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 100 by a finger"});
+}
+
+TEST(BookMenu, TapsOnWarmthButtonsApplyAndSaveOnceEvenWhenQueued) {
+  Fixture fixture;
+  Page page;
+  fixture.light.warm = true;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  page.Draw(fixture.menu);
+  const auto row = fixture.menu.PageSpots().rows[1];
+  const int y = (row.top + row.bottom) / 2;
+  EXPECT_EQ(fixture.menu.Take(TouchAt(32, y)), Took::kChanged);
+  fixture.menu.PanelShowed();
+  using enum bn::core::InputEventKind;
+  fixture.menu.TakeEvent({.kind = kTouch, .across = Page::Across(368), .down = Page::Down(y)});
+  EXPECT_TRUE(fixture.menu.RedrawDue());
+  fixture.menu.TakeEvent({.kind = kTouchLift, .across = 0, .down = Page::Down(y)});
+  EXPECT_EQ(fixture.light.warmths, (std::vector<std::uint8_t>{49, 50}));
+  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"warmth 49", "warmth 50"}));
+  EXPECT_TRUE(fixture.light.sets.empty());
 }
 
 TEST(BookMenu, HasAWarmthSliderUnderBrightnessOnlyWhereTheLightHasTwoColors) {

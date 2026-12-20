@@ -25,14 +25,18 @@ A step past either end of a slider stops at that end, and a step past the last c
 A device may have no buttons for Left and Right, as the Metalio E-Ink 4 Plus has none ([The Metalio E-Ink 4 Plus](metalio4plus.md)).
 For such a device, a screen has the select action change the marked control instead (`ControlPage::Select::kChange`): it raises the control, and from its most begins again at 0.
 
-A finger that lands on a slider's row grabs that slider, marks it, and sets it to the value under the finger along its track.
+On a touch screen, tap **−** or **+** beside a slider to lower or raise its value by one.
+The buttons stop at the ends, even when the physical buttons take larger steps.
+Each tap acts once when the finger lands, so holding the button or sliding off it cannot repeat the step.
+
+A finger that lands on the track marks the slider and sets it to the value under the finger.
 Each of the finger's moves sets the slider again, wherever on the page the finger has slid, and the finger's lift lets the slider go.
 So a tap sets a slider where it lands, and a drag follows the finger.
 A finger that lands on an option's row marks the option and goes on to its next choice, from the last to the first.
 A finger that lands on Back in the title bar leaves the page.
-Before a track's start the value is 0, and past its end it is the slider's most, so a finger need not stop exactly at either end.
+A drag that starts on the track can reach either end by sliding over the adjacent button.
 
-The touch panels of the T5, PaperS3 and Metalio E-Ink 4 Plus report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
+The touch panels of the T5, PaperS3, Metalio E-Ink 4 Plus, Eegoread A4 and A4 Lite report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
 The application passes these events to the active screen.
 
 ## How the page is drawn
@@ -40,6 +44,9 @@ The application passes these events to the active screen.
 The menu drawer draws a page of controls as it draws a list (`MenuDrawer::DrawRows()`, [Drawing a menu](menus.md#drawing-a-menu)): under a title bar, with Back at its right on a touch screen, and over a strip that says what each button does on a device with a row of them below the page.
 Each control has a row, with its label at the left, its value at the right, and, for a slider, its track below them.
 The track is a thin line, thick from its start to the knob, and the knob is a block of ink two thirds of a line tall, centered where the value lies along the track.
+On touch screens, the drawer places a boxed minus to the left of the track and a boxed plus to its right.
+Each button responds across the full height of its end of the row, up to halfway through the gap beside the track.
+Devices with a physical button row keep the full-width track.
 The marked control's row has an outline, as a list's marked row has.
 Below the rows, a page may have a sample paragraph that shows what its controls choose (`reader::TextSample`), in as many lines as fit.
 The drawer leaves out a row that would not fit on the page.
@@ -71,7 +78,7 @@ While a finger holds a slider, the viewer draws nothing, and draws the page once
 A refresh during a drag would leave a trace of the old knob, could fall on the fifteenth and flash the whole page, and on a real panel would show the value too late to steer by.
 A screen whose slider sets something the person sees or feels at once sets it at each move instead, and draws the page when the finger lifts, as the book viewer's page for the front light does ([The light](book-menu.md#the-light)).
 
-The viewer logs each value that a button sets, and the value a slider has when the finger that holds it lifts.
+The viewer logs each change from a physical button or a tap on **−** or **+** immediately, and logs the final value of a drag when the finger lifts.
 For each page shown, it logs the values drawn on it and the refresh that showed it; after the first page, it logs where the sliders' rows run down the page, for whoever aims a finger at them.
 A drag on the simulated T5 from the middle of Light's row past the end of its track logs:
 

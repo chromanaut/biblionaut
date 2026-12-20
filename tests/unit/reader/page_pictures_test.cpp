@@ -451,12 +451,28 @@ TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
   EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
 }
 
-// Leave the copy open before its first read. A comment after the scans
-// spans several storage blocks, so the copy must read beyond the header.
-void StartCopy(Fixture& fixture, PagePictures& pictures) {
-  Bytes jpeg = TwinJpeg(true);
+// TwinJpeg() with a comment of 9,000 bytes after its scans, which no reader
+// of the picture reads: several storage blocks of them.
+Bytes TwinJpegWithACommentAtItsEnd(bool progressive) {
+  Bytes jpeg = TwinJpeg(progressive);
   const Bytes comment = bn::test::JpegSegment(0xFE, Bytes(9000, 0x39));
   jpeg.insert(jpeg.end() - 2, comment.begin(), comment.end());
+  return jpeg;
+}
+
+// Where that comment's bytes begin in the file at `path`, which holds them
+// as they are.
+std::uint32_t CommentIn(bn::test::FakeStorage& storage, const std::string& path) {
+  const Bytes& file = storage.Contents(path);
+  const auto comment = std::search_n(file.begin(), file.end(), 9000, 0x39);
+  EXPECT_NE(comment, file.end());
+  return static_cast<std::uint32_t>(comment - file.begin());
+}
+
+// Leave the copy open before its first read. The comment after the scans
+// means the copy must read beyond the header.
+void StartCopy(Fixture& fixture, PagePictures& pictures) {
+  const Bytes jpeg = TwinJpegWithACommentAtItsEnd(true);
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = jpeg, .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
   fixture.Open("/pages/book.bundle");
@@ -478,10 +494,7 @@ TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
     ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
     if (badChecksum) {
       // Change only the comment, leaving all the JPEG's scans readable.
-      const Bytes& epub = fixture.storage.Contents("/pages/book.epub");
-      const auto comment = std::search_n(epub.begin(), epub.end(), 9000, 0x39);
-      ASSERT_NE(comment, epub.end());
-      fixture.storage.spoiledByte = static_cast<std::uint32_t>(comment - epub.begin()) + 7000;
+      fixture.storage.spoiledByte = CommentIn(fixture.storage, "/pages/book.epub") + 7000;
     } else {
       fixture.storage.failReadAfter = 0;
     }
@@ -499,6 +512,173 @@ TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
     EXPECT_TRUE(fixture.pictures.Made(0));
     EXPECT_TRUE(fixture.pictures.Copied(0));
     EXPECT_EQ(fixture.pictures.ReadWidth(0), 64U);
+  }
+}
+
+TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
+  // Pictures whose readers stop before the end of the entry: a JPEG at its
+  // last row, a progressive JPEG that cannot be copied at the end of its
+  // first scan, and a PNG at its last chunk, with bytes after it.
+  Bytes png = LevelsPng(30, 30);
+  png.insert(png.end(), 9000, 0x39);
+  const struct {
+    const char* name;
+    PictureFile file;
+    std::uint16_t width;
+    std::uint16_t height;
+    bool copyBarred;
+  } kinds[] = {
+      {"a JPEG",
+       {.name = "a.jpg", .bytes = TwinJpegWithACommentAtItsEnd(false), .kind = MediaType::kJpeg},
+       64,
+       48,
+       false},
+      {"a first scan",
+       {.name = "a.jpg", .bytes = TwinJpegWithACommentAtItsEnd(true), .kind = MediaType::kJpeg},
+       64,
+       48,
+       true},
+      {"a PNG", {.name = "a.png", .bytes = png}, 30, 30, false},
+  };
+  for (const auto& kind : kinds) {
+    Fixture fixture;
+    ASSERT_TRUE(
+        bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", {kind.file}, {}, false));
+    if (kind.copyBarred) {
+      // A folder stands where the copy would be written.
+      ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
+      ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+    }
+    // The card returns one of those last bytes wrong. The picture's own
+    // bytes are right, so its reader finds nothing amiss.
+    fixture.storage.spoiledByte = CommentIn(fixture.storage, "/pages/book.epub") + 7000;
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, kind.width, kind.height), 0U);
+    fixture.Make();
+    EXPECT_GT(fixture.storage.readsSpoiled, 0) << kind.name;
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown) << kind.name;
+    EXPECT_STREQ(fixture.pictures.Note(0), "bad checksum") << kind.name;
+    EXPECT_FALSE(HasRow(fixture.pictures, 0, kind.width)) << kind.name;
+
+    // The cache has nothing of it: once the card reads right, the viewer
+    // makes the picture, and the cache has it from then on.
+    fixture.storage.spoiledByte.reset();
+    for (const bool made : {true, false}) {
+      fixture.Open("/pages/book.bundle");
+      ASSERT_EQ(fixture.pictures.Add(0, kind.width, kind.height), 0U);
+      fixture.Make();
+      ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << kind.name << ": " << fixture.pictures.Note(0);
+      EXPECT_EQ(fixture.pictures.Made(0), made) << kind.name;
+      EXPECT_EQ(fixture.Rows(0, kind.width, kind.height).size(), kind.height) << kind.name;
+    }
+  }
+}
+
+TEST(PagePictures, DiscardsAPictureWhenReadingTheRestOfItsEntryFails) {
+  Fixture fixture;
+  Bytes png = LevelsPng(30, 30);
+  png.insert(png.end(), 40000, 0x39);
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = png}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  // The middle of the bytes after the picture's last chunk: past the block
+  // of the EPUB that holds that chunk, and before the EPUB's directory.
+  const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
+  const std::uint32_t to = from + 16384;
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
+  fixture.pictures.BeginMaking();
+  // The card fails once the picture is made and the rest is being read.
+  int steps = 0;
+  bool more = true;
+  for (; more && steps < 1000; ++steps) {
+    more = fixture.pictures.Step();
+    const auto& last = fixture.storage.reads.back();
+    if (last.path == "/pages/book.epub" && last.offset < to && last.offset + last.size > from) {
+      fixture.storage.failReads = true;
+    }
+  }
+  ASSERT_LT(steps, 1000);
+  ASSERT_TRUE(fixture.storage.failReads);
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Note(0), "storage failed");
+  // The cache has nothing of it.
+  fixture.storage.failReads = false;
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_TRUE(fixture.pictures.Made(0));
+}
+
+TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {
+      {.name = "a.jpg", .bytes = TwinJpegWithACommentAtItsEnd(false), .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  // Past the block of the EPUB that holds the picture's last row, only
+  // reading the rest of the entry reads the comment.
+  const std::uint32_t rest = CommentIn(fixture.storage, "/pages/book.epub") + 4096;
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.pictures.BeginMaking();
+  int stepsOnTheRest = 0;
+  std::size_t mostInAStep = 0;
+  bool more = true;
+  while (more) {
+    const std::size_t before = fixture.storage.reads.size();
+    more = fixture.pictures.Step();
+    std::size_t ofTheRest = 0;
+    for (std::size_t i = before; i < fixture.storage.reads.size(); ++i) {
+      const auto& read = fixture.storage.reads[i];
+      ofTheRest += read.path == "/pages/book.epub" && read.offset + read.size > rest ? read.size : 0;
+    }
+    stepsOnTheRest += ofTheRest != 0 ? 1 : 0;
+    mostInAStep = std::max(mostInAStep, ofTheRest);
+  }
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  // 4 KB of the entry a step, which lies in at most two blocks of the EPUB.
+  EXPECT_GE(stepsOnTheRest, 2);
+  EXPECT_LE(mostInAStep, 8192U);
+
+  // The same of a deflated entry, whose rest takes a few bytes of the EPUB:
+  // 80 KB more of it takes 20 steps more.
+  std::array<int, 2> steps{};
+  for (std::size_t i = 0; i < steps.size(); ++i) {
+    Fixture deflated;
+    Bytes png = LevelsPng(30, 30);
+    png.insert(png.end(), 40000 + (i * 20 * 4096), 0x39);
+    const std::vector<PictureFile> one = {{.name = "a.png", .bytes = png}};
+    ASSERT_TRUE(bn::test::PutPictureBook(deflated.storage, "/pages/book.epub", "/pages/book.bundle", one, {}));
+    deflated.Open("/pages/book.bundle");
+    ASSERT_EQ(deflated.pictures.Add(0, 30, 30), 0U);
+    steps[i] = deflated.Make();
+    ASSERT_EQ(deflated.pictures.StateOf(0), State::kKept) << deflated.pictures.Note(0);
+  }
+  EXPECT_EQ(steps[1] - steps[0], 20);
+}
+
+TEST(PagePictures, DoesNotReadTheRestOfAnEntryForAPictureThatTheCacheFailedToStore) {
+  // A picture whose rows are more than the cache gathers before it writes,
+  // with bytes after its last chunk.
+  Fixture fixture;
+  Bytes png = LevelsPng(100, 200);
+  png.insert(png.end(), 40000, 0x39);
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = png}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  // The middle of those bytes: past the block of the EPUB that holds the
+  // picture's last chunk, and before the one that holds the EPUB's directory.
+  const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
+  const std::uint32_t to = from + 16384;
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 100, 200), 0U);
+  // The cache writes its file's header, and then cannot write the rows.
+  fixture.storage.failWriteAfter = 1;
+  fixture.Make();
+  EXPECT_EQ(fixture.storage.writesFailed, 1);
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Note(0), "the cache failed to store it");
+  for (const auto& read : fixture.storage.reads) {
+    EXPECT_FALSE(read.path == "/pages/book.epub" && read.offset < to && read.offset + read.size > from) << read.offset;
   }
 }
 

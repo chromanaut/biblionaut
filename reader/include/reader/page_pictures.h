@@ -58,6 +58,15 @@ namespace bn::reader {
 // an eighth of its size enlarged. If reading the entry or checking its
 // checksum fails during the copy, PagePictures discards the picture.
 //
+// The ZIP reader knows whether an entry's bytes are the ones that the EPUB's
+// directory records only at the entry's end, and a picture's reader stops at
+// the picture's last row, which can come before that: a JPEG's first scan
+// ends long before its file does. So once PagePictures has made a picture
+// from the EPUB, it reads the rest of the picture's entry, 4 KB at a time,
+// and stores the picture only if the entry's checksum is right. The
+// cache knows the picture by that checksum, so a picture stored from damaged
+// bytes would otherwise serve a sound copy of the same EPUB as well.
+//
 // PagePictures reads a picture's rows from the cache in order. Where the
 // glyph panel moves from one picture to another and back, as it does for
 // pictures that stand side by side, PagePictures continues the picture's
@@ -215,6 +224,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
     kHeader,  // Reading its header.
     kCopy,    // Copying a progressive JPEG out of the EPUB into a file of its own.
     kRows,    // Making its rows and storing them.
+    kCheck,   // Reading the rest of its entry in the EPUB, whose checksum the picture is stored on.
   };
 
   struct Picture {
@@ -280,6 +290,12 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // Begins making the current picture's rows, from the file for scans, or
   // from the open entry in the EPUB if there is no copy.
   void BeginRows() noexcept;
+  // Reads the next part of what the current picture's reader left of its
+  // entry. True once the entry has ended or its reading has failed.
+  bool RestOfEntryRead() noexcept;
+  // Has the cache keep the current picture, whose rows it has, and goes on to
+  // the next one.
+  void Keep() noexcept;
   // A step of making the current picture.
   void MakeStep() noexcept;
   void KeepRow(std::span<const std::uint8_t> gray) noexcept;

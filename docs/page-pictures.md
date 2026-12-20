@@ -27,6 +27,15 @@ So a JPEG whose entry fails its checksum every time costs a whole copy on each v
 A picture's key in the cache comes from what the bundle records about it: the key's source is the checksum of the EPUB's directory and where the picture's entry begins, and the key's size and time are the entry's size and checksum.
 So a picture made for one bundle serves every bundle of the same EPUB, and `PagePictures` rebuilds a picture whose file changes.
 
+That key promises the bytes that the EPUB's directory records, and the ZIP reader knows whether an entry's bytes are those only at the entry's end.
+A picture's reader stops at the picture's last row, which can come before that: a JPEG's reader does not read a comment after the scans, a PNG's reads nothing after the last chunk, and the first scan of a progressive JPEG ends long before the file does.
+So once `PagePictures` has made a picture from the EPUB, it reads the rest of the picture's entry, and stores the picture only if the entry's checksum is right.
+If the checksum is wrong, the viewer leaves the picture blank and tries again the next time it needs it, as it does for a copy.
+A picture stored from damaged bytes would otherwise serve a sound copy of the same EPUB as well.
+For most pictures the rest of the entry is a few bytes.
+For a progressive JPEG read by its first scan it is most of the file, which costs a read of the whole entry: 8 MB or more for a JPEG too large to copy.
+`PagePictures` does not read the rest of the entry if the cache has already failed to store a row.
+
 ## What it does
 
 - **A page's pictures**: the page drawer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at ([The page drawer](page-drawer.md)).
@@ -77,7 +86,8 @@ A step does one of these:
 - one look for the EPUB: reading a file's size and, for a file of the right length, opening the file and opening it as a ZIP file; or one read of that ZIP file's directory;
 - reading one record from the bundle and looking for its picture in the cache;
 - one read of a progressive JPEG's entry into the 4 KB in which the cache gathers its sectors, and, once that is full or the entry has ended, one write of it to the copy;
-- one step of the picture maker, together with storing the row that step produces.
+- one step of the picture maker, together with storing the row that step produces;
+- one read of up to 4 KB of what the picture's reader left of its entry, into the room for the picture's rows, which the picture maker has finished with.
 
 The copy uses memory that `PagePictures` already has, and costs a read of the whole entry and a write of the whole file before the picture maker begins.
 For a picture made from a copy, the viewer reports on a separate line how long the copying took and how many scans the JPEG reader decoded and left out ([The book viewer](book-viewer.md)).
@@ -99,6 +109,9 @@ The unit tests build books whose pictures are PNG, GIF and JPEG files in an EPUB
 - that a progressive JPEG, stored or deflated in the EPUB, gives the same rows as a baseline JPEG with the same coefficients;
 - that it removes the copy when the picture is made, when its caller abandons the page, and when it is destroyed;
 - that a read error or a bad checksum during the copy leaves no picture in the cache that it can use;
+- that a wrong byte after the last byte that the picture's reader reads keeps the picture out of the cache, for a JPEG, for a progressive JPEG read by its first scan, and for a PNG, and that the picture is made and stored once the card returns the right byte;
+- that a read of the rest of the entry that fails keeps the picture out of the cache too;
+- that it reads the rest of an entry 4 KB per step, stored or deflated, and reads none of it for a picture that the cache failed to store;
 - that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle or the JPEG is too large to copy.
 
 ```

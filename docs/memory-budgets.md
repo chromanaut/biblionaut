@@ -21,6 +21,7 @@ A book with more rules than its table holds still imports whole under either, as
 - **The importer lends the package reader the chapter importer's working memory** besides its budget: 26,000 bytes, on any device (`ChapterImporter::kWorkBytes`).
   Until the importer has read a book's package and built its bundle, no chapter uses that memory.
   So the package reader has 50,576 bytes in all without PSRAM, and 157,072 with it.
+- **The XML parser's budget holds the memory with which it repairs a chapter's mistakes**: 1,696 bytes, on any device, which leaves expat 22,880 bytes without PSRAM ([XML](xml.md#repairs)).
 - **The budgets leave out** that working memory, because it belongs to the importer, and no book makes it larger.
   The book check also sets its own sizes.
 

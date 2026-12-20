@@ -173,9 +173,12 @@ def written_books() -> dict[str, dict[bytes, bytes]]:
         b"body.xhtml": page(link("a.css"), link("late.css") + "<style>p { margin: 0 }</style>" + "x" * 200000),
         b"page.svg.xhtml": (b"<svg xmlns='http://www.w3.org/2000/svg'><link rel='stylesheet' href='a.css'/>"
                             b"<style>p { margin: 0 }</style></svg>"),
-        b"broken.xhtml": ("<html><head>" + link("a.css") + "<meta charset='utf-8'><style>p { margin: 0 }</style>"
-                          "</head><body/></html>").encode(),
-        b"cut.xhtml": ("<html><head>" + link("a.css") + "<style media='print'>p { margin: 0 }").encode(),
+        # Heads with a mistake that the parser does not repair, an attribute given twice: after a style that
+        # counts, and inside one for another medium.
+        b"broken.xhtml": ("<html><head>" + link("a.css") + "<style>p { margin: 0 }</style><meta charset='utf-8' "
+                          "charset='x'/></head><body/></html>").encode(),
+        b"cut.xhtml": ("<html><head>" + link("a.css") + "<style media='print'>p { margin: 0 }<i a='1' a='2'>"
+                       ).encode(),
         b"nothing.xhtml": b"",
         b"text.xhtml": b"Not XML at all.",
         b"a.css": RULE, b"late.css": RULE,
@@ -220,7 +223,9 @@ def random_book(rng: random.Random) -> dict[bytes, bytes]:
         body = "".join(f"<p class='s{rng.randrange(sheets)}'>Text.</p>" for _ in range(rng.randrange(1, 6)))
         data = page(head, "<h1>A page</h1>" + body)
         if rng.randrange(10) == 0:
-            data = data[:rng.randrange(len(data))]
+            # A mistake that the parser does not repair, an attribute given twice, before one of the tags.
+            at = rng.choice([at for at in range(len(data)) if data[at] == ord("<")])
+            data = data[:at] + b"<i a='1' a='2'/>" + data[at:]
         files[f"text/d{document}.xhtml".encode()] = data
     return files
 

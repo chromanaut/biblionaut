@@ -51,8 +51,8 @@ constexpr std::size_t kDefaultMemoryBytes = 8UL * 1024UL * 1024UL;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
-               "usage: %s events FILE [--memory BYTES]\n"
-               "       %s book FILE [--memory BYTES]\n"
+               "usage: %s events FILE [--memory BYTES] [--repair]\n"
+               "       %s book FILE [--memory BYTES] [--repair]\n"
                "\n"
                "Reads XML the way the firmware does.\n"
                "\n"
@@ -70,6 +70,10 @@ void PrintUsage(const char* program) {
                "          concatenated, which is what the firmware's book check reports\n"
                "\n"
                "  --memory BYTES  the memory for the parser (default: %zu)\n"
+               "  --repair        repairs the mistakes that books commonly make in XHTML, as\n"
+               "                  the importer does for a chapter: in FILE, or with `book` in\n"
+               "                  each file whose name ends in .xhtml .html or .htm, and\n"
+               "                  reports how many it repaired\n"
                "\n"
                "Exits with 0 if every document was XML, 1 if not or if something could not be\n"
                "read.\n",
@@ -207,7 +211,26 @@ void ReportShortened(const XmlParser& parser, const std::string& name) {
   }
 }
 
-int Events(const std::string& path, std::size_t memoryBytes) {
+// Reads a whole document, repaired as `repairs` says.
+XmlStatus Parse(XmlParser& parser, bn::core::ByteSource& source, bn::epub::XmlHandler& handler,
+                bn::epub::XmlRepairs repairs) {
+  if (const XmlStatus begun = parser.Begin(source, handler, XmlParser::kAllTags, repairs); begun != XmlStatus::kOk) {
+    return begun;
+  }
+  while (parser.Step()) {
+  }
+  return parser.Status();
+}
+
+// Reports on stderr how many mistakes the parser repaired in the document it
+// has just parsed, if any.
+void ReportRepaired(const XmlParser& parser, const std::string& name) {
+  if (parser.Repairs() > 0) {
+    std::fprintf(stderr, "note: %s: %u mistakes repaired\n", name.c_str(), static_cast<unsigned>(parser.Repairs()));
+  }
+}
+
+int Events(const std::string& path, std::size_t memoryBytes, bn::epub::XmlRepairs repairs) {
   std::FILE* file = std::fopen(path.c_str(), "rb");
   if (file == nullptr) {
     std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
@@ -217,7 +240,7 @@ int Events(const std::string& path, std::size_t memoryBytes) {
   XmlParser parser(memory);
   EventWriter writer(true);
   FileSource source(file);
-  const XmlStatus status = parser.Parse(source, writer);
+  const XmlStatus status = Parse(parser, source, writer, repairs);
   writer.Finish();
   std::fclose(file);
   std::fflush(stdout);
@@ -230,6 +253,7 @@ int Events(const std::string& path, std::size_t memoryBytes) {
   std::fprintf(stderr, "%u events, checksum %08x, %zu bytes of memory used\n", static_cast<unsigned>(writer.Events()),
                static_cast<unsigned>(writer.Checksum()), parser.Memory().HighWaterSinceReset());
   ReportShortened(parser, path);
+  ReportRepaired(parser, path);
   return 0;
 }
 
@@ -250,7 +274,7 @@ std::string Printable(std::string_view name) {
   return out;
 }
 
-int Book(const std::string& path, std::size_t memoryBytes) {
+int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
   bn::tools::OneFile storage(path);
   std::array<std::uint8_t, 4096> directoryBuffer{};
   std::array<std::uint8_t, 4096> entryBuffer{};
@@ -303,7 +327,9 @@ int Book(const std::string& path, std::size_t memoryBytes) {
       continue;
     }
     both.one.Reset();
-    const XmlStatus status = parser.Parse(reader, both);
+    const bool page = entryName.ends_with(".xhtml") || entryName.ends_with(".html") || entryName.ends_with(".htm");
+    const XmlStatus status =
+        Parse(parser, reader, both, repair && page ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
     both.one.EndDocument();
     both.all.EndDocument();
     const bn::epub::XmlEventDigest& writer = both.one;
@@ -325,6 +351,7 @@ int Book(const std::string& path, std::size_t memoryBytes) {
                 static_cast<unsigned>(writer.Events()), used, static_cast<unsigned>(parser.Line()),
                 Printable(entryName).c_str());
     ReportShortened(parser, Printable(entryName));
+    ReportRepaired(parser, Printable(entryName));
     if (status != XmlStatus::kOk || !readWell) {
       ++failed;
     }
@@ -344,23 +371,35 @@ int Book(const std::string& path, std::size_t memoryBytes) {
 int main(int argc, char** argv) {
   const std::string command = argc > 1 ? argv[1] : "";
   std::size_t memoryBytes = kDefaultMemoryBytes;
-  if (argc == 5 && std::strcmp(argv[3], "--memory") == 0) {
-    char* end = nullptr;
-    const unsigned long long asked = std::strtoull(argv[4], &end, 10);
-    if (end == nullptr || *end != '\0' || asked == 0 || asked > (1ULL << 30U)) {
-      PrintUsage(argv[0]);
-      return 2;
+  bool repair = false;
+  if (argc < 3) {
+    PrintUsage(argc > 0 ? argv[0] : "bn-xml");
+    return 2;
+  }
+  for (int at = 3; at < argc; ++at) {
+    if (std::strcmp(argv[at], "--repair") == 0) {
+      repair = true;
+      continue;
     }
-    memoryBytes = static_cast<std::size_t>(asked);
-  } else if (argc != 3) {
+    if (std::strcmp(argv[at], "--memory") == 0 && at + 1 < argc) {
+      char* end = nullptr;
+      const unsigned long long asked = std::strtoull(argv[at + 1], &end, 10);
+      if (end == nullptr || *end != '\0' || asked == 0 || asked > (1ULL << 30U)) {
+        PrintUsage(argv[0]);
+        return 2;
+      }
+      memoryBytes = static_cast<std::size_t>(asked);
+      ++at;
+      continue;
+    }
     PrintUsage(argv[0]);
     return 2;
   }
   if (command == "events") {
-    return Events(argv[2], memoryBytes);
+    return Events(argv[2], memoryBytes, repair ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
   }
   if (command == "book") {
-    return Book(argv[2], memoryBytes);
+    return Book(argv[2], memoryBytes, repair);
   }
   PrintUsage(argv[0]);
   return 2;

@@ -30,9 +30,10 @@ from support import Failure, expect, run  # noqa: E402
 
 # Three blocks, of 16, 17 and 6 characters.
 WHOLE = xhtml("<p>First paragraph.</p>\n<p>Second paragraph.</p>\n<p>Third.</p>\n")
-# One block of 5 characters, and then an end tag that ends nothing.
+# One block of 5 characters, and then an attribute given twice, which the
+# parser does not repair.
 BROKEN = (b'<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head>\n'
-          b"<body><p>Kept.</p>\n</section><p>Never read.</p></body></html>\n")
+          b'<body><p>Kept.</p>\n<p a="1" a="2">Never read.</p></body></html>\n')
 NOTHING = b"This was never a document of any kind.\n"
 
 # What the script prints about the chapters: the three paragraphs and the

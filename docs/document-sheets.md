@@ -16,6 +16,7 @@ A document receives the rules that it requests and no others, in the order CSS s
   That is where its rules would apply if it were read again.
 - **Only the head is parsed.**
   `DocumentSheets` stops the parser when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
+  The parser repairs the head's mistakes as it repairs the chapter's for the importer ([XML](xml.md#repairs)), so a `<link>` or a `<meta>` without its slash does not end the head before the sheets that follow it.
   A document whose root element is not `html` has no head, and receives no sheets.
 - **Each sheet is read once per book**, unless the table has no room for all of the book's rules ([below](#more-rules-than-the-table-has-room-for)).
   `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
@@ -58,7 +59,7 @@ It does not read one linked for `(min-device-width: 0px)` either, which some boo
 | A sheet whose file could not be read to the end; the rules read before the failure are kept | `sheet read only in part` |
 | A `<style>` whose text does not fit in the remaining memory for it | `style too long` |
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
-| A head that could not be parsed to the end, because the document is not XML or its file failed; the sheets named before the failure are still returned | `head read only in part` |
+| A head that could not be parsed to the end, because the document has a mistake that the parser does not repair or its file failed; the sheets named before the failure are still returned | `head read only in part` |
 
 `DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head read only in part`, because the parser reports a tag in the same step that reads the tag's last byte.
 
@@ -190,7 +191,7 @@ Tests with a table too small for a sheet check that a document's names leave onl
 `tests/unit/epub/document_names_test.cpp` checks what `DocumentNames` says of selectors, and that it misses none of 2,000 names and mistakes few others for them.
 A test with a ZIP file of 3,000 entries checks that no step of finding a document and its sheets makes more than five reads of storage.
 The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
-The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)).
+The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)), and has it repair the head as `DocumentSheets` does.
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.
 The books name some of their sheets in another case than the files have.

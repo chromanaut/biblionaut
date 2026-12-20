@@ -52,13 +52,13 @@
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
 - **Bad input**: the parser does not trust the document.
   Whatever bytes the document holds, parsing ends with a status.
-  The parser rejects a document that is not XML, with expat's error number and the line the error is on.
+  The parser rejects a document that is not XML, with expat's error number and the line the error is on, unless it repaired the mistake (below).
   By then the parser has already reported everything it found before the error.
   If a read fails, `ByteOffset()` counts the bytes passed to expat before that read, after shortening long tokens.
 - **The parser does not expand entities.**
   The five entities that every XML document has (`&amp;` and the rest) and numeric character references (`&#160;`) come out as text.
   If the document names a DTD, as XHTML with a `PUBLIC` doctype does, the parser reports an HTML entity such as `&nbsp;` to the handler by name.
-  In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there.
+  In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there, unless the parser repairs the document (below).
   An entity that a document declares for itself comes out as text, exactly as the reference was written.
   So no document can make the parser expand anything without end.
   The parser passes an attribute's value whole, so it has no way to report a reference inside the value by name.
@@ -72,6 +72,51 @@
   The parser does not resolve namespaces, which also means it can still read a book that uses a prefix that the book never declares.
 - **Encodings**: the parser accepts UTF-8, UTF-16, ISO-8859-1 and US-ASCII, and outputs everything as UTF-8.
   It rejects any other encoding (`kUnsupportedEncoding`).
+
+## Repairs
+
+A browser reads a page of HTML with a mistake in it to its end, and a book's XHTML has the same mistakes; XML's rules would end the chapter at the first.
+So the importer has the parser repair a chapter's mistakes before expat reads them (`XmlRepairs::kHtml`, `epub/xml_repair.h`), in each pass over the chapter and in the pass over its head for its style sheets ([Importing a chapter](chapter-import.md), [A document's style sheets](document-sheets.md)).
+The parser reads a package, a table of contents and every other document as XML's rules say: an EPUB 3 package's `<meta>` has text in it, which the repairs below would move.
+
+- **What the repairer repairs**:
+  - an end tag that closes an element other than the innermost open one: where an element further out has that name, the repairer closes the elements inside it first, as a browser does with a tag closed out of turn (`<b><i>x</b></i>`); where none has, it drops the end tag; a name in other cases of its letters matches (`<P>x</p>`);
+  - an element still open at the document's end, which it closes there;
+  - an element that HTML defines as empty, such as `<br>`, `<img>` or `<link>`, written without its slash: the repairer makes it an empty element, unless the element's own end tag follows with nothing but white space before it;
+  - a reference to a character by an HTML name, such as `&nbsp;`, in a document that names no DTD and declares no entities: the repairer writes the character's number (`&#160;`), or `&amp;name;` for a name that HTML does not define; in a document that names a DTD the parser reports the name by itself (above);
+  - an `&` that begins no reference, or a name with no `;` after it (`AT&T`, `?x=1&y=2`), which becomes `&amp;`;
+  - a missing `;` after a numeric reference with at least one digit (`&#65` becomes `&#65;`), and a number outside XML's allowed characters (`&#0;` or `&#x110000;`), which becomes U+FFFD however many leading zeros it has;
+  - a `<` that begins no tag (`a < b`), in text or in an attribute's value, which becomes `&lt;`; and `]]>` in text, whose `>` becomes `&gt;`;
+  - an attribute's value without quotation marks (in `<img src=images/cover.png/>` the first slash belongs to the path and the last closes the tag), an attribute with no value (`nowrap`), and two attributes with no space between them;
+  - two dashes inside a comment, which XML forbids: a space goes between them;
+  - anything after the root element but white space, comments and processing instructions, which the repairer drops;
+  - a character that XML forbids (a control character other than a tab, a line feed and a carriage return), which it drops; and, in a document in UTF-8, a byte that is not UTF-8, or U+FFFE or U+FFFF, which becomes U+FFFD;
+  - a comment, a CDATA section or a processing instruction left open at the end, which it closes.
+- **What it does not repair**: a name that is not a name, a mistake in a DOCTYPE or in the XML declaration, an attribute written twice, an encoding that the parser does not read, and a document in UTF-16, which passes unchanged.
+  The parser still ends the document at such a mistake.
+- **A document that is XML passes unchanged**, byte for byte, and the parser reports the same things for it with repairs and without.
+  The exception is an element that HTML defines as empty with something in it, such as text inside `<br>` and `</br>`, or inside `<hr>` and `</hr>`.
+  The repairer puts that content after the element, as a browser does.
+  It keeps up to 47 bytes of white space between those tags in place.
+  Longer runs move after the element, just as text does.
+  White space inside the closing tag, before its `>`, has no such limit.
+- **Positions**: `Line()` and `ByteOffset()` count the bytes that a repair adds or removes, as they leave out the bytes that the limiter removes.
+  A document with no mistake has the positions it has without repairs.
+  A repaired document is at most six times as long as the document, and 576 bytes longer for the end tags that close what is open at its end (`XmlRepairer::MostWrittenFor()`).
+- **Memory**: the repairer takes 1,696 bytes of the parser's memory for each document it repairs (`XmlRepairer::kMemoryBytes`): a kilobyte of the document, the names of the open elements, and what it holds while it decides what some bytes are.
+  It keeps the names of the 64 outermost open elements, up to 384 bytes of them, none longer than 64 bytes; past those it closes no element whose name it did not keep, and passes each end tag there as it is.
+  Over the 945 documents of `corpus/`, the most memory that the parser used with 24,576 bytes was 17,192 bytes without repairs and 18,904 with them (measured on the desktop).
+  An `XmlParser` holds its repairer, and takes 244 bytes rather than 128; the repairer's code takes 11,390 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
+- **Work**: the repairer reads each byte once.
+  It passes runs of text, of quoted values and of the names in tags straight through, and examines the rest byte by byte.
+  A step of the parser reads at most one piece of the document into the repairer, and gives expat at most a kilobyte of the repaired document, as it would without repairs.
+  Each step fills up the repairer's input, so what expat has read never trails the document by more than the repairer holds.
+  Where a piece ends inside an end tag or a reference, which the repairer holds until it has the rest, that step gives expat those few bytes fewer, and expat's later pieces begin that much earlier than without repairs.
+  So a chapter with a limit on its tags in a step (as the importer sets) can take a step more or fewer.
+- **Speed**: over the documents of `corpus/`, `bn-xml book` read 73 MB a second without repairs and 63 MB a second with them, a sixth slower (`host-release`, measured on the desktop).
+  The repairer by itself spends about 0.5 ns on each byte of text and 7 ns on each byte of markup there.
+  These figures come from the desktop only.
+- `Repairs()` counts the mistakes that the parser repaired in the current document.
 
 expat is not in this repository.
 CMake downloads the release named in `third_party/expat/CMakeLists.txt`, checks its hash, and compiles it with the settings in `third_party/expat/expat_config.h`, the same for the desktop and the device.
@@ -87,6 +132,7 @@ In the firmware, expat occupies 71 KB of flash once any code there uses it.
 ```
 
 `events` prints what the parser finds in one file, one event to a line.
+With `--repair`, either command repairs a document as the importer repairs a chapter (for `book`, each file whose name ends in `.xhtml`, `.html` or `.htm`), and reports on standard error how many mistakes it repaired.
 `book` parses every XML file in an EPUB as it reads the file out of the ZIP archive.
 For each file it prints how parsing ended, a checksum of the file's events, and the most memory the parser used.
 At the end it prints the count and the combined checksum of all the files (`epub/xml_digest.h`).

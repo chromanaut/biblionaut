@@ -336,7 +336,9 @@ void DocumentSheets::BeginHead(core::ByteSource* source) noexcept {
     BN_TRACE_SPAN_SINCE(kSpanDocumentSheets, began_, 0);
     return;
   }
-  const XmlStatus begun = parser_.Begin(*source, *this);
+  // As the importer reads the document: repaired, so that the sheets are the
+  // ones that a page of HTML with a mistake in it names.
+  const XmlStatus begun = parser_.Begin(*source, *this, XmlParser::kAllTags, XmlRepairs::kHtml);
   if (begun != XmlStatus::kOk) {
     Leave(SheetLeftOut::kHeadNotRead, XmlStatusName(begun));
     phase_ = Phase::kWalking;

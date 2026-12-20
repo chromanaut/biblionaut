@@ -59,7 +59,8 @@ inline std::string BookDocument(const std::string& body) {
 // is imported whole, with a heading, a drop cap, a picture within a line, a
 // picture standing by itself, a picture that the book lacks, and text marked as
 // in the book's own language and in another. The second is a document that the
-// book lacks. The third stops being XML partway through. The fourth is a
+// book lacks. The third stops being XML partway through, with a mistake that
+// the parser does not repair. The fourth is a
 // drawing, not a document. The fifth is set aside, with `paragraphs`
 // paragraphs. The book has a style sheet, two pictures and a table of contents
 // of three entries. The first of the notes has an id too long to be kept. The
@@ -110,7 +111,8 @@ inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::stri
       "<div><img src=\"../images/plate.svg\" alt=\"a plate\"/></div>\n"
       "<p>A lamp the book has not got: <img src=\"lamp.png\"/></p>\n");
   const std::string broken = BookDocument(
-      "<p>Kept, since it came before.</p>\n<p>And this is lost <b>where the tags</i> stop agreeing.</p>\n");
+      "<p>Kept, since it came before.</p>\n<p>And this is lost <b>where an attribute</b> <i a=\"1\" a=\"2\">comes "
+      "twice</i>.</p>\n");
   std::string notes;
   for (int paragraph = 0; paragraph < paragraphs; ++paragraph) {
     notes += (paragraph == 0 ? "<p id=\"" + std::string(300, 'i') + "\">Note " : "<p>Note ") +

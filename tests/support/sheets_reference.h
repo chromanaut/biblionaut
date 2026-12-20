@@ -329,7 +329,11 @@ class SheetsReference {
     epub::XmlParser parser(memory_);
     HeadReader reader(parser, head);
     Failing source(book_.Contents(document), book_.FailsAfter(document), book_.pieceBytes);
-    const epub::XmlStatus status = parser.Parse(source, reader);
+    // Repaired, as the importer reads a chapter.
+    epub::XmlStatus status = parser.Begin(source, reader, epub::XmlParser::kAllTags, epub::XmlRepairs::kHtml);
+    while (parser.Step()) {
+    }
+    status = status == epub::XmlStatus::kOk ? parser.Status() : status;
     if (status != epub::XmlStatus::kOk && status != epub::XmlStatus::kStopped) {
       Count(epub::SheetLeftOut::kHeadNotRead);
     }

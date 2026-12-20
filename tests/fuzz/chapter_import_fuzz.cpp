@@ -31,8 +31,9 @@
 //     reason;
 //   - a chapter that was imported reads back with every checksum valid,
 //     and with the blocks and characters that its record counts. Where
-//     each block began lies within the document, and not before where the
-//     previous block began;
+//     each block began lies within the document as the parser repaired it
+//     (XmlRepairer::MostWrittenFor()), and not before where the previous
+//     block began;
 //   - a block is of a kind that the importer writes, and a heading, and
 //     only a heading, has a level. Its items are text, style items,
 //     pictures, and the starts and ends of links. Its characters are those
@@ -110,6 +111,7 @@
 #include "epub/document_sheets.h"
 #include "epub/segment.h"
 #include "epub/xml.h"
+#include "epub/xml_repair.h"
 #include "fuzz_support.h"
 #include "storage_fakes.h"
 
@@ -136,7 +138,9 @@ using bn::test::FakeBook;
 using bn::test::FakeStorage;
 
 constexpr std::array<std::size_t, 4> kPieceBytes = {FakeBook::kNever, 300, 7, 1};
-constexpr std::array<std::size_t, 4> kParserBytes = {65536, 24576, 8192, 3072};
+// The smallest leaves expat 3 KB once the repairer has its memory, which it
+// runs out of partway through a document.
+constexpr std::array<std::size_t, 4> kParserBytes = {65536, 24576, 8192, 3072 + bn::epub::XmlRepairer::kMemoryBytes};
 constexpr std::array<std::size_t, 4> kTableBytes = {16384, 2048, 200, 40};
 constexpr std::array<std::string_view, 4> kLanguages = {"", "en", "fr-CA", "a-tag-that-is-too-long-to-be-one"};
 constexpr std::size_t kMostFiles = 4;
@@ -275,7 +279,9 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   BN_FUZZ_CHECK(reader.Open(file, chapter) == SegmentStatus::kOk, "a chapter that was imported does not open");
   BN_FUZZ_CHECK(reader.Blocks() == chapter.blocks && reader.Characters() == chapter.characters,
                 "the chapter's record and its directory do not count the same");
-  BN_FUZZ_CHECK(reader.SourceBytes() <= documentBytes, "the document is said to be longer than it is");
+  // The parser counts the bytes of the document as it repaired them.
+  const std::size_t repairedBytes = bn::epub::XmlRepairer::MostWrittenFor(documentBytes);
+  BN_FUZZ_CHECK(reader.SourceBytes() <= repairedBytes, "the document is said to be longer than it can be repaired to");
   BN_FUZZ_CHECK(reader.Languages() <= bn::epub::kSegmentLanguages, "more languages than a chapter may name");
   std::string told = "chapter " + std::to_string(unsigned{std::to_underlying(chapter.state)}) + " " +
                      std::to_string(chapter.reason) + " " + std::to_string(reader.SourceBytes()) + "\n";
@@ -288,7 +294,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   for (std::uint32_t number = 0; number < reader.IndexedBlocks(); ++number) {
     BN_FUZZ_CHECK(reader.FindBlock(number) == SegmentStatus::kOk && reader.Place().found, "a block is not found");
     sources.push_back(reader.Place().source);
-    BN_FUZZ_CHECK(sources.back() < documentBytes, "a block began outside the document");
+    BN_FUZZ_CHECK(sources.back() < repairedBytes, "a block began outside the document");
     BN_FUZZ_CHECK(number == 0 || sources[number - 1] <= sources.back(), "a block began before the one before it");
   }
 

@@ -1325,9 +1325,9 @@ TEST(BookCheck, DoesNotLookForSheetsInABookWithNoPackage) {
 
 TEST(BookCheck, ReportsADocumentOfTheSpineThatItCannotOpenOrThatIsNotXml) {
   CheckFixture fixture;
-  // `two` has a head that is not XML, and the check reads it only up to that
-  // point.
-  fixture.storage.Put("/books/styled.epub", StyledBook("<meta charset=\"utf-8\">").file);
+  // `two` has a head that is not XML, with a mistake that the parser does not
+  // repair, and the check reads it only up to that point.
+  fixture.storage.Put("/books/styled.epub", StyledBook("<meta charset=\"utf-8\" charset=\"\"/>").file);
   // And a book whose second chapter is marked as encrypted, which nothing
   // here can open.
   ZipBuilder builder;

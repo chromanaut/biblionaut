@@ -25,15 +25,15 @@ tools/check-books.py --tools build/host ~/books
 ```
 
 ```
-28 books: 1228 entries in their ZIP files, 945 XML documents with 1899986 events, 840 documents in their spines, 79 readings of tables of contents with 3914 entries, 77 style sheets with 1406 rules, 1676 sheets asked for by 859 documents, 44313 properties set for 15299 elements of 141 documents, 80 PNG pictures of 62626058 pixels, 0 GIF pictures of 0 pixels, 45 JPEG pictures of 46766091 pixels, 28 bundles of 2385 records.
+28 books: 1228 entries in their ZIP files, 945 XML documents with 1899986 events, 840 documents in their spines, 79 readings of tables of contents with 3914 entries, 77 style sheets with 1430 rules, 1676 sheets asked for by 859 documents, 44969 properties set for 15299 elements of 141 documents, 80 PNG pictures of 62626058 pixels, 0 GIF pictures of 0 pixels, 45 JPEG pictures of 46766091 pixels, 28 bundles of 2385 records.
 Memory for the rows of a book's widest PNG picture, in bytes: 5824 at the median, 6624 for nine in ten, 6624 at the most; over the 18 books that have one.
 Memory for the rows of a book's widest JPEG picture read at its whole size, in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 36864 for nine in ten, 49152 at the most; its pictures: 1 at the median, 12 for nine in ten, 38 at the most; the entries of its contents: 33 at the median, 145 for nine in ten, 153 at the most.
-The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no-document, by the tool and by Python alike; the chapters have 53669 blocks and 17096163 characters.
-Their pictures: 103, of which 103 are the book's and 79 stand alone, each in its order among those that Python finds in the documents by their addresses; 0 that Python finds are not written, because they are hidden or in a rule.
+The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no-document, by the tool and by Python alike; the chapters have 53662 blocks and 17096154 characters.
+Their pictures: 103, of which 103 are the book's and 76 stand alone, each in its order among those that Python finds in the documents by their addresses; 0 that Python finds are not written, because they are hidden.
 The sizes of the pictures that their directories list: 103 read, 0 with no size, each as a second reading of the file finds it; 0 drawings not compared, because the second reading does not round their lengths.
 Their tables' cells: 6492 in 65 tables, of which 153 span more than one row or column and 39 are in a table inside another, each in its order among those that Python finds; 266 that Python finds have no block, are hidden or are not cells by their style; 0 chapters not compared, because something hidden or not a cell shifts the cells after it.
-bn-pages walked 61 of the chapters, in 120 pages of 2205 lines: it reached every page three ways, and all three agree.
+bn-pages walked 61 of the chapters, in 121 pages of 2204 lines: it reached every page three ways, and all three agree.
 Of the 834 documents of their spines, a book's largest paragraph, in bytes: 3824 at the median, 21717 for nine in ten, 141354 at the most; the most paragraphs in one of its documents: 123 at the median, 1050 for nine in ten, 2108 at the most; the most ids in one: 15 at the median, 123 for nine in ten, 501 at the most.
 Items of the spines that are not XHTML by their media type, and were not counted: 6 of the kind svg.
 28 files listed in SHA256SUMS: all there and unchanged.
@@ -70,14 +70,15 @@ The tools and Python agree about every book.
   How each import must end depends on what Python finds:
 
   - whole, where Python's expat reads the document to its end;
-  - cut short or refused, with the reason not-XML, where expat does not;
+  - where expat does not, whole if the importer's parser repaired the document's mistakes ([XML](xml.md#repairs)), or else cut short or refused, with the reason not-XML; or only cut short or refused, where expat's first error is one that the parser does not repair (an attribute given twice, an encoding that the parser does not read);
   - refused, where the book has no such file;
   - as no document, where the item's media type is not XHTML.
 
   Python's reading cannot predict that the parser runs out of memory, which cuts a chapter short or refuses it; the script lets such a chapter pass and counts it on a separate line.
-  For each chapter that the import leaves whole, a second reader of the segment format (the one `e2e.SegmentTool` uses) reads the chapter's pictures from its segment.
+  It counts the chapters that are whole after repairs on a line of their own too.
+  For each chapter that the import leaves whole, and that Python's expat reads to its end, a second reader of the segment format (the one `e2e.SegmentTool` uses) reads the chapter's pictures from its segment.
   They must appear, in order, among the pictures that Python's expat finds in the document, an `img` by its `src` and an `image` by its `href`, each with the number that the manifest assigns to the file its address points to.
-  Pictures that Python finds and the chapter does not have are either hidden (`display: none`, [Computed element styles](element-styles.md)), which only the cascade knows, or inside an `hr` (a horizontal rule), whose contents the importer leaves out; the script counts them.
+  Pictures that Python finds and the chapter does not have are hidden (`display: none`, [Computed element styles](element-styles.md)), which only the cascade knows; the script counts them.
   Each picture that the chapter's directory lists must have the size that a second reading of its file finds, or no size where that reading finds none.
   A PNG's and a JPEG's size come from the second readings described in [Pictures](pictures.md), a GIF's from its two numbers, and a drawing's from its first element where its lengths are whole numbers of pixels.
   The script counts a drawing whose lengths are not whole numbers of pixels, and does not compare it.

@@ -8,6 +8,7 @@ A `ChapterImporter` normally reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
 The importer passes what they report, together with the text, to a `SegmentWriter` ([Segments](segment.md)).
+Each pass has the parser repair the mistakes that books commonly make in XHTML, such as a tag closed out of turn or a `<br>` without its slash, so that a chapter with one reads on where a browser would ([XML](xml.md#repairs)).
 A document with a reversed list that has no `start` (`<ol reversed>`) needs another pass over the content, because the list's first number is the count of its items, which `DocumentBlocks` learns only at the list's end.
 Once the importer has counted the items, it reads the document again from the start, and the writer overwrites the segment with the numbered items in place.
 Writing the segment twice takes about twice the steps and writes of one reading, and `ReadAgain()` reports that the importer did so.
@@ -359,7 +360,7 @@ The reasons are:
 |---|---|---|
 | 1 | no file | The book has no such file, or the file could not be opened |
 | 2 | unreadable | The file could not be read to its end: it is damaged in the book |
-| 3 | not XML | The document is not XML from where the chapter ends |
+| 3 | not XML | The document has a mistake that the parser does not repair where the chapter ends |
 | 4 | no memory | The parser had too little memory for the document |
 
 A document of the spine that the importer does not import at all has a record too (`ChapterWithoutDocument()`).
@@ -384,7 +385,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The first is 13, and the second is 15; `epub/chapter_import.h` lists the change that raised each.
+The first is 14, and the second is 15; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
 Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
@@ -577,7 +578,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   It also checks that a new block begins in the style of its text, and that a cut falls neither inside a link nor after an id, except where nothing else will do.
   It checks that a continuing block in a list item has the paragraph's record, except for what only the paragraph's first block has, and that a continuing block in a table cell stays in its cell and row.
   It checks that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
-  For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
+  For failures, it covers a document with a mistake from some point on that the parser does not repair, and one with the mistakes that it repairs, which imports whole, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
   The fixture holds every step of every import to the most a step may read and write, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.

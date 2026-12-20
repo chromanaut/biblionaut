@@ -25,6 +25,7 @@ namespace {
 
 using bn::epub::XmlAttributes;
 using bn::epub::XmlParser;
+using bn::epub::XmlRepairs;
 using bn::epub::XmlStatus;
 
 // expat's numbers for the errors that the tests cause (its XML_Error).
@@ -151,12 +152,16 @@ class PiecewiseSource final : public bn::core::ByteSource {
 struct XmlFixture {
   explicit XmlFixture(std::size_t memoryBytes = 32'768) : memory(memoryBytes), parser(memory) {}
 
-  // Parses `document`, read `pieceBytes` at a time, and returns the events.
-  std::string Parse(std::string_view document, std::size_t pieceBytes = 4096) {
+  // Parses `document`, read `pieceBytes` at a time and repaired as `repairs`
+  // says, and returns the events.
+  std::string Parse(std::string_view document, std::size_t pieceBytes = 4096, XmlRepairs repairs = XmlRepairs::kNone) {
     recorder = Recorder();
     recorder.parser = &parser;
     PiecewiseSource source(document, pieceBytes);
-    status = parser.Parse(source, recorder);
+    status = parser.Begin(source, recorder, XmlParser::kAllTags, repairs);
+    while (parser.Step()) {
+    }
+    status = parser.Status();
     EXPECT_EQ(status, parser.Status());
     EXPECT_TRUE(parser.Memory().IsConsistent());
     EXPECT_EQ(parser.Memory().MisuseCount(), 0u);
@@ -583,12 +588,12 @@ struct Stepped {
 // Parses `document` step by step, with the source returning `pieceBytes`
 // at a time and each step limited to `tagsPerStep` tags.
 Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pieceBytes, std::size_t tagsPerStep,
-                    Recorder recorder = Recorder()) {
+                    Recorder recorder = Recorder(), XmlRepairs repairs = XmlRepairs::kNone) {
   Stepped out;
   PiecewiseSource source(document, pieceBytes);
   TagCounter counter;
   counter.recorder = std::move(recorder);
-  if (parser.Begin(source, counter, tagsPerStep) != XmlStatus::kOk) {
+  if (parser.Begin(source, counter, tagsPerStep, repairs) != XmlStatus::kOk) {
     ADD_FAILURE() << "Begin() failed";
     return out;
   }
@@ -1375,6 +1380,102 @@ TEST(XmlParser, SurvivesDocumentsThatWereNeverXml) {
   // Hardly any of it is XML, and it does not have to be.
   EXPECT_LT(wellFormed, 400);
   EXPECT_EQ(f.parser.Memory().MisuseCount(), 0u);
+}
+
+TEST(XmlParser, RepairsTheMistakesOfXhtmlAndReadsTheDocumentToItsEnd) {
+  XmlFixture f;
+  const std::string page =
+      "<!DOCTYPE html><html><head><link rel=stylesheet href=a.css></head><body>"
+      "<p>One&nbsp;<b>two <i>three</b> four</i> AT&T<br>five < six</p><p>seven";
+  EXPECT_EQ(f.Parse(page, 7, XmlRepairs::kHtml),
+            "(html\n(head\n(link\nArel stylesheet\nAhref a.css\n)link\n)head\n(body\n(p\n-One\xC2\xA0\n(b\n-two \n(i\n"
+            "-three\n)i\n)b\n- four AT&T\n(br\n)br\n-five < six\n)p\n(p\n-seven\n)p\n)body\n)html\n");
+  EXPECT_EQ(f.status, XmlStatus::kOk);
+  EXPECT_TRUE(f.parser.Finished());
+  EXPECT_EQ(f.parser.Repairs(), 12U);
+  // Without repairs, the same document ends at its first mistake.
+  EXPECT_EQ(f.Parse(page, 7), "(html\n(head\n");
+  EXPECT_EQ(f.status, XmlStatus::kNotWellFormed);
+  EXPECT_EQ(f.parser.Repairs(), 0U);
+}
+
+TEST(XmlParser, RepairsNumbersWithoutSemicolonsRegardlessOfLeadingZeros) {
+  XmlFixture f;
+  // Without their leading zeros, the two references out of range take nine
+  // bytes each. The counts put them on either side of the repairer's 40-byte
+  // hold, and make the zeros fill it several times.
+  for (const unsigned count : {0U, 30U, 31U, 32U, 200U}) {
+    std::string page = "<p a='&#x";
+    page.append(count, '0').append("110000'>&#");
+    page.append(count, '0').append("1114112 &#");
+    page.append(count, '0').append("65 &#x");
+    page.append(count, '0').append("41</p>");
+    EXPECT_EQ(f.Parse(page, 1, XmlRepairs::kHtml), "(p\nAa \xEF\xBF\xBD\n-\xEF\xBF\xBD A A\n)p\n") << count;
+    EXPECT_EQ(f.status, XmlStatus::kOk);
+  }
+  EXPECT_EQ(f.Parse("<p>&# &#x &#X &#65", 1, XmlRepairs::kHtml), "(p\n-&# &#x &#X A\n)p\n");
+  EXPECT_EQ(f.status, XmlStatus::kOk);
+}
+
+TEST(XmlParser, ReportsTheSameEventsForADocumentThatIsXmlWhetherItRepairsOrNot) {
+  XmlFixture f;
+  const std::vector<std::string> documents = {
+      SampleChapter(),
+      "<p>a<br></br" + std::string(100, ' ') + ">b</p>",
+      "<?xml version='1.0'" + std::string(100, ' ') + "encoding='ISO-8859-1'?><p>caf\xE9</p>",
+      "<p>]]&amp;> &#" + std::string(40, '0') + "65;</p>",
+      "<!DOCTYPE p SYSTEM 'x.dtd'><p>&" + std::string(100, 'n') + ";</p>",
+      R"(<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "x.dtd"><html><p>a&nbsp;b<br></br><img src="x"/></p></html>)",
+      "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p a='\xE9'>\xE9<![CDATA[<&>]]></p>\n<!-- after -->",
+  };
+  for (const std::string& document : documents) {
+    for (const std::size_t piece : {std::size_t{1}, std::size_t{13}, std::size_t{4096}}) {
+      const std::string plain = f.Parse(document, piece);
+      ASSERT_EQ(f.status, XmlStatus::kOk) << document;
+      const std::uint32_t offset = f.parser.ByteOffset();
+      EXPECT_EQ(f.Parse(document, piece, XmlRepairs::kHtml), plain) << document;
+      EXPECT_EQ(f.status, XmlStatus::kOk);
+      EXPECT_EQ(f.parser.Repairs(), 0U);
+      EXPECT_EQ(f.parser.ByteOffset(), offset);
+    }
+  }
+}
+
+TEST(XmlParser, TakesAsManyStepsToReadADocumentThatIsXmlWhetherItRepairsOrNot) {
+  // The repairer holds an end tag or a reference that a kilobyte of the
+  // document ends inside until it has the rest; the steps after that one
+  // still read and write a kilobyte each.
+  std::string document = "<html><body>";
+  for (std::size_t i = 0; document.size() < 20000; ++i) {
+    document += "<p class=\"c" + std::to_string(i % 7) + "\">a&amp;b <i>" + std::string(i % 5, 'x') + "</i></p>\n";
+  }
+  document += "</body></html>";
+  XmlFixture f;
+  const Stepped plain = StepThrough(f.parser, document, XmlParser::kChunkBytes, XmlParser::kAllTags);
+  ASSERT_EQ(plain.status, XmlStatus::kOk);
+  const Stepped repaired =
+      StepThrough(f.parser, document, XmlParser::kChunkBytes, XmlParser::kAllTags, Recorder(), XmlRepairs::kHtml);
+  EXPECT_EQ(repaired.status, XmlStatus::kOk);
+  EXPECT_EQ(repaired.events, plain.events);
+  EXPECT_EQ(repaired.reads, plain.reads);
+}
+
+TEST(XmlParser, TakesTheRepairersMemoryFromItsOwnAndKeepsItsTagLimit) {
+  // The repairer's memory is the parser's: with too little for it, the
+  // document is rejected.
+  XmlFixture small(bn::epub::XmlRepairer::kMemoryBytes);
+  small.Parse("<p>x</p>", 4096, XmlRepairs::kHtml);
+  EXPECT_EQ(small.status, XmlStatus::kNoMemory);
+  XmlFixture f;
+  f.Parse("<p>x</p>", 4096, XmlRepairs::kHtml);
+  EXPECT_GE(f.parser.Memory().HighWaterSinceReset(), bn::epub::XmlRepairer::kMemoryBytes);
+  // The end tags that a repair adds count toward a step's tags.
+  const Stepped stepped = StepThrough(f.parser, "<a><b><c><d><e><f>x", 4096, 2, Recorder(), XmlRepairs::kHtml);
+  EXPECT_EQ(stepped.status, XmlStatus::kOk);
+  EXPECT_EQ(stepped.events, "(a\n(b\n(c\n(d\n(e\n(f\n-x\n)f\n)e\n)d\n)c\n)b\n)a\n");
+  for (const std::size_t tags : stepped.tags) {
+    EXPECT_LE(tags, 3U);
+  }
 }
 
 }  // namespace

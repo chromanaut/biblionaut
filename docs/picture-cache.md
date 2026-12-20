@@ -14,6 +14,14 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   - the file that already holds a copy of the picture;
   - the first file that holds no complete picture;
   - the file whose picture it stored longest ago.
+- **Longest ago**: each header records a count, which every picture stored raises by one, so the cache can compare any two pictures.
+  The count continues from the latest in any file.
+  A cache that has just started knows no count, so before it first stores a picture it reads the header of each of its 64 files.
+  Without that, it would count on from the latest of the picture's own 8 places, and a picture whose places include that file and files with later counts could replace the picture just stored, as the one stored longest ago.
+  A folder that the cache has just made holds no file, and the cache reads none there.
+  If storage fails for a file, the cache stops reading headers there, and reads every header again before the next picture it stores.
+  So on a card that has stopped answering, reading every header costs one failed read, not 64.
+  The call then searches the picture's 8 places as it always does, which can cost up to 8 more.
 - **Each file**: a header, which records what the picture is and when the cache stored it, and carries a checksum of itself and a checksum of the rows; then the rows.
   The header fills one sector of the card, 512 bytes, of which it uses 44.
   The cache first writes an empty header, then the rows, and the real header last, so a file that a button press or a power loss leaves half written has no valid header.
@@ -41,6 +49,8 @@ So a picture's key records that the picture is not rotated, whichever way the pa
 A picture has 8 places starting from its home file, rather than one file chosen by its key, because two pictures are likely to choose the same file and then each replace the other.
 In a tour that goes around 18 pictures twice, where each picture's file is chosen at random, the viewer redraws at least one picture in the second round in nine tours out of ten when each picture has a single file, and in none when each has 8 places from its home.
 Checking one file costs about 3.4 ms on the X4's card, so checking all 8 places, as happens when the picture is not there and all 8 are full, costs about 27 ms.
+At that rate, reading every header before the first picture is stored costs about 0.22 s, once after each start (calculated: 64 files at the measured 3.4 ms).
+The cache reads them all in that one call to `BeginWrite()`, so that call takes about ten times as long as a turn of the loop usually works for.
 
 The unit tests:
 
@@ -49,6 +59,9 @@ The unit tests:
 - fill more files than the cache has;
 - store as many pictures with one home as it has places, and then more;
 - store one where a file holds no complete picture;
+- start a cache again and store a picture among pictures with later counts in files that its own places do not include, and check that the next picture replaces the one stored longest ago;
+- check that a cache reads every file's header once before it first stores a picture, none in a folder that it has just made, and after that only the headers of a picture's places;
+- check that it stops reading every file's header at the first that storage fails for, and reads them all before the next picture;
 - damage a byte in each part of a file, or cut the file short, in turn;
 - read two pictures 16 rows at a time each in turn, resuming each read where it stood, and check that each resumed read reads, in one read, the whole sectors that hold its 16 rows;
 - overwrite the cache's memory before a picture and between beginning it and its first rows;

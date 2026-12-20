@@ -454,6 +454,7 @@ Make(file, width, height, levels, sink); while (Step()) {}   // or from a ByteSt
   It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`), and a JPEG only where they need more even at an eighth of its size; `RowRoom()` reports how much they need.
   It rejects a size of zero, or one wider than its memory (`kBadSize`).
   It rejects a picture of more than 16,777,216 pixels, 4096 by 4096, according to its header (`kTooLarge`, `PictureMaker::kMostPixels`).
+  It rejects a picture of more than 65,535 rows with the same status (`PictureMaker::kMostRows`).
   It rejects a GIF with the same status if the GIF reader would decode more pixels than that for the image, which an image descriptor can specify on a screen of any size (`GifReader::ImagePixels()`).
   `Make()` accepts such a GIF, and its steps end with `kTooLarge` as soon as the GIF reader has read the image descriptor, before any row.
   Unlike a PNG's header, a GIF's header does not record whether its rows are interlaced.
@@ -478,6 +479,9 @@ Make(file, width, height, levels, sink); while (Step()) {}   // or from a ByteSt
   A file of 15 KB with a screen of 2 by 300 pixels can hold an image of 19.7 million pixels.
   So the maker applies the same limit to the pixels that the GIF reader decodes for the image, as soon as it has read the image descriptor.
   That limit is several times as many pixels as any picture in a book is likely to have.
+  The work also grows with the number of rows, because every row takes a step of the decoder however narrow it is.
+  A JPEG or a GIF has at most 65,535 rows, but a PNG's header can specify 16,777,216 rows of one pixel, in a file of 33 KB.
+  So the maker also rejects a picture of more than `kMostRows` rows, which is as many as a JPEG or a GIF can have.
   The slowest picture at that limit, a 16-bit PNG with transparency, takes about as long on the X4 as that photograph (estimated from desktop timings and the photograph's).
   The maker applies the limit to a JPEG's full size, not the size it would be decoded at, because it decodes every block of the picture.
 - **Timing**: given a clock, the maker times decoding, scaling and dithering separately, and counts none of the sink's own time.

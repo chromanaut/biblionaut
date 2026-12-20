@@ -302,6 +302,169 @@ TEST(PictureCache, ReplacesThePictureItStoredLongestAgo) {
   EXPECT_TRUE(There(later, keys[4]));
 }
 
+// Returns the file `places` after `file` in the cache, where the last file is
+// followed by the first.
+std::string FileAfter(const std::string& file, std::size_t places) {
+  const std::size_t slot = std::stoul(file.substr(file.size() - 2), nullptr, 16);
+  constexpr std::string_view kDigits = "0123456789abcdef";
+  const std::size_t other = (slot + places) % PictureCache::kSlots;
+  return file.substr(0, file.size() - 2) + kDigits[other / 16] + kDigits[other % 16];
+}
+
+// Returns `count` keys whose home is `file`.
+std::vector<PictureKey> KeysWithHome(const std::string& file, std::size_t count) {
+  std::vector<PictureKey> keys;
+  for (int at = 0; keys.size() < count && at < 100000; ++at) {
+    PictureKey key = Key();
+    key.source = PictureKey::PathHash("/pictures/" + std::to_string(at) + ".png");
+    if (FileFor(key) == file) {
+      keys.push_back(key);
+    }
+  }
+  EXPECT_EQ(keys.size(), count);
+  return keys;
+}
+
+TEST(PictureCache, APictureStoredAfterARestartIsLaterThanEveryPictureStoredBefore) {
+  // Seven pictures whose last place is the home of another picture, each
+  // stored twice, so that the cache has stored fourteen pictures.
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  const std::string home = FileFor(Key());
+  const std::vector<PictureKey> old =
+      KeysWithHome(FileAfter(home, PictureCache::kSlots - (PictureCache::kPlaces - 1)), PictureCache::kPlaces);
+  ASSERT_EQ(old.size(), PictureCache::kPlaces);
+  {
+    Gathering made(storage);
+    for (int round = 0; round < 2; ++round) {
+      for (std::size_t at = 0; at + 1 < PictureCache::kPlaces; ++at) {
+        Keep(made.cache, old[at], RowsFor(old[at]));
+      }
+    }
+    EXPECT_FALSE(storage.Has(home));
+  }
+  // A cache that has only just started stores the other picture. Looking for
+  // a place for it, the cache reads no file: the picture's home is empty.
+  Gathering again(storage);
+  PictureCache& cache = again.cache;
+  Keep(cache, Key(), RowsFor(Key()));
+  EXPECT_TRUE(storage.Has(home));
+  // An eighth picture for the seven's places, which are now full, replaces
+  // the first of the seven, not the picture stored last.
+  Keep(cache, old.back(), RowsFor(old.back()));
+  EXPECT_TRUE(There(cache, Key()));
+  EXPECT_FALSE(There(cache, old[0]));
+  for (std::size_t at = 1; at < old.size(); ++at) {
+    EXPECT_TRUE(There(cache, old[at])) << at;
+  }
+}
+
+TEST(PictureCache, ReadsEveryFilesHeaderOnceBeforeItFirstStoresAPicture) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  std::vector<PictureKey> keys;
+  for (std::uint32_t at = 0; at < 20; ++at) {
+    PictureKey key = Key();
+    key.source = PictureKey::PathHash("/drawings/" + std::to_string(at) + ".svg");
+    keys.push_back(key);
+  }
+  {
+    // In a folder that the cache makes, there is no header to read.
+    Gathering made(storage);
+    ASSERT_EQ(made.cache.BeginWrite(keys[0]), PictureCacheStatus::kOk);
+    EXPECT_TRUE(storage.reads.empty());
+    made.cache.Close();
+    for (const PictureKey& key : keys) {
+      Keep(made.cache, key, RowsFor(key));
+    }
+  }
+  // A cache that has only just started reads the header of every file, and
+  // those of the picture's places as far as the picture. While storage fails
+  // for any of them, it does so again before the next picture.
+  Gathering again(storage);
+  PictureCache& cache = again.cache;
+  storage.failReads = true;
+  ASSERT_EQ(cache.BeginWrite(Key()), PictureCacheStatus::kOk);
+  cache.Close();
+  storage.failReads = false;
+  std::set<std::string> files;
+  for (const auto& [path, entry] : storage.entries) {
+    if (path.starts_with(std::string(kFolder) + "/")) {
+      files.insert(path);
+    }
+  }
+  ASSERT_GT(files.size(), PictureCache::kPlaces);
+  storage.reads.clear();
+  ASSERT_EQ(cache.BeginWrite(keys[0]), PictureCacheStatus::kOk);
+  std::set<std::string> looked;
+  for (const FakeStorage::ReadCall& read : storage.reads) {
+    EXPECT_EQ(read.offset, 0U);
+    EXPECT_EQ(read.size, PictureCache::kHeaderBytes);
+    looked.insert(read.path);
+  }
+  EXPECT_EQ(looked, files);
+  EXPECT_GT(storage.reads.size(), files.size());
+  EXPECT_LE(storage.reads.size(), files.size() + PictureCache::kPlaces);
+  cache.Close();
+  EXPECT_EQ(storage.OpenCount(), 0);
+  // After that, it reads only the headers of a picture's places.
+  for (const PictureKey& key : {keys[0], keys[7], Key()}) {
+    storage.reads.clear();
+    ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
+    EXPECT_LE(storage.reads.size(), PictureCache::kPlaces);
+    cache.Close();
+  }
+}
+
+TEST(PictureCache, StopsReadingEveryFilesHeaderAtTheFirstThatStorageFailsFor) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  std::vector<PictureKey> keys;
+  for (std::uint32_t at = 0; at < 20; ++at) {
+    PictureKey key = Key();
+    key.source = PictureKey::PathHash("/drawings/" + std::to_string(at) + ".svg");
+    keys.push_back(key);
+  }
+  {
+    Gathering made(storage);
+    for (const PictureKey& key : keys) {
+      Keep(made.cache, key, RowsFor(key));
+    }
+  }
+  std::set<std::string> files;
+  for (const auto& [path, entry] : storage.entries) {
+    if (path.starts_with(std::string(kFolder) + "/")) {
+      files.insert(path);
+    }
+  }
+  ASSERT_GT(files.size(), 3 + PictureCache::kPlaces);
+  // A cache that has only just started, on a card whose third read fails:
+  // the cache reads two headers and the one that fails, and then only the
+  // headers of the picture's places.
+  Gathering again(storage);
+  PictureCache& cache = again.cache;
+  storage.failReadAfter = 2;
+  storage.reads.clear();
+  ASSERT_EQ(cache.BeginWrite(Key()), PictureCacheStatus::kOk);
+  cache.Close();
+  EXPECT_EQ(storage.readsFailed, 1);
+  EXPECT_GE(storage.reads.size(), 3U);
+  EXPECT_LE(storage.reads.size(), 3 + PictureCache::kPlaces);
+  // It reads every header before the next picture, the one just stored
+  // among them.
+  storage.reads.clear();
+  ASSERT_EQ(cache.BeginWrite(keys[0]), PictureCacheStatus::kOk);
+  cache.Close();
+  std::set<std::string> looked;
+  for (const FakeStorage::ReadCall& read : storage.reads) {
+    looked.insert(read.path);
+  }
+  for (const std::string& file : files) {
+    EXPECT_TRUE(looked.contains(file)) << file;
+  }
+  EXPECT_EQ(storage.OpenCount(), 0);
+}
+
 TEST(PictureCache, ReusesAFileWithNoCompletePictureFirst) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

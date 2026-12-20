@@ -637,6 +637,40 @@ TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
   EXPECT_STREQ(bn::draw::PictureMakeStatusName(PictureMakeStatus::kTooLarge), "too large");
 }
 
+TEST(PictureMaker, RejectsAPictureOfMoreRowsThanItsRowLimitOnceItHasReadTheHeader) {
+  // Every row takes a step, however narrow, and only a PNG's header can
+  // specify more rows than a JPEG or a GIF can have. Headers alone: one row
+  // past the most, as many rows as pixels allowed, and then the most.
+  const auto pngOf = [](std::uint32_t width, std::uint32_t height) {
+    bn::test::PngFile png;
+    png.Header(width, height, 8, 0, 0);
+    png.End();
+    return png.Bytes();
+  };
+  static_assert(PictureMaker::kMostRows == 65535);
+  for (const Bytes& file : {pngOf(1, 65536), pngOf(1, 16777216), pngOf(256, 65536)}) {
+    Maker m;
+    Rows rows;
+    EXPECT_EQ(Make(m, file, PictureKind::kPng, 1, 8, 2, rows), PictureMakeStatus::kTooLarge);
+    EXPECT_TRUE(m.maker.HeaderKnown());
+    EXPECT_LE(std::uint64_t{m.maker.Width()} * m.maker.Height(), PictureMaker::kMostPixels);
+    EXPECT_GT(m.maker.Height(), PictureMaker::kMostRows);
+    MemoryByteSource source(file);
+    EXPECT_FALSE(m.maker.Make(source, 1, 8, 2, rows));
+    EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kTooLarge);
+    EXPECT_TRUE(rows.rows.empty());
+  }
+  for (const Bytes& file : {pngOf(1, 65535), pngOf(256, 65535)}) {
+    Maker m;
+    MemoryByteSource header(file);
+    m.maker.BeginHeader(header, PictureKind::kPng);
+    while (m.maker.Step()) {
+    }
+    EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
+    EXPECT_TRUE(m.maker.HeaderKnown());
+  }
+}
+
 TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) {
   // A screen two pixels wide, and an image 65,535 wide: the GIF reader decodes
   // every pixel of each of the image's rows that lie on the screen. The file

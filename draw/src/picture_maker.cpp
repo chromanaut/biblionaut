@@ -255,7 +255,7 @@ bool PictureMaker::Step() noexcept {
           }
           break;
       }
-      if (status_ == PictureMakeStatus::kOk && std::uint64_t{width_} * height_ > kMostPixels) {
+      if (status_ == PictureMakeStatus::kOk && (std::uint64_t{width_} * height_ > kMostPixels || height_ > kMostRows)) {
         status_ = PictureMakeStatus::kTooLarge;
       }
       headerKnown_ = true;

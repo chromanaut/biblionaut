@@ -81,6 +81,8 @@ A step does one of these:
 
 The copy uses memory that `PagePictures` already has, and costs a read of the whole entry and a write of the whole file before the picture maker begins.
 For a picture made from a copy, the viewer reports on a separate line how long the copying took and how many scans the JPEG reader decoded and left out ([The book viewer](book-viewer.md)).
+The step that finishes reading a picture's header also begins storing the picture, for which the cache reads the headers of up to 8 of its files.
+For the first picture stored after a start, the cache reads the header of every one of its files in that step, which takes about 0.22 s on the X4 (calculated: 64 files at the 3.4 ms measured for one; [The picture cache](picture-cache.md)).
 
 The object occupies 2,024 bytes on the device, and its code 8.8 KB.
 

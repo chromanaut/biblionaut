@@ -10,6 +10,7 @@ import random
 import struct
 
 from .builders import gif_lzw, gif_blocks, gif_screen, gif_image, gif_control, gif_indices
+from .png import PNG_SIGNATURE, png_chunk
 from .registry import write, made_for
 
 
@@ -90,6 +91,9 @@ def make() -> None:
     seed("png-read-as-jpeg", png, jpeg=True, width=29, height=29)
     seed("png-read-as-gif", png, jpeg=False, width=29, height=29, gif=True)
     seed("gif-too-little-room", gifs[0][1], jpeg=False, width=29, height=29, room=0, gif=True)
+    # One row more than the maker allows, each of one pixel: the header alone decides.
+    tall = PNG_SIGNATURE + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 65536, 8, 0, 0, 0, 0)) + png[33:]
+    seed("png-too-many-rows", tall, jpeg=False, width=1, height=29)
     seed("nothing", b"", jpeg=False, width=29, height=29)
     # From a file that the maker reads at any place: progressive JPEGs, which it makes from every scan, cut short
     # and with little room among them, and a picture of each other kind.

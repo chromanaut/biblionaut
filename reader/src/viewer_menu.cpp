@@ -66,14 +66,23 @@ ViewerMenu::Input Turn(std::uint16_t across) noexcept {
 }  // namespace
 
 bool ViewerMenu::Close() noexcept {
+  finger_.Cancel();
   edge_.reset();
   const bool restore = state_ == State::kShowing || state_ == State::kOpen;
   state_ = State::kClosed;
   return restore;
 }
 
-ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& event) noexcept {
+ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& input) noexcept {
   using enum core::InputEventKind;
+  const auto gesture = finger_.Read(input, {.leftEdge = state_ == State::kOpen});
+  if (!gesture) {
+    return {};
+  }
+  if (gesture->swipe == Swipe::kRight) {
+    return {.button = std::nullopt, .restore = Close()};
+  }
+  const auto& event = gesture->event;
   if (event.kind == kPress && event.button != core::Button::kPower) {
     return {.button = event.button, .restore = Close()};
   }

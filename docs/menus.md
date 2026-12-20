@@ -62,11 +62,16 @@ On a list with more than one page, swipe up for **Next** or down for **Previous*
 The gesture can start anywhere on the list.
 Each swipe turns one page and stops at either end, just like the buttons in the footer.
 
-`MenuFinger` tracks the finger until it moves at least a tenth of the page height and farther vertically than horizontally.
-The first move or lift that meets both conditions turns the page.
+When **Back** is visible, swipe right from the left edge to go back one level.
+Start in the leftmost tenth of the screen and move right by at least a tenth of its width.
+At the top of the menu this closes it and returns to the book.
+
+`MenuFinger` checks the first move or lift that crosses a tenth of the screen width or height.
+A mostly horizontal movement to the right from the left edge activates Back.
+A mostly vertical movement on a paged list turns one page.
+A drag in another direction or a canceled touch selects nothing.
 If the finger lifts after a shorter movement, the menu uses the original landing for a tap.
-A sideways drag of at least a tenth of the page width or a canceled touch selects nothing.
-Single-page lists still respond on contact.
+On a single-page list, touches outside the left edge still act on contact.
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.

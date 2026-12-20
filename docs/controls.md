@@ -27,7 +27,9 @@ For such a device, a screen has the select action change the marked control inst
 
 On a touch screen, tap **−** or **+** beside a slider to lower or raise its value by one.
 The buttons stop at the ends, even when the physical buttons take larger steps.
-Each tap acts once when the finger lands, so holding the button or sliding off it cannot repeat the step.
+Each tap changes the value once.
+When Back is visible, taps in the leftmost tenth of the screen wait for the finger to lift.
+Swiping right from that edge activates Back without pressing **−** or changing the slider.
 
 A finger that lands on the track marks the slider and sets it to the value under the finger.
 Each of the finger's moves sets the slider again, wherever on the page the finger has slid, and the finger's lift lets the slider go.

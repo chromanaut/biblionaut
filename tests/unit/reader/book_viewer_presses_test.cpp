@@ -491,6 +491,36 @@ TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
   EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
 }
 
+TEST(BookViewer, SwipingRightGoesBackOneLevelAndThenReturnsToTheBook) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.TouchItem(1);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
+  const auto choice = fixture.viewer->SleepScreenChosen();
+  fixture.Touch(20, 300);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
+  fixture.Touch(350, 320, InputEventKind::kTouchMove);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  fixture.Touch(800, 320, InputEventKind::kTouchMove);
+  fixture.Touch(900, 320, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), choice);
+  EXPECT_TRUE(fixture.Said("book: a swipe right from 20/300 in the menu: back"));
+  fixture.Touch(30, 450);
+  fixture.Touch(500, 450, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
 TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});
@@ -524,10 +554,11 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
 // ---- The Text page ----
 
 // A finger's event of `kind` in the row `row` of the Text page shown, at the
-// value `value` of `most` along its track.
+// value `value` of `most` along its track, or centered on an option.
 void FingerOnRow(Fixture& fixture, std::size_t row, int value, int most, InputEventKind kind) {
   const bn::reader::RowSpots::Row& at = fixture.viewer->ShownPageSpots().rows.at(row);
-  const std::int32_t x = at.from + (((at.to - at.from) * value) / most);
+  const std::int32_t x =
+      at.from == at.to ? fixture.viewer->PageWidth() / 2 : at.from + (((at.to - at.from) * value) / most);
   const std::int32_t y = (at.top + at.bottom) / 2;
   fixture.Touch(static_cast<std::uint16_t>(((x * 1000) + 239) / 240),
                 static_cast<std::uint16_t>(((y * 1000) + 399) / 400), kind);
@@ -693,7 +724,7 @@ TEST(BookViewer, SetsTheSizeWhereAFingerLeavesItsSliderAndATypefaceAtEachTouch) 
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: Text: ").size(), shown + 1);
   // The rows are where they were, whatever the size.
   EXPECT_EQ(fixture.viewer->ShownPageSpots().rows[2].top, row.top);
-  // Two quick touches on Typeface: the sans, and the serif again.
+  // Two quick touches in the middle of Typeface act on contact.
   FingerOnRow(fixture, 0, 0, 1, InputEventKind::kTouch);
   EXPECT_EQ(fixture.viewer->ShownMenuText(0).value, "Sans");
   FingerOnRow(fixture, 0, 0, 1, InputEventKind::kTouchLift);
@@ -701,6 +732,30 @@ TEST(BookViewer, SetsTheSizeWhereAFingerLeavesItsSliderAndATypefaceAtEachTouch) 
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuText(0).value, "Serif");
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
+}
+
+TEST(BookViewer, AnEdgeTapChoosesTypefaceOnLiftAndASwipeLeavesItAlone) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->TextOpen());
+  const auto row = fixture.viewer->ShownPageSpots().rows[0];
+  const auto y = static_cast<std::uint16_t>((row.top + row.bottom) * 500 / fixture.viewer->PageHeight());
+  fixture.Touch(10, y);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(0).value, "Serif");
+  fixture.Touch(20, y, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuText(0).value, "Sans");
+  fixture.Touch(10, y);
+  fixture.Touch(500, y, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
 }
 
 TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMenu) {

@@ -142,10 +142,10 @@ class MenuDrawer final {
     // drawn (MenuTap).
     MenuTap At(std::int32_t x, std::int32_t y) const noexcept;
 
-    // The first page starts at zero, and the last page has no following
-    // page. These indices also work before a first touch reveals the foot.
-    bool Paged() const noexcept { return first != 0 || after != 0; }
-    MenuTap Turn(Swipe swipe) const noexcept;
+    // Track edge swipes even in the startup library. It has no Back
+    // button, but a swipe there must not open a book.
+    MenuGestures Gestures() const noexcept { return {.paged = first != 0 || after != 0, .leftEdge = parts.count != 0}; }
+    MenuTap ForSwipe(Swipe swipe) const noexcept;
   };
 
   // Clears `panel` and draws the page of the list that `menu` shows into it.

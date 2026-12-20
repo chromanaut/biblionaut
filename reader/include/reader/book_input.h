@@ -47,10 +47,12 @@ class BookInput final {
   };
   [[nodiscard]] EdgeResult FollowEdge(const core::InputEvent& event) noexcept;
   void CancelEdge() noexcept { edge_ = Edge::kNone; }
-  // Track a possible page turn on a long menu. A tap to restart the
-  // panel always acts immediately.
+  // Resolve menu gestures before a touch can change a live control.
+  std::optional<MenuInput> FollowMenu(const core::InputEvent& event, MenuGestures gestures) noexcept {
+    return menuFinger_.Read(event, gestures);
+  }
   [[nodiscard]] std::optional<BookPress> Read(const core::InputEvent& event, bool onPage,
-                                              bool pagedMenu = false) noexcept;
+                                              Swipe swipe = Swipe::kNone) noexcept;
 
   bool Empty() const noexcept { return count_ == 0; }
   bool TouchNext() const noexcept { return !Empty() && waiting_[at_].touch; }

@@ -610,6 +610,12 @@ TEST(TextViewer, SwipesForSizeAndTypefaceAndClosesWithBackWithoutChangingThePage
   EXPECT_EQ(fixture.display.shown, page);
   EXPECT_EQ(fixture.viewer->Size(), 30);
   open();
+  touch(20, 160);
+  touch(400, 160, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.display.shown, page);
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  open();
   touch(500, 160);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 20);

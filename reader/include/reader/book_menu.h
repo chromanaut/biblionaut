@@ -183,7 +183,12 @@ class BookMenu final : private MenuSource {
   void Close() noexcept { menu_.Close(); }
   void ClosePage() noexcept { page_ = Page::kNone; }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
-  bool PagedList() const noexcept { return IsOpen() && page_ == Page::kNone && spots_.Paged(); }
+  MenuGestures Gestures() const noexcept {
+    if (!IsOpen()) {
+      return {};
+    }
+    return page_ == Page::kNone ? spots_.Gestures() : MenuGestures{.leftEdge = pageSpots_.back};
+  }
 
   // Records that a finger has touched the panel: from then on the menu is
   // drawn for a touch screen, with Back in its title bar, and with no mark

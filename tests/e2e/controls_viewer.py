@@ -107,12 +107,14 @@ def main() -> int:
 
         # Drag across both buttons, then tap them to adjust by one.
         presses = (f"1000:drag/500/{light}/1000/{light}:300,2000:drag/500/{light}/0/{light}:300,"
-                   f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/990/10")
-        lines = run_viewer(app, bn_trace, image, work, "finger", "t5", presses, 6)
+                   f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/990/10,"
+                   f"5400:drag/20/{warmth}/500/{warmth}:200")
+        lines = run_viewer(app, bn_trace, image, work, "finger", "t5", presses, 7)
         set_lines = [line for line in lines if " set to " in line or "back, to nothing" in line]
         expect(set_lines == ["controls: Light set to 100 by a finger", "controls: Light set to 0 by a finger",
                              "controls: Light set to 1 by a finger", "controls: Light set to 0 by a finger",
-                             "controls: Warmth set to 6 by a finger", "controls: back, to nothing"],
+                             "controls: Warmth set to 6 by a finger", "controls: back, to nothing",
+                             "controls: back, to nothing"],
                "the finger set:\n" + "\n".join(set_lines))
         shown = [(int(match.group(1)), int(match.group(2))) for match in map(SHOWN.match, lines) if match]
         expect(shown == [(50, 5), (100, 5), (0, 5), (1, 5), (0, 5), (0, 6)],

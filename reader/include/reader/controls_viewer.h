@@ -10,6 +10,7 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
+#include "reader/actions.h"
 #include "reader/controls.h"
 #include "reader/desk.h"
 #include "reader/glyph_panel.h"
@@ -128,6 +129,7 @@ class ControlsViewer final : public Screen {
                                   Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page_{sliders_, ControlPage::Select::kChange};  // As for a device without a row of buttons.
   RowSpots spots_;
+  MenuFinger finger_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the page drawn last.
 };
 

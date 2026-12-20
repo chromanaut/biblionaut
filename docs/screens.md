@@ -78,8 +78,10 @@ Confirm or a tap closes the previous book and starts storage again.
 The viewer reads the inserted card's settings, and the shell resumes its saved book or opens the library as at startup.
 
 In a library with multiple pages, swipe up for the next page or down for the previous page.
+To return to the open book, tap Back or swipe right from the left edge.
+When the library has no Back button, the same swipe does nothing.
 The library queues up to sixteen presses, taps or swipes while the panel refreshes.
-Each swipe turns one page without opening a book or wrapping around the list.
+Each vertical swipe turns one page without opening a book or wrapping around the list.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
 The library frees the names it listed and releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.

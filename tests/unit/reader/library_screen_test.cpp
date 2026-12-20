@@ -139,10 +139,28 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   const auto& parts = library.screen.Spots().parts;
   ASSERT_GE(parts.count, 2U);
   const auto y = (parts.rows[1].top + parts.rows[1].bottom) * 500 / library.desk.panel.PageHeight();
+  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = static_cast<std::uint16_t>(y)});
+  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = static_cast<std::uint16_t>(y)});
+  library.Settle();
+  ASSERT_FALSE(library.screen.Done());
   library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = static_cast<std::uint16_t>(y)});
   library.Settle();
   EXPECT_TRUE(library.screen.Done());
   EXPECT_EQ(library.screen.Chosen(), "Persuasion.EPUB");
+}
+
+TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
+  Library library;
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
+  library.screen.Enter(true, 8, true, false);
+  library.Settle();
+  ASSERT_TRUE(library.screen.Spots().parts.back);
+  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = 210});
+  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 600, .down = 220});
+  library.Settle();
+  ASSERT_TRUE(library.screen.Done());
+  EXPECT_FALSE(library.screen.Chosen());
 }
 
 TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {

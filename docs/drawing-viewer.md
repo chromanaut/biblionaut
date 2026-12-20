@@ -22,7 +22,7 @@ BN_STORAGE=card BN_DRAWINGS=1 ./build/window/app/desktop/biblionaut-desktop --wi
 On a touch screen, tap the left third for the previous picture and anywhere else for the next.
 Swipe down from the top edge and tap **Half refresh** or **Full refresh** to redraw the same picture.
 The menu uses built-in lettering so it works even without a fonts image.
-Tap **Back** at the top right to return to the picture.
+Tap **Back** at the top right or swipe right from the left edge to return to the picture.
 
 The viewer lists the folder at startup and continues on later turns if needed.
 Each turn reads at most 16 entries, including hidden files, folders and files the viewer skips.

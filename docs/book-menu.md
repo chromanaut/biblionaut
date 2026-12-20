@@ -123,7 +123,8 @@ Up and Down move the mark one entry for each press, and Right and Left a page of
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
 A tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list.
 On a long list such as Contents, swipe up for Next or down for Previous.
-Swipes stop at the first and last pages.
+Vertical swipes stop at the first and last pages.
+Wherever Back appears, including on Text and Light, swipe right from the left edge to do the same thing as tapping Back.
 A choice moves none of the rows of the Text page, so a second quick tap lands on the same row as the first.
 A swipe that started on the reading page can only open the menu.
 The menu logs the landing coordinates in thousandths of the page width and height and the action, for example `book: a touch at 990/20 in the menu: back` or `book: a swipe up from 500/600 in the menu: next items`.

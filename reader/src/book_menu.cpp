@@ -156,6 +156,11 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   if (press.bezelTap) {
     return Took::kNothing;  // A queued bezel tap has already reached the menu.
   }
+  if (press.swipe == Swipe::kRight && page_ != Page::kNone && pageSpots_.back) {
+    LogTouch(stream_, press, "in the menu", TapName(MenuTap::Kind::kBack));
+    page_ = Page::kNone;
+    return Took::kChanged;
+  }
   if (press.swipe != Swipe::kNone && (press.action == Action::kMenu || page_ != Page::kNone)) {
     // A swipe that opened the menu cannot also turn it. A queued list
     // swipe cannot act on a control that has since replaced the list.
@@ -182,7 +187,7 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   }
   Menu::Result result = Menu::Result::kNothing;
   if (press.touch) {
-    const MenuTap tap = press.swipe == Swipe::kNone ? TapAt(press.across, press.down) : spots_.Turn(press.swipe);
+    const MenuTap tap = press.swipe == Swipe::kNone ? TapAt(press.across, press.down) : spots_.ForSwipe(press.swipe);
     LogTouch(stream_, press, "in the menu", TapName(tap.kind), tap.kind == MenuTap::Kind::kItem ? tap.index + 1 : 0);
     result = menu_.Tap(tap);
   } else {

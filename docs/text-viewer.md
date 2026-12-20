@@ -24,7 +24,7 @@ tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -
 
 On a touch screen, tap the left third to go back a page and anywhere else to go forward.
 Swipe down from the top edge and tap **Size** to cycle sizes or **Typeface** to switch faces.
-Tap **Back** at the top right to return to the page unchanged.
+Tap **Back** at the top right or swipe right from the left edge to return to the page unchanged.
 
 The viewer keeps where each page it has shown begins, as a byte of a paragraph's text, which means the same place in any size or face.
 After a change of size or face, the viewer lays out the page shown again, starting with the line that holds the page's first word, and the page keeps its number.

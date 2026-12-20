@@ -196,7 +196,7 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
   if (sleep_ != SleepStage::kAwake || done_) {
     return;
   }
-  const auto input = finger_.Read(event, !down_ && spots_.Paged());
+  const auto input = finger_.Read(event, down_ ? MenuGestures{} : spots_.Gestures());
   if (!input || count_ == waiting_.size() ||
       (input->event.kind != core::InputEventKind::kTouch && ActionOf(input->event) == Action::kNone)) {
     return;
@@ -325,7 +325,7 @@ void LibraryScreen::Take(const MenuInput& input) noexcept {
   frame_.touch = frame_.touch || touch;
   Menu::Result result = Menu::Result::kNothing;
   if (input.swipe != Swipe::kNone) {
-    result = menu_.Tap(spots_.Turn(input.swipe));
+    result = menu_.Tap(spots_.ForSwipe(input.swipe));
   } else if (list_.MenuCount(0) == 0) {
     if (!touch && ActionOf(event) != Action::kSelect) {
       return;

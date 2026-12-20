@@ -76,16 +76,41 @@ TEST(Actions, AMenuTapKeepsItsLandingAndASidewaysDragChoosesNothing) {
   using enum InputEventKind;
   bn::reader::MenuFinger finger;
   const InputEvent start{.timeUs = 42, .kind = kTouch, .across = 500, .down = 400};
-  EXPECT_FALSE(finger.Read(start, true));
-  const auto tap = finger.Read({.kind = kTouchLift, .across = 510, .down = 499}, true);
+  EXPECT_FALSE(finger.Read(start, {.paged = true}));
+  const auto tap = finger.Read({.kind = kTouchLift, .across = 510, .down = 499}, {.paged = true});
   const auto result = tap.value_or(bn::reader::MenuInput{});
   EXPECT_EQ(result.swipe, bn::reader::Swipe::kNone);
   EXPECT_EQ(result.event.timeUs, 42U);
   EXPECT_EQ(result.event.down, 400U);
-  EXPECT_FALSE(finger.Read(start, true));
-  EXPECT_FALSE(finger.Read({.kind = kTouchMove, .across = 700, .down = 300}, true));
-  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 500, .down = 400}, true));
-  EXPECT_TRUE(finger.Read(start, false));
+  EXPECT_FALSE(finger.Read(start, {.paged = true}));
+  EXPECT_FALSE(finger.Read({.kind = kTouchMove, .across = 700, .down = 300}, {.paged = true}));
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 500, .down = 400}, {.paged = true}));
+  EXPECT_TRUE(finger.Read(start, {}));
+}
+
+TEST(Actions, DetectsARightwardSwipeOnlyFromTheLeftEdge) {
+  using enum InputEventKind;
+  using bn::reader::Swipe;
+  const bn::reader::MenuGestures both{.paged = true, .leftEdge = true};
+  bn::reader::MenuFinger finger;
+  const InputEvent start{.kind = kTouch, .across = 40, .down = 500};
+  EXPECT_FALSE(finger.Read(start, both));
+  EXPECT_FALSE(finger.Read({.kind = kTouchMove, .across = 139, .down = 505}, both));
+  const auto back = finger.Read({.kind = kTouchMove, .across = 140, .down = 510}, both);
+  EXPECT_EQ(back.value_or(bn::reader::MenuInput{}).swipe, Swipe::kRight);
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 800, .down = 510}, both));
+
+  EXPECT_FALSE(finger.Read(start, both));
+  const auto up = finger.Read({.kind = kTouchLift, .across = 150, .down = 300}, both);
+  EXPECT_EQ(up.value_or(bn::reader::MenuInput{}).swipe, Swipe::kUp);
+  EXPECT_FALSE(finger.Read(start, both));
+  EXPECT_FALSE(finger.Read({.kind = kTouchCancel}, both));
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 600, .down = 500}, both));
+
+  EXPECT_FALSE(finger.Read({.kind = kTouch, .across = 300, .down = 500}, both));
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 600, .down = 500}, both));
+  EXPECT_FALSE(finger.Read(start, {.paged = true}));
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 600, .down = 500}, {.paged = true}));
 }
 
 TEST(Actions, AreEachNamed) {

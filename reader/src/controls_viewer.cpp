@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "reader/actions.h"
 #include "reader/log_line.h"
 
 namespace bn::reader {
@@ -54,13 +55,20 @@ void ControlsViewer::Start() noexcept {
   dirty_ = true;
 }
 
-void ControlsViewer::OnInput(const core::InputEvent& event) noexcept {
+void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
     return;
   }
+  const auto gesture = finger_.Read(input, {.leftEdge = spots_.back});
+  if (!gesture) {
+    return;
+  }
+  const auto& event = gesture->event;
   ControlPage::Result result = ControlPage::Result::kNothing;
   const std::optional<std::size_t> held = page_.Held();
-  if (core::IsFinger(event.kind)) {
+  if (gesture->swipe == Swipe::kRight) {
+    result = ControlPage::Result::kLeft;
+  } else if (core::IsFinger(event.kind)) {
     if (!touched_) {
       touched_ = true;
       changed_ = true;  // The title bar gains Back.
@@ -68,6 +76,9 @@ void ControlsViewer::OnInput(const core::InputEvent& event) noexcept {
     const std::int32_t x = (std::int32_t{event.across} * desk_.panel.PageWidth()) / 1000;
     const std::int32_t y = (std::int32_t{event.down} * desk_.panel.PageHeight()) / 1000;
     result = page_.Finger(event, x, y, spots_);
+    if (input.kind == core::InputEventKind::kTouchLift && event.kind == core::InputEventKind::kTouch && page_.Held()) {
+      static_cast<void>(page_.Finger(input, x, y, spots_));
+    }
     if (event.kind == core::InputEventKind::kTouchLift && held) {
       LogSet(*held, "a finger");
     } else if (event.kind == core::InputEventKind::kTouch && result == ControlPage::Result::kChanged && !page_.Held()) {

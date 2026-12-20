@@ -346,17 +346,19 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
       tap.index = first + hit.row;
       break;
     case RowSpots::Part::kEarlier:
-      return Turn(Swipe::kDown);
+      return ForSwipe(Swipe::kDown);
     case RowSpots::Part::kLater:
-      return Turn(Swipe::kUp);
+      return ForSwipe(Swipe::kUp);
   }
   return tap;
 }
 
-MenuTap MenuDrawer::Spots::Turn(Swipe swipe) const noexcept {
+MenuTap MenuDrawer::Spots::ForSwipe(Swipe swipe) const noexcept {
   MenuTap tap{.list = list, .depth = depth};
   // Touch navigation stops at the ends, even though physical keys wrap.
-  if (swipe == Swipe::kUp && after != 0) {
+  if (swipe == Swipe::kRight && parts.back) {
+    tap.kind = MenuTap::Kind::kBack;
+  } else if (swipe == Swipe::kUp && after != 0) {
     tap.kind = MenuTap::Kind::kLater;
     tap.index = after;
   } else if (swipe == Swipe::kDown && first != 0) {

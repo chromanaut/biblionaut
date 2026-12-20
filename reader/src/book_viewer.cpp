@@ -456,10 +456,21 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (edge.consumed) {
     return;
   }
+  const auto gesture = input_.FollowMenu(event, menu_.Gestures());
+  if (!gesture) {
+    if (event.kind == core::InputEventKind::kTouch) {
+      restSinceUs_ = clock_.NowUs();
+      menu_.NoteTouch();
+    }
+    return;
+  }
   // A page of controls in the menu takes each event as it comes, once the panel
   // has shown the page and no press waits, so that a slider follows a finger
   // while the panel refreshes.
-  if (menu_.TakesEvents() && phase_ == Phase::kMenu && input_.Empty() && !recovery_.Down()) {
+  // A tap resolved on lift is already complete. Queue it like a swipe
+  // so it cannot start a drag that would wait forever for another lift.
+  if (menu_.TakesEvents() && phase_ == Phase::kMenu && input_.Empty() && !recovery_.Down() &&
+      gesture->event.kind == event.kind) {
     restSinceUs_ = clock_.NowUs();
     menu_.TakeEvent(event);
     return;
@@ -468,7 +479,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (touch || (event.kind == core::InputEventKind::kBezelTap && !menu_.IsOpen())) {
     menu_.NoteTouch();
   }
-  if (const auto press = input_.Read(event, !recovery_.Down() && !menu_.IsOpen(), menu_.PagedList())) {
+  if (const auto press = input_.Read(gesture->event, !recovery_.Down() && !menu_.IsOpen(), gesture->swipe)) {
     AddWaiting(*press);
   } else if (touch) {
     // A possible swipe delays an import from the moment the finger lands.

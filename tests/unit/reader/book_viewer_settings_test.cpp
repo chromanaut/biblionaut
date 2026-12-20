@@ -527,6 +527,35 @@ TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   EXPECT_TRUE(fixture.viewer->ShownPageSpots().back);
 }
 
+TEST(BookViewer, SwipingBackAcrossBrightnessDoesNotPressMinusOrDragTheSlider) {
+  bn::test::FakeLight light;
+  light.level = bn::core::LightAt(40);
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.TouchItem(2);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->LightOpen());
+  const auto row = fixture.viewer->ShownPageSpots().rows[0];
+  const int y = (row.top + row.bottom) / 2;
+  FingerAt(fixture, 1, y, InputEventKind::kTouch);
+  FingerAt(fixture, 2, y, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->LightShown(), 39);
+  const auto sets = light.sets.size();
+  FingerAt(fixture, 1, y, InputEventKind::kTouch);
+  FingerAt(fixture, row.to, y, InputEventKind::kTouchMove);
+  FingerAt(fixture, row.to, y, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(light.sets.size(), sets);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "39");
+}
+
 TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
   bn::test::FakeLight light;
   light.level = 300;

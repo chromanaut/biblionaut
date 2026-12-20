@@ -72,19 +72,25 @@ bool OnSwipeEdge(std::uint16_t down, const SwipeChoices& choices = {}) noexcept;
 bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t across, std::uint16_t down,
                 const SwipeChoices& choices = {}) noexcept;
 
-enum class Swipe : std::uint8_t { kNone, kUp, kDown };
+enum class Swipe : std::uint8_t { kNone, kUp, kDown, kRight };
 
-// A press or tap, or the landing and direction of a swipe on a paged list.
+struct MenuGestures {
+  bool paged = false;
+  bool leftEdge = false;
+};
+
+// A press or tap, or the landing and direction of a menu swipe.
 struct MenuInput {
   core::InputEvent event;
   Swipe swipe = Swipe::kNone;
 };
 
-// Wait for a tap or one vertical swipe on a paged list. Pass other input
-// through immediately, including taps on lists that fit on one page.
+// Paged lists accept vertical swipes. Track rightward swipes from the
+// left edge separately so that the menu can check for a visible Back
+// button. Other touches pass through immediately for live sliders.
 class MenuFinger final {
  public:
-  std::optional<MenuInput> Read(const core::InputEvent& event, bool paged) noexcept;
+  std::optional<MenuInput> Read(const core::InputEvent& event, MenuGestures gestures) noexcept;
   void Cancel() noexcept { landing_.reset(); }
 
  private:

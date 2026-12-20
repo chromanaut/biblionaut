@@ -11,7 +11,8 @@ namespace bn::reader {
 void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
               std::size_t item) noexcept {
   LogLine line;
-  line.Text(touch.swipe == Swipe::kUp     ? "book: a swipe up from "
+  line.Text(touch.swipe == Swipe::kRight  ? "book: a swipe right from "
+            : touch.swipe == Swipe::kUp   ? "book: a swipe up from "
             : touch.swipe == Swipe::kDown ? "book: a swipe down from "
                                           : "book: a touch at ")
       .Number(touch.across)
@@ -58,12 +59,7 @@ BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexc
   return {.consumed = true, .press = std::nullopt};
 }
 
-std::optional<BookPress> BookInput::Read(const core::InputEvent& input, bool onPage, bool pagedMenu) noexcept {
-  const auto gesture = menuFinger_.Read(input, pagedMenu);
-  if (!gesture) {
-    return std::nullopt;
-  }
-  const auto& event = gesture->event;
+std::optional<BookPress> BookInput::Read(const core::InputEvent& event, bool onPage, Swipe swipe) noexcept {
   if (event.kind == core::InputEventKind::kBezelTap) {
     if (!onPage) {
       return std::nullopt;
@@ -78,7 +74,7 @@ std::optional<BookPress> BookInput::Read(const core::InputEvent& input, bool onP
   const BookPress press = {.action = action,
                            .press = {.atUs = event.timeUs, .button = event.button},
                            .touch = touch,
-                           .swipe = gesture->swipe,
+                           .swipe = swipe,
                            .across = event.across,
                            .down = event.down};
   if (touch && onPage && OnSwipeEdge(event.down)) {

@@ -11,14 +11,17 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/trace.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "test_books.h"
+#include "trace_fakes.h"
 #include "viewer_fixture.h"
 
 // The place where the book viewer leaves a book, and the pages shown before.
@@ -36,6 +39,26 @@ using bn::test::viewer::EndsEarly;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::Short;
 using State = BookViewer::State;
+
+TEST(BookViewer, ProfilesPageWorkAndTheDeferredSaveOnlyAtLevelThree) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  bn::test::TraceFixture<1024> captured;
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.viewer->PlacesSaved(), 1U);
+
+  std::array<bn::core::TraceRecord, 1024> records{};
+  const auto events = std::span{records}.first(captured.tracer.Drain(records));
+  const auto count = [events](bn::core::SpanId id) {
+    return std::ranges::count(events, id, &bn::core::TraceRecord::id);
+  };
+  EXPECT_EQ(count(bn::reader::kSpanViewerDraw) > 0, BN_TRACE_LEVEL >= 3);
+  EXPECT_EQ(count(bn::reader::kSpanViewerPanel) > 0, BN_TRACE_LEVEL >= 3);
+  EXPECT_EQ(count(bn::reader::kSpanViewerSave), BN_TRACE_LEVEL >= 3 ? 1 : 0);
+}
 
 // ---- Where a book was left ----
 

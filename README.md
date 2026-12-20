@@ -119,6 +119,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Local checks and CI](docs/checks.md)
 - [Diagnostics, traces and crash reports](docs/diagnostics.md)
 - [Measuring application turns](docs/turn-timing.md)
+- [Timing work in the book viewer](docs/viewer-work-timing.md)
 - [Book viewer diagnostics](docs/viewer-diagnostics.md)
 - [Fuzz testing](docs/fuzzing.md)
 - [Testing with real books](docs/real-books.md)

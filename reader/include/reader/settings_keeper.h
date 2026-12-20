@@ -14,7 +14,7 @@ namespace bn::reader {
 // Keeps the reader's settings for the book viewer (reader/book_viewer.h), from
 // one run to the next (docs/settings.md): reads them from the card, decides
 // whether saving is safe and whether there is anything to save, and logs what
-// it did. The viewer decides when to read and when to save.
+// it did. The viewer reads them and ReadingProgress coordinates saves.
 //
 // It holds the settings that nothing else in the viewer holds: what the screen
 // shows while the device sleeps, the light's position and warmth, and whether

@@ -45,6 +45,7 @@ add_library(bn_reader STATIC
   src/pagination_key.cpp
   src/panel_recovery.cpp
   src/pattern_viewer.cpp
+  src/reading_progress.cpp
   src/row_spots.cpp
   src/screen_text.cpp
   src/settings_file.cpp

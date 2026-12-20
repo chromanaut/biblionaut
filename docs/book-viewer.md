@@ -296,6 +296,7 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 
 ## Where a book was left
 
+[Saving reading progress](reading-progress.md) describes how the viewer schedules a save after a page reaches the panel.
 The shelf keeps where each book was left, in a file on the card for each book ([The book shelf](book-shelf.md)), and does not save a place that is already the saved place.
 The viewer saves its settings at the same moments, if they changed ([The reader's settings](settings.md)).
 A page's place is where the page begins, and the viewer saves it:

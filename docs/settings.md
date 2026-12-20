@@ -22,7 +22,8 @@ A start after the device has slept is a fresh start, so without the settings eve
 
 ## When the viewer reads and saves them
 
-The viewer decides when to read and when to save the settings, and applies those it reads.
+The viewer decides when to read the settings and applies those it reads.
+[Reading progress](reading-progress.md) schedules saves and the viewer can request one immediately.
 `SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen, the light, its warmth and the vibration between saves, and logs what it did.
 
 At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.

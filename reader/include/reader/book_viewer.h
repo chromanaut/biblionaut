@@ -46,6 +46,7 @@
 #include "reader/page_preparation.h"
 #include "reader/page_route.h"
 #include "reader/panel_recovery.h"
+#include "reader/reading_progress.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/settings_keeper.h"
@@ -404,7 +405,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // How long the viewer shows a page before it saves the page's place: it does
   // not save each of the pages turned one after another, only the page where
   // the turning stops.
-  static constexpr std::uint64_t kSaveAfterUs = 500'000;
+  static constexpr std::uint64_t kSaveAfterUs = ReadingProgress::kSaveAfterUs;
   // How long after the last press or touch the application puts the device
   // to sleep by itself (SleepAfterUs()), unless SleepAfter() says otherwise.
   static constexpr std::uint64_t kSleepAfterUs = 600'000'000;
@@ -685,8 +686,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void OpenBook(std::string_view name) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
-  // Keeps the place of the page just shown, to save it kSaveAfterUs later.
-  void KeepPlace() noexcept;
   // Saves where the book was left and the settings, and begins showing the
   // screen that the reader chose for sleep (SleepScreenChosen()), once the
   // panel is at rest. For the band, where the list does not hold the page
@@ -699,11 +698,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
-  // The size, the typeface, the alignment and the book in force, for the
-  // settings to keep; and has the keeper save them, unless the viewer is on a
-  // tour or has no book listed.
-  ReaderSettings Settings() const;
-  void SaveSettings() noexcept;
   // Has the keeper read the settings, and applies their typeface, their
   // light, and their alignment, unless Justify() chose one. Returns them, or
   // nothing where none are saved, the card could not be read, or on a tour.
@@ -769,7 +763,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // After handling input and a due save, the same choice drives Tick and the
   // loop's decision to pause. A pending panel write keeps its place in line.
   RestWork NextRestWork(Goal& before, bool busy) const noexcept;
-  bool SavePending() const noexcept { return shelf_.PlaceKept() || settingsDue_; }
   // Whether the finder should lay out the page after the one shown ahead now.
   bool AheadWanted() const noexcept;
   // Whether the finder should lay out the page before the one shown ahead,
@@ -886,7 +879,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // While the panel is down: puts the device to sleep where sleep was asked,
   // or starts the panel again where a press asked, and requests the page that
   // the press shows.
-  void StartPanelAgain() noexcept;
+  void StartPanelAgain(std::uint64_t now) noexcept;
 
   // The menu. OpenMenu() opens it from the page shown, and begins finding the
   // entries of the table of contents, which ContentsStep() continues until
@@ -969,17 +962,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
 
-  // The books, the open book, and where each was left; and when the viewer
-  // saves the kept place of the page shown.
   BookShelf& shelf_;
-  std::uint64_t saveAtUs_ = 0;
-
-  // The reader's settings; and whether the viewer saves them at saveAtUs_,
-  // because it has shown a page since it last did, and they may have changed
-  // with it.
   SettingsKeeper& keeper_;
-  bool settingsDue_ = false;
-
+  ReadingProgress progress_{shelf_, keeper_, clock_};
   PanelRecovery recovery_;
 
   // The page that is shown or pending.

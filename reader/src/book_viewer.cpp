@@ -256,7 +256,7 @@ void BookViewer::RetryCard() noexcept {
   pressAsked_ = {};
   displayed_.ForgetCard();
   hasPage_ = false;
-  settingsDue_ = false;
+  progress_.ForgetCard();
   finder_.Close();
   contents_.Forget();
   memory_.Pictures().NoBook();
@@ -313,32 +313,10 @@ bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept 
   return true;
 }
 
-ReaderSettings BookViewer::Settings() const {
-  ReaderSettings settings;
-  const std::span<const std::uint16_t> steps = setting_.Steps();
-  const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), setting_.Size()) - steps.begin());
-  settings.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
-  settings.kind = choices_.kind;
-  settings.justification = choices_.justification;
-  if (!shelf_.Name().empty()) {
-    (void)settings.SetBook(shelf_.EpubPath());
-  }
-  return settings;
-}
-
-void BookViewer::SaveSettings() noexcept {
-  settingsDue_ = false;
-  // On a tour, and with no book chosen, the viewer keeps the settings as
-  // they are: they would name no book.
-  if (tour_ || state_ == State::kNotStarted || shelf_.Name().empty()) {
-    return;
-  }
-  keeper_.Save(Settings());
-}
-
 void BookViewer::SaveWhereLeft() noexcept {
-  shelf_.SavePlace();
-  SaveSettings();
+  if (!tour_ && state_ != State::kNotStarted) {
+    progress_.Save(setting_, choices_);
+  }
 }
 
 bool BookViewer::Choose() noexcept {
@@ -456,21 +434,6 @@ void BookViewer::BookOpened() noexcept {
     return;
   }
   Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
-}
-
-void BookViewer::KeepPlace() noexcept {
-  // The viewer does not save a page that the drawer could not draw as far as
-  // its first block, because its place is not known well enough. Nor does it
-  // save a page with nothing on it, or a note, which is not a place in the
-  // book.
-  if (tour_ || !displayed_.HasText() || !drawer_.SourceKnown() || !shelf_.Bundle().IsOpen()) {
-    return;
-  }
-  shelf_.KeepPlace(displayed_.Chapter(), displayed_.Page().first, drawer_.Source());
-  saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
-  // The page may be the first of another book, or laid out in another size,
-  // typeface or alignment.
-  settingsDue_ = true;
 }
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
@@ -926,7 +889,7 @@ bool BookViewer::Idle() const noexcept {
   // WorkWaiting covers runnable work. The panel is at rest here, so no
   // drawing can still be waiting on it. A deferred save prevents light
   // sleep even before its deadline. An import still in its delay does not.
-  return tourAsk_ == Asked::kNothing && !SavePending();
+  return tourAsk_ == Asked::kNothing && !progress_.Pending();
 }
 
 void BookViewer::Tick() noexcept {
@@ -945,7 +908,7 @@ void BookViewer::Tick() noexcept {
   }
   // With the panel down, the viewer waits for a press; an import continues.
   if (recovery_.Down() && phase_ == Phase::kIdle) {
-    StartPanelAgain();
+    StartPanelAgain(now);
     return;
   }
   TakeWaiting();
@@ -998,7 +961,7 @@ void BookViewer::Tick() noexcept {
       if ((!busy || panel_.WritingAhead()) && (TakeAskedAhead() || TakeAsked())) {
         return;
       }
-      if (!busy && SavePending() && now >= saveAtUs_) {
+      if (!busy && progress_.Due(now)) {
         SaveWhereLeft();
       }
       Goal before;
@@ -2062,7 +2025,9 @@ void BookViewer::Finished() noexcept {
   times_.ahead.reset();
   preparation_.PageShown();
   diagnostics_.Faces(desk_);
-  KeepPlace();
+  if (!tour_) {
+    progress_.Keep(displayed_, drawer_);
+  }
   phase_ = Phase::kIdle;
   if (tour_ && !tourDone_) {
     TourOn();
@@ -2448,7 +2413,7 @@ void BookViewer::PanelFailed() noexcept {
   phase_ = Phase::kIdle;
 }
 
-void BookViewer::StartPanelAgain() noexcept {
+void BookViewer::StartPanelAgain(std::uint64_t now) noexcept {
   if (sleep_.Requested()) {
     // The panel stopped its controller when it failed, so the device can
     // sleep as it is.
@@ -2463,7 +2428,7 @@ void BookViewer::StartPanelAgain() noexcept {
   }
   if (!recovery_.Requested()) {
     // The place of the page shown is saved when it is due, as at any other time.
-    if (shelf_.PlaceKept() && clock_.NowUs() >= saveAtUs_) {
+    if (progress_.Due(now)) {
       SaveWhereLeft();
     }
     return;

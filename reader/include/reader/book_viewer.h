@@ -45,6 +45,7 @@
 #include "reader/page_memory.h"
 #include "reader/page_preparation.h"
 #include "reader/page_route.h"
+#include "reader/panel_recovery.h"
 #include "reader/screen.h"
 #include "reader/settings_file.h"
 #include "reader/settings_keeper.h"
@@ -979,13 +980,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   SettingsKeeper& keeper_;
   bool settingsDue_ = false;
 
-  // The panel failed after the viewer started, and the viewer has not started
-  // it again; a press since asks the viewer to (restartPress_ is when, if it
-  // was not a press that waited), and the viewer then takes afterRestart_.
-  bool panelDown_ = false;
-  bool restartAsked_ = false;
-  GlyphPanel::Press restartPress_;
-  Asked afterRestart_ = Asked::kReturn;
+  PanelRecovery recovery_;
 
   // The page that is shown or pending.
   bool hasPage_ = false;

@@ -42,6 +42,7 @@ add_library(bn_reader STATIC
   src/page_pictures.cpp
   src/page_preparation.cpp
   src/page_route.cpp
+  src/panel_recovery.cpp
   src/pattern_viewer.cpp
   src/row_spots.cpp
   src/screen_text.cpp

@@ -20,9 +20,6 @@ constexpr gpio_num_t kPinLight = GPIO_NUM_11;
 constexpr std::uint32_t kLightHz = 1'000;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_10_BIT;
 constexpr std::uint32_t kFullDuty = (1U << 10U) - 1U;
-// The level at which the key turns the light on, if nothing has set it above
-// zero.
-constexpr std::uint16_t kFirstOn = 20;
 
 std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
   return (kFullDuty * std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
@@ -40,9 +37,7 @@ bool Drive(std::uint16_t thousandths) noexcept {
          ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0) == ESP_OK;
 }
 
-// The mutex that every change to the light holds. Neither task that changes
-// the light is an interrupt, and each holds the mutex only while it writes
-// the PWM's duty.
+// Each change holds this mutex while it writes the duty and records the level.
 class LightLock {
  public:
   bool Make() noexcept {
@@ -57,7 +52,7 @@ class LightLock {
   SemaphoreHandle_t handle_ = nullptr;
 };
 
-LightLevel level(kFirstOn);
+LightLevel level(core::kFirstLightLevel);
 LightLock lock;
 // Set at startup and cleared when the power port stops the light.
 std::atomic<bool> started{false};
@@ -69,6 +64,9 @@ class Light final : public core::Light {
     if (started.load(std::memory_order_acquire)) {
       static_cast<void>(level.Set(thousandths, lock, Drive));
     }
+  }
+  std::uint16_t Toggle() noexcept override {
+    return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
   }
   // The T5's light is warm only.
   bool HasWarmth() noexcept override { return false; }
@@ -106,13 +104,6 @@ bool StartT5Light(std::uint16_t thousandths) noexcept {
 }
 
 core::Light* T5Light() noexcept { return started.load(std::memory_order_acquire) ? &light : nullptr; }
-
-std::uint16_t ToggleT5Light() noexcept {
-  if (!started.load(std::memory_order_acquire)) {
-    return 0;
-  }
-  return level.Toggle(lock, Drive);
-}
 
 void StopT5Light() noexcept {
   if (started.exchange(false, std::memory_order_acq_rel)) {

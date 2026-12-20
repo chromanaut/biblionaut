@@ -55,8 +55,14 @@ enum class InputEventKind : std::uint8_t {
   kTouchMove = 4,    // It slid there: sent only while it is down, after kTouch.
   kTouchLift = 5,    // It lifted, last seen there.
   kTouchCancel = 6,  // Stop following the finger without completing a tap.
-  kBezelTap = 7,     // A clean press and release of the Home sensor below the page.
+  kBezelTap = 7,     // A short tap of the bezel or Menu key.
+  kBezelHold = 8,    // Menu/light key held for kHoldUs. Its release produces no tap.
 };
+
+// Only physical button events identify a Button.
+constexpr bool IsButton(InputEventKind kind) noexcept {
+  return kind == InputEventKind::kPress || kind == InputEventKind::kRelease || kind == InputEventKind::kHold;
+}
 
 // Whether `kind` is one of a finger's events.
 constexpr bool IsFinger(InputEventKind kind) noexcept {

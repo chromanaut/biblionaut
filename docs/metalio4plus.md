@@ -1,6 +1,6 @@
 # The Metalio E-Ink 4 Plus
 
-Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel and three keys.
+Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel and four side keys.
 Its panel, an E0470A14-AF, has no built-in controller: the processor generates every frame of a refresh itself, as on the T5 and the PaperS3 ([The T5](t5.md), [The PaperS3](papers3.md)), and a TPS65185 makes the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
@@ -49,17 +49,20 @@ While the TPS65185 sleeps, it leaves PWR_GOOD open, and the line reads high, as 
 
 ## The keys and the touch panel
 
-The keys on the case and those drawn below the page act as buttons (`hw/metalio4plus/input.cpp`):
+The uppermost button on the right side, above the volume rocker, is Menu.
+The [maker's pin map](https://github.com/CloudZao/Metalio-E-INK4-Plus#71-esp32-s31-gpio) calls it BOOT (GPIO61).
+The power button sits below the rocker.
+The firmware reads the side buttons separately from the three touch keys below the page (`hw/metalio4plus/input.cpp`).
 
 | Input | Button | On a page of a book |
 |---|---|---|
+| The top right key (GPIO61) | Menu | Click to open the menu or hold for 0.6 s to toggle the light |
 | The upper volume key | Up | The previous page |
 | The lower volume key | Down | The next page |
-| The power key | Power | Nothing yet |
+| The power key | Power | Hold to sleep |
 | Previous, drawn below the page | Up | The previous page |
 | Next, drawn below the page | Down | The next page |
 | Home, drawn below the page | Back | Back |
-| BOOT (GPIO61), inside the case | Confirm | The menu |
 
 The Metalio reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw/metalio4plus/touch.h`, `hw::TouchTrail`).
 Tap the left third for the previous page and anywhere else, including the middle, for the next page.
@@ -67,7 +70,9 @@ Swipe down from the top edge to open the [book menu](book-viewer.md), then tap a
 A finger that lands on a key drawn below the page holds that key until it lifts.
 Sliding between the page and the keys cannot start another action.
 
-The board has no pull-up of its own on BOOT, so the firmware turns on the chip's; without it, the pin floats low within a second.
+The firmware enables the chip's pull-up on GPIO61 because the board has none and the pin otherwise floats low within a second.
+The input timer waits for two matching readings and ignores a button held through startup (`hw/metalio4plus/menu_key.h`).
+The Menu button and the T5 face button use the same [tap and hold timing](panel-and-buttons.md#front-light-shortcuts).
 
 The volume keys and the power key each read low on the expander while they are pressed.
 A timer reads them every 5 ms, with the touch panel.
@@ -110,6 +115,7 @@ Each color's duty is its share of the level's 204 steps, rounded to the nearest 
 
 The light starts off, at half warmth, and the book viewer sets it to what its settings keep as it starts ([The light](book-menu.md#the-light)).
 The menu's Light page has a slider for the light's brightness and another for its warmth.
+To switch the light off or restore the last nonzero brightness, [hold Menu for 0.6 s](panel-and-buttons.md#front-light-shortcuts) or choose Turn light off or Turn light on in the top list.
 Only the loop sets the light, and the port's sleep turns it off in the same task, but each change holds a FreeRTOS mutex all the same (`hw::LightLevel`, `hw/light_level.h`).
 As the device goes to sleep, the port turns the light off and holds both pins low, on USB power as well ([Power](#power)).
 The LED PWM unit gives no output while the chip sleeps lightly, and the hold keeps each driver's enable at a known level meanwhile.
@@ -161,7 +167,7 @@ ESP-IDF's driver for the USB-Serial-JTAG unit then sent nothing more: it moves t
 So when a host connects after USB power returns, the timer writes one line straight into the unit, as the ROM writes, and the host's collecting it sets the driver going again.
 On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
-Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), and so does the application by itself when nobody uses the device ([Power](power.md#sleep-when-nobody-uses-the-device)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
+Holding Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), and so does the application by itself when nobody uses the device ([Power](power.md#sleep-when-nobody-uses-the-device)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
 It turns the front light off first ([The front light](#the-front-light)).
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):

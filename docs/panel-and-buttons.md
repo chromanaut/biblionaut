@@ -34,7 +34,7 @@ The buttons control the pattern as follows.
 | Up, Left | Shows the previous picture with a fast refresh |
 | Confirm | Shows the same picture again with a half refresh |
 | Back | Shows the same picture again with a full refresh |
-| Power | Held for 0.6 s, puts the device to sleep, on a device that can sleep (see Sleep, below) |
+| Power | Hold for 0.6 s to sleep on devices that support it ([Sleep](#sleep)) |
 
 On a touch screen, tap the left third for the previous picture and anywhere else for the next.
 Swipe down from the top edge and tap **Half refresh** or **Full refresh** to redraw the same picture.
@@ -178,6 +178,13 @@ The window build has one more test, `e2e.Window` (`ctest --preset window`).
 The test runs the application twice with the same scripted presses, once with its window and once without.
 The window runs on SDL's stand-in for a screen (the `dummy` video driver, which needs no screen).
 The test checks that the panel received the same pictures both times.
+
+## Front light shortcuts
+
+The [T5 face button](t5.md#the-buttons-and-touch) and the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) work the same way.
+A short press opens the book menu as soon as you release the button.
+Hold it for 0.6 s to [toggle the front light](book-menu.md#the-light) once, even with the menu open.
+Releasing the button after a hold leaves the menu alone.
 
 ## Sleep
 

@@ -7,7 +7,9 @@
 #include <optional>
 #include <tuple>
 
+#include "metalio4plus/menu_key.h"
 #include "metalio4plus/touch.h"
+#include "t5/touch.h"
 
 namespace {
 
@@ -73,6 +75,91 @@ TEST(TouchTurns, ClampsAPointPastThePanelToItsEdge) {
   EXPECT_EQ(PlaceOnPage(500, 900, frame).across, 1000);
   EXPECT_EQ(PlaceOnPage(500, 900, frame).down, 1000);
   EXPECT_EQ(PlaceOnPage(10, 10, TouchFrame{}).across, 0);
+}
+
+TEST(T5Touch, SendsTheMenuTapOnlyOnReleaseBeforeAHold) {
+  bn::hw::T5Touch touch;
+  const TouchReport key{.fresh = true, .key = true};
+  const TouchReport up{.fresh = true};
+  EXPECT_FALSE(touch.Read(key, {}, 0));
+  EXPECT_FALSE(touch.Read({}, {}, 5'000));
+  EXPECT_FALSE(touch.Read(key, {}, 200'000));
+  const InputEvent tap = touch.Read(up, {}, bn::core::kHoldUs - 1).value_or(InputEvent{});
+  EXPECT_EQ(tap.kind, InputEventKind::kBezelTap);
+  EXPECT_EQ(tap.timeUs, bn::core::kHoldUs - 1);
+  EXPECT_FALSE(touch.Read(up, {}, bn::core::kHoldUs));
+}
+
+TEST(T5Touch, SendsOneHoldAndNoTapEvenWhenTheKeyStaysDown) {
+  bn::hw::T5Touch touch;
+  const TouchReport key{.fresh = true, .key = true};
+  const TouchReport up{.fresh = true};
+  constexpr auto kHold = bn::core::kHoldUs;
+  EXPECT_FALSE(touch.Read(key, {}, 0));
+  EXPECT_FALSE(touch.Read(key, {}, kHold - 1));
+  const InputEvent hold = touch.Read(key, {}, kHold).value_or(InputEvent{});
+  EXPECT_EQ(hold.kind, InputEventKind::kBezelHold);
+  EXPECT_FALSE(touch.Read({}, {}, 2 * kHold));
+  EXPECT_FALSE(touch.Read(key, {}, 3 * kHold));
+  EXPECT_FALSE(touch.Read(up, {}, 4 * kHold));
+  EXPECT_FALSE(touch.Read(key, {}, 5 * kHold));
+  // A controller that only reports the two edges still distinguishes a hold.
+  EXPECT_EQ(touch.Read(up, {}, 6 * kHold).value_or(InputEvent{}).kind, InputEventKind::kBezelHold);
+}
+
+TEST(T5Touch, CrossingBetweenPageAndKeyDoesNotStartAnotherGesture) {
+  bn::hw::T5Touch touch;
+  const TouchReport key{.fresh = true, .key = true};
+  const TouchReport up{.fresh = true};
+  const TouchReport point{.fresh = true, .points = 1, .x = 100, .y = 200};
+  const TouchFrame frame{.xMax = 400, .yMax = 800};
+  EXPECT_FALSE(touch.Read(key, frame, 0));
+  EXPECT_FALSE(touch.Read(point, frame, 20'000));
+  EXPECT_FALSE(touch.Read(up, frame, 30'000));
+  const InputEvent down = touch.Read(point, frame, 40'000).value_or(InputEvent{});
+  EXPECT_EQ(down.kind, InputEventKind::kTouch);
+  EXPECT_EQ(down.across, 250);
+  EXPECT_EQ(touch.Read(key, frame, 50'000).value_or(InputEvent{}).kind, InputEventKind::kTouchCancel);
+  EXPECT_FALSE(touch.Read(key, frame, 850'000));
+  EXPECT_FALSE(touch.Read(up, frame, 900'000));
+}
+
+TEST(MetalioMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {
+  bn::hw::MetalioMenuKey menu;
+  EXPECT_FALSE(menu.Read(true, 0));
+  EXPECT_FALSE(menu.Read(true, bn::core::kHoldUs));
+  EXPECT_FALSE(menu.Read(false, 700'000));
+  EXPECT_FALSE(menu.Read(false, 705'000));
+  EXPECT_FALSE(menu.Read(true, 710'000));
+  EXPECT_FALSE(menu.Read(false, 715'000));
+  EXPECT_FALSE(menu.Read(false, 720'000));
+
+  EXPECT_FALSE(menu.Read(true, 800'000));
+  EXPECT_FALSE(menu.Read(true, 805'000));
+  // The release starts before the hold threshold and settles after it.
+  EXPECT_FALSE(menu.Read(false, 1'399'999));
+  const InputEvent tap = menu.Read(false, 1'405'000).value_or(InputEvent{});
+  EXPECT_EQ(tap.kind, InputEventKind::kBezelTap);
+  EXPECT_EQ(tap.timeUs, 1'399'999);
+  EXPECT_FALSE(menu.Read(false, 1'410'000));
+}
+
+TEST(MetalioMenuKey, HoldsOnceWithoutOpeningTheMenuAndAcceptsTheNextClick) {
+  bn::hw::MetalioMenuKey menu;
+  EXPECT_FALSE(menu.Read(false, 0));
+  EXPECT_FALSE(menu.Read(false, 5'000));
+  EXPECT_FALSE(menu.Read(true, 10'000));
+  EXPECT_FALSE(menu.Read(true, 15'000));
+  constexpr auto kHoldAt = 10'000 + bn::core::kHoldUs;
+  EXPECT_FALSE(menu.Read(true, kHoldAt - 1));
+  EXPECT_EQ(menu.Read(true, kHoldAt).value_or(InputEvent{}).kind, InputEventKind::kBezelHold);
+  EXPECT_FALSE(menu.Read(true, 2 * kHoldAt));
+  EXPECT_FALSE(menu.Read(false, 1'300'000));
+  EXPECT_FALSE(menu.Read(false, 1'305'000));
+  EXPECT_FALSE(menu.Read(true, 1'400'000));
+  EXPECT_FALSE(menu.Read(true, 1'405'000));
+  EXPECT_FALSE(menu.Read(false, 1'500'000));
+  EXPECT_EQ(menu.Read(false, 1'505'000).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
 }
 
 TEST(MetalioTouch, FollowsTheFingerFromTheTopThroughTheBottomOfThePage) {

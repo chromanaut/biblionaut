@@ -216,7 +216,10 @@ class BookMenu final : private MenuSource {
   // before it does anything else with those choices.
   void Apply() noexcept;
 
-  // Whether an event that a page of controls took as it came (TakeEvent()) has
+  // Follow a hardware shortcut while the list or brightness slider is visible.
+  void SyncLight() noexcept;
+
+  // Whether a shortcut or an event taken as it came (TakeEvent()) has
   // changed the menu since Draw(); a change that Take() returns does not
   // count here. And whether such a change is due to be drawn, which waits
   // until no finger holds a slider.
@@ -266,7 +269,7 @@ class BookMenu final : private MenuSource {
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each item of the top list is, where the book may have no table of
   // contents and the device no light or vibration motor.
-  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kVibration, kBooks, kSleepNow };
+  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kToggleLight, kVibration, kBooks, kSleepNow };
   TopItem TopItemAt(std::size_t index) const noexcept;
 
   // What a touch at `across` and `down`, in thousandths of the page, lands
@@ -330,6 +333,7 @@ class BookMenu final : private MenuSource {
   // and where Draw() drew them; and which of the Text page's the reader has
   // changed since the menu last passed the owner what it chose (Apply()).
   core::Light* light_ = nullptr;
+  std::uint16_t lightLevel_ = 0;
   Page page_ = Page::kNone;
   bool pageShown_ = false;
   bool pageHeldChange_ = false;

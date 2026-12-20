@@ -17,13 +17,23 @@ namespace {
 class SimLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return level_; }
-  void Set(std::uint16_t thousandths) noexcept override { level_ = std::min(thousandths, core::kLightWhole); }
+  void Set(std::uint16_t thousandths) noexcept override {
+    level_ = std::min(thousandths, core::kLightWhole);
+    if (level_ != 0) {
+      lastOn_ = level_;
+    }
+  }
+  std::uint16_t Toggle() noexcept override {
+    level_ = level_ == 0 ? lastOn_ : 0;
+    return level_;
+  }
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
 
  private:
   std::uint16_t level_ = 0;
+  std::uint16_t lastOn_ = core::kFirstLightLevel;
 };
 
 }  // namespace

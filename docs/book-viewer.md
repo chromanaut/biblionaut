@@ -31,14 +31,16 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 | Back | back | Does nothing | Goes up one list; from the top list, closes the menu |
 
 [Book input](book-input.md) keeps presses and taps in order until the viewer or its menu takes them.
-A button acts when it is pressed; holding it or releasing it does nothing more.
-The T5's two buttons act as Right and Left.
+The navigation buttons in the table act on press and do not repeat.
+The T5's two side buttons act as Right and Left.
 
 ### Touch controls
 
 The T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models support taps and swipes.
 Swipe down from the top edge to open the menu.
 On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the bottom bezel.
+Tap the [T5 face button](t5.md#the-buttons-and-touch) or the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) to open the menu on release.
+Hold the same button for 0.6 s to toggle the light.
 Tap a menu entry to select it or **Back** to return.
 
 | Where | Action |
@@ -924,6 +926,7 @@ The tests of the menu check that:
 - the sample on the Text page is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
 - the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
 - a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
+- a shortcut updates the light in the top list and on the brightness slider, and the next button press steps from the new level;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;
 - on a light of two colors, the page has Warmth under Brightness, a button sets the warmth and leaves the brightness alone, the settings keep it, a new start sets it, and a start on a device whose light has one color still keeps it;
@@ -991,7 +994,7 @@ One run shows the lines: its first page has as many lines as `bn-pages` puts on 
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, taps on the right and in the middle both turn forward and a tap on the left after each turns back.
-A drag down from the top opens a menu with six items, including Light and Sleep.
+A drag down from the top opens a menu with seven items, including Light, Turn light on and Sleep.
 A tap on Back closes it.
 Choosing Sleep on battery and waking the simulated T5 opens the book on the page shown before sleep.
 Choosing an entry of the contents that points to an id in the first chapter, and then one that points to the third document, shows the pages that `bn-pages contents` prints for those entries.

@@ -23,6 +23,7 @@
 #include "hw/plane_panel.h"
 #include "hw/trace_ids.h"
 #include "input_fakes.h"
+#include "light_fakes.h"
 #include "memory_fakes.h"
 #include "power_fakes.h"
 #include "reader/book_viewer.h"
@@ -441,6 +442,45 @@ TEST(App, StartsStorageAndReportsWhetherItStarted) {
   noCard.app.Start();
   noCard.RunFor(5'100'000);
   EXPECT_NE(noCard.Metrics().find("storage_ok=0["), std::string::npos) << noCard.Metrics();
+}
+
+TEST(App, ABezelHoldTogglesTheLightAndATapLeavesItAlone) {
+  using enum bn::core::InputEventKind;
+  bn::test::FakeLight light;
+  light.level = 317;
+  AppFixture fixture(light);
+  fixture.power.canSleep = true;
+  fixture.app.Start();
+  fixture.input.events.push_back({.kind = kBezelTap});
+  fixture.app.Tick();
+  EXPECT_TRUE(light.sets.empty());
+  fixture.input.events.push_back({.kind = kBezelHold});
+  fixture.app.Tick();
+  EXPECT_EQ(light.level, 0);
+  fixture.input.events.push_back({.kind = kBezelHold});
+  fixture.app.Tick();
+  EXPECT_EQ(light.sets, (std::vector<std::uint16_t>{0, 317}));
+  EXPECT_FALSE(fixture.app.Asleep());
+}
+
+TEST(App, TwoShortPowerPressesLeaveTheLightAloneAndAHoldStillSleeps) {
+  using enum bn::core::Button;
+  bn::test::FakeLight light;
+  AppFixture fixture(light);
+  fixture.power.canSleep = true;
+  fixture.app.Start();
+  fixture.input.Press(kPower, 0);
+  fixture.input.Release(kPower, 50'000);
+  fixture.input.Press(kPower, 100'000);
+  fixture.input.Release(kPower, 150'000);
+  fixture.RunFor(200'000);
+  EXPECT_TRUE(light.sets.empty());
+  EXPECT_FALSE(fixture.app.Asleep());
+  fixture.input.PressAndHold(kPower, 300'000);
+  fixture.input.Release(kPower, 950'000);
+  fixture.RunFor(1'000'000);
+  EXPECT_TRUE(light.sets.empty());
+  EXPECT_TRUE(fixture.app.Asleep());
 }
 
 TEST(App, PutsTheDeviceToSleepWhenPowerIsHeldAndNotWhenItIsPressed) {

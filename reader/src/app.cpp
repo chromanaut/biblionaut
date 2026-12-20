@@ -217,6 +217,8 @@ void App::Tick() noexcept {
     if (event.button == core::Button::kPower &&
         (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
       OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
+    } else if (event.kind == core::InputEventKind::kBezelHold && services_.light != nullptr && !sleepAsked_) {
+      services_.light->Toggle();
     }
     if (screen_ != nullptr) {
       screen_->OnInput(event);

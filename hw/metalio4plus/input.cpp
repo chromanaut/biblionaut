@@ -16,16 +16,16 @@
 #include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/menu_key.h"
 #include "metalio4plus/touch.h"
 
 // The E-Ink 4 Plus's input: its keys and its touch panel.
 //
 // The keys: the two volume keys turn the page, the upper one back (Up) and
-// the lower one forward (Down); the power key is Power; BOOT (GPIO61), which
-// is not one of the keys on the case, is Confirm, which opens the book
-// viewer's menu. The volume and power keys are on the expander's port 1
-// (metalio4plus/board.h), and each reads low while it is pressed, as BOOT
-// does.
+// the lower one forward (Down). The power key is Power. These three keys
+// read low on the expander's port 1 (metalio4plus/board.h). The separate
+// BOOT key (GPIO61) opens the book menu on a short press and toggles the
+// light on a hold, just like the T5 face button.
 //
 // The touch panel, an FT6336U, reports in the page's reading orientation,
 // as the maker's firmware reads it: x runs across the page to 684 and y down
@@ -173,14 +173,12 @@ class Metalio4PlusInput final : public PolledInput {
         reading |= core::ButtonBit(core::Button::kPower);
       }
     }
-    if (gpio_get_level(kPinBoot) == 0) {
-      reading |= core::ButtonBit(core::Button::kConfirm);
-    }
     return reading;
   }
 
   void Read(std::uint64_t now) noexcept override {
     core::ButtonSet reading = ReadKeys();
+    QueueFinger(menuKey_.Read(gpio_get_level(kPinBoot) == 0, now));
     ReadTouchPanel(now);
     buzz_.Tick(now, SetMetalio4PlusMotor);
     if (const auto key = finger_.Key()) {
@@ -191,6 +189,7 @@ class Metalio4PlusInput final : public PolledInput {
 
   // The touch panel, which Start() finds and only the timer's task reads.
   i2c_master_dev_handle_t touch_ = nullptr;
+  MetalioMenuKey menuKey_;
   MetalioTouch finger_;
   std::uint64_t lastTouchUs_ = 0;
   MotorPulse buzz_{kTouchBuzzUs};

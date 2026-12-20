@@ -2,7 +2,40 @@
 
 #include "reader/log_line.h"
 
+#if BN_TRACE_LEVEL >= 3
+#include "reader/trace_ids.h"
+#endif
+
 namespace bn::reader {
+
+#if BN_TRACE_LEVEL >= 3
+void ViewerDiagnostics::SampleMemory(std::string_view point) const noexcept {
+  if (probe_ == nullptr) {
+    return;
+  }
+  BN_TRACE_PROFILE_SCOPE(kSpanViewerMemory);
+  const auto report = [this, point](std::string_view heap, const core::HeapStats& stats) {
+    LogLine line;
+    line.Text("book: memory ")
+        .Text(point)
+        .Text(" ")
+        .Text(heap)
+        .Text(" free=")
+        .Number(stats.freeBytes)
+        .Text(" largest=")
+        .Number(stats.largestFreeBlock)
+        .Text(" low=")
+        .Number(stats.lowestFreeBytes);
+    stream_.SendText(line.View());
+  };
+  if (const auto heap = probe_->Heap()) {
+    report("heap", *heap);
+  }
+  if (const auto psram = probe_->Psram()) {
+    report("psram", *psram);
+  }
+}
+#endif
 
 void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t total, const PageTimes& elapsed) noexcept {
   if (pictures.EpubFound() && !epubSaid_) {

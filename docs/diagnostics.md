@@ -71,6 +71,8 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 [Summarizing trace timings](trace-summary.md) explains the per-boot tables from `bn-trace --summary`.
 
+[Measuring page memory on the X4](memory-transitions.md) covers heap samples around imports and recovery.
+
 ## Crash reports
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.

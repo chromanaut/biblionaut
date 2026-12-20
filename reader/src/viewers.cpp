@@ -86,6 +86,7 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   viewer->ShowBattery(&app.Battery());
   viewer->UseLight(device.light);
   viewer->UseHaptics(device.haptics);
+  viewer->ObserveMemory(device.memory);
   viewer->OfferSleep(device.power.WakeOnlyKey(), device.power.WakeOnPress());
   viewer->UseButtonRow(device.buttonRow);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));

@@ -5,6 +5,8 @@
 #include <optional>
 #include <string_view>
 
+#include "core/memory_probe.h"
+#include "core/trace.h"
 #include "core/trace_stream.h"
 #include "epub/import_reason.h"
 #include "reader/book_note.h"
@@ -17,8 +19,7 @@
 
 namespace bn::reader {
 
-// Reports what the viewer measured. Only the stream is retained
-// between calls. See docs/viewer-diagnostics.md.
+// Reports what the viewer measured. See docs/viewer-diagnostics.md.
 class ViewerDiagnostics final {
  public:
   explicit ViewerDiagnostics(core::TraceStream& stream) noexcept : stream_(stream) {}
@@ -43,6 +44,15 @@ class ViewerDiagnostics final {
     GlyphPanel::Press press{};
   };
 
+  // The device owns the probe. At lower trace levels skip even the call
+  // to sample, since reading the largest block walks the heap.
+  void ObserveMemory(core::MemoryProbe& probe) noexcept { probe_ = &probe; }
+#if BN_TRACE_LEVEL >= 3
+  void SampleMemory(std::string_view point) const noexcept;
+#else
+  void SampleMemory(std::string_view /*point*/) const noexcept {}
+#endif
+
   void NewBook() noexcept { epubSaid_ = false; }
   void Pictures(const PagePictures& pictures, std::uint32_t total, const PageTimes& elapsed) noexcept;
   void Shown(const Page& page, const PageTimes& elapsed, const PageFinder& finder, const PageDrawer& drawer,
@@ -51,6 +61,7 @@ class ViewerDiagnostics final {
 
  private:
   core::TraceStream& stream_;
+  core::MemoryProbe* probe_ = nullptr;
   std::size_t facesSaid_ = 0;
   bool epubSaid_ = false;
 };

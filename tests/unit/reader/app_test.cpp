@@ -603,6 +603,25 @@ TEST(App, AsksTheDeviceToSleepLightlyWhileTheBookViewerWaits) {
                                      "except on USB power and in the first minute"});
 }
 
+TEST(App, PassesTheDeviceProbeToTheBookViewerForProfiling) {
+  const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
+  AppFixture fixture;
+  fixture.fonts = bn::core::MemoryByteMap(image);
+  fixture.display.present = true;
+  fixture.display.Resize({.width = 240, .height = 400});
+  fixture.memory.psram = bn::core::HeapStats{.freeBytes = 90000, .largestFreeBlock = 50000, .lowestFreeBytes = 40000};
+  ASSERT_NE(bn::reader::ViewBook(fixture.app), nullptr);
+  fixture.app.Start();
+  const auto lines = fixture.Texts("book: memory ");
+  if (BN_TRACE_LEVEL >= 3) {
+    ASSERT_GE(lines.size(), 2U);
+    EXPECT_EQ(lines.front(), "book: memory before_allocate psram free=90000 largest=50000 low=40000");
+    EXPECT_EQ(lines.at(1), "book: memory allocated psram free=90000 largest=50000 low=40000");
+  } else {
+    EXPECT_TRUE(lines.empty());
+  }
+}
+
 TEST(App, KeepsTheDeviceAwakeOnUsbPowerAndInTheFirstMinute) {
   AppFixture fixture;
   fixture.power.external = false;

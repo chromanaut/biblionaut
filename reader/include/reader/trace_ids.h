@@ -104,7 +104,8 @@
   X(38, kSpanViewerImport, "viewer_import", "")                                \
   X(39, kSpanViewerSave, "viewer_save", "")                                    \
   X(40, kSpanViewerSleep, "viewer_sleep", "")                                  \
-  X(41, kSpanViewerContents, "viewer_contents", "")
+  X(41, kSpanViewerContents, "viewer_contents", "")                            \
+  X(42, kSpanViewerMemory, "viewer_memory", "")
 
 namespace bn::reader {
 

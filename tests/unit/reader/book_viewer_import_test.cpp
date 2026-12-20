@@ -12,8 +12,11 @@
 
 #include "bundle_builder.h"
 #include "core/block_file.h"
+#include "core/memory_probe.h"
+#include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
+#include "memory_fakes.h"
 #include "reader/book_importer.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
@@ -405,6 +408,28 @@ TEST(BookViewer, ShowsANoteAndRecordsNothingAboutAChapterWhenTheCardFailsTwoRead
   EXPECT_GE(notes, 1);
 }
 
+TEST(BookViewer, SamplesOnlyAvailableHeapsAroundTheLoanToAnImport) {
+  bn::test::FakeMemoryProbe probe;
+  probe.heap = bn::core::HeapStats{.freeBytes = 80000, .largestFreeBlock = 30000, .lowestFreeBytes = 20000};
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.viewer->ObserveMemory(probe);
+  fixture.Go(Button::kRight);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  std::vector<std::string> expected;
+  if (BN_TRACE_LEVEL >= 3) {
+    for (const std::string_view point :
+         {"before_release_pages", "after_release_pages", "importer_allocated", "before_restore", "restored"}) {
+      expected.push_back("book: memory " + std::string(point) + " heap free=80000 largest=30000 low=20000");
+    }
+  }
+  EXPECT_EQ(fixture.LinesThatBegin("book: memory "), expected);
+  EXPECT_EQ(probe.heapReads, static_cast<int>(expected.size()));
+}
+
 TEST(BookViewer, FreesItsPagesMemoryToImportWhenToldToGiveItUpAndShowsNoNoteForAQuickImport) {
   // The test calls GiveUpMemoryToImport(), as the application does on a device
   // where the importer does not fit beside the viewer.
@@ -465,6 +490,8 @@ TEST(BookViewer, ShowsTheImportNoteOnceTheImportHasTakenASecondWithItsPagesMemor
 }
 
 TEST(BookViewer, FreesAllItsMemoryAfterShowingTheNoteWhereTheImporterDoesNotFitBesideThePanel) {
+  bn::test::FakeMemoryProbe probe;
+  probe.heap = bn::core::HeapStats{.freeBytes = 30, .largestFreeBlock = 20, .lowestFreeBytes = 10};
   Fixture fixture;
   fixture.giveUpMemory = true;
   // A budget that no heap can provide, so that the importer fits neither
@@ -478,7 +505,17 @@ TEST(BookViewer, FreesAllItsMemoryAfterShowingTheNoteWhereTheImporterDoesNotFitB
   fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
   fixture.Start();
   fixture.Settle();
+  fixture.viewer->ObserveMemory(probe);
   fixture.Go(Button::kRight);
+  if (BN_TRACE_LEVEL >= 3) {
+    const auto lines = fixture.LinesThatBegin("book: memory ");
+    ASSERT_EQ(lines.size(), 8U);
+    EXPECT_TRUE(lines.at(2).starts_with("book: memory importer_failed "));
+    EXPECT_TRUE(lines.at(3).starts_with("book: memory before_release_all "));
+    EXPECT_TRUE(lines.at(4).starts_with("book: memory after_release_all "));
+    EXPECT_TRUE(lines.at(5).starts_with("book: memory retry_failed "));
+    EXPECT_TRUE(lines.back().starts_with("book: memory restored "));
+  }
   // The viewer frees its pages' memory and tries the importer beside the
   // panel; then shows the note at once, frees all its memory and tries
   // again; and then shows the note that there is not the memory.

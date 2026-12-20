@@ -144,7 +144,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 
 A change that needs more flash or RAM than `app/firmware/size-limits` allows raises the limit in that file, as the size check's message explains.
 
-On a pull request that changes nothing but Markdown files, CI checks only the documents and skips the jobs that build and test.
+For pull requests limited to Markdown files and PNGs under `docs/images/`, CI runs only the [documentation checks](docs/checks.md#how-ci-runs-the-checks).
 The only check required to merge a pull request is `CI passed`, the last job, which waits for all the others.
 A new job in `ci.yml` must go in that job's `needs`, or nothing waits for it (`docs/checks.md`).
 

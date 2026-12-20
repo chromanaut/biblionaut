@@ -1,6 +1,19 @@
 # Storage
 
-Code reaches files through three pieces of `core`:
+## Prepare an SD card
+
+Use a writable FAT card.
+Cards up to 32 GB typically ship with FAT, while larger cards often use exFAT, which the firmware cannot read.
+Back up the contents before reformatting a card as FAT32.
+
+Create `/books` at the root of the card and copy EPUB files directly into it.
+The [book viewer](book-viewer.md#files-on-the-card) creates `/.biblionaut` for its own files, including reading positions and settings.
+Leave room for the books it imports and the pictures it caches.
+For desktop simulation, set `BN_STORAGE` to a directory with the same layout.
+
+## File access
+
+Four parts of `core` handle file access.
 
 - `core/storage.h` is the bare interface that a hardware port implements: open, read and write at an offset, sync, the few calls that work on names, and directory listing.
   Every call except `Close()` and `CloseDirectory()` returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
@@ -30,8 +43,6 @@ Code reaches files through three pieces of `core`:
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
 The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3 and the Eegoread A4 each have a bus for the card alone, and the Metalio E-Ink 4 Plus's card is wired for SDMMC, whose wires the firmware drives as an SPI bus.
 `OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4 give it their pins.
-The firmware reads only FAT file systems, which cards of up to 32 GB ship with.
-A larger card ships with exFAT and must be formatted as FAT32 first.
 
 When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
 It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.

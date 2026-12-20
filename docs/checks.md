@@ -1,24 +1,15 @@
 # Checks
 
-CI (`.github/workflows/ci.yml`) runs all of these checks on every push to `main` and on every pull request, except a pull request that changes only Markdown files.
-No build or test reads a Markdown file, so such a pull request cannot change what they check.
-CI's first job, What changed, queries GitHub for the files that a pull request changes, and counts a renamed file under both its old and its new name.
-If a pull request changes only documents, CI skips the jobs that build and test, and checks only the documents (`tools/check-docs.py`, in the job Documents).
-A pull request needs one check to pass before it can be merged: `CI passed`.
-That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
-So a change can add, rename or skip a job without changing the rules for `main`.
-A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
-A new run of a pull request cancels the pull request's run that is still in progress.
-Closing or merging a pull request starts a run in which GitHub skips every job, so that run only cancels the run in progress.
-So the project's Mac ([CI's Macs](#cis-macs)) does not run jobs for a pull request that has already merged.
-A push to `main` does not cancel `main`'s run in progress, so every run that starts on `main` ends in a result, and the new run waits for it.
-GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
-When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
-To run the checks locally:
+## Run checks locally
+
+Run commands from the repository root.
+For Markdown changes, run `tools/check-docs.py` without arguments so it checks the two documentation indexes as well as the files.
+For code changes, start with the [host build](building.md#host-build).
+Configure the matching preset once before using a build command below, for example `cmake --preset host` or `cmake --preset host-release`.
 
 | Check | Command |
 |---|---|
-| Unit tests, with AddressSanitizer and UndefinedBehaviorSanitizer | `cmake --build --preset host && ctest --preset host` |
+| Host tests with sanitizers ([Windows differences](building.md#on-windows)) | `cmake --build --preset host && ctest --preset host` |
 | The same tests in the optimized build, without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | Both builds as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
@@ -35,6 +26,23 @@ To run the checks locally:
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
+
+## How CI runs the checks
+
+CI (`.github/workflows/ci.yml`) runs all checks on every push to `main`.
+For pull requests, the **What changed** job queries GitHub for the changed paths and checks both names of each renamed file.
+If every path ends in `.md` or names a `.png` file under `docs/images/`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds and tests.
+Any other path triggers the full suite.
+A pull request needs one check to pass before it can be merged: `CI passed`.
+That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
+So a change can add, rename or skip a job without changing the rules for `main`.
+A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
+A new run of a pull request cancels the pull request's run that is still in progress.
+Closing or merging a pull request starts a run in which GitHub skips every job, so that run only cancels the run in progress.
+So the project's Mac ([CI's Macs](#cis-macs)) does not run jobs for a pull request that has already merged.
+A push to `main` does not cancel `main`'s run in progress, so every run that starts on `main` ends in a result, and the new run waits for it.
+GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
+When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 
 CI builds the firmware in six parallel jobs.
 

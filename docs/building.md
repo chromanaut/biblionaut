@@ -1,22 +1,58 @@
 # Building
 
+Choose a build from the repository root.
+
+| Goal | Start here |
+|---|---|
+| Read a sample EPUB without hardware | [Desktop walkthrough](../README.md#try-it-on-your-desktop) or [Windows instructions](#on-windows) |
+| Run tests or build command-line tools | [Host build](#host-build) |
+| Read books on a device | [Install the reader on an X4 or X3](#install-the-reader-on-an-x4-or-x3) or [other boards](#other-boards) |
+| Test hardware or measure performance | [Device build](#device-build) and [firmware options](#firmwares-that-check-one-thing) |
+
 ## Host build
 
-The host build needs CMake 3.25 or later, Ninja, a C++23 compiler and a C compiler.
-When CMake configures, it downloads five things and checks each one against a hash:
+Install CMake 3.25 or newer, Ninja, a C++23 compiler and a C compiler.
+The build needs zlib and an internet connection for the initial downloads.
+On Linux, install the zlib development package (`zlib1g-dev` on Ubuntu).
+On macOS, the system provides zlib.
+The Windows build downloads it.
+Install Python 3 to run the end-to-end tests.
 
-- expat, the XML parser, which is written in C and is the reason the build needs a C compiler;
-- TeX's American English hyphenation patterns, which the build turns into a table ([Hyphenation](hyphenation.md));
-- FreeType, which draws the glyphs for `bn-font` ([Fonts](fonts.md));
-- GoogleTest;
-- for the `bn-font` tests, the Courier Prime font files.
+```sh
+cmake --preset host
+cmake --build --preset host
+ctest --preset host
+```
+
+The `host` preset builds a debug executable with AddressSanitizer and, outside MSVC, UndefinedBehaviorSanitizer.
+Run `./build/host/app/desktop/biblionaut-desktop` for a startup check.
+It prints the version and exits.
+Use [the window preset](panel-and-buttons.md#a-window-on-the-desktop) for an interactive display or [script buttons and save panel images](panel-and-buttons.md#desktop-simulation) for a headless run.
+
+For an optimized build without sanitizers, substitute `host-release` for `host` in all three commands.
+It runs the same tests and more closely matches the firmware build.
+
+`BN_TRACE_LEVEL` sets how much timing data to collect.
+Choose `0` for none, `1` for top-level spans or `2` for all spans (the default).
+Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
+
+### Dependencies and downloads
+
+CMake verifies each download against a pinned hash.
+The default host configuration fetches these dependencies.
+
+- Expat, the XML parser written in C
+- Unicode character data for [combining marks](mark-composer.md) and [case conversion](text-caser.md)
+- TeX’s American English [hyphenation patterns](hyphenation.md)
+- FreeType, which draws glyphs for [`bn-font`](fonts.md)
+- GoogleTest, Unicode normalization tests and Courier Prime fonts for the tests
 
 A build with tests downloads two more font files when it builds, not when it configures, for the kerning tests.
 A build downloads the fonts of a fonts image only when it makes that image (see [The presets](fonts.md#the-presets)).
-The tests also link zlib: they check the inflater against it and make their ZIP files with it.
-`bn-font` links it too, to report how much space a fonts image would take compressed.
-On macOS zlib is part of the system, and on Linux it comes from the `zlib1g-dev` package; Windows has none, so the build downloads it with the rest (`third_party/zlib`).
-Most of the end-to-end tests run only if CMake finds Python 3, and one of them makes more of its test files if a `zip` command is present.
+The tests use zlib to check the inflater and create ZIP files.
+`bn-font` uses it to estimate the compressed size of a fonts image.
+CMake skips most end-to-end tests if it cannot find Python 3.
+One test generates extra cases if it finds a `zip` command.
 A build of the desktop application with its window also downloads SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
 The build keeps everything it downloads in `.downloads/` at the top of the checkout, which git ignores, in a folder named for each file's SHA-256 (`cmake/BnDownload.cmake`).
@@ -27,19 +63,6 @@ The build checks a file against its hash every time it uses the file from there,
 If a download fails, the build tries it up to five times in all, waiting 30 seconds in total between the attempts, before it gives up and reports why: now and then a server answers with an error, or a transfer is cut short.
 CI keeps the folder from one run to the next ([CI's downloads](checks.md#cis-downloads)).
 
-```
-cmake --preset host
-cmake --build --preset host
-ctest --preset host
-./build/host/app/desktop/biblionaut-desktop
-```
-
-The `host` preset is a debug build with AddressSanitizer and UndefinedBehaviorSanitizer.
-`host-release` is optimized, has no sanitizers, and has the same tests (`cmake --preset host-release`, and so on); of the two, it is closer to how the firmware is compiled.
-
-`BN_TRACE_LEVEL` sets how much timing trace the build compiles in: `0` for none, `1` for top-level spans only, `2` (the default) for everything.
-Pass it at configure time, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
-
 ### On Windows
 
 On Windows, the host build runs on Windows itself and uses Visual Studio's compiler, MSVC.
@@ -49,18 +72,28 @@ It needs:
 - Python 3, for the end-to-end tests;
 - Git, which Git for Windows provides, as do some programs that work with Git.
 
-The commands are the same.
-Type them in the prompt that provides the compiler for the computer's own processor: the "x64 Native Tools Command Prompt for VS", or, on a computer with an ARM processor, the "ARM64 Native Tools Command Prompt for VS".
-Both are among Visual Studio's shortcuts.
-A Developer PowerShell or Developer Command Prompt provides the compiler for 32-bit Windows by default, and the build rejects that compiler.
+Open the **x64 Native Tools Command Prompt for VS** or, on ARM, the **ARM64 Native Tools Command Prompt for VS**.
+Both appear in the Visual Studio shortcuts.
+The default Developer PowerShell and Developer Command Prompt select a 32-bit compiler that the build rejects.
 An x64 build on an ARM computer runs, but under Windows' emulation, where AddressSanitizer does not work: every program built with it stops as soon as it starts.
 
+To read the sample book, run these commands in that prompt from the repository root.
+
+```bat
+cmake --preset window
+cmake --build build/window --target biblionaut-desktop fonts
+if not exist build\demo-card\books mkdir build\demo-card\books
+copy /Y corpus\gutenberg\pg28885-images-3.epub build\demo-card\books\Alice.epub
+set "BN_STORAGE=build/demo-card"
+set "BN_BOOK=build/window/fonts/fonts.bnfn"
+.\build\window\app\desktop\biblionaut-desktop.exe --window
 ```
-cmake --preset host
-cmake --build --preset host
-ctest --preset host
-.\build\host\app\desktop\biblionaut-desktop.exe
-```
+
+Press **Enter** to open *Alice* and **Down** to turn a page.
+See [controls](book-viewer.md#controls) for navigation.
+The two variables apply to the current prompt.
+Open a fresh prompt for the [host build and tests](#host-build) or clear them with `set BN_BOOK=` and `set BN_STORAGE=`.
+Run `.\build\host\app\desktop\biblionaut-desktop.exe` for the startup check.
 
 MSVC has AddressSanitizer but no undefined-behavior sanitizer, so the `host` and `window` presets check less on Windows than elsewhere.
 `cmake --preset window -DBN_SANITIZE=OFF` configures the window's build without AddressSanitizer.
@@ -131,14 +164,71 @@ The device keeps running meanwhile.
 In WSL, make a fonts image with the `host-release` preset's `bn-font` (`cmake --build --preset host-release --target fonts`), which takes under a minute.
 The `host` preset's `bn-font`, which GCC builds with both sanitizers, runs for more than half an hour.
 
+## Install the reader on an X4 or X3
+
+These instructions cover the original Xteink X4 and the X3 with a UC8253 controller.
+Check [device compatibility](devices.md) first, especially for the X4 Classic, X4 Pro and later X3 panels.
+For a different board, follow [Other boards](#other-boards).
+
+**Flashing replaces the existing firmware, bootloader and partition table.**
+You can build both files and try the [desktop reader](../README.md#try-it-on-your-desktop) without connecting a device.
+
+### Prepare the card and build
+
+Use a writable [FAT card](storage.md#prepare-an-sd-card).
+Create a folder called `books` at its root and copy EPUBs directly into it.
+Leave the EPUBs there so the viewer can load illustrations and rebuild its cache.
+
+On macOS or Linux, install the [host prerequisites](#host-build) and run the following from the repository root.
+On Windows, use [WSL with USB access](#in-wsl).
+The first command installs ESP-IDF and its compilers once under `.esp/` and downloads a few gigabytes.
+
+```sh
+tools/setup-idf.sh
+cmake --preset host-release
+cmake --build --preset host-release --target fonts
+tools/idf -DBN_BOOK_VIEWER=ON build
+```
+
+The `fonts` target builds a [fonts image](fonts.md#the-presets) on your computer.
+The firmware reads this file from a separate flash partition.
+The same firmware detects the X4 or X3 at startup.
+
+### Flash the firmware and fonts
+
+Connect the reader over USB and run `tools/device-port --list`.
+Identify the intended device and replace `PORT` in both commands with its serial port from the last column.
+You can also use a [configured device name](#which-device) instead of a port.
+
+```sh
+tools/idf -p PORT -DBN_BOOK_VIEWER=ON flash
+tools/idf -p PORT -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn" fonts-flash
+```
+
+Start the reader with the card inserted.
+The first launch opens the library.
+Press **Confirm** to open a book, **Down** to turn a page and **Confirm** again to open the [menu](book-viewer.md#the-menu).
+If you see a test pattern or an empty library, check [troubleshooting](book-viewer.md#troubleshooting).
+
+A normal firmware update leaves the [fonts partition](fonts.md#fonts-on-a-device) intact.
+Repeat the fonts step when you change the fonts image.
+
 ## Device build
 
-The firmware builds with ESP-IDF.
-A setup script installs the pinned version and its compiler into `.esp/` inside this repository (a download of a few gigabytes, which git ignores); it installs nothing anywhere else.
+For a firmware development build, install ESP-IDF once with `tools/setup-idf.sh`.
+The script installs the pinned version and compilers locally in `.esp/`, which Git ignores.
+A fresh build shows the test pattern by default.
+CMake remembers viewer and check options in the build directory.
+To switch back from reading books, run `tools/idf -DBN_BOOK_VIEWER=OFF build`.
 
-```
-tools/setup-idf.sh          # once
+```sh
 tools/idf build
+```
+
+To flash this build and open the monitor, [configure the device name](#which-device) first.
+Flashing replaces the current firmware, bootloader and partition table.
+
+```sh
 tools/idf --device x4 flash monitor
 ```
 
@@ -231,9 +321,25 @@ The trace records a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
 
 ### Other boards
 
-Each firmware build targets one board, which `BN_BOARD` names.
-The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)), `papers3`, for M5Stack's PaperS3 (an ESP32-S3, [The PaperS3](papers3.md)), `metalio4plus`, for Metalio's E-Ink 4 Plus (an ESP32-S31, [The Metalio E-Ink 4 Plus](metalio4plus.md)), or `eegoreada4`, for Eegoread's A4 and A4 Lite (an ESP32-S3, [The Eegoread A4 and A4 Lite](eegoreada4.md)).
-The board selects the chip, and which of the hardware layer's directories the firmware includes (`app/firmware/components/bn_hw`).
+Use `--board` to select the firmware target and `--device` or `-p` to select the USB port.
+The default target is `xteink`.
+Use the same [card preparation and host tools](#prepare-the-card-and-build) as the X4, then select your board for the firmware build.
+For reading, add `-DBN_BOOK_VIEWER=ON` and any required panel option to the build command.
+Use the same `--board` for every `tools/idf` command, including `flash` and [`fonts-flash`](fonts.md#fonts-on-a-device).
+
+| Board | Target | Panel option for reading |
+|---|---|---|
+| Xteink X4 and X3 (ESP32-C3) | `xteink` | Built in |
+| [LilyGo T5 S3 Pro Lite](t5.md) (ESP32-S3) | `t5` | `-DBN_T5_PANEL=ON` |
+| [M5Stack PaperS3](papers3.md) (ESP32-S3) | `papers3` | `-DBN_PAPERS3_PANEL=ON` |
+| [Metalio E-Ink 4 Plus](metalio4plus.md) (ESP32-S31) | `metalio4plus` | `-DBN_METALIO4PLUS_PANEL=ON` |
+| [Eegoread A4 and A4 Lite](eegoreada4.md) (ESP32-S3) | `eegoreada4` | Built in |
+
+**Flash a T5, PaperS3 or Metalio firmware that drives the panel only while the owner watches the panel.**
+Read the board’s panel instructions before enabling it.
+
+The board selects the chip and hardware drivers (`app/firmware/components/bn_hw`).
+The following example builds the default T5 firmware for hardware checks.
 `tools/idf --board t5` builds the T5 firmware in its own directory, `app/firmware/build-t5`, and keeps its settings there, because ESP-IDF keeps one chip's settings in a build directory and rejects another chip's:
 
 ```
@@ -242,7 +348,6 @@ tools/idf --board t5 --device t5 flash
 tools/check-firmware-size.py app/firmware/build-t5
 ```
 
-The board selects the build, and the device selects the port.
 Pass the build's directory to the checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-size.py`), and to `tools/measure-size.py` with `--build`.
 Build switches go after `--board`, as they go after `tools/idf` without it.
 The Eegoread A4 and A4 Lite build also needs [LLVM with the SPARC target](eegoreada4.md#touch) to assemble the touch controller program.
@@ -285,7 +390,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
 | `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [The text viewer](text-viewer.md) |
 | `-DBN_CONTROLS_VIEWER=ON` | Shows a page of sliders that set nothing, in the faces of the fonts image in the fonts partition | [Controls](controls.md) |
-| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts image in the fonts partition | [The book viewer](book-viewer.md) |
+| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).

@@ -123,3 +123,32 @@ It uses the tools, the fonts that the tests download and the table for American 
 `--tools` names another build, and `--pages`, `--bundle`, `--font`, `--noto`, `--courier` and `--table` each name one of those things.
 It creates the bundles, the fonts image and the pages in a temporary folder, which it deletes if every page matches the baseline, or in the folder that `--work` names, which it empties first.
 In the debug build with sanitizers, a run takes about ten seconds.
+
+## README previews
+
+The [README](../README.md) shows the first page of “Down the Rabbit-Hole” from Lewis Carroll’s *Alice’s Adventures in Wonderland* and the reader’s Text menu.
+The [edition in the test corpus](../corpus/README.md#from-project-gutenberg) includes illustrations by Arthur Rackham.
+Both images use the X4 dimensions and the default Noto preset.
+The [page command](pages.md#drawing-a-page) omits the header and footer, and the [screen command](pages.md#drawing-a-screen) supplies sample text for the menu.
+
+Run these commands from the repository root to reproduce the images with the default window configuration.
+
+```sh
+cmake --preset window
+cmake --build build/window --target fonts bn-bundle bn-pages
+mkdir -p build/previews
+cp corpus/gutenberg/pg28885-images-3.epub build/previews/Alice.epub
+bundle=./build/window/tools/bundle/bn-bundle
+pages=./build/window/tools/pages/bn-pages
+fonts=build/window/fonts/fonts.bnfn
+table=build/window/parts/third_party/hyph-en-us/american_english.bnhy
+"$bundle" make build/previews/Alice.epub build/previews/Alice.bundle
+"$bundle" import build/previews/Alice.epub build/previews/Alice.bundle 2
+"$pages" page build/previews/Alice.bundle 2 start --fonts "$fonts" \
+  --table "$table" --size 26 --justify justified --margin 16 --image build/previews/alice.png
+"$pages" screen menu-text --fonts "$fonts" \
+  --table "$table" --size 26 --justify justified --margin 16 --image build/previews/text.png
+```
+
+Compare the results in `build/previews/` with the files in [`docs/images/`](images/).
+These examples are independent of the test baselines.

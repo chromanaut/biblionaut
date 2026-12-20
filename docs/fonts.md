@@ -1,12 +1,18 @@
 # Fonts
 
-The firmware does not read font files.
-`bn-font`, on the computer that builds, rasterizes every face the firmware draws text in, at every size the firmware draws it, ahead of time.
-It writes the result as one contiguous block of bytes, the fonts image, which the firmware reads in place.
-On the device, the image is in the flash partition called `fonts` (see "Fonts on a device", below), and the firmware maps it into the processor's address space one face at a time.
-On the desktop, the image is a file that the application reads into memory.
-The application uses the image in two of its screens: one that shows a text file for trying out faces ([The text viewer](text-viewer.md)), and one that shows books ([The book viewer](book-viewer.md)).
-The rest of this document describes the image, the program that makes it, the code that reads it, and the measure that lays out text with it.
+The reader uses a **fonts image**, a single file that contains glyphs at the sizes the reader offers.
+The desktop reads this file into memory.
+On a device, the firmware maps one face at a time from the `fonts` partition in flash.
+
+- To try the reader, follow the [desktop walkthrough](../README.md#try-it-on-your-desktop).
+- To choose typefaces, start with the [built-in presets](#the-presets) or [make a custom image](#making-the-image).
+- To install an image, see [fonts on a device](#fonts-on-a-device) or the [complete X4 and X3 setup](building.md#install-the-reader-on-an-x4-or-x3).
+
+## What the image contains
+
+The host tool `bn-font` rasterizes each face at every requested size before the reader starts.
+The firmware reads the resulting bytes directly, so it needs no font file parser.
+The [text viewer](text-viewer.md), [book viewer](book-viewer.md) and [controls viewer](controls.md#the-controls-viewer) use the image.
 
 A face is one role (serif, sans, monospace, or the fallback for characters the others lack), one style (regular, italic, bold, bold italic) and one size in pixels.
 It holds its metrics, a table that maps code points to glyphs, a record for each glyph, and the glyphs' bitmaps (which `bn-font` calls pictures).
@@ -330,6 +336,7 @@ The build downloads their font files from their makers' repositories, at a commi
 It downloads them when an image is requested, not when the build is configured:
 
 ```
+cmake --preset host
 cmake --build --preset host --target fonts      # writes build/host/fonts/fonts.bnfn
 ```
 
@@ -726,23 +733,18 @@ There are two fuzz targets ([Fuzzing](fuzzing.md)): `outline`, for the outline r
 
 ## Fonts on a device
 
-The firmware's fonts occupy their own flash partition, and the firmware reads them in place through the processor's mapping of flash into its address space.
-The firmware's partition table (`app/firmware/partitions.csv`) has an app partition of nearly 2 MB and, after it, a 14 MB data partition, `fonts`.
-The firmware has no second app partition to install updates into, because it is updated over USB, and it uses under half of the app partition it has ([The firmware's size](checks.md#the-firmwares-size)).
-So the `fonts` partition occupies the rest of the flash, which every preset above needs to fit every face and character it requests.
-Flashing a firmware writes the partition table and leaves the `fonts` partition unchanged: an image is several megabytes, and it stays in place from one firmware to the next.
-A separate build target writes the image, from a file that `bn-font` made:
+Flashing the firmware installs its partition table and leaves the fonts image unchanged.
+The table in `app/firmware/partitions.csv` reserves nearly 2 MB for one application and 14 MB for fonts.
+The firmware updates over USB, so it uses the remaining space for fonts instead of a second application slot.
 
-```
+For a first installation, follow the [firmware and fonts instructions](building.md#install-the-reader-on-an-x4-or-x3).
+To replace just the fonts on an X4 that already runs Biblionaut, use its [configured name](building.md#which-device) or substitute `-p PORT` for `--device x4`.
+For [other boards](building.md#other-boards), include the matching `--board` option.
+
+```sh
+cmake --preset host-release
 cmake --build --preset host-release --target fonts
-tools/idf --device x4 -DBN_FONTS_IMAGE=$PWD/build/host-release/fonts/fonts.bnfn fonts-flash
-```
-
-```
--- The fonts image: 10144822 bytes of the partition's 12582912.
-...
-Wrote 10144824 bytes (3666908 compressed) at 0x00400000 in 56.5 seconds (1435.5 kbit/s).
-Hash of data verified.
+tools/idf --device x4 -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn" fonts-flash
 ```
 
 The build rejects a file that is not a fonts image, or one larger than the partition, before it writes anything.

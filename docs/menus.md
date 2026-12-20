@@ -16,7 +16,9 @@ On an X4 or an X3:
 
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
 The X4 and the X3 have Back, Confirm, Left and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
-On the T5, PaperS3 and Metalio E-Ink 4 Plus, whose touch panels report where a finger lands, a touch on a page of a book produces an action by where it lands (`reader::PageTouchAction()`, [The book viewer](book-viewer.md)), a finger that slides down from the top of the page opens the menu (`reader::SwipedDown()`), and a touch in a menu acts on what it lands on (below).
+On the T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models, a tap on a book page selects an action by position (`reader::PageTouchAction()`).
+A downward swipe from the top opens the menu (`reader::SwipedDown()`).
+Tap a menu item to choose it ([touch controls](book-viewer.md#touch-controls)).
 The menu drawer also draws a page of controls, which the actions and a finger set ([Controls](controls.md)).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.

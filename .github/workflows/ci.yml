@@ -28,10 +28,9 @@ permissions:
   contents: read
 
 jobs:
-  # What a pull request changes. None of the builds or tests reads a
-  # Markdown file, so a pull request that changes nothing else cannot change
-  # what they check. For such a pull request, CI skips the jobs that build
-  # and test, and checks only the documents. A push to main runs every job.
+  # Builds and tests do not read Markdown files or PNGs under docs/images/.
+  # A pull request limited to those files runs just the documentation checks.
+  # A push to main runs every job.
   # A renamed file counts under both its names. GitHub skips this job, and
   # every job that needs it, in the run that closing a pull request starts.
   changes:
@@ -57,12 +56,12 @@ jobs:
             changed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
               --jq '.[] | .filename, (.previous_filename // empty)')"
             echo "$changed"
-            if [ -n "$changed" ] && ! grep -qv '\.md$' <<< "$changed"; then
+            if [ -n "$changed" ] && ! grep -Eqv '\.md$|^docs/images/.+\.png$' <<< "$changed"; then
               code=false
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, Markdown alone changed)"
+          echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, only documentation changed)"
 
       # Where the jobs for macOS run. When the repository variable MAC_RUNNER
       # names the project's own Mac, they run there for a push to main and

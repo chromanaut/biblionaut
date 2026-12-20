@@ -621,6 +621,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
   // the library draws until the shell returns the desk with Resume().
   bool LeaveForLibrary() noexcept;
+  // While the library has the desk, the shell can finish a save without it.
+  bool SavingCount() const noexcept { return preparation_.Saving(); }
+  void SaveCountStep() noexcept;
   // The shell starts the viewer once and then chooses a book, by its EPUB's
   // name.
   bool Touring() const noexcept { return tour_; }
@@ -786,7 +789,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool BeforeWanted(Goal& goal) const noexcept;
   bool CountWanted() const noexcept;
   bool LoadCountStep() noexcept;
-  void SaveCountStep() noexcept;
   bool DrawAheadWanted() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
   // Continue the requested page at the point its preparation reached.

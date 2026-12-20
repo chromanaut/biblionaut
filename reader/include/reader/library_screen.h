@@ -91,6 +91,7 @@ class LibraryScreen final {
   // Presses after a choice belong to the screen that it opens.
   std::optional<core::InputEvent> NextInput() noexcept;
   void Sleep() noexcept;
+  bool Sleeping() const noexcept { return sleep_ != SleepStage::kAwake; }
   bool Resting() const noexcept { return sleep_ == SleepStage::kAsleep; }
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;

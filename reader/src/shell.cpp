@@ -107,6 +107,12 @@ void Shell::Tick() noexcept {
     return;
   }
   if (view_ == View::kLibrary) {
+    // Give the library its presses and drawing first. Finish the old
+    // book's save before the library puts the panel to sleep.
+    if (LibrarySaveDue()) {
+      book_.SaveCountStep();
+      return;
+    }
     library_.Tick();
     if (library_.Done()) {
       view_ = View::kBook;

@@ -1110,6 +1110,7 @@ void BookViewer::Tick() noexcept {
       return;
 
     case Phase::kMenu: {
+      menu_.SyncLight();
       if (!menuShown_) {
         switch (panel_.Tick(until, !input_.Empty() || sleep_.Requested() || menu_.Dirty())) {
           case GlyphPanel::Turn::kShown:

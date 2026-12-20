@@ -110,6 +110,7 @@ ControlPage::Result ControlPage::Finger(const core::InputEvent& event, std::int3
       held_.reset();
       return Result::kNothing;
     case core::InputEventKind::kBezelTap:
+    case core::InputEventKind::kBezelHold:
     case core::InputEventKind::kPress:
     case core::InputEventKind::kRelease:
     case core::InputEventKind::kHold:

@@ -23,6 +23,9 @@ namespace bn::core {
 inline constexpr std::uint8_t kLightMost = 100;
 // The thousandths of a light's full current.
 inline constexpr std::uint16_t kLightWhole = 1000;
+// The first toggle from off uses 2% of full current until the reader sets
+// a nonzero level.
+inline constexpr std::uint16_t kFirstLightLevel = 20;
 // The most a light's warmth can be: all warm.
 inline constexpr std::uint8_t kWarmthMost = 100;
 
@@ -35,10 +38,8 @@ std::uint16_t LightAt(std::uint8_t position) noexcept;
 // such position where several are equally near.
 std::uint8_t LightPosition(std::uint16_t thousandths) noexcept;
 
-// The device's front light, which a port implements. Two tasks may use it at
-// once: on the T5, the key below the panel turns the light off and on in the
-// task that reads the buttons, while a screen sets it in the application's.
-// The port provides the lock.
+// A port serializes changes to the front light so a toggle and a slider
+// adjustment always agree on the last nonzero level.
 class Light {
  public:
   // The light's level, in thousandths of its full current; 0 is off. Another
@@ -48,6 +49,10 @@ class Light {
   // Sets the light to `thousandths` of its full current, at most
   // kLightWhole; 0 is off.
   virtual void Set(std::uint16_t thousandths) noexcept = 0;
+
+  // Turns the light off or restores its last nonzero level (initially
+  // kFirstLightLevel). Returns the resulting level. Leaves warmth alone.
+  virtual std::uint16_t Toggle() noexcept = 0;
 
   // Whether the light has two colors, whose mix SetWarmth() sets.
   [[nodiscard]] virtual bool HasWarmth() noexcept = 0;

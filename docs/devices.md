@@ -17,7 +17,7 @@ The [X4 Classic](#xteink-x4-classic), [X4 Pro](#xteink-x4-pro) and [other simila
 | Xteink X3 | ESP32-C3, no PSRAM | 3.7 in, 792 by 528, with a UC8253 controller | Seven buttons |
 | LilyGo T5 S3 Pro Lite | ESP32-S3, 8 MB of PSRAM | 4.7 in, 960 by 540, an ED047TC1 with no controller | Touch, and two buttons |
 | M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | The T5's | Touch |
-| Metalio E-Ink 4 Plus | ESP32-S31, 16 MB of PSRAM | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | Touch, and three keys |
+| Metalio E-Ink 4 Plus | ESP32-S31, 16 MB of PSRAM | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | Touch and four side keys |
 | Eegoread A4 and A4 Lite | ESP32-S3, 8 MB of PSRAM | 3.98 in, 768 by 552, with a UC8279C controller | Touch, and three keys |
 
 One firmware runs on both the X4 and the X3, and at start it detects which of the two it is running on ([Which device](building.md#which-device)).
@@ -30,8 +30,8 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 |
 |---|---|---|---|---|---|---|
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
-| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 | Three keys and touch |
-| Front light | The device has none | The device has none | Yes, from the [menu or key](t5.md#the-light) | The device has none | Yes, its brightness and warmth, from the menu | A4 unsupported, Lite has none |
+| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch |
+| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | A4 unsupported, Lite has none |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |

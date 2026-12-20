@@ -58,6 +58,8 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
       return "touch cancel";
     case core::InputEventKind::kBezelTap:
       return "bezel tap";
+    case core::InputEventKind::kBezelHold:
+      return "bezel hold";
   }
   return "?";
 }
@@ -354,7 +356,7 @@ void PowerCheck::Tick() noexcept {
     const Pending& pending = pending_[i];
     line.Clear();
     line.Text("t=").Number(Seconds(pending.seenUs)).Text(" ").Text(KindName(pending.event.kind));
-    if (!core::IsFinger(pending.event.kind) && pending.event.kind != core::InputEventKind::kBezelTap) {
+    if (core::IsButton(pending.event.kind)) {
       line.Text(" ").Text(ButtonName(pending.event.button));
     }
     line.Text(", received by the loop ")

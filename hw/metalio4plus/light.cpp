@@ -50,8 +50,7 @@ class LightLock {
   SemaphoreHandle_t handle_ = nullptr;
 };
 
-// The light has no key that turns it on, so it has no level to turn on at.
-LightLevel level(0);
+LightLevel level(core::kFirstLightLevel);
 LightLock lock;
 // Read without the lock, and changed under it.
 std::atomic<std::uint8_t> warmth{core::kWarmthMost / 2};
@@ -92,6 +91,9 @@ class Light final : public core::Light {
     if (started.load(std::memory_order_acquire)) {
       static_cast<void>(level.Set(thousandths, lock, Drive));
     }
+  }
+  std::uint16_t Toggle() noexcept override {
+    return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
   }
   bool HasWarmth() noexcept override { return true; }
   std::uint8_t Warmth() noexcept override { return warmth.load(std::memory_order_relaxed); }

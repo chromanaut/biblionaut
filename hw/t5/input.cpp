@@ -11,7 +11,7 @@
 #include "hw/touch_turns.h"
 #include "parts/gt911.h"
 #include "t5/board.h"
-#include "t5/light.h"
+#include "t5/touch.h"
 
 // The T5's two buttons that the firmware can read: BOOT, on GPIO0, and the
 // user key, on the expander's IO1_2, each low while it is down. Touch turns
@@ -23,9 +23,8 @@
 // a touch event where it lands, move events as it slides, and a lift event
 // where it lifts, each with where it is on the page in reading orientation
 // (core::InputEventKind::kTouch, TouchTrail). The screen decides what they
-// do (reader/actions.h). The
-// panel's own key, below it, turns the front light off and on again
-// (t5/light.h).
+// do (reader/actions.h). The key below the panel opens the
+// book menu on a tap and toggles the front light on a hold (t5/touch.h).
 //
 // None of these can raise an interrupt the way the firmware reads them, so
 // a timer reads them all every few milliseconds, as on every board
@@ -48,11 +47,6 @@ constexpr core::Button kKeyButton = core::Button::kLeft;
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;
-// A touch with no report for this long counts as lifted.
-constexpr std::uint64_t kTouchLostUs = 100'000;
-// The front key turns the light off or on at most this often, so that one
-// press makes one change.
-constexpr std::uint64_t kLightStepUs = 300'000;
 
 class T5Input final : public PolledInput {
  public:
@@ -90,40 +84,6 @@ class T5Input final : public PolledInput {
                    static_cast<unsigned>(touchFrame_.xMax), static_cast<unsigned>(touchFrame_.yMax));
   }
 
-  // Reads the touch panel's report, if it has one, and tracks the finger
-  // from where it lands until a report shows that it lifted, or no report
-  // has come for a while.
-  void ReadTouchPanel(std::uint64_t now) noexcept {
-    if (!touch_.Found()) {
-      return;
-    }
-    const TouchReport report = touch_.Read();
-    if (!report.fresh) {
-      if (now - lastTouchUs_ > kTouchLostUs) {
-        QueueFinger(finger_.Lift(now));
-        frontKeyDown_ = false;
-      }
-      return;
-    }
-    lastTouchUs_ = now;
-    if (report.key && !frontKeyDown_ && now - lastLightUs_ > kLightStepUs) {
-      lastLightUs_ = now;
-      esp_rom_printf("light: %u thousandths\n", static_cast<unsigned>(ToggleT5Light()));
-    }
-    frontKeyDown_ = report.key;
-    if (report.points == 0) {
-      QueueFinger(finger_.Lift(now));
-      return;
-    }
-    const PagePlace place = PlaceOnPage(report.x, report.y, touchFrame_);
-    if (!finger_.IsDown()) {
-      esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
-                     static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
-                     static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
-    }
-    QueueFinger(finger_.Down(place, now));
-  }
-
   void Read(std::uint64_t now) noexcept override {
     core::ButtonSet reading = 0;
     if (gpio_get_level(kPinBoot) == 0) {
@@ -135,17 +95,23 @@ class T5Input final : public PolledInput {
     if (ReadT5Keys(keys) && (keys & kKeyBit) == 0) {
       reading |= core::ButtonBit(kKeyButton);
     }
-    ReadTouchPanel(now);
+    if (touch_.Found()) {
+      const TouchReport report = touch_.Read();
+      const auto event = contact_.Read(report, touchFrame_, now);
+      if (event && event->kind == core::InputEventKind::kTouch) {
+        esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
+                       static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
+                       static_cast<unsigned>(event->across), static_cast<unsigned>(event->down));
+      }
+      QueueFinger(event);
+    }
     SampleButtons(reading, now);
   }
 
   // The touch panel, which Start() finds and only the timer's task reads.
   Gt911 touch_;
   TouchFrame touchFrame_;
-  TouchTrail finger_;  // The finger on the touch panel.
-  std::uint64_t lastTouchUs_ = 0;
-  bool frontKeyDown_ = false;
-  std::uint64_t lastLightUs_ = 0;
+  T5Touch contact_;
 };
 
 }  // namespace

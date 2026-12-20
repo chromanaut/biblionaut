@@ -6,10 +6,8 @@
 
 #include "core/light.h"
 
-// The level of a front light that two tasks set, as safely on two cores as
-// on one. On the T5, the application's task sets the light from a screen,
-// and the task that reads the buttons turns it off and on from the key below
-// the panel (t5/light.h).
+// The T5 and Metalio use this to keep the front light's level and the
+// last nonzero level to restore when the reader toggles it on.
 //
 // Each change holds a lock while it drives the light and records the new
 // level, so the light ends at the level that the last change recorded, and

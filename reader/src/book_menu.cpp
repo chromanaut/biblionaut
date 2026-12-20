@@ -143,6 +143,7 @@ std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
 
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
+  lightLevel_ = light_ != nullptr ? light_->Level() : 0;
   menu_.Open(kTop);
   page_ = Page::kNone;
   spots_ = {};
@@ -209,6 +210,7 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
 void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin,
                     const ScreenText::PageSetter& page) noexcept {
   Apply();
+  SyncLight();
   pageWidth_ = panel.PageWidth();
   pageHeight_ = panel.PageHeight();
   dirty_ = false;
@@ -359,7 +361,7 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
 std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
-      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 1 : 0) + (haptics_ != nullptr ? 1 : 0) +
+      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 2 : 0) + (haptics_ != nullptr ? 1 : 0) +
              (offerSleep_ ? 1 : 0);
     case kSleep:
       return kSleepScreens.size();
@@ -391,9 +393,9 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
         case TopItem::kSleep:
           return {.label = "Sleep screen", .second = SleepScreenLabel(chosen.sleepScreen), .value = kOpens};
         case TopItem::kLight:
-          return {.label = "Light",
-                  .second = std::to_string(light_ != nullptr ? core::LightPosition(light_->Level()) : 0),
-                  .value = kOpens};
+          return {.label = "Light", .second = std::to_string(core::LightPosition(lightLevel_)), .value = kOpens};
+        case TopItem::kToggleLight:
+          return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
         case TopItem::kVibration:
           return {
               .label = "Vibration", .second = VibrationLabel(haptics_ != nullptr && haptics_->On()), .value = kOpens};
@@ -441,6 +443,7 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = MenuItem::Kind::kList, .list = kSleep, .second = true};
         case TopItem::kVibration:
           return {.kind = MenuItem::Kind::kList, .list = kVibration, .second = true};
+        case TopItem::kToggleLight:
         case TopItem::kBooks:
           return {.kind = MenuItem::Kind::kAction};
         case TopItem::kContents:
@@ -467,6 +470,10 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   switch (list) {
     case kTop: {
       const TopItem item = TopItemAt(index);
+      if (item == TopItem::kToggleLight && light_ != nullptr) {
+        light_->Toggle();
+        return MenuAfter::kClose;
+      }
       if (item == TopItem::kSleepNow) {
         sleepRequested_ = true;
         return MenuAfter::kClose;
@@ -504,10 +511,12 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
 }
 
 BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
-  constexpr std::array<TopItem, 7> kItems = {TopItem::kContents,  TopItem::kText,  TopItem::kSleep,   TopItem::kLight,
-                                             TopItem::kVibration, TopItem::kBooks, TopItem::kSleepNow};
+  constexpr std::array<TopItem, 8> kItems = {TopItem::kContents, TopItem::kText,        TopItem::kSleep,
+                                             TopItem::kLight,    TopItem::kToggleLight, TopItem::kVibration,
+                                             TopItem::kBooks,    TopItem::kSleepNow};
   for (const TopItem item : kItems) {
-    if ((item == TopItem::kContents && !hasContents_) || (item == TopItem::kLight && light_ == nullptr) ||
+    if ((item == TopItem::kContents && !hasContents_) ||
+        ((item == TopItem::kLight || item == TopItem::kToggleLight) && light_ == nullptr) ||
         (item == TopItem::kVibration && haptics_ == nullptr) || (item == TopItem::kSleepNow && !offerSleep_)) {
       continue;
     }
@@ -544,14 +553,26 @@ void BookMenu::ReadText() noexcept {
   controls_[kAlignmentRow] = option(JustificationIndex(chosen.justification), kJustifications.size());
 }
 
+void BookMenu::SyncLight() noexcept {
+  if (light_ == nullptr || (page_ != Page::kLight && (page_ != Page::kNone || menu_.List() != kTop))) {
+    return;
+  }
+  const auto level = light_->Level();
+  if (level != lightLevel_) {
+    lightLevel_ = level;
+    if (page_ == Page::kLight) {
+      controls_[kBrightnessRow].value = core::LightPosition(level);
+    }
+    dirty_ = true;
+  }
+}
+
 void BookMenu::ReadLight() noexcept {
   static_assert(std::to_underlying(kLightRows) <= std::to_underlying(kTextRows),
                 "the light's page uses the first of the menu's controls");
-  // The sliders start where the light is now, which the T5's key may have
-  // changed.
-  controls_[kBrightnessRow] = {.value = light_ != nullptr ? core::LightPosition(light_->Level()) : std::uint8_t{0},
-                               .most = core::kLightMost,
-                               .step = 5};
+  // The shortcut can change the brightness without changing the saved setting.
+  lightLevel_ = light_ != nullptr ? light_->Level() : 0;
+  controls_[kBrightnessRow] = {.value = core::LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};
   controls_[kWarmthRow] = {
       .value = light_ != nullptr ? light_->Warmth() : std::uint8_t{0}, .most = core::kWarmthMost, .step = 5};
 }
@@ -593,6 +614,7 @@ void BookMenu::Apply() noexcept {
 }
 
 ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action action, bool tap) noexcept {
+  SyncLight();
   ControlPage::Result result = ControlPage::Result::kNothing;
   // Whether a finger let a slider go.
   bool released = false;
@@ -633,7 +655,8 @@ void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released
     if (warmth) {
       light_->SetWarmth(value);
     } else {
-      light_->Set(core::LightAt(value));
+      lightLevel_ = core::LightAt(value);
+      light_->Set(lightLevel_);
     }
   }
   const bool byButton = !byFinger && result == ControlPage::Result::kChanged;

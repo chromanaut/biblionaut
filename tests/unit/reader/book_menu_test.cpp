@@ -278,9 +278,9 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   fixture.menu.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
-                                                      "Light / 40", "Books"}));
-  // The item after Light is Books, with or without the light.
-  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+                                                      "Light / 40", "Turn light off", "Books"}));
+  // Books follows both light actions.
+  EXPECT_EQ(fixture.Select(4), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseLight(nullptr);
   fixture.menu.Open();
@@ -289,15 +289,40 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
+TEST(BookMenu, TogglesTheLightAndReturnsToTheBookWithoutChangingSettings) {
+  Fixture fixture;
+  fixture.light.warm = true;
+  fixture.light.warmth = 35;
+  fixture.menu.UseLight(&fixture.light);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.menu.ShownLabel(3), "Turn light on");
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.light.level, bn::core::kFirstLightLevel);
+
+  // Preserve even a level between slider positions.
+  fixture.light.Set(317);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.menu.ShownLabel(3), "Turn light off");
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.light.level, 0);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.light.level, 317);
+  EXPECT_EQ(fixture.light.warmth, 35);
+  EXPECT_TRUE(fixture.light.warmths.empty());
+  EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
 TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {
   Fixture fixture;
   fixture.menu.UseLight(&fixture.light);
   fixture.menu.OfferSleep(true);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Books", "Sleep"}));
+  EXPECT_EQ(fixture.Labels(),
+            (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light on", "Books", "Sleep"}));
   EXPECT_EQ(fixture.Rows().back(), "Sleep / On battery only");
   EXPECT_FALSE(fixture.menu.TakeSleepRequest());
-  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_TRUE(fixture.menu.TakeSleepRequest());
   EXPECT_FALSE(fixture.menu.TakeSleepRequest());
   EXPECT_TRUE(fixture.owner.calls.empty());
@@ -310,13 +335,13 @@ TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   fixture.menu.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
-                                                      "Light / 40", "Vibration / On", "Books"}));
+                                                      "Light / 40", "Turn light off", "Vibration / On", "Books"}));
   // The item after Vibration is Books, with or without the motor.
-  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseHaptics(nullptr);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Books"}));
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light off", "Books"}));
   // Without the light, Vibration comes after Sleep screen.
   fixture.menu.UseLight(nullptr);
   fixture.menu.UseHaptics(&fixture.haptics);
@@ -632,14 +657,14 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.menu.UseLight(&fixture.light);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.menu.ShownCount(), 5U);
-  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
+  EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   // The list keeps its items while the menu is open, whatever becomes of the
   // contents.
   fixture.menu.Open();
   fixture.owner.entries.clear();
-  EXPECT_EQ(fixture.menu.ShownCount(), 5U);
+  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
   EXPECT_EQ(fixture.menu.ShownCount(), 0U);

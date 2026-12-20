@@ -10,6 +10,8 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 - **Text**: a page where the reader chooses the typeface, the size and the alignment of a book's text ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider for its brightness, and one for its warmth where the light has two colors ([The light](#the-light)).
+- **Turn light on** or **Turn light off** switches the front light and returns to the book.
+  Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
@@ -80,9 +82,11 @@ So the menu decides which lists and pages there are, what each item says, and wh
 | A book | Closes |
 | An entry of the contents | Closes, or stays on the list if the entry leads to no page |
 | Text, Light | Shows its page in place of the list |
+| Turn light on, Turn light off | Switches the light and closes the menu |
 
 The menu passes a choice to the screen even when it is the one in force.
-Any choice except an entry of the contents makes the settings the reader's own, which the viewer then keeps even over settings that it could not read ([The reader's settings](settings.md)).
+Choosing a setting makes it the reader's own, so the viewer keeps it even if it could not read the previous settings ([The reader's settings](settings.md)).
+Toggling the light leaves those settings unchanged.
 
 ## The contents
 
@@ -129,7 +133,14 @@ On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
 The application passes the viewer the device's light (`core/light.h`), and the viewer passes it to the menu.
 The T5's light and the Metalio E-Ink 4 Plus's are driven so far, and the desktop's simulated T5 has one that keeps the level it is set to.
-The page has a slider, Brightness, which starts at the position of the light as it is, which the T5's key may have changed.
+Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
+The [button shortcuts](panel-and-buttons.md#front-light-shortcuts) work with the menu open or closed.
+Both methods restore the last nonzero level in this run, or 2% of full current if the light has stayed off since startup.
+They leave warmth and saved settings alone.
+When the device wakes, the viewer uses the brightness and warmth saved from the sliders.
+
+The Brightness slider starts at the current light level.
+When a shortcut changes the light, `SyncLight()` updates the top list or the slider and requests a redraw.
 The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
 
 A light of two colors, warm and cool, as the E-Ink 4 Plus has, also has a warmth from 0, all cool, to 100, all warm, which sets how the device mixes the two ([The front light](metalio4plus.md#the-front-light)).
@@ -148,7 +159,7 @@ Back, or a touch on Back in the title bar, returns to the top list.
 The menu logs each position a button sets, and the position the slider has when the finger that holds it lifts: `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
 It logs the warmth the same way: `book: warmth set to 30 by a finger`.
 It passes that position, or that warmth, to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to them as it starts, the warmth first.
-Until the reader sets the light, or its warmth, the settings keep none, and the light stays as the device started it.
+Until the reader uses a slider, the settings keep no value for it.
 
 ## The vibration
 
@@ -177,7 +188,8 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 It checks that:
 
 - the top list shows what the reader chose, and has Light only on a device with a light;
-- the top list has Vibration, after Light, only on a device with a vibration motor;
+- the toggle returns to the book, restores the exact level and leaves warmth and settings alone;
+- the top list has Vibration only on a device with a vibration motor;
 - choosing On or Off turns the vibration on or off at once and reaches the screen, even when it is the one in force, and the list opens with its mark on the one in force;
 - the Text page opens with what the screen has, each row goes through its choices, and each choice reaches the screen;
 - a choice made while the panel may be refreshing reaches the screen only when the page is drawn, or before the next press that waited;

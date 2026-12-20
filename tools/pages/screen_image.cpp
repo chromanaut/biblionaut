@@ -70,6 +70,7 @@ class SteadyLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return core::LightAt(40); }
   void Set(std::uint16_t thousandths) noexcept override { static_cast<void>(thousandths); }
+  std::uint16_t Toggle() noexcept override { return Level(); }
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
@@ -174,9 +175,9 @@ void DrawBooks(const Drawing& drawing) {
       {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch}));
 }
 
-// The light's page: the item before the last, on a device with a light.
+// Light follows Contents, Text and Sleep screen.
 void DrawLight(const Drawing& drawing) {
-  constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
+  constexpr std::array<Action, 4> kActions = {Action::kNext, Action::kNext, Action::kNext, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 

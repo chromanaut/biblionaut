@@ -1,48 +1,25 @@
 # The book viewer
 
-Instead of the test pattern, the application can show a book (`reader/book_viewer.h`): the EPUBs in the card's `/books`, from the bundles that the viewer makes of them ([The bundle](bundle.md)), one page at a time, laid out in the faces of the fonts image as the book's styles specify.
-It is the first place in the application's loop where every piece between a bundle and the panel works together: the segment reader, the pager, the face setting that lays out a block in an image's faces, the line placer, the code that makes a book's pictures, and the code that shows all of them in the panel's grays.
-It is not a complete reading application: it imports a book only as the book is read, one chapter when the reader reaches it, and from one run to the next it keeps only where each book was left and the pictures it has made.
+[Try the desktop reader](../README.md#try-it-on-your-desktop) or [install the firmware and fonts](building.md#install-the-reader-on-an-x4-or-x3) before opening a book.
+For board-specific options, see [Other boards](building.md#other-boards).
 
-Putting a book's EPUB in the card's `/books` is enough: the viewer makes the book's bundle when the book is first opened, and imports each chapter when the reader reaches it ([Books without a usable bundle](#books-without-a-usable-bundle)).
+## Open a book
 
-```
-cp book.epub card/books/book.epub
-```
+1. Copy each EPUB directly into `/books` on a [writable SD card](storage.md#prepare-an-sd-card).
+   On the desktop, use the `books` folder inside the directory named by `BN_STORAGE`.
+2. Start the reader and choose a book from the [library](screens.md#the-library).
+   The library shows filenames without the `.epub` extension.
+   The first time you open a book, the reader prepares it on the card.
+3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size or alignment under **Text**, or return to the library with **Books**.
 
-The viewer keeps the files it makes in a hidden folder at the top of the card, `/.biblionaut` (`reader/card_paths.h`).
-A book's bundle is in `/.biblionaut/bundles`, named after the EPUB's path: the start of the EPUB's name, a tilde, the CRC-32 of the path in lower case, and `.bundle` (`Dune~5dc9a6b3.bundle` for `/books/Dune.epub`).
-So two EPUBs of the same name in two folders have different bundles, and a bundle's path fits on the card however long the EPUB's name is.
-An EPUB that is renamed or moved gets a new bundle, and the book opens at its start; the old bundle stays on the card, hidden, until someone deletes it.
+The next time you start the reader, it reopens your last book if the EPUB is still there.
+It saves [your place in each book](place-file.md) separately from [your reading preferences](settings.md).
+It also prepares [upcoming chapters](#importing-ahead) while you read.
 
-You can also make a bundle on a computer with `bn-bundle` ([A bundle made from a book](bundle.md#a-bundle-made-from-a-book)), with every chapter imported; `bn-bundle card-path` prints where it goes:
+## Controls
 
-```
-cp book.epub card/books/book.epub
-bundle=card$(bn-bundle card-path /books/book.epub | head -1)
-mkdir -p "$(dirname "$bundle")"
-bn-bundle make book.epub "$bundle"
-bn-bundle import book.epub "$bundle" all
-```
-
-Or the import check can make bundles on a device, from the books in the card's `/books`, when a build option directs it to write them to the viewer's folder (`-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles`, [Importing books on a device](import-check.md)).
-A bundle contains no pictures: the viewer reads a book's pictures from the book's EPUB ([Page pictures](page-pictures.md)).
-The EPUB stays on the card: the viewer makes the bundle again from it, and lists only the books whose EPUBs are in `/books`.
-
-On the desktop, set `BN_BOOK` to an image that `bn-font` made and `BN_STORAGE` to the folder that stands for the card:
-
-```
-BN_STORAGE=card BN_BOOK=build/host/fonts/fonts.bnfn ./build/window/app/desktop/biblionaut-desktop --window
-```
-
-On a device, a firmware built with the viewer shows the bundles on the card in the faces of the image in its `fonts` partition ([Fonts on a device](fonts.md#fonts-on-a-device) explains how to write an image there):
-
-```
-tools/idf --device x4 -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIEWER=OFF
-```
-
-The reader moves through the viewer with actions (`reader/actions.h`), which each device maps its buttons to.
-On an X4 or an X3:
+Use the following buttons on an X4 or X3.
+In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the arrow keys, **Return** for Confirm and **Escape** or **Backspace** for Back.
 
 | Button | Action | On a page | In the menu |
 |---|---|---|---|
@@ -57,14 +34,59 @@ On an X4 or an X3:
 A button acts when it is pressed; holding it or releasing it does nothing more.
 The T5's two buttons act as Right and Left.
 
-On the T5, PaperS3 and Metalio E-Ink 4 Plus, a tap turns the page according to where the finger lands (`reader::PageTouchAction()`).
+### Touch controls
+
+The T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models support taps and swipes.
+Swipe down from the top edge to open the menu.
+Tap a menu entry to select it or **Back** to return.
 
 | Where | Action |
 |---|---|
 | The left third | Shows the page before |
 | Anywhere else, including the middle | Shows the next page |
 
-Swipe down from the top edge of the page to open the menu.
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| The desktop prints a version and quits | Build the `window` preset and run its executable with `--window` as in the [walkthrough](../README.md#try-it-on-your-desktop). |
+| The display shows a test pattern | On desktop, set `BN_BOOK` to the fonts image file. On hardware, build with `-DBN_BOOK_VIEWER=ON` and [flash the fonts](fonts.md#fonts-on-a-device). |
+| A book is missing | Check that the filename ends in `.epub` and has no leading dot. The library skips subfolders. On desktop, point `BN_STORAGE` at the folder **containing** `books`. |
+| A book opens at the beginning | Renaming or moving the file can change where the reader looks for its saved position. Restore the original path to use the old position. |
+| A chapter ends early or characters are missing | Check [messages and limits](limits.md#what-the-reader-is-told) and [font coverage](limits.md#text-and-fonts). |
+
+## Files on the card
+
+The viewer keeps its files in `/.biblionaut` (`reader/card_paths.h`).
+When you first open a book, the viewer builds a [bundle](bundle.md) for the EPUB in `/.biblionaut/bundles`.
+It imports chapters into the bundle as needed.
+Keep the EPUB in place because the viewer reads [pictures](page-pictures.md) from it and uses it to [rebuild a missing or unusable bundle](#books-without-a-usable-bundle).
+
+The [book shelf](book-shelf.md) derives the bundle name from the start of the EPUB filename, a tilde and a CRC-32 of the path with ASCII letters in lowercase.
+For example, `/books/Dune.epub` maps to `Dune~5dc9a6b3.bundle`.
+This keeps names short and distinguishes identical filenames in different folders.
+Changing the path can leave an unused bundle on the card until you delete it.
+
+### Optional pre-import
+
+To prepare all chapters on a computer, use [`bn-bundle`](bundle.md#a-bundle-made-from-a-book) from the [host build](building.md#host-build).
+This example assumes `book.epub` is in the repository root and `card` represents the SD card.
+
+```sh
+mkdir -p card/books
+cp book.epub card/books/book.epub
+tool=./build/host/tools/bundle/bn-bundle
+bundle=card$("$tool" card-path /books/book.epub | head -1)
+mkdir -p "$(dirname "$bundle")"
+"$tool" make book.epub "$bundle"
+"$tool" import book.epub "$bundle" all
+```
+
+For batch imports on the device, build the [import check](import-check.md) with `-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles`.
+
+## How the viewer handles touch
+
+`reader::PageTouchAction()` maps the tap location to a page turn.
 The top edge is the top tenth of the page (`reader::kSwipeEdge`).
 A touch that lands there waits until the finger has slid down a tenth of the page (`reader::kSwipeLength`), further down than across, and then opens the menu before the finger lifts; the finger's further moves and its lift do nothing more.
 If the finger lifts first, the touch acts by where it landed, as a touch anywhere else does, but only once the finger lifts.
@@ -162,6 +184,10 @@ Where the chapter is too long, the pager could not lay out a page, or the fonts 
 In that last case, the count lays some text out in another face than Down does, so its lines could break elsewhere.
 
 ## What it does
+
+The viewer (`reader/book_viewer.h`) connects the [segment reader](segment.md) to the [chapter pager](chapter-pager.md).
+The [face setting](face-setting.md) selects fonts for each block and the [line placer](line-placer.md) positions the glyphs.
+The [page drawer](page-drawer.md) combines text and pictures in the panel’s grays.
 
 [The displayed page](displayed-page.md) records the page that reached the panel while the viewer prepares another.
 

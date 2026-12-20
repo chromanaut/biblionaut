@@ -1,5 +1,28 @@
 # Architecture
 
+The desktop simulator and the firmware use the same code to import, lay out and display books.
+Start with [how a book is read](#how-a-book-is-read) to follow an EPUB from the card to the screen.
+For changes to the code, check the [library dependencies](#the-parts) and [memory rules](#the-rules-of-the-portable-parts).
+
+## Source tree
+
+| Directory | Responsibility |
+|---|---|
+| [`app/`](../app/) | Desktop and ESP-IDF entry points, shared setup and build options |
+| [`reader/`](../reader/) | Library, menus, page turns, saved settings and the other viewer screens |
+| [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import and the bundle format |
+| [`layout/`](../layout/) | Hyphenation, line breaks, pagination and glyph positions |
+| [`draw/`](../draw/) | Fonts, glyphs, SVG and raster images |
+| [`core/`](../core/) | Storage and display interfaces, memory management, decompression, metrics and traces |
+| [`hw/`](../hw/) | Desktop simulation, shared ESP32 drivers, panels and board-specific hardware |
+| [`checks/`](../checks/) | Device tests for storage, books, import, layout, pages and power |
+| [`tools/`](../tools/) | [Command-line tools and scripts](tools.md) for builds, inspection and checks |
+| [`tests/`](../tests/) | Unit tests, end-to-end tests, fuzz targets and regression baselines |
+| [`corpus/`](../corpus/) | Test EPUBs and their [sources and licenses](../corpus/README.md) |
+| [`cmake/`](../cmake/) | Shared build rules, compiler options, versions and downloads |
+| [`third_party/`](../third_party/) | Build configuration for [external dependencies](../THIRD_PARTY.md) |
+| [`docs/`](../docs/) | [Guides and reference documentation](../README.md#documentation) |
+
 ## The parts
 
 Each part is a library with its own include directory (`<part>/include/<part>/`, with its sources in `<part>/src/`), so a part can see only the parts it links against.
@@ -75,6 +98,17 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and reports what it finds to a handler, such as the package reader ([The package](package.md)).
 
 A style sheet passes through the same chain as far as the entry reader, and the CSS reader then reads it 1 KB per step, as the XML parser reads a document ([Style sheets](css.md)).
+
+Once the parsers have read the book’s structure, the viewer can show a page without importing the whole book.
+
+1. The [book importer](book-importer.md) creates a [bundle](bundle.md) on the card.
+   The [chapter importer](chapter-import.md) applies styles and writes each chapter as a [segment](segment.md) of text blocks.
+2. The [chapter pager](chapter-pager.md) reads blocks from the segment.
+   The [paragraph setter](paragraph-setter.md) breaks paragraphs into lines and the [page chooser](page-chooser.md) decides which lines fit.
+3. The [page drawer](page-drawer.md) uses the [line placer](line-placer.md) to position glyphs.
+   It combines the text with [pictures](page-pictures.md) from the original EPUB or the picture cache.
+4. The [display](panel-and-buttons.md) requests strips of pixels for the panel.
+   While the reader looks at the page, the viewer can [prepare the next turn](page-preparation.md) and [import chapters ahead](import-ahead.md).
 
 ## One loop, in slices
 

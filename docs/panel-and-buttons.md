@@ -1,5 +1,11 @@
 # The panel and the buttons
 
+To try a book, start with the [desktop walkthrough](../README.md#try-it-on-your-desktop).
+For display testing, choose [scripted input and PNG output](#desktop-simulation) or [an interactive window](#a-window-on-the-desktop).
+See [reader controls](book-viewer.md#controls) for page turns and menus.
+
+## Hardware and the test pattern
+
 The drawing code passes the panel a picture one strip at a time, as the panel requests each strip, and keeps only the data it draws the picture from (`core/display.h`): the firmware keeps no copy of the screen.
 The drawing code names the kind of refresh it wants, and keeps the picture unchanged until the panel reports that it has finished with it.
 A picture that is produced as it is read or drawn, over many turns of the loop, makes its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each one.
@@ -19,7 +25,8 @@ An event carries the time at which the hardware layer first saw the change.
 Every board's input shares the timer, the queue of events and the counts that the metrics report (`hw/esp32/polled_input.h`), and adds only what it reads.
 A button that is already down when the first readings settle produces no event, not even its release, until it has been released: the Power button that starts or wakes the device is usually still down then, and its hold would otherwise put the device straight back to sleep.
 
-Until there are pages to show, the application shows a test pattern, and the buttons step through its four pictures (`reader/pattern_viewer.h`):
+The default application shows a test pattern with four pictures (`reader/pattern_viewer.h`).
+The buttons control the pattern as follows.
 
 | Button | What it does |
 |---|---|
@@ -50,16 +57,20 @@ task 0  hw/picture_pass pass=3            the picture after, written ahead of th
 
 The picture that a press requests is usually already in the controller's RAM, written there after the last refresh, so the press only has to start the refresh.
 
-On the desktop, a simulation stands in for the panel.
+## Desktop simulation
+
+The desktop simulates the panel even when you run without a window.
 It works out what a real panel would show after each refresh, including the stale pixels that a fast refresh leaves if the two images are allowed to fall out of step.
 A script presses the buttons.
-Four environment variables control the simulation and the script:
+The following example saves one PNG per refresh.
+Without `--window` or `--run-ms`, the application starts and exits immediately.
 
 ```
 BN_DISPLAY_OUT=panel BN_INPUT=4000:down,5000:down,6000:confirm \
   ./build/host/app/desktop/biblionaut-desktop --run-ms 9000
-open panel-001.png          # one picture per refresh
 ```
+
+Open `panel-001.png` in an image viewer to inspect the first refresh.
 
 - `BN_DISPLAY_OUT=prefix` saves what the panel shows at every refresh, as `prefix-001.png`, `prefix-002.png` and so on.
 - `BN_INPUT` presses buttons: each entry is `milliseconds:button`, with an optional third field for how long the button is held (`5000:power:1500`).
@@ -106,7 +117,9 @@ A build configured with `BN_DESKTOP_WINDOW` adds a window to the desktop applica
 With `--window`, the application draws the simulated device in that window, an X4 unless `BN_DEVICE` names another device.
 The window shows the simulated panel as it would look at each moment, and the device's buttons around it.
 The window uses SDL, which CMake fetches and builds for such a build (`third_party/sdl`); no other build includes SDL.
-The `window` preset is such a build, of the application alone:
+Install the Linux packages below before configuring on Linux.
+The following commands build the application alone and show the test pattern.
+To open an EPUB, also build the fonts and set the [book viewer variables](../README.md#try-it-on-your-desktop).
 
 ```
 cmake --preset window

@@ -1,9 +1,13 @@
 # Devices
 
-Biblionaut runs on small e-ink readers built on Espressif's ESP32 chips, and on a desktop that simulates them.
-This page lists the devices Biblionaut runs on and how much of each device the firmware drives.
-It also lists similar devices that Biblionaut does not run on, and what blocks each one.
-The documents for each part describe how the firmware drives it: [The panel and the buttons](panel-and-buttons.md), [Storage](storage.md), [Power](power.md), [The T5](t5.md), [The PaperS3](papers3.md), [The Metalio E-Ink 4 Plus](metalio4plus.md) and [The Eegoread A4 and A4 Lite](eegoreada4.md).
+Check the model and panel controller before flashing.
+The original X4 and the X3 with a UC8253 controller share a firmware.
+The [X4 Classic](#xteink-x4-classic), [X4 Pro](#xteink-x4-pro) and [other similar devices](#similar-devices) need different drivers.
+
+- [Install the reader on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3)
+- [Select another board and enable its panel](building.md#other-boards)
+- [Compare hardware support](#what-the-firmware-drives-on-each-device)
+- [Simulate an X4, X3 or T5 on the desktop](panel-and-buttons.md#desktop-simulation)
 
 ## The devices it runs on
 
@@ -27,7 +31,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 |---|---|---|---|---|---|---|
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Three keys, and touch, as on the T5 | Three keys and touch |
-| Front light | The device has none | The device has none | Yes; sliding a finger along the top of the page sets it | The device has none | Yes, its brightness and warmth, from the menu | Not yet |
+| Front light | The device has none | The device has none | Yes, from the [menu or key](t5.md#the-light) | The device has none | Yes, its brightness and warmth, from the menu | A4 unsupported, Lite has none |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
 | The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
@@ -41,8 +45,10 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
 | Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | No |
 
-On every device, `bn-bundle` imports the books on the desktop; only the import check imports a book on a device ([Importing books on a device](import-check.md)).
-The budgets are in [Import memory budgets](memory-budgets.md).
+The [book viewer](book-viewer.md#open-a-book) imports EPUBs on the device as you read.
+For batch preparation, use [`bn-bundle` on a computer](book-viewer.md#optional-pre-import) or the [import check on the device](import-check.md).
+See [import memory budgets](memory-budgets.md) for the differences between boards with and without PSRAM.
+The [display](panel-and-buttons.md), [storage](storage.md) and [power](power.md) guides explain the shared drivers.
 
 ### The X4
 

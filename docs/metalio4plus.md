@@ -25,7 +25,7 @@ On I2C (GPIO 0 for data, 1 for the clock):
 | 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185, buzzes the motor and reads the keys through it |
 | 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
 | 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
-| 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and touch](#the-keys-and-touch)) |
+| 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
 | 0x6B | CX25601N charger | Sets it up as the maker's firmware does, reads whether USB power is present, and reads its part and status for the startup report ([Power](#power)) |
 | 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |

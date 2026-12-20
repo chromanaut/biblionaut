@@ -489,15 +489,12 @@ void ChapterPager::StepItems() noexcept {
         return;
       }
       somethingSeen_ = true;
-      if (beside_ == 0 && lones_ < kMostLonePictures) {
-        // It may stand on a line of its own: the pager reads its size next.
-        pictureNumber_ = item.picture;
-        pictureWidth_ = item.width;
-        pictureHeight_ = item.height;
-        feed_ = Feed::kPictureSize;
-        break;
-      }
-      GivePicture(0);
+      // It stands on a line of its own or among the words, by its size, which
+      // the pager reads next.
+      pictureNumber_ = item.picture;
+      pictureWidth_ = item.width;
+      pictureHeight_ = item.height;
+      feed_ = Feed::kPictureSize;
       break;
     case ItemKind::kEnd:
       if (capital_.Gathering() && !SettleCapital(capital_.Letters())) {
@@ -528,8 +525,9 @@ void ChapterPager::GiveSetter(std::string_view& text, std::uint16_t style) noexc
   text.remove_prefix(taken);
 }
 
-void ChapterPager::GivePicture(std::uint16_t loneHeight) noexcept {
+void ChapterPager::GivePicture(std::uint16_t loneHeight, std::uint16_t style) noexcept {
   picture_ = std::string_view(&kPictureByte, 1);
+  pictureStyle_ = style;
   if (loneHeight != 0) {
     // On a line of its own: the pager ends the line before it, unless nothing
     // is on that line yet.
@@ -562,7 +560,16 @@ void ChapterPager::GiveSizedPicture(DeclaredPicture picture, bool block) noexcep
     pictureBlock_ = true;
     lineHeight_ = height;
   }
-  GivePicture(block ? 0 : height);
+  GivePicture(block ? 0 : height, style_);
+}
+
+void ChapterPager::GiveInline(DeclaredPicture picture) noexcept {
+  picture.cellRoom = inRow_ ? cellRoom_ : 0;
+  if (beside_ != 0) {
+    picture.besideRoom = firstWidths_[0];
+  }
+  const InlinePicture measured = setting_.MeasureInline(head_, picture, style_);
+  GivePicture(0, measured.drawn ? measured.style : style_);
 }
 
 void ChapterPager::FeedStep() noexcept {
@@ -616,7 +623,7 @@ void ChapterPager::FeedStep() noexcept {
         picture.firstLine = setter_.AtParagraphStart();
         GiveSizedPicture(picture, false);
       } else {
-        GivePicture(0);
+        GiveInline(picture);
       }
       return;
     }
@@ -633,7 +640,7 @@ void ChapterPager::FeedStep() noexcept {
       }
       break;
     case Feed::kPictureByte:
-      GiveSetter(picture_, style_);
+      GiveSetter(picture_, pictureStyle_);
       if (picture_.empty()) {
         feed_ = Feed::kItems;
         endAfterLone_ = givingLone_;

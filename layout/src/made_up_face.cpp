@@ -8,6 +8,9 @@ namespace bn::layout {
 
 std::uint16_t MadeUpFace::CharacterWidth(char first, std::uint16_t style) noexcept {
   const auto byte = static_cast<std::uint8_t>(first);
+  if (IsPictureStyle(style)) {
+    return core::ContinuesCharacter(byte) ? std::uint16_t{0} : PictureWidth(style);
+  }
   if (core::ContinuesCharacter(byte) || byte == 0xCC || byte == 0xCD) {
     return 0;  // A continuation byte, or the first byte of a combining mark.
   }
@@ -47,11 +50,11 @@ void MadeUpFace::Measure(std::string_view text, std::uint16_t style, std::span<c
 }
 
 std::uint16_t MadeUpFace::SpaceWidth(std::uint16_t style) noexcept {
-  return static_cast<std::uint16_t>(18 + (4 * style));
+  return static_cast<std::uint16_t>(18 + (IsPictureStyle(style) ? 0 : 4 * style));
 }
 
 std::uint16_t MadeUpFace::HyphenWidth(std::uint16_t style) noexcept {
-  return static_cast<std::uint16_t>(22 + (4 * style));
+  return IsPictureStyle(style) ? std::uint16_t{0} : static_cast<std::uint16_t>(22 + (4 * style));
 }
 
 }  // namespace bn::layout

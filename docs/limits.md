@@ -17,7 +17,8 @@ These are the limits that change what a reader sees most, the most visible first
 1. **The fonts image has no Chinese, Japanese, Korean, Arabic or Hebrew characters** ([Text and fonts](#text-and-fonts)).
    The reader sees the mark for a missing character in place of each one.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
-2. **The viewer draws no SVG drawing, and no small picture among the words of a line** ([Pictures](#pictures)).
+2. **The viewer draws no SVG drawing, and no more than eight pictures on a page** ([Pictures](#pictures)).
+   Small pictures among the words count toward the eight, so a page of a book that draws symbols as pictures can lose some.
 3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
 4. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
    The chapter ends at the first mistake, with a note.
@@ -178,8 +179,9 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Pictures on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
-| Large pictures among a block's words, each on a line of its own | 8 | The later ones stay among the words, where they are not shown | `ChapterPager::kMostLonePictures` |
+| Pictures on a page, those among the words included | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
+| Large pictures among a block's words, each on a line of its own | 8 | The later ones stay among the words, no higher than the line | `ChapterPager::kMostLonePictures` |
+| A picture that stays among the words | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |
 | A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
@@ -187,7 +189,6 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 **The viewer does not show these at all**, whatever their size:
 
 - an SVG drawing ([Page pictures](page-pictures.md)); the [drawing viewer](drawing-viewer.md) draws them, and the limits in [Drawings](svg.md) apply only there;
-- a small picture among the words of a line, where the reader sees the mark for a missing character: one less than 1.8 times as high as the book's text and no wider than ten times it, as the book shows it ([The chapter pager](chapter-pager.md)), such as a symbol drawn as a picture;
 - an interlaced PNG or GIF;
 - a JPEG in CMYK, with 12 bits a sample, or with arithmetic coding ([Pictures](pictures.md)).
 

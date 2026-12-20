@@ -5,8 +5,9 @@
 // The input:
 //
 //   byte 0   bits 0 and 1: the style of the text: the serif, its italic, a
-//                          style that has no face of its own, or a style
-//                          past the last one there can be
+//                          style that has no face of its own, or the last
+//                          style number below those that stand for a
+//                          picture (layout/paragraph_setter.h)
 //            bit 2:        there is no fallback face
 //            bit 3:        the style is in small capitals
 //            bit 4:        the style has old-style figures
@@ -61,7 +62,11 @@
 //         glyphs as the header specifies and no further;
 //   - every width is a whole number of pixels, and the widths of the pieces
 //     of a stretch that is cut nowhere inside a ligature add up to the
-//     whole.
+//     whole;
+//   - in a style that stands for a picture, as wide as byte 0 makes it, each
+//     piece is as wide as the pictures it holds: one for each byte that does
+//     not continue a character, up to the widest width there is; and with no
+//     hyphen and nothing added at a line's end.
 
 #include <algorithm>
 #include <array>
@@ -77,6 +82,7 @@
 #include "font_image.h"
 #include "fuzz_support.h"
 #include "layout/face_measure.h"
+#include "layout/paragraph_setter.h"
 
 namespace {
 
@@ -479,7 +485,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   static const std::vector<std::uint8_t> kImage = bn::test::FontImageBytes(kFaces);
   bn::fuzz::Input input(data, size);
   const std::uint8_t choices = input.Byte();
-  constexpr std::array<std::uint16_t, 4> kStyles = {0, 1, 2, 0xFFFF};
+  constexpr std::array<std::uint16_t, 4> kStyles = {0, 1, 2, bn::layout::kPictureStyle - 1};
   const std::uint16_t style = kStyles[choices & 3U];
   const bool withFallback = (choices & 4U) == 0;
   // A style past the last one there can be is in neither small capitals nor
@@ -565,5 +571,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     sum += width;
   }
   BN_FUZZ_CHECK(sum == whole, "the pieces of a stretch cut between its glyphs do not add up to it");
+
+  // The same text in a style that stands for a picture.
+  const auto across = static_cast<std::uint32_t>(1U + choices);
+  const Measured pictures =
+      MeasureOf(measure, text, bn::layout::PictureStyle(static_cast<std::uint16_t>(4U * across)), ends);
+  std::size_t from = 0;
+  for (std::size_t piece = 0; piece < ends.size(); ++piece) {
+    std::uint32_t count = 0;
+    for (; from < ends[piece]; ++from) {
+      count += bn::core::ContinuesCharacter(text[from]) ? 0U : 1U;
+    }
+    BN_FUZZ_CHECK(pictures.widths[piece] == std::min<std::uint32_t>(count * across, FaceMeasure::kMostPixels),
+                  "a piece in a picture's style is not as wide as its pictures");
+    BN_FUZZ_CHECK(pictures.hyphens[piece] == 0 && pictures.lineEnds[piece] == 0,
+                  "a picture has a hyphen after it, or adds to a line that ends there");
+  }
   return 0;
 }

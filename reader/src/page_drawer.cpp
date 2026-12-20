@@ -191,6 +191,7 @@ bool PageDrawer::Step() noexcept {
       switch (item.kind) {
         case ItemKind::kText:
           text_ = item.text;
+          textStyle_ = style_;
           blockSeen_ = blockSeen_ || !text_.empty();
           if (capital_.Gathering() && !text_.empty()) {
             // The drawer draws the capital's characters beside the lines, not
@@ -235,7 +236,7 @@ bool PageDrawer::Step() noexcept {
           }
           // As the pager laid it out: as high as the picture in a picture block
           // where it comes first, or on a line of its own that is as high as
-          // the picture, and as one character otherwise.
+          // the picture, and among the words otherwise.
           if ((head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) ||
               (lineAt_ < lines_.size() && lines_[lineAt_].block == block_ && lines_[lineAt_].Is(layout::kLinePicture) &&
                lines_[lineAt_].begin == characters_)) {
@@ -244,8 +245,7 @@ bool PageDrawer::Step() noexcept {
             break;
           }
           blockSeen_ = true;
-          text_ = std::string_view(&kPictureByte, 1);
-          GoOn(Draw::kText);
+          GiveInline(item);
           break;
         case ItemKind::kEnd:
           if (capital_.Gathering()) {
@@ -296,11 +296,12 @@ void PageDrawer::BlockBegun() noexcept {
   characters_ = 0;
   lineOpen_ = false;
   blockSeen_ = false;
-  // The drawer needs the block's capital only where the pager laid out lines of
-  // the page beside it.
+  // Even on a later page, the capital sets how wide the pager let each picture
+  // among the block's words be. A row laid out side by side drops none.
   dropped_ = layout::DroppedCapital{};
   capital_.Begin(head_);
-  if (lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ || lines_[lineAt_].beside == 0) {
+  if (lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ || lines_[lineAt_].room != 0 ||
+      (lines_[lineAt_].Is(layout::kLineFirst) && lines_[lineAt_].beside == 0)) {
     capital_.End();
   }
 }
@@ -436,7 +437,7 @@ void PageDrawer::Feed(std::string_view text) noexcept {
       OpenLine(line);
     }
     const std::size_t take = line.end > characters_ ? std::min<std::size_t>(text.size(), line.end - characters_) : 0;
-    placer_.Add(text.substr(0, take), style_, marks_);
+    placer_.Add(text.substr(0, take), textStyle_, marks_);
     text.remove_prefix(take);
     characters_ += static_cast<std::uint32_t>(take);
     if (characters_ >= line.end) {
@@ -600,6 +601,38 @@ void PageDrawer::EndTextLine(std::size_t kind) noexcept {
 
 void PageDrawer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {
   panel_->Place(glyph, pen, baseline_ - rise);
+}
+
+void PageDrawer::GiveInline(const epub::SegmentItem& item) noexcept {
+  inline_ = {};
+  // Feed skips the bytes above the page. Looking up the size of each
+  // skipped picture would read the chapter's picture directory again.
+  if (lineAt_ < lines_.size() && lines_[lineAt_].block == block_ && characters_ >= lines_[lineAt_].begin) {
+    epub::SegmentPicture sized;
+    layout::DeclaredPicture picture = Declared(item, sized);
+    picture.cellRoom = lines_[lineAt_].room;
+    if (dropped_.lines != 0) {
+      picture.besideRoom =
+          static_cast<std::uint16_t>((place_.restWidth - dropped_.width) * layout::FaceMeasure::kUnitsToAPixel);
+    }
+    inline_ = setting_.MeasureInline(head_, picture, style_);
+  }
+  inlineNumber_ = item.picture;
+  text_ = std::string_view(&kPictureByte, 1);
+  textStyle_ = inline_.drawn ? inline_.style : style_;
+  GoOn(Draw::kText);
+}
+
+void PageDrawer::OnPicture(std::int32_t pen, std::uint16_t width) noexcept {
+  if (!inline_.drawn) {
+    return;
+  }
+  // Its foot is as far below the line's baseline as the setting placed it.
+  const std::int32_t top = baseline_ + inline_.below - inline_.height;
+  const std::uint32_t index = pictures_->Add(inlineNumber_, width, inline_.height);
+  if (index == PagePictures::kNone || !panel_->PlacePicture(index, pen, top, width, inline_.height)) {
+    ++left_.pictures;
+  }
 }
 
 void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {

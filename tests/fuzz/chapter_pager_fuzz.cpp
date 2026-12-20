@@ -182,6 +182,9 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
 // lines. A drop cap that is a picture stands beside zero to ten lines, chosen
 // by the height that the chapter records for its file, and is five times the
 // low byte of that file's width wide; one with no recorded size is not dropped.
+// A picture among the words that does not stand on a line of its own is as
+// wide as its file plus its run's style; one with no recorded size is not
+// drawn.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -233,6 +236,15 @@ class Rules final : public BlockSetting {
               .widerThanCell = picture.cellRoom != 0 && picture.file->width > picture.cellRoom};
     }
     return {.height = Pixels(picture.height) != 0 ? Pixels(picture.height) : std::uint16_t{100}};
+  }
+
+  bn::layout::InlinePicture MeasureInline(const SegmentBlock& /*block*/, const DeclaredPicture& picture,
+                                          std::uint16_t style) noexcept override {
+    if (picture.file == nullptr || !picture.file->sized) {
+      return {};
+    }
+    const auto across = static_cast<std::uint16_t>(std::min<std::uint32_t>(picture.file->width + style, 65535U));
+    return {.drawn = true, .style = bn::layout::PictureStyle(across), .width = across, .height = picture.file->height};
   }
 
   int width = 1200;

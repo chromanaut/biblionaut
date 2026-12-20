@@ -61,6 +61,17 @@
 //     height gives it, in proportion to its own size, plus the same gap of 16.
 //     It is not dropped where that size calls for no line, or where dropping it
 //     would leave a line narrower than a tenth of the page's text.
+//   - A picture among the words that does not stand on a line of its own is
+//     as high as the book shows it (BookPictureSize()), since the reader's
+//     text is a book's usual 16 pixels, and as wide as that height makes it in
+//     proportion to its own size. It is no higher than the block's lines, and
+//     no wider than the narrower of the block's first line and its other
+//     lines; in a row of a table laid out side by side, no wider than its
+//     cell's room less the first line's indent. Where it would be, it is
+//     scaled down to fit (FitInline()). A picture whose size the chapter does
+//     not record stays a character of the text around it. A drop cap replaces
+//     the first line's indent, so the room beside it limits the width of
+//     every picture among the block's words.
 
 namespace bn::layout {
 
@@ -81,6 +92,8 @@ class MadeUpSetting final : public BlockSetting {
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;
   PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
+  InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
+                              std::uint16_t style) noexcept override;
 
   // Sets which hyphenator breaks the words of each language of the current
   // chapter; until this is called, no language has one. The code that owns a

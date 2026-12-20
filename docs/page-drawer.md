@@ -66,10 +66,16 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
   A page has at most eight pictures.
   The drawer does not draw a picture whose size the chapter does not know, or one past the page's eighth, and counts it as not placed.
+- **The drawer draws a picture among the words in its line**, where the line placer reports it ([The line placer](line-placer.md)).
+  It asks the face setting for the picture's size as the pager did (`MeasureInline()`), and passes the picture's byte to the placer in the style that the setting returns, which leaves the picture's width in the line ([The chapter pager](chapter-pager.md)).
+  The drawer does not look up the size of a picture among the words that comes before the page's first line.
+  Where the block began on an earlier page, the drawer still measures its drop cap, because the room beside the capital limits the width of every picture among the block's words.
+  The picture's foot is on the line's baseline, or lower where the setting holds it within the line ([The face setting](face-setting.md)).
+  Such pictures count toward the page's eight.
+  A picture whose size the chapter does not record stays a character of the text around it, which the drawer draws as the mark a face has for a character it lacks.
 
 The drawer does not draw:
 
-- a small picture among the words of a line, whose place it leaves empty except for the mark a face has for a character it lacks;
 - a drawing (SVG), whose place it leaves empty;
 - a line under or through a drop cap: it draws the capital as its picture alone.
 
@@ -97,7 +103,7 @@ Each of them must stay unchanged until the panel has shown the page or released 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
   It allocates about 12 KB from the heap at `Start()` for the painter that fills a capital's picture.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
-- **Flash**: about 7 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
+- **Flash**: about 7.5 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   The drawer draws a chapter that it cannot read again as far as it can.
   It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.

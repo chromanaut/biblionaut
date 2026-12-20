@@ -5,6 +5,7 @@
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
+#include "layout/paragraph_setter.h"
 #include "layout/picture_shape.h"
 #include "layout/spacing_limits.h"
 
@@ -47,6 +48,27 @@ bool PictureStandsAlone(const BookPicture& shown) noexcept {
   const std::uint64_t size = (std::uint64_t{shown.height} * 1000) / kBookTextPixels;
   return shown.width > kWidestDroppedPicture ||
          DroppedLines(static_cast<std::uint16_t>(std::min<std::uint64_t>(size, 65535))) != 0;
+}
+
+InlinePicture FitInline(const PictureShape& shape, std::int64_t height, std::int64_t lineHeight, std::int64_t baseline,
+                        std::int64_t room, std::uint16_t units) noexcept {
+  if (!shape.Known() || units == 0) {
+    return {};
+  }
+  const std::int64_t line = std::clamp<std::int64_t>(lineHeight, 1, 65535);
+  std::int64_t high = std::clamp<std::int64_t>(height, 1, line);
+  std::int64_t wide = shape.WidthAt(high);
+  const std::int64_t most = std::clamp<std::int64_t>(room, 1, kWidestPicture / units);
+  if (wide > most) {
+    wide = most;
+    high = std::min(shape.HeightAt(wide), high);
+  }
+  const std::int64_t above = std::clamp<std::int64_t>(baseline, 0, line);
+  return {.drawn = true,
+          .style = PictureStyle(static_cast<std::uint16_t>(wide * units)),
+          .width = static_cast<std::uint16_t>(wide),
+          .height = static_cast<std::uint16_t>(high),
+          .below = static_cast<std::uint16_t>(std::max<std::int64_t>(high - above, 0))};
 }
 
 std::uint8_t DroppedLines(const Capital& capital) noexcept {

@@ -151,4 +151,23 @@ PictureMeasures MadeUpSetting::MeasurePicture(const SegmentBlock& /*block*/, con
   return {.height = height, .widerThanCell = wide};
 }
 
+InlinePicture MadeUpSetting::MeasureInline(const SegmentBlock& block, const DeclaredPicture& picture,
+                                           std::uint16_t /*style*/) noexcept {
+  const BookPicture shown = BookPictureSize(picture);
+  if (shown.height == 0) {
+    return {};
+  }
+  BlockMeasures of;
+  MeasureBlock(block, of);
+  std::int64_t room = std::min(of.firstWidth, of.restWidth);
+  if (picture.besideRoom != 0) {
+    room = picture.besideRoom;
+  } else if (picture.cellRoom != 0) {
+    const std::int64_t indent = std::max<std::int64_t>(std::int64_t{of.restWidth} - of.firstWidth, 0);
+    room = std::int64_t{picture.cellRoom} - indent;
+  }
+  // The setting draws nothing, so the picture stands on its line's foot.
+  return FitInline(PictureShape::Of(picture.file), shown.height, of.lineHeight, of.lineHeight, room / 4, 4);
+}
+
 }  // namespace bn::layout

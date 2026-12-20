@@ -867,4 +867,28 @@ PictureMeasures FaceSetting::MeasurePicture(const epub::SegmentBlock& block, con
   return {.height = height, .widerThanCell = wide};
 }
 
+InlinePicture FaceSetting::MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
+                                         std::uint16_t style) noexcept {
+  const BookPicture shown = BookPictureSize(picture);
+  if (shown.height == 0) {
+    return {};
+  }
+  // As large beside the text around it as the book shows it beside a text of
+  // a book's usual 16 pixels: a CSS pixel is a sixteenth of that text's size.
+  const std::int64_t size = style < kMostFaces && numbers_[style].has ? numbers_[style].which.size : size_;
+  const std::int64_t height = ((std::int64_t{shown.height} * size) + (kBookTextPixels / 2)) / kBookTextPixels;
+  // The setter measures the picture before choosing its line. It must fit
+  // even on the narrowest line, where a drop cap replaces the indent.
+  const BlockPlace place = PlaceOf(block);
+  std::int64_t room = std::min(place.firstWidth, place.restWidth);
+  if (picture.besideRoom != 0) {
+    room = picture.besideRoom / FaceMeasure::kUnitsToAPixel;
+  } else if (picture.cellRoom != 0) {
+    room = place.CellRoom(picture.cellRoom, true);
+  }
+  const std::uint16_t lineHeight = LineHeightOf(block.style);
+  return FitInline(PictureShape::Of(picture.file), height, lineHeight, Baseline(block, lineHeight), room,
+                   FaceMeasure::kUnitsToAPixel);
+}
+
 }  // namespace bn::layout

@@ -229,6 +229,33 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         lone[picture.at] = pictureHeight(declared);
       }
     }
+    // The other pictures among the words, by where each is: all but those
+    // on lines of their own, a dropped capital, and the first picture of a
+    // block that is a picture whose lines are as high as it. Each is in the
+    // style that the rules return for it, in its run's style, where its size
+    // is known.
+    std::map<std::size_t, const HandPicture*> inlines;
+    for (const HandPicture& picture : block.pictures) {
+      const bool capitalOrBlock = picture.at == 0 && ((pictureCapital && beside != 0) || pictureBlock);
+      if (!capitalOrBlock && !lone.contains(picture.at)) {
+        inlines[picture.at] = &picture;
+      }
+    }
+    const auto inlineStyle = [&](const HandPicture& picture, std::uint16_t style) {
+      epub::SegmentPicture itsSize;
+      const auto known = sizes.find(picture.number);
+      if (known != sizes.end()) {
+        itsSize = {
+            .number = picture.number, .width = known->second.first, .height = known->second.second, .sized = true};
+      }
+      const layout::DeclaredPicture declared{.width = picture.width,
+                                             .height = picture.height,
+                                             .file = known != sizes.end() ? &itsSize : nullptr,
+                                             .cellRoom = inCell ? cell->second.room : std::uint16_t{0},
+                                             .besideRoom = beside != 0 ? first.front() : std::uint16_t{0}};
+      const layout::InlinePicture measured = rules.MeasureInline(head, declared, style);
+      return measured.drawn ? measured.style : style;
+    };
     // Before a block's first style item, its text is in the style of no item.
     layout::RunMeasures run;
     rules.MeasureRun(head, epub::RunStyle{}, run);
@@ -254,7 +281,11 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       setter.UseHyphenator(run.hyphenator);
       while (from < end) {
         const auto next = lone.lower_bound(from);
+        const auto nextInline = inlines.lower_bound(from);
         std::size_t stop = next != lone.end() && next->first < end ? next->first : end;
+        if (nextInline != inlines.end() && nextInline->first < stop) {
+          stop = nextInline->first;
+        }
         for (std::size_t at = from; endDue && at < stop; ++at) {
           if (!layout::ParagraphSetter::IsSpace(characters[at])) {
             stop = at;
@@ -278,6 +309,9 @@ using HandCells = std::map<std::uint32_t, HandCell>;
           give(characters.substr(from, 1), run.style);
           ++from;
           endDue = true;
+        } else if (nextInline != inlines.end() && nextInline->first == from) {
+          give(characters.substr(from, 1), inlineStyle(*nextInline->second, run.style));
+          ++from;
         }
       }
     }

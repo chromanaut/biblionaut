@@ -59,9 +59,14 @@
 //     reaches a line that starts a page, the result is that line's page,
 //     filled down.
 //   - The pager passes a picture among the words to the setter as one byte,
-//     kPictureByte, in the style of the text around it. The setter puts
-//     nothing but text in a line, and this byte stands for the picture until
-//     the setter can place one.
+//     kPictureByte. The setter puts nothing but text in a line, and this byte
+//     stands for the picture there. The pager reads the size that the chapter
+//     records for each such picture, in a step of its own. A picture that
+//     does not stand on a line of its own (kMostLonePictures) is in the style
+//     that the setting returns for it (BlockSetting::MeasureInline()), which
+//     the measure counts as the picture's width (PictureStyle()); a picture
+//     whose size the chapter does not record is in the style of the text
+//     around it.
 //   - In a block that is a picture (SegmentBlockKind::kPicture), if the
 //     picture comes before any text, the lines are as high as the setting
 //     returns for the picture.
@@ -239,7 +244,8 @@ class ChapterPager final : private TextLineSink {
   // The byte that stands for a picture among a block's characters.
   static constexpr char kPictureByte = 0x1A;
   // How many pictures among a block's words stand on lines of their own at
-  // most (PictureStandsAlone()). Those after them stay among the words.
+  // most (PictureStandsAlone()). Those after them stay among the words, and
+  // the setting holds them to the line's height.
   static constexpr std::size_t kMostLonePictures = 8;
   // The fewest records for lines that it works with.
   static constexpr std::size_t kMinLines = 8;
@@ -439,12 +445,16 @@ class ChapterPager final : private TextLineSink {
   void TakeHead() noexcept;
   void StepItems() noexcept;
   void GiveSetter(std::string_view& text, std::uint16_t style) noexcept;
-  // Passes the setter the byte that stands for a picture among the words:
-  // on a line of its own, as high as `loneHeight`, where that is not 0.
-  void GivePicture(std::uint16_t loneHeight) noexcept;
+  // Passes the setter the byte that stands for a picture among the words, in
+  // `style`: on a line of its own, as high as `loneHeight`, where that is not
+  // 0.
+  void GivePicture(std::uint16_t loneHeight, std::uint16_t style) noexcept;
   // Measures a picture block or a picture alone on its line. Restarts
   // the row in order if the picture would be wider than its cell.
   void GiveSizedPicture(DeclaredPicture picture, bool block) noexcept;
+  // Passes the setter a picture among the words that does not stand on a
+  // line of its own, in the style that the setting returns for it.
+  void GiveInline(DeclaredPicture picture) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
   bool BeginSetter() noexcept;
@@ -605,10 +615,11 @@ class ChapterPager final : private TextLineSink {
   std::uint16_t spaceAbove_ = 0;
   std::uint16_t lineHeight_ = 0;
   std::uint16_t style_ = 0;
-  std::string_view text_;       // What is left of the current text item. It points into the segment reader's page.
-  std::string_view picture_;    // What is left of the byte that stands for a picture.
-  bool somethingSeen_ = false;  // Text or a picture has appeared in the block.
-  bool pictureBlock_ = false;   // The block is a picture, and its lines are as high as it.
+  std::string_view text_;           // What is left of the current text item. It points into the segment reader's page.
+  std::string_view picture_;        // What is left of the byte that stands for a picture,
+  std::uint16_t pictureStyle_ = 0;  // and the style it is in.
+  bool somethingSeen_ = false;      // Text or a picture has appeared in the block.
+  bool pictureBlock_ = false;       // The block is a picture, and its lines are as high as it.
   std::uint16_t pictureNumber_ = 0;
   epub::StyleLength pictureWidth_;
   epub::StyleLength pictureHeight_;

@@ -1492,6 +1492,73 @@ TEST_F(FaceSettingTest, FitsAPictureInACellWithinTheCellLessTheFirstLinesIndent)
   EXPECT_FALSE(setting_.MeasurePicture(block, {.cellRoom = 3}).widerThanCell);
 }
 
+TEST_F(FaceSettingTest, SizesAPictureAmongTheWordsByTheTextAroundItAndHoldsItToItsLine) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  BlockOf(block);
+  // Lines of the serif at 20 are 30 apart, with the baseline 20 below the top:
+  // its ascent of 16 and half of what is left over beside its descent of 5.
+  ASSERT_EQ(setting_.Baseline(block, 30), 20);
+  const std::uint16_t text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
+  const std::uint16_t larger = NumberFor(block, RunOf(CssFamilyClass::kSerif, 0, 1500));
+  // A cross a book shows 14 CSS pixels high beside its 16: 18 pixels beside
+  // text of 20, which stands on the baseline.
+  const SegmentPicture cross{.number = 3, .width = 14, .height = 14, .sized = true};
+  bn::layout::InlinePicture fitted = setting_.MeasureInline(block, {.file = &cross}, text);
+  EXPECT_TRUE(fitted.drawn);
+  EXPECT_EQ(fitted.width, 18);
+  EXPECT_EQ(fitted.height, 18);
+  EXPECT_EQ(fitted.below, 0);
+  EXPECT_EQ(fitted.style, bn::layout::PictureStyle(4 * 18));
+  EXPECT_EQ(Measured(fitted.style, "\x1A"), 18U);
+  // Beside text of 30, 26 pixels, which reach down from the line's top.
+  fitted = setting_.MeasureInline(block, {.file = &cross}, larger);
+  EXPECT_EQ(fitted.height, 26);
+  EXPECT_EQ(fitted.below, 6);
+  // As the book declares it, in ems of its text.
+  fitted = setting_.MeasureInline(block, {.height = Em(32), .file = &cross}, text);
+  EXPECT_EQ(fitted.height, 10);
+  // No higher than the line, and as wide as that leaves it.
+  const SegmentPicture tall{.number = 4, .width = 14, .height = 28, .sized = true};
+  fitted = setting_.MeasureInline(block, {.file = &tall}, larger);
+  EXPECT_EQ(fitted.height, 30);
+  EXPECT_EQ(fitted.width, 15);
+  EXPECT_EQ(fitted.below, 10);
+  // A picture whose size the chapter does not record is not drawn.
+  EXPECT_FALSE(setting_.MeasureInline(block, {.height = Em(64)}, text).drawn);
+}
+
+TEST_F(FaceSettingTest, HoldsAPictureAmongTheWordsToTheNarrowerOfABlocksLinesOrToItsCell) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  // A band 160 CSS pixels wide and 10 high: 13 pixels high beside text of 20,
+  // and 208 wide, where the lines are 400.
+  const SegmentPicture band{.number = 5, .width = 160, .height = 10, .sized = true};
+  BlockOf(block);
+  std::uint16_t text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
+  bn::layout::InlinePicture fitted = setting_.MeasureInline(block, {.file = &band}, text);
+  EXPECT_EQ(fitted.width, 208);
+  EXPECT_EQ(fitted.height, 13);
+  // Lines of 340, and a first line of 190 with its indent of 150.
+  block.style.marginLeft = Em(64);        // 20 pixels.
+  block.style.marginRight = Percent(10);  // 40.
+  block.style.indent = Em(480);           // 150.
+  BlockOf(block);
+  text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
+  fitted = setting_.MeasureInline(block, {.file = &band}, text);
+  EXPECT_EQ(fitted.width, 190);
+  EXPECT_EQ(fitted.height, 12);
+  // In a cell 100 pixels wide, less the indent where the first line is
+  // narrower, but never less than a pixel.
+  block.style.indent = Em(32);  // 10.
+  BlockOf(block);
+  text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
+  fitted = setting_.MeasureInline(block, {.file = &band, .cellRoom = 400}, text);
+  EXPECT_EQ(fitted.width, 90);
+  EXPECT_EQ(fitted.height, 6);
+  EXPECT_EQ(setting_.MeasureInline(block, {.file = &band, .cellRoom = 4}, text).width, 1);
+}
+
 TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);

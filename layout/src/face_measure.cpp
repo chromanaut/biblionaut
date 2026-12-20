@@ -111,7 +111,9 @@ void FaceMeasure::SetRise(std::uint16_t style, std::int16_t pixels) noexcept {
   }
 }
 
-std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept { return rises_[Own(style)]; }
+std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept {
+  return IsPictureStyle(style) ? std::int16_t{0} : rises_[Own(style)];
+}
 
 void FaceMeasure::SetLetterSpacing(std::uint16_t style, std::int16_t pixels) noexcept {
   if (style < kMostStyles) {
@@ -272,6 +274,22 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
                           std::span<std::uint16_t> lineEnds) noexcept {
   bytesMeasured_ += text.size();
   const std::size_t pieces = ends.size() < widths.size() ? ends.size() : widths.size();
+  if (IsPictureStyle(style)) {
+    // Pictures, each as wide as the style states, with nothing kerned or
+    // shown beside them.
+    std::size_t from = 0;
+    for (std::size_t piece = 0; piece < pieces; ++piece) {
+      std::uint32_t count = 0;
+      for (; from < ends[piece] && from < text.size(); ++from) {
+        count += core::ContinuesCharacter(text[from]) ? 0U : 1U;
+      }
+      widths[piece] = static_cast<std::uint16_t>(
+          std::min<std::uint32_t>(count * PictureWidth(style), std::uint32_t{kMostPixels} * kUnitsToAPixel));
+    }
+    std::fill(hyphens.begin(), hyphens.end(), std::uint16_t{0});
+    std::fill(lineEnds.begin(), lineEnds.end(), std::uint16_t{0});
+    return;
+  }
   // Where piece `piece` ends, and the furthest end of any piece: the measure
   // looks at nothing past that.
   const auto cutOf = [&](std::size_t piece) { return ends[piece] < text.size() ? ends[piece] : text.size(); };
@@ -359,6 +377,9 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
 }
 
 std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
+  if (IsPictureStyle(style)) {
+    style = 0;
+  }
   draw::Glyph glyph;
   return GlyphFor(style, kSpace, glyph) ? Width(PenStep(style, glyph)) : 0;
 }

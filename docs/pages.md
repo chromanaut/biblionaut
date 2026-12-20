@@ -62,7 +62,12 @@ The pages check lays out pages by the same rules.
   - That block's second line is not kept with the line before.
   - That block's last line, where the paragraph ends, is kept with the line before, whether that line is in the block before or not.
 - To the made-up face, a run's style is 1 if the run is bold, 2 if it is italic, and 3 if it is both.
-  A picture among words counts as one character.
+- A picture among the words that does not stand on a line of its own is as high as the book shows it, since the reader's text is a book's usual 16 pixels, but no higher than the block's lines.
+  It is as wide as that height makes it in proportion to its own size, but no wider than the narrower of the block's first line and its other lines, or, in a row of a table laid out side by side, than its cell's room less the first line's indent.
+  A drop cap replaces the first line's indent.
+  The room beside it limits the width of every picture among the block's words, because the setter receives each picture's width before it chooses the picture's line.
+  The setter counts it in a style that stands for that width ([The paragraph setter](paragraph-setter.md)).
+  A picture whose size the chapter does not record counts as one character of the text around it.
 - For a capital that a block's record marks as a drop cap, the made-up rules read the capital's size from its style item, as a multiple of the block's text size.
   Under 1.8 times, the capital is not dropped and stays in its line; up to four times, it stands beside two of the block's lines; above that, it stands beside three.
   Each of those lines is narrower by the width of the capital's characters in the made-up face, once for each line the capital stands beside, plus 16 quarters.
@@ -382,6 +387,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
   The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
   For a block that begins with a picture, it works out the size at which the book shows the picture, the lines that size calls for, and the picture's width beside them.
+- A picture among the words, which the script puts on a line of its own or counts in its line as wide as the made-up rules make it, in and out of cells; the test also checks that the chapters it writes have some of each.
   The test also checks how many drop caps `walk` reports as laid out, out of how many blocks whose records state that they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.

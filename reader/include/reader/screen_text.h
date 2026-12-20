@@ -140,6 +140,8 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   std::string_view Shortened(std::string_view text, const Style& style, std::int32_t width) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
+  // A screen's text has no pictures among its words.
+  void OnPicture(std::int32_t /*pen*/, std::uint16_t /*width*/) noexcept override {}
   // Places the next line of the paragraph.
   void OnLine(const layout::TextLine& line) noexcept override;
 

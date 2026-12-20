@@ -788,10 +788,40 @@ TEST_F(FaceMeasureTest, MeasuresAStyleWithNoFaceOfItsOwnAsStyleZero) {
   EXPECT_EQ(measure_.FaceOf(2).Style(), 0);
   EXPECT_EQ(Width("abc", 2), 4 * (10 + 10 + 11));
   EXPECT_EQ(measure_.SpaceWidth(7), 4 * 5);
-  // A style past the last possible one uses style 0 as well.
+  // A style past the last possible one uses style 0 as well, up to the styles
+  // that stand for pictures.
   measure_.SetFace(FaceMeasure::kMostStyles, fonts_.Find(FaceRole::kSerif, bn::draw::kItalic, 20));
   EXPECT_EQ(Width("abc", static_cast<std::uint16_t>(FaceMeasure::kMostStyles)), 4 * (10 + 10 + 11));
-  EXPECT_EQ(Width("abc", 0xFFFF), 4 * (10 + 10 + 11));
+  EXPECT_EQ(Width("abc", bn::layout::kPictureStyle - 1), 4 * (10 + 10 + 11));
+}
+
+TEST_F(FaceMeasureTest, MeasuresEachByteInAPictureStyleAsAPictureAsWideAsTheStyleStates) {
+  const std::uint16_t picture = bn::layout::PictureStyle(4 * 23);
+  EXPECT_EQ(Width("\x1A", picture), 4 * 23);
+  // Two pictures side by side, a byte that continues a character, which has no
+  // width, and any other byte, which is a picture too.
+  EXPECT_EQ(Width("\x1A\x1A", picture), 4 * 46);
+  EXPECT_EQ(Width("\x1A\x80\x80", picture), 4 * 23);
+  EXPECT_EQ(Width("a", picture), 4 * 23);
+  // Each piece is as wide as its own pictures, and nothing is shown after
+  // them or added at a line's end.
+  const std::array<std::uint8_t, 3> ends = {1, 3, 4};
+  std::array<std::uint16_t, 3> widths{};
+  std::array<std::uint16_t, 3> hyphens = {1, 1, 1};
+  std::array<std::uint16_t, 3> lineEnds = {1, 1, 1};
+  measure_.Measure("\x1A\x1A\x80\x1A", picture, ends, widths, hyphens, lineEnds);
+  EXPECT_EQ(widths, (std::array<std::uint16_t, 3>{4 * 23, 4 * 23, 4 * 23}));
+  EXPECT_EQ(hyphens, (std::array<std::uint16_t, 3>{}));
+  EXPECT_EQ(lineEnds, (std::array<std::uint16_t, 3>{}));
+  // A space in such a style is as wide as in style 0, but the style does not
+  // rise with style 0.
+  EXPECT_EQ(measure_.SpaceWidth(picture), measure_.SpaceWidth(0));
+  measure_.SetRise(0, 5);
+  EXPECT_EQ(measure_.RiseOf(picture), 0);
+  // The widest picture that a style stands for, and many of them, which the
+  // width holds as it holds the widest text.
+  EXPECT_EQ(bn::layout::PictureWidth(bn::layout::PictureStyle(0xFFFF)), bn::layout::kWidestPicture);
+  EXPECT_EQ(Width(std::string(8, '\x1A'), bn::layout::PictureStyle(0xFFFF)), 4 * FaceMeasure::kMostPixels);
 }
 
 TEST_F(FaceMeasureTest, KeepsAStylesRiseAsSetAndMeasuresTheStyleAsOnTheBaseline) {

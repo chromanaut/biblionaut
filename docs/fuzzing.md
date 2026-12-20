@@ -360,15 +360,17 @@ For each target, the list below names the code that reads its input, and then wh
   Every width is a whole number of pixels, and nothing is written past the pieces that were requested.
   A caller that requests no line ends receives the same widths and hyphens, and the last piece's line end is 0.
   The widths of a stretch's pieces add up to the whole when the stretch is cut only between its glyphs.
+  The target also measures the text in a style that stands for a picture among the words, as wide as the input's first byte makes it.
+  Each piece is then as wide as one picture for each of its bytes that does not continue a character, up to the widest width there is, with no hyphen and nothing added at a line's end.
 
 - `line_placer` feeds its input to `layout::LinePlacer`, in faces built for the target that kern and form ligatures.
-  The input is a line's text in three styles, each with or without letter spacing, which the target passes to the placer in pieces, with marks that change every few bytes.
+  The input is a line's text in three styles, each with or without letter spacing, and in styles that stand for pictures among the words, which the target passes to the placer in pieces, with marks that change every few bytes.
   The input also decides whether the line is justified, whether it shows a hyphen, and whether the faces include the fallback face.
 
   The line ends where the widths that the measure finds for its parts add up to:
 
   - each stretch between spaces in one style is as wide as the measure finds it when the measure lays it out by itself, and the placer splits a stretch that is too long to draw as one into the parts that the header specifies;
-  - each space is as wide as its style's space;
+  - each space is as wide as its style's space, and as style 0's in a picture's style;
   - the line includes all of the extra width that justification adds, if the line has a word space;
   - where the line shows a hyphen, it includes the width that the measure finds for the hyphen.
 
@@ -377,8 +379,9 @@ For each target, the list below names the code that reads its input, and then wh
   The placer reports the same glyphs at the same positions however the text is cut into pieces.
   The placer reports every pen move, from the line's start to its end, each starting where the previous one ended.
   A glyph's move comes after the glyph, from the position where the placer reported the pen.
+  A picture's move comes after the picture, from the position where the placer reported it, and is as far as the picture is wide.
   The moves over spaces add up to the spaces and the extra width.
-  Each move has its style's rise, and the moves are the same however the text is cut.
+  Each move has its style's rise, none for a picture, and the moves and the pictures are the same however the text is cut.
   The marks change nothing about the glyphs or the moves, and a line with one mark throughout carries that mark on every move.
   A justified line has the same glyphs as the same line without justification.
   Justification moves no glyph back, moves each glyph by no less than the glyph before it, and moves no glyph by more than the extra width that it adds.
@@ -459,7 +462,7 @@ For each target, the list below names the code that reads its input, and then wh
   - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above and the marks that its block and the previous block assign it;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
-  - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words;
+  - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words, as wide as the target's rules make it;
   - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;

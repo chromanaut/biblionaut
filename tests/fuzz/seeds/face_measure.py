@@ -51,8 +51,8 @@ def make() -> None:
     # In small capitals: the serif's small capitals of a to h, kerned, and
     # the letters past them as written, never the fallback's small i; in
     # the italic, which has none; in a style with no face of its own, which
-    # uses the serif's; and in a style past the last one there can be, which
-    # has no face at all.
+    # uses the serif's; and in a style past the measure's last, which has no
+    # face at all.
     seed("in-small-capitals", b"abba\0ccfi\0hij\0Ab", small=True)
     seed("in-small-capitals-in-italic", b"abba\0fi", style=1, small=True)
     # In the italic, which has no small capitals: a j, which the italic draws as

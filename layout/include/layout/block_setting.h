@@ -7,6 +7,7 @@
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "layout/line_breaker.h"
+#include "layout/picture_shape.h"
 #include "layout/spacing_limits.h"
 
 namespace bn::layout {
@@ -64,6 +65,10 @@ struct DeclaredPicture {
   // In a row of a table laid out side by side, how wide its cell lets the
   // block's lines be (ChapterLine::room, in the measure's unit); 0 elsewhere.
   std::uint16_t cellRoom = 0;
+  // In a block whose drop cap is dropped, how wide the lines beside the
+  // capital are, in the measure's unit; 0 in any other block. A picture
+  // among the block's words is no wider than that.
+  std::uint16_t besideRoom = 0;
 };
 
 // A picture's line on the page and whether drawing it at that height
@@ -72,6 +77,35 @@ struct PictureMeasures {
   std::uint16_t height = 0;
   bool widerThanCell = false;
 };
+
+// A picture among the words that does not stand on a line of its own, as it is
+// drawn in its line (BlockSetting::MeasureInline()).
+struct InlinePicture {
+  // Whether it is drawn. It is not where the chapter records no size for it,
+  // and its byte then stays in the style of the text around it.
+  bool drawn = false;
+  // The style that the setter measures its byte in (PictureStyle()), which
+  // carries its width in the measure's unit.
+  std::uint16_t style = 0;
+  // Its width and height, and how far below the line's baseline its foot is,
+  // in pixels.
+  std::uint16_t width = 0;
+  std::uint16_t height = 0;
+  std::uint16_t below = 0;
+};
+
+// How a picture of `shape` fits a line, for a setting with `units` of its
+// measure to a pixel, where the setting shows it `height` pixels high, and
+// the line is `lineHeight` pixels high, with its baseline `baseline` pixels
+// below its top and `room` pixels wide. The picture keeps its shape, and is no
+// higher than the line and no wider than the room, nor than the widest picture
+// that a style can stand for: where it would be, it is scaled down to fit. It
+// stands on the baseline where it is no higher than the line is above the
+// baseline, and reaches down from the line's top where it is higher. Its width
+// and height are whole pixels, and at least 1. It is not drawn where its
+// shape is not known.
+InlinePicture FitInline(const PictureShape& shape, std::int64_t height, std::int64_t lineHeight, std::int64_t baseline,
+                        std::int64_t room, std::uint16_t units) noexcept;
 
 // The drop cap that a block begins with: the block's first characters, or a
 // picture that comes before them (a decorated initial).
@@ -256,6 +290,13 @@ class BlockSetting {
                               DroppedMeasures& measures) noexcept = 0;
   // The picture's height on the page and its fit in the proposed cell.
   virtual PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
+  // A picture among the words that does not stand on a line of its own: the
+  // style that the setter measures its byte in, and how it is drawn in its
+  // line. `style` is the measure's number for the text around it, which
+  // MeasureRun() gave. The code that draws the page makes the same requests
+  // of the block before this one, and so receives the same answer.
+  virtual InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
+                                      std::uint16_t style) noexcept = 0;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
     return MeasurePicture(block, picture).height;
   }

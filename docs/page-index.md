@@ -28,6 +28,7 @@ A lookup reads one pair of directory sectors and one to nine record sectors, reg
 The pair takes 1,024 bytes of memory.
 The index reuses one of those sectors to transfer the record and decodes directly into the count's 4 KB array.
 A load reads no chapter blocks.
+The [viewer timing guide](viewer-work-timing.md#timing-a-page-count-save) explains how to measure file and directory work separately from these transfers.
 
 ## Files and recovery
 

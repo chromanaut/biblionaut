@@ -2,19 +2,24 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/storage.h"
+#include "core/trace.h"
 #include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
 #include "reader/page_count.h"
+#include "reader/trace_ids.h"
 #include "storage_fakes.h"
+#include "trace_fakes.h"
 
 namespace bn::reader {
 namespace {
@@ -68,6 +73,38 @@ class PageIndexTest : public testing::Test {
   PageCount count_;
   const std::string path_ = PageIndexPath(kPath, kEntry.documents, kEntry.key.layout);
 };
+
+TEST_F(PageIndexTest, ProfilesOnlyTheStepsTakenWhenOpeningTheIndex) {
+  test::TraceFixture<16> trace;
+  using Spans = std::vector<core::SpanId>;
+  const auto expect = [&](const Spans& expected) {
+    std::array<core::TraceRecord, 16> records{};
+    Spans actual;
+    for (const auto& record : std::span{records}.first(trace.tracer.Drain(records))) {
+      actual.push_back(record.id);
+    }
+    EXPECT_EQ(actual, BN_TRACE_LEVEL >= 3 ? expected : Spans{});
+  };
+
+  EXPECT_EQ(index_.Save(kPath, kEntry, count_), Status::kInvalid);
+  expect({kSpanPageIndexValidate});
+  EXPECT_EQ(Load(kEntry), Status::kMiss);
+  expect({kSpanPageIndexOpenRead});
+
+  card_.refusedDirectory = kPageIndexFolder;
+  EXPECT_EQ(Save(kEntry), Status::kStoreFailed);
+  expect({kSpanPageIndexValidate, kSpanPageIndexOpenUpdate, kSpanPageIndexMakeDirectories});
+  card_.refusedDirectory.clear();
+  ASSERT_EQ(Save(kEntry), Status::kOk);
+  expect({kSpanPageIndexValidate, kSpanPageIndexOpenUpdate, kSpanPageIndexMakeDirectories, kSpanPageIndexCreate});
+
+  auto next = kEntry;
+  ++next.chapter;
+  ASSERT_EQ(Save(next), Status::kOk);
+  expect({kSpanPageIndexValidate, kSpanPageIndexOpenUpdate});
+  EXPECT_EQ(Load(kEntry), Status::kOk);
+  expect({kSpanPageIndexOpenRead});
+}
 
 TEST_F(PageIndexTest, SeparatesBooksLayoutsAndSpinesAndChecksChapterIdentity) {
   EXPECT_EQ(Load(kEntry), Status::kMiss);

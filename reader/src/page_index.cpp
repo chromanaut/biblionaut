@@ -6,7 +6,9 @@
 #include <string>
 
 #include "core/endian.h"
+#include "core/trace.h"
 #include "reader/card_paths.h"
+#include "reader/trace_ids.h"
 
 namespace bn::reader {
 namespace {
@@ -65,9 +67,12 @@ PageIndexStatus PageIndex::Load(std::string_view epubPath, PageIndexEntry entry,
 
 PageIndexStatus PageIndex::Save(std::string_view epubPath, PageIndexEntry entry, const PageCount& count) noexcept {
   Cancel();
-  if (!count.Done() || count.Chapter() != entry.chapter || count.next_ != layout::ChapterPlace{.block = entry.blocks} ||
-      !count.ValidStarts(count.Pages(), count.next_)) {
-    return Status::kInvalid;
+  {
+    BN_TRACE_PROFILE_SCOPE(kSpanPageIndexValidate);
+    if (!count.Done() || count.Chapter() != entry.chapter ||
+        count.next_ != layout::ChapterPlace{.block = entry.blocks} || !count.ValidStarts(count.Pages(), count.next_)) {
+      return Status::kInvalid;
+    }
   }
   source_ = &count;
   return Open(epubPath, entry);
@@ -80,15 +85,23 @@ PageIndexStatus PageIndex::Open(std::string_view epubPath, PageIndexEntry entry)
   }
   entry_ = entry;
   const std::string path = PageIndexPath(epubPath, entry.documents, entry.key.layout);
-  StorageStatus opened = file_.Open(storage_, path, source_ ? core::OpenMode::kUpdate : core::OpenMode::kRead);
+  StorageStatus opened = StorageStatus::kOk;
+  {
+    BN_TRACE_PROFILE_SCOPE(source_ ? kSpanPageIndexOpenUpdate : kSpanPageIndexOpenRead);
+    opened = file_.Open(storage_, path, source_ ? core::OpenMode::kUpdate : core::OpenMode::kRead);
+  }
   if (opened == StorageStatus::kNotFound) {
     if (!source_) {
       return Finish(Status::kMiss);
     }
-    const StorageStatus made = core::MakeDirectories(storage_, kPageIndexFolder);
-    if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
-      return Failed(made);
+    {
+      BN_TRACE_PROFILE_SCOPE(kSpanPageIndexMakeDirectories);
+      const StorageStatus made = core::MakeDirectories(storage_, kPageIndexFolder);
+      if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
+        return Failed(made);
+      }
     }
+    BN_TRACE_PROFILE_SCOPE(kSpanPageIndexCreate);
     opened = file_.Open(storage_, path, core::OpenMode::kCreate);
   }
   if (opened != StorageStatus::kOk) {

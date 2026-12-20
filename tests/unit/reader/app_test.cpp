@@ -62,6 +62,8 @@ struct Calls {
   std::uint64_t sleepAfterUs = 0;
   bool sleepRequested = false;
   int sleeps = 0;
+  bn::test::FakeClock* clock = nullptr;
+  std::uint64_t tickUs = 0;
 };
 
 class CountingCheck final : public bn::reader::DeviceCheck {
@@ -73,7 +75,12 @@ class CountingCheck final : public bn::reader::DeviceCheck {
   ~CountingCheck() override { calls_.destroyed = true; }
 
   void Begin() noexcept override { ++calls_.begins; }
-  void Tick() noexcept override { ++calls_.ticks; }
+  void Tick() noexcept override {
+    ++calls_.ticks;
+    if (calls_.clock != nullptr) {
+      calls_.clock->now += calls_.tickUs;
+    }
+  }
   bool Working() const noexcept override { return calls_.working; }
   bool BeginsWithoutStorage() const noexcept override { return withoutStorage_; }
   void OnInput(const bn::core::InputEvent& /*event*/) noexcept override { ++calls_.inputs; }
@@ -92,7 +99,12 @@ class CountingScreen final : public bn::reader::Screen {
 
   void Start() noexcept override { ++calls_.starts; }
   void OnInput(const bn::core::InputEvent& /*event*/) noexcept override { ++calls_.inputs; }
-  void Tick() noexcept override { ++calls_.ticks; }
+  void Tick() noexcept override {
+    ++calls_.ticks;
+    if (calls_.clock != nullptr) {
+      calls_.clock->now += calls_.tickUs;
+    }
+  }
   void Sleep() noexcept override { ++calls_.sleeps; }
   bool Resting() const noexcept override { return true; }
   bool WantsLightSleep() const noexcept override { return lightSleep_; }
@@ -1012,13 +1024,46 @@ TEST(App, InstallsItsTracerWhileItLives) {
   EXPECT_EQ(bn::core::ActiveTracer(), nullptr);
 }
 
+TEST(App, MeasuresTheScreenAndTheWholeTurnWithoutCountingThePause) {
+  Calls screen;
+  Calls check;
+  AppFixture fixture;
+  screen.clock = &fixture.clock;
+  screen.tickUs = 5'000;
+  check.clock = &fixture.clock;
+  check.tickUs = 15'001;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(screen)));
+  ASSERT_TRUE(fixture.app.Add(new CountingCheck(check)));
+  fixture.app.Start();
+  fixture.app.Tick();
+  fixture.clock.now += 5'000'000;
+  fixture.app.Tick();
+  fixture.app.Flush();
+  const auto metrics = fixture.Metrics();
+  EXPECT_NE(metrics.find("turn_us=20001["), std::string::npos) << metrics;
+  EXPECT_NE(metrics.find("screen_us=5000["), std::string::npos) << metrics;
+  EXPECT_NE(metrics.find("turns_over_5ms="), std::string::npos);
+  EXPECT_NE(metrics.find("turns_over_20ms="), std::string::npos);
+  int turns = 0;
+  for (const auto& [id, arg] : fixture.TraceRecords()) {
+    if (id == std::to_underlying(bn::reader::kSpanAppTurn)) {
+      ++turns;
+      EXPECT_EQ(arg, 5000U);
+    }
+  }
+  EXPECT_EQ(turns, BN_TRACE_LEVEL >= 3 ? 2 : 0);
+}
+
 TEST(App, TickSendsTheStartSpanAndAHeartbeatEverySecond) {
   AppFixture fixture;
   fixture.app.Start();
   fixture.RunFor(3'500'000);
 
   // Start, getting storage ready, then the heartbeats.
-  const auto records = fixture.TraceRecords();
+  auto records = fixture.TraceRecords();
+#if BN_TRACE_LEVEL >= 3
+  std::erase_if(records, [](const auto& item) { return item.first == std::to_underlying(bn::reader::kSpanAppTurn); });
+#endif
   ASSERT_EQ(records.size(), 5u);
   EXPECT_EQ(records[0].first, kStartId);
   EXPECT_EQ(records[1].first, std::to_underlying(bn::reader::kSpanStorageStart));
@@ -1118,7 +1163,13 @@ TEST(App, SendsBufferedTraceBeforeTheMetricsOfTheSameTick) {
     }
     const std::span<const std::uint8_t> payload(items[i].payload);
     for (std::size_t at = 4; at + bn::core::kWireRecordSize <= payload.size(); at += bn::core::kWireRecordSize) {
-      idsBefore.push_back(bn::core::LoadLe16(payload.subspan(at + 12).first<2>()));
+      const auto id = bn::core::LoadLe16(payload.subspan(at + 12).first<2>());
+#if BN_TRACE_LEVEL >= 3
+      if (id == std::to_underlying(bn::reader::kSpanAppTurn)) {
+        continue;
+      }
+#endif
+      idsBefore.push_back(id);
       argsBefore.push_back(bn::core::LoadLe32(payload.subspan(at + 8).first<4>()));
     }
   }
@@ -1138,7 +1189,10 @@ TEST(App, KeepsTraceWhileTheSerialLineIsBlockedAndSendsItLater) {
 
   fixture.sink.full = false;
   fixture.app.Flush();
-  const auto records = fixture.TraceRecords();
+  auto records = fixture.TraceRecords();
+#if BN_TRACE_LEVEL >= 3
+  std::erase_if(records, [](const auto& item) { return item.first == std::to_underlying(bn::reader::kSpanAppTurn); });
+#endif
   ASSERT_EQ(records.size(), 5u);
   EXPECT_EQ(records[0].first, kStartId);
   EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));

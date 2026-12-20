@@ -35,7 +35,7 @@ For an optimized build without sanitizers, substitute `host-release` for `host` 
 It runs the same tests and more closely matches the firmware build.
 
 `BN_TRACE_LEVEL` sets how much timing data to collect.
-Choose `0` for none, `1` for top-level spans or `2` for all spans (the default).
+Choose `0` for no trace records, `1` for top-level spans, `2` for detailed traces (the default) or `3` for [profiling individual turns](turn-timing.md).
 Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
 
 ### Dependencies and downloads

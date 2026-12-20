@@ -365,6 +365,36 @@ TEST(BookViewer, TurnsAPageWhereATouchLandsAndOpensTheMenuWithASwipe) {
   EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
 }
 
+TEST(BookViewer, BezelTapOpensTheTouchMenuAndCannotSelectAnItem) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Touch(0, 0, InputEventKind::kBezelTap);
+  fixture.Touch(0, 0, InputEventKind::kBezelTap);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
+  fixture.Touch(0, 0, InputEventKind::kBezelTap);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, CancellingAnEdgeTouchDiscardsThePendingPageTurn) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Touch(900, 20);
+  fixture.Touch(900, 20, InputEventKind::kTouchCancel);
+  fixture.Touch(900, 20);
+  fixture.Touch(900, 20, InputEventKind::kTouchCancel);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+}
+
 TEST(BookViewer, OpensTheMenuOnceAFingerSwipesDownFromTheTopOfThePage) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});

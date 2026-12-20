@@ -10,12 +10,12 @@
 
 namespace bn::hw {
 
-// Protocol of the independent A4 program, experiment 32 of gslx680-lab.
+// Protocol of the independent A4 program, gslx680-lab v0.2.0.
 // One task owns both the controller and its transport.
 class Gslx680 {
  public:
   static constexpr std::size_t kPageBytes = 129;  // Page number and 128 bytes.
-  static constexpr std::size_t kProgramBytes = 12 * kPageBytes;
+  static constexpr std::size_t kProgramBytes = 22 * kPageBytes;
 
   class Port {
    public:
@@ -34,16 +34,19 @@ class Gslx680 {
   // Read on a rising edge. While tracking a contact, also read after 30 ms
   // without an edge in case the finger lifted and the interrupt was lost.
   [[nodiscard]] std::optional<core::InputEvent> Read(Port& port, std::uint64_t nowUs) noexcept;
-  bool Active() const noexcept { return finger_.IsDown() || waitForClear_; }
+  bool Active() const noexcept { return finger_.IsDown() || home_ || waitForClear_; }
   bool Failed() const noexcept { return failed_; }
 
  private:
   TouchTrail finger_;
   std::uint32_t lastScan_ = 0;
   unsigned failures_ = 0;
+  unsigned fingerId_ = 0;
+  bool home_ = false;
   bool waitForClear_ = false;
   bool failed_ = true;
 
+  std::optional<core::InputEvent> Cancel(std::uint64_t nowUs) noexcept;
   std::optional<core::InputEvent> Miss(std::uint64_t nowUs) noexcept;
 };
 

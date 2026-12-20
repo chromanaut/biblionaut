@@ -179,6 +179,16 @@ TEST(ControlPage, ChangesTheMarkedControlAtSelectWhereItIsAskedToAroundItsEnds) 
   EXPECT_EQ(controls[1].value, 0);
 }
 
+TEST(ControlPage, CancellingADragReleasesTheSliderAtItsLastValue) {
+  std::array<Control, 2> sliders{Control{.most = 10}, Control{.most = 10}};
+  ControlPage page(sliders);
+  const RowSpots spots = TwoRows();
+  ASSERT_EQ(page.Finger(Finger(InputEventKind::kTouch), 150, 200, spots), Result::kChanged);
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchCancel), 390, 200, spots), Result::kNothing);
+  EXPECT_FALSE(page.Held());
+  EXPECT_EQ(sliders[1].value, 3);
+}
+
 TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
   std::array<Control, 2> sliders{Control{.value = 0, .most = 10, .step = 1},
                                  Control{.value = 5, .most = 10, .step = 1}};

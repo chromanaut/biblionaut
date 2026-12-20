@@ -18,7 +18,17 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::hw::Gslx680;
 
-constexpr std::uint32_t kCenter = 0x014001C0;
+constexpr std::uint32_t kCenter = 0x11C00140;
+constexpr std::uint32_t kSecond = 0x21A00260;
+constexpr std::uint32_t kHome = 0x03A01020;
+using Words = std::array<std::uint32_t, 6>;
+
+Words Frame(std::uint32_t scan, std::uint32_t a = 0, std::uint32_t b = 0, std::uint32_t c = 0, bool cancel = false) {
+  const unsigned count = c != 0 ? 3U : b != 0 ? 2U : a != 0 ? 1U : 0U;
+  const auto header = (scan << 16U) | 0x8000U | (cancel ? 0x100U : 0U) | count;
+  return {header, a, b, c, scan, header};
+}
+
 using Program = std::array<std::uint8_t, Gslx680::kProgramBytes>;
 
 Program Pages() {
@@ -31,13 +41,23 @@ Program Pages() {
 
 class Controller final : public Gslx680::Port {
  public:
-  bool Reset() noexcept override { return online; }
+  bool Reset() noexcept override {
+    primed = false;
+    scan = 64;
+    received.clear();
+    return online;
+  }
   bool Write(std::uint8_t reg, std::span<const std::uint8_t> data) noexcept override {
     if (++writes == failAt) {
       return false;
     }
-    if (reg == 0xF0 && data.front() != 0x12) {
-      received.push_back(data.front());
+    if (reg == 0xF0) {
+      if (primed) {
+        received.push_back(data.front());
+      } else {
+        EXPECT_EQ(data.front(), 0x12);
+        primed = true;
+      }
     } else if (reg == 0 || reg == 0x40) {
       EXPECT_EQ(reg, received.size() % Gslx680::kPageBytes - 1);
       EXPECT_EQ(data.size(), 64U);
@@ -55,40 +75,46 @@ class Controller final : public Gslx680::Port {
       return true;
     }
     if (reg == 0xB0) {
-      if (scan < 66 && !stalled) {
+      if (scan == 64 || (scan == 65 && !stalled)) {
         ++scan;
       }
-      Put(data, signature, scan);
+      const std::array state{signature, scan};
+      Put(data, state);
     } else {
       EXPECT_EQ(reg, 0x80);
       ++reads;
-      Put(data, scan, mismatch && reads % 2 == 0 ? 0 : point);
+      auto burst = words;
+      if (reads <= torn) {
+        burst.back() = 0;
+      }
+      Put(data, burst);
     }
     return true;
   }
 
   bool online = true;
   bool stalled = false;
-  bool mismatch = false;
+  bool primed = false;
+  unsigned torn = 0;
   unsigned writes = 0;
   unsigned failAt = 0;
   unsigned reads = 0;
   std::uint32_t scan = 64;
-  std::uint32_t point = 0;
-  std::uint32_t signature = 0x47534C3D;
+  Words words{};
+  std::uint32_t signature = 0x47534C47;
   std::vector<std::uint8_t> received;
 
  private:
-  static void Put(std::span<std::uint8_t> data, std::uint32_t first, std::uint32_t second) {
-    ASSERT_EQ(data.size(), 8U);
-    for (unsigned i = 0; i < 4; ++i) {
-      data[i] = static_cast<std::uint8_t>(first >> (8U * i));
-      data[i + 4] = static_cast<std::uint8_t>(second >> (8U * i));
+  static void Put(std::span<std::uint8_t> data, std::span<const std::uint32_t> values) {
+    ASSERT_EQ(data.size(), 4 * values.size());
+    for (std::size_t i = 0; i < data.size(); ++i) {
+      data[i] = static_cast<std::uint8_t>(values[i / 4] >> (8U * (i % 4)));
     }
   }
 };
 
-TEST(Gslx680, UploadsExactlyTwelveOrderedPagesAndRequiresProgress) {
+TEST(Gslx680, UploadsExactlyTwentyTwoOrderedPagesAndRequiresProgress) {
+  static_assert(Gslx680::kProgramBytes == 2838);
   Controller port;
   Gslx680 driver;
   auto program = Pages();
@@ -102,7 +128,7 @@ TEST(Gslx680, UploadsExactlyTwelveOrderedPagesAndRequiresProgress) {
   port.stalled = true;
   EXPECT_FALSE(driver.Start(port, program));
   port = Controller{};
-  port.signature = 0x47534C3C;
+  port.signature = 0x47534C3D;
   EXPECT_FALSE(driver.Start(port, program));
   port = Controller{};
   port.failAt = 30;
@@ -119,9 +145,8 @@ class A4Touch : public testing::Test {
  protected:
   void SetUp() override { ASSERT_TRUE(driver_.Start(port_, Pages())); }
 
-  std::optional<InputEvent> Read(std::uint32_t scan, std::uint32_t point, std::uint64_t us = 0) {
-    port_.scan = scan;
-    port_.point = point;
+  std::optional<InputEvent> Read(Words words, std::uint64_t us = 0) {
+    port_.words = words;
     return driver_.Read(port_, us);
   }
 
@@ -130,106 +155,140 @@ class A4Touch : public testing::Test {
 };
 
 TEST_F(A4Touch, ReplaysFingerAndLiftsWhereLastSeen) {
-  // Selected reports of the first hold in gslx680-lab/examples/reader-touch.log.gz.
-  auto event = Read(0x906, 0x012E01C9);
-  if (!event) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(event->kind, InputEventKind::kTouch);
-  EXPECT_EQ(event->across, 471);
-  EXPECT_EQ(event->down, 510);
-  EXPECT_FALSE(Read(0x906, 0x012E01C9));
-  EXPECT_FALSE(Read(0x907, 0x013001CB));
-  event = Read(0x908, 0x013301CD);
-  if (!event) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(event->kind, InputEventKind::kTouchMove);
-  EXPECT_FALSE(Read(0x96B, 0x013501CE));
-  event = Read(0x96C, 0);
-  if (!event) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(event->kind, InputEventKind::kTouchLift);
-  EXPECT_EQ(event->across, 482);
-  EXPECT_EQ(event->down, 515);
+  // First tap in gslx680-lab/examples/delivery-touch-a4.log.gz.
+  auto event = Read(Frame(0x158, 0x11CF015A)).value_or(InputEvent{});
+  EXPECT_EQ(event.kind, InputEventKind::kTouch);
+  EXPECT_EQ(event.across, 540);
+  EXPECT_EQ(event.down, 483);
+  EXPECT_EQ(port_.reads, 1U);
+  EXPECT_FALSE(Read(Frame(0x159, 0x11CE0157)));
+  EXPECT_FALSE(Read(Frame(0x15A, 0x11CC0159)));
+  EXPECT_FALSE(Read(Frame(0x15B, 0x11CC015A)));
+  EXPECT_FALSE(Read(Frame(0x15C, 0x11CC015D)));
+  event = Read(Frame(0x15D, 0x11CE0160)).value_or(InputEvent{});
+  EXPECT_EQ(event.kind, InputEventKind::kTouchMove);
+  event = Read(Frame(0x15E)).value_or(InputEvent{});
+  EXPECT_EQ(event.kind, InputEventKind::kTouchLift);
+  EXPECT_EQ(event.across, 550);
+  EXPECT_EQ(event.down, 484);
   EXPECT_FALSE(driver_.Active());
-  EXPECT_FALSE(Read(0x96D, 0));
 }
 
 TEST_F(A4Touch, RechecksAfterAMissedReleaseInterrupt) {
-  // The first four pulses and timed read in reader-missing.log.gz.
-  ASSERT_TRUE(Read(0x60, kCenter, 3493574));
-  EXPECT_FALSE(Read(0x61, kCenter, 3512043));
-  EXPECT_FALSE(Read(0x62, kCenter, 3530525));
-  EXPECT_FALSE(Read(0x63, kCenter, 3548998));
+  ASSERT_TRUE(Read(Frame(100, kSecond), 10000));
   ASSERT_TRUE(driver_.Active());
-  const auto release = Read(0x64, 0, 3581671);
-  if (!release) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(release->kind, InputEventKind::kTouchLift);
-  EXPECT_EQ(release->timeUs - 3548998, 32673U);
+  const auto release = Read(Frame(102), 41000).value_or(InputEvent{});
+  EXPECT_EQ(release.kind, InputEventKind::kTouchLift);
+  EXPECT_EQ(release.timeUs, 41000U);
   EXPECT_FALSE(driver_.Active());
 }
 
-TEST_F(A4Touch, IgnoresBezelUntilClear) {
-  EXPECT_FALSE(Read(100, 0xFFFFFFFF));
-  EXPECT_FALSE(Read(101, kCenter));
-  EXPECT_FALSE(Read(102, 0));
-  auto event = Read(103, kCenter);
-  if (!event) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(event->across, 500);
-  EXPECT_EQ(event->down, 500);
-  event = Read(104, 0xFFFFFFFF);
-  if (!event) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(event->kind, InputEventKind::kTouchLift);
-  EXPECT_FALSE(Read(105, kCenter));
-  EXPECT_FALSE(Read(106, 0));
+TEST_F(A4Touch, BezelActsOnceOnCleanRelease) {
+  EXPECT_FALSE(Read(Frame(100, kHome)));
+  EXPECT_TRUE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(101, kHome)));
+  const auto tap = Read(Frame(102), 42000).value_or(InputEvent{});
+  EXPECT_EQ(tap.kind, InputEventKind::kBezelTap);
+  EXPECT_EQ(tap.timeUs, 42000U);
+  EXPECT_FALSE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(103)));
 }
 
-TEST_F(A4Touch, RejectsTornAndOutOfGridReadings) {
-  port_.mismatch = true;
-  EXPECT_FALSE(Read(100, kCenter));
-  EXPECT_EQ(port_.reads, 8U);
-  port_.mismatch = false;
-  EXPECT_FALSE(Read(101, 0x026101C0));
-  EXPECT_FALSE(driver_.Active());
-  EXPECT_TRUE(Read(102, kCenter));
-  EXPECT_FALSE(Read(103, 0x01400361));
+TEST_F(A4Touch, SuppressesSlidesInBothDirectionsAndOverlappingContacts) {
+  EXPECT_FALSE(Read(Frame(100, kHome)));
+  EXPECT_FALSE(Read(Frame(101, kCenter)));
+  EXPECT_FALSE(Read(Frame(102)));
+  ASSERT_TRUE(Read(Frame(103, kCenter)));
+  const auto cancel = Read(Frame(104, kHome)).value_or(InputEvent{});
+  EXPECT_EQ(cancel.kind, InputEventKind::kTouchCancel);
+  EXPECT_FALSE(Read(Frame(105)));
+  EXPECT_FALSE(Read(Frame(106, kHome)));
+  EXPECT_FALSE(Read(Frame(107, kCenter, kHome)));
+  EXPECT_FALSE(Read(Frame(108, kHome)));
+  EXPECT_FALSE(Read(Frame(109)));
   EXPECT_FALSE(driver_.Failed());
-  EXPECT_TRUE(Read(104, 0));
+  EXPECT_FALSE(driver_.Active());
 }
 
-TEST_F(A4Touch, ControllerRestartEndsContactOnce) {
-  ASSERT_TRUE(Read(100, kCenter));
-  const auto lift = Read(66, 0x00200020);
-  if (!lift) {
-    FAIL() << "Expected a touch event";
+TEST_F(A4Touch, NeverInheritsASurvivingFingerOrCompletesACancelledTap) {
+  for (const auto conflict : {Frame(101, kCenter, kSecond), Frame(101, kSecond), Frame(101, kCenter, kSecond, kHome),
+                              Frame(101, 0, 0, 0, true), Frame(101, kHome, 0, 0, true)}) {
+    ASSERT_TRUE(driver_.Start(port_, Pages()));
+    ASSERT_TRUE(Read(Frame(100, kCenter)));
+    const auto cancel = Read(conflict).value_or(InputEvent{});
+    EXPECT_EQ(cancel.kind, InputEventKind::kTouchCancel);
+    EXPECT_TRUE(driver_.Active());
+    EXPECT_FALSE(Read(Frame(102, kSecond)));
+    EXPECT_FALSE(Read(Frame(103)));
+    EXPECT_FALSE(driver_.Active());
+    EXPECT_TRUE(Read(Frame(104, kCenter)));
   }
-  EXPECT_EQ(lift->kind, InputEventKind::kTouchLift);
-  EXPECT_EQ(lift->across, 500);
+}
+
+TEST_F(A4Touch, SuppressesTwoFingersFromTheFirstScanThroughTheTimedClear) {
+  // First deliberately missed release in delivery-missing-a4.log.gz.
+  EXPECT_FALSE(Read(Frame(71, 0x11A00020, kSecond)));
+  EXPECT_FALSE(Read(Frame(72, kSecond)));
+  ASSERT_TRUE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(73)));
+  EXPECT_FALSE(driver_.Active());
+}
+
+TEST_F(A4Touch, RetriesOnlyIncompleteBurstsAndBoundsTheWork) {
+  port_.torn = 2;
+  ASSERT_TRUE(Read(Frame(100, kCenter)));
+  EXPECT_EQ(port_.reads, 3U);
+  auto stale = Frame(101);
+  stale[4] = 102;
+  EXPECT_FALSE(Read(stale));
+  EXPECT_EQ(port_.reads, 7U);
+  EXPECT_FALSE(Read({}));
+  EXPECT_EQ(port_.reads, 11U);
+  EXPECT_TRUE(driver_.Active());
+  EXPECT_TRUE(Read(Frame(103)));
+}
+
+TEST_F(A4Touch, MalformedReportsNeverReleaseOrMoveAFinger) {
+  auto reserved = Frame(101);
+  reserved[5] = reserved[0] |= 0x200U;
+  auto padding = Frame(101);
+  padding[3] = kHome;
+  auto excess = Frame(101);
+  excess[5] = excess[0] |= 4U;
+  for (const auto bad : {reserved, padding, excess, Frame(101, 0x11C00261), Frame(101, 0x13610140),
+                         Frame(101, 0x31C00140), Frame(101, kHome, kCenter), Frame(101, kSecond, kCenter),
+                         Frame(101, kCenter, kCenter), Frame(101, kCenter, 0, 0, true)}) {
+    ASSERT_TRUE(driver_.Start(port_, Pages()));
+    ASSERT_TRUE(Read(Frame(100, kCenter)));
+    EXPECT_FALSE(Read(bad));
+    EXPECT_TRUE(driver_.Active());
+    ASSERT_TRUE(Read(Frame(101)));
+  }
+}
+
+TEST_F(A4Touch, AcceptsCounterWrapButCancelsOnRestart) {
+  EXPECT_FALSE(Read(Frame(0x80000000)));
+  ASSERT_TRUE(Read(Frame(0xFFFFFFFF, kCenter)));
+  EXPECT_FALSE(Read(Frame(0, kCenter)));
+  ASSERT_TRUE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(100, kCenter)));
+  const auto cancel = Read(Frame(66)).value_or(InputEvent{});
+  EXPECT_EQ(cancel.kind, InputEventKind::kTouchCancel);
   EXPECT_TRUE(driver_.Failed());
-  EXPECT_FALSE(Read(101, kCenter));
+  EXPECT_FALSE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(101, kCenter)));
 }
 
 TEST_F(A4Touch, UnresponsiveControllerCannotLeaveFingerDown) {
-  ASSERT_TRUE(Read(100, kCenter));
+  ASSERT_TRUE(Read(Frame(100, kCenter)));
+  EXPECT_FALSE(Read(Frame(100)));
   port_.online = false;
-  EXPECT_FALSE(Read(101, 0));
-  EXPECT_FALSE(Read(102, 0));
-  const auto lift = Read(103, 0);
-  if (!lift) {
-    FAIL() << "Expected a touch event";
-  }
-  EXPECT_EQ(lift->kind, InputEventKind::kTouchLift);
+  EXPECT_FALSE(Read(Frame(102)));
+  const auto cancel = Read(Frame(103)).value_or(InputEvent{});
+  EXPECT_EQ(cancel.kind, InputEventKind::kTouchCancel);
   EXPECT_FALSE(driver_.Active());
   EXPECT_TRUE(driver_.Failed());
-  EXPECT_FALSE(Read(104, 0));
+  EXPECT_FALSE(Read(Frame(104)));
 }
 
 }  // namespace

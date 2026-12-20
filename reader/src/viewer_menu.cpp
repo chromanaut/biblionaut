@@ -77,6 +77,10 @@ ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& event) noexcept {
   if (event.kind == kPress && event.button != core::Button::kPower) {
     return {.button = event.button, .restore = Close()};
   }
+  if (event.kind == kTouchCancel) {
+    edge_.reset();
+    return {};
+  }
   if (event.kind == kTouch) {
     edge_.reset();
     if (Open()) {

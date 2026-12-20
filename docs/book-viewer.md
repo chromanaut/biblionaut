@@ -38,6 +38,7 @@ The T5's two buttons act as Right and Left.
 
 The T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models support taps and swipes.
 Swipe down from the top edge to open the menu.
+On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the bottom bezel.
 Tap a menu entry to select it or **Back** to return.
 
 | Where | Action |

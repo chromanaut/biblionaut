@@ -51,14 +51,17 @@ enum class InputEventKind : std::uint8_t {
   kHold = 2,  // Still down a while after being pressed. Sent once for each press.
   // The events of a finger on a touch panel, at `across` and `down`. Their
   // `button` means nothing.
-  kTouch = 3,      // A finger landed on the page.
-  kTouchMove = 4,  // It slid there: sent only while it is down, after kTouch.
-  kTouchLift = 5,  // It lifted, last seen there.
+  kTouch = 3,        // A finger landed on the page.
+  kTouchMove = 4,    // It slid there: sent only while it is down, after kTouch.
+  kTouchLift = 5,    // It lifted, last seen there.
+  kTouchCancel = 6,  // Stop following the finger without completing a tap.
+  kBezelTap = 7,     // A clean press and release of the Home sensor below the page.
 };
 
 // Whether `kind` is one of a finger's events.
 constexpr bool IsFinger(InputEventKind kind) noexcept {
-  return kind == InputEventKind::kTouch || kind == InputEventKind::kTouchMove || kind == InputEventKind::kTouchLift;
+  return kind == InputEventKind::kTouch || kind == InputEventKind::kTouchMove || kind == InputEventKind::kTouchLift ||
+         kind == InputEventKind::kTouchCancel;
 }
 
 struct InputEvent {

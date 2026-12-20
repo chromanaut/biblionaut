@@ -112,7 +112,8 @@ The firmware does not drive the A4's front light.
 Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which this project has found no datasheet.
 The controller stores no waveforms of its own, and the ones known for it come from the maker's firmware.
 Biblionaut loads its own program into the GSLX680 touch controller at every start.
-Only the A4 has a Home key on the bezel.
+On both models, tapping the center of the bottom bezel opens the reader menu.
+Only the A4 marks the spot.
 Up, Down and Power are each on their own pin.
 On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage, which the firmware does not read.
 Its card is on SPI, on its own bus.

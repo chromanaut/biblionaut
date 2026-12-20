@@ -22,6 +22,7 @@ struct BookPress {
   GlyphPanel::Press press = {};
   bool touch = false;
   bool swipe = false;
+  bool bezelTap = false;  // Opens the menu without a position on the page.
   std::uint16_t across = 0;
   std::uint16_t down = 0;
 };

@@ -144,18 +144,26 @@ It can also read the picture from a `core::ByteStore` (`core/byte_store.h`, [Sto
   Every scan of Y visits Y's blocks in the same order, except a DC scan that also holds the chroma components, which visits them an MCU at a time.
   So the JPEG reader first reads the file from its start to its end, and records where the data of each scan that holds Y begins, with a copy of the Huffman tables that the scan uses.
   It skips a scan that holds only chroma, and never reads it again.
-  Then it reads the recorded scans in step, each from its own offset in the file, through a 512-byte buffer of its own.
+  Then it reads the recorded scans in step, each from its own offset in the file, through a buffer of its own.
   For each MCU row, it reads the row's DC values from the DC scans into a row of 16-bit values.
   Then, for each of Y's blocks, it applies every AC scan in the file's order, multiplies the finished coefficients by their quantization steps, and turns the block into pixels with the transform that it uses for any other picture.
   The rows are exactly those of a baseline picture with the same coefficients, at every reduction.
   At an eighth, the JPEG reader reads only the DC scans.
-  After a scan's first read, each read of its data begins and ends on a multiple of 512 bytes in the file, so a card reads whole sectors.
+  For each scan in turn, it works on a block only as far as the last coefficient to which the scans before it gave a value, because every coefficient after that one is 0.
+  A scan that refines carries one bit for each coefficient that already has a value, so in a run of blocks to which the scan adds no coefficient, a block with no value in the scan's range needs none of the scan's data.
+- **Reads of the file**: a card delivers several sectors faster in one read than in one read each.
+  On the X4, a read of one sector takes 0.78 ms and a read of eight takes 3.5 ms (measured on the device).
+  So the JPEG reader reads a file whose every scan it reads up to 4,096 bytes at a time (`kFileBytes`).
+  While it looks for the scans, it reads the file through the caller's room for rows, which holds no row until then, if that room holds at least two sectors.
+  Once it has found the last scan, it divides what is left of the room for scans equally among the recorded scans, as their buffers: each a whole number of sectors, at least one and at most eight.
+  Every read ends on a multiple of 512 bytes in the file, so a card reads whole sectors after the first read from an offset.
+  Each of those buffers begins at a multiple of four bytes in memory, which is where a card's driver transfers whole sectors without copying them.
 - **The memory for scans**: what the JPEG reader records is in memory that the caller supplies.
-  A scan needs 600 bytes on the device, most of them its buffer, and 912 bytes for each Huffman table that it uses and no earlier recorded scan uses unchanged.
+  A scan needs 92 bytes on the device, 912 bytes for each Huffman table that it uses and no earlier recorded scan uses unchanged, and a buffer of at least 512 bytes (the first two measured with the firmware's compiler).
   The DC values need two bytes for each of Y's blocks in an MCU row.
-  The six scans of Y that libjpeg's encoder writes by default need about 10 KB for a picture 1,400 pixels wide (calculated from those sizes).
+  The six scans of Y that libjpeg's encoder writes by default need about 10 KB for a picture 1,400 pixels wide, and in 32 KB each of the six has a buffer of 4,096 bytes (calculated from those sizes).
   The JPEG reader records at most 16 scans (`kMostScans`).
-  It leaves out a scan that it has no room to record, and every scan of Y after it (`ScansLeftOut()`), since a later scan refines what an earlier one holds.
+  It leaves out a scan that it has no room to record with a buffer of 512 bytes, and every scan of Y after it (`ScansLeftOut()`), since a later scan refines what an earlier one holds.
   The rows are then the picture as the recorded scans leave it: the whole picture, less exact.
   `ScanBytesFor()` returns the least room: the row of DC values, and one DC scan with a table for each component.
   With less, the reading ends with `kNoRoom`.
@@ -191,7 +199,7 @@ It can also read the picture from a `core::ByteStore` (`core/byte_store.h`, [Sto
   So, whatever the file, one call consumes at most 301,616 bytes (`JpegReader::MostInputPerStep()`).
   That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, with 16 fill bytes between the two, a restart marker with its fill bytes after each MCU, and the bytes that the JPEG reader reads ahead.
   A file with no fill bytes inside its data consumes at most 34,096.
-  From a `ByteStore`, one call reads at most 310,592 bytes (`JpegReader::MostFilePerStep()`): 80 such blocks, each after a restart marker, and a buffer for each of 16 scans.
+  From a `ByteStore`, one call reads at most 367,936 bytes (`JpegReader::MostFilePerStep()`): 80 such blocks, each after a restart marker, and a buffer of 4,096 bytes for each of 16 scans.
 
 `bn-jpeg` (`tools/jpeg`) runs `JpegReader` on a file, or on every JPEG in an EPUB:
 
@@ -254,6 +262,7 @@ Further tests cover pictures of each kind that the JPEG reader rejects, and pict
 The tests of progressive pictures (`tests/unit/draw/jpeg_scans_test.cpp`) write the same coefficients twice, as a progressive file and as a baseline file, and require the same rows from both, pixel for pixel, at every reduction.
 They cover every sampling, scans divided by frequency and by bit in several orders, restart markers, runs of blocks with no further coefficient up to the longest kind that a scan codes, tables redefined between scans, and the largest coefficients.
 They also check the scans that the JPEG reader leaves out for lack of room or past its limit, with every scan after the first one left out, files that end early, each kind of corrupted scan, a run of blocks that counts more blocks than its restart interval has, a file whose reads fail, and that each step reads no more from the file than its bound.
+They check where each read of a file begins, how long it is and what memory it reads into: whole sectors up to the most at a time, a share of the room for each scan with any room from the least up, and the room for rows used only where it holds two sectors.
 An end-to-end test (`tests/e2e/jpeg_tool.py`) compares `bn-jpeg` with an independent Python decoder (`tests/e2e/reference/jpeg.py`), on random pictures from the test's own encoder.
 It checks 160 pictures covering every kind that the JPEG reader decodes, which must match line for line and byte for byte at an eighth, and within one gray level at the other sizes; 12 pictures of the kinds it rejects; and 300 corrupted ones.
 The Python decoder reads a progressive picture one whole scan after another, keeping every coefficient, which is not how the JPEG reader reads it; the test reads each progressive picture by every scan and by its first scan alone.

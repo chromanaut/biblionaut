@@ -60,19 +60,25 @@
 // from its start to its end, and records where each scan that holds Y begins
 // and the Huffman tables it uses (it never reads a scan that holds only
 // color). Then it reads those scans in step, each from its own place in the
-// file. For each MCU row it reads the averages from the scans that hold them
+// file, through a buffer of its own. For each MCU row it reads the averages from the scans that hold them
 // into a row of averages. Then, for each block, it reads the block's other
 // coefficients from every other scan in the file's order, and turns the
 // finished block into pixels. The rows are those of a baseline picture with
 // the same coefficients, at any reduction. At an eighth, the JPEG reader reads
 // only the scans of averages.
 //
-// What the JPEG reader records for a scan is in the caller's memory: 600 bytes
-// on the device, most of them the buffer that it reads the scan's part of the
-// file into, and 912 for each Huffman table that the scan uses and no earlier
-// recorded scan uses unchanged. It records at most kMostScans scans.
-// It leaves out a scan that it has no room to record, and every scan after
-// it: the rows are then those of the picture as the scans before it leave it,
+// What the JPEG reader records for a scan is in the caller's memory: 92 bytes
+// on the device, 912 for each Huffman table that the scan uses and no earlier
+// recorded scan uses unchanged, and the buffer that it reads the scan's part
+// of the file into. Once it has recorded the last scan, the scans share the
+// room that is left as their buffers: each a whole number of a card's
+// sectors, at least one and at most kFileBytes, because a card yields
+// several sectors faster in one read than in a read each. It reads the file
+// in the same way while it looks for the scans, through the room for rows,
+// which holds no row until then, where that room holds two sectors or more.
+// It records at most kMostScans scans.
+// It leaves out a scan that it has no room to record with a buffer of one
+// sector, and every scan after it: the rows are then those of the picture as the scans before it leave it,
 // which is the whole picture, less exact (ScansLeftOut()). It reads the
 // quantization table that Y has at the first scan it records.
 //
@@ -208,8 +214,13 @@ class JpegReader final {
   static constexpr std::size_t kMcusPerStep = 8;
   // The most blocks in an MCU, as the standard defines it.
   static constexpr std::size_t kMostBlocksPerMcu = 10;
-  // How many bytes the JPEG reader reads from the source at a time.
+  // How many bytes the JPEG reader reads from the source at a time: a card's
+  // sector.
   static constexpr std::size_t kInputBytes = 512;
+  // The most bytes that the JPEG reader reads at a time from one place in a
+  // file whose every scan it reads, where it has the room: whole sectors,
+  // which a card yields faster in one read than in several.
+  static constexpr std::size_t kFileBytes = 4096;
   // The most fill bytes (0xFF) before a marker in a scan's coded data, or
   // between a data byte 0xFF and the 0 that follows it.
   static constexpr std::size_t kMostFillBytes = 16;
@@ -282,10 +293,10 @@ class JpegReader final {
     constexpr std::size_t kBlockBits = (16 + 11) + (63 * (16 + 10));
     constexpr std::size_t kBlockBytes = (kMostFillBytes + 2) * ((kBlockBits + 7) / 8);
     // Each block can follow a restart marker with its fill bytes. Each scan
-    // reads up to kInputBytes at a time, so its last read can go that far
+    // reads up to kFileBytes at a time, so its last read can go that far
     // past what the step decodes.
     constexpr std::size_t kBlocks =
-        (kScanBlocksPerStep * (kBlockBytes + kMostFillBytes + 2)) + (kMostScans * kInputBytes);
+        (kScanBlocksPerStep * (kBlockBytes + kMostFillBytes + 2)) + (kMostScans * kFileBytes);
     return kBlocks > MostInputPerStep() ? kBlocks : MostInputPerStep();
   }
 
@@ -360,6 +371,9 @@ class JpegReader final {
 
  private:
   static constexpr std::size_t kMostComponents = 4;
+  // Where a buffer for a file's bytes begins: at an address that a card's
+  // driver transfers whole sectors to without a copy of its own.
+  static constexpr std::size_t kBufferAlignment = 4;
 
   struct Huffman {
     bool defined = false;
@@ -391,7 +405,9 @@ class JpegReader final {
   // it has buffered there: the file from its start, or one scan of a
   // progressive picture.
   struct Input {
-    std::uint8_t* data = nullptr;  // Its buffer, of kInputBytes.
+    std::uint8_t* data = nullptr;  // Its buffer.
+    // The buffer's size: kInputBytes, or more whole sectors of a file.
+    std::size_t size = kInputBytes;
     std::size_t at = 0;
     std::size_t end = 0;
     std::uint32_t offset = 0;  // In a file: where its next read begins.
@@ -462,12 +478,17 @@ class JpegReader final {
   // begins the rows of a progressive picture whose scans are recorded, and
   // otherwise fails with `otherwise`, or as the source did.
   bool EndOfFile(JpegStatus otherwise) noexcept;
+  // Has the JPEG reader read the rest of the file through the room for rows,
+  // kFileBytes at a time where the room allows, until it has found the scans
+  // of a progressive picture: it keeps no row before then.
+  void ReadThroughRows() noexcept;
   // Records the scan whose header the JPEG reader has just read, or leaves
   // it out. Returns false, with the status set, if the scan's tables are
   // missing.
   bool RecordScan(unsigned count, unsigned start, unsigned end, unsigned high, unsigned low) noexcept;
-  // Begins the rows of a progressive picture from its recorded scans, or
-  // fails if none of them holds the first bits of Y's averages.
+  // Begins the rows of a progressive picture from its recorded scans, each
+  // with its share of the room that is left as a buffer, or fails if none of
+  // them holds the first bits of Y's averages.
   bool StartScans() noexcept;
   bool DecodeAverages() noexcept;
   bool DecodeBlocks() noexcept;
@@ -600,8 +621,13 @@ class JpegReader final {
   // How many of the recorded scans hold coefficients other than averages.
   std::uint32_t otherScans_ = 0;
   // A block's coefficients as its scans leave them, in the order they are
-  // coded, before the JPEG reader multiplies them by their steps.
+  // coded, before the JPEG reader multiplies them by their steps; and the
+  // last of them that the scans have given a value so far, 0 for none but
+  // the average. Every coefficient after that one is 0, from one block to
+  // the next and from one picture to the next, so the JPEG reader passes
+  // over the rest of the block without looking at it.
   std::array<std::int32_t, 64> scanned_{};
+  std::uint32_t scannedTo_ = 0;
 
   // An MCU row, as pixels: `rowsPerMcu_` rows of `bufferWidth_`.
   std::uint32_t blockSide_ = 8;  // Pixels that a block yields in each dimension: 8 divided by the reduction.

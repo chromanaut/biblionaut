@@ -51,7 +51,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
-`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, a source and a sink of bytes, bytes that are read at any offset, the store that keeps a crash report, and how much memory the system has left.
+`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, a source and a sink of bytes, bytes that are read at any offset, bytes that a caller reads in place, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
@@ -73,7 +73,7 @@ CI's builds show which features they have: a feature that one compiler lacks fai
 
 The portable parts (`core`, `epub`, `draw`, `layout`) follow stricter rules.
 They allocate from arenas, not from the general heap, and they call nothing that can throw, so every failure reaches their caller as a return value.
-`reader` and `hw` may use the general heap and the standard library's allocating types where that is simpler.
+`reader`, `checks`, `hw`, the tools and the tests may use the general heap and the standard library's allocating types where that is simpler.
 
 - **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this in the portable parts ([Banned constructs](checks.md#banned-constructs)).

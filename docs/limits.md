@@ -153,7 +153,7 @@ So the size of a book's sheets has no limit of its own.
 | Tables with such columns | 64 in a chapter | The same | `kSegmentTables` |
 | Tables inside tables | 4 deep | The inner table's text belongs to the cell around it | `DocumentBlocks::kMostOpenTables` |
 | Columns whose `rowspan` counts | 64 | The cells below stand too far left | `DocumentBlocks::kMostTableColumns` |
-| Markers of nested items on one line | 4 | The outermost are missing | `kMostOuterMarkers` |
+| Markers of nested items on one line | 4: the item's own and three outer | The outermost are missing | `kMostOuterMarkers` |
 | Reversed lists that are counted | 16 in a chapter | A later one without a `start` has the wrong numbers | `DocumentBlocks::kMostCountedLists` |
 | A drop cap | 3 characters, 255 pixels each way | It stands in its line as a large letter | `kMostDroppedGlyphs` |
 

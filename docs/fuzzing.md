@@ -45,7 +45,7 @@ For each target, the list below names the code that reads its input, and then wh
   The parser's heap is consistent after every step.
   Text arrives in whole characters, and is never more than twice the bytes read, which is the most that a change of encoding can produce from them.
   After a handler stops the parser, the parser reports nothing more to it.
-  Afterwards, the parser reads a well-formed document correctly.
+  Afterward, the parser reads a well-formed document correctly.
 
 - `package` feeds its input to `epub::Package` one step at a time, twice.
 

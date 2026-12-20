@@ -160,8 +160,8 @@ tools/idf --device x4 -DBN_BOOK_CHECK=ON build flash
 tools/idf --device x4 -DBN_BOOK_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The book check cannot be combined with `-DBN_STORAGE_CHECK=ON`, because the two checks would interfere with each other on the card.
-A firmware built with neither check contains the code of neither.
+The build rejects the book check together with the storage, layout, pages or import check, because each would interfere with the other on the card or in its timings ([Firmwares that check one thing](building.md#firmwares-that-check-one-thing)).
+A firmware built without a check contains none of that check's code.
 
 ## A brief run
 

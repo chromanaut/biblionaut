@@ -27,4 +27,6 @@ def make() -> None:
     seed("blocks-and-mistakes-inside-a-rule", 1, b".a{fill;stroke:{x};:red;fill:blue;{q:1}opacity:1;;}}.b{FILL:RED}")
     seed("too-long", 6, b"." + b"n" * 130 + b"{fill:red}.a{fill:" + b"v" * 90 + b";stroke:red;" + b"p" * 40 + b":1}")
     seed("cut-short", 2, b".a{fill:red}.b{stroke:'none")
+    seed("comments-between-words", 0, b"re/**/ct{fill:black}rect{fi/**/ll:white;display:inline/**/flex;overflow:visible/**/hidden}")
+    seed("comments-in-selectors", 1, b"<!--/**/./**/a/* b */,/**/rect/**/{fill:white}.a/**/.b{fill:black}a/**/1{fill:red}")
     seed("nothing", 0, b"")

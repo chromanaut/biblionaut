@@ -141,13 +141,23 @@ struct SvgSize {
 // - `path`, `rect` (with rounded corners), `circle`, `ellipse`, `polygon` and
 //   `polyline` are shapes, filled as `fill`, `fill-rule`, `fill-opacity` and
 //   `opacity` specify, each written as an attribute, in `style`, or in a rule
-//   of the file's style sheet. The renderer draws a color as a gray.
+//   of the file's style sheet. The renderer draws a color as a gray. It reads
+//   `style` as CSS reads a list of declarations: a property's name in letters
+//   of either case, ignoring comments outside quoted strings.
 // - The renderer parses a style sheet, a `<style>` element, as SvgSheetReader
 //   does: rules whose selectors are classes and element names. A rule overrides
 //   an attribute, and `style` overrides a rule. Between rules, a class
 //   overrides an element name, and a later rule overrides an earlier one. A
-//   rule styles what comes after the sheet in the file, which the renderer
-//   reads once from its start for each strip.
+//   declaration in `style` with an invalid value leaves the attribute or the
+//   rule in effect. The renderer reports the value. An unreadable list of
+//   dashes is the exception and makes the stroke solid.
+//   "revert" stands for the value a property has where the file styles
+//   nothing. In `style`, "revert-layer" undoes earlier declarations of that
+//   property in the attribute, leaving the rule or presentation attribute in effect.
+//   A rule styles what comes after the sheet in the file, which the renderer
+//   reads once from its start for each strip. The renderer reports a sheet
+//   that comes after a shape, or after a gradient's stop that one of its rules
+//   could style.
 // - A fill can be a linear gradient, `fill="url(#name)"`, which the renderer
 //   draws as one: a gray for each pixel from where the pixel lies along the
 //   gradient, as SVG specifies except in one respect. Over a shape's bounding
@@ -156,13 +166,21 @@ struct SvgSize {
 //   its curves' control points, which can be a little larger than the curve. A
 //   gradient inherits what it does not specify from the gradient that its
 //   `href` refers to. It can be anywhere in the file before the shape it fills.
+//   A stop's `stop-color` and `stop-opacity` are written as a shape's paint
+//   is: as attributes, in `style`, or in a rule that selects the stop by its
+//   class or by its name. A `stop-color` of "currentColor" is the stop's own
+//   `color`, or else the `color` of the innermost group being drawn where the
+//   gradient is written: the renderer does not read a `color` that the
+//   `linearGradient` element or `defs` sets.
 // - The renderer strokes shapes, and `line`, as Stroker strokes an outline: as
 //   `stroke`, `stroke-width`, `stroke-opacity`, `stroke-linejoin`,
 //   `stroke-linecap`, `stroke-miterlimit`, `stroke-dasharray` and
 //   `stroke-dashoffset` specify, in the shape's own coordinates. It draws the
 //   stroke over the fill. It does not draw a stroke painted with a gradient. It
 //   draws no stroke thinner than SetThinnestStroke() specifies.
-// - `display` and `visibility` hide elements.
+// - `display` and `visibility` hide elements. With display:contents the
+//   renderer hides a shape or the outer svg. For a group, nested svg or use,
+//   it draws the children without placing, clipping or fading the container.
 // - The renderer skips everything else, and Report() lists what there was: see
 //   SvgLeftOut. A drawing with text or pictures in it comes out without them.
 //
@@ -198,7 +216,7 @@ struct SvgSize {
 // not specify its own. The renderer draws a `symbol` only this way, and as it
 // draws an `svg`: it fits the symbol's view box to the width and height that
 // the `use` specifies, as it does for a used `svg`, and clips the symbol to
-// that size.
+// that size. The symbol instance always has display:inline.
 //
 // Three limits, each reported and none a failure. A `use` can refer only to an
 // element in `defs` that comes before the `use`, by "#" and the element's `id`,
@@ -217,15 +235,16 @@ struct SvgSize {
 // It reads no more than kReusedPerStep bytes of kept definitions. It searches
 // the kept records at most three times, and each search covers no more records
 // than the memory provided has room for. It searches once to find what a
-// gradient's `href` refers to, twice to style an element and find the gradient
-// it is filled with, and, for a `use`, which it styles and fills as any
-// element, a third time to find the element the `use` refers to. It searches
+// gradient's `href` refers to, once to style a gradient's stop, twice to style
+// an element and find the gradient it is filled with, and, for a `use`, which
+// it styles and fills as any element, a third time to find the element the
+// `use` refers to. It searches
 // once, and does nothing else that searches in that call, to style a shape
 // when it begins to draw path data too long to hold. It parses a piece of a
 // style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,136 bytes on the
+// status and a report. Used by one task. The object is 8,352 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
 // group, of which the stroke style is 52. A thirteenth is the stroking, and a
 // fifteenth each is the path data it holds and the reading of a style sheet. A
@@ -418,11 +437,20 @@ class SvgRenderer {
     kMask,
     kFilter,
     kMarker,
+    kMarkerStart,
+    kMarkerMid,
+    kMarkerEnd,
     kOverflow,
     kStopColor,
     kStopOpacity,
   };
   static constexpr std::size_t kProperties = std::size_t{std::to_underlying(Property::kStopOpacity)} + 1;
+
+  static constexpr std::uint32_t PropertyBit(Property property) noexcept {
+    return std::uint32_t{1} << unsigned{std::to_underlying(property)};
+  }
+
+  enum class Display : std::uint8_t { kShown, kNone, kContents };
 
   // What an element passes on to its contents.
   struct Level {
@@ -433,15 +461,18 @@ class SvgRenderer {
     std::uint8_t color = 0;  // `color`, as a gray, and its opacity: what "currentColor" means.
     std::uint8_t colorAlpha = 255;
     std::uint8_t fillOpacity = 255;
-    std::uint8_t opacity = 255;  // Every `opacity` from here outwards, multiplied together.
+    std::uint8_t opacity = 255;     // Every `opacity` from here outwards, multiplied together.
+    std::uint8_t ownOpacity = 255;  // This element's factor alone, for an explicit `inherit`.
     bool evenOdd = false;
     bool hidden = false;  // `visibility`.
     SvgPaint stroke = {.kind = SvgPaint::Kind::kNone};
     std::uint8_t strokeOpacity = 255;
     StrokeStyle strokeStyle;
+    bool overflows = true;  // `overflow` allows contents beyond the element's edges.
     // The contents are clipped to the edges of a box, in pixels: a nested
     // `svg` does that, and so does everything within it.
     bool boxed = false;
+    Display display = Display::kShown;
     Point boxFrom;
     Point boxTo;
     // The gradient that `fill` refers to, if any: where its record ends in the
@@ -526,6 +557,7 @@ class SvgRenderer {
   const Level& Parent() const noexcept { return levels_[depth_]; }
 
   static Property PropertyOf(std::string_view name) noexcept;
+  static std::string_view Reverted(Property property, bool innerSvg) noexcept;
 
   // These handle what the tag reader reports, one item at a time.
   // TakeValue() returns how much of the piece it used, and Opened() whether it
@@ -587,10 +619,17 @@ class SvgRenderer {
   void TakeFillName(std::string_view value) noexcept;
 
   std::size_t TakePathData(std::string_view piece, bool ofInput) noexcept;
+  // `style`: its beginning, its text a piece at a time, and each byte of that
+  // text that is not part of a comment.
+  void BeginStyle() noexcept;
   void TakeStyle(std::string_view piece) noexcept;
+  void TakeStyleByte(char c) noexcept;
   void EndDeclaration() noexcept;
   void SetProperty(Property property, std::string_view value, bool fromStyle) noexcept;
-  void SetStrokeProperty(Property property, std::string_view value, bool inherit) noexcept;
+  // Returns false if the value is not valid and has left the style as it was,
+  // which the caller reports.
+  [[nodiscard]] bool SetStrokeProperty(Property property, std::string_view value, bool inherit,
+                                       const Level& parent) noexcept;
   void SetLength(std::string_view value) noexcept;
 
   // Each returns whether the renderer should draw the element's contents.
@@ -686,7 +725,10 @@ class SvgRenderer {
   std::uint32_t sheetSkipping_ = 0;  // How deep in skipped content its text is.
   bool openingSheet_ = false;
   bool inSheet_ = false;
-  bool shapeSeen_ = false;  // A shape has come before the sheet.
+  bool shapeSeen_ = false;
+  bool stopSeen_ = false;
+  bool currentStopSeen_ = false;   // A stop used currentColor before the sheet.
+  bool ruleMayStyleStop_ = false;  // A selector names a class or the stop element.
   bool ruleTooLong_ = false;
 
   // A gradient being read (`gradient_`, above), and a stop of it.
@@ -694,10 +736,17 @@ class SvgRenderer {
   PaintElement paintElement_ = PaintElement::kNone;
   PaintSlot paintSlot_ = PaintSlot::kName;
   bool building_ = false;
-  std::uint8_t stopGray_ = 0;
   std::uint16_t stopOffset_ = 0;
-  std::uint8_t stopAlpha_ = 255;
-  std::uint8_t stopOpacity_ = 255;
+  struct StopStyle {
+    std::uint8_t gray = 0;
+    std::uint8_t alpha = 255;
+    std::uint8_t opacity = 255;
+    // Whether stop-color is currentColor, and the color it refers to.
+    bool isCurrent = false;
+    std::uint8_t color = 0;
+    std::uint8_t colorAlpha = 255;
+  };
+  StopStyle stopStyle_;
 
   // The element whose tag is being read.
   Element element_ = Element::kIgnored;
@@ -708,11 +757,9 @@ class SvgRenderer {
   bool hasBox_ = false;
   bool hasTransform_ = false;
   bool unreadable_ = false;  // An attribute that positions it could not be parsed: it is not drawn.
-  bool displayNone_ = false;
   bool lateTransform_ = false;
   bool isInnerSvg_ = false;
   bool isDefs_ = false;
-  bool overflows_ = false;  // `overflow` specifies that its contents are not clipped.
   // Its `id`, if it is in `defs`: where the `id` is written among the kept
   // bytes, how long it is, and whether it is written there exactly, with no
   // entity standing for any of it.
@@ -735,11 +782,23 @@ class SvgRenderer {
   // The element being read is the one a `use` referred to. If it is an `svg`,
   // it takes its width and height from the `use`, where the `use` sets them.
   bool firstOfUse_ = false;
+  bool isSymbol_ = false;  // It is a `symbol`, which the renderer reads as an `svg`.
   bool useHasWidth_ = false;
   bool useHasHeight_ = false;
   Fixed useWidth_ = 0;
   Fixed useHeight_ = 0;
-  std::uint8_t ownOpacity_ = 255;
+  // Report unsupported effects only once the winning declarations are known.
+  std::uint32_t effects_ = 0;
+  // A later revert-layer in the same style attribute can undo any earlier
+  // declaration. Keep the values from before it, never the declarations.
+  struct BeforeStyle {
+    Level level;
+    StopStyle stop;
+    std::array<char, kLongestId> fillName{};
+    std::uint8_t fillNameSize = 0;
+    std::uint32_t effects = 0;
+  };
+  BeforeStyle beforeStyle_;
   std::uint32_t fromStyle_ = 0;   // A bit for each Property that `style` has set.
   std::uint16_t lengthsSet_ = 0;  // A bit for each Slot that was written.
   // Each of the two needs a wider type before its enum has more values than
@@ -755,13 +814,18 @@ class SvgRenderer {
   bool valueTooLong_ = false;
   std::uint16_t valueSize_ = 0;
   std::array<char, 192> value_{};
-  // Within `style`: the name of the property being read, and whether its
-  // colon has passed.
+  // Within `style`: the name of the property being read, in lowercase, and
+  // whether its colon has passed. And where the text is in a comment: after a
+  // `/` that may begin one, inside one, or after a `*` that may end it.
+  enum class StyleComment : std::uint8_t { kNone, kSlash, kInside, kStar, kAfter };
   std::array<char, 32> name_{};
   std::uint8_t nameSize_ = 0;
   std::uint8_t brackets_ = 0;
-  bool nameTooLong_ = false;
+  bool nameEnded_ = false;
+  bool invalidName_ = false;
   bool inDeclarationValue_ = false;
+  StyleComment styleComment_ = StyleComment::kNone;
+  SvgCssString styleString_;
 
   // The current outline. The renderer holds its data until its tag ends, if
   // it is short enough, and then reads it a few commands per call (draining).

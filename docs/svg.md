@@ -27,7 +27,7 @@ No calculation can overflow: a result too large for its type saturates at the la
 - **Arcs**: the flattener draws an arc as SVG defines it, whatever the matrix does to it.
   If the radii are too short to reach from one endpoint to the other, it scales them up until they are just long enough, and an arc with a zero radius is a straight line.
   It draws an arc so shallow that it stays within the tolerance of a straight line as that line, so a radius of any size is harmless: an arc in a book can have a radius many digits long.
-- **Memory**: on the device the path reader is 168 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
+- **Memory**: on the device the path reader is 176 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
   The path reader and the flattener allocate nothing, and their memory does not grow with the length of the path.
 - **Flash**: 18 KB, as compiled for the device.
 - **Speed**: not measured on a device.
@@ -40,6 +40,10 @@ No calculation can overflow: a result too large for its type saturates at the la
   Whatever its parameters, one command produces one line segment, a curve of at most 1,024 segments, or an arc of at most 32,768.
   So a caller that reads a path one piece at a time decides how much one piece may draw.
 - **Limits**: a position has a resolution of 1/4096 and a range of ±524,287, and a scale factor has a range of ±2,047.
+  The code clamps a number beyond its range to the range's end, and reports that it did.
+  It applies a number's exponent to the digits as written before it clamps, so `99999999999e-9` is just under 100.
+  It keeps the first 22 significant digits, enough for ten whole digits and twelve fractional places.
+  Leading zeros move the decimal point without using up those digits, so `0.0000000000001e14` gives 10.
 - **Precision**: every segment is within the tolerance of its curve.
   A matrix's coefficients are exact to one part in a million, so the far edge of a drawing 32,000 units wide lands within a fiftieth of a pixel of its true position.
   When a path uses relative coordinates, the path reader accumulates them with far more precision than a position holds, so thousands of small relative moves still end at the right point.
@@ -214,8 +218,12 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The style sheets inside the drawings in books select by class (`.st0`) or by element name (`path`), so those are the selectors it supports.
   It skips a whole rule that has any other selector, as CSS skips a rule with a selector it does not understand, and it skips `@` rules too.
   It handles comments, strings, brackets and the `<!--` that a sheet is written inside as CSS does.
-  It holds one rule's selectors and one declaration at a time, and is 284 bytes on the device.
-- **Attribute values** (`draw/svg_values.h`): the code parses a length in any SVG unit and a list of lengths, a color (`#rgb`, `#rrggbb`, `rgb()` and twenty named colors), a paint, an opacity, a `viewBox`, and the `preserveAspectRatio` that fits a `viewBox`.
+  It holds one rule's selectors and one declaration at a time, and is 288 bytes on the device.
+- **Attribute values** (`draw/svg_values.h`): the code parses a length in any SVG unit and a list of lengths, a color, a paint, an opacity, a `viewBox`, and the `preserveAspectRatio` that fits a `viewBox`.
+  A color is `#rgb` or `#rrggbb`, `rgb()`, or one of the 147 color keywords of SVG 1.1 or `rebeccapurple`, in letters of either case.
+  The code does not parse `hsl()` or CSS's other color functions, nor the names of a system's colors.
+  SVG ignores a color that is not valid, so a shape with such a `fill` or `stroke` keeps the paint it inherits: a black fill and no stroke, unless an element around it sets another.
+  The renderer reports the value (`SvgLeftOut::kBadValue`).
   `ParseSvgColour` converts a color to its luma, with the ITU-R BT.601 weights applied to the color's stored components: 0.299 of its red, 0.587 of its green and 0.114 of its blue.
 - **What it draws**:
   - `svg`, `g`, `a` and `switch` are groups.
@@ -224,18 +232,38 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     The renderer fills them as `fill`, `fill-rule`, `fill-opacity` and `opacity` specify, each written as an attribute, in a `style` attribute, or in a rule of the drawing's style sheet.
   - A rule overrides an attribute, and `style` overrides a rule.
     Between rules, a class selector overrides an element name, and a later rule overrides an earlier one.
+    A declaration in `style` whose value is not valid overrides nothing: the renderer reports the value, and the attribute or the rule that sets the same property applies.
+    The exception is a `stroke-dasharray` that the renderer cannot read, which makes the stroke solid.
+    `revert` stands for the value a property has where the drawing styles nothing: its parent's value for a property that SVG inherits, and its initial value for any other.
+    In a `style` attribute, `revert-layer` undoes earlier declarations of the same property in that attribute and leaves the rule or the presentation attribute in effect.
+  - The renderer accepts property names in either case in a `style` attribute and skips comments (`/* ... */`) outside quoted strings.
+    In both a sheet and a `style` attribute a comment keeps the words on its two sides separate, so `inline/**/flex` reads as two keywords.
+    A comment can separate the dot of a class selector from its name, so `./**/a` is `.a`.
+    The reader never joins parts of a name, `<!--` or `-->` across a comment.
+    Within a string it keeps comment markers, semicolons and parentheses as written.
+    An attribute's own name is XML's, which distinguishes the cases.
   - A style sheet applies to what comes after it in the file.
-    The renderer reads the file once from its start for each strip, and reports a sheet that comes after a shape.
+    The renderer reads the file once per strip and reports a sheet that comes after a shape or could style a gradient stop it already read.
+    Among such rules it counts one that sets `color`, once a stop it has read uses `currentColor`.
   - The renderer strokes shapes and `line` elements as `Stroker` strokes an outline (above), as `stroke`, `stroke-width`, `stroke-opacity`, `stroke-linejoin`, `stroke-linecap`, `stroke-miterlimit`, `stroke-dasharray` and `stroke-dashoffset` specify, written in any of the same three ways.
     It draws the stroke over the fill.
+  - `color:currentColor` takes the parent element's color and alpha, just as `color:inherit` does.
+    An explicit `opacity:inherit` takes the parent's own opacity before the renderer multiplies it by the opacities of the enclosing groups.
   - `display` and `visibility` hide elements.
+    The renderer accepts a `display` of one keyword or several (`inline flow-root`).
+    `display:none` hides the element and all its children.
+    `display:contents` hides a shape or the outermost `svg`.
+    For a group, a nested `svg` or a `use`, the renderer draws the children with the paint they inherit but skips the container's placement, clipping and opacity.
   - An `svg` inside another has its own position, size and `viewBox`, and the renderer clips its contents to its edges unless its `overflow` allows them to show outside.
+    A nested `svg` takes its parent's `overflow` only when it specifies `inherit`, and `revert` clips it.
+    Where `overflow` specifies one value for each direction, the renderer clips to all four edges unless both values let the contents show.
   - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` specifies, unless `PlaceOn()` turns the picture by other than a multiple of a quarter turn.
     When the caller places the picture in a larger one, as the viewer places it on the page, the drawing covers its own area and no more.
 - **Definitions**: `use` draws an element that `defs` holds.
   The renderer translates the element by the `use` element's `x` and `y` and then applies the `use` element's `transform`, so `x` and `y` are in the coordinates that the `transform` sets up.
   It paints the element with the `use` element's paint properties wherever the element sets none of its own.
   The renderer draws a `symbol` only through a `use`, as an `svg` of the size that the `use` specifies.
+  The symbol instance always has `display:inline`, whatever the file specifies for the `symbol`.
   A formula uses definitions this way: it holds the outline of each glyph once in `defs`, and a `use` wherever the glyph appears.
   The renderer must keep a definition until it is used, and that is the only memory here whose size the file determines, so the caller provides that memory (`KeepDefinitionsIn()`).
   The renderer copies what `defs` holds into it as the bytes go by, exactly as written, with eight extra bytes for each element that has an `id`.
@@ -252,6 +280,10 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer computes each pixel's gray from where the pixel's center lies along the gradient.
   The gradient's endpoints and its transform can be anything, in the shape's bounding box or in the user space the shape is drawn in.
   A gradient inherits whatever it does not set itself, its stops included, from the gradient that its `href` refers to.
+  A stop's `stop-color` and `stop-opacity` are written as attributes, in a `style` attribute, or in a rule of the style sheet that selects the stop by its class or by the name `stop`, with the same precedence as a shape's paint.
+  A `stop-color` of `currentColor` is the stop's own `color` if it sets one, and otherwise the `color` of the innermost group that the renderer is drawing where the gradient is written.
+  The renderer does not read a `color` set on the `linearGradient` element or on `defs`.
+  On a stop, `color:inherit` restores the group's color and alpha, and `inherit` on `stop-color` or `stop-opacity` restores black or full opacity, respectively.
   The renderer keeps each gradient in the memory for definitions, as a record of 71 bytes, its name, and four bytes per stop.
   In SVG a shape's bounding box encloses the shape itself; here it encloses the outline's points and its curves' control points, so it can be a little larger where a curve does not reach its control points.
   A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
@@ -275,15 +307,17 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,136 bytes on the device.
+- **Memory**: the renderer is 8,352 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
+  - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
   - A thirteenth is the stroking: the stroker and the flattener it draws through.
   - A fifteenth each is the path data it can hold, and the reading of a style sheet and one of its rules.
   - A seventeenth is the reading of a gradient and the ramp a shape is filled with.
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 38 KB, the stroker 9 KB and the style sheet reader 3 KB.
+- **Flash**: as compiled for the device, the renderer is 42 KB, the stroker 9 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
+  The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
   The renderer draws a stroke that would come out thinner, measured in the direction in which its shape's matrix scales things down most, at that width, and the report counts it (`widened`).
@@ -299,7 +333,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   Whatever the file holds, it passes the current outline at most nineteen commands and fills one shape or one stroke.
   The number of segments those commands produce is bounded (`kMostLinesPerStep`), including a stroke's dashes.
   The renderer draws a shape's stroke in the call after its fill.
-  It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, twice to style an element and find the gradient it is filled with, and a third time, for a `use`, to find the element it refers to.
+  It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, once to style a gradient's stop, twice to style an element and find the gradient it is filled with, and a third time, for a `use`, to find the element it refers to.
   The call that begins to draw path data too long to hold searches once, to style the shape, and then returns.
   It parses a piece of a style sheet's text in the call that the piece arrives in.
 - **Bad input**: the renderer does not trust the file.

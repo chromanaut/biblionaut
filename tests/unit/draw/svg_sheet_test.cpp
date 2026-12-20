@@ -95,6 +95,45 @@ TEST(SvgSheet, SkipsCommentsAndTheCommentMarkersAroundTheSheet) {
   EXPECT_EQ(reading.dropped, 0u);
 }
 
+TEST(SvgSheet, ACommentSeparatesTheTokensOnItsTwoSides) {
+  const Reading reading = Read("re/**/ct{fill:white}rect{fi/**/ll:white;display:inline/**/flex}", 1);
+  EXPECT_EQ(reading.said, "rect {display=inline flex};");
+  EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector}));
+}
+
+TEST(SvgSheet, ACommentInSelectorsStandsForNoSpace) {
+  // A class's mark and its name may have a comment between them, as may a
+  // name and a comma.
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+    const Reading reading = Read("./**/a/* b */,/**/rect/**/{fill:white}", piece);
+    EXPECT_EQ(reading.said, ".a rect {fill=white};");
+    EXPECT_EQ(reading.dropped, 0u);
+  }
+  // Two names in a row are no selector, and neither is one this reader does
+  // not support, with a comment in it or without. The rule after one is read.
+  for (const std::string_view selectors : {"re/**/ct", ".a/**/b", "a/**/1", ".a/**/.b", "a/**/ b", "rect,pa/**/th"}) {
+    const Reading reading = Read(std::string(selectors) + "{fill:white}path{fill:black}", 1);
+    EXPECT_EQ(reading.said, "path {fill=black};") << selectors;
+    EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector})) << selectors;
+  }
+  // The mark that a sheet may begin with is not a name.
+  EXPECT_EQ(Read("<!--/**/rect{fill:white}-->/**/path{fill:black}", 1).said, "rect {fill=white};path {fill=black};");
+  // What a comment split is forgotten with the text it was in.
+  EXPECT_EQ(Read("@import/**/url(a);rect{fill:white}").said, "rect {fill=white};");
+  EXPECT_EQ(Read("a/**/b}rect{fill:white}").said, "rect {fill=white};");
+}
+
+TEST(SvgSheet, ACommentCannotJoinPartsOfAnOpeningOrClosingMark) {
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+    for (const std::string_view selectors :
+         {"</**/!--rect", "<!/**/--rect", "<!-/**/-rect", "-/**/->rect", "--/**/>rect"}) {
+      const Reading reading = Read(std::string(selectors) + "{fill:white}path{fill:black}", piece);
+      EXPECT_EQ(reading.said, "path {fill=black};") << selectors;
+      EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector})) << selectors;
+    }
+  }
+}
+
 TEST(SvgSheet, ASemicolonOrABraceInAStringOrBracketsDoesNotEndAValue) {
   EXPECT_EQ(Read(".a{font-family:\"x;}\\\"y\";fill:url(a;b);stroke:'}'}").said,
             ".a {font-family=\"x;}\\\"y\"}{fill=url(a;b)}{stroke='}'};");

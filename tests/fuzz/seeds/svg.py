@@ -266,4 +266,55 @@ def make() -> None:
     seed("brackets-in-style-deeper-than-are-counted",
          drawing(b"<rect width='9' height='9' style='-x:" + b"(" * 256 + b";fill:#fff" + b")" * 256 + b";fill-opacity:0.5'/>"),
          piece=4)
+    seed("comments-and-capitals-in-style",
+         drawing(b"<rect width='9' height='9' style='FILL:/* a;b:c */#888;/**/Fill-Opacity/* d */:.5; -x: a/b//c'/>"
+                 b"<rect x='10' width='9' height='9' style='fill:#888/'/>"
+                 b"<rect x='20' width='9' height='9' style='fill:#888; /* fill:#000'/>"), piece=1, rows=2)
+    seed("stops-styled-by-a-sheet",
+         drawing(b"<style>.from{stop-color:#000;color:#444} .to{stop-color:currentColor} stop{stop-opacity:.75}</style>"
+                 b"<g color='steelblue'><linearGradient id='g'><stop class='from' offset='0'/>"
+                 b"<stop offset='1' class='to'/><stop class='to' color='LightGrey' style='stop-opacity:1'/>"
+                 b"<stop stop-color='currentColor' color='rgba(0,0,0,.5)'/></linearGradient>"
+                 b"<rect x='2' y='2' width='30' height='10' fill='url(#g)' stroke='darkred'/></g>"
+                 b"<style>.late{stop-color:#888}</style>"), piece=3, rows=3)
+    seed("numbers-with-more-digits-than-are-kept",
+         drawing(b"<rect x='99999999999e-10' y='0.2e1' width='1234567890123456789012e-20' height='5e0'/>"
+                 b"<path d='M2000000000000000000e-17 12h10e0v1073741825e-8z'/>"), piece=2)
+    seed("strings-in-style",
+         drawing(b"<rect width='9' height='9' style=\"font-family:'a/*;(';/* b */fill:#888;font:'c\\';d'\"/>"
+                 b"<rect x='10' width='9' height='9' style='font-family:\"e\\\\\";fill:url(#g) /* f */ #444'/>"
+                 b"<rect x='20' width='9' height='9' style=\"fill:#888;font-family:'never ended;fill:#000\"/>"),
+         piece=1, rows=2)
+    seed("declarations-that-are-not-valid",
+         drawing(b"<style>rect{stroke:#444}.late{color:#fff}</style>"
+                 b"<rect width='9' height='9' style='fill:bogus;stroke-width:wide' fill='#888' stroke-width='2'/>"
+                 b"<rect x='10' width='9' height='9' fill-opacity='.5' style='fill-opacity:much;opacity:x;color:y'/>"
+                 b"<path d='M2 12h36' stroke-dasharray='2 6' style='stroke-dasharray:bogus;stroke-linejoin:sharp'/>"
+                 b"<g color='rgba(0,0,0,.5)'><linearGradient id='g'>"
+                 b"<stop color='white' style='color:inherit;stop-color:bogus' stop-color='currentColor'/>"
+                 b"<stop offset='.5' style='stop-color:inherit;stop-opacity:inherit' stop-color='#fff' stop-opacity='0'/>"
+                 b"<stop offset='1' class='late' stop-color='currentColor' color='inherit'/></linearGradient>"
+                 b"<style>stop{color:#888}rect{color:#444;stop-color:#000}</style>"
+                 b"<rect y='14' width='40' height='8' fill='url(#g)'/></g>"), piece=3, rows=3)
+    seed("keywords-of-display-visibility-and-overflow",
+         drawing(b"<style>rect{display:none}.v{visibility:hidden}</style>"
+                 b"<rect width='9' height='9' style='display:inline flow-root'/>"
+                 b"<rect x='10' width='9' height='9' style='display:block flow list-item;fill:revert-layer' fill='#888'/>"
+                 b"<rect x='20' width='9' height='9' style='display:flex grid' display='bogus'/>"
+                 b"<g visibility='hidden' opacity='.5' color='#444'>"
+                 b"<rect class='v' y='10' width='9' height='9' display='revert' style='visibility:bogus;opacity:inherit'/>"
+                 b"<rect y='10' x='10' width='9' height='9' display='inline' visibility='revert' color='currentColor'/></g>"
+                 b"<svg x='20' y='10' width='4' height='4' overflow='visible hidden'><circle r='9' display='block'/></svg>"
+                 b"<g overflow='visible'><svg x='30' y='10' width='4' height='4' overflow='hidden' style='overflow:inherit'>"
+                 b"<circle r='9' display='ruby' opacity='revert'/></svg>"
+                 b"<svg x='30' width='4' height='4' overflow='auto' style='overflow:revert'><circle r='9'/></svg></g>"),
+         piece=2, rows=2)
+    seed("reverting-inline-declarations",
+         drawing(b"<style>rect{display:inline/**/flex;marker:url(#m)}</style>"
+                 b"<linearGradient id='g'><stop stop-color='#888' style='stop-color:black;stop-color:revert-layer'/>"
+                 b"</linearGradient><g display='contents' opacity='0' transform='translate(8)'>"
+                 b"<rect width='8' height='8' fill='url(#g)' style='fill:black;fill:revert-layer;marker:revert'/>"
+                 b"<rect x='10' width='8' height='8' style='display:contents;marker-start:revert'/>"
+                 b"<path d='M0 12h30' stroke='black' style='stroke:none;stroke:revert-layer;display:in/**/line'/></g>"),
+         piece=1, rows=3)
     seed("nothing", b"")

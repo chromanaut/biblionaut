@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -275,6 +276,365 @@ TEST(SvgRender, AppliesStyleOverAttributesWhereverItIsWritten) {
   EXPECT_EQ(bracketed.report.leftOut, 0u);
 }
 
+TEST(SvgRender, ReadsAStylePropertysNameInAnyCase) {
+  EXPECT_EQ(DrawBody("<rect width='4' height='4' style='FILL: #808080'/>").At(1, 1), 128);
+  const Drawing mixed = DrawBody("<rect width='4' height='4' style='Fill:#808080;Fill-Opacity:.5'/>");
+  EXPECT_NEAR(mixed.At(1, 1), 191, 1);
+  EXPECT_EQ(mixed.report.leftOut, 0u);
+  // In `style`, as in a rule of a style sheet. An attribute's own name is XML's,
+  // which distinguishes the cases: `FILL` is no attribute of SVG.
+  EXPECT_EQ(DrawBody("<style>.a{FILL:#808080}</style><rect width='4' height='4' class='a'/>").At(1, 1), 128);
+  EXPECT_EQ(DrawBody("<rect width='4' height='4' FILL='#808080'/>").At(1, 1), kBlack);
+}
+
+TEST(SvgRender, LeavesOutTheCommentsInAStyle) {
+  for (const std::string_view style :
+       {"fill: /* a gray */ #808080", "/* first */fill/* odd */:#808080/* last */", "fill:/***/#808080/**/",
+        // What a comment holds is no declaration, whatever it looks like.
+        "/* fill:#000; x:y */ fill:#808080; /* fill:#000 */", "fill:#808080;/*;fill:#000;*/",
+        // A comment that never ends runs to the end of the value.
+        "fill:#808080; /* fill:#000", "fill:#808080 /* * / fill:#000"}) {
+    const Drawing drawing = DrawBody("<rect width='4' height='4' style='" + std::string(style) + "'/>");
+    EXPECT_EQ(drawing.At(1, 1), 128) << style;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << style;
+  }
+  // A slash that begins no comment is part of the value: here, of a property
+  // that the renderer does not know, and then of a color, which it spoils.
+  const Drawing slashed = DrawBody("<rect width='4' height='4' style='-x: a/b//c; fill:#808080; fill-opacity:.5'/>");
+  EXPECT_NEAR(slashed.At(1, 1), 191, 1);
+  EXPECT_EQ(slashed.report.leftOut, 0u);
+  for (const std::string_view style : {"fill:#808080/", "fill:#80/8080", "fill:#808080//**/"}) {
+    const Drawing spoiled = DrawBody("<rect width='4' height='4' style='" + std::string(style) + "'/>");
+    EXPECT_EQ(spoiled.At(1, 1), kBlack) << style;
+    EXPECT_EQ(spoiled.report.leftOut, Bits({SvgLeftOut::kBadValue})) << style;
+  }
+  // The same however the file is divided into pieces.
+  const std::string file =
+      Svg(40, 20, "<rect width='4' height='4' style='fill:/* a;b:c */#808080;/**/fill-opacity/* d */:.5/'/>");
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+    const Drawing drawing = Draw(file, 40, 20, 0, piece);
+    EXPECT_EQ(drawing.At(1, 1), 128) << piece;
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << piece;
+  }
+}
+
+TEST(SvgRender, KeepsCommentMarkersAndDelimitersInsideQuotedStyleValues) {
+  for (const std::string_view style :
+       {R"(style="font-family:'a/*';fill:#808080")", R"(style='font-family:"a/*";fill:#808080')",
+        R"(style="font-family:'a\'/*;(';/* real */fill:#808080")",
+        R"(style="font-family:'a\\';/* real */fill:#808080")"}) {
+    const std::string file = Svg(40, 20, "<rect width='4' height='4' " + std::string(style) + "/>");
+    for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+      const Drawing drawing = Draw(file, 40, 20, 0, piece);
+      EXPECT_EQ(drawing.status, SvgStatus::kOk) << style;
+      EXPECT_EQ(drawing.At(1, 1), 128) << style;
+      EXPECT_EQ(drawing.report.leftOut, 0u) << style;
+    }
+  }
+}
+
+TEST(SvgRender, AStyleDeclarationThatIsNotValidDoesNotHideTheAttribute) {
+  // Each shape sets one property twice: in `style`, with a value that is not
+  // valid, and as an attribute. The attribute shows, whichever is written
+  // first, and the renderer reports the value. The pixel is the one that tells
+  // the attribute's value from the property's default: for the join, the one
+  // at the corner that a bevel cuts off.
+  struct Case {
+    std::string_view bad;
+    std::string_view attribute;
+    std::string_view rest;
+    std::size_t x;
+    std::size_t y;
+    std::uint8_t gray;
+  };
+  const std::array<Case, 10> cases = {{
+      {.bad = "display:bogus", .attribute = "display='none'", .rest = "", .x = 10, .y = 8, .gray = kWhite},
+      {.bad = "visibility:bogus", .attribute = "visibility='hidden'", .rest = "", .x = 10, .y = 8, .gray = kWhite},
+      {.bad = "fill:bogus", .attribute = "fill='#808080'", .rest = "", .x = 10, .y = 8, .gray = 128},
+      {.bad = "fill-opacity:much", .attribute = "fill-opacity='0'", .rest = "", .x = 10, .y = 8, .gray = kWhite},
+      {.bad = "opacity:much", .attribute = "opacity='0'", .rest = "", .x = 10, .y = 8, .gray = kWhite},
+      {.bad = "color:bogus",
+       .attribute = "color='#808080'",
+       .rest = "fill='currentColor'",
+       .x = 10,
+       .y = 8,
+       .gray = 128},
+      {.bad = "stroke:bogus",
+       .attribute = "stroke='#808080'",
+       .rest = "fill='none' stroke-width='4'",
+       .x = 4,
+       .y = 8,
+       .gray = 128},
+      {.bad = "stroke-width:wide",
+       .attribute = "stroke-width='4'",
+       .rest = "fill='none' stroke='#808080'",
+       .x = 2,
+       .y = 8,
+       .gray = 128},
+      {.bad = "stroke-opacity:much",
+       .attribute = "stroke-opacity='0'",
+       .rest = "fill='none' stroke='#808080' stroke-width='4'",
+       .x = 4,
+       .y = 8,
+       .gray = kWhite},
+      {.bad = "stroke-linejoin:sharp",
+       .attribute = "stroke-linejoin='bevel'",
+       .rest = "fill='none' stroke='#808080' stroke-width='4'",
+       .x = 2,
+       .y = 2,
+       .gray = kWhite},
+  }};
+  for (const Case& c : cases) {
+    const std::string style = "style='" + std::string(c.bad) + "'";
+    for (const std::string& both : {style + " " + std::string(c.attribute), std::string(c.attribute) + " " + style}) {
+      const std::string file =
+          Svg(40, 20, "<rect x='4' y='4' width='20' height='10' " + both + " " + std::string(c.rest) + "/>");
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+        const Drawing drawing = Draw(file, 40, 20, 0, piece);
+        EXPECT_EQ(drawing.status, SvgStatus::kOk) << both;
+        EXPECT_EQ(drawing.At(c.x, c.y), c.gray) << both;
+        EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << both;
+      }
+    }
+  }
+  // A nested svg can let its contents show outside its edges.
+  for (const std::string_view both :
+       {"style='overflow:bogus' overflow='visible'", "overflow='visible' style='overflow:bogus'"}) {
+    const Drawing drawing =
+        DrawBody("<svg width='4' height='4' " + std::string(both) + "><rect width='10' height='10'/></svg>");
+    EXPECT_EQ(drawing.At(8, 8), kBlack) << both;
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << both;
+  }
+  // Nor does it hide a rule, which overrides the attribute as it would have.
+  const Drawing ruled =
+      DrawBody("<style>rect{fill:#808080}</style><rect width='20' height='10' style='fill:bogus' fill='white'/>");
+  EXPECT_EQ(ruled.At(10, 5), 128);
+  EXPECT_EQ(ruled.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  // A declaration that is valid still hides the attribute.
+  const Drawing valid = DrawBody("<rect width='20' height='10' style='fill:#808080' fill='white'/>");
+  EXPECT_EQ(valid.At(10, 5), 128);
+  EXPECT_EQ(valid.report.leftOut, 0u);
+  // A list of dashes that the renderer cannot read makes the stroke solid, and
+  // so it hides the attribute as before.
+  const Drawing dashed = DrawBody(
+      "<path d='M2 10h36' stroke='#000' stroke-width='4' style='stroke-dasharray:bogus' "
+      "stroke-dasharray='2 6'/>");
+  EXPECT_EQ(dashed.At(6, 10), kBlack);
+  EXPECT_EQ(dashed.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+}
+
+TEST(SvgRender, OnlyValidKeywordsOverrideTheRulesThatHideShapes) {
+  const Drawing drawing = DrawBody(
+      "<style>.a{display:none}.b{visibility:hidden}</style>"
+      "<rect class='a' width='4' height='4' style='display:bogus'/>"
+      "<rect class='b' x='4' width='4' height='4' style='visibility:bogus'/>"
+      "<rect class='a b' x='8' width='4' height='4' style='display:BLOCK;visibility:Visible'/>");
+  EXPECT_TRUE(drawing.IsBox(8, 0, 12, 4, kBlack));
+  EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+}
+
+TEST(SvgRender, ReadsADisplayOfSeveralKeywords) {
+  // Each display is written in `style`, over a rule that hides the shape. One
+  // that CSS defines shows the shape. Any other leaves the rule in effect, and
+  // the renderer reports it.
+  for (const std::string_view display : {"inline flow-root", "block flow list-item", "list-item", "INLINE  FLEX",
+                                         "flow-root list-item run-in", "ruby", "math", "table-cell"}) {
+    const Drawing drawing = DrawBody(
+        "<style>rect{display:none}</style><rect width='4' height='4' style='display:" + std::string(display) + "'/>");
+    EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, kBlack)) << display;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << display;
+  }
+  for (const std::string_view display : {"block inline", "flex grid", "list-item flex", "inline none", "contents block",
+                                         "block contents", "block flow list-item table", "inherit inherit"}) {
+    const Drawing drawing = DrawBody(
+        "<style>rect{display:none}</style><rect width='4' height='4' style='display:" + std::string(display) + "'/>");
+    EXPECT_EQ(drawing.Covered(), 0.0) << display;
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << display;
+  }
+}
+
+TEST(SvgRender, DisplayContentsShowsOnlyTheChildrenOfContainers) {
+  for (const std::string_view body :
+       {"<rect width='4' height='4' display='contents'/>", "<style>path{display:contents}</style><path d='M0 0h4v4z'/>",
+        "<g display='contents'><rect width='4' height='4' display='inherit'/></g>"}) {
+    const Drawing drawing = DrawBody(body);
+    EXPECT_EQ(drawing.Covered(), 0.0) << body;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << body;
+  }
+  const Drawing root =
+      Draw("<svg width='40' height='20' display='contents'><rect width='4' height='4'/></svg>", 40, 20);
+  EXPECT_EQ(root.Covered(), 0.0);
+  EXPECT_EQ(root.report.leftOut, 0u);
+  // The children inherit the paint, but the container has no box to place,
+  // transform or clip.
+  for (const std::string_view body :
+       {"<g style='display:CONTENTS' transform='translate(8)' fill='#888' opacity='0'><rect width='4' height='4'/></g>",
+        "<svg display='contents' x='8' width='2' height='2' fill='#888'><rect width='4' height='4'/></svg>",
+        "<defs><rect id='r' width='4' height='4'/></defs><use href='#r' display='contents' x='8' fill='#888'/>"}) {
+    const Drawing drawing = DrawBody(body);
+    EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, 136)) << body;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << body;
+  }
+}
+
+TEST(SvgRender, CommentsKeepAdjacentCssTokensSeparate) {
+  for (const std::string_view words : {"inline/**/flex", "inline/*x*//**/flex", "in/**/line"}) {
+    const bool valid = words != "in/**/line";
+    for (const std::string& body :
+         {"<rect width='4' height='4' display='none' style='display:" + std::string(words) + "'/>",
+          "<style>rect{display:" + std::string(words) + "}</style><rect width='4' height='4' display='none'/>"}) {
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+        const Drawing drawing = Draw(Svg(40, 20, body), 40, 20, 0, piece);
+        EXPECT_EQ(drawing.At(1, 1), valid ? kBlack : kWhite) << body;
+        EXPECT_EQ(drawing.report.leftOut, valid ? 0u : Bits({SvgLeftOut::kBadValue})) << body;
+      }
+    }
+  }
+  const Drawing split = DrawBody("<rect width='4' height='4' style='fi/**/ll:white'/>");
+  EXPECT_EQ(split.At(1, 1), kBlack);
+  const Drawing clipped = DrawBody(
+      "<svg width='4' height='4' overflow='visible' style='overflow:visible/**/hidden'>"
+      "<rect width='8' height='8'/></svg>");
+  EXPECT_TRUE(clipped.IsBox(0, 0, 4, 4, kBlack));
+  EXPECT_EQ(clipped.report.leftOut, 0u);
+}
+
+TEST(SvgRender, ReadsAnOverflowForEachDirection) {
+  // The renderer clips a nested svg to all four of its edges unless both
+  // directions let its contents show.
+  const auto nested = [](std::string_view overflow) {
+    return DrawBody("<svg width='8' height='6' overflow='" + std::string(overflow) +
+                    "'><rect width='40' height='20'/></svg>");
+  };
+  for (const std::string_view overflow : {"visible visible", "auto VISIBLE", "visible", "initial", "unset"}) {
+    EXPECT_TRUE(nested(overflow).IsBox(0, 0, 40, 20, kBlack)) << overflow;
+    EXPECT_EQ(nested(overflow).report.leftOut, 0u) << overflow;
+  }
+  for (const std::string_view overflow : {"visible hidden", "hidden auto", "clip scroll", "hidden"}) {
+    EXPECT_TRUE(nested(overflow).IsBox(0, 0, 8, 6, kBlack)) << overflow;
+    EXPECT_EQ(nested(overflow).report.leftOut, 0u) << overflow;
+  }
+  for (const std::string_view overflow : {"visible bogus", "hidden hidden hidden", "initial hidden", "hidden unset"}) {
+    EXPECT_TRUE(nested(overflow).IsBox(0, 0, 8, 6, kBlack)) << overflow;
+    EXPECT_EQ(nested(overflow).report.leftOut, Bits({SvgLeftOut::kBadValue})) << overflow;
+  }
+}
+
+TEST(SvgRender, RevertStandsForWhatAPropertyIsWhereTheFileStylesNothing) {
+  // A property that SVG inherits takes its parent's value.
+  const Drawing filled =
+      DrawBody("<g fill='#808080'><rect width='4' height='4' fill='white' style='fill:revert'/></g>");
+  EXPECT_TRUE(filled.IsBox(0, 0, 4, 4, 128));
+  EXPECT_EQ(filled.report.leftOut, 0u);
+  const Drawing hidden = DrawBody(
+      "<g visibility='hidden'><rect width='4' height='4' visibility='visible' style='visibility:REVERT'/></g>");
+  EXPECT_EQ(hidden.Covered(), 0.0);
+  EXPECT_EQ(hidden.report.leftOut, 0u);
+  // Any other takes its initial value, over the attribute and over a rule.
+  const Drawing opaque = DrawBody("<rect width='4' height='4' opacity='0' style='opacity:revert'/>");
+  EXPECT_TRUE(opaque.IsBox(0, 0, 4, 4, kBlack));
+  EXPECT_EQ(opaque.report.leftOut, 0u);
+  const Drawing shown =
+      DrawBody("<style>rect{display:none}</style><rect width='4' height='4' style='display:revert'/>");
+  EXPECT_TRUE(shown.IsBox(0, 0, 4, 4, kBlack));
+  EXPECT_EQ(shown.report.leftOut, 0u);
+  const Drawing stop = DrawBody(
+      "<defs><linearGradient id='g'><stop stop-color='white' stop-opacity='0' "
+      "style='stop-color:revert;stop-opacity:revert'/></linearGradient></defs>"
+      "<rect width='40' height='4' fill='url(#g)'/>");
+  EXPECT_EQ(stop.At(1, 1), kBlack);
+  EXPECT_EQ(stop.report.leftOut, 0u);
+  // A nested svg clips its contents where the file styles nothing.
+  const Drawing clipped = DrawBody(
+      "<svg width='8' height='6' overflow='visible' style='overflow:revert'>"
+      "<rect width='40' height='20'/></svg>");
+  EXPECT_TRUE(clipped.IsBox(0, 0, 8, 6, kBlack));
+  EXPECT_EQ(clipped.report.leftOut, 0u);
+}
+
+TEST(SvgRender, RevertLayerInAStyleLeavesTheAttributeOrTheRuleInEffect) {
+  for (const std::string_view both :
+       {"style='fill:revert-layer' fill='#808080'", "fill='#808080' style='fill:Revert-Layer !important'"}) {
+    const Drawing drawing = DrawBody("<rect width='4' height='4' " + std::string(both) + "/>");
+    EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, 128)) << both;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << both;
+  }
+  const Drawing ruled = DrawBody(
+      "<style>rect{fill:#808080;display:none}.shown{display:inline}</style>"
+      "<rect class='shown' width='4' height='4' fill='white' "
+      "style='fill:revert-layer;display:revert-layer'/>");
+  EXPECT_TRUE(ruled.IsBox(0, 0, 4, 4, 128));
+  EXPECT_EQ(ruled.report.leftOut, 0u);
+}
+
+TEST(SvgRender, RevertLayerUndoesEarlierInlineDeclarationsOfJustThatProperty) {
+  for (const std::string_view both :
+       {"fill='#888' style='fill:black;fill:revert-layer'", "style='fill:black;fill:revert-layer' fill='#888'"}) {
+    const Drawing drawing = DrawBody("<rect width='4' height='4' " + std::string(both) + "/>");
+    EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, 136)) << both;
+    EXPECT_EQ(drawing.report.leftOut, 0u);
+  }
+  const Drawing ruled = DrawBody(
+      "<style>rect{fill:#888}</style><rect width='4' height='4' fill='white' "
+      "style='fill:black;display:none;fill:revert-layer;display:revert-layer;fill-opacity:.5'/>");
+  EXPECT_NEAR(ruled.At(1, 1), 195, 1);
+  EXPECT_EQ(ruled.report.leftOut, 0u);
+  const Drawing stroke =
+      DrawBody("<path d='M0 5h20' stroke-width='4' style='stroke-width:0;stroke:#888;stroke-width:revert-layer'/>");
+  EXPECT_EQ(stroke.At(5, 3), 136);
+  EXPECT_EQ(stroke.report.leftOut, 0u);
+  const std::string file =
+      Svg(40, 20,
+          "<linearGradient id='g'><stop stop-color='currentColor' color='#888' "
+          "style='stop-color:black;color:white;stop-opacity:0;stop-opacity:revert-layer;"
+          "color:revert-layer;stop-color:revert-layer'/></linearGradient>"
+          "<rect width='4' height='4' fill='url(#g)' style='fill:url(#other);fill:revert-layer'/>");
+  const Drawing gradient = Draw(file, 40, 20, 0, 1);
+  EXPECT_EQ(gradient.At(1, 1), 136);
+  EXPECT_EQ(gradient.report.leftOut, 0u);
+}
+
+TEST(SvgRender, ReportsOnlyMarkersThatRemainAfterTheCascade) {
+  for (const std::string_view attributes :
+       {"style='marker-start:revert'", "marker='revert'", "marker-start='url(#m)' style='marker-start:revert'",
+        "style='marker-end:url(#m);marker-end:revert-layer'"}) {
+    const Drawing drawing = DrawBody("<path d='M0 0h4v4z' " + std::string(attributes) + "/>");
+    EXPECT_EQ(drawing.report.leftOut, 0u) << attributes;
+  }
+  for (const std::string_view attributes : {"marker-start='url(#m)' style='marker-end:revert'",
+                                            "marker='url(#m)' style='marker:none;marker:revert-layer'"}) {
+    const Drawing drawing = DrawBody("<path d='M0 0h4v4z' " + std::string(attributes) + "/>");
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kMarker})) << attributes;
+  }
+}
+
+TEST(SvgRender, CurrentColorOnColorTakesTheParentsColorAndAlpha) {
+  for (const std::string_view both :
+       {"style='color:currentColor' color='white'", "color='white' style='color:CURRENTCOLOR'"}) {
+    const Drawing drawing = DrawBody("<g color='rgba(64,64,64,.5)'><rect width='4' height='4' fill='currentColor' " +
+                                     std::string(both) + "/></g>");
+    EXPECT_NEAR(drawing.At(1, 1), 160, 1) << both;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << both;
+  }
+}
+
+TEST(SvgRender, ExplicitlyInheritsOnlyTheImmediateParentsOwnOpacity) {
+  for (const std::string_view attributes :
+       {"opacity='inherit'", "style='opacity:inherit' opacity='0'", "opacity='0' style='opacity:inherit'"}) {
+    const std::string rect = "<rect width='4' height='4' " + std::string(attributes) + "/>";
+    const Drawing opaque = DrawBody(rect);
+    EXPECT_TRUE(opaque.IsBox(0, 0, 4, 4, kBlack)) << attributes;
+    EXPECT_EQ(opaque.report.leftOut, 0u) << attributes;
+    // Each group halves the opacity. The shape takes the inner group's .5,
+    // so the three together leave an eighth of the black.
+    const Drawing nested = DrawBody("<g opacity='.5'><g opacity='.5'>" + rect + "</g></g>");
+    EXPECT_NEAR(nested.At(1, 1), 223, 1) << attributes;
+    EXPECT_EQ(nested.report.leftOut, Bits({SvgLeftOut::kGroupOpacity})) << attributes;
+    const Drawing reset = DrawBody("<g opacity='.5'><g>" + rect + "</g></g>");
+    EXPECT_NEAR(reset.At(1, 1), 127, 1) << attributes;
+  }
+}
+
 TEST(SvgRender, ResolvesInheritToTheEnclosingElementsValue) {
   // Each case writes `inherit` in `style`, which wins over an attribute that
   // sets something else, so what shows is the effect of `inherit`.
@@ -310,11 +670,6 @@ TEST(SvgRender, ResolvesInheritToTheEnclosingElementsValue) {
       "<g stroke='none'><rect x='2' y='2' width='4' height='4' fill='none' stroke='#000' style='stroke:inherit'/></g>");
   EXPECT_EQ(unstroked.Covered(), 0.0);
   EXPECT_EQ(unstroked.report.strokes, 0u);
-  // Opacity is not inherited, and requesting the opacity of the element around
-  // it is not an error.
-  const Drawing opaque = DrawBody("<rect width='4' height='4' opacity='inherit'/>");
-  EXPECT_TRUE(opaque.IsBox(0, 0, 4, 4, kBlack));
-  EXPECT_EQ(opaque.report.leftOut, 0u);
 }
 
 // ---- Shapes ----
@@ -1506,6 +1861,12 @@ TEST(SvgRender, ANestedSvgClipsItsContentsToItsEdges) {
     EXPECT_TRUE(whole.IsBox(0, 0, 40, 20, kBlack)) << overflow;
     EXPECT_EQ(whole.report.leftOut, 0u) << overflow;
   }
+  // An explicit inherit takes the surrounding group's overflow. Otherwise
+  // the nested svg still clips its contents.
+  const std::string inherited = inner("width='8' height='6' overflow='hidden' style='overflow:inherit'");
+  EXPECT_TRUE(DrawBody("<g overflow='visible'>" + inherited + "</g>").IsBox(0, 0, 40, 20, kBlack));
+  EXPECT_TRUE(DrawBody("<g overflow='hidden'>" + inherited + "</g>").IsBox(0, 0, 8, 6, kBlack));
+  EXPECT_TRUE(DrawBody("<g overflow='visible'>" + inner("width='8' height='6'") + "</g>").IsBox(0, 0, 8, 6, kBlack));
   // A view box fitted to cover it extends past two of its edges.
   EXPECT_TRUE(
       DrawBody(inner("x='10' y='5' width='8' height='8' viewBox='0 0 20 10' preserveAspectRatio='xMidYMid slice'",
@@ -1730,6 +2091,29 @@ TEST(SvgRender, DrawsASymbolOnlyWhereItIsUsedAndAsAnSvgThere) {
   EXPECT_TRUE(DrawBody(With(kept, "<use href='#v' height='4'/>")).IsBox(0, 0, 2, 4, kBlack));
   // A size on a `use` of anything else changes nothing.
   EXPECT_TRUE(DrawBody(With(kBlock, "<use href='#a' width='20' height='20'/>")).IsBox(0, 0, 4, 3, kBlack));
+}
+
+TEST(SvgRender, AUsedSymbolAlwaysHasInlineDisplay) {
+  const std::string_view body =
+      " viewBox='0 0 2 2'><rect width='2' height='2'/></symbol></defs>"
+      "<use href='#s' x='2' y='2' width='6' height='6'/>";
+  for (const std::string_view attribute :
+       {"display='contents'", "display='none'", "style='display:contents'", "style='display:none !important'"}) {
+    const Drawing drawing = DrawBody("<defs><symbol id='s' " + std::string(attribute) + std::string(body));
+    EXPECT_TRUE(drawing.IsBox(2, 2, 8, 8, kBlack)) << attribute;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << attribute;
+  }
+  // Other declarations in the rule still apply to the symbol.
+  const Drawing ruled = DrawBody(With("<style>symbol{display:contents;fill:#888}</style><defs><symbol id='s'", body));
+  EXPECT_TRUE(ruled.IsBox(2, 2, 8, 8, 136));
+  EXPECT_EQ(ruled.report.leftOut, 0u);
+  // The use, the symbol's children and a referenced svg keep their own display.
+  for (const std::string_view hidden :
+       {"<defs><symbol id='s'><rect width='4' height='4'/></symbol></defs><use href='#s' display='none'/>",
+        "<defs><symbol id='s'><rect width='4' height='4' display='none'/></symbol></defs><use href='#s'/>",
+        "<defs><svg id='s' display='none'><rect width='4' height='4'/></svg></defs><use href='#s'/>"}) {
+    EXPECT_EQ(DrawBody(hidden).Covered(), 0.0) << hidden;
+  }
 }
 
 // ---- A style sheet ----
@@ -2064,6 +2448,146 @@ TEST(SvgRender, AGradientsStopsSetItsGraysAndOpacities) {
   }
   EXPECT_EQ(DrawBody(Gradient("", many) + "<rect width='4' height='4' fill='url(#g)'/>").report.leftOut,
             Bits({SvgLeftOut::kPaintServer}));
+}
+
+TEST(SvgRender, AStyleSheetSetsAStopsColorAndOpacity) {
+  const std::string rect = "<rect width='40' height='4' fill='url(#g)'/>";
+  // By class, as the drawing programs that write a sheet style their stops.
+  const Drawing drawing = DrawBody("<style>.from{stop-color:#000} .to{stop-color:#fff}</style>" +
+                                   Gradient("", "<stop class='from' offset='0'/><stop offset='1' class='to'/>") + rect);
+  EXPECT_EQ(drawing.report.leftOut, 0u);
+  EXPECT_EQ(drawing.report.rules, 2u);
+  EXPECT_TRUE(GradedAs(drawing, 0, 0, 40, 4, [](double x, double) { return BlackToWhite(x / 40); }));
+  // By the element's name, and its opacity too.
+  const Drawing named =
+      DrawBody("<style>stop{stop-color:#000;stop-opacity:.5}</style>" + Gradient("", "<stop/>") + rect);
+  EXPECT_NEAR(named.At(1, 1), 128, 1);
+  EXPECT_EQ(named.report.leftOut, 0u);
+  // A rule overrides the stop's attribute, and its `style` overrides the rule.
+  const std::string sheet = "<style>.a{stop-color:#808080}</style>";
+  EXPECT_TRUE(DrawBody(sheet + Gradient("", "<stop stop-color='#404040' class='a'/>") + rect).IsBox(0, 0, 40, 4, 0x80));
+  EXPECT_TRUE(DrawBody(sheet + Gradient("", "<stop class='a' stop-color='#404040'/>") + rect).IsBox(0, 0, 40, 4, 0x80));
+  EXPECT_TRUE(
+      DrawBody(sheet + Gradient("", "<stop class='a' style='stop-color:#404040'/>") + rect).IsBox(0, 0, 40, 4, 0x40));
+  // A stop that no rule selects keeps its own color.
+  EXPECT_TRUE(DrawBody(sheet + Gradient("", "<stop class='b' stop-color='#404040'/>") + rect).IsBox(0, 0, 40, 4, 0x40));
+  // The renderer reports a value it cannot parse, and the stop keeps its color.
+  const Drawing bad =
+      DrawBody("<style>.a{stop-color:blurple}</style>" + Gradient("", "<stop class='a' stop-color='#404040'/>") + rect);
+  EXPECT_EQ(bad.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  EXPECT_EQ(bad.At(1, 1), 0x40);
+}
+
+TEST(SvgRender, ReportsASheetThatComesAfterAStopItWouldStyle) {
+  const std::string rect = "<rect width='40' height='4' fill='url(#g)'/>";
+  const Drawing late =
+      DrawBody(Gradient("", "<stop class='a' stop-color='#404040'/>") + "<style>.a{stop-color:#808080}</style>" + rect);
+  EXPECT_EQ(late.At(1, 1), 0x40);
+  EXPECT_EQ(late.report.leftOut, Bits({SvgLeftOut::kStyleSheet}));
+  // A sheet after a gradient that sets nothing of a stop comes in time for the
+  // shapes after it.
+  const Drawing shapes = DrawBody(Gradient("", "<stop stop-color='#000'/>") +
+                                  "<style>.a{fill-opacity:.5}</style><rect class='a' width='40' height='4' "
+                                  "fill='url(#g)'/>");
+  EXPECT_NEAR(shapes.At(1, 1), 128, 1);
+  EXPECT_EQ(shapes.report.leftOut, 0u);
+}
+
+TEST(SvgRender, ReportsALateColorRuleOnlyWhenAStopUsesCurrentColor) {
+  const std::string rect = "<rect width='40' height='4' fill='url(#g)'/>";
+  const std::string current = Gradient("", "<stop class='a' stop-color='currentColor'/>");
+  const std::string body = current + rect;
+  for (const char* sheet : {"<style>stop{color:white}</style>", "<style>.a{color:white}</style>"}) {
+    std::string withLateSheet = current;
+    withLateSheet += sheet;
+    withLateSheet += rect;
+    const Drawing late = DrawBody(withLateSheet);
+    EXPECT_EQ(late.At(1, 1), kBlack);
+    EXPECT_EQ(late.report.leftOut, Bits({SvgLeftOut::kStyleSheet}));
+    const Drawing early = DrawBody(sheet + body);
+    EXPECT_EQ(early.At(1, 1), kWhite);
+    EXPECT_EQ(early.report.leftOut, 0u);
+  }
+  const Drawing solid =
+      DrawBody(Gradient("", "<stop stop-color='black'/>") + "<style>stop{color:white}</style>" + rect);
+  EXPECT_EQ(solid.report.leftOut, 0u);
+  const Drawing other = DrawBody(current + "<style>rect{color:white;stop-color:white}</style>" + rect);
+  EXPECT_EQ(other.report.leftOut, 0u);
+}
+
+TEST(SvgRender, ResolvesInheritOnStopsInEitherAttributeOrder) {
+  const std::string rect = "<rect width='40' height='4' fill='url(#g)'/>";
+  for (const std::string_view stop : {"<stop color='white' style='color:inherit' stop-color='currentColor'/>",
+                                      "<stop style='color:inherit' color='white' stop-color='currentColor'/>",
+                                      "<stop class='a' color='white' stop-color='currentColor'/>"}) {
+    const std::string file =
+        Svg(40, 20, "<style>.a{color:inherit}</style><g color='rgba(0,0,0,.5)'>" + Gradient("", stop) + rect + "</g>");
+    for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+      const Drawing drawing = Draw(file, 40, 20, 0, piece);
+      EXPECT_NEAR(drawing.At(1, 1), 128, 1) << stop;
+      EXPECT_EQ(drawing.report.leftOut, 0u) << stop;
+    }
+  }
+  for (const std::string_view stop :
+       {"<stop stop-color='transparent' stop-opacity='0' style='stop-color:inherit;stop-opacity:inherit'/>",
+        "<stop style='stop-color:inherit;stop-opacity:inherit' stop-color='white' stop-opacity='0'/>",
+        "<stop stop-color='currentColor' color='white' style='stop-color:inherit'/>"}) {
+    const Drawing drawing = DrawBody(Gradient("", stop) + rect);
+    EXPECT_EQ(drawing.At(1, 1), kBlack) << stop;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << stop;
+  }
+  // An invalid declaration cannot mask a valid attribute that follows it.
+  const Drawing bad = DrawBody(Gradient("", "<stop style='stop-color:bogus' stop-color='#808080'/>") + rect);
+  EXPECT_EQ(bad.At(1, 1), 128);
+  EXPECT_EQ(bad.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+}
+
+TEST(SvgRender, ACallStylesOneStopAtTheMost) {
+  // Each stop's rules need a search of the kept records, as an element's do.
+  std::string stops;
+  for (std::size_t stop = 0; stop < SvgRenderer::kMostStops; ++stop) {
+    stops += "<stop class='a'/>";
+  }
+  const std::string body = "<style>.a{stop-color:#808080}</style>" + Gradient("href='#none'", stops) +
+                           "<rect class='a' width='40' height='4' fill='url(#g)'/>";
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
+    const Drawing drawing = Draw(Svg(40, 20, body), 40, 20, 0, piece);
+    EXPECT_TRUE(drawing.IsBox(0, 0, 40, 4, 0x80)) << piece;
+    EXPECT_LE(drawing.mostLooksInACall, 2u) << piece;
+    // The stops, the gradient's `href`, and the shape's rules and its gradient.
+    EXPECT_EQ(drawing.report.looked, SvgRenderer::kMostStops + 3) << piece;
+  }
+}
+
+TEST(SvgRender, AStopsCurrentColorIsTheColorInForceAroundIt) {
+  const std::string rect = "<rect width='40' height='4' fill='url(#g)'/>";
+  const std::string_view current = "<stop stop-color='currentColor'/>";
+  // The `color` of the group that the gradient is in, or of the drawing.
+  EXPECT_TRUE(DrawBody("<g color='#808080'>" + Gradient("", current) + rect + "</g>").IsBox(0, 0, 40, 4, 0x80));
+  EXPECT_TRUE(Draw("<svg width='40' height='20' color='#404040'>" + Gradient("", current) + rect + "</svg>", 40, 20)
+                  .IsBox(0, 0, 40, 4, 0x40));
+  // Not the `color` of the shape that the gradient fills.
+  EXPECT_TRUE(DrawBody(Gradient("", current) + "<g color='#808080'>" + rect + "</g>").IsBox(0, 0, 40, 4, kBlack));
+  // The stop's own `color`, written before or after, as an attribute, in
+  // `style` or in a rule.
+  for (const std::string_view stop :
+       {"<stop stop-color='currentColor' color='#404040'/>", "<stop color='#404040' stop-color='currentColor'/>",
+        "<stop style='stop-color:currentColor;color:#404040'/>",
+        "<stop stop-color='CURRENTCOLOR' style='color:#404040'/>", "<stop class='c' stop-color='currentColor'/>",
+        "<stop class='c d'/>"}) {
+    const Drawing drawing = DrawBody("<style>.c{color:#404040} .d{stop-color:currentColor}</style><g color='#808080'>" +
+                                     Gradient("", stop) + rect + "</g>");
+    EXPECT_TRUE(drawing.IsBox(0, 0, 40, 4, 0x40)) << stop;
+    EXPECT_EQ(drawing.report.leftOut, 0u) << stop;
+  }
+  // A color written after "currentColor" replaces it, and the color's opacity
+  // is the stop's.
+  EXPECT_TRUE(DrawBody("<g color='#808080'>" +
+                       Gradient("", "<stop stop-color='currentColor' style='stop-color:#404040'/>") + rect + "</g>")
+                  .IsBox(0, 0, 40, 4, 0x40));
+  EXPECT_NEAR(DrawBody("<g color='rgba(0,0,0,.5)'>" + Gradient("", current) + rect + "</g>").At(1, 1), 128, 1);
+  // With no `color` anywhere, it is black.
+  EXPECT_TRUE(DrawBody(Gradient("", current) + rect).IsBox(0, 0, 40, 4, kBlack));
 }
 
 TEST(SvgRender, ExtendsAGradientPastItsEndsByItsSpreadMethod) {

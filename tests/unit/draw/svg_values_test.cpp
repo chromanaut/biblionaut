@@ -214,10 +214,40 @@ TEST(SvgValues, ReadsAColorEachWayItIsWritten) {
   EXPECT_EQ(Alpha("transparent"), 0);
 }
 
+TEST(SvgValues, ReadsTheColorKeywordsOfSvg) {
+  // The first and the last of them by name, and the longest.
+  EXPECT_EQ(Gray("aliceblue"), GrayOf(240, 248, 255));
+  EXPECT_EQ(Gray("yellowgreen"), GrayOf(154, 205, 50));
+  EXPECT_EQ(Gray("lightgoldenrodyellow"), GrayOf(250, 250, 210));
+  EXPECT_EQ(Gray("steelblue"), GrayOf(70, 130, 180));
+  EXPECT_EQ(Gray("darkred"), GrayOf(139, 0, 0));
+  EXPECT_EQ(Gray("navy"), GrayOf(0, 0, 128));
+  EXPECT_EQ(Gray("tomato"), GrayOf(255, 99, 71));
+  EXPECT_EQ(Gray("whitesmoke"), 245);
+  EXPECT_EQ(Gray("gainsboro"), 220);
+  EXPECT_EQ(Gray("dimgray"), 105);
+  // Both spellings of each gray.
+  EXPECT_EQ(Gray("lightgrey"), 211);
+  EXPECT_EQ(Gray("lightgray"), 211);
+  EXPECT_EQ(Gray("darkgrey"), 169);
+  EXPECT_EQ(Gray("darkgray"), 169);
+  EXPECT_EQ(Gray("slategrey"), Gray("slategray"));
+  // The one name that CSS has added since.
+  EXPECT_EQ(Gray("rebeccapurple"), GrayOf(102, 51, 153));
+  // In letters of either case, with whitespace around it, and opaque.
+  EXPECT_EQ(Gray("SteelBlue"), GrayOf(70, 130, 180));
+  EXPECT_EQ(Gray(" LIGHTGOLDENRODYELLOW\n"), GrayOf(250, 250, 210));
+  EXPECT_EQ(Alpha("steelblue"), 255);
+}
+
 TEST(SvgValues, RejectsWhatIsNotAColor) {
   for (const std::string_view text :
        {"", "#", "#12", "#12345", "#1234567", "#ggg", "#12 34", "rgb(1,2)", "rgb(1,2,3", "rgb(1,2,3)x",
-        "rgb(1,2,3,4,5)", "rgb(a,b,c)", "rgb", "blurple", "blackk", "none", "currentColor", "0", "url(#a)"}) {
+        "rgb(1,2,3,4,5)", "rgb(a,b,c)", "rgb", "blurple", "blackk", "none", "currentColor", "0", "url(#a)",
+        // A keyword's beginning, a keyword and more, and two words.
+        "aliceblu", "steel", "lightgoldenrodyelloww", "yellowgreenn", "steel blue",
+        // What CSS allows and this parser does not.
+        "hsl(0, 100%, 50%)", "ButtonFace", "color(srgb 1 0 0)"}) {
     EXPECT_EQ(Gray(text), -1) << text;
   }
 }

@@ -462,7 +462,7 @@ Bytes TwinJpegWithACommentAtItsEnd(bool progressive) {
 
 // Where that comment's bytes begin in the file at `path`, which holds them
 // as they are.
-std::uint32_t CommentIn(bn::test::FakeStorage& storage, const std::string& path) {
+std::uint32_t CommentIn(const bn::test::FakeStorage& storage, const std::string& path) {
   const Bytes& file = storage.Contents(path);
   const auto comment = std::search_n(file.begin(), file.end(), 9000, 0x39);
   EXPECT_NE(comment, file.end());
@@ -522,11 +522,11 @@ TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
   Bytes png = LevelsPng(30, 30);
   png.insert(png.end(), 9000, 0x39);
   const struct {
-    const char* name;
+    const char* name = nullptr;
     PictureFile file;
-    std::uint16_t width;
-    std::uint16_t height;
-    bool copyBarred;
+    std::uint16_t width = 0;
+    std::uint16_t height = 0;
+    bool copyBarred = false;
   } kinds[] = {
       {"a JPEG",
        {.name = "a.jpg", .bytes = TwinJpegWithACommentAtItsEnd(false), .kind = MediaType::kJpeg},

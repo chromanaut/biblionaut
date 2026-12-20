@@ -137,6 +137,35 @@ TEST(BookViewer, OpensTheLibraryWhenTheSavedBookIsGone) {
   EXPECT_FALSE(fixture.Said("book: its settings are saved"));
 }
 
+TEST(BookViewer, SavesTheLastShownPlaceAndItsTypefaceWhileThePanelIsDown) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "Sans"));
+  fixture.Go(Button::kDown);
+  const std::string shown = fixture.Where();
+  ASSERT_NE(shown, fixture.LeftAt("book"));
+
+  // A write of the following page fails before this page's deadline.
+  fixture.display.failWrites = true;
+  fixture.Go(Button::kDown);
+  ASSERT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_NE(fixture.LeftAt("book"), shown);
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  EXPECT_EQ(fixture.LeftAt("book"), shown);
+  bn::reader::SettingsFile file(fixture.storage);
+  const auto kept = file.Read(bn::reader::kSettingsPath);
+  if (!kept) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(kept->kind, bn::draw::FaceRole::kSans);
+  const int writes = fixture.storage.writes;
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  EXPECT_EQ(fixture.storage.writes, writes);
+}
+
 TEST(BookViewer, NeitherReadsNorSavesItsSettingsOnATour) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});

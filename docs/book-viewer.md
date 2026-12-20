@@ -137,7 +137,9 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the reader chose ([Drawing a menu](menus.md#drawing-a-menu)).
 The line above holds the book's title, centered.
 The line below holds the page's number in its chapter and the chapter's page count at the left, such as "12/34", the title of the part of the book that the page is in, centered, and the battery's charge, such as "55%", at the right.
-The viewer cuts a title too long for its room short, and ends it with an ellipsis.
+The viewer shortens a title that exceeds its available width and ends it with an ellipsis.
+On a display with rounded corners, the drawer moves the ends of each line inward as needed to keep the whole line visible.
+This changes neither the book's text margins nor its page breaks.
 Notes and the menu have neither line.
 
 Each line takes its own height and a third of it from the page's text, between the margins.

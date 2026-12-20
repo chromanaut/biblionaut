@@ -46,6 +46,11 @@ Laying out a page produces a list of its glyphs, each with the position of its p
 The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`reader/glyph_panel.h`, which the book viewer also uses to show its pages).
 The glyph panel makes them one band of 16 rows at a time, as the panel requests them, rotated to the orientation in which the device is held for reading, with the darker ink where two glyphs overlap.
 
+A layout can ask `GlyphPanel::SafeHorizontalInset(top, height)` how many pixels to leave on each side of a horizontal band in reading orientation.
+The glyph panel uses the corner radius that the display reports in `core::DisplaySize` and rounds the clearance up to a whole pixel at the end of the band nearest the top or bottom edge.
+It returns zero for square corners and for bands outside the rounded corners.
+The query leaves the page dimensions and drawing area unchanged.
+
 Besides glyphs, the list holds rectangles, from which the reader's screens and the lines on a book's page are drawn.
 `PlaceInk()` fills a rectangle with a level of ink, from light gray to black: a line, a bar or a block.
 `Invert()` turns each pixel of a rectangle into its opposite, as everything placed before it left the pixel, so text placed first shows as paper on black.

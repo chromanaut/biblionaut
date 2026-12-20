@@ -111,7 +111,7 @@ struct Fixture {
   static constexpr std::uint8_t kBoldHeight = 14;
 
   // A page `height` tall.
-  explicit Fixture(std::uint16_t height = kHeight) {
+  explicit Fixture(std::uint16_t height = kHeight, std::uint16_t cornerRadius = 0) {
     std::vector<bn::test::ImageFace> faces;
     for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
       const std::uint8_t tall = style == 0 ? std::uint8_t{12} : kBoldHeight;
@@ -136,7 +136,7 @@ struct Fixture {
     EXPECT_TRUE(setting.Choose(choices));
     display.present = true;
     display.levels = 4;
-    display.Resize({.width = kWidth, .height = height});
+    display.Resize({.width = kWidth, .height = height, .cornerRadius = cornerRadius});
     EXPECT_TRUE(panel.Start());
   }
 
@@ -196,6 +196,53 @@ std::int32_t RightmostOf(const std::vector<Placed>& glyphs) {
     right = std::max<std::int32_t>(right, glyph.x + glyph.width);
   }
   return right;
+}
+
+TEST(MenuDrawer, FitsBothPageLinesInsideTheCornersOrTheLargerReadingMargin) {
+  Fixture fixture(Fixture::kHeight, 64);
+  const std::string title(60, 'a');
+  for (const std::uint16_t margin : {std::uint16_t{8}, std::uint16_t{48}}) {
+    fixture.panel.Clear();
+    fixture.drawer.DrawPageLines({.head = title, .page = "12/34", .chapter = title, .battery = "100%"}, fixture.panel,
+                                 margin);
+    const int inset = margin == 8 ? 34 : 48;
+    const auto head = fixture.TextBetween(0, 100);
+    ASSERT_FALSE(head.empty());
+    EXPECT_EQ(head.back().width, Fixture::kEllipsisWidth);
+    EXPECT_GE(LeftmostOf(head), inset);
+    EXPECT_EQ(LeftmostOf(head) + RightmostOf(head), Fixture::kWidth);
+    const auto foot = fixture.TextBetween(500, 600);
+    ASSERT_FALSE(foot.empty());
+    EXPECT_EQ(LeftmostOf(foot), inset);
+    EXPECT_EQ(RightmostOf(foot), Fixture::kWidth - inset);
+    EXPECT_EQ(foot.back().width, Fixture::kEllipsisWidth);
+  }
+}
+
+TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {
+  Fixture fixture(Fixture::kHeight, 64);
+  ListSource source("Menu", 30);
+  Menu menu(source);
+  menu.Open(0);
+  const auto spots = fixture.Draw(menu, {.touch = true});
+  const auto bar = fixture.TextBetween(0, Fixture::kRowsTop);
+  const auto inset = fixture.panel.SafeHorizontalInset(12, 24);
+  EXPECT_GT(inset, Fixture::kLeft);
+  EXPECT_EQ(LeftmostOf(bar), inset);
+  EXPECT_EQ(RightmostOf(bar), Fixture::kWidth - inset);
+  ASSERT_GT(spots.parts.count, 1U);
+  EXPECT_EQ(LeftmostOf(fixture.TextOf(spots.parts, 1)), Fixture::kLeft);
+  EXPECT_EQ(spots.At(Fixture::kWidth - 1, 20).kind, MenuTap::Kind::kBack);
+  EXPECT_TRUE(fixture.InkAlong(0, 45, Fixture::kWidth));
+
+  // This caption fits on a single line between the ordinary margins.
+  // At the foot of a rounded page the last word needs another line.
+  const std::string caption = std::string(18, 'a') + " " + std::string(18, 'b');
+  EXPECT_EQ(fixture.drawer.DrawCaption(caption, fixture.panel, 8), Fixture::kHeight - 8 - 48);
+  fixture.drawer.DrawBand(caption, fixture.panel, 8);
+  const auto band = fixture.TextBetween(500, 600);
+  EXPECT_GE(LeftmostOf(band), 34);
+  EXPECT_LE(RightmostOf(band), Fixture::kWidth - 34);
 }
 
 TEST(MenuDrawer, DrawsATitleOverALineAndARowForEachItemUnderIt) {
@@ -436,6 +483,35 @@ TEST(MenuDrawer, TurnsALongListsPagesAtItsFootForAFinger) {
   EXPECT_EQ(spots.At(300, footTop).kind, MenuTap::Kind::kNothing);
   EXPECT_EQ(spots.At(100, footTop).kind, MenuTap::Kind::kEarlier);
   EXPECT_EQ(spots.At(100, footTop).index, 11U);
+}
+
+TEST(MenuDrawer, WrapsNoteLinesOnlyWhereTheyReachTheCorners) {
+  // Each pair of words reaches 363 pixels. The normal room is 368 wide.
+  Fixture fixture(584, 64);
+  std::string words;
+  for (int i = 0; i < 42; ++i) {
+    words += "abcdefghijklmnopqr ";
+  }
+  fixture.drawer.DrawNote("Note", words, fixture.panel, Fixture::kMargin);
+  // The body starts at 71. Its 21st line ends nine pixels above the edge.
+  const auto first = fixture.TextBetween(71, 95);
+  ASSERT_EQ(first.size(), 36U);
+  EXPECT_EQ(LeftmostOf(first), Fixture::kLeft);
+  const auto last = fixture.TextBetween(551, 575);
+  ASSERT_EQ(last.size(), 18U);
+  EXPECT_EQ(LeftmostOf(last), 32);
+}
+
+TEST(MenuDrawer, KeepsThePreviewClearOfTheLowerCornersWithoutASetter) {
+  Fixture fixture(588, 64);
+  const std::vector<MenuDrawer::Row> rows(4, MenuDrawer::Row{.label = "A"});
+  const auto words = SampleOf(60);
+  const auto spots = fixture.drawer.DrawRows("Text", rows, 0, fixture.panel, Fixture::kMargin, {}, {}, {.text = words});
+  ASSERT_EQ(spots.count, 4U);
+  EXPECT_EQ(spots.rows[3].bottom, 219);
+  const auto last = fixture.TextBetween(555, 579);
+  ASSERT_FALSE(last.empty());
+  EXPECT_EQ(LeftmostOf(last), 32);
 }
 
 TEST(MenuDrawer, DrawsASampleBelowAPagesRowsInAsManyLinesAsFit) {

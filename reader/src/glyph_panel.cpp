@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/trace.h"
+#include "draw/fixed.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -56,6 +57,24 @@ bool GlyphPanel::Start() noexcept {
   phase_ = Phase::kIdle;
   sinceHalf_ = 0;
   return true;
+}
+
+std::int32_t GlyphPanel::SafeHorizontalInset(std::int32_t top, std::int32_t height) const noexcept {
+  const std::int32_t radius = std::min<std::int32_t>(size_.cornerRadius, std::min(pageWidth_, pageHeight_) / 2);
+  const std::int64_t bottom = std::int64_t{top} + height;
+  if (radius == 0 || height <= 0 || top >= pageHeight_ || bottom <= 0) {
+    return 0;
+  }
+  // The end of the band nearest a page edge needs the most clearance.
+  // Round the distance from the circle's center down so the inset rounds up.
+  const std::int64_t edge = std::max<std::int64_t>(0, std::min<std::int64_t>(top, pageHeight_ - bottom));
+  if (edge >= radius) {
+    return 0;
+  }
+  // The radius is at most half a 16-bit page dimension, so both squares fit.
+  const std::int32_t dy = radius - static_cast<std::int32_t>(edge);
+  const auto square = static_cast<std::uint64_t>((radius * radius) - (dy * dy));
+  return radius - static_cast<std::int32_t>(draw::SquareRoot(square));
 }
 
 bool GlyphPanel::StartAgain() noexcept {

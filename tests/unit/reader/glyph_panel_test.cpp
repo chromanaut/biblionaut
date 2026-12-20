@@ -105,6 +105,41 @@ struct Fixture {
   GlyphPanel panel{planes, clock, fonts};
 };
 
+TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {
+  Fixture square;
+  EXPECT_EQ(square.panel.SafeHorizontalInset(0, 48), 0);
+
+  // The A4's physical rows run down the page in reading orientation.
+  FakeDisplay display;
+  display.present = true;
+  display.turn = bn::core::PanelTurn::kClockwise;
+  display.Resize({.width = 768, .height = 552, .cornerRadius = 64});
+  bn::hw::PlanePanel planes(display, square.clock);
+  GlyphPanel panel(planes, square.clock, square.fonts);
+  ASSERT_TRUE(panel.Start());
+  EXPECT_EQ(panel.PageWidth(), 552);
+  EXPECT_EQ(panel.PageHeight(), 768);
+  EXPECT_EQ(panel.SafeHorizontalInset(0, 1), 64);
+  EXPECT_EQ(panel.SafeHorizontalInset(767, 1), 64);
+  // Eight pixels from the edge, the arc excludes just over 33 pixels.
+  EXPECT_EQ(panel.SafeHorizontalInset(8, 30), 34);
+  EXPECT_EQ(panel.SafeHorizontalInset(730, 30), 34);
+  EXPECT_EQ(panel.SafeHorizontalInset(64, 640), 0);
+  EXPECT_EQ(panel.SafeHorizontalInset(64, 641), 1);
+  EXPECT_EQ(panel.SafeHorizontalInset(0, 768), 64);
+  EXPECT_EQ(panel.SafeHorizontalInset(0, 0), 0);
+  EXPECT_EQ(panel.SafeHorizontalInset(-10, 10), 0);
+  EXPECT_EQ(panel.SafeHorizontalInset(-10, 11), 64);
+  EXPECT_EQ(panel.SafeHorizontalInset(768, 1), 0);
+  EXPECT_EQ(panel.SafeHorizontalInset(400, INT32_MAX), 64);
+
+  // The geometry is advisory. A caller can still paint the entire page.
+  panel.PlaceInk({.left = 0, .top = 0, .width = 552, .height = 768});
+  ASSERT_FALSE(panel.Glyphs().empty());
+  EXPECT_EQ(panel.Glyphs().front().x, 0);
+  EXPECT_EQ(panel.Glyphs().front().y, 0);
+}
+
 TEST(GlyphPanel, KeepsAGlyphWithAnyPartOnThePageAndNoneThatIsWhollyOffIt) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

@@ -250,3 +250,10 @@ inline void TraceSpanSince(SpanId id, std::uint32_t startUs, std::uint32_t arg =
     static_cast<void>(arg);                   \
   })
 #endif
+
+// Frequent work inside a single application turn.
+#if BN_TRACE_LEVEL >= 3
+#define BN_TRACE_PROFILE_SCOPE(id) BN_TRACE_SCOPE_IMPL(id, 0)
+#else
+#define BN_TRACE_PROFILE_SCOPE(id) BN_TRACE_IGNORE(id)
+#endif

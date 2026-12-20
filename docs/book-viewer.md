@@ -557,6 +557,8 @@ The drawer logs a line for each drop cap beside a page's lines when it fills the
 It logs this line as it draws the page, so for a page drawn ahead, the line comes before the page is requested, whether the viewer then shows the page or abandons it.
 The trace records the same two times for a press as the spans `press_to_refresh` and `press_to_shown`, and for a tour's request as `asked_to_refresh` and `asked_to_shown`.
 
+At trace level 3, [the work within a turn](viewer-work-timing.md) also appears on the timeline.
+
 This run is from the desktop, with two books from `corpus/` on a card with no saved place and no cached picture, each EPUB with its bundle made, and the image of the `noto` preset.
 It shows the first book's first page and the next, the first page of the next chapter and the one after that, that page again in the next size, and the second book:
 

@@ -67,6 +67,8 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 [Measuring application turns](turn-timing.md) explains the timing metrics and the extra spans at trace level 3.
 
+[Timing work in the book viewer](viewer-work-timing.md) describes the spans within a turn.
+
 ## Crash reports
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.

@@ -89,7 +89,22 @@
   /* button requested, from when it was requested: a tour's pages. */          \
   X(24, kSpanAskedToRefresh, "asked_to_refresh", "")                           \
   X(25, kSpanAskedToShown, "asked_to_shown", "")                               \
-  X(26, kSpanAppTurn, "app_turn", "screen_us")
+  X(26, kSpanAppTurn, "app_turn", "screen_us")                                 \
+  X(27, kSpanViewerOpen, "viewer_open", "")                                    \
+  X(28, kSpanViewerSeek, "viewer_seek", "")                                    \
+  X(29, kSpanViewerPage, "viewer_page", "")                                    \
+  X(30, kSpanViewerDraw, "viewer_draw", "")                                    \
+  X(31, kSpanViewerPictures, "viewer_pictures", "")                            \
+  X(32, kSpanViewerPanel, "viewer_panel", "")                                  \
+  X(33, kSpanViewerLayoutAhead, "viewer_layout_ahead", "")                     \
+  X(34, kSpanViewerDrawAhead, "viewer_draw_ahead", "")                         \
+  X(35, kSpanViewerCount, "viewer_count", "")                                  \
+  X(36, kSpanViewerLayoutBefore, "viewer_layout_before", "")                   \
+  X(37, kSpanViewerImportAhead, "viewer_import_ahead", "")                     \
+  X(38, kSpanViewerImport, "viewer_import", "")                                \
+  X(39, kSpanViewerSave, "viewer_save", "")                                    \
+  X(40, kSpanViewerSleep, "viewer_sleep", "")                                  \
+  X(41, kSpanViewerContents, "viewer_contents", "")
 
 namespace bn::reader {
 

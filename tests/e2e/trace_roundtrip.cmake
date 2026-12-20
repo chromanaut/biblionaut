@@ -52,6 +52,15 @@ if(tool_errors MATCHES "warning")
   message(FATAL_ERROR "bn-trace warned about the capture:\n${tool_errors}")
 endif()
 
+execute_process(
+  COMMAND "${TOOL}" "${capture}" --summary --quiet
+  RESULT_VARIABLE result
+  OUTPUT_VARIABLE summary)
+if(NOT result EQUAL 0 OR NOT summary MATCHES "=== boot 1 timings ===" OR
+   NOT summary MATCHES "reader/press_to_refresh" OR summary MATCHES "reader/heartbeat")
+  message(FATAL_ERROR "bn-trace did not summarize the captured spans correctly: ${summary}")
+endif()
+
 # One picture for each refresh: the first picture of the test pattern, and
 # the one the button press moved on to. Each is a PNG of the panel's size,
 # one bit per pixel. (Signature, then the header chunk: width 800, height

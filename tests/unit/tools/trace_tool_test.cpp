@@ -32,6 +32,7 @@
 #include "trace/input.h"
 #include "trace/names.h"
 #include "trace/output.h"
+#include "trace/summary.h"
 #include "trace_fakes.h"
 
 namespace {
@@ -714,6 +715,57 @@ TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndAHelloFromAnOlderProtocol) {
   EXPECT_EQ(events[4].text, "odd");
   EXPECT_EQ(events[4].cause, bn::core::StartCause::kUnknown);
   EXPECT_EQ(decoder.Stats().unsupportedFrames, 0u);
+}
+
+TEST(TimingSummary, CountsRepeatedDurationsAndUsesNearestRanksPerSpan) {
+  bn::trace_tool::TimingSummary summary;
+  std::ostringstream out;
+  Event event;
+  event.kind = EventKind::kSpan;
+  event.boot = 1;
+  event.id = bn::reader::kSpanAppTurn;
+  for (std::uint64_t i = 100; i > 0; --i) {
+    event.durationUs = i * 250U;
+    event.arg = i <= 50 ? 0U : 100U;
+    summary.Add(event, out);
+  }
+  event.id = bn::reader::kSpanViewerDraw;
+  event.durationUs = 11;
+  summary.Add(event, out);
+  event.kind = EventKind::kInstant;
+  summary.Add(event, out);
+  summary.Finish(out);
+  EXPECT_EQ(out.str(),
+            "=== boot 1 timings ===\n"
+            "span\tcount\tp50_us\tp95_us\tp99_us\tmax_us\tover_5ms\tover_20ms\n"
+            "reader/app_turn\t100\t12500\t23750\t24750\t25000\t80\t20\n"
+            "reader/screen_tick\t100\t0\t100\t100\t100\t0\t0\n"
+            "reader/viewer_draw\t1\t11\t11\t11\t11\t0\t0\n");
+}
+
+TEST(TimingSummary, SeparatesBootsAndOmitsEmptyRuns) {
+  bn::trace_tool::TimingSummary summary;
+  std::ostringstream out;
+  Event event;
+  summary.Add(event, out);
+  summary.Finish(out);
+  EXPECT_TRUE(out.str().empty());
+  event.kind = EventKind::kSpan;
+  event.id = MakeSpanId(TracePart::kDraw, 200);
+  event.durationUs = 7;
+  summary.Add(event, out);
+  event.kind = EventKind::kHello;
+  event.boot = 1;
+  summary.Add(event, out);
+  EXPECT_TRUE(out.str().starts_with("=== boot 0 timings ==="));
+  EXPECT_TRUE(out.str().ends_with("draw/#200\t1\t7\t7\t7\t7\t0\t0\n"));
+  out.str("");
+  event.kind = EventKind::kSpan;
+  event.durationUs = 8;
+  summary.Add(event, out);
+  summary.Finish(out);
+  EXPECT_TRUE(out.str().starts_with("=== boot 1 timings ==="));
+  EXPECT_TRUE(out.str().ends_with("draw/#200\t1\t8\t8\t8\t8\t0\t0\n"));
 }
 
 TEST(FormatEvent, WritesOneReadableLinePerEvent) {

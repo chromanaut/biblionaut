@@ -180,7 +180,7 @@ void PrintUsage(const char* program) {
                ".biblionaut/picture-cache beside the bundle.\n"
                "\n"
                "  --device NAME       the device to draw for, one of those that the desktop\n"
-               "                      simulates: x4, x3 or t5 (default: x4)\n"
+               "                      simulates: x4 (default), x3, t5, a4 or a4lite\n"
                "  --margin N          the space around the text, in pixels (default: 8, the\n"
                "                      reader's), at most a quarter of the panel's narrower side\n"
                "  --glyphs            print each glyph placed: its position and size, its face\n"
@@ -1349,7 +1349,8 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   const std::uint16_t width = quarter ? device->panel.height : device->panel.width;
   const std::uint16_t height = quarter ? device->panel.width : device->panel.height;
   options.margin = std::min(options.margin, bn::reader::BookViewer::MostMargin(width, height));
-  options.panel = {.width = width, .height = height, .levels = device->levels};
+  options.panel = {
+      .width = width, .height = height, .levels = device->levels, .cornerRadius = device->panel.cornerRadius};
   options.touch = device->touch;
   options.light = device->light;
   options.buttonRow = device->buttonRow;

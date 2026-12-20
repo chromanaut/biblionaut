@@ -15,8 +15,10 @@ namespace bn::tools {
 
 // The PSRAM from which the heap of the named device serves an ordinary
 // request, as hw::HeapPsramBytes() returns it on that device: 8 MB on the
-// T5, and none on the X4, the X3 or a device that this table does not know.
-constexpr std::size_t HeapPsramOfDevice(std::string_view device) noexcept { return device == "t5" ? 8388608 : 0; }
+// T5 and both A4 models. Unknown devices get the smaller budget.
+constexpr std::size_t HeapPsramOfDevice(std::string_view device) noexcept {
+  return device == "t5" || device == "a4" || device == "a4lite" ? 8388608 : 0;
+}
 
 // Returns the budget (epub/memory_budget.h) of the device that the
 // BN_DEVICE environment variable names, so that a tool rejects what that

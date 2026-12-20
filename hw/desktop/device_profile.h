@@ -41,12 +41,13 @@ struct PanelTimes {
   std::uint64_t fastRefreshUs = 0;
   std::uint64_t grayRefreshUs = 0;  // The gray pass, on a panel of planes with grays.
   std::uint64_t powerOffUs = 0;
+  std::uint64_t powerOnUs = 0;  // Before the first refresh with the voltages off.
 };
 
 // What kind of controller a panel has, and so which panel class sits over it.
 enum class PanelKind : std::uint8_t {
   // Two planes of one bit per pixel (hw/plane_controller.h), under a
-  // PlanePanel: the X4's and the X3's controllers.
+  // PlanePanel: the X4, X3 and Eegoread A4 controllers.
   kPlanes,
   // Two images of four levels (hw/level_controller.h), under a LevelPanel:
   // the T5's, whose controller is the firmware itself.
@@ -103,6 +104,10 @@ const DeviceProfile& X3() noexcept;
 
 // LilyGo's T5 S3 Pro Lite.
 const DeviceProfile& T5() noexcept;
+
+// The Eegoread A4 and A4 Lite.
+const DeviceProfile& A4() noexcept;
+const DeviceProfile& A4Lite() noexcept;
 
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;

@@ -303,10 +303,11 @@ So `--image` needs `--fonts`.
 The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width` and `--height` with `--image`.
 The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
-`--device` names the device, from those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800, the default; `x3`, 528 by 792; or `t5`, 540 by 960.
+Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).
+The page measures 480 by 800 on `x4` (the default), 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.
 `--margin` sets the room left around the text, in pixels.
 It is 8 by default, which is the margin that the application leaves by default, and at most a quarter of the panel's narrower side, as the viewer limits it.
-The image is in as many levels of gray as the device's panel shows, which is four on all three devices; on a panel with two levels, the darker two would be black and the lighter two white.
+The image is in as many levels of gray as the device's panel shows, which is four on all five devices; on a panel with two levels, the darker two would be black and the lighter two white.
 `--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
 The book viewer's default is `ragged`.
 `--hyphens H,R,L`, with `--fonts`, sets what ending lines that are not justified with hyphens costs, and `--justified-hyphens H,R,L` sets what it costs in justified lines.
@@ -406,7 +407,7 @@ Its second calculation covers:
 - A book whose body is serif, one whose body is sans, and one with a chapter that has not been imported, each read in the serif and in the sans at three sizes; and the body class that `walk` reports, against a count made in the test.
 - Words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters plus the face's hyphen.
   The tool breaks words in the book's own English, and in English written as another country's English or by its three-letter code, and does not break them in German or in Middle English, which the table is not for.
-- With `--image`, a page of plain paragraphs drawn for the X4 at two margins, for the X3 and for the T5, and read back from the PNG with Python's `zlib`.
+- With `--image`, a page of plain paragraphs drawn for the X4 at two margins and for the X3, T5, A4 and A4 Lite, and read back from the PNG with Python's `zlib`.
   The test checks that the image is as large as the device's panel.
   It checks that there is a glyph for each character of the page's lines and for each hyphen, in the order of the text, each named as that character in the text's face and inside the margin.
   It checks that there is ink only in glyphs' boxes, and in every one of them; that the same character looks the same wherever it stands; and that the printed checksum is that of the image's pixels.

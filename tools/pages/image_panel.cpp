@@ -68,7 +68,9 @@ class KeepingDisplay final : public core::Display {
   explicit KeepingDisplay(const ImagePanel& panel)
       : panel_(panel), levels_(std::size_t{panel.width} * panel.height, 3) {}
 
-  core::DisplaySize Size() const noexcept override { return {.width = panel_.width, .height = panel_.height}; }
+  core::DisplaySize Size() const noexcept override {
+    return {.width = panel_.width, .height = panel_.height, .cornerRadius = panel_.cornerRadius};
+  }
   std::uint32_t Levels() const noexcept override { return panel_.levels; }
   bool Start() noexcept override { return true; }
   bool Show(core::PanelPicture& picture, core::RefreshMode mode, std::uint64_t restAfterUs) noexcept override {

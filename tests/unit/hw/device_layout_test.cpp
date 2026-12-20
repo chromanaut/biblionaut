@@ -356,7 +356,7 @@ TEST(DeviceLayout, MapsAPointOnThePanelToThePageAsRead) {
 TEST(DeviceLayout, MapsAPointOnThePanelInItsOwnOrientationToThePageAsRead) {
   // A panel turned a quarter-turn clockwise to be read has its own first pixel
   // at the top right of the page, and its last at the bottom left.
-  for (const DeviceProfile* device : {&bn::hw::X4(), &bn::hw::T5()}) {
+  for (const DeviceProfile* device : {&bn::hw::X4(), &bn::hw::T5(), &bn::hw::A4(), &bn::hw::A4Lite()}) {
     const DeviceLayout layout(*device, ViewTurn::kAsPanel);
     const Rect panel = layout.Panel();
     const auto x = static_cast<float>(panel.x);

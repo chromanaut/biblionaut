@@ -65,6 +65,8 @@ On the X4 and the X3 (ESP32-C3, no PSRAM) the chip's internal RAM is the whole h
 On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM, so the internal RAM and the PSRAM run out at different rates, and the metrics report them separately.
 `stack_headroom` is the amount of stack that the application's task has never used.
 
+[Measuring application turns](turn-timing.md) explains the timing metrics and the extra spans at trace level 3.
+
 ## Crash reports
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.

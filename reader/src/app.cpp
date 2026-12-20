@@ -24,6 +24,10 @@ constexpr int kMaxCrashPiecesPerTick = 4;
 constexpr int kMaxInputEventsPerTick = 16;
 
 core::Counter appTicks{"app_ticks"};
+core::Counter turnsOver5Ms{"turns_over_5ms"};
+core::Counter turnsOver20Ms{"turns_over_20ms"};
+core::Gauge turnTime{"turn_us"};
+core::Gauge screenTime{"screen_us"};
 // Trace records overwritten in the ring before they could be sent.
 core::Gauge traceDropped{"trace_dropped"};
 // Log and metrics frames the serial line had no room for.
@@ -46,6 +50,23 @@ core::Gauge inputOk{"input_ok"};
 // 1 if storage is ready for use, 0 if not: no card, or none that can be
 // read.
 core::Gauge storageOk{"storage_ok"};
+
+// Measure active work only. A device may sleep indefinitely between turns.
+// Keep the same unsigned microsecond arithmetic as the trace clock.
+void FinishTurn(core::Clock& clock, std::uint64_t start, std::uint32_t screenUs) noexcept {
+  const auto elapsed = static_cast<std::uint32_t>(clock.NowUs() - start);
+  turnTime.Set(elapsed);
+  screenTime.Set(screenUs);
+  if (elapsed > 5'000) {
+    turnsOver5Ms.Add();
+  }
+  if (elapsed > 20'000) {
+    turnsOver20Ms.Add();
+  }
+#if BN_TRACE_LEVEL >= 3
+  BN_TRACE_SPAN_SINCE(kSpanAppTurn, static_cast<std::uint32_t>(start), screenUs);
+#endif
+}
 
 }  // namespace
 
@@ -234,8 +255,11 @@ void App::Tick() noexcept {
   SwitchOffIfLow(now);
   SleepIfUnused(now);
   bool resting = false;
+  const auto screenStart = services_.clock.NowUs();
+  std::uint32_t screenUs = 0;
   if (screen_ != nullptr) {
     screen_->Tick();
+    screenUs = static_cast<std::uint32_t>(services_.clock.NowUs() - screenStart);
     if (screen_->TakeSleepRequest() && !sleepAsked_ && !HasChecks() && services_.power.CanSleep() &&
         services_.power.ConfirmOnBattery()) {
       (void)stream_.SendText("power: the reader chose Sleep");
@@ -244,12 +268,14 @@ void App::Tick() noexcept {
     resting = screen_->Resting();
   } else {
     viewer_.Tick();
+    screenUs = static_cast<std::uint32_t>(services_.clock.NowUs() - screenStart);
     resting = viewer_.CurrentState() == PatternViewer::State::kAsleep ||
               viewer_.CurrentState() == PatternViewer::State::kFailed;
   }
   if (sleepAsked_ && resting) {
     // The panel is at rest and asleep, or the application can do nothing
     // more with it.
+    FinishTurn(services_.clock, now, screenUs);
     GoToSleep();
     return;
   }
@@ -274,6 +300,8 @@ void App::Tick() noexcept {
     stream_.SendMetrics(core::DefaultMetrics());
     nextMetricsUs_ = now + kMetricsIntervalUs;
   }
+  // Include pumping and sending metrics. This turn is in the next report.
+  FinishTurn(services_.clock, now, screenUs);
 }
 
 bool App::HasChecks() const noexcept {

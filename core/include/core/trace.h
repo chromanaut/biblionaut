@@ -22,7 +22,8 @@
 // How much is traced is a compile-time choice, BN_TRACE_LEVEL:
 //   0  nothing: every macro below compiles to nothing
 //   1  top-level spans and instants only
-//   2  everything (the default)
+//   2  detailed spans (the default)
+//   3  also record high frequency reader profiling events
 
 #ifndef BN_TRACE_LEVEL
 #define BN_TRACE_LEVEL 2

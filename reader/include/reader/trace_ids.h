@@ -88,7 +88,8 @@
   /* As press_to_refresh and press_to_shown, for a page that no */             \
   /* button requested, from when it was requested: a tour's pages. */          \
   X(24, kSpanAskedToRefresh, "asked_to_refresh", "")                           \
-  X(25, kSpanAskedToShown, "asked_to_shown", "")
+  X(25, kSpanAskedToShown, "asked_to_shown", "")                               \
+  X(26, kSpanAppTurn, "app_turn", "screen_us")
 
 namespace bn::reader {
 

@@ -1,6 +1,7 @@
 # Building
 
-Choose a build from the repository root.
+Choose what you want to do.
+Run build commands from the repository root, the folder containing `CMakePresets.json`.
 
 | Goal | Start here |
 |---|---|
@@ -16,7 +17,8 @@ The build needs zlib and an internet connection for the initial downloads.
 On Linux, install the zlib development package (`zlib1g-dev` on Ubuntu).
 On macOS, the system provides zlib.
 The Windows build downloads it.
-Install Python 3 to run the end-to-end tests.
+Install Python 3 before configuring if you want to run the end-to-end tests.
+On Windows, first open the [Native Tools Command Prompt for your processor](#on-windows).
 
 ```sh
 cmake --preset host
@@ -65,92 +67,169 @@ CI keeps the folder from one run to the next ([CI's downloads](checks.md#cis-dow
 
 ### On Windows
 
-On Windows, the host build runs on Windows itself and uses Visual Studio's compiler, MSVC.
-It needs:
+The desktop reader runs directly on Windows.
+You need an internet connection for the first build, but you can try the included copy of *Alice’s Adventures in Wonderland* without Python, WSL or a device.
 
-- Visual Studio (Community is enough) or its Build Tools, with the workload "Desktop development with C++", which provides the compiler, the Windows SDK, and the CMake and Ninja that the presets use;
-- Python 3, for the end-to-end tests;
-- Git, which Git for Windows provides, as do some programs that work with Git.
+#### Install the tools
 
-Open the **x64 Native Tools Command Prompt for VS** or, on ARM, the **ARM64 Native Tools Command Prompt for VS**.
-Both appear in the Visual Studio shortcuts.
-The default Developer PowerShell and Developer Command Prompt select a 32-bit compiler that the build rejects.
-An x64 build on an ARM computer runs, but under Windows' emulation, where AddressSanitizer does not work: every program built with it stops as soon as it starts.
+1. Install [Git for Windows](https://git-scm.com/install/windows).
+2. Install [Visual Studio Community or Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/).
+   In Visual Studio Installer, select **Desktop development with C++** and include MSVC, a Windows SDK and **C++ CMake tools for Windows** (includes Ninja).
+   If Visual Studio is already installed, choose **Modify** to add missing components.
+3. On an Intel or AMD PC, search the Start menu for **x64 Native Tools Command Prompt for VS** and open it.
+   If **Settings → System → About → System type** says **ARM-based processor**, use **ARM64 Native Tools Command Prompt for VS** instead.
 
-To read the sample book, run these commands in that prompt from the repository root.
+#### Get the source and build the reader
+
+Use the Native Tools Command Prompt (`cmd.exe`) to clone and build.
+If you already have a checkout, change to its root and skip the clone step.
 
 ```bat
-cmake --preset window
-cmake --build build/window --target biblionaut-desktop fonts
-if not exist build\demo-card\books mkdir build\demo-card\books
-copy /Y corpus\gutenberg\pg28885-images-3.epub build\demo-card\books\Alice.epub
-set "BN_STORAGE=build/demo-card"
-set "BN_BOOK=build/window/fonts/fonts.bnfn"
-.\build\window\app\desktop\biblionaut-desktop.exe --window
+cd /d "%USERPROFILE%"
+git clone https://github.com/chromanaut/biblionaut.git
+cd biblionaut
 ```
 
-Press **Enter** to open *Alice* and **Down** to turn a page.
-See [controls](book-viewer.md#controls) for navigation.
-The two variables apply to the current prompt.
-Open a fresh prompt for the [host build and tests](#host-build) or clear them with `set BN_BOOK=` and `set BN_STORAGE=`.
-Run `.\build\host\app\desktop\biblionaut-desktop.exe` for the startup check.
+Build the reader and its fonts, then copy the sample book to the folder that acts as the SD card.
+This uses an optimized build in `build\demo` and skips the test suite.
+CMake downloads SDL, zlib and the fonts automatically.
+
+```bat
+cmake --preset host-release -B build/demo -DBN_DESKTOP_WINDOW=ON -DBN_BUILD_TESTS=OFF
+cmake --build build/demo --target biblionaut-desktop fonts
+if not exist build\demo-card\books mkdir build\demo-card\books
+copy corpus\gutenberg\pg28885-images-3.epub build\demo-card\books\Alice.epub
+```
+
+#### Open the reader
+
+Run these three commands from the repository root.
+To read again later, open Command Prompt, run `cd /d "%USERPROFILE%\biblionaut"` if you cloned there, and repeat just these commands.
+
+```bat
+set "BN_STORAGE=build\demo-card"
+set "BN_BOOK=build\demo\fonts\fonts.bnfn"
+.\build\demo\app\desktop\biblionaut-desktop.exe --window
+```
+
+The simulated X4 takes a few seconds to refresh.
+On the first run the **Books** screen lists **Alice**.
+Press **Enter** to open it, then **Right** twice to reach “Down the Rabbit-Hole”.
+Use **Down** and **Up** to turn pages, **Enter** to open the [menu](book-menu.md) and **Esc** to go back.
+Close the window to quit.
+
+To add your own EPUBs, copy them directly into `build\demo-card\books` and restart the reader.
+If it resumes your last book, press **Enter** and choose **Books**.
+The simulated card also holds your reading positions and settings, so keep it if you clean out `build`.
+
+<details>
+<summary>Launch from PowerShell after building</summary>
+
+From the repository root, use PowerShell’s environment variable syntax.
+
+```powershell
+$env:BN_STORAGE = 'build\demo-card'
+$env:BN_BOOK = 'build\demo\fonts\fonts.bnfn'
+.\build\demo\app\desktop\biblionaut-desktop.exe --window
+```
+
+</details>
+
+#### If something goes wrong
+
+| Symptom | What to do |
+|---|---|
+| `cmake`, `cl` or `ninja` is missing | Check the [installed components](#install-the-tools), then open a new Native Tools prompt. Run `where cmake`, `where cl` and `where ninja` to check the paths. |
+| CMake reports a 32-bit compiler | Open the matching x64 or ARM64 prompt and repeat the configure command with `--fresh` after `cmake`. |
+| CMake cannot find the presets | Run `dir CMakePresets.json` to check that you are in the repository root. |
+| The window shows a test pattern or no books | Repeat all three [launch commands](#open-the-reader) in the same Command Prompt. Check that `BN_BOOK` points to the fonts image and `BN_STORAGE` to the folder containing `books`. |
+
+See [book viewer troubleshooting](book-viewer.md#troubleshooting) for problems with a particular book.
+
+#### Developing on Windows
+
+Install Python 3 before configuring the [host build](#host-build) to include the end-to-end tests.
+Use a new Native Tools prompt so the demo’s environment variables do not affect the tests.
+After building `host`, run `.\build\host\app\desktop\biblionaut-desktop.exe` for the version check.
 
 MSVC has AddressSanitizer but no undefined-behavior sanitizer, so the `host` and `window` presets check less on Windows than elsewhere.
+On Arm PCs, AddressSanitizer requires a native ARM64 build because it fails under x64 emulation.
 `cmake --preset window -DBN_SANITIZE=OFF` configures the window's build without AddressSanitizer.
 On Windows, the build sets each program's code page to UTF-8 and makes its standard output and error binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
 Programs reach the computer's files through `hw/desktop/host_files.h`, which has a file for each kind of system.
 `bn-trace` reads a device from its COM port (`bn-trace COM5`), and when the command names no port, it finds the device as it does elsewhere.
 Windows cannot hold any of the file names that a card cannot hold, and it creates links only for an administrator or in its developer mode, so the card's tests cover less there.
 
-Everything for the device runs only on macOS and Linux: the firmware build (`tools/idf`) and flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for those systems' shells.
-Their tests run only there too.
-On Windows, run them in WSL 2, the Linux that Windows runs alongside itself, where you can also make the host build.
+Use WSL 2 to build and flash firmware with `tools/idf`, run `tools/device-port`, `tools/measure-size.py` and `bn-symbolize`, or schedule heavy checks with `tools/queued`.
 [Checks](checks.md#on-windows) lists which check runs where.
 
 #### In WSL
 
-Install Ubuntu 24.04, the release CI runs on, from a PowerShell run as administrator, then restart Windows:
+To install Ubuntu 24.04, the release CI uses, run this command in PowerShell as administrator and restart Windows if prompted.
 
-```
+```powershell
 wsl --install -d Ubuntu-24.04
 ```
 
-Clone the repository again inside Ubuntu's own file system, for example in `~/src/biblionaut`.
-Do not build from the Windows checkout through `/mnt/c`: Ubuntu reaches the Windows drive through a share, which is far slower for the thousands of small files a build reads and writes.
-In that clone, one script installs everything the repository needs, and asks once for the password that `sudo` needs:
+Open Ubuntu 24.04 from Start and finish creating your Linux user account.
+Run the following in Ubuntu to keep the Linux build in its own checkout.
+Building under `~/src` is much faster than accessing the Windows checkout through `/mnt/c`.
 
-```
+```sh
+sudo apt update
+sudo apt install -y git
+mkdir -p ~/src
+cd ~/src
+git clone https://github.com/chromanaut/biblionaut.git
+cd biblionaut
 tools/setup-ubuntu.sh
-tools/setup-idf.sh          # once, for the firmware: a few gigabytes, into .esp/
+source ~/.bashrc
 ```
 
-`tools/setup-ubuntu.sh` installs from Ubuntu's packages everything listed above, what SDL needs for the window ([A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)), and what ESP-IDF needs before `tools/setup-idf.sh` runs.
-From LLVM's own packages, it installs the clang, clang-format and clang-tidy of the version in `tools/llvm-version`, which Ubuntu's packages do not have, along with the fuzzing engine.
-It also sets `CC=gcc-14 CXX=g++-14` in `~/.bashrc`, for terminals opened afterwards, so that CMake finds the compiler CI uses.
-Ubuntu's own compiler is GCC 13, and Ubuntu has no `g++` or `c++` command until a package provides one.
-The script does the same on a computer that runs Ubuntu 24.04 itself.
-The window opens on the Windows desktop like any other window, because Windows itself shows the windows of Linux programs.
+For firmware, continue with the [X4 and X3 installation guide](#install-the-reader-on-an-x4-or-x3) or [other boards](#other-boards) in this checkout and [set up USB access](#usb-access-in-wsl) before flashing.
+For desktop use, follow the [Linux walkthrough](../README.md#try-it-on-your-desktop) starting at the CMake command.
 
-A build in WSL is the build CI's Linux jobs make, GCC 14 on Ubuntu 24.04.
-So in WSL it stands in for `tools/linux-check.sh`, which needs Docker, and its tests stand in for `tools/linux-check.sh --tests`.
+`tools/setup-ubuntu.sh` installs the host tools, SDL and ESP-IDF prerequisites, and the LLVM tools pinned in `tools/llvm-version`.
+It also sets `CC=gcc-14 CXX=g++-14` in `~/.bashrc`.
+The last command selects these compilers in the current shell.
+The same setup script works on Ubuntu 24.04 outside WSL.
 
-The two clones are separate checkouts, and work moves between them as commits.
-Push from one and pull into the other, or fetch across directly, since Ubuntu can reach the Windows clone (`git fetch /mnt/c/src/biblionaut BRANCH`).
+With GCC 14 on Ubuntu 24.04, you can run the [Linux checks](checks.md#on-windows) directly in WSL without Docker.
+For firmware fonts, use the `host-release` preset as in the installation guide.
+Generating the image with a debug build of `bn-font` and both sanitizers can take more than half an hour.
 
-WSL does not see USB devices by itself, so pass a device to it with usbipd-win, installed on Windows (`winget install usbipd`).
-Once, in a PowerShell run as administrator, run `usbipd list` to find the device's bus (an X4 or an X3 appears as a "USB JTAG/serial debug unit", `303a:1001`), and `usbipd bind --busid BUS` to share it.
-Then, each time you use the device, run this in any PowerShell and leave it running:
+To bring commits from the Windows checkout into Ubuntu, push from one and pull into the other, or fetch directly from the Windows folder.
+For example, replace `NAME` and `BRANCH` in `git fetch /mnt/c/Users/NAME/biblionaut BRANCH` with your Windows profile folder name and branch.
 
+#### USB access in WSL
+
+Skip this step if you only want to build the firmware.
+For flashing, `tools/setup-ubuntu.sh` adds your Linux account to the `dialout` group.
+If the script reports that it added you, save your work in all WSL sessions and run `wsl --shutdown` in PowerShell.
+Reopen Ubuntu, run `cd ~/src/biblionaut` and leave Ubuntu running.
+
+Connect the reader and open PowerShell as administrator.
+Install [usbipd-win](https://learn.microsoft.com/en-us/windows/wsl/connect-usb) once, then list the devices.
+
+```powershell
+winget install --interactive --exact dorssel.usbipd-win
+usbipd list
 ```
+
+Find the reader in the list and replace `BUS` below with its bus ID.
+An X4 or X3 appears as a USB JTAG/serial debug unit (`303a:1001`).
+Run `usbipd bind --busid BUS` once in the administrator prompt to share the device.
+Each time you use the device, run the following in an ordinary PowerShell window and leave it running while you flash from Ubuntu.
+
+```powershell
 usbipd attach --wsl --busid BUS --auto-attach
 ```
 
 The device leaves the bus and comes back at every reset, and both flashing and `bn-trace` reset it.
 Without `--auto-attach`, the device returns to Windows at the first reset, and whatever runs after that reset, in the same command or the next, finds nothing.
 With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux.
+In Ubuntu, run `tools/device-port --list` from the checkout to verify that the reader is visible before flashing.
 `tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 24.04 in WSL runs systemd.
-A serial port is open to the `dialout` group.
-`tools/setup-ubuntu.sh` adds the user who runs it to that group, which takes effect at the next login: after `wsl --shutdown` from Windows.
 The MAC address that the list of devices records for a device is the device's USB serial number, which Windows also shows.
 In PowerShell, run `Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'USB\VID_303A*'`; the serial number is the end of an InstanceId, after its last backslash.
 While WSL holds the device, Windows has no COM port for it; `usbipd detach --busid BUS` returns it to Windows.
@@ -160,9 +239,6 @@ A capture that someone stops while it waits can hang in the kernel, on a USB req
 So keep the computer awake during a long capture (PowerToys' Awake does this).
 The device keeps running meanwhile.
 `--auto-attach` makes usbipd attach the device again whenever it sees the device detach, and `bn-trace --no-reset` resumes a capture without restarting the device.
-
-In WSL, make a fonts image with the `host-release` preset's `bn-font` (`cmake --build --preset host-release --target fonts`), which takes under a minute.
-The `host` preset's `bn-font`, which GCC builds with both sanitizers, runs for more than half an hour.
 
 ## Install the reader on an X4 or X3
 
@@ -180,7 +256,7 @@ Create a folder called `books` at its root and copy EPUBs directly into it.
 Leave the EPUBs there so the viewer can load illustrations and rebuild its cache.
 
 On macOS or Linux, install the [host prerequisites](#host-build) and run the following from the repository root.
-On Windows, use [WSL with USB access](#in-wsl).
+On Windows, build in [WSL](#in-wsl) and [attach the reader over USB](#usb-access-in-wsl) before flashing.
 The first command installs ESP-IDF and its compilers once under `.esp/` and downloads a few gigabytes.
 
 ```sh

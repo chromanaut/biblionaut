@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "core/block_file.h"
+#include "core/byte_store.h"
 #include "core/clock.h"
 #include "core/picture_size.h"
 #include "core/storage.h"
@@ -44,6 +45,19 @@ namespace bn::reader {
 // PagePictures does not trust what it reads. It shows nothing for a picture
 // that it cannot find, read or store, and reports what happened to it (Note()).
 //
+// A progressive JPEG has every block of the picture in each of its scans, and
+// the picture maker reads those scans in step, each from its own place in the
+// file (draw/jpeg.h). An entry of an EPUB is compressed, and can only be read
+// from its start. So PagePictures first copies a progressive JPEG out of the
+// EPUB into a file of its own on the card, `scans.tmp` in the cache's folder,
+// and the picture maker makes the picture from that file. PagePictures
+// removes the file once the picture is made, and a copy that a loss of power
+// leaves behind is overwritten by the next one. Where it cannot write the
+// copy, or the JPEG is larger than kMostCopyBytes, the picture maker makes
+// the picture from the EPUB as it does without a file: from its first scan,
+// an eighth of its size enlarged. If reading the entry or checking its
+// checksum fails during the copy, PagePictures discards the picture.
+//
 // PagePictures reads a picture's rows from the cache in order. Where the
 // glyph panel moves from one picture to another and back, as it does for
 // pictures that stand side by side, PagePictures continues the picture's
@@ -55,7 +69,7 @@ namespace bn::reader {
 // making one that the cache does not have about 106 KB more: the EPUB's
 // 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
 // also holds a GIF's decoding tables), 16 KB or more for the rows of a
-// picture as it is read (RowBytesFor()), the picture maker's 13.1 KB, and the
+// picture as it is read (RowBytesFor()), the picture maker's 13.6 KB, and the
 // scaler's and the ditherer's rows. PagePictures allocates each from the heap
 // the first time it needs it, and keeps it.
 //
@@ -63,7 +77,9 @@ namespace bn::reader {
 // (BeginMaking()) and continues a step at a time (Step()). A step is one
 // look for the EPUB (a file's size, opening it as a ZIP file, or one read
 // of its directory), a record read from the bundle, a look in the cache,
-// or a step of the picture maker together with storing the rows it makes.
+// one read of up to 4 KB of a progressive JPEG from the EPUB with at most
+// one write of 4 KB to its copy, or a step of the picture maker together
+// with storing the rows it makes.
 //
 // One task uses it.
 class PagePictures final : public GlyphPanel::PictureRows {
@@ -84,6 +100,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
     const std::size_t units = ((std::size_t{pageWidth} * 2) + 15) / 16;
     return std::max<std::size_t>(units * 256, kLeastRowBytes);
   }
+  // The largest progressive JPEG, as a file, that PagePictures copies out of
+  // the EPUB to read by every scan.
+  static constexpr std::uint32_t kMostCopyBytes = 8388608;
   // What Add() returns for a picture that it does not add.
   static constexpr std::uint32_t kNone = 0xFFFFFFFF;
 
@@ -101,7 +120,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   PagePictures(const PagePictures&) = delete;
   PagePictures& operator=(const PagePictures&) = delete;
-  ~PagePictures() = default;
+  ~PagePictures() { CloseScans(); }
 
   // Sets the book whose pages these are: its open bundle, which outlasts
   // its use here, and the path of the EPUB it was made from. Forgets the
@@ -139,7 +158,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // it is not shown if it is not, whether it was made just now (and not
   // found in the cache), the size at which it was read, its kind of file
   // ("JPEG", "PNG" or "GIF") and of picture ("4:2:0", "palette", "89a"),
-  // and how long making it took and on what.
+  // and how long making it took and on what. For a progressive JPEG that
+  // PagePictures copied out of the EPUB: that it did, how long the copy
+  // took, how many scans the picture maker decoded, and how many scans that
+  // hold Y it left out for lack of room.
   std::uint16_t Number(std::uint32_t index) const noexcept { return pictures_[index].number; }
   std::uint16_t Width(std::uint32_t index) const noexcept { return pictures_[index].width; }
   std::uint16_t Height(std::uint32_t index) const noexcept { return pictures_[index].height; }
@@ -162,6 +184,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   const draw::PictureMaker::Times& Timing(std::uint32_t index) const noexcept { return pictures_[index].times; }
   std::uint64_t KeepingUs(std::uint32_t index) const noexcept { return pictures_[index].keepingUs; }
   std::uint64_t MakingUs(std::uint32_t index) const noexcept { return pictures_[index].makingUs; }
+  bool Copied(std::uint32_t index) const noexcept { return pictures_[index].copied; }
+  std::uint64_t CopyingUs(std::uint32_t index) const noexcept { return pictures_[index].copyingUs; }
+  std::uint32_t Scans(std::uint32_t index) const noexcept { return pictures_[index].scans; }
+  std::uint32_t ScansLeftOut(std::uint32_t index) const noexcept { return pictures_[index].scansLeftOut; }
 
   // Whether the book's EPUB has been found, and its path; or why it was
   // not, once it has been looked for.
@@ -187,6 +213,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
     kRecord,  // Next: read its record from the bundle, and look in the cache.
     kEpub,    // Looking for the EPUB.
     kHeader,  // Reading its header.
+    kCopy,    // Copying a progressive JPEG out of the EPUB into a file of its own.
     kRows,    // Making its rows and storing them.
   };
 
@@ -209,6 +236,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
     draw::PictureMaker::Times times;
     std::uint64_t keepingUs = 0;
     std::uint64_t makingUs = 0;
+    bool copied = false;
+    std::uint64_t copyingUs = 0;
+    std::uint32_t scans = 0;
+    std::uint32_t scansLeftOut = 0;
     // Where the read of its rows stood when the glyph panel moved on to
     // another picture, if it did.
     std::optional<draw::PictureCache::Mark> mark;
@@ -238,6 +269,17 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // Sets a fitted picture's size, and its key's, from its own size `width`
   // by `height`, within the box that its size holds until then.
   static void Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept;
+  // Begins copying the current picture's entry into the file for scans.
+  // False if it cannot.
+  bool BeginCopy() noexcept;
+  // One step of that copy, which begins the picture's rows when the copy is
+  // finished or the file could not be written.
+  void CopyStep() noexcept;
+  // Closes and removes the file for scans, if it is open.
+  void CloseScans() noexcept;
+  // Begins making the current picture's rows, from the file for scans, or
+  // from the open entry in the EPUB if there is no copy.
+  void BeginRows() noexcept;
   // A step of making the current picture.
   void MakeStep() noexcept;
   void KeepRow(std::span<const std::uint8_t> gray) noexcept;
@@ -247,6 +289,13 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t levels_;
   std::uint16_t pageWidth_;
   draw::PictureCache cache_;
+  // The file that holds a copy of the progressive JPEG being made, while it
+  // is open, and how much of the copy is written and how much waits in memory.
+  std::string scansPath_;
+  core::FileHandle scansFile_ = core::kNoFile;
+  std::optional<core::FileByteStore> scansStore_;
+  std::uint32_t copied_ = 0;
+  std::size_t copyHeld_ = 0;
   // The ink for each level that a pixel of a stored row can have, which
   // maps the panel's levels to a glyph's four: black, level 0, has the most
   // ink. A level above the panel's top level, which only a damaged row

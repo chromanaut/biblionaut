@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/block_file.h"
+#include "core/byte_store.h"
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
@@ -264,6 +265,10 @@ class DrawingViewer final : public Screen {
   // Once a picture's size is known, begins reading the picture through and
   // passes the panel what it shows. False if it cannot.
   bool StartPictureRead() noexcept;
+  // Begins making the picture at the size it is shown, from its file's start.
+  bool MakePicture() noexcept;
+  // Closes the second handle on a progressive JPEG's file, if it is open.
+  void ClosePictureStore() noexcept;
 
   // Passes the panel what the viewer shows: drawn by the viewer the first time
   // the panel requests it if `made`, or else read from the cache. False, and
@@ -559,6 +564,10 @@ class DrawingViewer final : public Screen {
   std::unique_ptr<std::uint32_t[]> sums_;
   std::unique_ptr<std::uint8_t[]> scaledRow_;
   std::unique_ptr<core::BlockFile> pictureFile_;
+  // A second handle on the file of a progressive JPEG, through which the
+  // picture maker reads each of its scans from its own place.
+  core::FileHandle pictureStoreFile_ = core::kNoFile;
+  std::optional<core::FileByteStore> pictureStore_;
   std::unique_ptr<draw::PictureMaker> maker_;
   PictureRows pictureRows_{*this};
   Sheet sheet_{*this};

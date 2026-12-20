@@ -19,6 +19,15 @@
 // segments were not a marker. For an EPUB each line ends with the entry's
 // name, and a last line states the totals.
 //
+// The tool reads a progressive picture by every scan that holds Y, as the
+// firmware does when it has the picture in a file of its own, unless the
+// command says `--scans first`. The line for such a picture goes on with
+//
+//   scans DECODED LEFT-OUT
+//
+// which are how many scans JpegReader decoded in step, and how many scans
+// that hold Y it left out for lack of room.
+//
 // Given a new size, `read` reads the picture at the reduction that the
 // firmware would choose for that size, unless the command specifies one, and
 // also passes the rows through the scaler. CRC and ROWS then describe the
@@ -40,6 +49,7 @@
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
+#include "core/byte_store.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
@@ -54,6 +64,7 @@ namespace {
 using bn::core::StorageStatus;
 using bn::draw::JpegReader;
 using bn::draw::JpegReduction;
+using bn::draw::JpegScans;
 using bn::draw::JpegStatus;
 using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
@@ -66,9 +77,9 @@ constexpr std::uint64_t kMostRoom = 268435456;
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
                "usage: %s read FILE [--pieces BYTES] [--rows BYTES] [--reduce N] [--width W] [--height H]\n"
-               "                    [--out PICTURE]\n"
+               "                    [--scans first|all] [--scan-room BYTES] [--out PICTURE]\n"
                "       %s header FILE\n"
-               "       %s book FILE [--rows BYTES] [--reduce N]\n"
+               "       %s book FILE [--rows BYTES] [--reduce N] [--scans first|all] [--scan-room BYTES]\n"
                "\n"
                "Reads JPEG pictures the way the firmware does.\n"
                "\n"
@@ -87,7 +98,15 @@ void PrintUsage(const char* program) {
                "  --reduce N      decode the picture N times smaller in each direction: 1, 2,\n"
                "                  4 or 8 (default: 1, or, with --width or --height, the\n"
                "                  reduction that the firmware would choose for the new size;\n"
-               "                  the JPEG reader always decodes a progressive picture at 8)\n"
+               "                  the JPEG reader always decodes a progressive picture at 8\n"
+               "                  when it reads only the picture's first scan)\n"
+               "  --scans WHICH   read a progressive picture by every scan that holds Y (all,\n"
+               "                  the default), or by its first scan alone (first). By every\n"
+               "                  scan, the tool reads the whole file into memory first, the\n"
+               "                  line ends with `scans DECODED LEFT-OUT`, and --pieces does not\n"
+               "                  apply\n"
+               "  --scan-room BYTES  allocate BYTES bytes for what the JPEG reader records of\n"
+               "                  a progressive picture's scans (default: enough for 16 scans)\n"
                "  --width W       scale the picture to W pixels wide, and\n"
                "  --height H      H pixels high, with the firmware's scaler; given only one of\n"
                "                  them, the tool keeps the picture's aspect ratio. The CRC, ROWS\n"
@@ -201,6 +220,10 @@ struct Result {
   std::uint32_t passed = 0;
   std::uint32_t scans = 0;
   std::uint32_t junk = 0;
+  // A progressive picture read by every scan: the scans decoded and left out.
+  bool everyScan = false;
+  std::uint32_t scansDecoded = 0;
+  std::uint32_t scansLeftOut = 0;
 };
 
 std::string Line(const Result& result) {
@@ -220,6 +243,9 @@ std::string Line(const Result& result) {
                   static_cast<unsigned>(result.junk));
   }
   std::string line = text.data();
+  if (result.everyScan) {
+    line += " scans " + std::to_string(result.scansDecoded) + " " + std::to_string(result.scansLeftOut);
+  }
   if (result.scaled.Asked()) {
     line += " scaled " + std::to_string(result.scaled.width) + " " + std::to_string(result.scaled.height);
   }
@@ -241,12 +267,26 @@ Size NewSize(const bn::draw::JpegHeader& header, Size asked) {
   return size;
 }
 
+// How a command reads its pictures.
+struct How {
+  std::size_t pieces = 4096;
+  std::size_t rowLimit = 0;
+  unsigned reduce = 0;  // 0 lets ReadPicture() choose the reduction.
+  JpegScans scans = JpegScans::kAll;
+  // Enough for kMostScans scans, each with four tables of its own, and for
+  // the averages of the widest picture.
+  std::size_t scanRoom = 1048576;
+};
+
 // Reads the picture that `open` returns a source for, twice: once for its
 // header, to learn what its rows need, and once to its end. It calls `open`
-// once for each reading. A `reduce` of 0 lets the function choose the
-// reduction.
+// once for each reading. To read a progressive picture by every scan, the
+// second reading copies the whole picture into memory first, as the firmware
+// copies it into a file.
 template <typename Open>
-Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned reduce, Size asked, Rows& rows) {
+Result ReadPicture(Open open, const How& how, Size asked, Rows& rows) {
+  const std::size_t rowLimit = how.rowLimit;
+  const unsigned reduce = how.reduce;
   Result result;
   {
     JpegReader peek({});
@@ -262,23 +302,42 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
   if (asked.Asked() && result.headerKnown && result.header.width > 0 && result.header.height > 0) {
     result.scaled = NewSize(result.header, asked);
   }
+  result.everyScan = how.scans == JpegScans::kAll && result.headerKnown && result.header.progressive;
+  const JpegScans scans = result.everyScan ? JpegScans::kAll : JpegScans::kFirst;
   JpegReduction reduction = static_cast<JpegReduction>(reduce == 0 ? 1 : reduce);
   if (reduce == 0 && result.scaled.Asked()) {
-    reduction = JpegReader::ReductionFor(result.header, result.scaled.width, result.scaled.height);
+    reduction = JpegReader::ReductionFor(result.header, result.scaled.width, result.scaled.height, scans);
   }
-  result.reduction = JpegReader::ReductionTaken(result.header, reduction);
-  result.room = result.headerKnown ? JpegReader::RowBytesFor(result.header, reduction) : 0;
+  result.reduction = JpegReader::ReductionTaken(result.header, reduction, scans);
+  result.room = result.headerKnown ? JpegReader::RowBytesFor(result.header, reduction, scans) : 0;
   // As much as the picture needs, or the amount given; none if that is more
   // than kMostRoom, and JpegReader then reports that it has no room.
   const std::uint64_t wanted = rowLimit > 0 ? rowLimit : result.room;
   std::vector<std::uint8_t> rowMemory(wanted <= kMostRoom ? static_cast<std::size_t>(wanted) : 0);
-  JpegReader reader(rowMemory);
+  std::vector<std::uint8_t> scanMemory(result.everyScan ? how.scanRoom : 0);
+  JpegReader reader(rowMemory, scanMemory);
   bn::core::ByteSource* source = open();
   if (source == nullptr) {
     result.status = JpegStatus::kSourceFailed;
     return result;
   }
-  Pieces piecewise(*source, pieces);
+  Pieces piecewise(*source, how.pieces);
+  std::vector<std::uint8_t> whole;
+  if (result.everyScan) {
+    std::array<std::uint8_t, 4096> piece{};
+    for (;;) {
+      const std::ptrdiff_t read = source->Read(piece);
+      if (read < 0) {
+        result.status = JpegStatus::kSourceFailed;
+        return result;
+      }
+      if (read == 0) {
+        break;
+      }
+      whole.insert(whole.end(), piece.begin(), piece.begin() + read);
+    }
+  }
+  bn::core::MemoryByteStore store(whole);
   // To scale the picture, JpegReader's rows pass through the scaler on
   // their way to `rows`.
   const std::uint32_t scaledWidth = std::min(result.scaled.width, Scaler::kMaxSide);
@@ -287,9 +346,9 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
   Scaler scaler(sums, scaledRow);
   bn::draw::RowSink* sink = &rows;
   if (result.scaled.Asked()) {
-    const ScaleStatus begun =
-        scaler.Begin(JpegReader::WidthAt(result.header, reduction), JpegReader::HeightAt(result.header, reduction),
-                     result.scaled.width, result.scaled.height, rows);
+    const ScaleStatus begun = scaler.Begin(JpegReader::WidthAt(result.header, reduction, scans),
+                                           JpegReader::HeightAt(result.header, reduction, scans), result.scaled.width,
+                                           result.scaled.height, rows);
     if (begun != ScaleStatus::kOk) {
       std::fprintf(stderr, "error: cannot scale to %ux%u: %s\n", static_cast<unsigned>(result.scaled.width),
                    static_cast<unsigned>(result.scaled.height), bn::draw::ScaleStatusName(begun));
@@ -298,7 +357,11 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
     }
     sink = &scaler;
   }
-  reader.Begin(piecewise, sink, reduction);
+  if (result.everyScan) {
+    reader.Begin(store, sink, reduction, JpegScans::kAll);
+  } else {
+    reader.Begin(piecewise, sink, reduction);
+  }
   // After each step of JpegReader, the last one included, the loop takes
   // from the scaler the new rows that the step made ready.
   bool more = true;
@@ -316,6 +379,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
   result.passed = reader.SegmentsPassedOver();
   result.scans = reader.ScansPassedOver();
   result.junk = reader.JunkBytes();
+  result.scansDecoded = reader.ScansRecorded();
+  result.scansLeftOut = reader.ScansLeftOut();
   return result;
 }
 
@@ -353,15 +418,14 @@ class FileOnDisk {
   bool started_ = false;
 };
 
-int Read(const std::string& path, std::size_t pieces, std::size_t rowLimit, unsigned reduce, Size asked,
-         const std::string& out) {
+int Read(const std::string& path, const How& how, Size asked, const std::string& out) {
   FileOnDisk file(path);
   if (file.Open() == nullptr) {
     std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
     return 1;
   }
   Rows rows(!out.empty());
-  const Result result = ReadPicture([&] { return file.Open(); }, pieces, rowLimit, reduce, asked, rows);
+  const Result result = ReadPicture([&] { return file.Open(); }, how, asked, rows);
   std::printf("%s\n", Line(result).c_str());
   const std::uint32_t width = result.scaled.Asked() ? result.scaled.width : result.width;
   if (!out.empty() && !WritePgm(out, result.headerKnown ? width : 0, result.rows, rows.Pixels())) {
@@ -398,7 +462,7 @@ bool HasEnding(std::string_view name, std::string_view ending) {
 
 bool HasJpegEnding(std::string_view name) { return HasEnding(name, ".jpg") || HasEnding(name, ".jpeg"); }
 
-int Book(const std::string& path, std::size_t rowLimit, unsigned reduce) {
+int Book(const std::string& path, const How& how) {
   bn::tools::OneFile storage(path);
   std::array<std::uint8_t, 4096> directoryBuffer{};
   std::array<std::uint8_t, 4096> entryBuffer{};
@@ -447,7 +511,7 @@ int Book(const std::string& path, std::size_t rowLimit, unsigned reduce) {
           opened = opened && entryReader.Open(entries, entry) == ZipStatus::kOk;
           return opened ? &entryReader : nullptr;
         },
-        4096, rowLimit, reduce == 0 ? 1 : reduce, Size{}, rows);
+        how, Size{}, rows);
     // If a picture stopped where its entry could not be read further, the
     // fault is the ZIP file's, and the tool reports the entry as unreadable.
     const bool entryFailed = !opened || entryReader.Status() != ZipStatus::kOk;
@@ -492,6 +556,8 @@ int main(int argc, char** argv) {
   std::size_t reduce = 0;
   std::size_t width = 0;
   std::size_t height = 0;
+  std::size_t scanRoom = How{}.scanRoom;
+  JpegScans scans = JpegScans::kAll;
   std::string out;
   // Each option is followed by its value.
   for (int i = 3; i < argc; i += 2) {
@@ -506,6 +572,12 @@ int main(int argc, char** argv) {
       understood = Number(value, rowLimit);
     } else if (option == "--reduce" && command != "header") {
       understood = Number(value, reduce) && (reduce == 1 || reduce == 2 || reduce == 4 || reduce == 8);
+    } else if (option == "--scans" && command != "header") {
+      const std::string_view which = value;
+      scans = which == "first" ? JpegScans::kFirst : JpegScans::kAll;
+      understood = which == "first" || which == "all";
+    } else if (option == "--scan-room" && command != "header") {
+      understood = Number(value, scanRoom);
     } else if (option == "--width" && command == "read") {
       understood = Number(value, width) && width > 0 && width <= UINT32_MAX;
     } else if (option == "--height" && command == "read") {
@@ -520,14 +592,24 @@ int main(int argc, char** argv) {
     }
   }
   if (command == "read") {
-    return Read(path, pieces, rowLimit, static_cast<unsigned>(reduce),
+    return Read(path,
+                How{.pieces = pieces,
+                    .rowLimit = rowLimit,
+                    .reduce = static_cast<unsigned>(reduce),
+                    .scans = scans,
+                    .scanRoom = scanRoom},
                 Size{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)}, out);
   }
   if (command == "header") {
     return Header(path);
   }
   if (command == "book") {
-    return Book(path, rowLimit, static_cast<unsigned>(reduce));
+    // A book's pictures are read at full size unless the command says otherwise.
+    return Book(path, How{.pieces = 4096,
+                          .rowLimit = rowLimit,
+                          .reduce = reduce == 0 ? 1U : static_cast<unsigned>(reduce),
+                          .scans = scans,
+                          .scanRoom = scanRoom});
   }
   PrintUsage(argv[0]);
   return 2;

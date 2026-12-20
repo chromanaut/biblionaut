@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "core/byte_source.h"
+#include "core/byte_store.h"
 
 // What the fuzz targets share.
 
@@ -97,6 +98,30 @@ class PiecewiseSource final : public core::ByteSource {
   std::size_t piece_;
   std::size_t taken_ = 0;
   std::size_t calls_ = 0;
+};
+
+// A file in memory that counts the bytes read from it, so that a target can
+// check how much a step read.
+class CountedStore final : public core::ByteStore {
+ public:
+  explicit CountedStore(std::span<const std::uint8_t> bytes) noexcept : bytes_(bytes) {}
+
+  [[nodiscard]] std::ptrdiff_t ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept override {
+    if (offset >= bytes_.size()) {
+      return 0;
+    }
+    const std::size_t count = std::min<std::size_t>(dst.size(), bytes_.size() - offset);
+    std::memcpy(dst.data(), bytes_.data() + offset, count);
+    taken_ += count;
+    return static_cast<std::ptrdiff_t>(count);
+  }
+
+  // How many bytes it has returned.
+  std::size_t Taken() const noexcept { return taken_; }
+
+ private:
+  std::span<const std::uint8_t> bytes_;
+  std::size_t taken_ = 0;
 };
 
 // Whether `text` consists of whole UTF-8 characters: each lead byte is

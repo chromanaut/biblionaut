@@ -3,6 +3,7 @@
 In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
 It draws a drawing with the SVG renderer (`draw/svg_render.h`, [Drawings](svg.md)), and it reads a picture (`draw/png.h`, `draw/jpeg.h`, `draw/gif.h`) and scales it (`draw/scale.h`).
 It decodes a JPEG at the smallest size that is still at least as large as the size at which the viewer shows it.
+It reads a progressive JPEG by every scan that holds Y, each through its own place in the file, for which it opens the file a second time ([JPEG](pictures.md#jpeg)).
 It fits each one to the page in the orientation in which the device is held for reading, as large as fits and centered, turns it into the panel's rows, and dithers its grays to the panel's levels (`draw/dither.h`).
 The viewer is for seeing the work of the renderer and the picture readers on a panel, and it is the first place they run in the application's loop.
 On the desktop, with `BN_STORAGE` naming the folder that stands for the card:
@@ -143,8 +144,8 @@ That is an illustration from a Project Gutenberg book in `corpus/`, scaled up to
 The picture maker ([Making a picture](pictures.md#making-a-picture)) reads, scales and dithers a picture, and it makes the book viewer's pictures too.
 The first time the viewer shows a picture, it allocates about 46 KB for pictures, and keeps it:
 
-- 32 KB for PNG's window, which also holds the tables the GIF reader decodes with;
-- 13.1 KB for the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer;
+- 32 KB for PNG's window, which also holds the tables the GIF reader decodes with, and what the JPEG reader records of a progressive picture's scans;
+- 13.6 KB for the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer;
 - 0.8 KB for a row at the size shown.
 
 The viewer needs the rest of a picture's memory only while it reads the picture.

@@ -551,6 +551,21 @@ For each target, the list below names the code that reads its input, and then wh
   Reading the header alone reports what the whole reading reports about it, and fails in the same way.
   `JpegReader` produces the same rows whatever pieces the input comes in, and ends at an eighth of the size in the same way as at the requested reduction.
 
+- `jpeg_scans` feeds its input to `draw::JpegReader` as a file that it reads at any offset, which is how it reads every scan of a progressive picture.
+  The input chooses the reduction, whether the JPEG reader reads a progressive picture by its first scan alone, and how much room the rows and the scans have.
+
+  No step reads more from the file than `MostFilePerStep()`, or produces more than one row, and the rows arrive as they do for `jpeg`.
+  `JpegReader` decodes at most `kMostScans` scans, and with ample room leaves out only the scans past that number.
+  It reports a lack of room only where the rows have less than `RowBytesFor()`, where the scans have less than `ScanBytesFor()`, or where it left a scan out.
+  It reads a picture that is not progressive, and a progressive one by its first scan, from a file as it does from a source, with the same rows.
+  A progressive picture that it reads whole is read whole with any room for scans from `ScanBytesFor()` up, unless it then has to leave out the scan of Y's DC values, and has the same rows where it decodes the same scans.
+  Such a picture is also read whole at an eighth, and ends in the same way at another reduction.
+  The rows of a progressive picture read whole are those of a baseline picture with the same coefficients.
+  To check that, the target decodes the picture a second way: each scan over the whole picture, one after another, as T.81's Annex G describes them, into Y's coefficients.
+  It writes those as a baseline file, which the JPEG reader reads, and compares the rows.
+  The second way gives up on a file that is unusual in any way, such as one whose scans refine a bit out of order, and the target then compares nothing.
+  In a file that the second way decodes, the JPEG reader must find no scan's data invalid or cut short.
+
 - `picture_size` feeds its input to `draw::PictureSizes`, reading the file as the kind that the input specifies, in pieces of the size that the input specifies and in pieces of 4 KB, each time after the same sizer has read a GIF of a known size.
 
   Nothing remains of the earlier GIF.
@@ -588,11 +603,13 @@ For each target, the list below names the code that reads its input, and then wh
 - `picture_maker` feeds its input to `draw::PictureMaker`.
   The target reads a file as a PNG, a JPEG or a GIF, as the input specifies, reads its header, and then makes the picture at a size from 0 to 96 pixels in each direction.
   The picture has one of eight numbers of gray levels from 2 to 256, and one of four amounts of room for its rows, and the target feeds it pieces of the size that the input specifies.
+  Where the input specifies it, the maker makes the picture from a file that it reads at any offset, as it makes a progressive JPEG from every scan.
 
   Reading the header ends, and a known header reports a picture of some size.
   The maker rejects a picture that it cannot make, and produces no row for it.
   It rejects a JPEG for lack of room only where its rows do not fit at an eighth of its size, as the target finds with its own JPEG reader.
-  No step reads more from its source than `MostInputPerStep()`, or produces more than one row.
+  No step reads more from its source than `MostInputPerStep()`, or from its file than `MostFilePerStep()`, or produces more than one row.
+  The maker wants a file only for a progressive JPEG.
   The rows arrive in order, each as wide as the picture made, no more of them than the picture is high and as many as the maker reports.
   Every pixel is the gray of one of the levels.
   A finished picture has every row, and an unfinished one reports why.
@@ -674,7 +691,7 @@ Each target is built in two ways.
   `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
   It runs a module for each target, named after the target, in `tests/fuzz/seeds/`: the module describes the target's input and makes its seeds.
   The modules write their seeds with `tests/fuzz/seeds/registry.py`, and take what more than one target's seeds hold from `builders.py` and `texts.py` there.
-  The script runs the modules in the order of `targets.txt`, because the seeds of `picture_size` and `picture_maker` are made from those of `png` and `jpeg`.
+  The script runs the modules in the order of `targets.txt`, because the seeds of `picture_size` and `picture_maker` are made from those of `png`, `jpeg` and `jpeg_scans`.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
   Where a seed must carry the current version of a format for the code to read it (of a bundle, of a place file, or of the settings), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kPlaceFormat`, `kSettingsFormat`).
   So once someone runs the script again, a change to the format leaves no seed rejected for its version.

@@ -289,6 +289,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
   The viewer handles a press while it makes them as it handles one while a page is pending ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   The viewer logs a line about what happened to each picture, and one after them with how many pictures the page had and how long they took to be ready.
+  For a progressive JPEG made from a copy, a separate line reports how long copying took and how many scans the JPEG reader decoded and left out.
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
   When the finder begins a page with more than eight faces held, it releases them all ([The page finder](page-finder.md)), and the page then holds the faces it needs again.

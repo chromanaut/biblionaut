@@ -22,6 +22,7 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   So the cache gathers the rows in memory that the caller provides (`GatherIn()`; the viewer provides 4 KB).
   It writes them to the card as many whole sectors at a time as that memory holds, and starts each write at a sector boundary; only the last write of a picture's rows ends partway through a sector.
   It reads them back the same way.
+  The cache keeps nothing in that memory while no picture is open, or between beginning a picture and the picture's first rows, so the caller may use it for something else until then.
   The X4's driver then moves every sector directly between the card and that memory.
   When the caller passes the cache one band of rows at a time instead, the driver must copy through its own heap block, of up to 3 KB, for 84 of the reads and 28 of the writes that showing 29 pictures on the X4 needs.
 - **Resuming a read**: a caller that reads several pictures a few rows at a time can leave a read and continue it later from where it stood, rather than from the first row.
@@ -50,4 +51,5 @@ The unit tests:
 - store one where a file holds no complete picture;
 - damage a byte in each part of a file, or cut the file short, in turn;
 - read two pictures 16 rows at a time each in turn, resuming each read where it stood, and check that each resumed read reads, in one read, the whole sectors that hold its 16 rows;
+- overwrite the cache's memory before a picture and between beginning it and its first rows;
 - resume a read in a file that now holds the picture with other rows, that has been cut short, or whose rows after the mark have changed.

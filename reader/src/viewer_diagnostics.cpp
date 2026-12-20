@@ -49,6 +49,20 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
               .Text(" ms, caching ")
               .Number(pictures.KeepingUs(i) / 1000)
               .Text(" ms");
+          if (pictures.Copied(i)) {
+            // Keep the scan counts within the trace stream's line limit.
+            stream_.SendText(line.View());
+            line.Clear();
+            line.Text("book: JPEG ")
+                .Number(pictures.Number(i) + 1U)
+                .Text(", copying ")
+                .Number(pictures.CopyingUs(i) / 1000)
+                .Text(" ms, ")
+                .Count(pictures.Scans(i), " scan", " scans");
+            if (pictures.ScansLeftOut(i) != 0) {
+              line.Text(", ").Number(pictures.ScansLeftOut(i)).Text(" left out");
+            }
+          }
         }
         break;
       case PagePictures::State::kWaiting:

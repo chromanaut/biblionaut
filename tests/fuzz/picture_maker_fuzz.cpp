@@ -12,8 +12,9 @@
 //                   kept as 0 and anything else brought into 1 to 96
 //   byte 5          the room for the file's rows as the picture maker reads
 //                   them, chosen by its low two bits: 16 KB, 4 KB, 512
-//                   bytes or none; and bit 2: the target reads the file as a
-//                   GIF
+//                   bytes or none; bit 2: the target reads the file as a
+//                   GIF; and bit 3: the picture maker makes the picture from
+//                   a file that it reads at any place, not from a source
 //   the rest        the file
 //
 // The file stands for a book's file, and the size for what layout requests.
@@ -23,8 +24,9 @@
 //     nonzero width and height;
 //   - the picture maker rejects a picture that it cannot make, and returns
 //     no row for it;
-//   - a step reads no more from its source than MostInputPerStep(), and
-//     produces at most one row;
+//   - a step reads no more from its source than MostInputPerStep(), or
+//     from its file than MostFilePerStep(), and produces at most one row;
+//   - the picture maker wants a file only for a progressive JPEG;
 //   - the rows arrive in order, each as wide as the picture being made and
 //     no more of them than it is high, and each pixel is the gray of one of
 //     the levels;
@@ -131,6 +133,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::uint32_t roomChoice = input.Byte();
   const std::size_t room = kRooms[roomChoice & 3U];
   const bool gif = (roomChoice & 4U) != 0;
+  const bool fromFile = (roomChoice & 8U) != 0;
   const std::span<const std::uint8_t> file = input.Rest();
   const std::size_t piece = pieceChoice == 15 ? file.size() + 1 : pieceChoice + 1;
 
@@ -162,6 +165,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(!more, "reading the header did not end");
   if (maker->HeaderKnown()) {
     BN_FUZZ_CHECK(maker->Width() > 0 && maker->Height() > 0, "a header known says a picture of no size");
+    BN_FUZZ_CHECK(!maker->WantsFile() || kind == bn::core::PictureKind::kJpeg,
+                  "the maker wants a file for a picture that is not a JPEG");
   } else {
     BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kOk, "a header not known, and all was well");
   }
@@ -170,7 +175,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   rows.width = width;
   rows.height = height;
   bn::fuzz::PiecewiseSource source(file, piece);
-  if (!maker->Make(source, width, height, levels, rows)) {
+  bn::fuzz::CountedStore store(file);
+  const bool begun =
+      fromFile ? maker->Make(store, width, height, levels, rows) : maker->Make(source, width, height, levels, rows);
+  if (!begun) {
     BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kOk, "a picture was refused, and all was well");
     BN_FUZZ_CHECK(!maker->Step(), "a picture refused has more to do");
     BN_FUZZ_CHECK(rows.count == 0, "a picture refused gave rows");
@@ -198,10 +206,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   while (more && steps < mostSteps) {
     const std::size_t before = source.Taken();
+    const std::size_t readBefore = store.Taken();
     rows.sinceStep = 0;
     more = maker->Step();
     ++steps;
     BN_FUZZ_CHECK(source.Taken() - before <= PictureMaker::MostInputPerStep(), "a step took more than its bound");
+    BN_FUZZ_CHECK(store.Taken() - readBefore <= PictureMaker::MostFilePerStep(),
+                  "a step read more from its file than its bound");
     BN_FUZZ_CHECK(!more || !maker->Finished(), "the maker reported a finished picture with work still pending");
     BN_FUZZ_CHECK(rows.sinceStep <= 1, "a step gave more than one row");
   }

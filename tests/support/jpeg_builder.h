@@ -15,7 +15,10 @@
 // inverse transform in real numbers, one pixel at a time. So encoding loses
 // nothing, and a test can require JpegReader's output to be within one gray of
 // the picture. Nothing here shares JpegReader's code. The Huffman tables are
-// the standard's own, from its Annex K.
+// the standard's own, from its Annex K, except in the scans of a progressive
+// picture that hold coefficients other than averages: the standard's tables
+// have no codes for a run of blocks, so those scans use a table that has a
+// code for every symbol.
 
 namespace bn::test {
 
@@ -84,6 +87,21 @@ struct JpegPicture {
   }
 };
 
+// One scan of a progressive picture (T.81 Annex G).
+struct JpegScan {
+  std::vector<std::size_t> components;  // Which of the picture's components, by their order in it.
+  // The first and the last coefficient it holds, in the order they are coded:
+  // 0 and 0 for a scan of averages, which may hold several components. Any
+  // other scan holds one.
+  std::uint8_t first = 0;
+  std::uint8_t last = 0;
+  // `low` is how many low bits of its coefficients the scan leaves to later
+  // scans. `high` is 0 for the scan that holds the coefficients' first bits,
+  // and `low` + 1 for a scan that adds one bit to them.
+  std::uint8_t high = 0;
+  std::uint8_t low = 0;
+};
+
 // How the file is written.
 struct JpegOptions {
   std::uint8_t frame = 0xC0;  // The frame marker.
@@ -105,6 +123,18 @@ struct JpegOptions {
   std::uint8_t shift = 0;
   bool grayAverageAlone = false;
   bool colourAveragesFirst = false;
+  // Progressive, with every coefficient: these scans, in this order, instead
+  // of the scans above.
+  std::vector<JpegScan> scans;
+  // Whether a scan of coefficients other than averages counts the blocks
+  // that have no further coefficient in runs, or marks each by itself.
+  bool blockRuns = true;
+  // Defines the Huffman table anew before each such scan, with other codes
+  // each time.
+  bool tablesAnew = false;
+  // Damage: each run of blocks that a restart marker ends counts one block
+  // more than the blocks before the marker.
+  bool runPastRestart = false;
   // Fill bytes (0xFF) before each restart marker.
   std::size_t fill = 0;
   // Fill bytes between each data byte 0xFF of a scan and the 0 after it.
@@ -155,6 +185,16 @@ inline const Table& ChrominanceRest() {
        0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
        0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa}};
   return kTable;
+}
+
+// A table with a code for every symbol: 128 codes of 8 bits and 128 of 9. The
+// symbols take the codes in order, beginning with symbol `turn`.
+inline Table FullTable(unsigned turn = 0) {
+  Table table{{0, 0, 0, 0, 0, 0, 0, 128, 128, 0, 0, 0, 0, 0, 0, 0}, {}};
+  for (unsigned i = 0; i < 256; ++i) {
+    table.values.push_back(static_cast<std::uint8_t>(i + turn));
+  }
+  return table;
 }
 
 // The order in which the coefficients are written: [k] is the position of the
@@ -268,6 +308,17 @@ inline void HuffmanSegment(std::vector<std::uint8_t>& out, std::uint8_t kindAndN
 
 }  // namespace jpeg_detail
 
+// The scans that libjpeg writes for a progressive picture by default: of
+// three components, or of one.
+inline std::vector<JpegScan> JpegUsualScans(const JpegPicture& picture) {
+  if (picture.components.size() == 1) {
+    return {{{0}, 0, 0, 0, 1},  {{0}, 1, 5, 0, 2}, {{0}, 6, 63, 0, 2},
+            {{0}, 1, 63, 2, 1}, {{0}, 0, 0, 1, 0}, {{0}, 1, 63, 1, 0}};
+  }
+  return {{{0, 1, 2}, 0, 0, 0, 1}, {{0}, 1, 5, 0, 2},       {{2}, 1, 63, 0, 1}, {{1}, 1, 63, 0, 1}, {{0}, 6, 63, 0, 2},
+          {{0}, 1, 63, 2, 1},      {{0, 1, 2}, 0, 0, 1, 0}, {{2}, 1, 63, 1, 0}, {{1}, 1, 63, 1, 0}, {{0}, 1, 63, 1, 0}};
+}
+
 // `value` divided by 2 to the power `shift`, rounded down: how a progressive
 // first scan shifts the averages that it carries, under T.81 (G.1.1.1.1).
 inline std::int32_t ShiftedDown(std::int32_t value, unsigned shift) {
@@ -325,8 +376,13 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
   }
   HuffmanSegment(out, 0x00, LuminanceAverages());
   HuffmanSegment(out, 0x01, ChrominanceAverages());
-  HuffmanSegment(out, 0x10, LuminanceRest());
-  HuffmanSegment(out, 0x11, ChrominanceRest());
+  if (options.scans.empty()) {
+    HuffmanSegment(out, 0x10, LuminanceRest());
+    HuffmanSegment(out, 0x11, ChrominanceRest());
+  } else {
+    HuffmanSegment(out, 0x10, FullTable());
+    HuffmanSegment(out, 0x11, FullTable());
+  }
   if (options.restartInterval != 0) {
     Segment(
         out, 0xDD,
@@ -408,6 +464,143 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
     }
     bits.Pad();
   };
+  // One scan of a progressive picture, as T.81's Annex G codes it. `rest`
+  // are the codes for coefficients other than averages.
+  const auto progressiveScan = [&](const JpegScan& s, const Codes& rest) {
+    std::vector<std::uint8_t> body = {static_cast<std::uint8_t>(s.components.size())};
+    for (const std::size_t i : s.components) {
+      body.push_back(picture.components[i].id);
+      body.push_back(i == 0 ? 0x00 : 0x11);
+    }
+    body.push_back(s.first);
+    body.push_back(s.last);
+    body.push_back(static_cast<std::uint8_t>((std::uint32_t{s.high} << 4U) | s.low));
+    Segment(out, 0xDA, body);
+    Bits bits(out, options.fillInData);
+    std::vector<std::int32_t> last(picture.components.size(), 0);
+    const bool interleaved = s.components.size() > 1;
+    const std::uint32_t across = interleaved ? picture.UnitsAcross() : picture.OwnBlocksAcross(s.components[0]);
+    const std::uint32_t down = interleaved ? picture.UnitsDown() : picture.OwnBlocksDown(s.components[0]);
+    // A run of blocks that have no further coefficient, and the bits that
+    // refine their coefficients, which follow the run's code.
+    std::uint32_t run = 0;
+    std::vector<bool> held;
+    const auto putBits = [&](std::vector<bool>& from) {
+      for (const bool bit : from) {
+        bits.Put(bit ? 1U : 0U, 1);
+      }
+      from.clear();
+    };
+    const auto putRun = [&] {
+      if (run > 0) {
+        unsigned size = 0;
+        while ((run >> (size + 1U)) != 0) {
+          ++size;
+        }
+        bits.Put(rest.code[size << 4U], rest.length[size << 4U]);
+        bits.Put(run & ((1U << size) - 1U), size);
+        run = 0;
+      }
+      putBits(held);
+    };
+    std::uint32_t units = 0;
+    std::uint32_t restarts = 0;
+    for (std::uint32_t unitY = 0; unitY < down; ++unitY) {
+      for (std::uint32_t unitX = 0; unitX < across; ++unitX) {
+        if (options.restartInterval != 0 && units != 0 && units % options.restartInterval == 0) {
+          if (options.runPastRestart && run > 0) {
+            ++run;
+          }
+          putRun();
+          bits.Pad();
+          out.insert(out.end(), options.fill, 0xFF);
+          out.push_back(0xFF);
+          out.push_back(static_cast<std::uint8_t>(0xD0 + (restarts++ & 7U)));
+          std::fill(last.begin(), last.end(), 0);
+        }
+        ++units;
+        for (const std::size_t i : s.components) {
+          const JpegComponent& c = picture.components[i];
+          const std::uint32_t blocksAcross = interleaved ? c.across : 1;
+          const std::uint32_t blocksDown = interleaved ? c.down : 1;
+          const std::size_t kind = i == 0 ? 0 : 1;
+          for (std::uint32_t by = 0; by < blocksDown; ++by) {
+            for (std::uint32_t bx = 0; bx < blocksAcross; ++bx) {
+              const JpegBlock& block = picture.Block(i, (unitX * blocksAcross) + bx, (unitY * blocksDown) + by);
+              if (s.first == 0 && s.high == 0) {
+                const std::int32_t average = ShiftedDown(block[0], s.low);
+                const std::int32_t difference = average - last[i];
+                last[i] = average;
+                const unsigned size = SizeOf(difference);
+                PutValue(bits, dc[kind], static_cast<std::uint8_t>(size), difference, size);
+                continue;
+              }
+              if (s.first == 0) {
+                // One more bit of the average, as a number in two's complement.
+                bits.Put(static_cast<std::uint32_t>(ShiftedDown(block[0], s.low)) & 1U, 1);
+                continue;
+              }
+              std::array<std::uint32_t, 64> size{};
+              std::size_t lastNew = 0;  // The last coefficient that gets its first bit in a scan that refines.
+              for (std::size_t k = s.first; k <= s.last; ++k) {
+                size[k] = static_cast<std::uint32_t>(std::abs(block[Zigzag()[k]])) >> s.low;
+                if (size[k] == 1) {
+                  lastNew = k;
+                }
+              }
+              std::uint32_t zeros = 0;
+              std::vector<bool> corrections;
+              for (std::size_t k = s.first; k <= s.last; ++k) {
+                const bool negative = block[Zigzag()[k]] < 0;
+                if (size[k] == 0) {
+                  ++zeros;
+                  continue;
+                }
+                if (s.high == 0) {
+                  putRun();
+                  for (; zeros >= 16; zeros -= 16) {
+                    bits.Put(rest.code[0xF0], rest.length[0xF0]);
+                  }
+                  const auto value = static_cast<std::int32_t>(size[k]);
+                  const unsigned valueSize = SizeOf(value);
+                  PutValue(bits, rest, static_cast<std::uint8_t>((zeros << 4U) | valueSize), negative ? -value : value,
+                           valueSize);
+                  zeros = 0;
+                  continue;
+                }
+                // A scan that refines: sixteen coefficients without a value
+                // are passed over together only before one that gets a value.
+                while (zeros > 15 && k <= lastNew) {
+                  putRun();
+                  bits.Put(rest.code[0xF0], rest.length[0xF0]);
+                  zeros -= 16;
+                  putBits(corrections);
+                }
+                if (size[k] > 1) {
+                  corrections.push_back((size[k] & 1U) != 0);
+                  continue;
+                }
+                putRun();
+                bits.Put(rest.code[(zeros << 4U) | 1U], rest.length[(zeros << 4U) | 1U]);
+                bits.Put(negative ? 0U : 1U, 1);
+                putBits(corrections);
+                zeros = 0;
+              }
+              if (zeros > 0 || !corrections.empty()) {
+                ++run;
+                held.insert(held.end(), corrections.begin(), corrections.end());
+                if (!options.blockRuns || run == 0x7FFF) {
+                  putRun();
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    putRun();
+    bits.Pad();
+  };
   // A scan of coefficients after the averages, whose data a decoder that reads
   // only the first scan never examines: bytes that form no marker.
   const auto passedOver = [&](std::size_t component, std::uint8_t first) {
@@ -426,7 +619,19 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
   for (std::size_t i = 0; i < picture.components.size(); ++i) {
     all.push_back(i);
   }
-  if (progressive) {
+  if (progressive && !options.scans.empty()) {
+    unsigned turn = 0;
+    for (const JpegScan& s : options.scans) {
+      Codes rest = CodesOf(FullTable());
+      if (options.tablesAnew && s.first != 0) {
+        turn += 37;
+        const Table table = FullTable(turn);
+        HuffmanSegment(out, s.components[0] == 0 ? 0x10 : 0x11, table);
+        rest = CodesOf(table);
+      }
+      progressiveScan(s, rest);
+    }
+  } else if (progressive) {
     if (options.colourAveragesFirst && all.size() > 1) {
       scan({1, 2}, true);
       scan({0}, true);

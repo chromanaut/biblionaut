@@ -27,7 +27,7 @@ tools/check-books.py --tools build/host ~/books
 ```
 28 books: 1228 entries in their ZIP files, 945 XML documents with 1899986 events, 840 documents in their spines, 79 readings of tables of contents with 3914 entries, 77 style sheets with 1406 rules, 1676 sheets asked for by 859 documents, 44313 properties set for 15299 elements of 141 documents, 80 PNG pictures of 62626058 pixels, 0 GIF pictures of 0 pixels, 45 JPEG pictures of 46766091 pixels, 28 bundles of 2385 records.
 Memory for the rows of a book's widest PNG picture, in bytes: 5824 at the median, 6624 for nine in ten, 6624 at the most; over the 18 books that have one.
-Memory for the rows of a book's widest JPEG picture read at its whole size (a progressive one at an eighth), in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
+Memory for the rows of a book's widest JPEG picture read at its whole size, in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 36864 for nine in ten, 49152 at the most; its pictures: 1 at the median, 12 for nine in ten, 38 at the most; the entries of its contents: 33 at the median, 145 for nine in ten, 153 at the most.
 The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no-document, by the tool and by Python alike; the chapters have 53669 blocks and 17096163 characters.
 Their pictures: 103, of which 103 are the book's and 79 stand alone, each in its order among those that Python finds in the documents by their addresses; 0 that Python finds are not written, because they are hidden or in a rule.
@@ -61,6 +61,7 @@ The tools and Python agree about every book.
 - **The pictures**: every PNG that `bn-png book` reads has the header, the ending, the rows and the checksum of their gray levels that a second reading by Python produces ([Pictures](pictures.md) describes that reading).
   So does every GIF that `bn-gif book` reads, along with the extensions it skipped.
   So does every JPEG that `bn-jpeg book --reduce 8` reads at an eighth of its size, the scale at which the arithmetic of `JpegReader` and that of the second reading are the same.
+  Both read a progressive JPEG by every scan that holds Y, which at an eighth is every scan of its DC coefficients, and must decode and leave out the same number of scans.
 - **The bundle**: `bn-bundle make` builds the book's bundle.
   The script reads the bundle's bytes a second way, looks for each thing at the offset that the format defines for it, and compares what it finds with the book as `zipfile` and ElementTree read it.
   The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents that the firmware uses.

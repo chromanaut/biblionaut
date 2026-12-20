@@ -13,16 +13,22 @@ YCbCr with every sampling that books use, sides that are not whole
 blocks, restart markers, the standard Huffman tables and tables made for
 the picture, a baseline picture in several scans (sometimes with a color
 component's scan first), segments to skip, bytes between segments that
-are not markers, and fill bytes before markers. For each picture:
+are not markers, and fill bytes before markers. A progressive picture has
+its coefficients divided among scans by frequency and by bit, with scans
+that refine the averages and the other coefficients, and some count the
+blocks that have no further coefficient in runs. For each picture:
 
   - `bn-jpeg read --reduce 8` must print what the second reading reports:
     the status, the checksum of the gray, the header, the reduction, the
-    rows, the memory they need, and the segments, scans and bytes skipped.
-    It must print the same when given the file in pieces of one byte or of
-    seven;
+    rows, the memory they need, and the segments, scans and bytes skipped;
+    and for a progressive picture, which bn-jpeg reads by every scan that
+    holds Y, how many scans it decoded and left out. It must print the same
+    when given the file in pieces of one byte or of seven;
   - read at full size, a half or a quarter, it must print the same except
     for the checksum, and the rows it writes with --out must be within a
     gray level of the second reading's and match the checksum it prints;
+  - a progressive picture read with `--scans first` must be what the second
+    reading reports for its first scan alone, at an eighth;
   - `bn-jpeg header` must read the header, and no more of the file past it
     than fills the JPEG reader's buffer of 512 bytes.
 
@@ -31,7 +37,9 @@ support, which bn-jpeg must reject after reading their header. It also
 damages the same pictures: it truncates one anywhere, changes a byte,
 makes a restart marker wrong or removes it, or removes a table that a scan
 needs. bn-jpeg must end with the same status as the second reading, with
-the same rows before the fault.
+the same rows before the fault. A progressive picture with more scans of Y
+than the JPEG reader decodes must come out as the scans it decodes leave
+it, and one read with no memory for scans must be rejected.
 
 It then has `bn-jpeg book` read a ZIP file of pictures laid out like an
 EPUB. And it scales some of the good pictures up, down, or both at once
@@ -61,7 +69,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-from reference.jpeg import INPUT_BYTES, NATURAL, Reading, read_jpeg, reduction_for  # noqa: E402
+from reference.jpeg import INPUT_BYTES, MOST_SCANS, NATURAL, Reading, read_jpeg, reduction_for  # noqa: E402
 from support import Failure, expect  # noqa: E402
 # ---- Making pictures ----
 
@@ -210,6 +218,11 @@ class Plan:
     scans: list[tuple[list[int], int, int, int, int]] = field(default_factory=list)
     fill_before_restarts: int = 0
     end: bool = True
+    # Whether a progressive scan counts the blocks that have no further coefficient in runs, which takes tables made
+    # for the picture: the standard's have no codes for runs.
+    block_runs: bool = False
+    # Damage: each run of blocks that a restart marker ends counts one block more than the blocks before the marker.
+    run_past_restart: bool = False
 
 
 def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> list[int]:
@@ -267,9 +280,28 @@ def scan_symbols(plan: Plan, cache: list[dict], scan: tuple, tables: dict[int, t
     units = []
     last = {index: 0 for index in chosen}
     restart = plan.restart
+    runs = plan.block_runs and plan.made_tables
+    # A run of blocks that have no further coefficient in the scan, and the bits that refine their coefficients,
+    # which follow the run's code (T.81 G.1.2.2 and G.1.2.3).
+    run_of_blocks = 0
+    held: list[int] = []
+    rest_table = (1, tables[chosen[0]][1])
+
+    def put_run(into: list) -> None:
+        nonlocal run_of_blocks
+        if run_of_blocks:
+            size = run_of_blocks.bit_length() - 1
+            into.append((rest_table, size << 4, run_of_blocks & ((1 << size) - 1), size))
+            run_of_blocks = 0
+        into.extend((None, 0, bit, 1) for bit in held)
+        held.clear()
+
     for number, unit in enumerate(scan_units(plan, scan)):
         if restart and number % restart == 0:
             last = {index: 0 for index in chosen}
+            if number:
+                run_of_blocks += plan.run_past_restart and run_of_blocks > 0
+                put_run(units[-1])
         coded = []
         for index, bx, by in unit:
             block = block_of(plan, cache, index, bx, by)
@@ -296,13 +328,15 @@ def scan_symbols(plan: Plan, cache: list[dict], scan: tuple, tables: dict[int, t
                     coded.append(((1, ac_table), 0x00, 0, 0))
             elif start == 0:
                 coded.append((None, 0, (block[0] >> low) & 1, 1))
-            else:
+            elif high == 0:
+                # The first bits of each coefficient: its size without its low bits.
                 run = 0
                 for k in range(start, end + 1):
                     value = int(block[k] / (1 << low))
                     if value == 0:
                         run += 1
                         continue
+                    put_run(coded)
                     while run > 15:
                         coded.append(((1, ac_table), 0xF0, 0, 0))
                         run -= 16
@@ -310,8 +344,43 @@ def scan_symbols(plan: Plan, cache: list[dict], scan: tuple, tables: dict[int, t
                     coded.append(((1, ac_table), (run << 4) | size, bits, size))
                     run = 0
                 if run:
-                    coded.append(((1, ac_table), 0x00, 0, 0))
+                    run_of_blocks += 1
+                    if not runs or run_of_blocks == 0x7FFF:
+                        put_run(coded)
+            else:
+                # One more bit: a coefficient whose size is 1 at this bit gets its value here, and one that already
+                # has a value gets a bit, which follows the next code.
+                sizes = [abs(block[k]) >> low for k in range(64)]
+                last_new = max((k for k in range(start, end + 1) if sizes[k] == 1), default=0)
+                run = 0
+                corrections: list[int] = []
+                for k in range(start, end + 1):
+                    if sizes[k] == 0:
+                        run += 1
+                        continue
+                    # Sixteen coefficients without a value are passed over together only before one that gets a value.
+                    while run > 15 and k <= last_new:
+                        put_run(coded)
+                        coded.append(((1, ac_table), 0xF0, 0, 0))
+                        run -= 16
+                        coded.extend((None, 0, bit, 1) for bit in corrections)
+                        corrections = []
+                    if sizes[k] > 1:
+                        corrections.append(sizes[k] & 1)
+                        continue
+                    put_run(coded)
+                    coded.append(((1, ac_table), (run << 4) | 1, 1 if block[k] > 0 else 0, 1))
+                    coded.extend((None, 0, bit, 1) for bit in corrections)
+                    corrections = []
+                    run = 0
+                if run or corrections:
+                    run_of_blocks += 1
+                    held.extend(corrections)
+                    if not runs or run_of_blocks == 0x7FFF:
+                        put_run(coded)
         units.append(coded)
+    if units:
+        put_run(units[-1])
     return units
 
 
@@ -471,9 +540,20 @@ def made_plan(rng: random.Random) -> Plan:
                 plan.scans = [plan.scans[1], plan.scans[0]] + plan.scans[2:]
         else:
             plan.scans = [(every, 0, 0, 0, low)]
-        plan.scans += [([0], 1, 5, 0, 0)] + [([index], 1, 63, 0, 0) for index in every[1:]] + [([0], 6, 63, 0, 0)]
+        # The other coefficients, Y's in two ranges of frequency, without their lowest bits; then a scan for each
+        # of those bits, and one for the averages' lowest bit.
+        rest_low = rng.choice((0, 0, 1, 2, 3))
+        colour_low = rng.choice((0, 0, 1))
+        plan.block_runs = rng.random() < 0.7
+        split = rng.choice((1, 5, 5, 20, 62))
+        plan.scans += [([0], 1, split, 0, rest_low)] + [([index], 1, 63, 0, colour_low) for index in every[1:]]
+        plan.scans += [([0], split + 1, 63, 0, rest_low)]
+        later = [([0], 1, 63, bit, bit - 1) for bit in range(rest_low, 0, -1)]
+        if colour_low:
+            later += [([index], 1, 63, 1, 0) for index in every[1:]]
         if low:
-            plan.scans.append((every, 0, 0, 1, 0))
+            later.insert(rng.randint(0, len(later)), (every, 0, 0, 1, 0))
+        plan.scans += later
     elif gray or rng.random() < 0.7:
         plan.scans = [(every, 0, 63, 0, 0)]
     else:
@@ -598,12 +678,19 @@ def within_a_gray(given: list[bytes], plain: list[list[float]], what: str) -> No
                                               f"inverse transform computes {value:.3f}")
 
 
-def check_one(tool: str, work: Path, name: str, data: bytes, reduction: int, *, pieces: str | None = None) -> Reading:
+def without_crc(line: str) -> str:
+    """A line of bn-jpeg's with dashes for its checksum."""
+    fields = line.split(" ", 2)
+    return " ".join(fields[:1] + ["--------"] + fields[2:]) if len(fields) == 3 else line
+
+
+def check_one(tool: str, work: Path, name: str, data: bytes, reduction: int, *, pieces: str | None = None,
+              scans: str = "all") -> Reading:
     path = work / f"{name}.jpg"
     path.write_bytes(data)
-    expected = read_jpeg(data, reduction)
+    expected = read_jpeg(data, reduction, scans=scans)
     out = work / f"{name}.pgm"
-    command = [tool, "read", str(path), "--reduce", str(reduction), "--out", str(out)]
+    command = [tool, "read", str(path), "--reduce", str(reduction), "--out", str(out), "--scans", scans]
     if pieces:
         command += ["--pieces", pieces]
     result = run(*command)
@@ -615,8 +702,7 @@ def check_one(tool: str, work: Path, name: str, data: bytes, reduction: int, *, 
         expect(said == expected.line(), f"{name} at 1/{reduction}: bn-jpeg prints {said!r}; the second reading reports "
                                         f"{expected.line()!r}; bn-jpeg's standard error: {result.stderr[-200:]!r}")
     else:
-        fields = said.split()
-        expect(len(fields) == 11 and " ".join(fields[:1] + ["--------"] + fields[2:]) == expected.line(with_crc=False),
+        expect(without_crc(said) == expected.line(with_crc=False),
                f"{name} at 1/{reduction}: bn-jpeg prints {said!r}; the second reading reports "
                f"{expected.line(with_crc=False)!r}")
     if expected.header is not None and out.exists():
@@ -699,13 +785,14 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
         width = max(1, (height * old_width * 2 + old_height) // (old_height * 2))
     if height is None:
         height = max(1, (width * old_height * 2 + old_width) // (old_width * 2))
-    reduction = reduction_for(frame, width, height)
+    reduction = reduction_for(frame, width, height, every=True)
     expected = read_jpeg(data, reduction)
     result = run(*command)
     said = result.stdout.decode("utf-8", "replace").strip()
     fields = said.split()
     expect(result.returncode == 0 and fields[0] == "ok" and fields[-3:] == ["scaled", str(width), str(height)] and
-           fields[5] == str(expected.reduction) and fields[6] == str(height),
+           fields[5] == str(expected.reduction) and fields[6] == str(height) and
+           " ".join(fields[7:-3]) == " ".join(expected.line(with_crc=False).split()[7:]),
            f"{name}: scaled to {width}x{height}, read at 1/{expected.reduction}, bn-jpeg prints {said!r}: "
            f"{result.stderr!r}")
     given = pgm_rows(out, width)
@@ -747,8 +834,7 @@ def check_book(tool: str, work: Path, pictures: list[bytes]) -> int:
                 expect(line == f"{expected.line()} {name}",
                        f"book: bn-jpeg prints {line!r}; the second reading reports {expected.line()!r}")
             else:
-                fields = line.split(" ", 11)
-                expect(" ".join(fields[:1] + ["--------"] + fields[2:]) == f"{expected.line(with_crc=False)} {name}",
+                expect(without_crc(line) == f"{expected.line(with_crc=False)} {name}",
                        f"book: bn-jpeg prints {line!r}; the second reading reports {expected.line(with_crc=False)!r}")
         total = sum(len(data) for data in pictures)
         expect(lines[-1] == f"jpeg_files={len(pictures)} jpeg_failed={failed} jpeg_bytes={total} "
@@ -766,6 +852,8 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     counts: dict[str, int] = {}
+    every = 0
+    spoilt_scans = 0
     try:
         good = []
         for seed in range(160):
@@ -774,8 +862,12 @@ def main() -> int:
             reading = check_one(tool, work, f"made{seed}", data, 8, pieces=rng.choice((None, None, "1", "7")))
             expect(reading.status == "ok", f"made{seed}: the second reading reports {reading.status}")
             counts[reading.header[2]] = counts.get(reading.header[2], 0) + 1
-            if not reading.header[2].startswith("progressive"):
-                check_one(tool, work, f"made{seed}", data, rng.choice((1, 2, 4)))
+            check_one(tool, work, f"made{seed}", data, rng.choice((1, 2, 4)))
+            if reading.every_scan:
+                first = check_one(tool, work, f"made{seed}", data, rng.choice((1, 8)), scans="first")
+                expect(first.status == "ok" and first.reduction == 8 and not first.every_scan,
+                       f"made{seed}: the second reading of its first scan reports {first.line(with_crc=False)!r}")
+                every += 1
             if seed % 4 == 0:
                 check_header(tool, work, f"made{seed}", data)
             good.append(data)
@@ -792,7 +884,10 @@ def main() -> int:
             reading = check_one(tool, work, f"spoiled{seed}", data, 8 if seed % 3 else rng.choice((1, 2, 4)))
             if seed % 6 == 0:
                 check_header(tool, work, f"spoiled{seed}", data)
+            if seed % 5 == 0:
+                check_one(tool, work, f"spoiled{seed}", data, 8, scans="first")
             spoilt += reading.status != "ok"
+            spoilt_scans += reading.every_scan and reading.status != "ok" and reading.decoded > 0
         # Less room for rows than the picture needs.
         roomy = next(number for number, data in enumerate(good) if read_jpeg(data, 8).room > 1)
         expected = read_jpeg(good[roomy], 8)
@@ -800,6 +895,38 @@ def main() -> int:
         wanted = read_jpeg(good[roomy], 8, rows_given=expected.room - 1).line()
         expect(result.stdout.decode().strip() == wanted and wanted.startswith("no-room 00000000 "),
                f"rows: bn-jpeg prints {result.stdout!r}, expected {wanted!r}")
+        # No memory for a progressive picture's scans.
+        scanned = next(number for number, data in enumerate(good) if read_jpeg(data).every_scan)
+        result = run(tool, "read", str(work / f"made{scanned}.jpg"), "--scan-room", "0")
+        wanted = read_jpeg(good[scanned], scan_room=0).line()
+        expect(result.stdout.decode().strip() == wanted and wanted.startswith("no-room 00000000 "),
+               f"scans: bn-jpeg prints {result.stdout!r}, expected {wanted!r}")
+        # More scans of Y than the JPEG reader decodes: it leaves out those past its limit.
+        rng = random.Random(77)
+        plane = made_plane(random.Random(4), 40, 24)
+        many = Plan(40, 24, 0xC2, [(1, 1, 1, 0)], [plane], {0: made_steps(rng, 0, False)}, made_tables=True,
+                    block_runs=True)
+        many.scans = [([0], 0, 0, 0, 0)] + [([0], k, k, 0, 0) for k in range(1, 20)] + [([0], 20, 63, 0, 0)]
+        for reduction in (1, 8):
+            reading = check_one(tool, work, "many-scans", encode(many, rng, extras=False), reduction)
+            wanted = (MOST_SCANS, len(many.scans) - MOST_SCANS) if reduction == 1 else (1, 0)
+            expect(reading.status == "ok" and (reading.decoded, reading.left_out) == wanted,
+                   f"many-scans at 1/{reduction}: the second reading reports {reading.line(with_crc=False)!r}")
+        # A run of blocks that counts a block more than its restart interval has: no block of the next interval is
+        # in it, so the picture reads as it does without the damage.
+        rng = random.Random(78)
+        plane = made_plane(random.Random(5), 48, 24)
+        past = Plan(48, 24, 0xC2, [(1, 1, 1, 0)], [plane], {0: made_steps(rng, 0, False)}, made_tables=True, restart=2,
+                    scans=[([0], 0, 0, 0, 0), ([0], 1, 63, 0, 1), ([0], 1, 63, 1, 0)], block_runs=True)
+        sound = encode(past, random.Random(79), extras=False)
+        past.run_past_restart = True
+        damaged = encode(past, random.Random(79), extras=False)
+        expect(damaged != sound, "run-past-restart: the damage changed nothing")
+        reading = check_one(tool, work, "run-past-restart", damaged, 1)
+        whole = read_jpeg(sound)
+        expect(reading.status == "ok" and reading.rows == whole.rows and (reading.decoded, reading.left_out) == (3, 0),
+               f"run-past-restart: the second reading reports {reading.line(with_crc=False)!r}, and without the "
+               f"damage {whole.line(with_crc=False)!r}")
         books = check_book(tool, work, good[:24] + [spoiled(random.Random(7), good[3]), b"not a picture"])
         # Scaled: down, up, both at once, and with only one side requested.
         scaled = 0
@@ -815,8 +942,9 @@ def main() -> int:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print(f"jpeg_tool: {len(good)} pictures ({', '.join(f'{n} {k}' for k, n in sorted(counts.items()))}) read as the "
-          f"second reading reads them; {unread} of unsupported kinds rejected after reading their header; {spoilt} "
-          f"damaged ones rejected with the second reading's status; {books} pictures in a book; {scaled + 2} "
+          f"second reading reads them, {every} of them by every scan and by the first alone; {unread} of unsupported "
+          f"kinds rejected after reading their header; {spoilt} damaged ones rejected with the second reading's "
+          f"status, {spoilt_scans} of them among scans read in step; {books} pictures in a book; {scaled + 2} "
           "scaled to within one or two gray levels of the scaling in floating point.")
     return 0
 

@@ -32,28 +32,195 @@ std::int64_t InFixed(Number number) noexcept {
 
 // ---- Colors ----
 
+// A color's name, and the gray that the color looks.
 struct NamedColour {
   std::string_view name;
-  std::uint8_t red;
-  std::uint8_t green;
-  std::uint8_t blue;
+  std::uint8_t gray;
 };
 
-// CSS's seventeen basic colors, with the other spelling of gray and the
-// other names of aqua and fuchsia. The books draw in black and in colors
-// written as numbers: of all the names, black is the only one they use.
-constexpr std::array<NamedColour, 20> kNamedColours = {{
-    {.name = "aqua", .red = 0, .green = 255, .blue = 255},     {.name = "black", .red = 0, .green = 0, .blue = 0},
-    {.name = "blue", .red = 0, .green = 0, .blue = 255},       {.name = "cyan", .red = 0, .green = 255, .blue = 255},
-    {.name = "fuchsia", .red = 255, .green = 0, .blue = 255},  {.name = "gray", .red = 128, .green = 128, .blue = 128},
-    {.name = "green", .red = 0, .green = 128, .blue = 0},      {.name = "grey", .red = 128, .green = 128, .blue = 128},
-    {.name = "lime", .red = 0, .green = 255, .blue = 0},       {.name = "magenta", .red = 255, .green = 0, .blue = 255},
-    {.name = "maroon", .red = 128, .green = 0, .blue = 0},     {.name = "navy", .red = 0, .green = 0, .blue = 128},
-    {.name = "olive", .red = 128, .green = 128, .blue = 0},    {.name = "orange", .red = 255, .green = 165, .blue = 0},
-    {.name = "purple", .red = 128, .green = 0, .blue = 128},   {.name = "red", .red = 255, .green = 0, .blue = 0},
-    {.name = "silver", .red = 192, .green = 192, .blue = 192}, {.name = "teal", .red = 0, .green = 128, .blue = 128},
-    {.name = "white", .red = 255, .green = 255, .blue = 255},  {.name = "yellow", .red = 255, .green = 255, .blue = 0},
+// The 147 color keywords of SVG 1.1 ("Recognized color keyword names") and
+// CSS's `rebeccapurple`, each with the red, green and blue that the
+// specifications give it, in the order that FindNamedColour() searches them:
+// by name.
+constexpr std::array<NamedColour, 148> kNamedColours = {{
+    {.name = "aliceblue", .gray = GrayOf(240, 248, 255)},
+    {.name = "antiquewhite", .gray = GrayOf(250, 235, 215)},
+    {.name = "aqua", .gray = GrayOf(0, 255, 255)},
+    {.name = "aquamarine", .gray = GrayOf(127, 255, 212)},
+    {.name = "azure", .gray = GrayOf(240, 255, 255)},
+    {.name = "beige", .gray = GrayOf(245, 245, 220)},
+    {.name = "bisque", .gray = GrayOf(255, 228, 196)},
+    {.name = "black", .gray = GrayOf(0, 0, 0)},
+    {.name = "blanchedalmond", .gray = GrayOf(255, 235, 205)},
+    {.name = "blue", .gray = GrayOf(0, 0, 255)},
+    {.name = "blueviolet", .gray = GrayOf(138, 43, 226)},
+    {.name = "brown", .gray = GrayOf(165, 42, 42)},
+    {.name = "burlywood", .gray = GrayOf(222, 184, 135)},
+    {.name = "cadetblue", .gray = GrayOf(95, 158, 160)},
+    {.name = "chartreuse", .gray = GrayOf(127, 255, 0)},
+    {.name = "chocolate", .gray = GrayOf(210, 105, 30)},
+    {.name = "coral", .gray = GrayOf(255, 127, 80)},
+    {.name = "cornflowerblue", .gray = GrayOf(100, 149, 237)},
+    {.name = "cornsilk", .gray = GrayOf(255, 248, 220)},
+    {.name = "crimson", .gray = GrayOf(220, 20, 60)},
+    {.name = "cyan", .gray = GrayOf(0, 255, 255)},
+    {.name = "darkblue", .gray = GrayOf(0, 0, 139)},
+    {.name = "darkcyan", .gray = GrayOf(0, 139, 139)},
+    {.name = "darkgoldenrod", .gray = GrayOf(184, 134, 11)},
+    {.name = "darkgray", .gray = GrayOf(169, 169, 169)},
+    {.name = "darkgreen", .gray = GrayOf(0, 100, 0)},
+    {.name = "darkgrey", .gray = GrayOf(169, 169, 169)},
+    {.name = "darkkhaki", .gray = GrayOf(189, 183, 107)},
+    {.name = "darkmagenta", .gray = GrayOf(139, 0, 139)},
+    {.name = "darkolivegreen", .gray = GrayOf(85, 107, 47)},
+    {.name = "darkorange", .gray = GrayOf(255, 140, 0)},
+    {.name = "darkorchid", .gray = GrayOf(153, 50, 204)},
+    {.name = "darkred", .gray = GrayOf(139, 0, 0)},
+    {.name = "darksalmon", .gray = GrayOf(233, 150, 122)},
+    {.name = "darkseagreen", .gray = GrayOf(143, 188, 143)},
+    {.name = "darkslateblue", .gray = GrayOf(72, 61, 139)},
+    {.name = "darkslategray", .gray = GrayOf(47, 79, 79)},
+    {.name = "darkslategrey", .gray = GrayOf(47, 79, 79)},
+    {.name = "darkturquoise", .gray = GrayOf(0, 206, 209)},
+    {.name = "darkviolet", .gray = GrayOf(148, 0, 211)},
+    {.name = "deeppink", .gray = GrayOf(255, 20, 147)},
+    {.name = "deepskyblue", .gray = GrayOf(0, 191, 255)},
+    {.name = "dimgray", .gray = GrayOf(105, 105, 105)},
+    {.name = "dimgrey", .gray = GrayOf(105, 105, 105)},
+    {.name = "dodgerblue", .gray = GrayOf(30, 144, 255)},
+    {.name = "firebrick", .gray = GrayOf(178, 34, 34)},
+    {.name = "floralwhite", .gray = GrayOf(255, 250, 240)},
+    {.name = "forestgreen", .gray = GrayOf(34, 139, 34)},
+    {.name = "fuchsia", .gray = GrayOf(255, 0, 255)},
+    {.name = "gainsboro", .gray = GrayOf(220, 220, 220)},
+    {.name = "ghostwhite", .gray = GrayOf(248, 248, 255)},
+    {.name = "gold", .gray = GrayOf(255, 215, 0)},
+    {.name = "goldenrod", .gray = GrayOf(218, 165, 32)},
+    {.name = "gray", .gray = GrayOf(128, 128, 128)},
+    {.name = "green", .gray = GrayOf(0, 128, 0)},
+    {.name = "greenyellow", .gray = GrayOf(173, 255, 47)},
+    {.name = "grey", .gray = GrayOf(128, 128, 128)},
+    {.name = "honeydew", .gray = GrayOf(240, 255, 240)},
+    {.name = "hotpink", .gray = GrayOf(255, 105, 180)},
+    {.name = "indianred", .gray = GrayOf(205, 92, 92)},
+    {.name = "indigo", .gray = GrayOf(75, 0, 130)},
+    {.name = "ivory", .gray = GrayOf(255, 255, 240)},
+    {.name = "khaki", .gray = GrayOf(240, 230, 140)},
+    {.name = "lavender", .gray = GrayOf(230, 230, 250)},
+    {.name = "lavenderblush", .gray = GrayOf(255, 240, 245)},
+    {.name = "lawngreen", .gray = GrayOf(124, 252, 0)},
+    {.name = "lemonchiffon", .gray = GrayOf(255, 250, 205)},
+    {.name = "lightblue", .gray = GrayOf(173, 216, 230)},
+    {.name = "lightcoral", .gray = GrayOf(240, 128, 128)},
+    {.name = "lightcyan", .gray = GrayOf(224, 255, 255)},
+    {.name = "lightgoldenrodyellow", .gray = GrayOf(250, 250, 210)},
+    {.name = "lightgray", .gray = GrayOf(211, 211, 211)},
+    {.name = "lightgreen", .gray = GrayOf(144, 238, 144)},
+    {.name = "lightgrey", .gray = GrayOf(211, 211, 211)},
+    {.name = "lightpink", .gray = GrayOf(255, 182, 193)},
+    {.name = "lightsalmon", .gray = GrayOf(255, 160, 122)},
+    {.name = "lightseagreen", .gray = GrayOf(32, 178, 170)},
+    {.name = "lightskyblue", .gray = GrayOf(135, 206, 250)},
+    {.name = "lightslategray", .gray = GrayOf(119, 136, 153)},
+    {.name = "lightslategrey", .gray = GrayOf(119, 136, 153)},
+    {.name = "lightsteelblue", .gray = GrayOf(176, 196, 222)},
+    {.name = "lightyellow", .gray = GrayOf(255, 255, 224)},
+    {.name = "lime", .gray = GrayOf(0, 255, 0)},
+    {.name = "limegreen", .gray = GrayOf(50, 205, 50)},
+    {.name = "linen", .gray = GrayOf(250, 240, 230)},
+    {.name = "magenta", .gray = GrayOf(255, 0, 255)},
+    {.name = "maroon", .gray = GrayOf(128, 0, 0)},
+    {.name = "mediumaquamarine", .gray = GrayOf(102, 205, 170)},
+    {.name = "mediumblue", .gray = GrayOf(0, 0, 205)},
+    {.name = "mediumorchid", .gray = GrayOf(186, 85, 211)},
+    {.name = "mediumpurple", .gray = GrayOf(147, 112, 219)},
+    {.name = "mediumseagreen", .gray = GrayOf(60, 179, 113)},
+    {.name = "mediumslateblue", .gray = GrayOf(123, 104, 238)},
+    {.name = "mediumspringgreen", .gray = GrayOf(0, 250, 154)},
+    {.name = "mediumturquoise", .gray = GrayOf(72, 209, 204)},
+    {.name = "mediumvioletred", .gray = GrayOf(199, 21, 133)},
+    {.name = "midnightblue", .gray = GrayOf(25, 25, 112)},
+    {.name = "mintcream", .gray = GrayOf(245, 255, 250)},
+    {.name = "mistyrose", .gray = GrayOf(255, 228, 225)},
+    {.name = "moccasin", .gray = GrayOf(255, 228, 181)},
+    {.name = "navajowhite", .gray = GrayOf(255, 222, 173)},
+    {.name = "navy", .gray = GrayOf(0, 0, 128)},
+    {.name = "oldlace", .gray = GrayOf(253, 245, 230)},
+    {.name = "olive", .gray = GrayOf(128, 128, 0)},
+    {.name = "olivedrab", .gray = GrayOf(107, 142, 35)},
+    {.name = "orange", .gray = GrayOf(255, 165, 0)},
+    {.name = "orangered", .gray = GrayOf(255, 69, 0)},
+    {.name = "orchid", .gray = GrayOf(218, 112, 214)},
+    {.name = "palegoldenrod", .gray = GrayOf(238, 232, 170)},
+    {.name = "palegreen", .gray = GrayOf(152, 251, 152)},
+    {.name = "paleturquoise", .gray = GrayOf(175, 238, 238)},
+    {.name = "palevioletred", .gray = GrayOf(219, 112, 147)},
+    {.name = "papayawhip", .gray = GrayOf(255, 239, 213)},
+    {.name = "peachpuff", .gray = GrayOf(255, 218, 185)},
+    {.name = "peru", .gray = GrayOf(205, 133, 63)},
+    {.name = "pink", .gray = GrayOf(255, 192, 203)},
+    {.name = "plum", .gray = GrayOf(221, 160, 221)},
+    {.name = "powderblue", .gray = GrayOf(176, 224, 230)},
+    {.name = "purple", .gray = GrayOf(128, 0, 128)},
+    {.name = "rebeccapurple", .gray = GrayOf(102, 51, 153)},
+    {.name = "red", .gray = GrayOf(255, 0, 0)},
+    {.name = "rosybrown", .gray = GrayOf(188, 143, 143)},
+    {.name = "royalblue", .gray = GrayOf(65, 105, 225)},
+    {.name = "saddlebrown", .gray = GrayOf(139, 69, 19)},
+    {.name = "salmon", .gray = GrayOf(250, 128, 114)},
+    {.name = "sandybrown", .gray = GrayOf(244, 164, 96)},
+    {.name = "seagreen", .gray = GrayOf(46, 139, 87)},
+    {.name = "seashell", .gray = GrayOf(255, 245, 238)},
+    {.name = "sienna", .gray = GrayOf(160, 82, 45)},
+    {.name = "silver", .gray = GrayOf(192, 192, 192)},
+    {.name = "skyblue", .gray = GrayOf(135, 206, 235)},
+    {.name = "slateblue", .gray = GrayOf(106, 90, 205)},
+    {.name = "slategray", .gray = GrayOf(112, 128, 144)},
+    {.name = "slategrey", .gray = GrayOf(112, 128, 144)},
+    {.name = "snow", .gray = GrayOf(255, 250, 250)},
+    {.name = "springgreen", .gray = GrayOf(0, 255, 127)},
+    {.name = "steelblue", .gray = GrayOf(70, 130, 180)},
+    {.name = "tan", .gray = GrayOf(210, 180, 140)},
+    {.name = "teal", .gray = GrayOf(0, 128, 128)},
+    {.name = "thistle", .gray = GrayOf(216, 191, 216)},
+    {.name = "tomato", .gray = GrayOf(255, 99, 71)},
+    {.name = "turquoise", .gray = GrayOf(64, 224, 208)},
+    {.name = "violet", .gray = GrayOf(238, 130, 238)},
+    {.name = "wheat", .gray = GrayOf(245, 222, 179)},
+    {.name = "white", .gray = GrayOf(255, 255, 255)},
+    {.name = "whitesmoke", .gray = GrayOf(245, 245, 245)},
+    {.name = "yellow", .gray = GrayOf(255, 255, 0)},
+    {.name = "yellowgreen", .gray = GrayOf(154, 205, 50)},
 }};
+
+// The longest of those names, "lightgoldenrodyellow".
+constexpr std::size_t kLongestColourName = 20;
+
+static_assert(std::ranges::is_sorted(kNamedColours, {}, &NamedColour::name));
+static_assert(std::ranges::all_of(kNamedColours,
+                                  [](const NamedColour& colour) { return colour.name.size() <= kLongestColourName; }));
+
+// The named color that `text` is, in letters of either case, or null.
+const NamedColour* FindNamedColour(std::string_view text) noexcept {
+  if (text.size() > kLongestColourName) {
+    return nullptr;
+  }
+  std::array<char, kLongestColourName> lower{};
+  std::ranges::transform(text, lower.begin(), core::AsciiLower);
+  const std::string_view name(lower.data(), text.size());
+  // The first name that does not come before it: eight comparisons at most.
+  std::size_t from = 0;
+  std::size_t to = kNamedColours.size();
+  while (from < to) {
+    const std::size_t middle = from + ((to - from) / 2);
+    if (kNamedColours[middle].name < name) {
+      from = middle + 1;
+    } else {
+      to = middle;
+    }
+  }
+  return from < kNamedColours.size() && kNamedColours[from].name == name ? &kNamedColours[from] : nullptr;
+}
 
 bool HexDigit(char c, std::uint32_t& digit) noexcept {
   if (c >= '0' && c <= '9') {
@@ -278,12 +445,10 @@ bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alp
     alpha = 0;
     return true;
   }
-  for (const NamedColour& colour : kNamedColours) {
-    if (core::SameButForCase(text, colour.name)) {
-      gray = GrayOf(colour.red, colour.green, colour.blue);
-      alpha = 255;
-      return true;
-    }
+  if (const NamedColour* const colour = FindNamedColour(text)) {
+    gray = colour->gray;
+    alpha = 255;
+    return true;
   }
   return false;
 }

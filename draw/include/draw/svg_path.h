@@ -47,7 +47,7 @@ const char* SvgPathStatusName(SvgPathStatus status) noexcept;
 //
 // The caller supplies the data in pieces of any size, split anywhere, so the
 // path reader can parse it as it comes out of a file and the whole path never
-// has to be in memory: one path in a book is over 3 MB long. The object is 168
+// has to be in memory: one path in a book is over 3 MB long. The object is 176
 // bytes on the device.
 //
 // The commands the sink receives are simpler than the commands in the data.

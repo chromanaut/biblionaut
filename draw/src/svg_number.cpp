@@ -12,13 +12,14 @@ constexpr std::uint64_t kLargest = 4611686018427387904;
 // The largest value the part before the point may have: 2^30.
 constexpr std::uint64_t kLargestWhole = 1073741824;
 
+// Bound both counts so their sum and difference fit a signed 32-bit integer.
+constexpr std::int32_t kMostPlaces = 1'000'000'000;
+
 // The value of a 1 in each place after the point, in 1/2^48ths: a tenth, a
 // hundredth and so on. Twelve places are more than a Number can resolve.
 constexpr std::array<std::uint64_t, 12> kPlaces = {28147497671066, 2814749767107, 281474976711, 28147497671,
                                                    2814749767,     281474977,     28147498,     2814750,
                                                    281475,         28147,         2815,         281};
-
-constexpr std::uint16_t kExponentLimit = 1000;
 
 }  // namespace
 
@@ -32,25 +33,24 @@ bool SvgNumber::TakeExponentMark(char c) noexcept {
 
 bool SvgNumber::Take(char c) noexcept {
   const bool digit = core::IsAsciiDigit(c);
-  const auto value = static_cast<std::uint32_t>(digit ? c - '0' : 0);
-  const auto addWhole = [this, value]() noexcept {
-    const std::uint64_t next = (std::uint64_t{whole_} * 10) + value;
-    if (next > kLargestWhole) {
-      wholeTooLarge_ = true;
-    } else {
-      whole_ = static_cast<std::uint32_t>(next);
+  const auto value = static_cast<std::uint8_t>(digit ? c - '0' : 0);
+  const auto addDigit = [this, value](bool afterPoint) noexcept {
+    if (kept_ == 0 && value == 0) {
+      if (afterPoint && point_ > -kMostPlaces) {
+        --point_;
+      }
+      return;
     }
-  };
-  const auto addFraction = [this, value]() noexcept {
-    if (fractionDigits_ < kPlaces.size()) {
-      fraction_ += value * kPlaces[fractionDigits_];
-      ++fractionDigits_;
+    if (kept_ < digits_.size()) {
+      digits_[kept_] = value;
+      ++kept_;
+    }
+    if (!afterPoint && point_ < kMostPlaces) {
+      ++point_;
     }
   };
   const auto addExponent = [this, value]() noexcept {
-    if (exponent_ < kExponentLimit) {
-      exponent_ = static_cast<std::uint16_t>((exponent_ * 10U) + value);
-    }
+    exponent_ = exponent_ < kMostPlaces / 10 ? (exponent_ * 10) + value : kMostPlaces;
   };
 
   switch (stage_) {
@@ -63,7 +63,7 @@ bool SvgNumber::Take(char c) noexcept {
       [[fallthrough]];
     case Stage::kSign:
       if (digit) {
-        addWhole();
+        addDigit(false);
         stage_ = Stage::kWhole;
         return true;
       }
@@ -74,7 +74,7 @@ bool SvgNumber::Take(char c) noexcept {
       return false;
     case Stage::kWhole:
       if (digit) {
-        addWhole();
+        addDigit(false);
         return true;
       }
       if (c == '.') {
@@ -85,14 +85,14 @@ bool SvgNumber::Take(char c) noexcept {
     case Stage::kPoint:
     case Stage::kFraction:
       if (digit) {
-        addFraction();
+        addDigit(true);
         stage_ = Stage::kFraction;
         return true;
       }
       return TakeExponentMark(c);
     case Stage::kLonePoint:
       if (digit) {
-        addFraction();
+        addDigit(true);
         stage_ = Stage::kFraction;
         return true;
       }
@@ -121,25 +121,38 @@ bool SvgNumber::Valid() const noexcept {
 }
 
 Number SvgNumber::Value(bool& clamped) const noexcept {
+  if (kept_ == 0) {
+    return 0;
+  }
+  // Move the point while the digits are still decimal. The whole part has
+  // at most ten places in range, and digits_ supplies zeros past the last
+  // digit written. A point before the first digit leaves leading zeros in
+  // the fraction.
+  const std::int32_t point = point_ + (exponentNegative_ ? -exponent_ : exponent_);
+  if (point > 10) {
+    clamped = true;
+    return negative_ ? -static_cast<Number>(kLargest) : static_cast<Number>(kLargest);
+  }
+  std::size_t at = 0;
+  std::uint64_t whole = 0;
+  if (point > 0) {
+    for (; at < static_cast<std::size_t>(point); ++at) {
+      whole = (whole * 10) + digits_[at];
+    }
+  }
+  std::uint64_t fraction = 0;
+  std::size_t place = point < 0 ? static_cast<std::size_t>(-point) : 0;
+  for (; at < kept_ && place < kPlaces.size(); ++at, ++place) {
+    fraction += digits_[at] * kPlaces[place];
+  }
   constexpr std::uint64_t kHalf = 32768;
-  std::uint64_t size = (static_cast<std::uint64_t>(whole_) << 32U) + ((fraction_ + kHalf) >> 16U);
-  if (wholeTooLarge_ || size > kLargest) {
+  std::uint64_t size = kLargest;
+  if (whole <= kLargestWhole) {
+    size = (whole << 32U) + ((fraction + kHalf) >> 16U);
+  }
+  if (whole > kLargestWhole || size > kLargest) {
     size = kLargest;
     clamped = true;
-  }
-  if (exponentNegative_) {
-    for (std::uint16_t times = 0; times < exponent_ && size != 0; ++times) {
-      size /= 10;
-    }
-  } else {
-    for (std::uint16_t times = 0; times < exponent_ && size != 0; ++times) {
-      if (size > kLargest / 10) {
-        size = kLargest;
-        clamped = true;
-        break;
-      }
-      size *= 10;
-    }
   }
   const auto number = static_cast<Number>(size);
   return negative_ ? -number : number;

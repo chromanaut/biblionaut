@@ -20,12 +20,16 @@ def make() -> None:
     def seed(name: str, reading: int, text: str, box: bytes = numbers) -> None:
         write("svg_values", name, bytes([reading]) + box + text.encode())
 
-    for index, text in enumerate(["12", "1.5px", "50%", "2em", "1e2pt", "-4.25mm", "3PC", "9999999in"]):
+    for index, text in enumerate(["12", "1.5px", "50%", "2em", "1e2pt", "-4.25mm", "3PC", "9999999in",
+                                  "99999999999e-9", "1234567890123456789012e-20px",
+                                  "0.0000000000001e14", "000.00000000000001073741824e23mm",
+                                  "1e-99999999999999999999"]):
         seed(f"a-length-{index}", 0, text)
     for index, text in enumerate(["5, 3", "1 2 3 4 5 6 7 8", "4 -2,1e2% 3mm", "1,,2", "1 2 3 4 5 6 7 8 9"]):
         seed(f"a-list-of-lengths-{index}", 0, text)
     for index, text in enumerate(["#abc", "#A1b2C3", "#ff000080", "rgb(255, 0, 0)", "rgba(10% 20% 30% / 50%)", "Black",
-                                  "transparent", "rgb(300,-5,1e1)"]):
+                                  "transparent", "rgb(300,-5,1e1)", "SteelBlue", "lightgoldenrodyellow", "rebeccapurple",
+                                  "hsl(0, 100%, 50%)"]):
         seed(f"a-colour-{index}", 1, text)
     for index, text in enumerate(["none", "currentColor", "inherit", "url(#gradient) #fff", "url(#gradient)",
                                   "url( '#a' ) none", " grey ", "url(#gradient) bogus", "url(#gradient"]):

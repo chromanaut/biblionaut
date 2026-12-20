@@ -3,10 +3,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <string>
 #include <string_view>
@@ -88,9 +88,6 @@ TEST(SvgNumber, ReadsANumberWrittenWithAnExponent) {
   for (const auto& c : cases) {
     const Reading reading = Read(c.text);
     EXPECT_TRUE(reading.found) << c.text;
-    // ScanNumber rounds a number to what a Number can hold before it applies
-    // the exponent, so these are a little less exact than a number written out
-    // in full: by a 2^32th for each power of ten.
     EXPECT_NEAR(reading.value, c.value, 1e-7) << c.text;
     EXPECT_EQ(reading.length, std::string_view(c.text).size()) << c.text;
     EXPECT_FALSE(reading.clamped) << c.text;
@@ -161,6 +158,65 @@ TEST(SvgNumber, ClampsANumberTooLargeToTheLargestAndReportsIt) {
   EXPECT_EQ(inside.value, 1073741823.5);
 }
 
+TEST(SvgNumber, AppliesAnExponentBeforeItClamps) {
+  // Each has more digits before the point than a Number can hold, and an
+  // exponent that brings it within range.
+  const struct {
+    const char* text;
+    double value;
+  } cases[] = {{"99999999999e-9", 99.999999999},
+               {"-99999999999e-9", -99.999999999},
+               {"1073741825e-1", 107374182.5},
+               {"17394593339182234e-10", 1739459.3339182234},
+               {"123456789012345678e-12", 123456.789012345678},
+               // More digits than the reader keeps: the rest count as places.
+               {"100000000000000000000e-18", 100},
+               {"123456789012345678999999e-20", 1234.56789012345678},
+               {"99999999999.75e-9", 99.99999999975}};
+  for (const auto& c : cases) {
+    const Reading reading = Read(c.text);
+    EXPECT_TRUE(reading.found) << c.text;
+    EXPECT_NEAR(reading.value, c.value, 4 * kNearest) << c.text;
+    EXPECT_EQ(reading.length, std::string_view(c.text).size()) << c.text;
+    EXPECT_FALSE(reading.clamped) << c.text;
+  }
+  // An exponent that leaves the number too large still clamps it.
+  for (const char* text : {"99999999999e-1", "1073741825e-0", "100000000000000000000e-10", "10737418241e-1"}) {
+    const Reading reading = Read(text);
+    EXPECT_TRUE(reading.clamped) << text;
+    EXPECT_EQ(reading.value, 1073741824.0) << text;
+  }
+  // The largest number itself, written with more digits than it needs.
+  const Reading largest = Read("10737418240e-1");
+  EXPECT_FALSE(largest.clamped);
+  EXPECT_EQ(largest.value, 1073741824.0);
+}
+
+TEST(SvgNumber, ReadsTheSameNumberHoweverItsExponentIsWritten) {
+  // The same value with its point in four places.
+  for (const char* text : {"0.1", "1e-1", "10e-2", "0.01e1"}) {
+    const Reading reading = Read(text);
+    EXPECT_NEAR(reading.value, 0.1, kNearest) << text;
+  }
+}
+
+TEST(SvgNumber, MovesThePointBeforeDiscardingFractionalDigits) {
+  for (const char* text : {"0.0000000000001e14", ".00000000000001E+15", "000.000000000001e13"}) {
+    const Reading reading = Read(text);
+    ASSERT_TRUE(reading.found) << text;
+    EXPECT_EQ(reading.value, 10) << text;
+    EXPECT_FALSE(reading.clamped) << text;
+  }
+  EXPECT_EQ(Read("-0.000000000000125e14").value, -12.5);
+  const std::string zeros(10000, '0');
+  EXPECT_EQ(Read("0." + zeros + "1e10002").value, 10);
+  EXPECT_EQ(Read("1" + zeros + "e-10000").value, 1);
+  EXPECT_EQ(Read("0.0000000000001073741824e22").value, 1073741824.0);
+  EXPECT_TRUE(Read("0.0000000000001073741825e22").clamped);
+  EXPECT_EQ(Read("1e-99999999999999999999").value, 0);
+  EXPECT_FALSE(Read("0.0e99999999999999999999").clamped);
+}
+
 TEST(SvgNumber, DropsDigitsAfterThePointThatCannotMatter) {
   const Reading reading = Read("0.12345678901234567890123456789");
   EXPECT_TRUE(reading.found);
@@ -187,8 +243,7 @@ TEST(SvgNumber, ReadsNumbersAsPrintfWritesThem) {
     std::snprintf(text.data(), text.size(), "%.*e", places, value);
     const Reading scientific = Read(text.data());
     ASSERT_TRUE(scientific.found) << text.data();
-    // Dividing by ten a few times loses a little at each division.
-    ASSERT_NEAR(scientific.value, std::strtod(text.data(), nullptr), 1e-7 + std::abs(value) * 1e-9) << text.data();
+    ASSERT_NEAR(scientific.value, std::strtod(text.data(), nullptr), 4 * kNearest) << text.data();
   }
 }
 

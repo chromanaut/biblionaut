@@ -107,6 +107,100 @@ std::string_view WithoutImportant(std::string_view value) noexcept {
   return value;
 }
 
+// Takes the first word of `text`, which spaces separate, and leaves `text` at
+// the word after it.
+std::string_view TakeWord(std::string_view& text) noexcept {
+  std::size_t end = 0;
+  while (end < text.size() && !IsSvgSpace(text[end])) {
+    ++end;
+  }
+  std::string_view word = text;
+  word.remove_suffix(text.size() - end);
+  while (end < text.size() && IsSvgSpace(text[end])) {
+    ++end;
+  }
+  text.remove_prefix(end);
+  return word;
+}
+
+// Whether `word` is one of the words of `list`, which single spaces separate,
+// in letters of either case.
+bool IsWordOf(std::string_view list, std::string_view word) noexcept {
+  while (!list.empty()) {
+    if (core::SameButForCase(TakeWord(list), word)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether `value` is a display mode that draws the element itself.
+// SetProperty handles "none", "contents" and "inherit". The value is one
+// keyword, or the two or three that CSS combines: how the element lies among
+// others, how it lays out its contents, and "list-item", whose contents only
+// flow.
+bool ShowsElement(std::string_view value) noexcept {
+  // "compact" and "marker" are SVG 1.1's.
+  constexpr std::string_view kAlone =
+      "compact marker inline-block inline-table inline-flex inline-grid table-row-group table-header-group "
+      "table-footer-group table-row table-column-group table-column table-cell table-caption ruby-base ruby-text "
+      "ruby-base-container ruby-text-container initial unset";
+  constexpr std::string_view kOutside = "block inline run-in";
+  constexpr std::string_view kInside = "flow flow-root table flex grid ruby math";
+  bool outside = false;
+  bool inside = false;
+  bool item = false;
+  bool flows = true;
+  std::size_t words = 0;
+  while (!value.empty()) {
+    const std::string_view word = TakeWord(value);
+    ++words;
+    if (IsWordOf(kAlone, word)) {
+      return words == 1 && value.empty();
+    }
+    if (!outside && IsWordOf(kOutside, word)) {
+      outside = true;
+    } else if (!inside && IsWordOf(kInside, word)) {
+      inside = true;
+      flows = IsWordOf("flow flow-root", word);
+    } else if (!item && core::SameButForCase(word, "list-item")) {
+      item = true;
+    } else {
+      return false;
+    }
+  }
+  return words > 0 && (!item || flows);
+}
+
+// Reads an `overflow` other than "inherit": one keyword, or one for each
+// direction. The renderer clips to all four edges or to none, so `overflows` is
+// whether both directions let the contents show. Returns false if the value is
+// not one that CSS defines.
+bool ReadOverflow(std::string_view value, bool& overflows) noexcept {
+  bool shows = true;
+  std::size_t words = 0;
+  while (!value.empty()) {
+    const std::string_view word = TakeWord(value);
+    ++words;
+    if (words > 2) {
+      return false;
+    }
+    // "initial" and "unset" stand for "visible", and stand alone.
+    const bool alone = words == 1 && value.empty();
+    const bool clips = IsWordOf("hidden scroll clip", word);
+    const bool lets = IsWordOf("visible auto", word) || (alone && IsWordOf("initial unset", word));
+    if (!clips && !lets) {
+      return false;
+    }
+    shows = shows && !clips;
+  }
+  if (words == 0) {
+    return false;
+  }
+  overflows = shows;
+  return true;
+}
+
 Fixed Sum(Fixed one, Fixed other, bool& clamped) noexcept { return Clamp32(std::int64_t{one} + other, clamped); }
 
 // An eight-byte number, as it is written in the memory for definitions.
@@ -320,6 +414,9 @@ void SvgRenderer::Begin(Canvas* canvas, Fixed width, Fixed height, Fixed toleran
   openingSheet_ = false;
   inSheet_ = false;
   shapeSeen_ = false;
+  stopSeen_ = false;
+  currentStopSeen_ = false;
+  ruleMayStyleStop_ = false;
   ruleSize_ = 0;
   settingsAt_ = 0;
   ruleTooLong_ = false;
@@ -589,6 +686,9 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
           ruleTooLong_ = true;
           break;
         }
+        if (token.selector.kind == SvgSelector::Kind::kClass || name == "stop") {
+          ruleMayStyleStop_ = true;
+        }
         rule_[ruleSize_] = token.selector.kind == SvgSelector::Kind::kClass ? 0 : 1;
         rule_[ruleSize_ + 1] = static_cast<std::uint8_t>(name.size());
         std::copy(name.begin(), name.end(), rule_.begin() + ruleSize_ + 2);
@@ -597,12 +697,16 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
         break;
       }
       case SvgSheetToken::Kind::kDeclaration: {
-        // The renderer does not keep what it has no use for, nor what only a
-        // gradient's stop can specify, since it styles only shapes and groups.
+        // The renderer does not keep what it has no use for.
         const Property property = PropertyOf(token.property);
-        if (property == Property::kNone || property == Property::kStopColor || property == Property::kStopOpacity ||
-            ruleSize_ == 0) {
+        if (property == Property::kNone || ruleSize_ == 0) {
           break;
+        }
+        // A rule for a gradient's stop styles only the stops after it.
+        if (ruleMayStyleStop_ && stopSeen_ &&
+            (property == Property::kStopColor || property == Property::kStopOpacity ||
+             (property == Property::kColor && currentStopSeen_))) {
+          Note(SvgLeftOut::kStyleSheet);
         }
         const std::string_view value = WithoutImportant(token.value);
         if (settingsAt_ == 0) {
@@ -644,6 +748,7 @@ void SvgRenderer::EndRule() noexcept {
   ruleSize_ = 0;
   settingsAt_ = 0;
   ruleTooLong_ = false;
+  ruleMayStyleStop_ = false;
 }
 
 void SvgRenderer::Style() noexcept {
@@ -690,9 +795,18 @@ void SvgRenderer::Style() noexcept {
     ++at;
     for (std::uint8_t setting = 0; setting < settings && fits(at); ++setting) {
       const std::size_t property = said[at];
-      if (property < kProperties && counts >= winners[property].counts) {
-        winners[property] = {
-            .at = static_cast<std::uint32_t>(kept.bottom + at + 2), .size = said[at + 1], .counts = counts};
+      const auto consider = [&](std::size_t index) noexcept {
+        if (index < kProperties && counts >= winners[index].counts) {
+          winners[index] = {
+              .at = static_cast<std::uint32_t>(kept.bottom + at + 2), .size = said[at + 1], .counts = counts};
+        }
+      };
+      if (property == std::to_underlying(Property::kMarker)) {
+        consider(std::to_underlying(Property::kMarkerStart));
+        consider(std::to_underlying(Property::kMarkerMid));
+        consider(std::to_underlying(Property::kMarkerEnd));
+      } else {
+        consider(property);
       }
       at += 2 + std::size_t{said[at + 1]};
     }
@@ -859,12 +973,14 @@ void SvgRenderer::AddStop() noexcept {
     Note(SvgLeftOut::kPaintServer);
     return;
   }
+  stopSeen_ = true;
+  currentStopSeen_ = currentStopSeen_ || stopStyle_.isCurrent;
   const std::size_t stop = gradient_.stops;
   // The ramp treats a stop that comes before the previous stop as being at
   // the previous stop's position (GrayRamp::Begin()).
   gradient_.offsets[stop] = stopOffset_;
-  gradient_.grays[stop] = stopGray_;
-  gradient_.alphas[stop] = Both(stopAlpha_, stopOpacity_);
+  gradient_.grays[stop] = stopStyle_.isCurrent ? stopStyle_.color : stopStyle_.gray;
+  gradient_.alphas[stop] = Both(stopStyle_.isCurrent ? stopStyle_.colorAlpha : stopStyle_.alpha, stopStyle_.opacity);
   ++gradient_.stops;
 }
 
@@ -1025,10 +1141,12 @@ bool SvgRenderer::OpenUse(bool empty) noexcept {
   if (clamped) {
     Note(SvgLeftOut::kHeldNumber);
   }
-  pending_.opacity = Both(Parent().opacity, ownOpacity_);
+  if (pending_.display != Display::kContents) {
+    pending_.opacity = Both(Parent().opacity, pending_.ownOpacity);
+  }
   // The renderer does not draw anything written inside a `use`.
   const std::uint32_t skippingAfter = empty ? 0 : 1;
-  if (displayNone_ || unreadable_) {
+  if (pending_.display == Display::kNone || unreadable_) {
     skipping_ = skippingAfter;
     return false;
   }
@@ -1057,7 +1175,7 @@ bool SvgRenderer::OpenUse(bool empty) noexcept {
     skipping_ = skippingAfter;
     return true;
   }
-  if (ownOpacity_ != 255) {
+  if (pending_.display != Display::kContents && pending_.ownOpacity != 255) {
     Note(SvgLeftOut::kGroupOpacity);
   }
   Reuse& reuse = reuses_[reusing_];
@@ -1172,18 +1290,17 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   box_ = SvgBox();
   hasTransform_ = false;
   unreadable_ = false;
-  displayNone_ = false;
   lateTransform_ = false;
   isInnerSvg_ = false;
   isDefs_ = false;
-  overflows_ = false;
+  isSymbol_ = false;
   hasId_ = false;
   idPlain_ = true;
   idAt_ = 0;
   idLength_ = 0;
   hasWanted_ = false;
-  ownOpacity_ = 255;
   fromStyle_ = 0;
+  effects_ = 0;
   lengthsSet_ = 0;
   heldSize_ = 0;
   heldAt_ = 0;
@@ -1216,9 +1333,7 @@ void SvgRenderer::Open(std::string_view name) noexcept {
     } else if (name == "stop" && building_ && skipping_ == gradientSkipping_) {
       paintElement_ = PaintElement::kStop;
       stopOffset_ = 0;
-      stopGray_ = 0;
-      stopAlpha_ = 255;
-      stopOpacity_ = 255;
+      stopStyle_ = {.color = Parent().color, .colorAlpha = Parent().colorAlpha};
     }
   }
   // The renderer draws a `symbol` only where a `use` refers to it, and draws it
@@ -1226,6 +1341,7 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   // contents to its edges.
   if (firstOfUse_ && name == "symbol") {
     name = "svg";
+    isSymbol_ = true;
   }
   if (skipping_ > 0) {
     // The renderer reports animation wherever it is: inside a shape, it is the
@@ -1302,6 +1418,10 @@ void SvgRenderer::Open(std::string_view name) noexcept {
       return;
   }
   pending_ = Parent();
+  // These properties take the parent's value only on an explicit inherit.
+  pending_.display = Display::kShown;
+  pending_.ownOpacity = 255;
+  pending_.overflows = !isInnerSvg_;
 }
 
 void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
@@ -1337,14 +1457,12 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
       }
     }
     if (ofStop && name == "style") {
-      attribute_ = Attribute::kStyle;
-      nameSize_ = 0;
-      nameTooLong_ = false;
-      inDeclarationValue_ = false;
-      brackets_ = 0;
+      BeginStyle();
+    } else if (ofStop && name == "class") {
+      attribute_ = Attribute::kClass;
     } else if (ofStop) {
       property_ = PropertyOf(name);
-      if (property_ == Property::kStopColor || property_ == Property::kStopOpacity) {
+      if (property_ == Property::kStopColor || property_ == Property::kStopOpacity || property_ == Property::kColor) {
         attribute_ = Attribute::kProperty;
       }
     }
@@ -1379,11 +1497,7 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
     return;
   }
   if (name == "style") {
-    attribute_ = Attribute::kStyle;
-    nameSize_ = 0;
-    nameTooLong_ = false;
-    inDeclarationValue_ = false;
-    brackets_ = 0;
+    BeginStyle();
     return;
   }
   if (name == "transform") {
@@ -1471,9 +1585,9 @@ SvgRenderer::Property SvgRenderer::PropertyOf(std::string_view name) noexcept {
       {.name = "mask", .property = Property::kMask},
       {.name = "filter", .property = Property::kFilter},
       {.name = "marker", .property = Property::kMarker},
-      {.name = "marker-start", .property = Property::kMarker},
-      {.name = "marker-mid", .property = Property::kMarker},
-      {.name = "marker-end", .property = Property::kMarker},
+      {.name = "marker-start", .property = Property::kMarkerStart},
+      {.name = "marker-mid", .property = Property::kMarkerMid},
+      {.name = "marker-end", .property = Property::kMarkerEnd},
       {.name = "overflow", .property = Property::kOverflow},
       {.name = "stop-color", .property = Property::kStopColor},
       {.name = "stop-opacity", .property = Property::kStopOpacity},
@@ -1533,6 +1647,11 @@ void SvgRenderer::EndAttribute() noexcept {
     return;
   }
   if (attribute == Attribute::kStyle) {
+    if (styleComment_ == StyleComment::kSlash) {
+      // The value ended with a `/` that began no comment.
+      styleComment_ = StyleComment::kNone;
+      TakeStyleByte('/');
+    }
     EndDeclaration();
     return;
   }
@@ -1656,33 +1775,110 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
   }
 }
 
+// What "revert" stands for: the value a property has where the file styles
+// nothing. A property that SVG inherits takes its parent's value, and any other
+// its initial value, except the `overflow` of a nested `svg`, which browsers
+// clip unless the file specifies otherwise.
+std::string_view SvgRenderer::Reverted(Property property, bool innerSvg) noexcept {
+  switch (property) {
+    case Property::kOpacity:
+    case Property::kStopOpacity:
+      return "1";
+    case Property::kStopColor:
+      return "black";
+    case Property::kDisplay:
+      return "inline";
+    case Property::kClipPath:
+    case Property::kMask:
+    case Property::kFilter:
+      return "none";
+    case Property::kOverflow:
+      return innerSvg ? "hidden" : "visible";
+    default:
+      return "inherit";
+  }
+}
+
 void SvgRenderer::SetProperty(Property property, std::string_view value, bool fromStyle) noexcept {
   // A property set in `style` overrides the same property set as an attribute,
   // whichever comes first in the tag.
-  const std::uint32_t bit = std::uint32_t{1} << unsigned{std::to_underlying(property)};
-  if (fromStyle) {
-    fromStyle_ |= bit;
-  } else if ((fromStyle_ & bit) != 0) {
-    return;
+  std::uint32_t bit =
+      property == Property::kMarker
+          ? PropertyBit(Property::kMarkerStart) | PropertyBit(Property::kMarkerMid) | PropertyBit(Property::kMarkerEnd)
+          : PropertyBit(property);
+  if (!fromStyle) {
+    bit &= ~fromStyle_;
+    if (bit == 0) {
+      return;
+    }
   }
   value = WithoutImportant(value);
-  const Level& parent = Parent();
+  // Restore just this property from before the style attribute. A rule or
+  // attribute still to come can then set it as usual.
+  const bool restore = core::SameButForCase(value, "revert-layer");
+  if (restore) {
+    if (!fromStyle || (fromStyle_ & bit) == 0) {
+      return;
+    }
+    fromStyle_ &= ~bit;
+    fromStyle = false;
+    // The same code that copies a property from its parent can copy it
+    // from the values saved at the start of the attribute.
+    value = "inherit";
+  } else if (core::SameButForCase(value, "revert")) {
+    value = Reverted(property, isInnerSvg_);
+  }
+  const Level& parent = restore ? beforeStyle_.level : Parent();
   const bool inherit = core::SameButForCase(value, "inherit");
   const bool none = core::SameButForCase(value, "none");
   if (paintElement_ == PaintElement::kStop) {
-    // A gradient's stop specifies only its color and its opacity.
-    if (property == Property::kStopColor && !inherit) {
-      if (core::SameButForCase(value, "currentcolor")) {
-        stopGray_ = 0;
-        stopAlpha_ = 255;
-      } else if (!ParseSvgColour(value, stopGray_, stopAlpha_)) {
-        Note(SvgLeftOut::kBadValue);
+    // A gradient's stop specifies only its color and its opacity, and the
+    // `color` that "currentColor" refers to. AddStop() chooses between the two
+    // colors, so the stop's attributes may come in any order. An explicit
+    // inherit must undo any value already set by an attribute. The renderer
+    // reads only color from the enclosing group.
+    bool read = true;
+    if (property == Property::kStopColor) {
+      if (restore) {
+        stopStyle_.isCurrent = beforeStyle_.stop.isCurrent;
+        stopStyle_.gray = beforeStyle_.stop.gray;
+        stopStyle_.alpha = beforeStyle_.stop.alpha;
+      } else if (inherit) {
+        stopStyle_.isCurrent = false;
+        stopStyle_.gray = 0;
+        stopStyle_.alpha = 255;
+      } else if (core::SameButForCase(value, "currentcolor")) {
+        stopStyle_.isCurrent = true;
+      } else if (ParseSvgColour(value, stopStyle_.gray, stopStyle_.alpha)) {
+        stopStyle_.isCurrent = false;
+      } else {
+        read = false;
       }
-    } else if (property == Property::kStopOpacity && !inherit && !ParseSvgOpacity(value, stopOpacity_)) {
+    } else if (property == Property::kStopOpacity) {
+      if (inherit) {
+        stopStyle_.opacity = restore ? beforeStyle_.stop.opacity : 255;
+      } else {
+        read = ParseSvgOpacity(value, stopStyle_.opacity);
+      }
+    } else if (property == Property::kColor) {
+      if (inherit || core::SameButForCase(value, "currentcolor")) {
+        stopStyle_.color = restore ? beforeStyle_.stop.color : parent.color;
+        stopStyle_.colorAlpha = restore ? beforeStyle_.stop.colorAlpha : parent.colorAlpha;
+      } else {
+        read = ParseSvgColour(value, stopStyle_.color, stopStyle_.colorAlpha);
+      }
+    }
+    if (!read) {
       Note(SvgLeftOut::kBadValue);
+    } else if (fromStyle) {
+      fromStyle_ |= bit;
     }
     return;
   }
+  // A value that is not valid leaves the property as it was: the renderer
+  // ignores the declaration, as CSS does, so one written in `style` does not
+  // hide the attribute or the rule that sets the same property.
+  bool ignored = false;
   switch (property) {
     case Property::kNone:
     case Property::kStopColor:
@@ -1691,11 +1887,12 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
     case Property::kFill: {
       SvgPaint paint;
       if (!ParseSvgPaint(value, paint)) {
-        Note(SvgLeftOut::kBadValue);
+        ignored = true;
       } else if (paint.kind == SvgPaint::Kind::kInherit) {
         pending_.fill = parent.fill;
         pending_.gradient = parent.gradient;
-        fillNameSize_ = 0;
+        fillNameSize_ = restore ? beforeStyle_.fillNameSize : 0;
+        std::copy_n(beforeStyle_.fillName.begin(), fillNameSize_, fillName_.begin());
       } else {
         pending_.fill = paint;
         pending_.gradient = 0;
@@ -1714,43 +1911,65 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       } else if (core::SameButForCase(value, "nonzero")) {
         pending_.evenOdd = false;
       } else {
-        Note(SvgLeftOut::kBadValue);
+        ignored = true;
       }
       break;
     case Property::kFillOpacity:
       if (inherit) {
         pending_.fillOpacity = parent.fillOpacity;
-      } else if (!ParseSvgOpacity(value, pending_.fillOpacity)) {
-        Note(SvgLeftOut::kBadValue);
+      } else {
+        ignored = !ParseSvgOpacity(value, pending_.fillOpacity);
       }
       break;
     case Property::kOpacity:
-      if (!inherit && !ParseSvgOpacity(value, ownOpacity_)) {
-        Note(SvgLeftOut::kBadValue);
+      if (inherit) {
+        pending_.ownOpacity = parent.ownOpacity;
+      } else {
+        ignored = !ParseSvgOpacity(value, pending_.ownOpacity);
       }
       break;
     case Property::kColor:
-      if (inherit) {
+      if (inherit || core::SameButForCase(value, "currentcolor")) {
         pending_.color = parent.color;
         pending_.colorAlpha = parent.colorAlpha;
-      } else if (!ParseSvgColour(value, pending_.color, pending_.colorAlpha)) {
-        Note(SvgLeftOut::kBadValue);
+      } else {
+        ignored = !ParseSvgColour(value, pending_.color, pending_.colorAlpha);
       }
       break;
     case Property::kDisplay:
-      displayNone_ = none;
+      if (inherit) {
+        pending_.display = parent.display;
+      } else if (none) {
+        pending_.display = Display::kNone;
+      } else if (core::SameButForCase(value, "contents")) {
+        pending_.display = Display::kContents;
+      } else if (ShowsElement(value)) {
+        pending_.display = Display::kShown;
+      } else {
+        ignored = true;
+      }
+      // CSS Display, Appendix B. A shape has no children to show in its
+      // place, and the outer svg itself establishes the rendering context.
+      if (pending_.display == Display::kContents && element_ != Element::kGroup && element_ != Element::kUse &&
+          !isInnerSvg_) {
+        pending_.display = Display::kNone;
+      }
       break;
     case Property::kVisibility:
-      if (inherit) {
+      if (inherit || core::SameButForCase(value, "unset")) {
         pending_.hidden = parent.hidden;
+      } else if (core::SameButForCase(value, "visible") || core::SameButForCase(value, "initial")) {
+        pending_.hidden = false;
+      } else if (core::SameButForCase(value, "hidden") || core::SameButForCase(value, "collapse")) {
+        pending_.hidden = true;
       } else {
-        pending_.hidden = core::SameButForCase(value, "hidden") || core::SameButForCase(value, "collapse");
+        ignored = true;
       }
       break;
     case Property::kStroke: {
       SvgPaint paint;
       if (!ParseSvgPaint(value, paint)) {
-        Note(SvgLeftOut::kBadValue);
+        ignored = true;
       } else if (paint.kind == SvgPaint::Kind::kInherit) {
         pending_.stroke = parent.stroke;
       } else {
@@ -1765,38 +1984,40 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
     case Property::kMiterLimit:
     case Property::kDashArray:
     case Property::kDashOffset:
-      SetStrokeProperty(property, value, inherit);
+      ignored = !SetStrokeProperty(property, value, inherit, parent);
       break;
     case Property::kClipPath:
-      if (!none) {
-        Note(SvgLeftOut::kClip);
-      }
-      break;
     case Property::kMask:
-      if (!none) {
-        Note(SvgLeftOut::kMask);
-      }
-      break;
     case Property::kFilter:
-      if (!none) {
-        Note(SvgLeftOut::kFilter);
-      }
-      break;
     case Property::kMarker:
-      if (!none) {
-        Note(SvgLeftOut::kMarker);
+    case Property::kMarkerStart:
+    case Property::kMarkerMid:
+    case Property::kMarkerEnd:
+      // If inherited, the renderer already reported it on the parent.
+      effects_ &= ~bit;
+      if (restore) {
+        effects_ |= beforeStyle_.effects & bit;
+      } else if (!none && !inherit) {
+        effects_ |= bit;
       }
       break;
     case Property::kOverflow:
-      // Whether a nested `svg` lets its contents show beyond its edges. It does
-      // not, unless this property is "visible" or "auto".
-      overflows_ = core::SameButForCase(value, "visible") || core::SameButForCase(value, "auto");
+      if (inherit) {
+        pending_.overflows = parent.overflows;
+      } else {
+        ignored = !ReadOverflow(value, pending_.overflows);
+      }
       break;
+  }
+  if (ignored) {
+    Note(SvgLeftOut::kBadValue);
+  } else if (fromStyle) {
+    fromStyle_ |= bit;
   }
 }
 
-void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, bool inherit) noexcept {
-  const Level& parent = Parent();
+bool SvgRenderer::SetStrokeProperty(Property property, std::string_view value, bool inherit,
+                                    const Level& parent) noexcept {
   StrokeStyle& style = pending_.strokeStyle;
   // A percentage of a width or of a length along the stroke refers to the
   // diagonal divided by the square root of two, as a radius's does.
@@ -1804,6 +2025,9 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
   const auto down = static_cast<std::uint64_t>(std::max<Fixed>(parent.viewHeight, 0));
   const auto whole = static_cast<Fixed>(SquareRoot(((across * across) + (down * down)) / 2));
   bool clamped = false;
+  // A value that is not valid, and leaves the style as it was. A list of
+  // dashes that is not valid does not: it makes the stroke solid (`bad`).
+  bool ignored = false;
   bool bad = false;
   switch (property) {
     case Property::kStrokeWidth: {
@@ -1813,7 +2037,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (ParseSvgLength(value, width, clamped) && width.value >= 0) {
         style.width = LengthIn(width, whole, clamped);
       } else {
-        bad = true;
+        ignored = true;
       }
       break;
     }
@@ -1821,7 +2045,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       if (inherit) {
         pending_.strokeOpacity = parent.strokeOpacity;
       } else {
-        bad = !ParseSvgOpacity(value, pending_.strokeOpacity);
+        ignored = !ParseSvgOpacity(value, pending_.strokeOpacity);
       }
       break;
     case Property::kStrokeJoin:
@@ -1836,7 +2060,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (core::SameButForCase(value, "bevel")) {
         style.join = StrokeJoin::kBevel;
       } else {
-        bad = true;
+        ignored = true;
       }
       break;
     case Property::kStrokeCap:
@@ -1849,7 +2073,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (core::SameButForCase(value, "square")) {
         style.cap = StrokeCap::kSquare;
       } else {
-        bad = true;
+        ignored = true;
       }
       break;
     case Property::kMiterLimit: {
@@ -1861,7 +2085,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (ScanNumber(text, at, limit, clamped) && at == text.size() && limit >= kNumberOne) {
         style.miterLimit = FixedOf(limit, clamped);
       } else {
-        bad = true;
+        ignored = true;
       }
       break;
     }
@@ -1895,7 +2119,7 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (ParseSvgLength(value, offset, clamped)) {
         style.dashOffset = LengthIn(offset, whole, clamped);
       } else {
-        bad = true;
+        ignored = true;
       }
       break;
     }
@@ -1908,52 +2132,125 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
   if (clamped) {
     Note(SvgLeftOut::kHeldNumber);
   }
+  return !ignored;
+}
+
+void SvgRenderer::BeginStyle() noexcept {
+  if (paintElement_ == PaintElement::kStop) {
+    beforeStyle_.stop = stopStyle_;
+  } else {
+    beforeStyle_.level = pending_;
+    beforeStyle_.fillNameSize = fillNameSize_;
+    std::copy_n(fillName_.begin(), fillNameSize_, beforeStyle_.fillName.begin());
+    beforeStyle_.effects = effects_;
+  }
+  attribute_ = Attribute::kStyle;
+  nameSize_ = 0;
+  invalidName_ = false;
+  inDeclarationValue_ = false;
+  brackets_ = 0;
+  styleComment_ = StyleComment::kNone;
+  styleString_ = SvgCssString();
 }
 
 // `style` is a list of "name: value" declarations separated by semicolons. The
 // renderer parses it as it arrives: the name of the current declaration is in
-// `name_`, and its value collects in `value_`.
+// `name_`, and its value collects in `value_`. It leaves out a comment,
+// `/* ... */`, outside quoted strings.
 void SvgRenderer::TakeStyle(std::string_view piece) noexcept {
   for (const char c : piece) {
-    if (!inDeclarationValue_) {
-      if (c == ':') {
-        inDeclarationValue_ = true;
-        valueSize_ = 0;
-        valueTooLong_ = false;
-        brackets_ = 0;
-      } else if (c == ';') {
-        nameSize_ = 0;
-        nameTooLong_ = false;
-      } else if (!IsSvgSpace(c)) {
-        if (nameSize_ < name_.size()) {
-          name_[nameSize_] = c;
-          ++nameSize_;
-        } else {
-          nameTooLong_ = true;
+    switch (styleComment_) {
+      case StyleComment::kAfter:
+        // A comment can separate two tokens even without whitespace.
+        styleComment_ = StyleComment::kNone;
+        if (!inDeclarationValue_) {
+          nameEnded_ = nameSize_ != 0;
+        } else if (valueSize_ > 0 && !IsSvgSpace(value_[valueSize_ - 1]) && !IsSvgSpace(c) && c != ';') {
+          TakeStyleByte(' ');
         }
+        [[fallthrough]];
+      case StyleComment::kNone:
+        if (c == '/' && !styleString_.Open()) {
+          // It may begin a comment: the next byte decides.
+          styleComment_ = StyleComment::kSlash;
+        } else {
+          TakeStyleByte(c);
+        }
+        break;
+      case StyleComment::kSlash:
+        if (c == '*') {
+          styleComment_ = StyleComment::kInside;
+        } else {
+          TakeStyleByte('/');
+          if (c != '/') {
+            styleComment_ = StyleComment::kNone;
+            TakeStyleByte(c);
+          }
+        }
+        break;
+      case StyleComment::kInside:
+        if (c == '*') {
+          styleComment_ = StyleComment::kStar;
+        }
+        break;
+      case StyleComment::kStar:
+        if (c == '/') {
+          styleComment_ = StyleComment::kAfter;
+        } else if (c != '*') {
+          styleComment_ = StyleComment::kInside;
+        }
+        break;
+    }
+  }
+}
+
+void SvgRenderer::TakeStyleByte(char c) noexcept {
+  if (!inDeclarationValue_) {
+    if (c == ':') {
+      inDeclarationValue_ = true;
+      valueSize_ = 0;
+      valueTooLong_ = false;
+      brackets_ = 0;
+    } else if (c == ';') {
+      nameSize_ = 0;
+      invalidName_ = false;
+    } else if (IsSvgSpace(c)) {
+      nameEnded_ = nameSize_ != 0;
+    } else {
+      if (nameSize_ != 0 && nameEnded_) {
+        invalidName_ = true;
       }
+      nameEnded_ = false;
+      if (nameSize_ < name_.size()) {
+        // In lowercase: CSS treats a property's name the same in any case.
+        name_[nameSize_] = core::AsciiLower(c);
+        ++nameSize_;
+      } else {
+        invalidName_ = true;
+      }
+    }
+  } else {
+    if (styleString_.Take(c)) {
+      // Keep the string as written, including semicolons and parentheses.
     } else if (c == ';' && brackets_ == 0) {
       EndDeclaration();
+      return;
+    } else if (c == '(' && brackets_ < UINT8_MAX) {
+      ++brackets_;
+    } else if (c == ')' && brackets_ > 0) {
+      --brackets_;
+    }
+    if (valueSize_ < value_.size()) {
+      value_[valueSize_] = c;
+      ++valueSize_;
     } else {
-      // A semicolon inside parentheses, as in the URL of a picture, does not
-      // end the value.
-      if (c == '(' && brackets_ < UINT8_MAX) {
-        ++brackets_;
-      } else if (c == ')' && brackets_ > 0) {
-        --brackets_;
-      }
-      if (valueSize_ < value_.size()) {
-        value_[valueSize_] = c;
-        ++valueSize_;
-      } else {
-        valueTooLong_ = true;
-      }
+      valueTooLong_ = true;
     }
   }
 }
 
 void SvgRenderer::EndDeclaration() noexcept {
-  if (inDeclarationValue_ && !nameTooLong_) {
+  if (inDeclarationValue_ && !invalidName_) {
     const Property property = PropertyOf({name_.data(), nameSize_});
     if (property != Property::kNone && valueTooLong_) {
       Note(SvgLeftOut::kBadValue);
@@ -1962,7 +2259,7 @@ void SvgRenderer::EndDeclaration() noexcept {
     }
   }
   nameSize_ = 0;
-  nameTooLong_ = false;
+  invalidName_ = false;
   inDeclarationValue_ = false;
   valueSize_ = 0;
   valueTooLong_ = false;
@@ -2007,12 +2304,33 @@ bool SvgRenderer::Opened(bool empty) noexcept {
       ++report_.looked;
       looked = true;
     }
+    if ((effects_ & PropertyBit(Property::kClipPath)) != 0) {
+      Note(SvgLeftOut::kClip);
+    }
+    if ((effects_ & PropertyBit(Property::kMask)) != 0) {
+      Note(SvgLeftOut::kMask);
+    }
+    if ((effects_ & PropertyBit(Property::kFilter)) != 0) {
+      Note(SvgLeftOut::kFilter);
+    }
+    if ((effects_ & (PropertyBit(Property::kMarkerStart) | PropertyBit(Property::kMarkerMid) |
+                     PropertyBit(Property::kMarkerEnd))) != 0) {
+      Note(SvgLeftOut::kMarker);
+    }
     if (element_ != Element::kSvg && element_ != Element::kGroup && element_ != Element::kUse) {
       shapeSeen_ = true;
     }
   }
   const PaintElement paint = paintElement_;
   if (paint == PaintElement::kStop) {
+    // A stop is never an element that the renderer draws, so the search above
+    // was not for it: the sheet's rules for its name and its classes are the
+    // one search of this call.
+    if (rules_ > 0) {
+      Style();
+      ++report_.looked;
+      looked = true;
+    }
     AddStop();
   }
   const bool drew = OpenedElement(empty);
@@ -2034,6 +2352,11 @@ bool SvgRenderer::Opened(bool empty) noexcept {
 bool SvgRenderer::OpenedElement(bool empty) noexcept {
   if (firstOfUse_) {
     firstOfUse_ = false;
+    // SVG 2, section 5.4. A symbol instance always has display:inline,
+    // even when the author's style sets display with !important.
+    if (isSymbol_) {
+      pending_.display = Display::kShown;
+    }
     if (element_ == Element::kSvg) {
       if (useHasWidth_) {
         lengths_[kWidth] = useWidth_;
@@ -2075,6 +2398,13 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
     }
     return false;
   }
+  // With display:contents the children keep the inherited paint, but
+  // there is no container to position, transform, clip or fade.
+  if (pending_.display == Display::kContents) {
+    hasTransform_ = false;
+    lengthsSet_ = 0;
+    unreadable_ = false;
+  }
   if (element_ == Element::kUse) {
     return OpenUse(empty);
   }
@@ -2088,8 +2418,8 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
     return drew;
   }
 
-  bool shows = !displayNone_ && !unreadable_;
-  if (element_ == Element::kGroup) {
+  bool shows = pending_.display != Display::kNone && !unreadable_;
+  if (element_ == Element::kGroup || pending_.display == Display::kContents) {
     pending_.matrix = ElementMatrix();
   } else if (isInnerSvg_) {
     // The renderer does not lay out a hidden one, or report what it would clip.
@@ -2097,7 +2427,9 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
   } else {
     shows = OpenRoot() && shows;
   }
-  pending_.opacity = Both(Parent().opacity, ownOpacity_);
+  if (pending_.display != Display::kContents) {
+    pending_.opacity = Both(Parent().opacity, pending_.ownOpacity);
+  }
   if (empty) {
     return false;
   }
@@ -2105,7 +2437,7 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
     skipping_ = 1;
     return false;
   }
-  if (ownOpacity_ != 255) {
+  if (pending_.display != Display::kContents && pending_.ownOpacity != 255) {
     Note(SvgLeftOut::kGroupOpacity);
   }
   if (depth_ == kDeepest) {
@@ -2130,6 +2462,7 @@ bool SvgRenderer::Close() noexcept {
     ruleSize_ = 0;
     settingsAt_ = 0;
     ruleTooLong_ = false;
+    ruleMayStyleStop_ = false;
   }
   if (building_ && skipping_ == gradientSkipping_) {
     looked = EndGradient();
@@ -2262,7 +2595,7 @@ bool SvgRenderer::OpenInnerSvg() noexcept {
   }
   // The renderer clips its contents to its edges, unless its `overflow` is
   // "visible" or "auto".
-  if (!overflows_) {
+  if (!pending_.overflows) {
     BoxIn(space);
   }
   bool clamped = false;
@@ -2292,7 +2625,8 @@ Fixed SvgRenderer::LengthAt(Slot slot, Fixed otherwise) const noexcept {
 // ---- Shapes ----
 
 bool SvgRenderer::Shows(std::uint8_t& gray, std::uint8_t& alpha) const noexcept {
-  if (canvas_ == nullptr || displayNone_ || unreadable_ || lateTransform_ || outlineBad_ || pending_.hidden) {
+  if (canvas_ == nullptr || pending_.display == Display::kNone || unreadable_ || lateTransform_ || outlineBad_ ||
+      pending_.hidden) {
     return false;
   }
   std::uint8_t solid = pending_.fill.alpha;
@@ -2307,13 +2641,13 @@ bool SvgRenderer::Shows(std::uint8_t& gray, std::uint8_t& alpha) const noexcept 
   } else if (pending_.fill.kind != SvgPaint::Kind::kGray) {
     return false;
   }
-  alpha = Both(Both(solid, pending_.fillOpacity), Both(Parent().opacity, ownOpacity_));
+  alpha = Both(Both(solid, pending_.fillOpacity), Both(Parent().opacity, pending_.ownOpacity));
   return alpha != 0;
 }
 
 bool SvgRenderer::StrokeShows(Filling& filling) const noexcept {
-  if (canvas_ == nullptr || displayNone_ || unreadable_ || lateTransform_ || outlineBad_ || pending_.hidden ||
-      pending_.strokeStyle.width <= 0) {
+  if (canvas_ == nullptr || pending_.display == Display::kNone || unreadable_ || lateTransform_ || outlineBad_ ||
+      pending_.hidden || pending_.strokeStyle.width <= 0) {
     return false;
   }
   const SvgPaint& paint = pending_.stroke;
@@ -2327,7 +2661,7 @@ bool SvgRenderer::StrokeShows(Filling& filling) const noexcept {
   }
   filling = {.rule = FillRule::kNonZero,
              .gray = gray,
-             .alpha = Both(Both(solid, pending_.strokeOpacity), Both(Parent().opacity, ownOpacity_)),
+             .alpha = Both(Both(solid, pending_.strokeOpacity), Both(Parent().opacity, pending_.ownOpacity)),
              .boxed = pending_.boxed,
              .boxFrom = pending_.boxFrom,
              .boxTo = pending_.boxTo,
@@ -2339,7 +2673,7 @@ bool SvgRenderer::StrokeShows(Filling& filling) const noexcept {
 }
 
 bool SvgRenderer::DrawShape() noexcept {
-  if (!displayNone_ && !pending_.hidden) {
+  if (pending_.display != Display::kNone && !pending_.hidden) {
     // A stroke painted with a gradient or a pattern: the renderer draws its
     // fallback paint.
     if (pending_.stroke.server && pending_.strokeStyle.width > 0) {

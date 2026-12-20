@@ -77,8 +77,10 @@ struct SvgPaint {
 
 // Parses a color: "#rgb" or "#rrggbb", either with a fourth component for
 // the opacity; "rgb(...)" and "rgba(...)", in whole numbers or percentages;
-// the names of CSS's seventeen basic colors, "grey", "cyan" and "magenta";
-// and "transparent". Returns false if the text is none of those.
+// a color keyword of SVG 1.1 ("steelblue", "lightgrey") or "rebeccapurple",
+// in letters of either case; and "transparent". Returns false if the text is
+// none of those: it does not parse `hsl()` or CSS's other color functions, nor
+// the names of a system's colors.
 [[nodiscard]] bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alpha) noexcept;
 
 // Parses a paint: a color, "none", "currentColor", "inherit", or "url(...)",

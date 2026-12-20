@@ -45,6 +45,18 @@ struct SvgSheetToken {
   std::string_view value;
 };
 
+// Tracks a quoted string across pieces of a style sheet or a style attribute.
+class SvgCssString {
+ public:
+  bool Open() const noexcept { return quote_ != 0; }
+  // True for a byte in the string, including the quotes at either end.
+  bool Take(char c) noexcept;
+
+ private:
+  char quote_ = 0;
+  bool escaped_ = false;
+};
+
 // Parses the text of an SVG file's own style sheet, the contents of a
 // `<style>` element: as much of CSS as the drawings in books use.
 //
@@ -59,13 +71,13 @@ struct SvgSheetToken {
 //
 // The text arrives in pieces of any size, split anywhere. The sheet reader
 // skips comments, and also the `<!--` and `-->` that a sheet may be written
-// inside. A value may contain strings and brackets, and a semicolon inside
-// either does not end the value.
+// inside. A comment between words keeps them separate. A value may contain
+// strings and brackets, and a semicolon inside either does not end the value.
 //
 // The sheet reader reports one item per call, and holds no more of the sheet
 // than one rule's selectors and one declaration: kLongestSelectors bytes, and
 // kLongestProperty and kLongestValue. Whatever the text, reading ends with a
-// report of what the sheet reader dropped. The object is 284 bytes on the
+// report of what the sheet reader dropped. The object is 288 bytes on the
 // device.
 class SvgSheetReader {
  public:
@@ -108,9 +120,6 @@ class SvgSheetReader {
   bool EndDeclaration(SvgSheetToken& token) noexcept;
   // Skips a block, `depth` deep, and then reads selectors again.
   void Skip(std::uint32_t depth) noexcept;
-  // Tracks strings, whatever state the sheet reader is in. Returns true if `c`
-  // was inside a string, or began or ended one.
-  bool InString(char c) noexcept;
 
   State state_ = State::kSelectors;
   State resume_ = State::kSelectors;  // The state to return to after skipping.
@@ -118,10 +127,12 @@ class SvgSheetReader {
   // Whether the sheet reader is in a comment or a string, and the byte just
   // before, which may begin or end a comment.
   bool inComment_ = false;
+  bool afterComment_ = false;  // Keep adjacent tokens separate.
+  bool propertyEnded_ = false;
+  bool splitProperty_ = false;
   bool afterSlash_ = false;  // A `/` that may begin a comment, held back.
   bool afterStar_ = false;   // A `*` in a comment that may end it.
-  char quote_ = 0;           // Inside a string with this quote; 0 if not.
-  bool escaped_ = false;     // After a `\` in a string.
+  SvgCssString string_;
   std::uint32_t depth_ = 0;  // Blocks open while skipping.
   std::uint8_t brackets_ = 0;
   bool ruleEnded_ = false;  // The `}` of a rule has arrived, and the sheet reader has yet to report the rule's end.

@@ -29,6 +29,10 @@ BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexc
   if (edge_ == Edge::kNone || !core::IsFinger(event.kind)) {
     return {};
   }
+  if (event.kind == core::InputEventKind::kTouchCancel) {
+    CancelEdge();
+    return {.consumed = true, .press = std::nullopt};
+  }
   if (event.kind == core::InputEventKind::kTouch) {
     const bool tap = edge_ == Edge::kLanded;
     CancelEdge();
@@ -53,6 +57,12 @@ BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexc
 }
 
 std::optional<BookPress> BookInput::Read(const core::InputEvent& event, bool onPage) noexcept {
+  if (event.kind == core::InputEventKind::kBezelTap) {
+    if (!onPage) {
+      return std::nullopt;
+    }
+    return BookPress{.action = Action::kMenu, .press = {.atUs = event.timeUs}, .bezelTap = true};
+  }
   const bool touch = event.kind == core::InputEventKind::kTouch;
   const Action action = ActionOf(event);
   if (action == Action::kNone && !touch) {
@@ -103,6 +113,9 @@ std::optional<core::InputEvent> BookInput::NextInput() noexcept {
     return std::nullopt;
   }
   const BookPress next = Pop();
+  if (next.bezelTap) {
+    return core::InputEvent{.timeUs = next.press.atUs, .kind = core::InputEventKind::kBezelTap};
+  }
   return core::InputEvent{.timeUs = next.press.atUs,
                           .button = next.press.button,
                           .kind = next.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,

@@ -494,7 +494,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
-  if (touch) {
+  if (touch || (event.kind == core::InputEventKind::kBezelTap && !menu_.IsOpen())) {
     menu_.NoteTouch();
   }
   if (const auto press = input_.Read(event, !recovery_.Down() && !menu_.IsOpen())) {

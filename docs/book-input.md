@@ -12,6 +12,11 @@ The swipe keeps the place and time of the first touch.
 Later moves and the lift produce no further press.
 If a second touch arrives before the first finger has swiped or lifted, the first landing becomes a tap and the second touch still needs handling.
 
+A `kTouchCancel` event discards a pending edge tap and ends a drag at its last accepted value.
+The [A4 and A4 Lite](eegoreada4.md#touch) use it when the controller can no longer follow one finger unambiguously.
+A `kBezelTap` opens the menu from a book page on either model.
+A second bezel tap cannot select a menu item.
+
 The viewer sends events directly to an active control page when the queue is empty and the panel is working.
 Otherwise `Read()` turns a button press or a landing into a `BookPress`.
 Only a landing on the top edge of a reading page waits for a possible swipe.

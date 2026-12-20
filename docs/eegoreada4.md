@@ -6,7 +6,7 @@ One firmware, built as a separate board, runs on both: `tools/idf --board eegore
 Its code is in `hw/eegoreada4`.
 
 The firmware drives the panel, the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports and the fonts partition.
-Both models support [single-finger touch](#touch) alongside the three keys.
+Both models support [single-finger touch and the Home sensor](#touch) alongside the three keys.
 
 The maker publishes no schematic.
 The pins and parts in this document are those of FreeInk's notes on the A4, checked against what the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite (`THIRD_PARTY.md`).
@@ -78,30 +78,40 @@ tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
 
 The [usual setup for fonts and books](book-viewer.md) still applies.
 
-The build downloads `gslx680-a4-v0.1.0.tar.gz` from [gslx680-lab v0.1.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.1.0) through the shared download cache.
-It verifies the archive, assembles `recovery5.s` and packs the instructions into twelve pages (`app/firmware/pack_gslx680.py`).
-The build checks the SHA-256 hash of the 1,548 packed bytes against the program tested on the Lite (`app/firmware/gslx680.cmake`).
+The build downloads `gslx680-a4-v0.2.0.tar.gz` from [gslx680-lab v0.2.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.0) through the shared download cache.
+It verifies the archive, assembles `combined.s` and packs the instructions into 22 pages (`app/firmware/pack_gslx680.py`).
+The build checks the SHA-256 hash of the 2,838 packed bytes against the program tested on both models (`app/firmware/gslx680.cmake`).
 The program goes in the application image.
 No manufacturer backup or separate flash partition is needed.
 
 Keep the screen clear for the first two seconds after startup.
-A separate task resets the GSLX680 on GPIO3 and loads twelve pages into its RAM over the board's I2C bus at 100 kHz.
+A separate task resets the GSLX680 on GPIO3 and loads 22 pages into its RAM over the board's I2C bus at 100 kHz.
 It pauses between half pages so the battery gauge can use the bus.
 The controller collects 32 baseline samples per buffer.
 If a finger was already down, the controller looks for a stable drop over five scans when it lifts and allows other channels to settle one scan later.
 
 GPIO9 signals contact and release.
-The interrupt only wakes the task, which reads matching reports, checks the scan number and program signature, and rechecks an active contact after about 30 ms of silence.
+The driver checks the program signature and waits for the scan counter to advance at startup.
+Each interrupt wakes the task to read one 24-byte report from register `0x80`.
+Matching headers and scan numbers guard against the controller updating the report during the read.
+If those checks fail, the task tries up to four reads in all.
+It rechecks an active contact after about 30 ms of silence in case it missed a release.
 The three keys keep working while touch starts and if it fails.
 A stopped program or three consecutive failed readings end any active contact and disable touch until restart.
 The `touch_failed` counter records a failed task or controller.
 On sleep the task holds the controller in reset.
 
-Try a tap on either side of a page and a downward swipe from the top to open the menu.
-The driver uses the same finger events as the other touch readers.
-It ignores the bezel and maps the upright 640 by 896 sensor grid to thousandths of the page.
+While reading, tap the left third of the page to go back and the rest of the page to go forward.
+Swipe down from the top or tap and release the center of the bottom bezel to open the menu.
+Aim halfway between the visible display and the bottom of the case, where the A4 has its Home mark.
+The Lite senses the same spot without a mark.
+A bezel press opens the menu only if it stays clear of the screen until release.
+
+The program reports up to two screen contacts and Home independently.
+The reader follows one finger and maps the upright 640 by 896 sensor grid to thousandths of the page.
 This mapping is provisional, especially near the edges.
-The driver has had hardware tests only on the Lite.
+If a second finger joins, the ID changes, the controller cancels tracking or a finger slides between the screen and bezel, the reader cancels any pending tap and waits for all contacts to clear.
+Page turns that already started when the first finger landed still finish.
 
 ## Power
 
@@ -189,8 +199,6 @@ A test program timed the two writes with the same code:
 
 ## What the firmware does not drive
 
-- The A4's Home key on the bezel.
-  The Lite has no Home key.
 - The A4's front light.
 - The battery of an older unit ([Two kinds of unit](#two-kinds-of-unit)).
 - The ways of using idle time: the processor stays awake and at full speed.

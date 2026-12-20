@@ -54,6 +54,10 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
       return "touch move";
     case core::InputEventKind::kTouchLift:
       return "touch lift";
+    case core::InputEventKind::kTouchCancel:
+      return "touch cancel";
+    case core::InputEventKind::kBezelTap:
+      return "bezel tap";
   }
   return "?";
 }
@@ -349,13 +353,11 @@ void PowerCheck::Tick() noexcept {
   for (std::size_t i = 0; i < pendingCount_; ++i) {
     const Pending& pending = pending_[i];
     line.Clear();
-    line.Text("t=")
-        .Number(Seconds(pending.seenUs))
-        .Text(" ")
-        .Text(KindName(pending.event.kind))
-        .Text(" ")
-        .Text(ButtonName(pending.event.button))
-        .Text(", received by the loop ")
+    line.Text("t=").Number(Seconds(pending.seenUs)).Text(" ").Text(KindName(pending.event.kind));
+    if (!core::IsFinger(pending.event.kind) && pending.event.kind != core::InputEventKind::kBezelTap) {
+      line.Text(" ").Text(ButtonName(pending.event.button));
+    }
+    line.Text(", received by the loop ")
         .Number(pending.seenUs > pending.event.timeUs ? pending.seenUs - pending.event.timeUs : 0)
         .Text(" us after the reading that first showed it");
     Put(line.View());

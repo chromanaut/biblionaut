@@ -13,14 +13,74 @@ namespace bn::hw {
 namespace {
 
 using Port = Gslx680::Port;
-using Pair = std::array<std::uint8_t, 8>;
-constexpr std::uint32_t kSignature = 0x47534C3D;
+using Burst = std::array<std::uint8_t, 24>;
+constexpr std::uint32_t kSignature = 0x47534C47;
 constexpr std::uint32_t kBaselineScans = 64;
-constexpr std::uint32_t kBezel = 0xFFFFFFFFU;
+constexpr std::uint32_t kHome = 0x03A01020;
 
-std::uint32_t Word(const Pair& bytes, std::size_t offset) noexcept {
+std::uint32_t Word(std::span<const std::uint8_t> bytes, std::size_t offset) noexcept {
   return std::uint32_t{bytes[offset]} | (std::uint32_t{bytes[offset + 1]} << 8U) |
          (std::uint32_t{bytes[offset + 2]} << 16U) | (std::uint32_t{bytes[offset + 3]} << 24U);
+}
+
+struct Report {
+  std::uint32_t scan = 0;
+  unsigned count = 0;
+  bool cancel = false;
+  bool home = false;
+  unsigned id = 0;
+  PagePlace place;  // Used only for a single screen contact.
+};
+
+std::optional<Report> Decode(const Burst& bytes) noexcept {
+  const auto header = Word(bytes, 0);
+  Report report;
+  report.scan = Word(bytes, 16);
+  report.count = header & 0xFFU;
+  report.cancel = (header & 0x100U) != 0;
+  if ((header & 0x7E00U) != 0 || report.count > 3) {
+    return std::nullopt;
+  }
+  for (unsigned i = 0; i < 3; ++i) {
+    const auto slot = Word(bytes, 4 + 4 * i);
+    if (i >= report.count) {
+      if (slot != 0) {
+        return std::nullopt;
+      }
+      continue;
+    }
+    if (slot == kHome && i + 1 == report.count) {
+      report.home = true;
+      continue;
+    }
+    // The controller lists ID 1 and/or 2 in order, then optional Home.
+    const auto id = slot >> 28U;
+    const auto x = static_cast<std::uint16_t>(slot);
+    const auto rawX = (slot >> 16U) & 0xFFFU;
+    if (report.cancel || id <= report.id || id > 2 || x < 32 || x > 608 || rawX < 32 || rawX > 864) {
+      return std::nullopt;
+    }
+    report.id = id;
+    constexpr TouchFrame kFrame{.xMax = 640, .yMax = 896};
+    report.place = PlaceOnPage(x, static_cast<std::uint16_t>(896 - rawX), kFrame);
+  }
+  return report;
+}
+
+std::optional<Report> ReadReport(Port& port) noexcept {
+  for (unsigned attempt = 0; attempt < 4; ++attempt) {
+    Burst bytes{};
+    if (!port.Read(0x80, bytes)) {
+      break;
+    }
+    // The publisher invalidates the trailer first and writes the header
+    // last. Retry only if a scan may have changed during the burst.
+    const auto header = Word(bytes, 0);
+    if ((header & 0x8000U) != 0 && header == Word(bytes, 20) && (header >> 16U) == (Word(bytes, 16) & 0xFFFFU)) {
+      return Decode(bytes);
+    }
+  }
+  return std::nullopt;
 }
 
 bool Set(Port& port, std::uint8_t reg, std::uint8_t value, unsigned delayMs) noexcept {
@@ -83,7 +143,7 @@ bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program) noexcept 
   std::uint32_t previous = 0;
   for (unsigned attempt = 0; attempt < 100; ++attempt) {
     port.Wait(20);
-    Pair state{};
+    std::array<std::uint8_t, 8> state{};
     if (!port.Read(0xB0, state)) {
       return false;
     }
@@ -102,13 +162,20 @@ bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program) noexcept 
   return false;
 }
 
+std::optional<core::InputEvent> Gslx680::Cancel(std::uint64_t nowUs) noexcept {
+  home_ = false;
+  waitForClear_ = !failed_;
+  auto event = finger_.Lift(nowUs);
+  if (event) {
+    event->kind = core::InputEventKind::kTouchCancel;
+  }
+  return event;
+}
+
 std::optional<core::InputEvent> Gslx680::Miss(std::uint64_t nowUs) noexcept {
-  // A stalled controller must neither hold a finger forever nor turn the
-  // same finger into a second tap. Leave the keys running on persistent faults.
   if (++failures_ >= 3) {
     failed_ = true;
-    waitForClear_ = false;
-    return finger_.Lift(nowUs);
+    return Cancel(nowUs);
   }
   return std::nullopt;
 }
@@ -117,48 +184,37 @@ std::optional<core::InputEvent> Gslx680::Read(Port& port, std::uint64_t nowUs) n
   if (failed_) {
     return std::nullopt;
   }
-  for (int attempt = 0; attempt < 4; ++attempt) {
-    Pair report{};
-    Pair check{};
-    if (!port.Read(0x80, report) || !port.Read(0x80, check)) {
-      break;
-    }
-    const auto scan = Word(report, 0);
-    if (scan == 0 || report != check) {
-      continue;  // The controller replaced the report between reads.
-    }
-    Pair state{};
-    if (!port.Read(0xB0, state)) {
-      break;
-    }
-    if (Word(state, 0) != kSignature || scan < lastScan_) {
-      failed_ = true;  // The program stopped or restarted.
-      return finger_.Lift(nowUs);
-    }
-    if (Word(state, 4) != scan) {
-      continue;  // Another scan finished while we checked the heartbeat.
-    }
-    if (scan == lastScan_) {
-      break;
-    }
-    const auto point = Word(report, 4);
-    const auto x = static_cast<std::uint16_t>(point >> 16U);
-    const auto y = static_cast<std::uint16_t>(point);
-    if (point != 0 && point != kBezel && (x < 32 || x > 608 || y < 32 || y > 864)) {
-      break;
-    }
-    lastScan_ = scan;
-    failures_ = 0;
-    if (point == 0 || point == kBezel || waitForClear_) {
-      // No Home on the Lite. A slide onto the page from the bezel must
-      // not start a new gesture before the finger actually lifts.
-      waitForClear_ = point != 0;
-      return finger_.Lift(nowUs);
-    }
-    constexpr TouchFrame kFrame{.xMax = 640, .yMax = 896};
-    return finger_.Down(PlaceOnPage(x, y, kFrame), nowUs);
+  const auto report = ReadReport(port);
+  if (!report || report->scan == lastScan_) {
+    return Miss(nowUs);
   }
-  return Miss(nowUs);
+  if (report->scan - lastScan_ >= 0x80000000U) {
+    failed_ = true;  // A restart, allowing for normal counter wrap.
+    return Cancel(nowUs);
+  }
+  lastScan_ = report->scan;
+  failures_ = 0;
+
+  if (!report->cancel && report->count == 0) {
+    waitForClear_ = false;
+    if (home_) {
+      home_ = false;
+      return core::InputEvent{.timeUs = nowUs, .kind = core::InputEventKind::kBezelTap};
+    }
+    return finger_.Lift(nowUs);
+  }
+  // The reader follows one finger. A survivor, a change of ID or a
+  // screen/bezel slide must never start a second gesture before all clear.
+  if (waitForClear_ || report->cancel || report->count != 1 || (home_ && !report->home) ||
+      (finger_.IsDown() && report->id != fingerId_)) {
+    return Cancel(nowUs);
+  }
+  if (report->home) {
+    home_ = true;  // Decide on release so a later slide can still cancel.
+    return std::nullopt;
+  }
+  fingerId_ = report->id;
+  return finger_.Down(report->place, nowUs);
 }
 
 }  // namespace bn::hw

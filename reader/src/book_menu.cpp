@@ -152,6 +152,9 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   // What the reader chose before this press, with an event that came while the
   // panel refreshed.
   Apply();
+  if (press.bezelTap) {
+    return Took::kNothing;  // A queued bezel tap has already reached the menu.
+  }
   if (press.swipe) {
     // A swipe asked for the menu, which is open, so it does nothing more:
     // a second swipe made before the panel showed the menu does not land
@@ -596,9 +599,8 @@ ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action ac
   // A button can move the mark while a finger holds another slider. Keep
   // the row from before Finger() releases it on a lift.
   const auto held = controlPage_.Held();
-  const bool dragging =
-      event.kind == core::InputEventKind::kTouchMove || event.kind == core::InputEventKind::kTouchLift;
   const bool byFinger = core::IsFinger(event.kind);
+  const bool dragging = byFinger && event.kind != core::InputEventKind::kTouch;
   if (byFinger) {
     constexpr std::int32_t kWhole = 1000;
     const std::int32_t x = event.across * std::int32_t{pageWidth_} / kWhole;

@@ -198,7 +198,8 @@ PageIndexStatus PageIndex::Miss() noexcept {
   const std::uint64_t size = std::max(file_.Size(), DirectoryBytes(entry_));
   const std::uint64_t record = ((size + kSector - 1) / kSector) * kSector;
   kept_ = source_->Kept();
-  if (record + ((kept_ + kPerPart - 1) / kPerPart) * kSector > std::numeric_limits<std::uint32_t>::max()) {
+  const std::uint64_t sectors = (kept_ + kPerPart - 1) / kPerPart;
+  if (record + sectors * kSector > std::numeric_limits<std::uint32_t>::max()) {
     return Failed(StorageStatus::kTooBig);
   }
   record_ = static_cast<std::uint32_t>(record);

@@ -468,11 +468,11 @@ bool JpegReader::Byte(std::uint8_t& out) noexcept {
     if (in_.ended || in_.failed) {
       return false;
     }
-    // A read of a file ends where a read of kInputBytes from the file's start
-    // would, so that on a card every read after a place's first is of whole
-    // sectors.
+    // A read of a file ends where a read of the buffer's size from the file's
+    // start would, so that on a card every read after a place's first is of
+    // whole sectors.
     const std::ptrdiff_t read = file_ != nullptr
-                                    ? file_->ReadAt(in_.offset, {in_.data, kInputBytes - (in_.offset % kInputBytes)})
+                                    ? file_->ReadAt(in_.offset, {in_.data, in_.size - (in_.offset % in_.size)})
                                     : source_->Read({in_.data, kInputBytes});
     if (read < 0) {
       in_.failed = true;
@@ -498,6 +498,21 @@ bool JpegReader::Fill(std::span<std::uint8_t> dst) noexcept {
   }
   segmentLeft_ -= std::min(segmentLeft_, dst.size());
   return true;
+}
+
+void JpegReader::ReadThroughRows() noexcept {
+  // Whole sectors, from where the card's driver transfers to directly.
+  const std::size_t before =
+      (kBufferAlignment - (reinterpret_cast<std::uintptr_t>(rowMemory_.data()) % kBufferAlignment)) % kBufferAlignment;
+  if (rowMemory_.size() < before + (2 * kInputBytes)) {
+    return;  // No more room there than in the JPEG reader's own buffer.
+  }
+  // The file from the next byte that the JPEG reader has not yet taken.
+  in_.offset -= static_cast<std::uint32_t>(in_.end - in_.at);
+  in_.at = 0;
+  in_.end = 0;
+  in_.data = rowMemory_.data() + before;
+  in_.size = std::min(kFileBytes, ((rowMemory_.size() - before) / kInputBytes) * kInputBytes);
 }
 
 // ---- Markers and segments ----
@@ -873,6 +888,7 @@ bool JpegReader::ReadFrame(std::uint8_t marker, std::size_t length) noexcept {
     averagesAcross_ = static_cast<std::uint32_t>(averages.across);
     blockRowsPerMcu_ = static_cast<std::uint32_t>(averages.rows);
     recording_ = true;
+    ReadThroughRows();
   }
   stage_ = Stage::kMarker;
   return true;
@@ -1232,12 +1248,25 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
   if (scansLeftOut_ > 0 || scanTotal_ == kMostScans) {
     return leaveOut();
   }
+  // What recording the scan takes at most, each piece begun where its type
+  // must. The scan's buffer, and those of the scans before it, come out of
+  // what is left once the last scan is recorded (StartScans()), so recording
+  // this one must leave the least buffer for each of them.
+  std::size_t needed = sizeof(Scan) + alignof(Scan) + ((scanTotal_ + 1) * kInputBytes) + kBufferAlignment;
+  if (steps_ == nullptr) {
+    needed += sizeof(*steps_) + alignof(std::uint16_t);
+  }
+  for (std::size_t i = 0; i < tableCount; ++i) {
+    needed += recorded_[tables[i]] == nullptr ? sizeof(Huffman) + alignof(Huffman) : 0;
+  }
+  if (scanMemory_.Remaining() < needed) {
+    return leaveOut();
+  }
   if (steps_ == nullptr) {
     steps_ = scanMemory_.Create<std::array<std::uint16_t, 64>>(quantization_[components_[0].table]);
   }
   Scan* scan = scanMemory_.Create<Scan>();
-  const std::span<std::uint8_t> buffer = scanMemory_.AllocateArray<std::uint8_t>(kInputBytes);
-  bool room = steps_ != nullptr && scan != nullptr && !buffer.empty();
+  bool room = steps_ != nullptr && scan != nullptr;
   for (std::size_t i = 0; i < tableCount && room; ++i) {
     if (recorded_[tables[i]] == nullptr) {
       recorded_[tables[i]] = scanMemory_.Create<Huffman>(huffman_[tables[i]]);
@@ -1250,7 +1279,6 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
   }
   // The scan's data begins at the next byte that the JPEG reader has not yet
   // taken from its buffer.
-  scan->in.data = buffer.data();
   scan->in.offset = in_.offset - static_cast<std::uint32_t>(in_.end - in_.at);
   scan->count = static_cast<std::uint8_t>(count);
   for (unsigned i = 0; i < count; ++i) {
@@ -1276,6 +1304,17 @@ bool JpegReader::StartScans() noexcept {
   if (!averagesGiven) {
     // The file ended before that scan, or the JPEG reader left it out.
     return Fail(averagesLeftOut_ ? JpegStatus::kNoRoom : JpegStatus::kTruncated);
+  }
+  // The scans share what is left of their room as buffers: whole sectors
+  // each, as many as fit, so that the card is read in few reads.
+  const std::size_t left = scanMemory_.Remaining() - std::min(scanMemory_.Remaining(), kBufferAlignment);
+  const std::size_t each = std::min<std::size_t>(kFileBytes, ((left / scanTotal_) / kInputBytes) * kInputBytes);
+  for (std::uint32_t i = 0; i < scanTotal_; ++i) {
+    scans_[i]->in.data = each == 0 ? nullptr : static_cast<std::uint8_t*>(scanMemory_.Allocate(each, kBufferAlignment));
+    scans_[i]->in.size = each;
+    if (scans_[i]->in.data == nullptr) {
+      return Fail(JpegStatus::kNoRoom);
+    }
   }
   blockSide_ = 8 / std::uint32_t{std::to_underlying(reduction_)};
   blocksAcross_ = (header_.width + 7) / 8;
@@ -1427,16 +1466,21 @@ bool JpegReader::DecodeBlocks() noexcept {
 }
 
 bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexcept {
-  scanned_.fill(0);
+  // The block before this one, of this picture or of the one before it,
+  // left values only up to scannedTo_.
+  std::fill_n(scanned_.begin(), scannedTo_ + 1, 0);
+  scannedTo_ = 0;
   scanned_[0] = averages_[(std::size_t{blockRow} * averagesAcross_) + blockX];
   for (std::uint32_t i = 0; i < scanTotal_; ++i) {
     Scan& scan = *scans_[i];
     if (scan.start == 0) {
       continue;
     }
-    // A block that a scan of first bits has no coefficient for needs none of
-    // the scan's data.
-    if (scan.high == 0 && scan.endOfBand > 0 && scan.restartInterval == 0) {
+    // A block needs none of a scan's data while the scan has no further
+    // coefficient for it: none at all of a scan of first bits, and none of a
+    // scan that refines if the block has no value yet in the scan's range,
+    // since such a scan then holds a bit only for each value.
+    if (scan.endOfBand > 0 && scan.restartInterval == 0 && (scan.high == 0 || scannedTo_ < scan.start)) {
       --scan.endOfBand;
       continue;
     }
@@ -1451,7 +1495,7 @@ bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexc
   acSeen_ = false;
   lastAcross_ = 0;
   lastDown_ = 0;
-  for (std::size_t k = 1; k < 64; ++k) {
+  for (std::size_t k = 1; k <= scannedTo_; ++k) {
     if (scanned_[k] != 0) {
       const std::uint8_t at = kNatural[k];
       block_[at] = Clamp(std::int64_t{scanned_[k]} * (*steps_)[k], kMostCoefficient);
@@ -1497,6 +1541,7 @@ bool JpegReader::DecodeFirstBits(Scan& scan) noexcept {
       return false;
     }
     scanned_[k] = ReceiveExtend(bits) * static_cast<std::int32_t>(1U << scan.low);
+    scannedTo_ = std::max(scannedTo_, k);
     ++k;
   }
   return true;
@@ -1542,8 +1587,13 @@ bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
         break;
       }
       // Passes `run` coefficients that have no value, and refines each one
-      // that has a value on the way to the next one that has none.
+      // that has a value on the way to the next one that has none. After the
+      // block's last value, every coefficient has none.
       for (; k <= scan.end; ++k) {
+        if (k > scannedTo_) {
+          k += run;
+          break;
+        }
         if (scanned_[k] != 0) {
           refine(scanned_[k]);
         } else if (run == 0) {
@@ -1557,11 +1607,13 @@ bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
           return false;
         }
         scanned_[k] = fresh;
+        scannedTo_ = std::max(scannedTo_, k);
       }
     }
   }
   if (scan.endOfBand > 0) {
-    for (; k <= scan.end; ++k) {
+    const std::uint32_t last = std::min<std::uint32_t>(scan.end, scannedTo_);
+    for (; k <= last; ++k) {
       if (scanned_[k] != 0) {
         refine(scanned_[k]);
       }

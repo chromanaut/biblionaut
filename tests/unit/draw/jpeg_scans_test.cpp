@@ -324,6 +324,11 @@ TEST(JpegScans, ReadsScansInOtherOrdersAndDivisions) {
       Progressive(
           {{{0, 1, 2}, 0, 0, 0, 0}, {{0}, 33, 63, 0, 1}, {{0}, 2, 32, 0, 1}, {{0}, 1, 1, 0, 0}, {{0}, 2, 63, 1, 0}}),
       "high frequencies first");
+  // A scan that refines the low frequencies alone, in blocks that have
+  // values past them.
+  ExpectTheBaselineRows(
+      picture, Progressive({{{0, 1, 2}, 0, 0, 0, 0}, {{0}, 1, 5, 0, 1}, {{0}, 6, 63, 0, 0}, {{0}, 1, 5, 1, 0}}),
+      "a refined band below another");
   // Averages alone: every other coefficient is 0.
   JpegPicture flat = picture;
   for (auto& blocks : flat.blocks) {
@@ -683,44 +688,217 @@ TEST(JpegScans, ReportsAFileThatFailsWhereverItFails) {
   }
 }
 
-TEST(JpegScans, ReadsEachPlaceOfAFileInWholeBlocksAfterItsFirstRead) {
-  std::mt19937 random = Repeatable(25);
-  const JpegPicture picture = RandomPicture(random, 200, 120, Colour(2, 2));
-  const Bytes file = JpegFile(picture, Progressive(JpegUsualScans(picture)));
-  ASSERT_GT(file.size(), 4 * JpegReader::kInputBytes);
-
-  // A store that records where each read begins and how long it is.
-  class Recording final : public bn::core::ByteStore {
-   public:
-    explicit Recording(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
-    [[nodiscard]] std::ptrdiff_t ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept override {
-      reads.emplace_back(offset, dst.size());
-      const std::size_t count = offset < bytes_.size() ? std::min(dst.size(), bytes_.size() - offset) : 0;
-      std::copy_n(bytes_.begin() + offset, count, dst.begin());
-      return static_cast<std::ptrdiff_t>(count);
-    }
-    std::vector<std::pair<std::uint32_t, std::size_t>> reads;
-
-   private:
-    std::span<const std::uint8_t> bytes_;
+// A store that records where each read begins, how long it is, and the
+// memory it reads into.
+class RecordingStore final : public bn::core::ByteStore {
+ public:
+  struct Read {
+    std::uint32_t offset = 0;
+    std::size_t size = 0;
+    const std::uint8_t* memory = nullptr;
   };
-  Recording store(file);
-  Bytes rows(static_cast<std::size_t>(JpegReader::RowBytesFor(HeaderOf(file), JpegReduction::kNone, JpegScans::kAll)));
-  Bytes scanMemory(65536);
-  JpegReader reader(rows, scanMemory);
-  Rows sink;
-  sink.width = 200;
-  ASSERT_EQ(reader.Read(store, &sink), JpegStatus::kOk);
-  // Every read ends where a block of the file ends, so on a card every read
-  // but a place's first is of whole sectors.
-  std::size_t wholeBlocks = 0;
-  for (const auto& [offset, size] : store.reads) {
-    EXPECT_LE(size, JpegReader::kInputBytes);
-    EXPECT_EQ((offset + size) % JpegReader::kInputBytes, 0U) << offset;
-    wholeBlocks += offset % JpegReader::kInputBytes == 0 ? 1U : 0U;
+
+  explicit RecordingStore(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
+
+  [[nodiscard]] std::ptrdiff_t ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept override {
+    reads.push_back({offset, dst.size(), dst.data()});
+    const std::size_t count = offset < bytes_.size() ? std::min(dst.size(), bytes_.size() - offset) : 0;
+    std::copy_n(bytes_.begin() + offset, count, dst.begin());
+    return static_cast<std::ptrdiff_t>(count);
   }
-  // All but the first read of each scan: seven scans hold Y.
-  EXPECT_GE(wholeBlocks + 7, store.reads.size());
+
+  // The reads of the scans: those from the first that begins before the
+  // end of the read before it. Until then the JPEG reader reads the file
+  // from its start to its end.
+  std::span<const Read> OfScans() const {
+    for (std::size_t i = 1; i < reads.size(); ++i) {
+      if (reads[i].offset < reads[i - 1].offset + reads[i - 1].size &&
+          reads[i - 1].offset + reads[i - 1].size >= bytes_.size()) {
+        return std::span(reads).subspan(i);
+      }
+    }
+    return {};
+  }
+  std::span<const Read> BeforeScans() const { return std::span(reads).first(reads.size() - OfScans().size()); }
+
+  std::vector<Read> reads;
+
+ private:
+  std::span<const std::uint8_t> bytes_;
+};
+
+// What a file's reads look like when the JPEG reader has read it with rows
+// in `rows` and scans in `scans`.
+struct Recorded {
+  JpegStatus status = JpegStatus::kOk;
+  std::uint32_t decoded = 0;
+  Bytes pixels;
+  std::vector<RecordingStore::Read> beforeScans;
+  std::vector<RecordingStore::Read> ofScans;
+};
+
+Recorded ReadRecorded(std::span<const std::uint8_t> file, std::span<std::uint8_t> rows, std::span<std::uint8_t> scans,
+                      JpegReduction reduction = JpegReduction::kNone) {
+  RecordingStore store(file);
+  JpegReader reader(rows, scans);
+  Rows sink;
+  sink.width = JpegReader::WidthAt(HeaderOf(file), reduction, JpegScans::kAll);
+  Recorded recorded;
+  recorded.status = reader.Read(store, &sink, reduction);
+  recorded.decoded = reader.ScansRecorded();
+  recorded.pixels = sink.pixels;
+  recorded.beforeScans.assign(store.BeforeScans().begin(), store.BeforeScans().end());
+  recorded.ofScans.assign(store.OfScans().begin(), store.OfScans().end());
+  return recorded;
+}
+
+std::size_t LongestOf(std::span<const RecordingStore::Read> reads) {
+  std::size_t longest = 0;
+  for (const RecordingStore::Read& read : reads) {
+    longest = std::max(longest, read.size);
+  }
+  return longest;
+}
+
+TEST(JpegScans, ReadsAFileInWholeSectorsSeveralAtATime) {
+  std::mt19937 random = Repeatable(25);
+  const JpegPicture picture = RandomPicture(random, 400, 300, Colour(2, 2));
+  const std::vector<JpegScan> scans = JpegUsualScans(picture);
+  const Bytes file = JpegFile(picture, Progressive(scans));
+  ASSERT_GT(file.size(), 8 * JpegReader::kFileBytes);
+  Bytes rows(static_cast<std::size_t>(JpegReader::RowBytesFor(HeaderOf(file), JpegReduction::kNone, JpegScans::kAll)));
+  ASSERT_GE(rows.size(), JpegReader::kFileBytes + 4);
+  Bytes scanMemory(65536);
+  const Recorded recorded = ReadRecorded(file, rows, scanMemory);
+  ASSERT_EQ(recorded.status, JpegStatus::kOk);
+  ASSERT_EQ(recorded.decoded, WithGray(scans));
+
+  // Every read ends where a sector of the file ends, so on a card every read
+  // of a place but the first is of whole sectors. The JPEG reader begins
+  // partway through a sector once where it goes on through the rows' room,
+  // and once for each scan.
+  const auto check = [](std::span<const RecordingStore::Read> reads, std::size_t partWay) {
+    std::size_t begunPartWay = 0;
+    for (const RecordingStore::Read& read : reads) {
+      EXPECT_LE(read.size, JpegReader::kFileBytes) << read.offset;
+      EXPECT_EQ((read.offset + read.size) % JpegReader::kInputBytes, 0U) << read.offset;
+      begunPartWay += read.offset % JpegReader::kInputBytes == 0 ? 0U : 1U;
+    }
+    EXPECT_LE(begunPartWay, partWay);
+  };
+  check(recorded.beforeScans, 1);
+  check(recorded.ofScans, recorded.decoded);
+  // With room, it reads the most that it reads at a time, both ways.
+  EXPECT_EQ(LongestOf(recorded.beforeScans), JpegReader::kFileBytes);
+  EXPECT_EQ(LongestOf(recorded.ofScans), JpegReader::kFileBytes);
+  // So it reads the file twice over in few reads: the file once to find the
+  // scans, and then the scans that hold Y.
+  EXPECT_LT(recorded.beforeScans.size() + recorded.ofScans.size(), (2 * file.size() / JpegReader::kFileBytes) + 16);
+}
+
+TEST(JpegScans, SharesTheRoomThatIsLeftAmongItsScansAsBuffers) {
+  std::mt19937 random = Repeatable(31);
+  const JpegPicture picture = RandomPicture(random, 320, 200, Colour(2, 2));
+  const std::vector<JpegScan> scans = JpegUsualScans(picture);
+  const std::uint32_t all = WithGray(scans);
+  const Bytes file = JpegFile(picture, Progressive(scans));
+  const JpegHeader header = HeaderOf(file);
+  Bytes rows(static_cast<std::size_t>(JpegReader::RowBytesFor(header, JpegReduction::kNone, JpegScans::kAll)));
+  Bytes ample(65536);
+  const Recorded whole = ReadRecorded(file, rows, ample);
+  ASSERT_EQ(whole.status, JpegStatus::kOk);
+  ASSERT_EQ(whole.decoded, all);
+
+  // From the least room up, a sector more at a time. Once the JPEG reader
+  // decodes every scan, each sector more for each scan is a sector more that
+  // a scan reads at a time, up to the most.
+  const auto least = static_cast<std::size_t>(JpegReader::ScanBytesFor(header));
+  std::size_t longestBefore = 0;
+  std::size_t roomOfTheFirst = 0;
+  for (std::size_t room = least; room <= 49152; room += JpegReader::kInputBytes) {
+    Bytes scanMemory(room);
+    const Recorded recorded = ReadRecorded(file, rows, scanMemory);
+    ASSERT_EQ(recorded.status, JpegStatus::kOk) << room;
+    const std::size_t longest = LongestOf(recorded.ofScans);
+    EXPECT_GE(longest, JpegReader::kInputBytes) << room;
+    EXPECT_LE(longest, JpegReader::kFileBytes) << room;
+    EXPECT_EQ(longest % JpegReader::kInputBytes, 0U) << room;
+    EXPECT_LE(longest * recorded.decoded, room) << room;
+    if (recorded.decoded < all) {
+      continue;
+    }
+    EXPECT_EQ(recorded.pixels, whole.pixels) << room;
+    if (roomOfTheFirst == 0) {
+      roomOfTheFirst = room;
+      // With no room to spare, a sector for each scan.
+      EXPECT_EQ(longest, JpegReader::kInputBytes) << room;
+    }
+    EXPECT_GE(longest, longestBefore) << room;
+    // What the room has gained since then, shared among the scans.
+    const std::size_t gained = (room - roomOfTheFirst) / (all * JpegReader::kInputBytes) * JpegReader::kInputBytes;
+    EXPECT_GE(longest, std::min(JpegReader::kFileBytes, JpegReader::kInputBytes + gained)) << room;
+    longestBefore = longest;
+  }
+  EXPECT_NE(roomOfTheFirst, 0U);
+  EXPECT_EQ(longestBefore, JpegReader::kFileBytes);
+}
+
+TEST(JpegScans, FindsTheScansThroughTheRoomForRowsWhereItIsLargeEnough) {
+  // A narrow picture's rows need less than two sectors, a wide one's more
+  // than the most that the JPEG reader reads at a time.
+  std::mt19937 random = Repeatable(33);
+  const JpegPicture narrow = RandomPicture(random, 24, 4800, Gray());
+  const JpegPicture wide = RandomPicture(random, 640, 160, Gray());
+  for (const JpegPicture* picture : {&narrow, &wide}) {
+    const Bytes file = JpegFile(*picture, Progressive(JpegUsualScans(*picture)));
+    ASSERT_GT(file.size(), 2 * JpegReader::kFileBytes);
+    const auto least =
+        static_cast<std::size_t>(JpegReader::RowBytesFor(HeaderOf(file), JpegReduction::kNone, JpegScans::kAll));
+    const Reading expected = ReadFile(file);
+    ASSERT_EQ(expected.status, JpegStatus::kOk);
+    // With the least room for rows and with more, at every place that the
+    // room can begin: the JPEG reader reads whole sectors into memory that
+    // begins at a multiple of four, which a card's driver does not copy.
+    for (const std::size_t room : {least, least + 700, least + 1500, least + 9000}) {
+      for (std::size_t begin = 0; begin < 4; ++begin) {
+        Bytes rowMemory(room + begin, 0xA5);
+        Bytes scanMemory(65536 + begin, 0x5A);
+        const std::span<std::uint8_t> rows = std::span<std::uint8_t>(rowMemory).subspan(begin);
+        const Recorded recorded = ReadRecorded(file, rows, std::span<std::uint8_t>(scanMemory).subspan(begin));
+        ASSERT_EQ(recorded.status, JpegStatus::kOk) << room << " at " << begin;
+        EXPECT_EQ(recorded.pixels, expected.pixels) << room << " at " << begin;
+        // As many sectors as the room holds from such a place, up to the most.
+        const std::size_t before = (4 - (reinterpret_cast<std::uintptr_t>(rows.data()) % 4)) % 4;
+        const std::size_t sectors = (room - before) / JpegReader::kInputBytes;
+        const std::size_t longest =
+            sectors < 2 ? JpegReader::kInputBytes : std::min(JpegReader::kFileBytes, sectors * JpegReader::kInputBytes);
+        EXPECT_EQ(LongestOf(recorded.beforeScans), longest) << room << " at " << begin;
+        // It reads through the rows' room from the frame header on. Room for
+        // one sector is no more than its own buffer, which it then keeps to.
+        const auto from = reinterpret_cast<std::uintptr_t>(rows.data());
+        std::size_t throughRows = 0;
+        for (const RecordingStore::Read& read : recorded.beforeScans) {
+          const auto memory = reinterpret_cast<std::uintptr_t>(read.memory);
+          const bool inRows = memory >= from && memory < from + rows.size();
+          EXPECT_TRUE(inRows || throughRows == 0) << room << " at " << read.offset;
+          throughRows += inRows ? 1U : 0U;
+        }
+        EXPECT_EQ(throughRows != 0, sectors >= 2) << room << " at " << begin;
+        if (sectors >= 2) {
+          EXPECT_GE(throughRows + 2, recorded.beforeScans.size()) << room << " at " << begin;
+        }
+        for (const std::vector<RecordingStore::Read>* reads : {&recorded.beforeScans, &recorded.ofScans}) {
+          for (const RecordingStore::Read& read : *reads) {
+            EXPECT_EQ((read.offset + read.size) % JpegReader::kInputBytes, 0U) << read.offset;
+            if (read.size > JpegReader::kInputBytes) {
+              EXPECT_EQ(reinterpret_cast<std::uintptr_t>(read.memory) % 4, 0U) << read.offset;
+            }
+          }
+        }
+        EXPECT_EQ(LongestOf(recorded.ofScans), JpegReader::kFileBytes) << room << " at " << begin;
+      }
+    }
+  }
 }
 
 }  // namespace

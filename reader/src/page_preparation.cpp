@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "core/storage.h"
+#include "reader/book_shelf.h"
 #include "reader/log_line.h"
 
 namespace bn::reader {
@@ -87,8 +89,100 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
   return true;
 }
 
+void PagePreparation::ResetCount() noexcept {
+  index_.Cancel();
+  indexState_ = IndexState::kNone;
+  entry_.reset();
+  count_.Reset();
+  countUs_ = 0;
+}
+
+void PagePreparation::CancelLoad() noexcept {
+  if (indexState_ == IndexState::kLoading) {
+    ResetCount();
+  }
+}
+
+void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept {
+  PageIndexStatus status = PageIndexStatus::kMiss;
+  if (indexState_ == IndexState::kLoading && entry_ && entry_->chapter == chapter) {
+    status = index_.Step();
+  } else {
+    ResetCount();
+    const auto key = finder_.CountKey(chapter);
+    if (!key) {
+      count_.Begin(chapter);
+      return;
+    }
+    entry_ = PageIndexEntry{
+        .documents = shelf.Bundle().Book().documents, .chapter = chapter, .blocks = finder_.End().block, .key = *key};
+    status = index_.Load(shelf.EpubPath(), *entry_, count_);
+  }
+  if (status == PageIndexStatus::kMore) {
+    indexState_ = IndexState::kLoading;
+    return;
+  }
+  if (status != PageIndexStatus::kOk) {
+    indexState_ = IndexState::kNone;
+    if (status == PageIndexStatus::kStoreFailed) {
+      LogLine line;
+      line.Text("book: could not load page count (").Text(core::StorageStatusName(index_.StoreStatus())).Text(")");
+      stream_.SendText(line.View());
+    }
+    count_.Begin(chapter);
+    return;
+  }
+  indexState_ = IndexState::kRestored;
+  CheckPage(chapter, page);
+  if (indexState_ != IndexState::kRestored) {
+    return;
+  }
+  Remember(chapter, page);
+  // A lookup deferred behind the previous chapter's save may finish
+  // after we already drew the next page without its number.
+  if (drawnAhead_ != DrawnAhead::kNone && count_.NumberOf(chapter, page.next)) {
+    Discard();
+  }
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter + 1).Text(": restored ").Count(count_.Pages(), " page", " pages");
+  stream_.SendText(line.View());
+}
+
+void PagePreparation::SaveStep(const BookShelf& shelf) noexcept {
+  if (!entry_ || !Saving()) {
+    return;
+  }
+  const auto status =
+      indexState_ == IndexState::kPending ? index_.Save(shelf.EpubPath(), *entry_, count_) : index_.Step();
+  indexState_ = status == PageIndexStatus::kMore ? IndexState::kSaving : IndexState::kNone;
+  if (status == PageIndexStatus::kStoreFailed) {
+    LogLine line;
+    line.Text("book: could not save page count (").Text(core::StorageStatusName(index_.StoreStatus())).Text(")");
+    stream_.SendText(line.View());
+  }
+}
+
+void PagePreparation::Recount(std::size_t chapter) noexcept {
+  // Keep the key for the replacement. Never reload the same bad record
+  // while working on this chapter.
+  indexState_ = IndexState::kNone;
+  count_.Begin(chapter);
+  countUs_ = 0;
+  Discard();
+  LogLine line;
+  line.Text("book: chapter ").Number(chapter + 1).Text(": page boundaries changed, counting again");
+  stream_.SendText(line.View());
+}
+
+void PagePreparation::CheckPage(std::size_t chapter, const layout::ChapterPage& page) noexcept {
+  if (indexState_ == IndexState::kRestored && count_.Chapter() == chapter && setting_.RunsNotHeld() == 0 &&
+      !count_.Fits(page)) {
+    Recount(chapter);
+  }
+}
+
 void PagePreparation::Remember(std::size_t chapter, const layout::ChapterPage& page) noexcept {
-  if (count_.Chapter() == chapter && setting_.RunsNotHeld() == 0) {
+  if (indexState_ != IndexState::kSaving && count_.Chapter() == chapter && setting_.RunsNotHeld() == 0) {
     count_.Remember(page);
   }
 }
@@ -100,8 +194,8 @@ bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace first, 
 void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (count_.Chapter() != chapter) {
+    ResetCount();
     count_.Begin(chapter);
-    countUs_ = 0;
   }
   const std::optional<PageCount::Page> next = count_.Next(page.next);
   if (!next) {
@@ -141,6 +235,10 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     return;
   }
   if (!count_.Done()) {
+    if (indexState_ == IndexState::kRestored) {
+      Recount(chapter);
+      return;
+    }
     if (afterHadNumber) {
       // The replay contradicted the count. Drop the drawing with its old number.
       Discard();
@@ -151,6 +249,9 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     return;
   }
   if (counting) {
+    if (entry_) {
+      indexState_ = IndexState::kPending;
+    }
     LogLine line;
     line.Text("book: chapter ").Number(chapter + 1).Text(": ").Count(count_.Pages(), " page", " pages");
     line.Text(", counted in ").Number(countUs_ / 1000).Text(" ms");

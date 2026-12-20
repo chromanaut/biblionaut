@@ -273,10 +273,11 @@ namespace bn::reader {
 // changes how pages are laid out: the viewer draws into the list again, and the
 // panel writes the page that the viewer then shows as it writes any other.
 //
-// Once the viewer has drawn and written the page after ahead, or where it will
-// not do so, it counts the pages of the chapter shown, for the line below a
-// page, where it has not counted them since the chapter was shown or the way
-// pages are laid out changed (PageCount). It borrows the finder's pager, which
+// Before drawing a chapter's first footer the viewer looks for a saved
+// PageCount for this layout. On a miss it counts after preparing the next
+// page and saves the completed count in idle turns. Each turn can transfer
+// one part of the index or sync the file. For a count or a missing start
+// the viewer borrows the finder's pager, which
 // lays the chapter out page by page from its first line, as Down shows the
 // pages, a turn at a time. The count releases no face, so it holds every face
 // that the chapter uses. If the image cannot hold them all, some text uses
@@ -763,7 +764,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // ahead waits until all of them are (ImportAheadWanted()). NextPageWork()
   // returns the kind that is next, with the page before's goal in `before`
   // for kLayOutBefore, and is the only place that puts them in that order.
-  enum class RestWork : std::uint8_t { kNone, kLayOutAfter, kDrawAfter, kCount, kLayOutBefore, kImport, kTour };
+  enum class RestWork : std::uint8_t {
+    kNone,
+    kLayOutAfter,
+    kDrawAfter,
+    kSaveCount,
+    kCount,
+    kLayOutBefore,
+    kImport,
+    kTour
+  };
   RestWork NextPageWork(Goal& before) const noexcept;
   // After handling input and a due save, the same choice drives Tick and the
   // loop's decision to pause. A pending panel write keeps its place in line.
@@ -775,6 +785,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // puts first.
   bool BeforeWanted(Goal& goal) const noexcept;
   bool CountWanted() const noexcept;
+  bool LoadCountStep() noexcept;
+  void SaveCountStep() noexcept;
   bool DrawAheadWanted() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
   // Continue the requested page at the point its preparation reached.
@@ -1013,7 +1025,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The title entry of the last page drawn, which may be a page drawn ahead.
   std::optional<std::size_t> entryDrawn_;
   const BatteryLevel* battery_ = nullptr;
-  PagePreparation preparation_{finder_, setting_, clock_, stream_};
+  PagePreparation preparation_{finder_, setting_, clock_, stream_, storage_};
 
   // How long each part of making the page that is shown or pending took; and,
   // where the viewer drew the page ahead, the work it did on the page then.

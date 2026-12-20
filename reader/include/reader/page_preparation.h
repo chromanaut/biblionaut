@@ -6,24 +6,28 @@
 
 #include "core/clock.h"
 #include "core/display.h"
+#include "core/storage.h"
 #include "core/trace_stream.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
 #include "reader/glyph_panel.h"
 #include "reader/page_count.h"
 #include "reader/page_finder.h"
+#include "reader/page_index.h"
 #include "reader/page_pictures.h"
 
 namespace bn::reader {
+
+class BookShelf;
 
 // One reading session's work on the pages around the one shown. The finder
 // owns the layouts. This owns the drawing in progress, its timings and the
 // page count that can make a completed drawing stale. See docs/page-preparation.md.
 class PagePreparation final {
  public:
-  PagePreparation(PageFinder& finder, const layout::FaceSetting& setting, core::Clock& clock,
-                  core::TraceStream& stream) noexcept
-      : finder_(finder), setting_(setting), clock_(clock), stream_(stream) {}
+  PagePreparation(PageFinder& finder, const layout::FaceSetting& setting, core::Clock& clock, core::TraceStream& stream,
+                  core::Storage& storage) noexcept
+      : finder_(finder), setting_(setting), clock_(clock), stream_(stream), index_(storage) {}
 
   // How far the viewer has drawn the page after the one shown ahead.
   enum class DrawnAhead : std::uint8_t {
@@ -70,6 +74,7 @@ class PagePreparation final {
     if (begin) {
       listStale_ = false;
       finder_.CopyAhead();
+      CheckPage(finder_.Chapter(), finder_.AheadPage());
       ahead_ = {};
       drawnAhead_ = DrawnAhead::kDrawing;
     }
@@ -93,7 +98,15 @@ class PagePreparation final {
     return true;
   }
 
-  void ResetCount() noexcept { count_.Reset(); }
+  // Load before drawing the first footer. A save holds the same buffer,
+  // so a press during a save can defer the lookup until the next idle turn.
+  bool NeedsLoad(std::size_t chapter) const noexcept { return !Saving() && count_.Chapter() != chapter; }
+  void LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept;
+  void CancelLoad() noexcept;
+  bool Saving() const noexcept { return indexState_ == IndexState::kPending || indexState_ == IndexState::kSaving; }
+  void SaveStep(const BookShelf& shelf) noexcept;
+  void ResetCount() noexcept;
+  void CheckPage(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   void PageShown() noexcept {
     countOnPageUs_ = 0;
     count_.Resume();
@@ -108,6 +121,7 @@ class PagePreparation final {
  private:
   bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
                      const core::Display& display) noexcept;
+  void Recount(std::size_t chapter) noexcept;
   void SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept;
   PageFinder& finder_;
   const layout::FaceSetting& setting_;
@@ -116,9 +130,13 @@ class PagePreparation final {
   DrawnAhead drawnAhead_ = DrawnAhead::kNone;
   WorkAhead ahead_;
   bool listStale_ = false;
+  PageCount count_;
+  PageIndex index_;
+  std::optional<PageIndexEntry> entry_;
+  enum class IndexState : std::uint8_t { kNone, kLoading, kRestored, kPending, kSaving };
+  IndexState indexState_ = IndexState::kNone;
   // Time spent on the initial count or the current search for missing
   // starts, and the part of the budget used since the last page was shown.
-  PageCount count_;
   std::uint64_t countUs_ = 0;
   std::uint64_t countOnPageUs_ = 0;
 };

@@ -370,12 +370,28 @@ void PagePictures::MakeStep() noexcept {
                                                                       : draw::PictureMakeStatusName(maker_->Status()));
         return;
       }
-      const std::uint64_t finishing = clock_.NowUs();
-      const bool kept = keptWell_ && cache_.FinishWrite() == draw::PictureCacheStatus::kOk;
-      picture.keepingUs += clock_.NowUs() - finishing;
-      Done(kept ? nullptr : "the cache failed to store it");
+      if (keptWell_ && !picture.copied) {
+        // Made from the EPUB, whose entry may go on past what the picture's
+        // reader took of it. A copy was checked as it was written.
+        making_ = Making::kCheck;
+        return;
+      }
+      Keep();
       return;
     }
+
+    case Making::kCheck:
+      if (!RestOfEntryRead()) {
+        break;
+      }
+      picture.makingUs += clock_.NowUs() - started;
+      if (entry_->Finished()) {
+        Keep();
+      } else {
+        // Not the bytes that the cache would know the picture by.
+        Done(epub::ZipStatusName(entry_->Status()));
+      }
+      return;
   }
   picture.makingUs += clock_.NowUs() - started;
 }
@@ -422,6 +438,21 @@ void PagePictures::CopyStep() noexcept {
     scansStore_.emplace(storage_, scansFile_);
     BeginRows();
   }
+}
+
+bool PagePictures::RestOfEntryRead() noexcept {
+  // The picture maker is done with the room for the picture's rows. A read
+  // returns nothing at the entry's end, and an error once reading has failed.
+  static_assert(kLeastRowBytes >= kGatherBytes);
+  return entry_->Read({rows_.get(), kGatherBytes}) <= 0 || entry_->Finished();
+}
+
+void PagePictures::Keep() noexcept {
+  Picture& picture = pictures_[at_];
+  const std::uint64_t finishing = clock_.NowUs();
+  const bool kept = keptWell_ && cache_.FinishWrite() == draw::PictureCacheStatus::kOk;
+  picture.keepingUs += clock_.NowUs() - finishing;
+  Done(kept ? nullptr : "the cache failed to store it");
 }
 
 void PagePictures::CloseScans() noexcept {

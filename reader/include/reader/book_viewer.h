@@ -14,6 +14,7 @@
 #include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
+#include "core/memory_probe.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -484,6 +485,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the importer beside its own memory, and frees its memory only if that
   // allocation fails. Call it before Start().
   void GiveUpMemoryToImport() noexcept { memory_.GiveUpToImport(); }
+  // Sample the device's heaps at page memory transitions in profiling builds.
+  // The probe outlives the viewer.
+  void ObserveMemory(core::MemoryProbe& probe) noexcept { diagnostics_.ObserveMemory(probe); }
   // Whether the viewer draws and writes the page after the one shown ahead: it
   // does unless this turns it off. Call before Start(). This is for tests that
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which

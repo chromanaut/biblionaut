@@ -13,6 +13,7 @@ It borrows the page and the drawing state only while writing the lines.
   A note uses no counts from the previous page's drawer.
   Time spent before a press stays separate from the time after it.
 - The viewer reports the font faces only when their number changes.
+- At trace level 3 it also records [heap samples](memory-transitions.md) when the viewer lends memory and takes it back.
 
 The viewer still records the page reached and keeps the reading position.
 The trace stream can drop a line without changing those decisions.

@@ -223,13 +223,16 @@ void BookViewer::Start() noexcept {
     Fail();
     return;
   }
+  diagnostics_.SampleMemory("before_allocate");
   if (!memory_.Allocate(panel_, finder_, drawer_, {hyphenators_.get(), hyphenatorCount_}, storage_, clock_,
                         kPictureCache, std::max<std::uint32_t>(display_.Levels(), 2))) {
+    diagnostics_.SampleMemory("allocate_failed");
     stream_.SendText("book: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
   }
 
+  diagnostics_.SampleMemory("allocated");
   margin_ = std::min(margin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
@@ -372,6 +375,7 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   preparation_.Discard();
   preparation_.ResetCount();
   memory_.Pictures().NoBook();
+  diagnostics_.SampleMemory("open_book");
   diagnostics_.NewBook();
   finder_.Close();
   hasPage_ = false;
@@ -1202,6 +1206,7 @@ void BookViewer::BeginSleep() noexcept {
   if (state_ != State::kReady) {
     return;
   }
+  diagnostics_.SampleMemory("before_sleep");
   // Where the book was left, and what the reader last chose on the menu's Text
   // page, before the device sleeps.
   menu_.Apply();
@@ -1506,30 +1511,45 @@ bool BookViewer::TakeImporterBeside() noexcept {
     }
     GivePagesUp();
   }
-  return importer_.Allocate();
+  const bool allocated = importer_.Allocate();
+  diagnostics_.SampleMemory(allocated ? "importer_allocated" : "importer_failed");
+  return allocated;
 }
 
 void BookViewer::GivePagesUp() noexcept {
+  diagnostics_.SampleMemory("before_release_pages");
   memory_.GivePagesUp(finder_, drawer_);
+  diagnostics_.SampleMemory("after_release_pages");
   stream_.SendText(foreground_.Making() ? "book: the viewer frees its pages' memory to make the book's bundle"
                                         : "book: the viewer frees its pages' memory to import the chapter");
 }
 
 void BookViewer::GiveUpMemory() noexcept {
+  diagnostics_.SampleMemory("before_release_all");
   memory_.GiveUpAll(panel_, finder_, drawer_);
+  diagnostics_.SampleMemory("after_release_all");
   importNoteOn_ = false;
   stream_.SendText(foreground_.Making() ? "book: the viewer frees all the memory it can to make the book's bundle"
                                         : "book: the viewer frees all the memory it can to import the chapter");
 }
 
-bool BookViewer::TakeMemoryBack() noexcept { return memory_.TakeBack(panel_, finder_, drawer_); }
+bool BookViewer::TakeMemoryBack() noexcept {
+  diagnostics_.SampleMemory("before_restore");
+  const bool restored = memory_.TakeBack(panel_, finder_, drawer_);
+  diagnostics_.SampleMemory(restored ? "restored" : "restore_failed");
+  return restored;
+}
 
 void BookViewer::ImportStep() noexcept {
   if (foreground_.WaitingForRoom()) {
     // A refresh can finish without the glyph list once the write ends.
     if (!panel_.Writing()) {
       GiveUpMemory();
-      HandleImport(foreground_.RoomAvailable());
+      const auto work = foreground_.RoomAvailable();
+      if (foreground_.Failed() && importer_.Why() == NotImported::kNoMemory) {
+        diagnostics_.SampleMemory("retry_failed");
+      }
+      HandleImport(work);
     }
     return;
   }

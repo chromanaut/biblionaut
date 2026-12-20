@@ -188,6 +188,7 @@ In that last case, the count lays some text out in another face than Down does, 
   A card put back while the viewer shows a page of a book is found only this way: the next press fails to read it, the menu then shows the note that the device could not read the book, and closing the menu on that note opens the book again where it was left.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
 - **After the panel fails, the next press starts it again** ([The panel and the buttons](panel-and-buttons.md)).
+  [Panel recovery](panel-recovery.md) describes which requests survive a failure and when the viewer can try again.
   The panel fails when its controller rejects a write or never finishes a refresh, and it then stops its controller.
   The viewer closes the menu, drops the presses that waited and what it had laid out or drawn ahead, and waits for a press.
   Before it closes the menu, it applies what the reader chose on the Text page while the panel was refreshing, as Back does.

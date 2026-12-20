@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "core/input.h"
 
@@ -70,5 +71,24 @@ bool OnSwipeEdge(std::uint16_t down, const SwipeChoices& choices = {}) noexcept;
 // length down, and further down than across.
 bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t across, std::uint16_t down,
                 const SwipeChoices& choices = {}) noexcept;
+
+enum class Swipe : std::uint8_t { kNone, kUp, kDown };
+
+// A press or tap, or the landing and direction of a swipe on a paged list.
+struct MenuInput {
+  core::InputEvent event;
+  Swipe swipe = Swipe::kNone;
+};
+
+// Wait for a tap or one vertical swipe on a paged list. Pass other input
+// through immediately, including taps on lists that fit on one page.
+class MenuFinger final {
+ public:
+  std::optional<MenuInput> Read(const core::InputEvent& event, bool paged) noexcept;
+  void Cancel() noexcept { landing_.reset(); }
+
+ private:
+  std::optional<core::InputEvent> landing_;
+};
 
 }  // namespace bn::reader

@@ -31,6 +31,8 @@ LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, c
 
 void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
   list_.Clear();
+  spots_ = {};
+  finger_.Cancel();
   chosen_ = false;
   margin_ = margin;
   frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = open};
@@ -191,11 +193,15 @@ void LibraryScreen::Draw() noexcept {
 }
 
 void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
-  if (sleep_ != SleepStage::kAwake || done_ || count_ == waiting_.size() ||
-      (event.kind != core::InputEventKind::kTouch && ActionOf(event) == Action::kNone)) {
+  if (sleep_ != SleepStage::kAwake || done_) {
     return;
   }
-  waiting_[(first_ + count_) % waiting_.size()] = event;
+  const auto input = finger_.Read(event, !down_ && spots_.Paged());
+  if (!input || count_ == waiting_.size() ||
+      (input->event.kind != core::InputEventKind::kTouch && ActionOf(input->event) == Action::kNone)) {
+    return;
+  }
+  waiting_[(first_ + count_) % waiting_.size()] = *input;
   ++count_;
 }
 
@@ -221,6 +227,7 @@ bool LibraryScreen::WorkWaiting() const noexcept {
 void LibraryScreen::PanelFailed() noexcept {
   stream_.SendText("library: the panel failed, press a button to try again");
   down_ = true;
+  finger_.Cancel();
   showing_ = false;
   count_ = 0;
 }
@@ -288,28 +295,38 @@ void LibraryScreen::Tick() noexcept {
     Draw();
     return;
   }
-  if (const auto event = NextInput()) {
-    Take(*event);
+  if (count_ != 0) {
+    Take(Pop());
   }
+}
+
+MenuInput LibraryScreen::Pop() noexcept {
+  const MenuInput input = waiting_[first_];
+  first_ = (first_ + 1) % waiting_.size();
+  --count_;
+  return input;
 }
 
 std::optional<core::InputEvent> LibraryScreen::NextInput() noexcept {
-  if (count_ == 0) {
-    return std::nullopt;
+  while (count_ != 0) {
+    const MenuInput input = Pop();
+    if (input.swipe == Swipe::kNone) {
+      return input.event;
+    }
   }
-  const core::InputEvent event = waiting_[first_];
-  first_ = (first_ + 1) % waiting_.size();
-  --count_;
-  return event;
+  return std::nullopt;
 }
 
-void LibraryScreen::Take(const core::InputEvent& event) noexcept {
+void LibraryScreen::Take(const MenuInput& input) noexcept {
+  const auto& event = input.event;
   const bool touch = event.kind == core::InputEventKind::kTouch;
   const bool changed = frame_.mark == touch;
   frame_.mark = !touch;
   frame_.touch = frame_.touch || touch;
   Menu::Result result = Menu::Result::kNothing;
-  if (list_.MenuCount(0) == 0) {
+  if (input.swipe != Swipe::kNone) {
+    result = menu_.Tap(spots_.Turn(input.swipe));
+  } else if (list_.MenuCount(0) == 0) {
     if (!touch && ActionOf(event) != Action::kSelect) {
       return;
     }

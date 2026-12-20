@@ -42,6 +42,7 @@ On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the
 Tap the [T5 face button](t5.md#the-buttons-and-touch) or the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) to open the menu on release.
 Hold either button or the A4’s Home mark for 0.6 s to [toggle the light](panel-and-buttons.md#front-light-shortcuts).
 Tap a menu entry to select it or **Back** to return.
+In a long list such as Contents or Books, swipe up for the next page or down for the previous one.
 
 | Where | Action |
 |---|---|
@@ -96,12 +97,13 @@ If the finger lifts first, the touch acts by where it landed, as a touch anywher
 A touch anywhere else on the page still acts as the finger lands, so a page turn does not wait for the lift.
 `reader::SwipeChoices` holds the edge and the length, and the viewer uses these defaults on every device.
 
-In the menu, a touch acts on what it lands on: an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
+A menu tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
+On a list with multiple pages, a tap waits for the finger to lift so a swipe can turn the page without selecting a row.
 Once a touch has come, the viewer draws the menu for a touch screen, with Back in its title bar, and with no mark until a button is pressed.
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
 The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: next`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
 It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
-A swipe that reaches the menu after earlier presses have opened it does nothing, since the menu it asks for is already open: `book: a swipe down from 990/20 in the menu: nothing`.
+The menu ignores a swipe that started on the reading page if earlier presses have already opened it (`book: a swipe down from 990/20 in the menu: nothing`).
 So a second swipe made before the panel shows the menu does not land on Back and close the menu again.
 
 ## The menu

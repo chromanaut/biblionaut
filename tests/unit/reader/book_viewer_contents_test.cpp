@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/input.h"
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
 #include "reader/book_viewer.h"
@@ -163,6 +164,69 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
   fixture.TouchItem(2);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
+  using enum bn::core::InputEventKind;
+  Fixture fixture;
+  std::vector<BookContentsEntry> contents;
+  contents.reserve(40);
+  for (int i = 0; i < 40; ++i) {
+    contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry " + std::to_string(i)});
+  }
+  fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.TouchItem(0);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  const auto& spots = fixture.viewer->ShownMenuSpots();
+  ASSERT_TRUE(spots.parts.later);
+  const auto next = spots.after;
+
+  // No Previous on the first page, even when the swipe begins on a row.
+  fixture.Touch(500, 300);
+  fixture.Touch(500, 600, kTouchLift);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(spots.first, 0U);
+
+  // A move turns the page before lift. Further movement cannot turn it again.
+  fixture.Touch(500, 600);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Touch(520, 500, kTouchMove);
+  fixture.Settle();
+  ASSERT_EQ(spots.first, next);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), next);
+  fixture.Touch(530, 200, kTouchMove);
+  fixture.Touch(530, 200, kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(spots.first, next);
+  EXPECT_TRUE(fixture.Said("book: a swipe up from 500/600 in the menu: next items"));
+
+  // A swipe can also reach the threshold on lift. A tap still uses the
+  // landing, and Next takes it to the same page as the upward swipe.
+  fixture.Touch(500, 200);
+  fixture.Touch(500, 500, kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(spots.first, 0U);
+  EXPECT_TRUE(fixture.Said("book: a swipe down from 500/200 in the menu: previous items"));
+  fixture.Touch(900, 990);
+  fixture.Touch(900, 990, kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(spots.first, next);
+  fixture.TouchItem(next);
+  fixture.Touch(500, 0, kTouchCancel);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Touch(500, 300);
+  fixture.Touch(500, 301, kTouchLift);
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");

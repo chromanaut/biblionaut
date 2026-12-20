@@ -57,7 +57,16 @@ So the screen builds a list when the menu or its drawer requests it, from what t
 A device with buttons and a touch screen has both, and a tap leaves the mark where a press can go on from it.
 A tap names the list it was drawn for, and a tap on a list other than the one shown does nothing.
 The screen may not yet have drawn the list that a press or an earlier tap opened, and the tap was on what the panel still showed.
-On the T5, PaperS3 and Metalio E-Ink 4 Plus, the book viewer's menu passes each touch on it to `Tap()` ([The book viewer's menu](book-menu.md)).
+
+On a list with more than one page, swipe up for **Next** or down for **Previous**.
+The gesture can start anywhere on the list.
+Each swipe turns one page and stops at either end, just like the buttons in the footer.
+
+`MenuFinger` tracks the finger until it moves at least a tenth of the page height and farther vertically than horizontally.
+The first move or lift that meets both conditions turns the page.
+If the finger lifts after a shorter movement, the menu uses the original landing for a tap.
+A sideways drag of at least a tenth of the page width or a canceled touch selects nothing.
+Single-page lists still respond on contact.
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.

@@ -72,6 +72,22 @@ TEST(Actions, BeginASwipeOnTheTopEdgeAndCountOneThatSlidesDownFarEnoughAndMoreTh
   EXPECT_TRUE(SwipedDown(500, 20, 500, 320, longer));
 }
 
+TEST(Actions, AMenuTapKeepsItsLandingAndASidewaysDragChoosesNothing) {
+  using enum InputEventKind;
+  bn::reader::MenuFinger finger;
+  const InputEvent start{.timeUs = 42, .kind = kTouch, .across = 500, .down = 400};
+  EXPECT_FALSE(finger.Read(start, true));
+  const auto tap = finger.Read({.kind = kTouchLift, .across = 510, .down = 499}, true);
+  const auto result = tap.value_or(bn::reader::MenuInput{});
+  EXPECT_EQ(result.swipe, bn::reader::Swipe::kNone);
+  EXPECT_EQ(result.event.timeUs, 42U);
+  EXPECT_EQ(result.event.down, 400U);
+  EXPECT_FALSE(finger.Read(start, true));
+  EXPECT_FALSE(finger.Read({.kind = kTouchMove, .across = 700, .down = 300}, true));
+  EXPECT_FALSE(finger.Read({.kind = kTouchLift, .across = 500, .down = 400}, true));
+  EXPECT_TRUE(finger.Read(start, false));
+}
+
 TEST(Actions, AreEachNamed) {
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNone)), "none");
   EXPECT_EQ(std::string(bn::reader::ActionName(Action::kNext)), "next");

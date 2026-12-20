@@ -1,6 +1,6 @@
 # Book input
 
-`reader::BookInput` (`reader/book_input.h`) tracks a finger on the top edge of a page and holds up to sixteen presses or taps in arrival order.
+`reader::BookInput` (`reader/book_input.h`) tracks gestures on reading pages and paged menus and queues up to sixteen presses, taps or swipes in arrival order.
 The [book viewer](book-viewer.md) decides when to take them and which page a press requests.
 The [menu](book-menu.md) interprets a touch using the controls it has shown.
 
@@ -21,7 +21,10 @@ A second bezel tap cannot select a menu item.
 
 The viewer sends events directly to an active control page when the queue is empty and the panel is working.
 Otherwise `Read()` turns a button press or a landing into a `BookPress`.
-Only a landing on the top edge of a reading page waits for a possible swipe.
+On a reading page, only a landing on the top edge waits for a possible swipe.
+On a [paged list](menus.md), `MenuFinger` distinguishes a tap from a swipe in either direction.
+The viewer queues the direction so a swipe that arrives during a refresh can turn the next page of the list.
+A queued swipe cannot select a book when the library opens.
 A tap on a failed panel asks the viewer to restart it immediately.
 
 ## Waiting for the panel

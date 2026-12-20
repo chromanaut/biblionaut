@@ -77,7 +77,9 @@ When a listing finds no books, the library explains whether the folder is empty 
 Confirm or a tap closes the previous book and starts storage again.
 The viewer reads the inserted card's settings, and the shell resumes its saved book or opens the library as at startup.
 
-The library queues up to sixteen presses or taps while the panel refreshes.
+In a library with multiple pages, swipe up for the next page or down for the previous page.
+The library queues up to sixteen presses, taps or swipes while the panel refreshes.
+Each swipe turns one page without opening a book or wrapping around the list.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
 The library frees the names it listed and releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.

@@ -26,7 +26,17 @@ A change of layout or book resets the count.
 If a new number belongs on the next page, preparation discards its drawing and keeps the layout.
 The page on the panel stays as it was.
 
+The first pass must reach the end of the chapter before the viewer can show any numbers.
+Once the count is complete, a failed read or an unavailable face while filling a gap pauses only that lookup.
+The viewer keeps the total and every known start, including the part of the gap it already filled.
+It leaves an unknown number blank and waits until it shows another page before looking for missing starts again.
+The new page determines which starts it needs, so a jump does not force it to finish the previous lookup.
+
+If the pager successfully lays out a page but contradicts a known boundary, the viewer stops using the count.
+It also discards a prepared drawing that carries a number from that count.
+
 ## Tests
 
 The `PagePreparation` test in `tests/unit/reader/page_finder_test.cpp` checks the count budget and reuse of a layout.
+The tests in `tests/unit/reader/page_count_test.cpp` check partial stretches, changes of target, and inconsistent page boundaries.
 The viewer's drawing, numbering, sleep and import tests cover interruptions and the pages that reach the panel.

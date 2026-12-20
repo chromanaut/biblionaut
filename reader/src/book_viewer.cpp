@@ -2054,13 +2054,13 @@ void BookViewer::Finished() noexcept {
   displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, entryDrawn_);
   menuChanged_ = false;
   restSinceUs_ = clock_.NowUs();
+  preparation_.PageShown();
   RememberShown();
   asShown_ = false;
   press_ = {};
   route_.Clear();
   finder_.ForgetCameAhead();
   times_.ahead.reset();
-  preparation_.PageShown();
   diagnostics_.Faces(desk_);
   KeepPlace();
   phase_ = Phase::kIdle;

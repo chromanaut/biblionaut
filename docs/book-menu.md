@@ -121,10 +121,12 @@ Up and Down move the mark one entry for each press, and Right and Left a page of
 
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
-A touch is a tap on what the menu last drew: an item, Back in the title bar, or Previous or Next at the foot of a long list.
+A tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list.
+On a long list such as Contents, swipe up for Next or down for Previous.
+Swipes stop at the first and last pages.
 A choice moves none of the rows of the Text page, so a second quick tap lands on the same row as the first.
-A swipe does nothing, since the menu that it asks for is already open.
-The menu logs each touch and swipe, where it landed in thousandths of the page across and down, and what it landed on: `book: a touch at 990/20 in the menu: back`, `book: a swipe down from 990/20 in the menu: nothing`.
+A swipe that started on the reading page can only open the menu.
+The menu logs the landing coordinates in thousandths of the page width and height and the action, for example `book: a touch at 990/20 in the menu: back` or `book: a swipe up from 500/600 in the menu: next items`.
 
 Once the screen reports that a finger has touched the panel (`NoteTouch()`), the menu is drawn for a touch screen, with Back in the title bar, and with no mark.
 A button's press shows the mark again, which is where a tap or the list's option in force left it, and acts as it does on any device; the next touch hides it.
@@ -208,7 +210,7 @@ It checks that:
 - the top list has Contents, as its first item, only for a book that has a table of contents, and keeps it while the menu is open;
 - the Contents list opens with the mark on the entry of the page shown without reading a label, each entry has its depth, choosing one that leads to a page closes the menu, and choosing one that does not leaves the menu on the list;
 - Back closes the menu from the top list, and the menu action closes it from any list;
-- a swipe does nothing, and the menu logs it;
+- the menu ignores and logs a swipe that started on the reading page;
 - a tap acts on what the menu last drew, and the menu has Back only once a finger has touched the panel;
 - a touch hides the mark of a list and of the Text page, and a button's press shows it again, even one that does nothing else;
 - a device with a row of buttons below the page has what each does at the foot of the list;

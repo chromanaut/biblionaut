@@ -12,6 +12,7 @@
 #include "core/input.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "reader/actions.h"
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
 #include "reader/menu.h"
@@ -116,7 +117,8 @@ class LibraryScreen final {
   void Listed(core::StorageStatus status) noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;
-  void Take(const core::InputEvent& event) noexcept;
+  MenuInput Pop() noexcept;
+  void Take(const MenuInput& input) noexcept;
   void PanelFailed() noexcept;
 
   Desk& desk_;
@@ -129,7 +131,8 @@ class LibraryScreen final {
   MenuDrawer::Spots spots_;
   std::uint16_t margin_ = 0;
   core::StorageStatus status_ = core::StorageStatus::kOk;
-  std::array<core::InputEvent, 16> waiting_{};
+  MenuFinger finger_;
+  std::array<MenuInput, 16> waiting_{};
   core::InputEvent last_{};
   // Whether a book was chosen, and its name, which has room for the longest
   // name from the start, so that the library allocates it only once.

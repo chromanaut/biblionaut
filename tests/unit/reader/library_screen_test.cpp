@@ -145,6 +145,45 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   EXPECT_EQ(library.screen.Chosen(), "Persuasion.EPUB");
 }
 
+TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
+  using enum InputEventKind;
+  Library library;
+  const auto names = library.PutMany(60);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, true, false);
+  library.Settle();
+  const auto& spots = library.screen.Spots();
+  const auto rows = spots.parts.count;
+  ASSERT_GT(rows, 0U);
+  ASSERT_LT(2 * rows, names.size());
+  const auto swipe = [&library](std::uint16_t from, std::uint16_t to) {
+    library.screen.OnInput({.kind = kTouch, .across = 500, .down = from});
+    library.screen.OnInput({.kind = kTouchMove, .across = 500, .down = to});
+    library.screen.OnInput({.kind = kTouchLift, .across = 500, .down = to});
+  };
+  swipe(600, 300);
+  swipe(600, 300);
+  library.Settle();
+  ASSERT_FALSE(library.screen.Done());
+  EXPECT_EQ(spots.first, 2 * rows);
+  EXPECT_EQ(library.Rows(), Labels(names, 2 * rows, rows));
+  swipe(300, 600);
+  library.Settle();
+  EXPECT_EQ(spots.first, rows);
+  for (std::size_t first = 2 * rows; first < names.size(); first += rows) {
+    swipe(600, 300);
+    library.Settle();
+    ASSERT_EQ(spots.first, first);
+  }
+  ASSERT_FALSE(spots.parts.later);
+  const auto last = spots.first;
+  swipe(600, 300);
+  library.Settle();
+  EXPECT_EQ(spots.first, last);
+  EXPECT_EQ(library.Rows(), Labels(names, last, rows));
+  EXPECT_FALSE(library.screen.Done());
+}
+
 TEST(LibraryScreen, ShowsTheSleepBandOnceBeforePuttingThePanelToSleep) {
   using Op = bn::test::FakeDisplay::Op;
   Library library;

@@ -14,14 +14,13 @@
 namespace bn::reader {
 
 // A press, or a touch and where it landed (core::InputEvent), as the book
-// viewer keeps one until it can handle it. A swipe down from the top of a
-// page is a touch that opens the menu from a page, and does nothing in the
-// menu, which is already open.
+// viewer keeps one until it can handle it. A page swipe carries kMenu.
+// A swipe on a paged list carries only its direction.
 struct BookPress {
   Action action = Action::kNone;
   GlyphPanel::Press press = {};
   bool touch = false;
-  bool swipe = false;
+  Swipe swipe = Swipe::kNone;
   bool bezelTap = false;  // Opens the menu without a position on the page.
   std::uint16_t across = 0;
   std::uint16_t down = 0;
@@ -48,9 +47,10 @@ class BookInput final {
   };
   [[nodiscard]] EdgeResult FollowEdge(const core::InputEvent& event) noexcept;
   void CancelEdge() noexcept { edge_ = Edge::kNone; }
-  // Only a page accepts a swipe. A menu tap or a tap to restart the panel
-  // acts immediately, even at the top edge.
-  [[nodiscard]] std::optional<BookPress> Read(const core::InputEvent& event, bool onPage) noexcept;
+  // Track a possible page turn on a long menu. A tap to restart the
+  // panel always acts immediately.
+  [[nodiscard]] std::optional<BookPress> Read(const core::InputEvent& event, bool onPage,
+                                              bool pagedMenu = false) noexcept;
 
   bool Empty() const noexcept { return count_ == 0; }
   bool TouchNext() const noexcept { return !Empty() && waiting_[at_].touch; }
@@ -61,6 +61,7 @@ class BookInput final {
   std::optional<core::InputEvent> NextInput() noexcept;
   // A finger may still lift after a panel failure and request a restart.
   void ClearQueue() noexcept {
+    menuFinger_.Cancel();
     at_ = 0;
     count_ = 0;
   }
@@ -72,6 +73,7 @@ class BookInput final {
   enum class Edge : std::uint8_t { kNone, kLanded, kSwiped };
   Edge edge_ = Edge::kNone;
   BookPress landing_;
+  MenuFinger menuFinger_;
 };
 
 }  // namespace bn::reader

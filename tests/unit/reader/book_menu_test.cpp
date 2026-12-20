@@ -732,9 +732,9 @@ TEST(BookMenu, ClosesFromItsTopListAtBackAndFromAnyListAtMenu) {
 TEST(BookMenu, DoesNothingWithASwipeAndLogsIt) {
   Fixture fixture;
   fixture.menu.Open();
-  EXPECT_EQ(
-      fixture.menu.Take(BookPress{.action = Action::kMenu, .touch = true, .swipe = true, .across = 990, .down = 20}),
-      Took::kNothing);
+  EXPECT_EQ(fixture.menu.Take(BookPress{
+                .action = Action::kMenu, .touch = true, .swipe = bn::reader::Swipe::kDown, .across = 990, .down = 20}),
+            Took::kNothing);
   EXPECT_TRUE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: a swipe down from 990/20 in the menu: nothing"});
 }

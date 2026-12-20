@@ -468,7 +468,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (touch || (event.kind == core::InputEventKind::kBezelTap && !menu_.IsOpen())) {
     menu_.NoteTouch();
   }
-  if (const auto press = input_.Read(event, !recovery_.Down() && !menu_.IsOpen())) {
+  if (const auto press = input_.Read(event, !recovery_.Down() && !menu_.IsOpen(), menu_.PagedList())) {
     AddWaiting(*press);
   } else if (touch) {
     // A possible swipe delays an import from the moment the finger lands.

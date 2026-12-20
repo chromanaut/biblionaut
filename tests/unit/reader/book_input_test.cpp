@@ -45,7 +45,7 @@ TEST(BookInput, ReportsOneSwipeAtTheOriginalLandingEvenIfTheMenuOpensBeforeLift)
   EXPECT_TRUE(edge.consumed);
   const auto swipe = edge.press.value_or(BookPress{});
   EXPECT_EQ(swipe.action, Action::kMenu);
-  EXPECT_TRUE(swipe.swipe);
+  EXPECT_EQ(swipe.swipe, bn::reader::Swipe::kDown);
   EXPECT_EQ(swipe.press.atUs, 42U);
   EXPECT_EQ(swipe.down, 40U);
   EXPECT_FALSE(input.FollowEdge(move).press);

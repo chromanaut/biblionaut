@@ -11,7 +11,9 @@ namespace bn::reader {
 void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
               std::size_t item) noexcept {
   LogLine line;
-  line.Text(touch.swipe ? "book: a swipe down from " : "book: a touch at ")
+  line.Text(touch.swipe == Swipe::kUp     ? "book: a swipe up from "
+            : touch.swipe == Swipe::kDown ? "book: a swipe down from "
+                                          : "book: a touch at ")
       .Number(touch.across)
       .Text("/")
       .Number(touch.down)
@@ -43,7 +45,7 @@ BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexc
     if (SwipedDown(landing_.across, landing_.down, event.across, event.down)) {
       edge_ = lift ? Edge::kNone : Edge::kSwiped;
       landing_.action = Action::kMenu;
-      landing_.swipe = true;
+      landing_.swipe = Swipe::kDown;
       return {.consumed = true, .press = landing_};
     }
     if (lift) {
@@ -56,7 +58,12 @@ BookInput::EdgeResult BookInput::FollowEdge(const core::InputEvent& event) noexc
   return {.consumed = true, .press = std::nullopt};
 }
 
-std::optional<BookPress> BookInput::Read(const core::InputEvent& event, bool onPage) noexcept {
+std::optional<BookPress> BookInput::Read(const core::InputEvent& input, bool onPage, bool pagedMenu) noexcept {
+  const auto gesture = menuFinger_.Read(input, pagedMenu);
+  if (!gesture) {
+    return std::nullopt;
+  }
+  const auto& event = gesture->event;
   if (event.kind == core::InputEventKind::kBezelTap) {
     if (!onPage) {
       return std::nullopt;
@@ -71,6 +78,7 @@ std::optional<BookPress> BookInput::Read(const core::InputEvent& event, bool onP
   const BookPress press = {.action = action,
                            .press = {.atUs = event.timeUs, .button = event.button},
                            .touch = touch,
+                           .swipe = gesture->swipe,
                            .across = event.across,
                            .down = event.down};
   if (touch && onPage && OnSwipeEdge(event.down)) {
@@ -100,7 +108,7 @@ BookPress BookInput::Pop() noexcept {
 BookPress BookInput::PopForPage(core::TraceStream& stream) noexcept {
   BookPress oldest = Pop();
   if (oldest.touch) {
-    if (!oldest.swipe) {
+    if (oldest.swipe == Swipe::kNone) {
       oldest.action = PageTouchAction(oldest.across);
     }
     LogTouch(stream, oldest, "on the page", ActionName(oldest.action));
@@ -109,6 +117,11 @@ BookPress BookInput::PopForPage(core::TraceStream& stream) noexcept {
 }
 
 std::optional<core::InputEvent> BookInput::NextInput() noexcept {
+  // A swipe belongs to the previous screen. Never hand it to the
+  // library as a tap on a book.
+  while (!Empty() && waiting_[at_].swipe != Swipe::kNone) {
+    Pop();
+  }
   if (Empty()) {
     return std::nullopt;
   }

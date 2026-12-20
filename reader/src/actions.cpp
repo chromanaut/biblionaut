@@ -1,6 +1,8 @@
 #include "reader/actions.h"
 
 #include <cstdint>
+#include <cstdlib>
+#include <optional>
 
 #include "core/input.h"
 
@@ -66,6 +68,38 @@ bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t 
   const int slidDown = down - fromDown;
   const int slidAcross = across > fromAcross ? across - fromAcross : fromAcross - across;
   return slidDown >= choices.length && slidDown > slidAcross;
+}
+
+std::optional<MenuInput> MenuFinger::Read(const core::InputEvent& event, bool paged) noexcept {
+  using enum core::InputEventKind;
+  if (!paged || !core::IsFinger(event.kind)) {
+    if (!paged || event.kind == kPress) {
+      Cancel();
+    }
+    return MenuInput{.event = event};
+  }
+  if (event.kind == kTouch) {
+    landing_ = event;
+    return std::nullopt;
+  }
+  if (event.kind == kTouchCancel || !landing_) {
+    Cancel();
+    return std::nullopt;
+  }
+  const auto start = *landing_;
+  const int vertical = event.down - start.down;
+  const int horizontal = std::abs(event.across - start.across);
+  if (std::abs(vertical) >= kSwipeLength && std::abs(vertical) > horizontal) {
+    Cancel();  // Further moves and the lift cannot turn a second page.
+    return MenuInput{.event = start, .swipe = vertical < 0 ? Swipe::kUp : Swipe::kDown};
+  }
+  if (horizontal >= kSwipeLength) {
+    Cancel();  // A sideways drag must not choose the row it started on.
+  } else if (event.kind == kTouchLift) {
+    Cancel();
+    return MenuInput{.event = start};
+  }
+  return std::nullopt;
 }
 
 }  // namespace bn::reader

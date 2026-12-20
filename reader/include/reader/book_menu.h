@@ -183,6 +183,7 @@ class BookMenu final : private MenuSource {
   void Close() noexcept { menu_.Close(); }
   void ClosePage() noexcept { page_ = Page::kNone; }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
+  bool PagedList() const noexcept { return IsOpen() && page_ == Page::kNone && spots_.Paged(); }
 
   // Records that a finger has touched the panel: from then on the menu is
   // drawn for a touch screen, with Back in its title bar, and with no mark
@@ -200,7 +201,7 @@ class BookMenu final : private MenuSource {
   bool ButtonRow() const noexcept { return buttonRow_; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on
-  // what Draw() last drew, or a swipe, which does nothing. On a page of
+  // what Draw() last drew, or a swipe on a long list. On a page of
   // controls, a touch is a tap, which lifts where it landed. Logs each touch on
   // a list. Call only while the panel is at rest.
   Took Take(const BookPress& press) noexcept;

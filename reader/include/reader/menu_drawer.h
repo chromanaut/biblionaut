@@ -9,6 +9,7 @@
 
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "reader/actions.h"
 #include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
@@ -140,6 +141,11 @@ class MenuDrawer final {
     // What a tap at `x` across and `y` down landed on. The tap names the list
     // drawn (MenuTap).
     MenuTap At(std::int32_t x, std::int32_t y) const noexcept;
+
+    // The first page starts at zero, and the last page has no following
+    // page. These indices also work before a first touch reveals the foot.
+    bool Paged() const noexcept { return first != 0 || after != 0; }
+    MenuTap Turn(Swipe swipe) const noexcept;
   };
 
   // Clears `panel` and draws the page of the list that `menu` shows into it.

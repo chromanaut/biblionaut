@@ -6,7 +6,8 @@ add_library(bn_trace_tool STATIC
   decoder.cpp
   input.cpp
   names.cpp
-  output.cpp)
+  output.cpp
+  summary.cpp)
 # Each operating system reads the device's serial line with its own code.
 if(WIN32)
   target_sources(bn_trace_tool PRIVATE input_windows.cpp)

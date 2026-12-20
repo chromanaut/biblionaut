@@ -50,7 +50,7 @@ Where to start:
 | The book shelf and imports | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md` |
 | Finding, preparing and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/page-history.md`, `docs/page-route.md`, `docs/page-drawer.md`, `docs/viewer-sleep.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
-| Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md`, `docs/turn-timing.md`, `docs/viewer-work-timing.md` |
+| Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md`, `docs/turn-timing.md`, `docs/viewer-work-timing.md`, `docs/trace-summary.md` |
 | The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
 
 ## Writing

@@ -69,6 +69,8 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 [Timing work in the book viewer](viewer-work-timing.md) describes the spans within a turn.
 
+[Summarizing trace timings](trace-summary.md) explains the per-boot tables from `bn-trace --summary`.
+
 ## Crash reports
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.

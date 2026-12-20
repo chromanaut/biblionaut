@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "trace/decoder.h"
 #include "trace/input.h"
 #include "trace/output.h"
+#include "trace/summary.h"
 
 namespace {
 
@@ -34,6 +36,7 @@ void PrintUsage(const char* program) {
                "  -o, --out FILE    write the timeline (trace-event JSON) to FILE\n"
                "  -s, --save FILE   also write the bytes it reads, unchanged, to FILE\n"
                "  -q, --quiet       do not print the events\n"
+               "      --summary     print a timing table per boot in place of events\n"
                "      --seconds N   stop after N seconds\n"
                "      --no-reset    do not restart a serial device before reading it\n",
                program);
@@ -44,6 +47,7 @@ struct Options {
   std::string out;
   std::string save;
   bool quiet = false;
+  bool summary = false;
   bool reset = true;
   double seconds = 0;  // 0: no limit.
 };
@@ -59,6 +63,8 @@ bool ParseOptions(int argc, char** argv, Options& options) {
       options.save = argv[++i];
     } else if (argument == "-q" || argument == "--quiet") {
       options.quiet = true;
+    } else if (argument == "--summary") {
+      options.summary = true;
     } else if (argument == "--no-reset") {
       options.reset = false;
     } else if (argument == "--seconds" && hasValue) {
@@ -133,12 +139,17 @@ int main(int argc, char** argv) {
 
   bn::trace_tool::StreamDecoder decoder;
   bn::trace_tool::PerfettoWriter timeline;
+  bn::trace_tool::TimingSummary summary;
   const auto show = [&](const std::vector<bn::trace_tool::Event>& events) {
     for (const bn::trace_tool::Event& event : events) {
-      if (!options.quiet) {
+      if (options.summary) {
+        summary.Add(event, std::cout);
+      } else if (!options.quiet) {
         std::puts(bn::trace_tool::FormatEvent(event).c_str());
       }
-      timeline.Add(event);
+      if (!options.out.empty()) {
+        timeline.Add(event);
+      }
     }
     std::fflush(stdout);
   };
@@ -184,6 +195,7 @@ int main(int argc, char** argv) {
   // If the input ended while events were still being held, they are all
   // there is.
   show(bootFilter.GiveUp());
+  summary.Finish(std::cout);
 
   if (!options.out.empty()) {
     std::ofstream out(options.out);

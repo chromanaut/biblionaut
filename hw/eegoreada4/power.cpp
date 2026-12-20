@@ -14,6 +14,7 @@
 #include "core/input.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/cw2015.h"
+#include "eegoreada4/light.h"
 #include "eegoreada4/touch.h"
 
 // The power of the Eegoread A4 and A4 Lite.
@@ -99,6 +100,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     if (!IsEegoreadA4()) {
       return;
     }
+    ParkEegoreadLight();
     ParkEegoreadTouch();
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
@@ -125,6 +127,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     if (!IsEegoreadA4()) {
       return;
     }
+    ParkEegoreadLight();
     ParkEegoreadTouch();
     vTaskDelay(kBeforeOff);
     // Release the board's power, and hold the pin at that level through what

@@ -194,6 +194,45 @@ TEST_F(A4Touch, BezelActsOnceOnCleanRelease) {
   EXPECT_FALSE(Read(Frame(103)));
 }
 
+TEST_F(A4Touch, HomeHoldTogglesOnceAndLeavesTheNextTapAvailable) {
+  ASSERT_TRUE(driver_.Start(port_, Pages(), true));
+  constexpr auto kHeld = 12000 + bn::core::kHoldUs;
+  EXPECT_FALSE(Read(Frame(100, kHome), 12000));
+  EXPECT_FALSE(Read(Frame(101, kHome), kHeld - 1));
+  const auto hold = Read(Frame(102, kHome), kHeld).value_or(InputEvent{});
+  EXPECT_EQ(hold.kind, InputEventKind::kBezelHold);
+  EXPECT_EQ(hold.timeUs, kHeld);
+  EXPECT_TRUE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(103, kHome), kHeld * 2));
+  EXPECT_FALSE(Read(Frame(104), kHeld * 3));
+  EXPECT_FALSE(driver_.Active());
+  EXPECT_FALSE(Read(Frame(105, kHome), kHeld * 4));
+  EXPECT_EQ(Read(Frame(106), kHeld * 4 + 50000).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
+}
+
+TEST_F(A4Touch, HomeCanCrossTheHoldThresholdOnRelease) {
+  ASSERT_TRUE(driver_.Start(port_, Pages(), true));
+  EXPECT_FALSE(Read(Frame(100, kHome)));
+  EXPECT_EQ(Read(Frame(101), bn::core::kHoldUs).value_or(InputEvent{}).kind, InputEventKind::kBezelHold);
+  EXPECT_FALSE(driver_.Active());
+}
+
+TEST_F(A4Touch, LiteKeepsMenuOnReleaseEvenAfterALongPress) {
+  EXPECT_FALSE(Read(Frame(100, kHome)));
+  EXPECT_FALSE(Read(Frame(101, kHome), bn::core::kHoldUs));
+  EXPECT_EQ(Read(Frame(102), 2 * bn::core::kHoldUs).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
+  EXPECT_FALSE(driver_.Active());
+}
+
+TEST_F(A4Touch, ScreenContactCancelsAPendingHomeHoldUntilAllClear) {
+  ASSERT_TRUE(driver_.Start(port_, Pages(), true));
+  EXPECT_FALSE(Read(Frame(100, kHome)));
+  EXPECT_FALSE(Read(Frame(101, kCenter, kHome), bn::core::kHoldUs - 1));
+  EXPECT_FALSE(Read(Frame(102, kHome), bn::core::kHoldUs));
+  EXPECT_FALSE(Read(Frame(103), 2 * bn::core::kHoldUs));
+  EXPECT_FALSE(driver_.Active());
+}
+
 TEST_F(A4Touch, SuppressesSlidesInBothDirectionsAndOverlappingContacts) {
   EXPECT_FALSE(Read(Frame(100, kHome)));
   EXPECT_FALSE(Read(Frame(101, kCenter)));

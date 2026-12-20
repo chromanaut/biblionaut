@@ -66,9 +66,8 @@ bool EegoreadA4MayHaveGauge() noexcept;
 // clock's registers, the gauge's version with the battery's voltage and
 // charge, whether the battery is charging, whether the front light's
 // driver answers, the levels of the keys and of the two power pins, and how
-// much PSRAM there is and whether it can be written and read back. It changes
-// nothing but the light driver's enable pin, which it raises while it looks
-// for the driver, whose light stays off.
+// much PSRAM there is and whether it can be written and read back. It reports the
+// result of StartEegoreadLight() without changing the light.
 void SayEegoreadA4Board() noexcept;
 
 }  // namespace bn::hw

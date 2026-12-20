@@ -6,6 +6,7 @@
 #include <span>
 
 #include "core/input.h"
+#include "hw/menu_light_key.h"
 #include "hw/touch_turns.h"
 
 namespace bn::hw {
@@ -29,12 +30,12 @@ class Gslx680 {
   };
 
   // Load the verified pages into volatile RAM and wait for the first scan.
-  [[nodiscard]] bool Start(Port& port, std::span<const std::uint8_t> program) noexcept;
+  [[nodiscard]] bool Start(Port& port, std::span<const std::uint8_t> program, bool hasLight = false) noexcept;
 
   // Read on a rising edge. While tracking a contact, also read after 30 ms
   // without an edge in case the finger lifted and the interrupt was lost.
   [[nodiscard]] std::optional<core::InputEvent> Read(Port& port, std::uint64_t nowUs) noexcept;
-  bool Active() const noexcept { return finger_.IsDown() || home_ || waitForClear_; }
+  bool Active() const noexcept { return finger_.IsDown() || home_.IsDown() || waitForClear_; }
   bool Failed() const noexcept { return failed_; }
 
  private:
@@ -42,7 +43,8 @@ class Gslx680 {
   std::uint32_t lastScan_ = 0;
   unsigned failures_ = 0;
   unsigned fingerId_ = 0;
-  bool home_ = false;
+  MenuLightKey home_;
+  bool hasLight_ = false;
   bool waitForClear_ = false;
   bool failed_ = true;
 

@@ -232,6 +232,8 @@ bn_add_unit_test(hw_tests
     unit/hw/level_frames_test.cpp
     unit/hw/level_panel_test.cpp
     unit/hw/light_mix_test.cpp
+    unit/hw/lm3630a_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
     unit/hw/panel_view_test.cpp
     unit/hw/plane_panel_test.cpp
     unit/hw/scripted_input_test.cpp

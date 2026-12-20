@@ -11,6 +11,7 @@
 
 #include "core/power.h"
 #include "eegoreada4/cw2015.h"
+#include "eegoreada4/light.h"
 #include "eegoreada4/power.h"
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
@@ -27,17 +28,11 @@ constexpr const char* kBoard = "Eegoread A4";
 
 // The card's power or the battery's divider, by the unit (board.h).
 constexpr gpio_num_t kPinCardPower = GPIO_NUM_6;
-// High enables the front light's driver.
-constexpr gpio_num_t kPinLightEnable = GPIO_NUM_12;
 
 // The clock: a PCF8563. Register 0x02 holds the seconds in BCD below its top
 // bit.
 constexpr std::uint8_t kClock = 0x51;
 constexpr std::uint8_t kClockSeconds = 0x02;
-constexpr std::uint8_t kLight = 0x36;
-
-// How long the light's driver gets to come up once it is enabled.
-constexpr std::uint32_t kLightEnableUs = 10'000;
 
 enum class Gauge : std::uint8_t { kUnknown, kPresent, kAbsent };
 
@@ -147,10 +142,7 @@ void SayPower() noexcept {
 }
 
 void SayLight() noexcept {
-  Drive(kPinLightEnable, true);
-  esp_rom_delay_us(kLightEnableUs);
-  const bool answers = Answers(kLight);
-  gpio_set_level(kPinLightEnable, 0);
+  const bool answers = EegoreadLight() != nullptr;
   esp_rom_printf("%s: front light: %s at 0x36\n", kBoard, answers ? "an LM3630A answers" : "no LM3630A answers");
 }
 

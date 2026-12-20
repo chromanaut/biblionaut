@@ -13,8 +13,8 @@
 // slider. The curve belongs to the light, so every screen that sets the
 // light sets it the same way.
 //
-// A light of two colors, warm and cool, also has a warmth, from 0 (all cool)
-// to kWarmthMost (all warm), which sets how the port mixes the two. A light
+// A light of two colors, warm and cool, also has a warmth, from 0 (coolest)
+// to kWarmthMost (warmest), which sets how the port mixes the two. A light
 // of one color has none.
 
 namespace bn::core {
@@ -26,7 +26,7 @@ inline constexpr std::uint16_t kLightWhole = 1000;
 // The first toggle from off uses 2% of full current until the reader sets
 // a nonzero level.
 inline constexpr std::uint16_t kFirstLightLevel = 20;
-// The most a light's warmth can be: all warm.
+// The warmest mix a light supports.
 inline constexpr std::uint8_t kWarmthMost = 100;
 
 // The thousandths of the light's full current at `position`, on the curve
@@ -57,7 +57,7 @@ class Light {
   // Whether the light has two colors, whose mix SetWarmth() sets.
   [[nodiscard]] virtual bool HasWarmth() noexcept = 0;
 
-  // The light's warmth, from 0 (all cool) to kWarmthMost (all warm); 0 for a
+  // The light's warmth, from 0 (coolest) to kWarmthMost (warmest); 0 for a
   // light of one color.
   [[nodiscard]] virtual std::uint8_t Warmth() noexcept = 0;
 

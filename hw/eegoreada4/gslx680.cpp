@@ -125,8 +125,9 @@ bool Prepare(Port& port) noexcept {
 
 }  // namespace
 
-bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program) noexcept {
+bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program, bool hasLight) noexcept {
   *this = {};
+  hasLight_ = hasLight;
   if (program.size() != kProgramBytes || !Prepare(port)) {
     return false;
   }
@@ -163,7 +164,7 @@ bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program) noexcept 
 }
 
 std::optional<core::InputEvent> Gslx680::Cancel(std::uint64_t nowUs) noexcept {
-  home_ = false;
+  home_ = {};
   waitForClear_ = !failed_;
   auto event = finger_.Lift(nowUs);
   if (event) {
@@ -197,21 +198,19 @@ std::optional<core::InputEvent> Gslx680::Read(Port& port, std::uint64_t nowUs) n
 
   if (!report->cancel && report->count == 0) {
     waitForClear_ = false;
-    if (home_) {
-      home_ = false;
-      return core::InputEvent{.timeUs = nowUs, .kind = core::InputEventKind::kBezelTap};
+    if (home_.IsDown()) {
+      return home_.Read(false, nowUs, hasLight_);
     }
     return finger_.Lift(nowUs);
   }
   // The reader follows one finger. A survivor, a change of ID or a
   // screen/bezel slide must never start a second gesture before all clear.
-  if (waitForClear_ || report->cancel || report->count != 1 || (home_ && !report->home) ||
+  if (waitForClear_ || report->cancel || report->count != 1 || (home_.IsDown() && !report->home) ||
       (finger_.IsDown() && report->id != fingerId_)) {
     return Cancel(nowUs);
   }
   if (report->home) {
-    home_ = true;  // Decide on release so a later slide can still cancel.
-    return std::nullopt;
+    return home_.Read(true, nowUs, hasLight_);
   }
   fingerId_ = report->id;
   return finger_.Down(report->place, nowUs);

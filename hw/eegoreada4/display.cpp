@@ -76,7 +76,9 @@ constexpr gpio_num_t kPinDataNotCommand = GPIO_NUM_14;
 constexpr gpio_num_t kPinReset = GPIO_NUM_13;
 constexpr gpio_num_t kPinBusy = GPIO_NUM_41;  // Low while the controller is working.
 
-constexpr core::DisplaySize kSize{.width = 768, .height = 552};
+// Both models have rounded corners. This estimate leaves 34 pixels clear
+// on each side of a line eight pixels from the top or bottom.
+constexpr core::DisplaySize kSize{.width = 768, .height = 552, .cornerRadius = 64};
 // The rows of the controller's memory.
 constexpr std::uint16_t kMemoryRows = 600;
 constexpr int kClockHz = 20'000'000;

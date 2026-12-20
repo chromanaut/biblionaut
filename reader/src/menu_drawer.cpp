@@ -72,11 +72,12 @@ MenuDrawer::Look MenuDrawer::Measure(GlyphPanel& panel, std::uint16_t margin) no
 std::int32_t MenuDrawer::PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title,
                                        bool back) noexcept {
   const std::int32_t top = look.title.lineHeight / 2;
-  Room room = look.line;
+  Room room = look.line.InBand(panel, top, look.title.lineHeight);
   if (back) {
     // Level with the title's baseline, with a line under it.
     const std::int32_t backTop = top + look.title.baseline - look.plain.baseline;
-    const Room word = text_.Place(panel, kBackLabel, look.plain, look.line, backTop, Align::kRight);
+    const Room backRoom = look.line.InBand(panel, backTop, look.plain.lineHeight);
+    const Room word = text_.Place(panel, kBackLabel, look.plain, backRoom, backTop, Align::kRight);
     panel.PlaceInk({.left = word.left,
                     .top = backTop + look.plain.baseline + (2 * look.thin),
                     .width = word.right - word.left,
@@ -101,10 +102,11 @@ std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row
   const std::int32_t bottom = top + RowHeight(look, row);
   // The value at the right, in the middle of the row's lines, and the label in
   // the room before it.
-  Room room = look.line;
+  const Room rowRoom = look.line.InBand(panel, top + look.pad, bottom - top - 2 * look.pad - look.thin);
+  Room room = rowRoom;
   if (!row.value.empty()) {
     const Room value =
-        text_.Place(panel, row.value, look.plain, look.line, top + look.pad + ((texts - line) / 2), Align::kRight);
+        text_.Place(panel, row.value, look.plain, rowRoom, top + look.pad + ((texts - line) / 2), Align::kRight);
     room.right = std::max<std::int32_t>(value.left - (line / 2), room.left);
   }
   room.left += static_cast<std::int32_t>(std::min(row.indent, kMostIndent)) * (line / 2);
@@ -119,18 +121,18 @@ std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row
     const std::int32_t knobHalf = line / 4;
     const std::int32_t trackTop = top + look.pad + texts + (line / 3);
     const std::int32_t middle = trackTop + (knobHeight / 2);
-    const std::int32_t from = look.line.left + knobHalf;
-    const std::int32_t to = std::max<std::int32_t>(look.line.right - knobHalf, from + 1);
+    const std::int32_t from = rowRoom.left + knobHalf;
+    const std::int32_t to = std::max<std::int32_t>(rowRoom.right - knobHalf, from + 1);
     const std::int32_t most = std::max<std::int32_t>(row.control->most, 1);
     const std::int32_t at = std::clamp<std::int32_t>(row.control->value, 0, most);
     const std::int32_t knob = from + static_cast<std::int32_t>((std::int64_t{to - from} * at) / most);
     const std::int32_t filled = look.thin * 3;
-    panel.PlaceInk({.left = look.line.left,
+    panel.PlaceInk({.left = rowRoom.left,
                     .top = middle - (look.thin / 2),
-                    .width = look.line.right - look.line.left,
+                    .width = rowRoom.right - rowRoom.left,
                     .height = look.thin});
     panel.PlaceInk(
-        {.left = look.line.left, .top = middle - (filled / 2), .width = knob - look.line.left, .height = filled});
+        {.left = rowRoom.left, .top = middle - (filled / 2), .width = knob - rowRoom.left, .height = filled});
     panel.PlaceInk({.left = knob - knobHalf, .top = trackTop, .width = 2 * knobHalf, .height = knobHeight});
     spot.from = static_cast<std::int16_t>(from);
     spot.to = static_cast<std::int16_t>(to);
@@ -174,21 +176,22 @@ std::int32_t MenuDrawer::PlaceFoot(GlyphPanel& panel, const Look& look, const Me
   panel.PlaceInk({.left = 0, .top = top, .width = look.width, .height = look.thin});
   const ScreenText::Style& style = look.plain;
   const std::int32_t textTop = top + look.thin + ((height - look.thin - style.lineHeight) / 2);
+  const Room room = look.line.InBand(panel, textTop, style.lineHeight);
   std::array<char, 56> which{};
   if (!touch) {
     std::snprintf(which.data(), which.size(), "Page %zu of %zu", page.number + 1, page.pages);
-    text_.Place(panel, which.data(), style, look.line, textTop);
+    text_.Place(panel, which.data(), style, room, textTop);
     return top;
   }
   spots.footTop = top;
-  Room between = look.line;
+  Room between = room;
   if (page.number > 0) {
     spots.earlier = true;
-    between.left = text_.Place(panel, kEarlierLabel, style, look.line, textTop).right + style.lineHeight;
+    between.left = text_.Place(panel, kEarlierLabel, style, room, textTop).right + style.lineHeight;
   }
   if (page.number + 1 < page.pages) {
     spots.later = true;
-    between.right = text_.Place(panel, kLaterLabel, style, look.line, textTop, Align::kRight).left - style.lineHeight;
+    between.right = text_.Place(panel, kLaterLabel, style, room, textTop, Align::kRight).left - style.lineHeight;
   }
   std::snprintf(which.data(), which.size(), "%zu of %zu", page.number + 1, page.pages);
   const Room middle = Middle(between, look.width);
@@ -200,6 +203,8 @@ std::int32_t MenuDrawer::PlaceFoot(GlyphPanel& panel, const Look& look, const Me
 
 std::int32_t MenuDrawer::PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept {
   const std::int32_t top = look.height - HintsHeight(look);
+  const std::int32_t textTop = top + look.thick + (look.plain.lineHeight / 5);
+  const Room safe = Room{.left = 0, .right = look.width}.InBand(panel, textTop, look.plain.lineHeight);
   panel.PlaceInk({.left = 0, .top = top, .width = look.width, .height = look.thick});
   for (std::size_t button = 0; button < hints.size(); ++button) {
     const auto column = [&look, &hints](std::size_t which) {
@@ -209,8 +214,8 @@ std::int32_t MenuDrawer::PlaceHints(GlyphPanel& panel, const Look& look, const H
     if (button > 0) {
       panel.PlaceInk({.left = room.left, .top = top, .width = look.thin, .height = look.height - top}, kGrayInk);
     }
-    text_.PlaceShortened(panel, hints[button], look.plain, room, top + look.thick + (look.plain.lineHeight / 5),
-                         Align::kCenter);
+    const Room label{.left = std::max(room.left, safe.left), .right = std::min(room.right, safe.right)};
+    text_.PlaceShortened(panel, hints[button], look.plain, label, textTop, Align::kCenter);
   }
   return top;
 }
@@ -339,17 +344,19 @@ std::int32_t MenuDrawer::DrawCaption(std::string_view text, GlyphPanel& panel, s
   panel.Clear();
   const Look look = Measure(panel, margin);
   const std::int32_t bottom = look.height - margin;
-  const std::int32_t top = bottom - (text_.CountLines(text, look.plain, look.line) * look.plain.lineHeight);
-  text_.PlaceLines(panel, text, look.plain, look.line, top, bottom, Align::kCenter);
+  const Room room = look.line.InBand(panel, bottom - look.plain.lineHeight, look.plain.lineHeight);
+  const std::int32_t top = bottom - (text_.CountLines(text, look.plain, room) * look.plain.lineHeight);
+  text_.PlaceLines(panel, text, look.plain, room, top, bottom, Align::kCenter);
   return top;
 }
 
 void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
   const Look look = Measure(panel, margin);
   const std::int32_t bottom = look.height - margin;
-  const std::int32_t top = bottom - (text_.CountLines(text, look.bold, look.line) * look.plain.lineHeight);
+  const Room room = look.line.InBand(panel, bottom - look.plain.lineHeight, look.plain.lineHeight);
+  const std::int32_t top = bottom - (text_.CountLines(text, look.bold, room) * look.plain.lineHeight);
   panel.LeaveOutFrom(top - (look.plain.lineHeight / 2));
-  text_.PlaceLines(panel, text, look.bold, look.line, top, bottom, Align::kCenter);
+  text_.PlaceLines(panel, text, look.bold, room, top, bottom, Align::kCenter);
 }
 
 std::int32_t MenuDrawer::PageLineRoom() noexcept {
@@ -360,16 +367,17 @@ std::int32_t MenuDrawer::PageLineRoom() noexcept {
 void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept {
   const ScreenText::Style style = text_.SmallestReadingStyle();
   const std::int32_t width = panel.PageWidth();
-  const Room room{.left = margin, .right = width - margin};
+  const Room page{.left = margin, .right = width - margin};
 
-  // The head: the text centered between the margins.
   if (!lines.head.empty()) {
-    text_.PlaceShortened(panel, lines.head, style, Middle(room, width), margin, Align::kCenter);
+    const Room head = page.InBand(panel, margin, style.lineHeight);
+    text_.PlaceShortened(panel, lines.head, style, Middle(head, width), margin, Align::kCenter);
   }
 
   // The foot: the page at the left, the battery at the right, and the
   // chapter's title centered in the room between them.
   const std::int32_t top = panel.PageHeight() - margin - style.lineHeight;
+  const Room room = page.InBand(panel, top, style.lineHeight);
   Room between = room;
   if (!lines.page.empty()) {
     between.left = text_.Place(panel, lines.page, style, room, top).right + style.lineHeight;

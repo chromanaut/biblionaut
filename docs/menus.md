@@ -83,6 +83,13 @@ The text is in the fonts image's sans, whatever the reader reads in, so that a m
 Its size follows from the page's width: 22 pixels on an X4, with the title at 26, and 26 and 30 on a T5.
 So a menu looks the same at every size that the reader chooses to read in, and choosing one moves none of its rows.
 
+On a panel with rounded corners, the drawer checks how much room each band has between the corners ([The glyph panel](text-viewer.md)).
+It uses the larger of the usual margin and the corner clearance for the text and controls in that band.
+Notes wrap each line to the width available at its height.
+The Text preview uses one width for wrapping and justification, with enough clearance for the last complete line.
+The same clearance applies to the lines above and below a book page and to sleep captions.
+Separators and touch targets keep their full width.
+
 From the top of the page down, a list has:
 
 - **The title bar**: the title in bold, with a line under it across the page.

@@ -71,6 +71,9 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   struct Room {
     std::int32_t left = 0;
     std::int32_t right = 0;
+
+    // The part of this room clear of both rounded corners in the given band.
+    Room InBand(const GlyphPanel& panel, std::int32_t top, std::int32_t height) const noexcept;
   };
 
   // What lays out a paragraph as a page has it: the setter that lays out pages,
@@ -117,16 +120,16 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
                       Align align = Align::kLeft) noexcept;
   // Places `text` broken into lines, each in `room`, the first line's top at
   // `top` and each line under the one before: as many lines as end at `bottom`
-  // or above it. Returns how many it placed.
+  // or above it. Each line fits around the corners. Returns how many it placed.
   std::int32_t PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
                           std::int32_t bottom, Align align = Align::kLeft) noexcept;
   // Places `text` as a page of a book would have it, at the size, in the
   // typeface and with the alignment that the reader chose, where the book says
-  // nothing of any of them: in lines as wide as `room`, the first line's top at
-  // `top`, and as many lines as end at `bottom` or above it.
+  // nothing of any of them. The setter uses one width inside `room` that
+  // clears the corners for all complete lines between `top` and `bottom`.
   void PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room, std::int32_t top,
                       std::int32_t bottom) noexcept;
-  // How many lines PlaceLines() breaks `text` into, with no bottom.
+  // How many lines fit the given width, ignoring height and corners.
   std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
 
  private:

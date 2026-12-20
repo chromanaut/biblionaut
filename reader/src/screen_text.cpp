@@ -26,6 +26,12 @@ std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
 
 }  // namespace
 
+ScreenText::Room ScreenText::Room::InBand(const GlyphPanel& panel, std::int32_t top,
+                                          std::int32_t height) const noexcept {
+  const std::int32_t inset = panel.SafeHorizontalInset(top, height);
+  return {.left = std::max(left, inset), .right = std::min(right, panel.PageWidth() - inset)};
+}
+
 ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
     : setting_(setting), measure_(measure), placer_(measure) {}
 
@@ -99,8 +105,9 @@ std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, co
   std::int32_t lines = 0;
   std::size_t at = SkipSpaces(text, 0);
   while (at < text.size() && top + style.lineHeight <= bottom) {
-    const std::size_t end = LineEnd(text, at, style, room.right - room.left);
-    static_cast<void>(Place(panel, text.substr(at, end - at), style, room, top, align));
+    const Room line = room.InBand(panel, top, style.lineHeight);
+    const std::size_t end = LineEnd(text, at, style, line.right - line.left);
+    static_cast<void>(Place(panel, text.substr(at, end - at), style, line, top, align));
     ++lines;
     top += style.lineHeight;
     at = SkipSpaces(text, end);
@@ -111,11 +118,19 @@ std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, co
 void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room,
                                 std::int32_t top, std::int32_t bottom) noexcept {
   const Style style = ReadingStyle();
+  // The setter wraps and justifies to one width. Ignore any space below
+  // the last complete line when finding the narrowest part of the preview.
+  const std::int32_t lines = (bottom - top) / style.lineHeight;
+  if (lines <= 0) {
+    return;
+  }
+  const Room preview = room.InBand(panel, top, lines * style.lineHeight);
   // A block about which the book says nothing, as the pager would lay it out.
   const epub::SegmentBlock block;
   layout::BlockMeasures measures;
   setting_.MeasureBlock(block, measures);
-  const std::int32_t width = std::max<std::int32_t>(room.right - room.left, 0) * layout::FaceMeasure::kUnitsToAPixel;
+  const std::int32_t width =
+      std::max<std::int32_t>(preview.right - preview.left, 0) * layout::FaceMeasure::kUnitsToAPixel;
   const layout::ParagraphSettings settings{
       .widths = {.first = {}, .rest = static_cast<std::uint16_t>(std::min<std::int32_t>(width, UINT16_MAX))},
       .hyphenPenalty = measures.hyphenPenalty,
@@ -126,7 +141,7 @@ void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const 
   }
   paragraph_ = text;
   paragraphStyle_ = style;
-  paragraphRoom_ = room;
+  paragraphRoom_ = preview;
   paragraphTop_ = top;
   paragraphBottom_ = bottom;
   paragraphJustified_ = setting_.PlaceOf(block).align == layout::LineAlign::kJustified;

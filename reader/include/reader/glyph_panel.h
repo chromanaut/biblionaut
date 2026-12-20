@@ -194,6 +194,11 @@ class GlyphPanel {
   std::uint16_t PageWidth() const noexcept { return pageWidth_; }
   std::uint16_t PageHeight() const noexcept { return pageHeight_; }
 
+  // How many pixels to leave at each side of a band to clear the rounded
+  // corners. The band starts at `top` in reading orientation and spans
+  // `height` rows. Only rows on the page count. This never clips drawing.
+  std::int32_t SafeHorizontalInset(std::int32_t top, std::int32_t height) const noexcept;
+
   // Empties the list, and abandons a page being shown.
   void Clear() noexcept;
   // GiveBackMemory() frees the list, its bands and a row of a picture. It

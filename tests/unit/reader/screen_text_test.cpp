@@ -55,7 +55,7 @@ constexpr std::uint8_t kSans = 1;
 struct Fixture {
   explicit Fixture(bn::layout::BodyClass body = bn::layout::BodyClass::kUndetermined,
                    bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif,
-                   const std::vector<std::uint8_t>& roles = {kSerif, kSans}) {
+                   const std::vector<std::uint8_t>& roles = {kSerif, kSans}, std::uint16_t cornerRadius = 0) {
     std::vector<bn::test::ImageFace> faces;
     for (const std::uint8_t role : roles) {
       for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
@@ -85,7 +85,7 @@ struct Fixture {
     EXPECT_TRUE(setting.Choose(choices));
     display.present = true;
     display.levels = 4;
-    display.Resize({.width = 1000, .height = 600});
+    display.Resize({.width = 1000, .height = 600, .cornerRadius = cornerRadius});
     EXPECT_TRUE(panel.Start());
     regular = text.StyleAt(20, Weight::kRegular);
   }
@@ -338,6 +338,19 @@ TEST(ScreenText, PlacesAParagraphsLinesAsFarAsTheBottomAndCutsNoneOffAtTheRoomsE
   fixture.text.PlaceParagraph(fixture.panel, line + " " + line + " " + line, {.setter = &page.setter},
                               {.left = 50, .right = 100}, 100, 148);
   EXPECT_EQ(fixture.panel.Glyphs().size(), 10U);
+}
+
+TEST(ScreenText, FitsThePreviewToTheLastCompleteLineAboveTheLowerCorners) {
+  Fixture fixture(bn::layout::BodyClass::kUndetermined, bn::draw::FaceRole::kSerif, {kSerif, kSans}, 64);
+  Setter page;
+  const Style style = fixture.text.ReadingStyle();
+  // Two 24-pixel lines fit, ending at 592. At that height each corner
+  // needs 34 pixels. Two four-letter words need 85 pixels together and
+  // must wrap in the 66 left between the corner and the right margin.
+  fixture.text.PlaceParagraph(fixture.panel, "aaaa aaaa", {.setter = &page.setter}, {.left = 10, .right = 100}, 544,
+                              598);
+  EXPECT_EQ(fixture.LeftsOn(style, 544), (std::vector<int>{34, 44, 54, 64}));
+  EXPECT_EQ(fixture.LeftsOn(style, 568), (std::vector<int>{34, 44, 54, 64}));
 }
 
 TEST(ScreenText, PlacesAParagraphInPlainLinesWithNoSetter) {

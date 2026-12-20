@@ -110,6 +110,25 @@ TEST(BookViewer, ShowsTheBooksTitleAboveThePageAndTheChaptersTitleAndTheBatteryB
   }
 }
 
+TEST(BookViewer, RoundedCornersMoveThePageNumberWithoutChangingTheTextOrPageBreaks) {
+  Fixture fixture;
+  fixture.display.size.cornerRadius = 96;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(24)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  // The same eight paragraphs per page as on the rectangular panel.
+  EXPECT_EQ(fixture.viewer->First().block, 8U);
+  EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+  // At the foot, 24 pixels up from the bottom, the arc requires 33 pixels.
+  EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{33, 43, 53}));
+}
+
 TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
   // A book with no title and no contents, and a battery with no level.
   Fixture fixture;

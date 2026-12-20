@@ -141,6 +141,11 @@ The panel is 768 by 552, and its controller is a UC8279C, a relative of the X3's
 It goes under `hw::PlanePanel`, as the X4's and the X3's panels do ([The panel and the buttons](panel-and-buttons.md)).
 The controller has an SPI bus of its own, which the driver runs at 20 MHz.
 
+The A4 and A4 Lite have rounded corners.
+The driver estimates the visible corner radius at 64 pixels on both models.
+In the 552 by 768 reading orientation, this leaves 34 pixels clear on either side of the book viewer's title and footer at the default eight-pixel margin.
+The driver still accepts pictures across the entire panel.
+
 The driver works as the X3's does ([The X3's panel](panel-and-buttons.md#the-x3s-panel)) in four ways:
 
 - **The controller has no waveform of its own.**

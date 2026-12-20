@@ -49,6 +49,8 @@ TEST(AmericanEnglish, MatchesTheTableBnHyphenWritesByteForByte) {
   const std::span<const std::uint8_t> table = AmericanEnglish().table;
   EXPECT_GT(packed.size(), 30000U);
   EXPECT_EQ(std::vector<std::uint8_t>(table.begin(), table.end()), packed);
+  // The first eight hex digits of the packed table's SHA-256.
+  EXPECT_EQ(AmericanEnglish().id, 0x867B4F82U);
 }
 
 TEST(AmericanEnglish, BreaksWordsAsTeXDoes) {

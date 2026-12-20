@@ -38,6 +38,7 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   A run that names no language uses the book's own language, which the viewer reads from the bundle when it opens the book.
   If the book names no language either, the run uses the application's default language.
   The finder works out which table each of a chapter's languages uses when it opens the chapter.
+  `CountKey()` uses that selection, the applied setting and the open chapter's record to identify the [pagination](pagination-key.md) without another read.
 - **The face setting holds every face a page is laid out in**, and releases none on its own.
   When a page begins, whether it is laid out ahead or requested, and more than eight faces are held, the finder releases them all, and the page then holds only the faces it uses.
   The viewer has the finder do the same before it draws a screen in the page's place, such as its menu (`MakeRoomForScreen()`): the image holds at most sixteen faces at once, and the screen's own may not fit beside the page's.

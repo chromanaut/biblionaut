@@ -1,5 +1,4 @@
-# Writes the bytes of a file as C++ numbers, sixteen to a line, to
-# initialize an array with:
+# Writes a table and its identifier as C++ constants.
 #
 #   cmake -DIN=table.bnhy -DOUT=table_bytes.inc -P bytes.cmake
 file(READ "${IN}" hex HEX)
@@ -11,4 +10,8 @@ string(REGEX REPLACE "(${line})" "\\1\n" bytes "${bytes}")
 string(REPLACE " \n" "\n" bytes "${bytes}")
 string(STRIP "${bytes}" bytes)
 get_filename_component(name "${IN}" NAME)
-file(WRITE "${OUT}" "// The bytes of ${name}, written by bytes.cmake. Not to be edited.\n${bytes}\n")
+file(SHA256 "${IN}" hash)
+string(SUBSTRING "${hash}" 0 8 id)
+file(WRITE "${OUT}" "// ${name}, written by bytes.cmake. Not to be edited.\n"
+     "constexpr std::uint32_t kTableId = 0x${id}U;\n"
+     "constexpr std::uint8_t kTable[] = {\n${bytes}\n};\n")

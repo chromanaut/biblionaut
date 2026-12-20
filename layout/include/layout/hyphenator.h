@@ -106,6 +106,8 @@ class Hyphenator final {
   [[nodiscard]] HyphenStatus Open(std::span<const std::uint8_t> table) noexcept;
 
   HyphenStatus Status() const noexcept { return status_; }
+  // The bytes passed to Open(), or none if no table is open.
+  std::span<const std::uint8_t> Table() const noexcept { return table_; }
 
   // The tag of the open table's language, where it lies in the table. Empty
   // if no table is open, or if the table names no language.
@@ -152,10 +154,10 @@ class Hyphenator final {
   std::uint8_t LetterOf(std::uint32_t codePoint) const noexcept;
 
   HyphenStatus status_ = HyphenStatus::kNotOpen;
-  std::span<const std::uint8_t> language_;  // The language's tag,
-  std::span<const std::uint8_t> listed_;    // the letter list,
-  std::span<const std::uint8_t> edges_;     // the edges,
-  std::span<const std::uint8_t> values_;    // and the values, each where it lies in the table.
+  std::span<const std::uint8_t> table_;   // The whole table,
+  std::span<const std::uint8_t> listed_;  // the letter list,
+  std::span<const std::uint8_t> edges_;   // the edges,
+  std::span<const std::uint8_t> values_;  // and the values, each where it lies in the table.
   std::uint8_t leftMin_ = 0;
   std::uint8_t rightMin_ = 0;
   std::uint8_t deepest_ = 0;

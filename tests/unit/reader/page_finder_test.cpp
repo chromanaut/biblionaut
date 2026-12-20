@@ -161,6 +161,50 @@ void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<Chap
   }
 }
 
+TEST(PageFinder, CountKeyNeedsAFontChecksumAndTheOpenChapter) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), Paragraphs(3)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_FALSE(fixture.finder.CountKey(0));
+  fixture.finder.Close();
+  fixture.fonts.Close();
+  fixture.image = bn::test::WithLines(fixture.image, {}, 0);
+  ASSERT_EQ(fixture.fonts.Open(fixture.image), bn::draw::FontStatus::kOk);
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  fixture.finder.Book(fixture.bundle, fixture.file, {});
+  EXPECT_FALSE(fixture.finder.CountKey(0));
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const auto reads = fixture.storage.reads.size();
+  const auto key = fixture.finder.CountKey(0);
+  ASSERT_TRUE(key);
+  EXPECT_FALSE(fixture.finder.CountKey(1));
+  // This image has just one size, so the same step serves both requests.
+  fixture.choices.size = 21;
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  EXPECT_EQ(fixture.finder.CountKey(0), key);
+  fixture.choices.pageHeight -= 1;
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  EXPECT_NE(fixture.finder.CountKey(0), key);
+  fixture.choices.pageHeight += 1;
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  EXPECT_EQ(fixture.finder.CountKey(0), key);
+  EXPECT_EQ(fixture.storage.reads.size(), reads);
+
+  // Even with identical paragraphs the two chapters have distinct keys.
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_FALSE(fixture.finder.CountKey(0));
+  ASSERT_TRUE(fixture.finder.CountKey(1));
+  EXPECT_NE(fixture.finder.CountKey(1), key);
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.CountKey(0), key);
+  fixture.finder.Close();
+  EXPECT_FALSE(fixture.finder.CountKey(0));
+}
+
 TEST(PageFinder, SkipsAChapterWithNothingInIt) {
   Fixture fixture;
   fixture.Open({Empty(), Paragraphs(3)});

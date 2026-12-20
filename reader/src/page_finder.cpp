@@ -70,6 +70,14 @@ void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_v
   chapters_ = bundle.Book().documents;
 }
 
+std::optional<PaginationKey> PageFinder::CountKey(std::size_t chapter) const noexcept {
+  const auto fonts = fonts_.LayoutChecksum();
+  if (!HasOpen(chapter) || !fonts || setting_.Size() == 0) {
+    return std::nullopt;
+  }
+  return MakePaginationKey(*fonts, setting_.Choices(), setting_.Hyphenators(), bundle_->Book(), chapter, openRecord_);
+}
+
 void PageFinder::Close() noexcept {
   // The pager reads through the segment reader, so abandon its work first.
   GiveUpWork();

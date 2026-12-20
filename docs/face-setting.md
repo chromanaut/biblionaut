@@ -13,10 +13,12 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 
 - **The reader chooses** serif or sans, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
   The caller passes the book's body class in with these choices.
+  `Choices()` reports the role, size step and width the setting actually uses along with the other choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
   The code that opens a chapter (the book viewer, the pages check or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
   A setting has no hyphenator for any language until that code passes it a chapter's hyphenators, and the setting keeps them when the reader makes new choices.
+  `Hyphenators()` exposes this selection to the [pagination key](pagination-key.md).
 - **Sizes come from the image.**
   The steps that text is laid out at are the sizes at which the image has a regular face in the role the reader chose (serif or sans): the 16 smallest, if there are more.
   The reader's size is the step nearest to the size the reader chose.

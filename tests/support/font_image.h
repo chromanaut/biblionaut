@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -305,8 +306,10 @@ struct ImageLines {
 // however many there are and whatever the faces. It inserts the records after
 // the records of faces and of outline faces, counts them in the header, and
 // moves everything after them on by the records' size, along with the offsets
-// that point there.
-inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, const std::vector<ImageLines>& lines) {
+// that point there. A test may also supply the layout checksum that follows
+// the lines.
+inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, const std::vector<ImageLines>& lines,
+                                           std::optional<std::uint32_t> checksum = std::nullopt) {
   constexpr std::size_t kHeader = 16;
   constexpr std::size_t kFace = 48;
   constexpr std::size_t kOutlineFace = 36;
@@ -314,7 +317,7 @@ inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, cons
   const std::size_t faces = image[6] | (std::size_t{image[7]} << 8U);
   const std::size_t outlines = image[12] | (std::size_t{image[13]} << 8U);
   const std::size_t records = kHeader + (faces * kFace) + (outlines * kOutlineFace);
-  const std::size_t moved = lines.size() * kLines;
+  const std::size_t moved = lines.size() * kLines + (checksum ? 4U : 0U);
   image.insert(image.begin() + static_cast<std::ptrdiff_t>(records), moved, 0);
   const auto get32 = [&image](std::size_t at) {
     return std::uint32_t{image[at]} | (std::uint32_t{image[at + 1]} << 8U) | (std::uint32_t{image[at + 2]} << 16U) |
@@ -337,6 +340,10 @@ inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, cons
     PutLe16(image, at + 2, lines[i].underlineThickness);
     PutLe16(image, at + 4, static_cast<std::uint16_t>(lines[i].strikeout));
     PutLe16(image, at + 6, lines[i].strikeoutThickness);
+  }
+  if (checksum) {
+    image[5] = 1;
+    PutLe32(image, records + lines.size() * kLines, *checksum);
   }
   PutLe16(image, 14, static_cast<std::uint32_t>(lines.size()));
   PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));

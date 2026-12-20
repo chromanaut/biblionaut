@@ -13,6 +13,7 @@
 #include <span>
 #include <utility>
 
+#include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/outline.h"
 #include "font/kerning.h"
@@ -664,6 +665,21 @@ void WriteOutlines(OutlinedFace& face, std::size_t record, std::vector<std::uint
   Put32(image, record + 32, static_cast<std::uint32_t>(outlines.size()));
 }
 
+// The writer puts each face's pictures after its tables, in face order.
+// Skip the checksum itself and those pixels. Keep the outlines at the end,
+// since the pager measures them when it fits text beside a drop cap.
+std::uint32_t LayoutChecksum(std::span<const std::uint8_t> image, std::size_t faces, std::size_t checksumAt) {
+  std::uint32_t sum = core::Crc32(image.first(checksumAt));
+  std::size_t from = checksumAt + 4;
+  for (std::size_t i = 0; i < faces; ++i) {
+    const std::size_t record = kHeaderBytes + (i * kFaceBytes);
+    const std::size_t pictures = core::LoadLe32(image, record + 28);
+    sum = core::Crc32(image.subspan(from, pictures - from), sum);
+    from = pictures + core::LoadLe32(image, record + 32);
+  }
+  return core::Crc32(image.subspan(from), sum);
+}
+
 // Writes the faces into an image, followed by the faces of outlines.
 bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image,
            std::string& error) {
@@ -680,12 +696,14 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
   // After the header: the faces' records, the records of the faces of
   // outlines, and the records of the faces' lines.
   const std::size_t linesAt = kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes);
-  image.assign(linesAt + (faces.size() * kLinesBytes), 0);
+  const std::size_t checksumAt = linesAt + (faces.size() * kLinesBytes);
+  image.assign(checksumAt + 4, 0);
   image[0] = 'B';
   image[1] = 'N';
   image[2] = 'F';
   image[3] = 'N';
   image[4] = kVersion;
+  image[5] = draw::kFontLayoutChecksum;
   Put16(image, 6, static_cast<std::uint32_t>(faces.size()));
   Put16(image, 12, static_cast<std::uint32_t>(outlines.size()));
   Put16(image, 14, static_cast<std::uint32_t>(faces.size()));
@@ -798,6 +816,7 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
     return false;
   }
   Put32(image, 8, static_cast<std::uint32_t>(image.size()));
+  Put32(image, checksumAt, LayoutChecksum(image, faces.size(), checksumAt));
   return true;
 }
 

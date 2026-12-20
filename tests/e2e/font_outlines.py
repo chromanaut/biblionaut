@@ -47,7 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
-from font_tool import FontFile  # noqa: E402  (found through the path set just above)
+from font_tool import FontFile, check_layout_checksum  # noqa: E402  (found through the path set just above)
 from support import Failure, expect, run  # noqa: E402
 
 MARKS = (0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A)
@@ -188,6 +188,7 @@ def read_outline_faces(image: bytes) -> list[dict]:
     expect(image[:4] == b"BNFN" and image[4] == 2, "the file is not a fonts image")
     faces, length, count = struct.unpack_from("<HIH", image, 6)
     expect(length == len(image), "the image's header states a length other than the image's")
+    check_layout_checksum(image)
     out = []
     for number in range(count):
         record = 16 + faces * 48 + number * 36

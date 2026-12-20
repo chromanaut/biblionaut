@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "core/byte_map.h"
@@ -67,8 +68,8 @@
 // The code can open an image in one of two ways: as a span of bytes, where all
 // of the image can be read at once, or through a core::ByteMap, for a device
 // that does not have the address space to map a whole image. When the image is
-// opened through a map, only its header, its tables of faces of both kinds, and
-// its records of the faces' lines stay readable. A face reports its role,
+// opened through a map, only its header, its tables of faces of both kinds,
+// its line records and any layout checksum stay readable. A face reports its role,
 // style, size, metrics and lines from these at any time, and has glyphs once it
 // is held (FontImage::Hold()). Holding a face makes readable the one stretch of
 // the image that holds its tables, including its kerning and ligatures, and its
@@ -82,7 +83,7 @@
 //   header, 16 bytes:
 //     "BNFN"
 //     version         2: Open() rejects an image of any other version
-//     0
+//     flags           bit 0: a layout checksum follows the records of lines
 //     faces     (2)   how many faces there are
 //     bytes     (4)   how long the image is
 //     outlines  (2)   how many faces of outlines there are
@@ -191,8 +192,14 @@
 //     strike    (2)   pixels from the baseline up to the top of the
 //                     strike-out, signed
 //     thickness (2)   likewise
+//   if bit 0 of the flags is set, after the last record of lines:
+//     checksum  (4)   CRC-32 of the image in file order, skipping these four
+//                     bytes and the bitmap pictures of each face. Outlines
+//                     count because they determine the size of a drop cap.
 
 namespace bn::draw {
+
+inline constexpr std::uint8_t kFontLayoutChecksum = 1U << 0U;
 
 // The result of opening an image.
 enum class FontStatus : std::uint8_t {
@@ -447,13 +454,17 @@ class FontImage {
   // held from the start.
   [[nodiscard]] FontStatus Open(std::span<const std::uint8_t> image) noexcept;
   // Opens the bytes of `map` as the fonts image, and keeps only its header and
-  // its tables of faces and of their lines readable: at most 59,664 bytes.
+  // its tables of faces, lines and optional checksum readable: at most 59,668 bytes.
   // `map` must outlast the image, or its Close().
   [[nodiscard]] FontStatus Open(core::ByteMap& map) noexcept;
   // Releases everything that the image has made readable. The image is then not
   // open.
   void Close() noexcept;
   FontStatus Status() const noexcept { return status_; }
+
+  // The layout identity written by bn-font, absent in older images and when
+  // closed. Reading it neither maps glyphs nor verifies the image's contents.
+  std::optional<std::uint32_t> LayoutChecksum() const noexcept;
 
   // Makes `face`'s tables and pictures readable, so that it has glyphs. True if
   // they are readable, as they always are in an image opened as a span. False,

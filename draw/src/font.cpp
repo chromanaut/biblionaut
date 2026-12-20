@@ -47,25 +47,23 @@ constexpr std::size_t HeadBytes(std::size_t faces, std::size_t outlines, std::si
   return kHeaderBytes + (faces * kFaceBytes) + (outlines * kOutlineFaceBytes) + (lines * kLinesBytes);
 }
 
-// Reads from an image's first bytes how many faces it has, how many faces of
-// outlines, how many records of lines, and how long it is. False if the bytes
-// do not begin a fonts image, if the tables of faces or the records of lines
-// would not fit inside it, or if there are records of lines but not one for
-// each face.
-bool ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::size_t& outlines, std::size_t& lines,
-                std::uint32_t& bytes) noexcept {
+// Returns the number of bytes to keep mapped, including any layout checksum,
+// or zero if the header is invalid or those bytes would not fit in the image.
+std::size_t ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::size_t& outlines,
+                       std::size_t& lines, std::uint32_t& bytes) noexcept {
   if (header.size() < kHeaderBytes || header[0] != 'B' || header[1] != 'N' || header[2] != 'F' || header[3] != 'N' ||
       header[4] != kVersion) {
-    return false;
+    return 0;
   }
   faces = Read16(header, 6);
   bytes = Read32(header, 8);
   outlines = Read16(header, 12);
   lines = Read16(header, 14);
-  return faces <= FontImage::kMostFaces && outlines <= FontImage::kMostOutlineFaces && (lines == 0 || lines == faces) &&
-         Inside(kHeaderBytes, faces, kFaceBytes, bytes) &&
-         Inside(HeadBytes(faces, 0), outlines, kOutlineFaceBytes, bytes) &&
-         Inside(HeadBytes(faces, outlines), lines, kLinesBytes, bytes);
+  if (faces > FontImage::kMostFaces || outlines > FontImage::kMostOutlineFaces || (lines != 0 && lines != faces)) {
+    return 0;
+  }
+  const std::size_t head = HeadBytes(faces, outlines, lines) + ((header[5] & kFontLayoutChecksum) != 0 ? 4U : 0U);
+  return head <= bytes ? head : 0;
 }
 
 // Finds the number of the glyph that the `count` ranges at the start of
@@ -303,7 +301,7 @@ FontStatus FontImage::Open(std::span<const std::uint8_t> image) noexcept {
   std::size_t outlines = 0;
   std::size_t lines = 0;
   std::uint32_t bytes = 0;
-  if (!ReadHeader(image, faces, outlines, lines, bytes) || bytes > image.size() ||
+  if (ReadHeader(image, faces, outlines, lines, bytes) == 0 || bytes > image.size() ||
       !RecordsGood(image, faces, outlines, bytes)) {
     return status_;
   }
@@ -332,12 +330,12 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   std::size_t outlines = 0;
   std::size_t lines = 0;
   std::uint32_t bytes = 0;
-  const bool good = ReadHeader(header, faces, outlines, lines, bytes);
+  const std::size_t keep = ReadHeader(header, faces, outlines, lines, bytes);
   map.Unmap(header);
-  if (!good || bytes > size) {
+  if (keep == 0 || bytes > size) {
     return status_;
   }
-  const std::span<const std::uint8_t> head = map.Map(0, HeadBytes(faces, outlines, lines));
+  const std::span<const std::uint8_t> head = map.Map(0, keep);
   if (head.empty()) {
     status_ = FontStatus::kNoRoom;
     return status_;
@@ -353,6 +351,13 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   lines_ = lines != 0;
   status_ = FontStatus::kOk;
   return status_;
+}
+
+std::optional<std::uint32_t> FontImage::LayoutChecksum() const noexcept {
+  if (head_.empty() || (head_[5] & kFontLayoutChecksum) == 0) {
+    return std::nullopt;
+  }
+  return Read32(head_, HeadBytes(faces_, outlineFaces_, lines_ ? faces_ : 0));
 }
 
 void FontImage::Close() noexcept {

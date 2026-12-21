@@ -26,7 +26,7 @@ inline constexpr std::size_t kCardCheckBytes = 960;
 
 template <class Read, class Send>
 CardCheck CheckSharedCard(std::span<std::uint8_t, kCardCheckBytes> buffer, Read read, Send send) noexcept {
-  auto sector = buffer.first<512>();
+  const auto sector = buffer.first<512>();
   if (!read(sector)) {
     return CardCheck::kBaselineFailed;
   }

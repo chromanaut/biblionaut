@@ -4,8 +4,8 @@ Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 wi
 It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
 The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
 
-The firmware drives the card, the volume keys and the power key, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
-It does not drive the panel: drawing code finds a panel that fails to start ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
+The firmware drives the panel, the card, the volume keys and the power key, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+It does not read the touch panel ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
 
 The maker publishes no schematic.
 The pins and parts in this document are those of the maker's own firmware for the board and of FreeInk's notes on it (`THIRD_PARTY.md`), checked against what the firmware's [startup report](#the-startup-report) reads on a device.
@@ -48,7 +48,7 @@ On other pins:
 | 3 | The power key, low while it is down |
 | 44 | The vibration motor, which runs while the pin is high |
 | 38, 40, 39, 46 | The card: CLK, CMD, D0 and DAT3 ([The card](#the-card)) |
-| 14, 8, 45, 13, 18, 9 | The panel's SPI bus, as the maker's firmware has it: the clock, data, select, data or command, reset and BUSY |
+| 14, 8, 45, 13, 18, 9 | The panel's SPI bus: the clock, data, select, data or command, reset and BUSY ([The panel](#the-panel)) |
 
 ## Detecting the board
 
@@ -68,6 +68,45 @@ The maker's firmware switches the main rail off while the board stands by.
 This firmware uses none of the three parts on that rail.
 With the rail off, every part on the I2C bus still answers, and the card still reads.
 How much less the board draws from its battery with the rail off has not been measured.
+
+## The panel
+
+The panel is 800 by 480 at 235 pixels to the inch, on an SSD1677 controller.
+The X4's panel has the same controller, and one driver drives both (`hw/parts/ssd1677.h`, [The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
+`hw/metalio4/display.cpp` states what the driver needs to know about this panel, and sets up the SPI bus that the panel has to itself, at 10 MHz, as the maker's firmware does.
+The maker's list of pins gives data-or-command and reset the other way round from its code.
+The firmware uses the code's, GPIO13 and GPIO18, and with them the controller takes what the driver writes and returns it when read.
+The panel's rows run across the device, turned a quarter-turn counterclockwise from the way a book is read on it, as the X4's do.
+
+The panel's maker stored no waveforms in the controller.
+Measured on a device, a refresh that loads the controller's own waveform ends in 84 ms and drives nothing, and the options that the controller reads from its own storage are all zero.
+So the driver sends the waveform of every refresh, with the voltages to run it at, as the maker's firmware does:
+
+- A full refresh uses the maker's table for a full update.
+  It drives every pixel to the opposite of its new value and then to its new value, for 20 frames each at 50 frames a second.
+- A half refresh is the same refresh: the maker's firmware has no shorter one that flashes.
+- A fast refresh uses the maker's table for a partial update, which drives a pixel that changes for 13 frames.
+- The gray pass uses the X4's table at the X4's voltages, which is also what the maker's firmware uses ([Grays](panel-and-buttons.md#grays)).
+
+As it sets the panel up, the driver also sends the display options that the maker's firmware sends.
+They make the controller swap the roles of its two planes after every fast refresh, which the X4's controller does by itself.
+With them, the [plane check](panel-and-buttons.md#the-panels-two-planes) on a device found both planes as `hw::PlanePanel` expects after every full, half and fast refresh and after every switch-off.
+Without them, a fast refresh left the old-image plane with the picture before the one shown.
+
+Measured on a device, each starting with the drive voltages off:
+
+| What | Time |
+|---|---|
+| Starting the panel | 71 ms |
+| Writing one plane, as whole rows | 42 ms |
+| A full or half refresh | 871 ms, or 1,018 ms with the switch-off after it |
+| A fast refresh | 417 ms |
+| The gray pass, with the switch-off after it | 282 ms, or 202 ms with the voltages already on |
+| Switching the voltages off | 138 ms |
+
+These are the controller's own times, from the trace.
+Nobody has yet judged by eye what the panel shows: whether the maker's tables leave ghosting, and whether the X4's gray table gives four even levels on this panel.
+The controller's deep sleep has not been tried.
 
 ## The keys
 
@@ -109,8 +148,6 @@ Switching off and sleep have not been tried on a device.
 
 ## What the firmware does not drive
 
-- The panel, an SSD1677 on an SPI bus of its own, the X4's controller.
-  A stand-in that fails to start takes its place (`hw/s3panel/absent_panel.h`), and nothing touches the panel's pins.
 - The touch panel, and the keys drawn on the glass below the page.
 - The vibration motor, beyond stopping it at start.
 - The charger, which keeps the settings it has.

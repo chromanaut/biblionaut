@@ -8,7 +8,7 @@ It covers the rules, the commands and the common pitfalls; each piece's own docu
 Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI disabled.
 A separate firmware drives most of LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`), and another drives part of M5Stack's PaperS3, which has the same panel (`docs/papers3.md`).
 A third drives part of Metalio's E-Ink 4 Plus, an ESP32-S31 with a panel of the same kind (`docs/metalio4plus.md`), and a fourth part of Eegoread's A4 and A4 Lite, an ESP32-S3 whose panel has a controller (`docs/eegoreada4.md`).
-A fifth drives Metalio's E-Ink 4, an ESP32-S3, without its panel (`docs/metalio4.md`).
+A fifth drives Metalio's E-Ink 4, an ESP32-S3 whose panel has the X4's controller (`docs/metalio4.md`).
 Everything except the hardware layer also builds and runs on a desktop, where nearly all testing happens.
 
 ## Documentation
@@ -247,7 +247,7 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
 The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
-One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
+One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/parts/ssd1677.h`, with the X4's values in `hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
 Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.

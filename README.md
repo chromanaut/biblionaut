@@ -71,7 +71,7 @@ See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 | [M5Stack PaperS3](docs/papers3.md) | Enable the panel with `-DBN_PAPERS3_PANEL=ON`. |
 | [Metalio E-Ink 4 Plus](docs/metalio4plus.md) | Enable the panel with `-DBN_METALIO4PLUS_PANEL=ON`. The fonts partition is untested. |
 | [Eegoread A4 and A4 Lite](docs/eegoreada4.md) | Both support single-finger touch. The A4 also has brightness and warmth controls. |
-| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the card, keys and battery, but not the panel, so it cannot show books yet. |
+| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys and battery, but not touch. Reading books on it is untested. |
 
 **The default firmware shows a test pattern.**
 Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, a separate fonts image and EPUBs in `/books` on a FAT-formatted card.

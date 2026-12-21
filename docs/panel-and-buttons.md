@@ -11,7 +11,9 @@ The drawing code names the kind of refresh it wants, and keeps the picture uncha
 A picture that is produced as it is read or drawn, over many turns of the loop, makes its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each one.
 The panel's controller keeps two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
-`hw/x4` drives the X4's controller, and `hw/x3` drives the X3's ("The X3's panel", below).
+`hw/parts/ssd1677.h` drives the controller of the X4's panel and of the Metalio E-Ink 4's, an SSD1677.
+Each of the two boards states its panel's wiring, the values that set it up and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
+`hw/x3` drives the X3's controller ("The X3's panel", below).
 `hw/eegoreada4` drives the Eegoread A4's, a relative of the X3's ([The panel](eegoreada4.md#the-panel)).
 The T5's panel has no controller, so a firmware built to drive it acts as its controller ([The panel](t5.md#the-panel)).
 That controller keeps the picture shown and the next picture in PSRAM, in four levels; the processor sends every frame of a refresh, and the refresh drives each pixel from its level in the picture shown to its level in the next.
@@ -250,6 +252,7 @@ What a refresh leaves in the two depends on the controller, and each port report
   Planes read back from an X4 show that this rule holds for fast refreshes alone.
   When a half or full refresh is among the refreshes before the switch-off, or a gray pass follows a fast refresh, the planes read back from the X4 after the switch-off do not match this rule.
   What the controller does in that case is not known.
+  The Metalio E-Ink 4's controller, of the same kind, swaps its planes once the driver sends it the option that the X4's panel has stored ([The panel](metalio4.md#the-panel)).
 - **Copying**, as the X3's and the Eegoread A4's controllers do.
   Every refresh copies the new image into the old, so both planes hold what the panel shows, and switching the voltages off changes neither.
   On the X3, a fast refresh after the driver writes only the new image clears the previous picture completely, and a fast refresh does that only when the old image holds that picture.
@@ -388,6 +391,7 @@ The gray pass drives the marked pixels from black toward white: a little for a d
 The gray pass leaves pixels that are not marked as they are.
 For the pass, the driver loads the controller with a waveform (LUT) in place of the panel's own, together with the drive voltages to run it at: the OpenX4 SDK's own gray table (`THIRD_PARTY.md`).
 The next full or half refresh loads the panel's own waveform again, shows black and white, and leaves no trace of the grays.
+The Metalio E-Ink 4's panel has the same controller, and its gray pass runs the same table at the same voltages.
 A panel that shows no grays rejects the gray pass.
 The desktop's X4 handles the pass as the X4 does, moving the marked pixels one or two levels toward white.
 The T5 has no gray pass: each of its refreshes drives every pixel from the level it showed to its new level, grays included ([The panel](t5.md#the-panel)).

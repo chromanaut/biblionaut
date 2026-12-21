@@ -19,19 +19,19 @@ The [X4 Classic](#xteink-x4-classic), [X4 Pro](#xteink-x4-pro) and [other simila
 | M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | The T5's | Touch |
 | Metalio E-Ink 4 Plus | ESP32-S31, 16 MB of PSRAM | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | Touch and four side keys |
 | Eegoread A4 and A4 Lite | ESP32-S3, 8 MB of PSRAM | 3.98 in, 768 by 552, with a UC8279C controller | Touch, and three keys |
-| Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller, which the firmware does not drive | Touch, and three keys |
+| Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | Touch, and three keys |
 
 One firmware runs on both the X4 and the X3, and at start it detects which of the two it is running on ([Which device](building.md#which-device)).
 The T5 has its own firmware, built for its chip (`tools/idf --board t5`, [Other boards](building.md#other-boards)), and so do the PaperS3 (`tools/idf --board papers3`) and the Metalio E-Ink 4 Plus, whose chip is an ESP32-S31 (`tools/idf --board metalio4plus`).
 The Eegoread A4 and A4 Lite share one firmware (`tools/idf --board eegoreada4`).
-The Metalio E-Ink 4 has its own firmware (`tools/idf --board metalio4`), which does not drive its panel.
+The Metalio E-Ink 4 has its own firmware (`tools/idf --board metalio4`), which does not read its touch panel.
 The X4 and the X3 have their seven buttons in the same places, except for Up, Down and Power ([The panel and the buttons](panel-and-buttons.md)).
 
 ## What the firmware drives on each device
 
 | | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 | E-Ink 4 |
 |---|---|---|---|---|---|---| --- |
-| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes | No |
+| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes | Yes |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch | Two volume keys and Power |
 | Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that its maker's firmware drives |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes | Yes, in SPI mode on its SDMMC wires |
@@ -125,10 +125,11 @@ Its maker's firmware is derived from CrossPoint, and the device accepts other fi
 ### The Metalio E-Ink 4
 
 The Metalio E-Ink 4 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
-The firmware drives its card, its two volume keys, its power key and its battery gauge, and not its panel, so it shows nothing ([The Metalio E-Ink 4](metalio4.md)).
-Its panel is 3.97 in and 800 by 480 at 235 ppi, with an SSD1677 controller, the X4's.
+The firmware drives its panel, its card, its two volume keys, its power key and its battery gauge, and not its touch panel ([The Metalio E-Ink 4](metalio4.md)).
+Its panel is 3.97 in and 800 by 480 at 235 ppi, with an SSD1677 controller, the X4's, and one driver drives both.
+Its controller stores no waveforms, so the firmware sends it the maker's before every refresh.
 Its maker publishes its firmware under the MIT license, and no schematic.
-Its maker's pin sheet and its code disagree on two of the panel's lines.
+Its maker's pin sheet and its code disagree on two of the panel's lines, and the code's are right.
 It has touch (a CST816S), and Home, Previous and Next are drawn on the glass below the page.
 The volume keys are on an I/O expander, which also switches the board's power rails; the power key and BOOT are each on their own pin.
 Pulses on one of the expander's lines switch the board off; deep sleep alone switches nothing off.

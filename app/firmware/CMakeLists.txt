@@ -385,6 +385,7 @@ set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(biblionaut)
+include(fatfs.cmake)
 
 # ESP-IDF made this build's settings (sdkconfig) from the defaults the first
 # time it built here, and keeps them: it ignores a change to the defaults, or

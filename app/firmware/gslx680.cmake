@@ -4,10 +4,10 @@ find_program(gsl_mc llvm-mc PATHS ${gsl_llvm_paths} NO_CMAKE_FIND_ROOT_PATH REQU
 find_program(gsl_objcopy llvm-objcopy PATHS ${gsl_llvm_paths} NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 
 include("${bn_root}/cmake/BnDownload.cmake")
-set(gsl_version "v0.2.0")
+set(gsl_version "v0.2.1")
 set(gsl_source "gslx680-a4-${gsl_version}")
 bn_download("https://github.com/chromanaut/gslx680-lab/releases/download/${gsl_version}/${gsl_source}.tar.gz"
-            "8747fad0e8012b7baa61ad1b0a79ed87c6220afd302c928a88c36cf121945136" gsl_archive)
+            "b5b6c7614c6af77fb164ff4cdb8e23d7bdbcafd2b29c798939a65ea4b76619cb" gsl_archive)
 set(gsl_dir "${CMAKE_CURRENT_BINARY_DIR}/${gsl_source}")
 file(ARCHIVE_EXTRACT INPUT "${gsl_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 idf_build_get_property(gsl_python PYTHON)
@@ -23,9 +23,9 @@ execute_process(
   COMMAND "${gsl_python}" "${gsl_packer}" combined.text gslx680.bin
   WORKING_DIRECTORY "${gsl_dir}" COMMAND_ERROR_IS_FATAL ANY)
 
-# Require the exact 22 pages tested on both A4 variants.
+# Require the exact 22 pages from the pinned release.
 file(SHA256 "${gsl_dir}/gslx680.bin" gsl_hash)
-if(NOT gsl_hash STREQUAL "f8b60cf911fb495fe8c20c624e0293222f4eb0ef4895171b137aee3765fe718b")
+if(NOT gsl_hash STREQUAL "e8bb0a02196e87552b1972ec6edb425032e7e41e27b14cc7e46de3879b525e32")
   message(FATAL_ERROR "Unexpected packed GSLX680 program: ${gsl_hash}")
 endif()
 target_add_binary_data(${COMPONENT_LIB} "${gsl_dir}/gslx680.bin" BINARY RENAME_TO kGslx680Program)

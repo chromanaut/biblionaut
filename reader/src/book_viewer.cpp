@@ -114,6 +114,9 @@ void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::siz
     case BookViewer::NotImported::kTooLarge:
       text = "This book is too large for this device to prepare its chapters.";
       return;
+    case BookViewer::NotImported::kOtherRules:
+      text = "Reopen this book from the library so the device can prepare it for reading.";
+      return;
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -140,7 +143,8 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string_view file, st
       text = "This book is too large for this device to open.";
       return;
     case BookViewer::NotImported::kFailed:
-    case BookViewer::NotImported::kCardFailed:  // Only a chapter's import ends this way.
+    case BookViewer::NotImported::kCardFailed:
+    case BookViewer::NotImported::kOtherRules:  // Only a chapter's import ends this way.
       break;
   }
   text = "Something went wrong while preparing it from its EPUB file.";
@@ -1544,6 +1548,9 @@ void BookViewer::BeginMaking() noexcept {
       break;
     case BookShelf::Remake::kOtherEpub:
       line.Text("its EPUB has changed since its bundle was made");
+      break;
+    case BookShelf::Remake::kOtherRules:
+      line.Text("its bundle was made under other import rules");
       break;
     case BookShelf::Remake::kNo:
       break;

@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "core/text.h"
+#include "epub/chapter_import.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/log_line.h"
@@ -382,6 +383,11 @@ void BookShelf::ToMakeAgain(Remake why) noexcept {
   CloseBundle();
 }
 
+bool BookShelf::HasCurrentRules() const noexcept {
+  const epub::BundleBook& book = bundle_.Book();
+  return book.textRules == epub::kImportTextRules && book.importer == epub::kImportVersion;
+}
+
 bool BookShelf::BeginCheck() noexcept {
   if (checked_) {
     return false;
@@ -394,6 +400,25 @@ bool BookShelf::BeginCheck() noexcept {
   }
   if (info.size != bundle_.Book().epubBytes) {
     ToMakeAgain(Remake::kOtherEpub);
+    return false;
+  }
+  if (!HasCurrentRules()) {
+    const epub::BundleBook& book = bundle_.Book();
+    // The importer would add chapters under its own rules to those the bundle
+    // has under others, and a chapter the bundle has would stay as the older
+    // rules made it.
+    LogLine line;
+    line.Text("book: its bundle was made under text rules ")
+        .Number(book.textRules)
+        .Text(" and import version ")
+        .Number(book.importer)
+        .Text(", and the importer's are ")
+        .Number(epub::kImportTextRules)
+        .Text(" and ")
+        .Number(epub::kImportVersion)
+        .Text("; the bundle must be made again");
+    stream_.SendText(line.View());
+    ToMakeAgain(Remake::kOtherRules);
     return false;
   }
   check_.reset(new (std::nothrow) EpubCheck());

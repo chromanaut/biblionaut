@@ -289,6 +289,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   On a device without PSRAM, the order in which it allocates and frees decides how the heap is split up, and so which allocations succeed.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, the book is too large for the importer's memory, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
   Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
+  If the card now finds an EPUB it could not find when the book opened, and the bundle was made under other import rules, the note asks the reader to reopen the book from the library so the viewer can rebuild the bundle.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
   When the card fails a read of the book during a chapter's import, the book importer begins the chapter again, once ([Importing a book](book-importer.md)).
   If the card fails another read, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
@@ -372,7 +373,9 @@ When the viewer cannot use a book's bundle (`BookShelf::ToBeMade()`), the shelf 
 - **a bundle of another version of the format, or a damaged one**: the importer rebuilds it from the book's EPUB.
   A bundle is damaged where its header page or one of its tables does not match its checksum, where neither of its slots does, or where it holds values that cannot be valid ([The bundle](bundle.md)); the shelf checks the tables each time the book is chosen;
 - **a bundle made from the EPUB before it changed**: the EPUB does not have the length the bundle records, or its ZIP directory has a different checksum, and the importer rebuilds the bundle from the EPUB.
-  The shelf checks a book's EPUB each time the book is chosen ([The book shelf](book-shelf.md)).
+  The shelf checks a book's EPUB each time the book is chosen ([The book shelf](book-shelf.md));
+- **a bundle made under other import rules**: the bundle records other text rules or another import version than the importer has ([Importing a chapter](chapter-import.md)), as it does after a firmware update that changes how the importer imports books, and the importer rebuilds the bundle from the EPUB.
+  Every chapter of a book then shows as the firmware imports it now.
 
 The viewer then opens the book like any other: where it was left, if a place was saved for the same EPUB, and it imports the chapters as the reader reaches them.
 A place belongs to the same EPUB if the EPUB has the same length and its directory has the same checksum, whenever the EPUB was written ([Where a book was left](place-file.md)).
@@ -973,6 +976,8 @@ The tests of books that have no bundle the viewer can use check that:
 - the viewer makes a bundle for an EPUB that has none when it opens the book, imports its first chapter, records in the bundle what made it and when the card records that the EPUB was written, and at the next start opens the book where it was left without rebuilding the bundle;
 - the viewer rebuilds a bundle of another version from its EPUB, and opens the book where it was left, even though the card records a different time for the EPUB than the bundle did;
 - the viewer rebuilds the bundle when its EPUB has changed;
+- the viewer rebuilds a bundle made under other import rules, logs why, and opens the book where it was left;
+- if the EPUB reappears after the viewer opens a bundle made under other rules, the viewer keeps its chapters readable and adds none until the reader reopens the book from the library;
 - the viewer rebuilds a bundle in which one bit has changed of what the spine table records about a chapter's file, and imports that chapter whole;
 - an EPUB that is not a ZIP file shows a note and leaves no bundle behind, the buttons do nothing on the note, and closing the menu on it tries again;
 - a book whose package needs more memory than the importer has shows the note that the book is too large for the device, both when the viewer makes its bundle and when it imports a chapter of a bundle made elsewhere;

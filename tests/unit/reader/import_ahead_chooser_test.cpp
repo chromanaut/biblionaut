@@ -165,8 +165,8 @@ TEST(ImportAheadChooser, PassesOverAChapterThatFailedUntilABookIsOpened) {
 }
 
 TEST(ImportAheadChooser, StopsInTheBookForAReasonThatHoldsForEveryChapter) {
-  for (const NotImported why :
-       {NotImported::kNoEpub, NotImported::kNoMemory, NotImported::kCardFull, NotImported::kTooLarge}) {
+  for (const NotImported why : {NotImported::kNoEpub, NotImported::kNoMemory, NotImported::kCardFull,
+                                NotImported::kTooLarge, NotImported::kOtherRules}) {
     ImportAheadChooser chooser(Reach::kRestOfBook);
     EXPECT_TRUE(chooser.MayImport());
     chooser.Failed(1, why);

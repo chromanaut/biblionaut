@@ -11,6 +11,7 @@
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/segment.h"
 
 // Writes a book's bundle (epub/bundle.h) for a test, from chapters that the
@@ -127,6 +128,16 @@ struct BookTables {
   std::string title;
   std::vector<BookContentsEntry> contents;
 };
+
+// What a bundle's header page records of the import rules when this code's
+// importer makes the bundle. The book shelf has a bundle made under any other
+// rules made again (reader/book_shelf.h).
+inline epub::BundleBook MadeUnderTheImportersRules() {
+  epub::BundleBook book;
+  book.textRules = epub::kImportTextRules;
+  book.importer = epub::kImportVersion;
+  return book;
+}
 
 // Writes the bundle of a book of `chapters` at `path` in `storage`, which the
 // caller has started. It passes a chapter's text to the segment writer `cut`

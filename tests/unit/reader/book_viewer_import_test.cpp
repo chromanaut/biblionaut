@@ -15,6 +15,7 @@
 #include "core/memory_probe.h"
 #include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
 #include "memory_fakes.h"
 #include "reader/book_importer.h"
@@ -757,6 +758,87 @@ TEST(BookViewer, MakesTheBundleOfAnEpubThatHasNoneAsItOpensTheBook) {
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
   EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+}
+
+TEST(BookViewer, RebuildsABundleMadeUnderOtherImportRulesAndOpensItWhereItWasLeft) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 3, 12, {0, 1, 2});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 3 at 5+0");
+
+  // A bundle of the same EPUB whose every chapter was imported under the rules
+  // before the importer's, each with two paragraphs where the EPUB has twelve.
+  fixture.Stop();
+  bn::epub::BundleBook older = fixture.AboutOf("book");
+  ASSERT_EQ(older.textRules, bn::epub::kImportTextRules);
+  ASSERT_EQ(older.importer, bn::epub::kImportVersion);
+  older.textRules = static_cast<std::uint16_t>(bn::epub::kImportTextRules - 1);
+  fixture.Book("book", {Short(2), Short(2), Short(2)}, 700, older);
+  ASSERT_EQ(fixture.StateOf("book", 0), ChapterState::kWhole);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 5+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
+  EXPECT_TRUE(fixture.Said("book: its bundle was made under text rules " +
+                           std::to_string(bn::epub::kImportTextRules - 1) + " and import version " +
+                           std::to_string(bn::epub::kImportVersion) + ", and the importer's are " +
+                           std::to_string(bn::epub::kImportTextRules) + " and " +
+                           std::to_string(bn::epub::kImportVersion) + "; the bundle must be made again"))
+      << fixture.AllLines();
+  EXPECT_TRUE(
+      fixture.Said("book: book.epub: its bundle was made under other import rules: the viewer makes a bundle "
+                   "from its EPUB"));
+  // The bundle records the importer's rules, and only the chapter shown is
+  // imported.
+  EXPECT_EQ(fixture.AboutOf("book").textRules, bn::epub::kImportTextRules);
+  EXPECT_EQ(fixture.AboutOf("book").importer, bn::epub::kImportVersion);
+  EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kNotImported);
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);
+
+  // At the next start the viewer does not rebuild it.
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 5+0");
+  EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
+}
+
+TEST(BookViewer, KeepsOlderChaptersReadableWithoutAddingNewOnesWhenTheEpubReappears) {
+  Fixture fixture;
+  const std::string epub = Fixture::EpubOf("book");
+  fixture.EpubBook("book", epub, 2, 3);
+  bn::epub::BundleBook older = fixture.AboutOf("book");
+  older.importer = static_cast<std::uint16_t>(bn::epub::kImportVersion - 1);
+  bn::test::BookChapter missing;
+  missing.imported = false;
+  fixture.Book("book", {Short(3), missing}, 700, older);
+  const auto bytes = fixture.storage.Contents(epub);
+  const auto bundle = fixture.storage.Contents(Fixture::BundleOf("book"));
+
+  // The card lists the EPUB but cannot find it when the shelf checks the bundle.
+  fixture.Start();
+  ASSERT_EQ(fixture.storage.Remove(epub), bn::core::StorageStatus::kOk);
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.storage.Put(epub, bytes);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kOtherRules);
+  EXPECT_EQ(fixture.viewer->NoteText(), "Reopen this book from the library so the device can prepare it for reading.");
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
+  EXPECT_EQ(fixture.storage.Contents(Fixture::BundleOf("book")), bundle);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+
+  // Choosing the book again rebuilds it and allows imports.
+  ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
 }
 
 TEST(BookViewer, RebuildsABundleOfAnotherVersionFromItsEpubAndOpensItWhereItWasLeft) {

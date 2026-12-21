@@ -300,6 +300,9 @@ Any change to the bundle must keep three rules:
 - Each step does at most a stated amount of card I/O: a step of the bundle itself reads at most one page and writes at most one, a segment-writer call that is not a step writes at most two pages, and an importer step at most `ChapterImporter::kMostPagesPerStep`.
 - Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the code rejects a bundle made before the change instead of misreading it, and the book viewer remakes it from its EPUB where the card has one.
 
+A change to what the importer writes for a book that keeps the bundle's format raises `kImportTextRules` or `kImportVersion` (`epub/chapter_import.h`).
+The book viewer rebuilds every bundle that records another value of either, so each such change has every book imported again (`docs/chapter-import.md`, The versions).
+
 The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`reader/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book.
 The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place, and settings with a different `kSettingsFormat`, so a change to their format loses them.
 

@@ -286,14 +286,15 @@ struct Fixture {
   // The book `name`: a bundle of `chapters`, and an EPUB in the books folder
   // that the bundle records as the one it was built from. The EPUB is a book
   // of one chapter that the bundle does not reflect, unless the test has put
-  // another there already.
+  // another there already. Without `about`, the bundle records the importer's
+  // own rules, so that the viewer does not make it again from that EPUB.
   void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700,
-            const bn::epub::BundleBook& about = {}, std::string_view language = {},
+            const std::optional<bn::epub::BundleBook>& about = {}, std::string_view language = {},
             const bn::test::BookTables& tables = {}) {
     if (!storage.Has(EpubOf(name))) {
       storage.Put(EpubOf(name), bn::test::Epub(bn::test::BookOfChapters(1, 1)));
     }
-    bn::epub::BundleBook book = about;
+    bn::epub::BundleBook book = about.value_or(bn::test::MadeUnderTheImportersRules());
     std::vector<bn::epub::BundleFile> records;
     bn::epub::BundleBook described;
     ASSERT_TRUE(bn::test::DescribeEpub(storage, EpubOf(name), {}, described, records));

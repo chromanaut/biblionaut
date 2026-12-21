@@ -33,7 +33,7 @@ The chooser does not choose that chapter again until a book is opened, and goes 
 
 It chooses nothing more in the book (`MayImport()` returns false, and `Next()` names no chapter) in two cases:
 
-- The reason holds for every chapter: the EPUB is not on the card, the card is full, the importer does not fit in the memory, or the book is too large for the importer's memory.
+- The reason holds for every chapter: the EPUB is not on the card, the bundle was made under other import rules, the card is full, the importer does not fit in the memory, or the book is too large for the importer's memory.
 - More than eight chapters failed (`kMostFailed`), which is as many as it records.
 
 ## Tests

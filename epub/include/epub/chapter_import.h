@@ -225,7 +225,9 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // The versions of the import rules, which a bundle's header page records
 // (BundleBook). A change that can move text within a paragraph, or change which
 // paragraphs there are, raises the first. A change that improves importing
-// without moving any text raises the second. The second was 2 when pictures
+// without moving any text raises the second. The book viewer rebuilds a bundle
+// that records another value of either, so that every chapter of a book is
+// imported under the same rules. The second was 2 when pictures
 // were written with their numbers and their declared sizes, and a block of one
 // picture as a picture that stands alone; 3 when a picture's size in pixels was
 // read from its file; 4 when a block in a table's cell recorded where the cell

@@ -15,6 +15,7 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
 #include "epub/place_file.h"
 #include "picture_books.h"
@@ -78,12 +79,16 @@ struct Fixture {
 
   // The EPUB `name` in the books folder, a book of `epubChapters` chapters,
   // and its bundle of two chapters, in `language`, which records the EPUB as
-  // the one it was built from.
-  void Book(const std::string& name, std::string_view language = {}, std::size_t epubChapters = 2) {
+  // the one it was built from, and `textRules` and `importer` as the import
+  // rules that built it, by default the importer's own.
+  void Book(const std::string& name, std::string_view language = {}, std::size_t epubChapters = 2,
+            std::uint16_t textRules = bn::epub::kImportTextRules, std::uint16_t importer = bn::epub::kImportVersion) {
     storage.Put("/books/" + name, bn::test::Epub(bn::test::BookOfChapters(epubChapters, 3)));
     bn::epub::BundleBook about;
     std::vector<bn::epub::BundleFile> records;
     ASSERT_TRUE(bn::test::DescribeEpub(storage, "/books/" + name, {}, about, records));
+    about.textRules = textRules;
+    about.importer = importer;
     BookChapter chapter;
     chapter.blocks.push_back(BookParagraph("abcd"));
     ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), {chapter, chapter}, 700, about, {}, language));
@@ -523,6 +528,54 @@ TEST(BookShelf, OpensABundleBuiltFromItsEpubAndReportsThatAChangedEpubNeedsItReb
   ASSERT_EQ(fixture.storage.Remove("/books/a.epub"), bn::core::StorageStatus::kOk);
   EXPECT_TRUE(fixture.Open(0));
   EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
+}
+
+TEST(BookShelf, ReportsABundleBuiltUnderOtherImportRulesAsNeedingToBeRebuilt) {
+  constexpr std::uint16_t kText = bn::epub::kImportTextRules;
+  constexpr std::uint16_t kVersion = bn::epub::kImportVersion;
+  // Each of the two numbers, lower and higher than the importer's.
+  struct Rules {
+    std::uint16_t textRules = 0;
+    std::uint16_t importer = 0;
+  };
+  const std::vector<Rules> others = {{static_cast<std::uint16_t>(kText - 1), kVersion},
+                                     {static_cast<std::uint16_t>(kText + 1), kVersion},
+                                     {kText, static_cast<std::uint16_t>(kVersion - 1)},
+                                     {kText, static_cast<std::uint16_t>(kVersion + 1)}};
+  for (const Rules& rules : others) {
+    const std::string made = std::to_string(rules.textRules) + " and import version " + std::to_string(rules.importer);
+    Fixture fixture;
+    fixture.Book("a.epub", {}, 2, rules.textRules, rules.importer);
+    fixture.List();
+    fixture.storage.reads.clear();
+    EXPECT_FALSE(fixture.Open(0)) << made;
+    EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherRules) << made;
+    // The shelf has closed the bundle's file, so that the bundle can be
+    // rebuilt there, and has read nothing of the EPUB.
+    EXPECT_EQ(fixture.storage.OpenCount(), 0) << made;
+    for (const bn::test::FakeStorage::ReadCall& read : fixture.storage.reads) {
+      EXPECT_NE(read.path, "/books/a.epub") << made;
+    }
+    EXPECT_NE(fixture.Log().find("book: its bundle was made under text rules " + made + ", and the importer's are " +
+                                 std::to_string(kText) + " and " + std::to_string(kVersion) +
+                                 "; the bundle must be made again\n"),
+              std::string::npos)
+        << fixture.Log();
+
+    // With its EPUB removed since the shelf listed the books, nothing can
+    // rebuild the bundle, and the shelf accepts it as it is.
+    ASSERT_EQ(fixture.storage.Remove("/books/a.epub"), bn::core::StorageStatus::kOk);
+    EXPECT_TRUE(fixture.Open(0)) << made;
+    EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo) << made;
+  }
+
+  // A bundle built under the importer's own rules opens.
+  Fixture fixture;
+  fixture.Book("a.epub");
+  fixture.List();
+  EXPECT_TRUE(fixture.Open(0));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
+  EXPECT_EQ(fixture.Log().find("must be made again"), std::string::npos) << fixture.Log();
 }
 
 TEST(BookShelf, KeepsTheBundleWhenTheCardFailsToReadItsTablesOrItsEpub) {

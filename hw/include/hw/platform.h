@@ -29,7 +29,7 @@ namespace bn::hw {
 // PaperS3 and Metalio's E-Ink 4 Plus, each of which is built as a separate
 // firmware, and hw/s3panel the panel code that those three share.
 // hw/eegoreada4 holds the code for Eegoread's A4 and A4 Lite, which share a
-// firmware. Only code under hw/ and app/firmware may include ESP-IDF or
+// firmware, and hw/metalio4 the code for Metalio's E-Ink 4. Only code under hw/ and app/firmware may include ESP-IDF or
 // FreeRTOS headers. All other code reaches the hardware through interfaces
 // that core declares and these functions return.
 
@@ -68,8 +68,9 @@ void CheckPanelPlanes() noexcept;
 // The panel's controller, with its two planes. On a device, it is the
 // controller of the device that the firmware is running on: the X4's, the
 // X3's or the Eegoread A4's. The T5, the PaperS3 and the Metalio E-Ink 4 Plus
-// have no such controller, and there it is a stand-in that fails to start and
-// accepts nothing (hw/s3panel/absent_panel.h). On the desktop it is a simulation
+// have no such controller, and the firmware does not drive the Metalio E-Ink
+// 4's: there it is a stand-in that fails to start and accepts nothing
+// (hw/s3panel/absent_panel.h). On the desktop it is a simulation
 // that keeps the two planes in memory and computes what a real panel would
 // show. When the BN_DISPLAY_OUT environment variable is set, the simulation
 // saves that picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png
@@ -162,9 +163,10 @@ void WaitForTurn(bool idle) noexcept;
 const char* PortName() noexcept;
 
 // The device this is running on, as detected on the first call: on a
-// device, "x4", "x3", "t5", "papers3", "metalio4plus" or "eegoreada4". A
-// firmware built for one board that finds itself on another returns "not a
-// t5", "not a papers3", "not a metalio4plus" or "not an eegoreada4". On the desktop it is the device that the
+// device, "x4", "x3", "t5", "papers3", "metalio4plus", "eegoreada4" or
+// "metalio4". A firmware built for one board that finds itself on another
+// returns "not a t5", "not a papers3", "not a metalio4plus", "not an
+// eegoreada4" or "not a metalio4". On the desktop it is the device that the
 // desktop simulates (BN_DEVICE).
 const char* DeviceFound() noexcept;
 
@@ -176,8 +178,8 @@ const char* DeviceFound() noexcept;
 std::size_t HeapPsramBytes() noexcept;
 
 // Does, at start and before the application runs, the work that bringing up
-// a board needs. The T5, the PaperS3, the E-Ink 4 Plus and the Eegoread A4
-// log on the console which of their parts they found and what they read. A T5 firmware built
+// a board needs. The T5, the PaperS3, the E-Ink 4 Plus, the Eegoread A4 and
+// the E-Ink 4 log on the console which of their parts they found and what they read. A T5 firmware built
 // for first light also runs the first-light procedure (docs/t5.md), and the
 // E-Ink 4 Plus first starts its power port, which sets up its charger and
 // connects its USB socket only while USB power is present

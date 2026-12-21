@@ -42,6 +42,12 @@ image 393216 -DBN_BOARD=eegoreada4
 
 dram 79872 -DBN_BOARD=eegoreada4
 
+# The Metalio E-Ink 4's firmware (tools/idf --board metalio4), for the same
+# chip as the T5's.
+image 393216 -DBN_BOARD=metalio4
+
+dram 79872 -DBN_BOARD=metalio4
+
 # The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for
 # the ESP32-S31, which lays out its RAM differently.
 image 458752 -DBN_BOARD=metalio4plus

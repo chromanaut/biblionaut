@@ -11,10 +11,10 @@ Three of these are easy to confuse:
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
 - **Sleep** begins when the reader holds Power, chooses Sleep in the book menu or [leaves the device idle](#sleep-when-nobody-uses-the-device).
   [Waking](panel-and-buttons.md#sleep) starts the application again.
-  The X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the desktop's simulated devices support it.
+  The X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, the Metalio E-Ink 4 and the desktop's simulated devices support it.
   The X3 stays awake.
-  The X4, the T5, the PaperS3 and the Eegoread A4 sleep by switching off (below, and [The Eegoread A4 and A4 Lite](eegoreada4.md#power)), and the Metalio sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
-- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5, PaperS3 and Eegoread A4.
+  The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off (below, [The Eegoread A4 and A4 Lite](eegoreada4.md#power) and [The Metalio E-Ink 4](metalio4.md#power)), and the Metalio E-Ink 4 Plus sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+- **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5, PaperS3, Eegoread A4 and Metalio E-Ink 4.
 
 ## The battery, and switching off
 
@@ -47,7 +47,7 @@ The reader has no battery model for the X3, so it leaves the percentage off the 
 The firmware cannot detect USB power on the X3 or put the device to sleep or switch it off.
 Current alone cannot distinguish a full battery on USB power from a battery under a small load.
 
-The X3, T5 (`hw/t5/power.cpp`) and Metalio E-Ink 4 Plus read TI's BQ27220 gauge over I2C (`hw/parts/bq27220.h`).
+The X3, T5 (`hw/t5/power.cpp`), Metalio E-Ink 4 Plus and Metalio E-Ink 4 read TI's BQ27220 gauge over I2C (`hw/parts/bq27220.h`).
 Each power port checks that the gauge answers by reading its voltage.
 It retries once on failure and can try again on a later start, reusing the gauge's handle.
 On the T5 and Metalio, a retry leaves the charger running.
@@ -190,7 +190,7 @@ This project has not found the cause.
 
 While the device shows a book, the application puts the device to sleep by itself ten minutes after the last press or touch (`BookViewer::kSleepAfterUs`).
 It does what it does when Power is held: the viewer saves where the book was left and shows the screen for sleep, and the device then sleeps ([Going to sleep](book-viewer.md#going-to-sleep)).
-The X4, the T5, the PaperS3 and the Eegoread A4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
+The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 switch off, and the Metalio E-Ink 4 Plus sleeps lightly with its board parked.
 To wake the device, press Power briefly on the [PaperS3](papers3.md#power) or hold it on the other devices.
 The book opens where the reader left it.
 The same timer runs in the library.
@@ -204,7 +204,7 @@ The test pattern, other viewers and a firmware running a check stay awake.
 On a tour, which presses nothing, the book viewer names no time until the tour is done.
 
 The application does not put the device to sleep by itself while USB power is present, so that a computer can reach the device.
-The Eegoread A4 detects USB power only while charging or connected to a computer ([The Eegoread A4](eegoreada4.md#power)).
+The Eegoread A4 detects USB power only while charging or connected to a computer ([The Eegoread A4](eegoreada4.md#power)), and so does the Metalio E-Ink 4 ([The Metalio E-Ink 4](metalio4.md#power)).
 The count begins when USB power goes, so a device taken off its charger stays on for the ten minutes.
 When the time is up, the application asks the port to confirm that the device is running on its battery (`Power::ConfirmOnBattery()`).
 If the port detects USB power or cannot get a reading, the device stays awake and the count begins again.

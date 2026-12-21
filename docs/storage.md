@@ -45,8 +45,8 @@ Five parts of `core` handle file access.
   `SlotFile` occupies 644 bytes on the device, a slot to read into and a small buffer for the file, and 958 bytes of flash (measured with the firmware compiler).
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
-The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3 and the Eegoread A4 each have a bus for the card alone, and the Metalio E-Ink 4 Plus's card is wired for SDMMC, whose wires the firmware drives as an SPI bus.
-`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4 give it their pins.
+The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3 and the Eegoread A4 each have a bus for the card alone, and the cards of the Metalio E-Ink 4 Plus and the Metalio E-Ink 4 are wired for SDMMC, whose wires the firmware drives as an SPI bus.
+`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 give it their pins.
 
 When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
 It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.

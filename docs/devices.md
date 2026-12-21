@@ -19,31 +19,33 @@ The [X4 Classic](#xteink-x4-classic), [X4 Pro](#xteink-x4-pro) and [other simila
 | M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | The T5's | Touch |
 | Metalio E-Ink 4 Plus | ESP32-S31, 16 MB of PSRAM | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | Touch and four side keys |
 | Eegoread A4 and A4 Lite | ESP32-S3, 8 MB of PSRAM | 3.98 in, 768 by 552, with a UC8279C controller | Touch, and three keys |
+| Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller, which the firmware does not drive | Touch, and three keys |
 
 One firmware runs on both the X4 and the X3, and at start it detects which of the two it is running on ([Which device](building.md#which-device)).
 The T5 has its own firmware, built for its chip (`tools/idf --board t5`, [Other boards](building.md#other-boards)), and so do the PaperS3 (`tools/idf --board papers3`) and the Metalio E-Ink 4 Plus, whose chip is an ESP32-S31 (`tools/idf --board metalio4plus`).
 The Eegoread A4 and A4 Lite share one firmware (`tools/idf --board eegoreada4`).
+The Metalio E-Ink 4 has its own firmware (`tools/idf --board metalio4`), which does not drive its panel.
 The X4 and the X3 have their seven buttons in the same places, except for Up, Down and Power ([The panel and the buttons](panel-and-buttons.md)).
 
 ## What the firmware drives on each device
 
-| | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 |
-|---|---|---|---|---|---|---|
-| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes |
-| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch |
-| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite |
-| The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes |
-| The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes |
-| The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge |
-| Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer |
-| Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery |
-| Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No |
-| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No |
-| Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power |
-| Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer |
-| Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried |
-| The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
-| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | Yes, panel, buttons, screen touch and PSRAM on both |
+| | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 | E-Ink 4 |
+|---|---|---|---|---|---|---| --- |
+| The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes | No |
+| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch | Two volume keys and Power |
+| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that its maker's firmware drives |
+| The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes | Yes, in SPI mode on its SDMMC wires |
+| The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes | Not tried |
+| The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge | Its voltage and current, from its gauge |
+| Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer | While it charges, or from a computer |
+| Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery | Built, not tried |
+| Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No | No |
+| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No | No |
+| Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power | Built, not tried |
+| Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer | Not tried |
+| Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried | Not tried |
+| The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | Yes, panel, buttons, screen touch and PSRAM on both | No |
 
 The [book viewer](book-viewer.md#open-a-book) imports EPUBs on the device as you read.
 For batch preparation, use [`bn-bundle` on a computer](book-viewer.md#optional-pre-import) or the [import check on the device](import-check.md).
@@ -120,6 +122,21 @@ Its card is on SPI, on its own bus.
 The A4's light is warm and cool, driven by an LM3630A.
 Its maker's firmware is derived from CrossPoint, and the device accepts other firmware over USB.
 
+### The Metalio E-Ink 4
+
+The Metalio E-Ink 4 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
+The firmware drives its card, its two volume keys, its power key and its battery gauge, and not its panel, so it shows nothing ([The Metalio E-Ink 4](metalio4.md)).
+Its panel is 3.97 in and 800 by 480 at 235 ppi, with an SSD1677 controller, the X4's.
+Its maker publishes its firmware under the MIT license, and no schematic.
+Its maker's pin sheet and its code disagree on two of the panel's lines.
+It has touch (a CST816S), and Home, Previous and Next are drawn on the glass below the page.
+The volume keys are on an I/O expander, which also switches the board's power rails; the power key and BOOT are each on their own pin.
+Pulses on one of the expander's lines switch the board off; deep sleep alone switches nothing off.
+A BQ27220 gauge, the same gauge as the X3's and the T5's, measures its battery.
+Its card is wired for SDMMC, with one data line, and the firmware drives it in SPI mode on the same wires.
+It has a clock, a motion sensor, a vibration motor, a Bluetooth audio module, and on some units a 4G modem.
+The firmware keeps the rail of the modem, the audio module and the motor switched off.
+
 ## Similar devices
 
 These are e-ink readers built on the same chips, and the firmware does not run on them.
@@ -131,7 +148,6 @@ This firmware has not been tried on any of them.
 | Xteink X4 Classic | ESP32-S3, 8 MB of PSRAM | 4.3 in, 800 by 480; an SSD1677, UC8179 or UC8279, depending on the unit | Its own board: eight buttons, each on its own pin, the card on SDMMC, a CW2017 gauge, and the UC8179 and the UC8279 |
 | Xteink X4 Pro | ESP32-S3, 8 MB of PSRAM | The X4's glass; an SSD1677, UC8179 or UC8279, depending on the batch | Everything a firmware for the X4 Classic needs, plus touch (a GT911) and a two-color front light |
 | M5Stack PaperMono | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | The panel's power and reset through an expander, M5Stack's own power microcontroller, and FT6336 touch |
-| Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | CST816S touch, an expander that holds the power rails on, and the card on SDMMC |
 | BOOX Picco | ESP32-S3; whether it has PSRAM is disputed | 3.97 in, 800 by 480, its controller not stated | Its pins and parts, which no published source names |
 
 ### Xteink X4 Classic
@@ -168,19 +184,6 @@ M5Stack's power microcontroller, the M5PM1, dims its one-color front light.
 It has touch (an FT6336) and two buttons, and NFC and LoRa, which a Lite model leaves out.
 M5Stack calls the waveforms in its own library unstable, and recommends a full refresh after about ten fast refreshes.
 A firmware for it would drive the SSD1677 as the X4's firmware does, through the expander and the power microcontroller.
-
-### Metalio E-Ink 4
-
-The Metalio E-Ink 4 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, with a 3.97 in panel of 800 by 480 and an SSD1677 controller.
-Its maker publishes its firmware under the MIT license.
-It has touch (a CST816S), and Home, Previous and Next are drawn on the glass, where a touch on each acts as that key.
-It also has BOOT, a power key and two volume keys, which are on an I/O expander.
-The expander also holds the board's power rails on.
-Pulsing one of the expander's lines switches the board off; deep sleep alone switches nothing off.
-A BQ27220 gauge, the same gauge as the X3's and the T5's, measures its battery.
-Its card is on SDMMC, with one data line.
-It has a clock, an accelerometer, and on some units a 4G modem that is always on.
-Its maker's pin sheet and its code disagree on two of the panel's lines.
 
 ### BOOX Picco
 

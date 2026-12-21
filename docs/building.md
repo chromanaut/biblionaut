@@ -415,6 +415,7 @@ Use the same `--board` for every `tools/idf` command, including `flash` and [`fo
 | [M5Stack PaperS3](papers3.md) (ESP32-S3) | `papers3` | `-DBN_PAPERS3_PANEL=ON` |
 | [Metalio E-Ink 4 Plus](metalio4plus.md) (ESP32-S31) | `metalio4plus` | `-DBN_METALIO4PLUS_PANEL=ON` |
 | [Eegoread A4 and A4 Lite](eegoreada4.md) (ESP32-S3) | `eegoreada4` | Built in |
+| [Metalio E-Ink 4](metalio4.md) (ESP32-S3) | `metalio4` | None: the firmware does not drive its panel |
 
 **Flash a T5, PaperS3 or Metalio firmware that drives the panel only while the owner watches the panel.**
 Read the board’s panel instructions before enabling it.

@@ -1,0 +1,187 @@
+#include "metalio4/power.h"
+
+#include <driver/gpio.h>
+#include <driver/usb_serial_jtag.h>
+#include <esp_sleep.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+#include <cstdint>
+
+#include "core/input.h"
+#include "metalio4/board.h"
+#include "parts/bq27220.h"
+
+// The power of the Metalio E-Ink 4.
+//
+// A BQ27220 gauge (parts/bq27220.h) measures the battery: its voltage, the
+// current through it, and the charge it counts as left.
+//
+// The port reads no pin or register that shows whether USB power is present.
+// The chip's USB unit can tell whether a computer is at the other end of the
+// cable, and the gauge measures a current into the battery while it charges,
+// so the port counts either as USB power. With a full battery on a wall
+// charger it therefore reports none.
+//
+// The board's own switch keeps its power on, and a train of pulses on the
+// expander's P13 makes the switch cut it (PulseMetalio4Off(),
+// metalio4/board.h). The power key then starts the board again through the
+// board's own wiring. That is how the port switches the device off, and also
+// how the device sleeps (Sleep()), as the X4 does.
+
+namespace bn::hw {
+
+namespace {
+
+// The loop calls ExternalPower() at every turn, but the port asks the gauge
+// for the current only this often.
+constexpr std::int64_t kAskGaugeEveryUs = 250'000;
+
+// How long the card gets to finish its last command before the power goes.
+constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
+
+// How often Sleep() looks at the power key while it waits awake on USB power.
+constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
+
+bool PowerKeyDown() noexcept { return gpio_get_level(kMetalio4Power) == 0; }
+
+class Metalio4PowerPortImpl final : public core::Power {
+ public:
+  [[nodiscard]] bool Start() noexcept override {
+    if (ready_) {
+      return true;
+    }
+    const auto bus = Metalio4Bus();
+    if (bus == nullptr) {
+      return false;
+    }
+    ReadyMetalio4Keys();
+    ready_ = gauge_.Start(bus);
+    return ready_;
+  }
+
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+
+  [[nodiscard]] core::BatteryReading Battery() noexcept override {
+    std::uint16_t millivolts = 0;
+    if (!ready_ || !gauge_.Millivolts(millivolts)) {
+      return {};
+    }
+    return {.ok = true, .calibrated = true, .millivolts = millivolts, .least = millivolts, .most = millivolts};
+  }
+
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
+    std::int16_t milliamps = 0;
+    std::uint16_t mah = 0;
+    std::uint16_t fullMah = 0;
+    std::uint16_t percent = 0;
+    std::int16_t countedOut = 0;
+    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
+        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
+      return {};
+    }
+    return {.ok = true,
+            .milliamps = milliamps,
+            .remainingMah = mah,
+            .fullMah = fullMah,
+            .percent = percent,
+            .countedOutMah = countedOut};
+  }
+
+  [[nodiscard]] bool ExternalPower() noexcept override {
+    if (!IsMetalio4()) {
+      return false;
+    }
+    return usb_serial_jtag_is_connected() || Charging();
+  }
+
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return !ExternalPower(); }
+
+  // The gauge's current shows only whether the battery charges.
+  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
+
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+
+  bool CanSleep() noexcept override { return IsMetalio4(); }
+
+  // On USB power the chip stays awake, so that a computer can still reach it,
+  // and the port looks at the power key every kKeyLookTicks: the key held for
+  // core::kHoldUs restarts the chip. If USB power goes meanwhile, the port
+  // switches the device off. On its battery, the port switches it off at once.
+  void Sleep() noexcept override {
+    if (!IsMetalio4()) {
+      return;
+    }
+    ReadyMetalio4Keys();
+    // This call does not return, so the loop's task leaves the watchdog.
+    (void)esp_task_wdt_delete(nullptr);
+    // The press that asked for sleep ends first.
+    while (PowerKeyDown()) {
+      vTaskDelay(kKeyLookTicks);
+    }
+    std::int64_t downSince = -1;
+    while (ExternalPower()) {
+      const std::int64_t now = esp_timer_get_time();
+      if (!PowerKeyDown()) {
+        downSince = -1;
+      } else if (downSince < 0) {
+        downSince = now;
+      } else if (static_cast<std::uint64_t>(now - downSince) >= core::kHoldUs) {
+        esp_restart();
+      }
+      vTaskDelay(kKeyLookTicks);
+    }
+    SwitchOff();
+  }
+
+  void SwitchOff() noexcept override {
+    if (!IsMetalio4()) {
+      return;
+    }
+    ReadyMetalio4Keys();
+    (void)esp_task_wdt_delete(nullptr);
+    vTaskDelay(kBeforeOff);
+    PulseMetalio4Off();
+    // The board is still on, as it is while USB power keeps it on. This is
+    // the chip's deepest sleep, which the power key ends, and the firmware
+    // next starts from the beginning.
+    (void)esp_sleep_enable_ext0_wakeup(kMetalio4Power, 0);
+    esp_deep_sleep_start();
+  }
+
+ private:
+  // Whether the gauge measures a current into the battery, as it last
+  // answered.
+  bool Charging() noexcept {
+    const std::int64_t now = esp_timer_get_time();
+    if (ready_ && (!asked_ || now - askedUs_ >= kAskGaugeEveryUs)) {
+      std::int16_t milliamps = 0;
+      if (gauge_.Milliamps(milliamps)) {
+        charging_ = milliamps > 0;
+      }
+      asked_ = true;
+      askedUs_ = now;
+    }
+    return charging_;
+  }
+
+  Bq27220 gauge_;
+  bool ready_ = false;
+  bool asked_ = false;
+  bool charging_ = false;
+  std::int64_t askedUs_ = 0;
+};
+
+}  // namespace
+
+core::Power& Metalio4PowerPort() noexcept {
+  static Metalio4PowerPortImpl instance;
+  return instance;
+}
+
+}  // namespace bn::hw

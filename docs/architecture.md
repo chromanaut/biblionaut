@@ -43,7 +43,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 
 - The host build: the root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`.
 - The firmware: `app/firmware`, an ESP-IDF project.
-  It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, `hw/metalio4plus` for the Metalio E-Ink 4 Plus, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite.
+  It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, `hw/metalio4plus` for the Metalio E-Ink 4 Plus, `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4.
   The T5, the PaperS3 and the Metalio E-Ink 4 Plus share the code that drives their panels (`hw/s3panel`).
   Those three and the Eegoread A4 share the bus of a card that has one to itself (`hw/esp32/card_bus.h`), and their I2C bus and the common lines of their startup reports (`hw/esp32/bring_up.h`).
   The drivers of parts that more than one board has are in `hw/parts`, and a firmware includes a driver only if its board reads the part: the BQ27220 battery gauge and the GT911 touch controller.

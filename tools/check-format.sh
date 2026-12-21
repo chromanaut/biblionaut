@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that every C++ source file is formatted the way clang-format would
+# Checks that every C and C++ source file is formatted the way clang-format would
 # format it (.clang-format at the repository root).
 #
 #   tools/check-format.sh         report files that differ, exit 1 if any
@@ -40,7 +40,7 @@ cd "$root"
 # inside <( ) can fail without the script noticing.
 listing="$(mktemp)"
 trap 'rm -f "$listing"' EXIT
-if ! git ls-files -z --cached --others --exclude-standard -- '*.h' '*.cpp' > "$listing"; then
+if ! git ls-files -z --cached --others --exclude-standard -- '*.h' '*.c' '*.cpp' > "$listing"; then
   echo "error: git could not list the repository's files, so nothing was checked." >&2
   exit 1
 fi

@@ -460,6 +460,9 @@ jobs:
           read -ra options <<< "$BOARD_OPTIONS $OPTIONS"
           tools/idf "${options[@]}" build
 
+      - name: Check FatFS directory clearing on the host
+        run: tools/check-fatfs.py "$BUILD"
+
       - name: Portable parts call nothing that throws
         run: tools/check-firmware-symbols.sh "$BUILD"
 

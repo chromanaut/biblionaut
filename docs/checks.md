@@ -24,6 +24,7 @@ Configure the matching preset once before using a build command below, for examp
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles, and the includes that a header does not use | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
+| [FatFS directory writes](storage.md#creating-and-growing-directories) stay within a cluster and fall back when memory is scarce | `tools/check-fatfs.py` (after a firmware build) |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
@@ -56,7 +57,7 @@ CI builds the firmware in six parallel jobs.
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
 - `Eegoread A4`: the firmware for the Eegoread A4 and A4 Lite (`tools/idf --board eegoreada4 build`).
 
-Each job checks the symbols, code and size of the build listed above and reports the size in its summary.
+Each job tests the patched FatFS function on the host, checks the symbols, code and size of the build listed above and reports the size in its summary.
 The Eegoread job also builds the book viewer.
 Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
 The firmware job is a matrix of these six builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
@@ -510,7 +511,7 @@ The rest are scripts for the macOS and Linux shells, and run in WSL, in a separa
 | Both builds as CI's Linux jobs run them | WSL, where they run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
 | Constructs the portable parts may not use, and the checks of the documents | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
 | Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |
-| The firmware's build, and the three checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
+| The firmware build and its checks | WSL: `tools/idf build`, then `tools/check-fatfs.py`, `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
 | Fuzzing | WSL: `tools/fuzz.py` |
 
 To check a change in the other clone, commit it in the clone where you made it and bring the commit across ([In WSL](building.md#in-wsl)).

@@ -143,6 +143,12 @@ These spans include writes to filesystem metadata that happen outside `hw/sd_wri
 A file creation that extends a directory can issue the same series of commands without a call to `f_mkdir`.
 Count the commands within the operation and avoid adding their durations to that of the enclosing span.
 
+After a firmware build, run `tools/check-fatfs.py` with the build directory as its optional argument.
+It finds the patched `ff.c` in the firmware's compile commands and compiles its `dir_clear` function on the host with AddressSanitizer and UndefinedBehaviorSanitizer.
+A simulated disk checks the sector ranges, batch sizes and zeroed bytes for every FAT cluster size from 1 to 128 sectors.
+The test also forces allocation failure, a failed flush and a failure at each write in turn, then checks the result and buffer cleanup.
+It needs no card and sets no timing thresholds.
+
 ### X4 measurements
 
 One optimized firmware (`-O2`) ran three copies of FatFS in rotating order for six rounds on one FAT32 card with 32 KiB clusters.

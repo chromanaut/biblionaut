@@ -38,6 +38,7 @@
 #include "reader/foreground_import.h"
 #include "reader/glyph_panel.h"
 #include "reader/import_ahead.h"
+#include "reader/import_memory.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/page_drawer.h"
@@ -839,14 +840,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void BeginMaking() noexcept;
   void AfterMaking() noexcept;
   void ShowBookNotImported() noexcept;
-  // TakeImporterBeside() allocates the importer beside the viewer's memory,
-  // or, without PSRAM, beside the panel's memory once GivePagesUp() has
-  // freed the pages. If that fails the viewer shows the note first and
-  // frees the remaining buffers once the panel stops reading them.
-  bool TakeImporterBeside() noexcept;
-  void GivePagesUp() noexcept;
-  void GiveUpMemory() noexcept;
-  bool TakeMemoryBack() noexcept;
+  ImportMemory ImportBuffers() noexcept;
   void ImportStep() noexcept;
   void HandleImport(ForegroundImport::Work work) noexcept;
   void AfterImport() noexcept;

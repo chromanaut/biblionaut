@@ -33,9 +33,8 @@ class ForegroundImport final {
   // then step again. kEnd asks it to call End with the page restoration.
   enum class Work : std::uint8_t { kMore, kAllocate, kLend, kEnd, kReady, kBundleEnded, kUnreadable, kNoMemory };
   [[nodiscard]] Work Step() noexcept;
-  // After the panel has the note, the viewer can free the rest of its
-  // memory. Retry allocation once with that memory available.
-  [[nodiscard]] Work RoomAvailable() noexcept;
+  // Continue after the viewer retries allocation without the panel buffers.
+  [[nodiscard]] Work RoomAvailable(bool allocated) noexcept;
   // Cancellation during a reopen changes the destination but cannot end
   // the importer again or interrupt the shelf's recovery.
   [[nodiscard]] Work Cancel() noexcept;

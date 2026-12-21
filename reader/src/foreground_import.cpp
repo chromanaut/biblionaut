@@ -42,8 +42,8 @@ ForegroundImport::Work ForegroundImport::BeginReopen() noexcept {
   return Work::kMore;
 }
 
-ForegroundImport::Work ForegroundImport::RoomAvailable() noexcept {
-  if (!importer_.Allocate()) {
+ForegroundImport::Work ForegroundImport::RoomAvailable(bool allocated) noexcept {
+  if (!allocated) {
     importer_.Fail(ShelfImporter::NotImported::kNoMemory);
     outcome_ = Outcome::kFailed;
     return Work::kEnd;

@@ -9,7 +9,7 @@ One importer can keep the EPUB open between chapters, and a page turn can take o
 The viewer decides when the panel, page preparation and waiting presses leave time to import.
 It gives `Step()` the chapter shown, whether the reader has used the spare page and a deadline.
 The run reads the chapter records that the [chooser](import-ahead-chooser.md) requests, with a check of the deadline between records.
-It starts the first chapter and returns `kAllocate` so the viewer can lend the importer its page memory if necessary.
+It starts the first chapter and returns `kAllocate` so the viewer can [lend the importer its page memory](import-memory.md) if necessary.
 The viewer remembers any page that the panel can show without that memory.
 
 Later turns advance the importer until the deadline, a failure or a completed chapter.

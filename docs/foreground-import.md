@@ -12,7 +12,7 @@ A bundle needs it only after the shelf importer finds the EPUB.
 Before the shelf lends the bundle for update, the viewer closes the finder.
 
 If allocation fails beside the panel, the viewer shows a note before giving up the remaining page buffers.
-The importer retries allocation once the panel has finished reading the note.
+The viewer [retries allocation](import-memory.md) once the panel has finished reading the note.
 Otherwise a note is due only if the wait reaches the threshold and the viewer has yet to draw one.
 
 ## Returning the bundle

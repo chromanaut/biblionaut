@@ -79,6 +79,27 @@ class Responsiveness(unittest.TestCase):
         self.assertEqual(result["cancel_us"], 11)
         self.assertEqual(result["abandoned_pieces"], 1)
 
+    def test_sleep_uses_hold_and_reopens_saved_text(self):
+        events = trial()[:7] + [
+            log(5, "book: its place is saved, chapter 2 at 0+0, in 1 ms"),
+            log(6, "response: start sleep cold 5"),
+            span(11, "press_to_dispatch", 1, 6),
+            span(20, "viewer_import_ahead", 4),
+            span(21, "hold_to_dispatch", 3, 6),
+            log(25, "book: sleep abandons the import ahead"),
+            log(27, "book: memory restored heap free=100"),
+            span(21, "press_to_sleep", 60),
+        ]
+        result = suite["analyze"](events, HEAP, "sleep", "cold", 5)
+        self.assertEqual(result["cancel_us"], 4)
+        with self.assertRaises(ValueError):
+            suite["analyze"](events[:-1], HEAP, "sleep", "cold", 5)
+        wake = [log(1, "book: where it was left: chapter 2 at 0+0"), trial()[5],
+                log(5, "response: wake"), trial()[-1]]
+        self.assertEqual(suite["check_wake"](wake, HEAP)["page_at_us"], 4)
+        with self.assertRaises(ValueError):
+            suite["check_wake"](wake[1:], HEAP)
+
     def test_missed_target_is_a_separate_population(self):
         first = analyze(trial())
         second = analyze([e for e in trial() if e["name"] != "viewer_import_ahead"])

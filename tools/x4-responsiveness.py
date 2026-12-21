@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow")
+CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
 ROM = b"ESP-ROM:esp32c3"
 PROMPT = b"BN-RESP ready"
 
@@ -56,11 +56,16 @@ def capture(port, folder, case, state, delay):
                 cmd = f"BN-RESP {state} {case} {delay}\n".encode()
                 require(port.write(cmd) == len(cmd), "incomplete request")
                 sent = True
-                deadline = time.monotonic() + 85
+                limit = deadline = time.monotonic() + 85
             recent = data[max(start, len(data) - len(chunk) - 200):]
             require(b"BN-RESP rejected" not in recent, "test card or request rejected")
             require(b"response: failed" not in recent, "scenario failed on device")
-            if not done and b"response: done " in recent:
+            # The power path flushes the trace and parks on USB. Wait for
+            # silence, then verify the final sleep span before resetting.
+            if case == "sleep" and (done or b"response: start sleep " in recent):
+                done = True
+                deadline = min(limit, time.monotonic() + 3)
+            elif not done and b"response: done " in recent:
                 done = True
                 deadline = time.monotonic() + 1
         require(sent, "no response firmware prompt")
@@ -96,10 +101,10 @@ def memory_summary(text):
     return stats
 
 
-def validate_trace(events):
+def validate_trace(events, short=False):
     for name in ("trace_dropped", "stream_lost"):
         values = [e["args"]["value"] for e in events if e["ph"] == "C" and e["name"] == name]
-        require(values and not any(values), f"missing or nonzero {name}")
+        require((short or values) and not any(values), f"missing or nonzero {name}")
     require(not any("drops a press" in e["name"] or e["name"] == "response: failed" for e in events),
             "dropped press or firmware failure")
 
@@ -148,7 +153,8 @@ def interruption(events, ts):
     operation = min(active, key=lambda e: e["dur"])["name"] if active else None
     later = sorted((e for e in events if e.get("ts", -1) >= ts), key=lambda e: e["ts"])
     paused = any("the import ahead waits" in e["name"] for e in later)
-    cancel = next((e["ts"] for e in later if "abandons its import ahead" in e["name"]), None)
+    cancel = next((e["ts"] for e in later if "abandons its import ahead" in e["name"]
+                   or e["name"] == "book: sleep abandons the import ahead"), None)
     result = dict(overlap=hit, operation=operation, paused=paused)
     if cancel is not None:
         start = max((e["ts"] for e in events if "imports it ahead" in e["name"] and e["ts"] <= cancel),
@@ -166,6 +172,36 @@ def interruption(events, ts):
     return result
 
 
+def check_sleep(events, start, state):
+    require(locations(events) == [COVER, TEXT], "wrong page at sleep")
+    require(any(e["name"].startswith("book: its place is saved, chapter 2 at 0+0,") for e in events),
+            "position was not saved")
+    spans = [e for e in events if e["ph"] == "X" and e["ts"] >= start]
+    power = actions(spans)
+    holds = [e for e in spans if e["name"] == "hold_to_dispatch"]
+    sleeps = [e for e in spans if e["name"] == "press_to_sleep"]
+    require(len(power) == len(holds) == len(sleeps) == 1 and power[0]["button"] == holds[0]["args"]["button"] == 6,
+            "expected power press, hold and sleep")
+    hold, sleep = holds[0], sleeps[0]
+    ts = hold["ts"]
+    require(power[0]["ts"] < ts == sleep["ts"] and 0 <= hold["dur"] <= sleep["dur"], "wrong sleep timing")
+    detail = interruption(events, ts)
+    require(state != "cold" or "cancel_us" in detail, "sleep did not abandon background import")
+    return dict(actions=[dict(ts=ts, button=6, dispatch_us=hold["dur"], sleep_us=sleep["dur"])],
+                power_press=power[0], pages=[TEXT], abandoned=int("cancel_us" in detail), **detail)
+
+
+def check_wake(events, memory):
+    # A warm restart can complete before the first periodic counter sample.
+    validate_trace(events, short=True)
+    require(locations(events) == [TEXT] and sum(e["name"] == "response: wake" for e in events) == 1,
+            "did not reopen the saved page")
+    require(any(e["name"] == "book: where it was left: chapter 2 at 0+0" for e in events),
+            "did not read the saved position")
+    page = next(e for e in events if e["name"].startswith("book: chapter 2 at 0+0,"))
+    return dict(page_at_us=page["ts"], memory=memory_summary(memory), **completion(events, "wake"))
+
+
 def analyze(events, memory, case, state, delay):
     validate_trace(events)
     starts = [e for e in events if e["name"].startswith("response: start ")]
@@ -176,6 +212,9 @@ def analyze(events, memory, case, state, delay):
         logs = [e["name"] for e in events if e["name"].startswith(f"book: {book}.epub:")]
         require(logs and any("no bundle yet" in name for name in logs) == (state == "cold"),
                 f"unexpected {book} bundle state")
+    if case == "sleep":
+        return dict(case=case, state=state, delay_us=delay, memory=memory_summary(memory),
+                    **check_sleep(events, start, state))
     before = locations(e for e in events if e.get("ts", 0) < start)
     after = locations(e for e in events if e.get("ts", 0) >= start)
     require(before == [COVER, TEXT] + ([NEXT] if case == "reverse" else []), f"wrong setup {before}")
@@ -219,7 +258,7 @@ def report(folder, trials):
     for key, group in sorted(groups.items()):
         stats[key] = {}
         for field in ("dispatch_us", "prepare_us", "refresh_us", "panel_us", "shown_us",
-                      "last_shown_us", "sequence_us", "cancel_us", "restore_us", "late_us"):
+                      "last_shown_us", "sequence_us", "cancel_us", "restore_us", "late_us", "sleep_us", "wake_page_at_us"):
             values = [row[field] for t in group for row in (t["actions"][0], t) if field in row]
             if values:
                 d = stats[key][field] = distribution(values)
@@ -291,7 +330,16 @@ def main():
             folder.mkdir()
             with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
                 capture(port, folder, case, state, delay)
-        trials.append(dict(path=name, **check(args.decoder, folder, case, state, delay)))
+        trial = dict(path=name, **check(args.decoder, folder, case, state, delay))
+        if case == "sleep":
+            wake = folder / "wake"
+            if args.mode == "run":
+                wake.mkdir()
+                with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
+                    capture(port, wake, "wake", "warm", 0)
+            trial["wake"] = check_wake(decode(args.decoder, wake), (wake / "memory.txt").read_text(encoding="utf-8"))
+            trial["wake_page_at_us"] = trial["wake"]["page_at_us"]
+        trials.append(trial)
     report(args.out, trials)
     print(f"{len(trials)} trials passed. See {args.out / 'report.md'}")
 

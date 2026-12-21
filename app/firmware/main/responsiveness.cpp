@@ -22,14 +22,15 @@ namespace {
 
 using core::StorageStatus;
 
-constexpr std::array<std::string_view, 6> kCases = {"idle", "forward", "reverse", "burst", "switch", "reflow"};
+constexpr std::array<std::string_view, 8> kCases = {"idle",   "forward", "reverse", "burst",
+                                                    "switch", "reflow",  "sleep",   "wake"};
 
 bool RemoveTestFile(core::Storage& card, std::string_view path) noexcept {
   const auto status = card.Remove(path);
   return status == StorageStatus::kOk || status == StorageStatus::kNotFound;
 }
 
-bool PrepareCard(bool cold, bool second) noexcept {
+bool PrepareCard(bool cold, bool second, bool wake) noexcept {
   static_assert(reader::kPlaceFolder == "/.biblionaut/test-places" &&
                 reader::kSettingsPath == "/.biblionaut/test-settings");
   auto& card = hw::SystemStorage();
@@ -43,6 +44,9 @@ bool PrepareCard(bool cold, bool second) noexcept {
         info.size != (name == "01a.epub" ? 189249U : 1475470U)) {
       return false;
     }
+  }
+  if (wake) {
+    return !cold;
   }
   if (!RemoveTestFile(card, reader::kSettingsPath)) {
     return false;
@@ -99,7 +103,7 @@ bool Responsiveness::Prepare() noexcept {
   request.remove_prefix(space + 1);
   const auto delay = std::from_chars(request.data(), request.data() + request.size(), delayUs_);
   if (delay.ec != std::errc{} || delay.ptr != request.data() + request.size() || delayUs_ > 250'000 ||
-      !PrepareCard(cold_, scenario_ == "switch")) {
+      !PrepareCard(cold_, scenario_ == "switch", scenario_ == "wake")) {
     esp_rom_printf("BN-RESP rejected\n");
     return false;
   }
@@ -182,6 +186,11 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (book.Shown() == 0) {
         return false;
       }
+      if (scenario_ == "wake") {
+        app.Stream().SendText("response: wake");
+        phase_ = Phase::kResult;
+        return false;
+      }
       if (book.BookName() != "01a.epub" || !Arm("D", 100'000)) {
         return fail();
       }
@@ -208,6 +217,16 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       line.Text("response: start ").Text(scenario_).Text(cold_ ? " cold " : " warm ").Number(delayUs_);
       app.Stream().SendText(line.View());
       before_ = book.Shown();
+      if (scenario_ == "sleep") {
+        // Power takes effect on the hold, not the initial press. The X4
+        // stays reachable on USB after the application flushes its trace.
+        using Step = checks::TimedInput::Step;
+        const std::array power = {Step{delayUs_, core::Button::kPower, core::InputEventKind::kPress},
+                                  Step{delayUs_ + static_cast<std::uint32_t>(core::kHoldUs), core::Button::kPower,
+                                       core::InputEventKind::kHold}};
+        phase_ = Phase::kResult;
+        return input_.Arm(app.Device().clock.NowUs(), power) ? false : fail();
+      }
       if (scenario_ == "switch") {
         sequence_ = "CDDDCDC";
       } else if (scenario_ == "reflow") {

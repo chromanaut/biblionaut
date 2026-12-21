@@ -23,7 +23,7 @@ No command leaves the device idle.
 A cold request clears the first book's bundle, counts and pictures, plus the second book's for a switch.
 Identical copies share pictures.
 A warm request reuses existing caches.
-Both start with fresh test settings and positions.
+Both start with fresh test settings and positions except for the paired wake check.
 
 The reader opens the cover and turns to the start of the first text chapter.
 An ESP timer task checks deadlines every millisecond and timestamps events when it generates them, independently of the application loop.
@@ -41,6 +41,7 @@ The firmware reports its largest timer delay separately from [application dispat
 | `burst` | Press Down twice and Up twice at 40 ms intervals, ending where the burst began. |
 | `switch` | Open the menu, select Books, then choose the second book. |
 | `reflow` | Open Text through the menu, decrease the size and return to the same text. |
+| `sleep` | Hold Power and verify the saved position on the next boot. |
 
 For menu scenarios the opening press is the interruption.
 Subsequent choices wait for the screen to settle.
@@ -91,3 +92,15 @@ Abandoned pieces count traced import pieces in the last cancelled attempt, which
 Allocation failures count failed importer allocations, including retries that later succeeded.
 Heap statistics and maximum timer lateness include setup.
 The percentiles describe this sample and are not performance thresholds.
+
+## Sleep and resume
+
+The sleep trial measures from the generated Power hold, 600 ms after the press.
+The cold trial requires an abandoned import and both trials require a saved position and a completed sleep span.
+The trace ends before a normal completion marker, so this trial has no maximum timer lateness.
+The X4 stays powered over USB.
+After checking sleep, the runner resets the reader and sends `BN-RESP warm wake 0` without clearing the test settings or position.
+It verifies that the reader read the saved place and displayed the same book and text on its first page.
+The nested `wake` directory contains that boot.
+The wake page timestamp comes from the firmware clock and includes startup through the page log.
+This checks persistence across a USB reset and leaves physical wake and battery behavior untested.

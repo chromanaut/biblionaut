@@ -29,10 +29,8 @@ constexpr const char* kBoard = "Eegoread A4";
 // The card's power or the battery's divider, by the unit (board.h).
 constexpr gpio_num_t kPinCardPower = GPIO_NUM_6;
 
-// The clock: a PCF8563. Register 0x02 holds the seconds in BCD below its top
-// bit.
+// The clock: a PCF8563.
 constexpr std::uint8_t kClock = 0x51;
-constexpr std::uint8_t kClockSeconds = 0x02;
 
 enum class Gauge : std::uint8_t { kUnknown, kPresent, kAbsent };
 
@@ -45,21 +43,11 @@ constexpr std::uint64_t Bit(gpio_num_t pin) noexcept { return 1ULL << static_cas
 
 bool Answers(std::uint8_t address) noexcept { return i2c_master_probe(bus, address, kBoardI2cTimeoutMs) == ESP_OK; }
 
-// Whether the clock returns seconds in BCD.
-bool ClockAnswers() noexcept {
-  std::uint8_t seconds = 0xFF;
-  if (!ReadI2cPart(bus, kClock, kClockSeconds, &seconds, 1)) {
-    return false;
-  }
-  const unsigned bcd = unsigned{seconds} & 0x7FU;
-  return (bcd & 0x0FU) <= 9 && (bcd >> 4U) <= 5;
-}
-
 // The touch controller may not answer while the maker's firmware holds it in
 // reset, as it does while it sleeps, and older units have no gauge. So either
 // of the two will do.
 bool LooksLikeEegoreadA4(esp_err_t& gauge) noexcept {
-  if (!ClockAnswers()) {
+  if (!I2cClockAnswers(bus, kClock)) {
     return false;
   }
   gauge = i2c_master_probe(bus, Cw2015::kAddress, kBoardI2cTimeoutMs);

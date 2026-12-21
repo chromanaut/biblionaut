@@ -82,6 +82,7 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/power.cpp"
     "${bn_root}/hw/eegoreada4/touch.cpp"
     "${bn_root}/hw/esp32/card_bus.cpp"
+    "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
     "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp")
@@ -89,6 +90,7 @@ elseif(BN_BOARD STREQUAL "metalio4")
   # The Metalio E-Ink 4, whose panel goes under PlanePanel.
   list(APPEND bn_hw_sources
     "${bn_root}/hw/esp32/card_bus.cpp"
+    "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/metalio4/board.cpp"
     "${bn_root}/hw/metalio4/card_bus.cpp"
     "${bn_root}/hw/metalio4/input.cpp"
@@ -99,6 +101,7 @@ elseif(BN_BOARD STREQUAL "metalio4")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
+    "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
     "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/x3/display.cpp"
@@ -115,14 +118,17 @@ else()
 endif()
 
 # Drivers of parts that more than one board has (hw/parts), each built only
-# for the boards whose firmware reads the part: the BQ27220 battery gauge and
-# the GT911 touch controller.
+# for the boards whose firmware reads the part: the BQ27220 battery gauge,
+# the GT911 touch controller and the TCA9555 expander.
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
 endif()
 if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/gt911.cpp")
+endif()
+if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/tca9555.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

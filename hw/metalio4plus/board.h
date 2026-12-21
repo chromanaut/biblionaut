@@ -33,8 +33,8 @@
 // Three tasks change lines of the expander's port 0: the panel's task its
 // TPS65185 lines, the input's timer the motor's, and the power port the
 // lines it parks for sleep. Each change reads the port and writes it back
-// with its own lines changed, so each holds one lock from the read to the
-// write, and no change undoes another.
+// with its own lines changed, so each holds the expander's lock from the read
+// to the write (parts/tca9555.h), and no change undoes another.
 
 namespace bn::hw {
 

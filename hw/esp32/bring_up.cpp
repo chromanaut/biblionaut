@@ -12,7 +12,19 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "core/power.h"
+
 namespace bn::hw {
+
+namespace {
+
+// The seconds of a PCF8563 or a BM8563.
+constexpr std::uint8_t kClockSeconds = 0x02;
+// The SC7A20H's two addresses, and its WHO_AM_I register.
+constexpr std::array<std::uint8_t, 2> kMotionAddresses = {0x19, 0x18};
+constexpr std::uint8_t kMotionWhoAmI = 0x0F;
+
+}  // namespace
 
 i2c_master_bus_handle_t NewBoardI2cBus(gpio_num_t data, gpio_num_t clock) noexcept {
   i2c_master_bus_config_t config = {};
@@ -45,6 +57,15 @@ bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t
   return read;
 }
 
+bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {
+  std::uint8_t seconds = 0xFF;
+  if (!ReadI2cPart(bus, address, kClockSeconds, &seconds, 1)) {
+    return false;
+  }
+  const unsigned bcd = unsigned{seconds} & 0x7FU;
+  return (bcd & 0x0FU) <= 9 && (bcd >> 4U) <= 5;
+}
+
 esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept {
   (void)esp_gpio_revoke(config.pin_bit_mask);
   return gpio_config(&config);
@@ -74,6 +95,37 @@ void SayI2cClock(const char* board, i2c_master_bus_handle_t bus, std::uint8_t ad
     length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " %02X", value));
   }
   esp_rom_printf("%s: clock: registers 00 to 0F:%s\n", board, line);
+}
+
+void SayI2cMotion(const char* board, i2c_master_bus_handle_t bus) noexcept {
+  for (const std::uint8_t address : kMotionAddresses) {
+    std::uint8_t id = 0;
+    if (ReadI2cPart(bus, address, kMotionWhoAmI, &id, 1)) {
+      esp_rom_printf("%s: motion sensor: at 0x%02X, WHO_AM_I %02X\n", board, address, id);
+      return;
+    }
+  }
+  esp_rom_printf("%s: motion sensor: no answer at 0x19 or 0x18\n", board);
+}
+
+void SayBattery(const char* board, core::Power& power) noexcept {
+  if (!power.Start()) {
+    esp_rom_printf("%s: battery: the gauge does not answer\n", board);
+    return;
+  }
+  const core::BatteryReading battery = power.Battery();
+  const core::BatteryCurrent current = power.Current();
+  if (battery.ok) {
+    esp_rom_printf("%s: battery: %u mV", board, unsigned{battery.millivolts});
+  } else {
+    esp_rom_printf("%s: battery: voltage unavailable", board);
+  }
+  if (current.ok) {
+    esp_rom_printf(", %d mA, %u of %u mAh (%u percent)\n", int{current.milliamps}, unsigned{current.remainingMah},
+                   unsigned{current.fullMah}, unsigned{current.percent});
+  } else {
+    esp_rom_printf(", current and charge unavailable\n");
+  }
 }
 
 void SayPsram(const char* board) noexcept {

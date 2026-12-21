@@ -37,6 +37,7 @@ The expander's lines, as the maker's firmware names them:
 | P14 | The motion sensor's interrupt |
 
 The expander keeps its registers while the processor restarts, so the firmware finds its lines as the firmware that ran before left them.
+Its driver is the one that the E-Ink 4 Plus uses (`hw/parts/tca9555.h`).
 The firmware never changes P00: with that line low, no computer can reach the chip to flash it.
 
 On other pins:
@@ -101,7 +102,7 @@ The port switches the device off as the maker's firmware does: it switches both 
 The power key then starts the board again.
 If the board is still on after 5 s, as it is while USB power keeps it on, the port puts the chip into deep sleep, which the power key ends.
 The device also sleeps by switching off, as the X4 does ([Power](power.md#the-battery-and-switching-off)).
-On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the power key every 20 ms; the key held for 0.6 s restarts the chip.
+On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the power key every 20 ms; the key held for 0.6 s restarts the chip (`hw/esp32/usb_wait.h`).
 If USB power goes meanwhile, the port switches the device off.
 
 Switching off and sleep have not been tried on a device.

@@ -2,11 +2,7 @@
 
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
-#include <esp_err.h>
 #include <esp_rom_sys.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
-#include <freertos/task.h>
 
 #include <array>
 #include <atomic>
@@ -14,10 +10,10 @@
 #include <cstdint>
 #include <utility>
 
-#include "core/power.h"
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 #include "metalio4/power.h"
+#include "parts/tca9555.h"
 
 namespace bn::hw {
 
@@ -35,14 +31,8 @@ constexpr gpio_num_t kPinMotor = GPIO_NUM_44;
 // (metalio4/card_bus.cpp).
 constexpr gpio_num_t kPinCardSelect = GPIO_NUM_46;
 
-// The expander: a TCA9555. Its registers come in pairs, port 0 then port 1:
-// the inputs, the outputs, the inputs' polarity, and the configuration (a
-// bit set makes the line an input). A read continues into the next register
-// only within a pair.
-constexpr std::uint8_t kExpander = 0x20;
-constexpr std::uint8_t kExpanderInputs = 0x00;
-constexpr std::uint8_t kExpanderOutputs = 0x02;
-constexpr std::uint8_t kExpanderConfiguration = 0x06;
+// The expander: a TCA9555 (parts/tca9555.h).
+constexpr std::uint8_t kExpanderAddress = 0x20;
 
 // The expander's lines that this firmware drives (board.h), as bits of
 // their ports.
@@ -55,16 +45,10 @@ constexpr unsigned kSwitchOffPulse = 0x08U;     // P13.
 // until the power goes. This firmware stops after 5 s, since USB power can
 // keep the board on.
 constexpr int kSwitchOffPulses = 25;
-constexpr TickType_t kSwitchOffPulseTicks = pdMS_TO_TICKS(100);
+constexpr std::uint32_t kSwitchOffPulseMs = 100;
 
-// The clock: a PCF8563. Register 0x02 holds the seconds in BCD below its
-// top bit.
+// The clock: a PCF8563.
 constexpr std::uint8_t kClock = 0x51;
-constexpr std::uint8_t kClockSeconds = 0x02;
-// The motion sensor: an SC7A20H at either address, whose WHO_AM_I register
-// is 0x0F.
-constexpr std::array<std::uint8_t, 2> kMotionAddresses = {0x19, 0x18};
-constexpr std::uint8_t kMotionWhoAmI = 0x0F;
 // The touch controller: a CST816S, whose chip ID is in register 0xA7 (0xB4
 // for a CST816S) and its firmware's version in 0xA9. It answers only while
 // it is awake, and it sleeps until a finger touches the panel.
@@ -77,43 +61,13 @@ constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint8_t kChargerPart = 0x38;
 constexpr std::uint8_t kChargerStatus = 0x1E;
 
-// The lock that each change to the expander's lines holds from its read of a
-// port to its write (board.h). No interrupt takes it, and each task holds it
-// only for a few transfers on the bus. Look() makes it, before any task can
-// change a line.
-class ExpanderLock {
- public:
-  void Make() noexcept { handle_ = xSemaphoreCreateMutexStatic(&buffer_); }
-  void Lock() noexcept { static_cast<void>(xSemaphoreTake(handle_, portMAX_DELAY)); }
-  void Unlock() noexcept { static_cast<void>(xSemaphoreGive(handle_)); }
-
- private:
-  StaticSemaphore_t buffer_{};
-  SemaphoreHandle_t handle_ = nullptr;
-};
-
-ExpanderLock expanderLock;
-
-// Holds the expander's lock for as long as it lives.
-class ExpanderHeld {
- public:
-  ExpanderHeld() noexcept { expanderLock.Lock(); }
-  ~ExpanderHeld() { expanderLock.Unlock(); }
-  ExpanderHeld(const ExpanderHeld&) = delete;
-  ExpanderHeld& operator=(const ExpanderHeld&) = delete;
-};
-
-// The expander's eight registers, in pairs: inputs, outputs, polarity,
-// configuration.
-using ExpanderRegisters = std::array<std::uint8_t, 8>;
-
 std::atomic<bool> looked{false};
 bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
-// The expander, once the board is detected.
-i2c_master_dev_handle_t expander = nullptr;
+// The expander, which starts once the board is detected.
+Tca9555 expander;
 // The expander's registers before the firmware changed them.
-ExpanderRegisters expanderFound{};
+Tca9555::Registers expanderFound{};
 bool expanderFoundRead = false;
 // The level of the card's DAT3 before the firmware drove it, with the
 // chip's pulls off: high if the board pulls the line up itself.
@@ -127,61 +81,7 @@ bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t
   return ReadI2cPart(bus, address, reg, out, count);
 }
 
-bool ReadExpander(std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
-  return expander != nullptr &&
-         i2c_master_transmit_receive(expander, &reg, 1, out, count, kBoardI2cTimeoutMs) == ESP_OK;
-}
-
-bool WriteExpander(std::uint8_t reg, std::uint8_t value) noexcept {
-  const std::array<std::uint8_t, 2> bytes = {reg, value};
-  return expander != nullptr && i2c_master_transmit(expander, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
-}
-
-bool ReadExpander(ExpanderRegisters& registers) noexcept {
-  for (std::size_t pair = 0; pair < registers.size(); pair += 2) {
-    if (!ReadExpander(static_cast<std::uint8_t>(kExpanderInputs + pair), &registers[pair], 2)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Whether an expander answers with a readable configuration.
-bool ExpanderAnswers() noexcept {
-  std::array<std::uint8_t, 2> configuration{};
-  return Read(kExpander, kExpanderConfiguration, configuration.data(), configuration.size());
-}
-
-// Whether the clock returns seconds in BCD.
-bool ClockAnswers() noexcept {
-  std::uint8_t seconds = 0xFF;
-  if (!Read(kClock, kClockSeconds, &seconds, 1)) {
-    return false;
-  }
-  const unsigned bcd = unsigned{seconds} & 0x7FU;
-  return (bcd & 0x0FU) <= 9 && (bcd >> 4U) <= 5;
-}
-
-bool LooksLikeMetalio4() noexcept { return ExpanderAnswers() && ClockAnswers(); }
-
-// Makes the lines in `mask` of the expander's port `port` (0 or 1) outputs
-// at the levels that `levels` gives them, and leaves its other lines as they
-// are. It writes the outputs before the configuration, so that a line that
-// was an input never drives a level it should not. Call it with the
-// expander's lock held (ExpanderHeld).
-bool SetPort(unsigned port, unsigned mask, unsigned levels) noexcept {
-  const auto outputsRegister = static_cast<std::uint8_t>(kExpanderOutputs + port);
-  const auto configurationRegister = static_cast<std::uint8_t>(kExpanderConfiguration + port);
-  std::uint8_t outputs = 0;
-  std::uint8_t configuration = 0;
-  if (!ReadExpander(outputsRegister, &outputs, 1) || !ReadExpander(configurationRegister, &configuration, 1)) {
-    return false;
-  }
-  const unsigned wanted = (unsigned{outputs} & ~mask) | (levels & mask);
-  return WriteExpander(outputsRegister, static_cast<std::uint8_t>(wanted)) &&
-         ((unsigned{configuration} & mask) == 0 ||
-          WriteExpander(configurationRegister, static_cast<std::uint8_t>(unsigned{configuration} & ~mask)));
-}
+bool LooksLikeMetalio4() noexcept { return Tca9555::Answers(bus, kExpanderAddress) && I2cClockAnswers(bus, kClock); }
 
 // Makes a pin an output at `high`, and then releases any hold on it, so that
 // the pin goes straight from a held level to this one.
@@ -222,35 +122,23 @@ void Look() noexcept {
   bool metalio = LooksLikeMetalio4();
   esp_rom_delay_us(2000);
   metalio = metalio && LooksLikeMetalio4();
-  if (!metalio || !AddI2cPart(bus, kExpander, expander)) {
+  if (!metalio || !expander.Start(bus, kExpanderAddress)) {
     // Not an E-Ink 4: release the pins, and do nothing more with them.
-    expander = nullptr;
     i2c_del_master_bus(bus);
     bus = nullptr;
     return;
   }
-  expanderLock.Make();
-  expanderFoundRead = ReadExpander(expanderFound);
+  expanderFoundRead = expander.Read(expanderFound);
   // A restart in the middle of a buzz would otherwise leave the motor
   // running.
   Drive(kPinMotor, false);
   LookAtCardSelect();
-  {
-    const ExpanderHeld held;
-    (void)SetPort(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower);
-  }
+  (void)expander.Set(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower);
   found = true;
 }
 
-void SayExpanderRegisters(const char* when, const ExpanderRegisters& registers) noexcept {
-  esp_rom_printf(
-      "%s: expander at 0x%02X, %s: inputs %02X %02X, outputs %02X %02X, polarity %02X %02X, configuration %02X %02X\n",
-      kBoard, kExpander, when, registers[0], registers[1], registers[2], registers[3], registers[4], registers[5],
-      registers[6], registers[7]);
-}
-
 // A line of the expander's port 0, as the part it controls sees it.
-const char* LineState(const ExpanderRegisters& registers, unsigned line) noexcept {
+const char* LineState(const Tca9555::Registers& registers, unsigned line) noexcept {
   if ((unsigned{registers[6]} & line) != 0) {
     return (unsigned{registers[0]} & line) != 0 ? "an input that reads high" : "an input that reads low";
   }
@@ -259,31 +147,20 @@ const char* LineState(const ExpanderRegisters& registers, unsigned line) noexcep
 
 void SayExpander() noexcept {
   if (expanderFoundRead) {
-    SayExpanderRegisters("as found", expanderFound);
+    expander.Say(kBoard, "as found", expanderFound);
   } else {
-    esp_rom_printf("%s: expander at 0x%02X: the first read failed\n", kBoard, kExpander);
+    esp_rom_printf("%s: expander at 0x%02X: the first read failed\n", kBoard, expander.Address());
   }
-  ExpanderRegisters now{};
-  if (!ReadExpander(now)) {
+  Tca9555::Registers now{};
+  if (!expander.Read(now)) {
     esp_rom_printf("%s: expander: the read failed\n", kBoard);
     return;
   }
-  SayExpanderRegisters("now", now);
+  expander.Say(kBoard, "now", now);
   esp_rom_printf(
       "%s: rails: the panel's and the card's power (P05) %s, the main rail (P06) %s, the amplifier (P04) %s\n", kBoard,
       LineState(now, kPanelAndCardPower), LineState(now, kMainPower), LineState(now, kAmplifier));
   esp_rom_printf("%s: the USB socket's switch (P00) is %s\n", kBoard, LineState(now, 0x01U));
-}
-
-void SayMotion() noexcept {
-  for (const std::uint8_t address : kMotionAddresses) {
-    std::uint8_t id = 0;
-    if (Read(address, kMotionWhoAmI, &id, 1)) {
-      esp_rom_printf("%s: motion sensor: at 0x%02X, WHO_AM_I %02X\n", kBoard, address, id);
-      return;
-    }
-  }
-  esp_rom_printf("%s: motion sensor: no answer at 0x19 or 0x18\n", kBoard);
 }
 
 void SayTouch() noexcept {
@@ -297,24 +174,7 @@ void SayTouch() noexcept {
 }
 
 void SayPower() noexcept {
-  core::Power& power = Metalio4PowerPort();
-  if (!power.Start()) {
-    esp_rom_printf("%s: battery: the gauge does not answer\n", kBoard);
-  } else {
-    const core::BatteryReading battery = power.Battery();
-    const core::BatteryCurrent current = power.Current();
-    if (battery.ok) {
-      esp_rom_printf("%s: battery: %u mV", kBoard, unsigned{battery.millivolts});
-    } else {
-      esp_rom_printf("%s: battery: voltage unavailable", kBoard);
-    }
-    if (current.ok) {
-      esp_rom_printf(", %d mA, %u of %u mAh (%u percent)\n", int{current.milliamps}, unsigned{current.remainingMah},
-                     unsigned{current.fullMah}, unsigned{current.percent});
-    } else {
-      esp_rom_printf(", current and charge unavailable\n");
-    }
-  }
+  SayBattery(kBoard, Metalio4PowerPort());
   std::uint8_t part = 0;
   std::array<std::uint8_t, 2> status{};
   if (!Read(kCharger, kChargerPart, &part, 1) || !Read(kCharger, kChargerStatus, status.data(), status.size())) {
@@ -362,38 +222,16 @@ void ReadyMetalio4Keys() noexcept {
   keysReady = true;
 }
 
-bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept {
-  std::array<std::uint8_t, 2> ports{};
-  if (!IsMetalio4() || !ReadExpander(kExpanderInputs, ports.data(), ports.size())) {
-    return false;
-  }
-  inputs = static_cast<std::uint16_t>(unsigned{ports[0]} | (unsigned{ports[1]} << 8U));
-  return true;
-}
+bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept { return IsMetalio4() && expander.Inputs(inputs); }
 
 void PulseMetalio4Off() noexcept {
   if (!IsMetalio4()) {
     return;
   }
-  {
-    // The maker's firmware has both rails on while it sends the pulses.
-    const ExpanderHeld held;
-    (void)SetPort(0, kPanelAndCardPower | kMainPower, kPanelAndCardPower | kMainPower);
-  }
-  for (int pulse = 0; pulse < kSwitchOffPulses; ++pulse) {
-    {
-      const ExpanderHeld held;
-      (void)SetPort(1, kSwitchOffPulse, kSwitchOffPulse);
-    }
-    vTaskDelay(kSwitchOffPulseTicks);
-    {
-      const ExpanderHeld held;
-      (void)SetPort(1, kSwitchOffPulse, 0);
-    }
-    vTaskDelay(kSwitchOffPulseTicks);
-  }
-  const ExpanderHeld held;
-  (void)SetPort(1, kSwitchOffPulse, kSwitchOffPulse);
+  // The maker's firmware has both rails on while it sends the pulses.
+  (void)expander.Set(0, kPanelAndCardPower | kMainPower, kPanelAndCardPower | kMainPower);
+  expander.Pulse(1, kSwitchOffPulse, kSwitchOffPulses, kSwitchOffPulseMs);
+  (void)expander.Set(1, kSwitchOffPulse, kSwitchOffPulse);
 }
 
 void SayMetalio4Board() noexcept {
@@ -404,7 +242,7 @@ void SayMetalio4Board() noexcept {
   SayI2cAnswering(kBoard, bus);
   SayExpander();
   SayI2cClock(kBoard, bus, kClock);
-  SayMotion();
+  SayI2cMotion(kBoard, bus);
   SayTouch();
   SayPower();
   SayKeys();

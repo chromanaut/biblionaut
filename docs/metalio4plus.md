@@ -34,6 +34,7 @@ The expander's port 0 controls the TPS65185: VCOM_CTRL on P00, PWRUP on P01 and 
 Its other lines on port 0 drive the vibration motor (P03), the amplifier (P04), the camera's and the screen's power (P05) and the audio's route (P06).
 Port 1 reads the volume keys (P10 and P11) and the power key (P17), resets the touch controller and the modem together (P12), switches the power of the modem, Bluetooth and the amplifier (P14), and sends the pulses that switch the board off (P13).
 The expander keeps its registers while the processor restarts.
+Its driver is the one that the E-Ink 4 uses (`hw/parts/tca9555.h`).
 
 ## Detecting the board and keeping the panel's power off
 

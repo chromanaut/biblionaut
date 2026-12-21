@@ -33,7 +33,7 @@ The firmware switches the device off by pulling that pin low and entering the ch
 On battery the chip then has no power at all until someone presses the Power button, which starts the firmware from nothing.
 
 The X4 sleeps by switching off: Power held puts it to sleep ([The panel and the buttons](panel-and-buttons.md#sleep)), and once the panel shows the screen for sleep, the port switches the device off, so that it draws nothing until Power starts it again.
-On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile.
+On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile (`hw/esp32/usb_wait.h`).
 When the firmware starts from power-off on the battery, which only the Power button does, it waits for the button to have been held for 0.6 s from the chip's start (`core::kHoldUs`), and switches the device off again if the button is released before then (`X4ConfirmPowerOn()`, `hw/xteink/power.h`), so that a bump of the button does not start it.
 It reads the button at least once, even where the start took longer than 0.6 s, and only after a 20 ms wait, which gives the chip's pull-up time to raise the pin of a button that is up.
 

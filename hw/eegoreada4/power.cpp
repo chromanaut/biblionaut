@@ -3,19 +3,17 @@
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
-#include <esp_task_wdt.h>
-#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 #include <cstdint>
 
-#include "core/input.h"
+#include "core/power.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/cw2015.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/touch.h"
+#include "esp32/usb_wait.h"
 
 // The power of the Eegoread A4 and A4 Lite.
 //
@@ -39,11 +37,6 @@ namespace {
 
 // How long the card gets to finish its last command before the power goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
-
-// How often Sleep() looks at the Power key while it waits awake on USB power.
-constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
-
-bool PowerKeyDown() noexcept { return gpio_get_level(kEegoreadA4Power) != 0; }
 
 class EegoreadA4PowerPortImpl final : public core::Power {
  public:
@@ -93,33 +86,16 @@ class EegoreadA4PowerPortImpl final : public core::Power {
   bool CanSleep() noexcept override { return IsEegoreadA4(); }
 
   // On USB power the chip stays awake, so that a computer can still reach it,
-  // and the port looks at the Power key every kKeyLookTicks: the key held for
-  // core::kHoldUs restarts the chip. If USB power goes meanwhile, the port
-  // switches the device off. On its battery, the port switches it off at once.
+  // and the Power key, held, restarts the chip (esp32/usb_wait.h). If USB
+  // power goes meanwhile, the port switches the device off. On its battery,
+  // the port switches it off at once.
   void Sleep() noexcept override {
     if (!IsEegoreadA4()) {
       return;
     }
     ParkEegoreadLight();
     ParkEegoreadTouch();
-    // This call does not return, so the loop's task leaves the watchdog.
-    (void)esp_task_wdt_delete(nullptr);
-    // The press that asked for sleep ends first.
-    while (PowerKeyDown()) {
-      vTaskDelay(kKeyLookTicks);
-    }
-    std::int64_t downSince = -1;
-    while (ExternalPower()) {
-      const std::int64_t now = esp_timer_get_time();
-      if (!PowerKeyDown()) {
-        downSince = -1;
-      } else if (downSince < 0) {
-        downSince = now;
-      } else if (static_cast<std::uint64_t>(now - downSince) >= core::kHoldUs) {
-        esp_restart();
-      }
-      vTaskDelay(kKeyLookTicks);
-    }
+    StayAwakeOnUsbPower(*this, kEegoreadA4Power, 1);
     SwitchOff();
   }
 

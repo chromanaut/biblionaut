@@ -3,7 +3,6 @@
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -11,7 +10,8 @@
 
 #include <cstdint>
 
-#include "core/input.h"
+#include "core/power.h"
+#include "esp32/usb_wait.h"
 #include "metalio4/board.h"
 #include "parts/bq27220.h"
 
@@ -42,11 +42,6 @@ constexpr std::int64_t kAskGaugeEveryUs = 250'000;
 
 // How long the card gets to finish its last command before the power goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
-
-// How often Sleep() looks at the power key while it waits awake on USB power.
-constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
-
-bool PowerKeyDown() noexcept { return gpio_get_level(kMetalio4Power) == 0; }
 
 class Metalio4PowerPortImpl final : public core::Power {
  public:
@@ -110,32 +105,15 @@ class Metalio4PowerPortImpl final : public core::Power {
   bool CanSleep() noexcept override { return IsMetalio4(); }
 
   // On USB power the chip stays awake, so that a computer can still reach it,
-  // and the port looks at the power key every kKeyLookTicks: the key held for
-  // core::kHoldUs restarts the chip. If USB power goes meanwhile, the port
-  // switches the device off. On its battery, the port switches it off at once.
+  // and the power key, held, restarts the chip (esp32/usb_wait.h). If USB
+  // power goes meanwhile, the port switches the device off. On its battery,
+  // the port switches it off at once.
   void Sleep() noexcept override {
     if (!IsMetalio4()) {
       return;
     }
     ReadyMetalio4Keys();
-    // This call does not return, so the loop's task leaves the watchdog.
-    (void)esp_task_wdt_delete(nullptr);
-    // The press that asked for sleep ends first.
-    while (PowerKeyDown()) {
-      vTaskDelay(kKeyLookTicks);
-    }
-    std::int64_t downSince = -1;
-    while (ExternalPower()) {
-      const std::int64_t now = esp_timer_get_time();
-      if (!PowerKeyDown()) {
-        downSince = -1;
-      } else if (downSince < 0) {
-        downSince = now;
-      } else if (static_cast<std::uint64_t>(now - downSince) >= core::kHoldUs) {
-        esp_restart();
-      }
-      vTaskDelay(kKeyLookTicks);
-    }
+    StayAwakeOnUsbPower(*this, kMetalio4Power, 0);
     SwitchOff();
   }
 

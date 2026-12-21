@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Run and analyze input scenarios on the X4 test card."""
+
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow")
+ROM = b"ESP-ROM:esp32c3"
+PROMPT = b"BN-RESP ready"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def capture(port, folder, case, state, delay):
+    """Pulse reset and wait for this boot's prompt before transmitting."""
+    with (folder / "raw.bin").open("xb") as raw:
+        port.dtr = False
+        port.rts = True
+        port.dtr = False
+        time.sleep(0.2)
+        port.reset_input_buffer()
+        port.rts = False
+        port.dtr = False
+        deadline = time.monotonic() + 12
+        data = bytearray()
+        sent = False
+        done = False
+        start = 0
+        while time.monotonic() < deadline:
+            chunk = port.read(max(1, min(32768, port.in_waiting)))
+            if not chunk:
+                continue
+            raw.write(chunk)
+            data.extend(chunk)
+            if not sent:
+                # Windows may reopen the port after the ROM banner.
+                start = data.rfind(b"Biblionaut ")
+                if start >= 0:
+                    banner = data.rfind(ROM, 0, start)
+                    if banner >= 0:
+                        start = banner
+                if start < 0 or PROMPT not in data[start:]:
+                    continue
+                require(b" (x4)" in data[start:], "unexpected board")
+                cmd = f"BN-RESP {state} {case} {delay}\n".encode()
+                require(port.write(cmd) == len(cmd), "incomplete request")
+                sent = True
+                deadline = time.monotonic() + 85
+            recent = data[max(start, len(data) - len(chunk) - 200):]
+            require(b"BN-RESP rejected" not in recent, "test card or request rejected")
+            require(b"response: failed" not in recent, "scenario failed on device")
+            if not done and b"response: done " in recent:
+                done = True
+                deadline = time.monotonic() + 1
+        require(sent, "no response firmware prompt")
+        require(done, "no completion marker")
+        require(data.rfind(ROM) <= start and data[start:].count(b"Biblionaut ") == 1, "unexpected device restart")
+        (folder / "boot.bin").write_bytes(data[start:])
+
+
+def decode(tool, folder):
+    with (folder / "decoder.log").open("wb") as log:
+        for file, options in [("events.txt", ["--out", str(folder / "timeline.json")]),
+                              ("memory.txt", ["--memory-summary"]), ("slow.txt", ["--slow-turns"])]:
+            with (folder / file).open("wb") as out:
+                p = subprocess.run([tool, folder / "boot.bin", *options], stdout=out, stderr=subprocess.PIPE)
+            log.write(p.stderr)
+            require(p.returncode == 0 and b"warning:" not in p.stderr and b"Boots: 1." in p.stderr, f"check {folder / 'decoder.log'}")
+    return json.loads((folder / "timeline.json").read_text(encoding="utf-8"))["traceEvents"]
+
+
+BUTTONS = {
+    "idle": [5], "forward": [5], "reverse": [4], "burst": [5, 5, 4, 4],
+    "switch": [1, 5, 5, 5, 1, 5, 1], "reflow": [1, 5, 1, 5, 2, 0, 0],
+}
+COVER, TEXT, NEXT = "1:0+0", "2:0+0", "2:1+204"
+
+
+def memory_summary(text):
+    lines = [line for line in text.splitlines() if " heap samples=" in line]
+    require(len(lines) == 1 and lines[0].startswith("boot=1 "), "expected one heap summary")
+    stats = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", lines[0])}
+    require(stats["samples"] > 0 and stats["restore_failures"] == stats["unpaired"] == 0,
+            "missing samples or incomplete memory recovery")
+    return stats
+
+
+def validate_trace(events):
+    for name in ("trace_dropped", "stream_lost"):
+        values = [e["args"]["value"] for e in events if e["ph"] == "C" and e["name"] == name]
+        require(values and not any(values), f"missing or nonzero {name}")
+    require(not any("drops a press" in e["name"] or e["name"] == "response: failed" for e in events),
+            "dropped press or firmware failure")
+
+
+def locations(events):
+    pattern = r"book: chapter (\d+) at (\d+\+\d+), \d+ lines?, \d+ glyphs?:"
+    return [f"{m[1]}:{m[2]}" for e in events if (m := re.match(pattern, e["name"]))]
+
+
+def completion(events, case):
+    markers = [e["name"] for e in events if e["name"].startswith("response: done ")]
+    require(len(markers) == 1, "missing or duplicate completion")
+    result = re.fullmatch(r"response: done late_us=(\d+) abandoned=(\d+) size=(\d+) book=(\S+)", markers[0])
+    require(result and result[4] == ("01b.epub" if case == "switch" else "01a.epub"), "wrong final book")
+    require(int(result[3]) == (26 if case == "reflow" else 30), "wrong text size")
+    return dict(late_us=int(result[1]), abandoned=int(result[2]), size=int(result[3]), book=result[4])
+
+
+def actions(spans):
+    # The producer's timestamp and button identify a press even when spans
+    # finish out of order, or the viewer combines several pending turns.
+    by_press = {}
+    for e in spans:
+        if e["name"] in ("press_to_dispatch", "press_to_refresh", "press_to_shown"):
+            key = e["ts"], e["args"]["button"]
+            row = by_press.setdefault(key, dict(ts=key[0], button=key[1]))
+            field = e["name"].removeprefix("press_to_") + "_us"
+            require(field not in row, "ambiguous press timestamps")
+            row[field] = e["dur"]
+    rows = []
+    for _, row in sorted(by_press.items()):
+        require(row.get("dispatch_us", -1) >= 0, "missing dispatch")
+        if "refresh_us" in row or "shown_us" in row:
+            require(row["dispatch_us"] <= row.get("refresh_us", -1) <= row.get("shown_us", -1),
+                    "incomplete or reversed display timing")
+            row["prepare_us"] = row["refresh_us"] - row["dispatch_us"]
+            row["panel_us"] = row["shown_us"] - row["refresh_us"]
+        rows.append(row)
+    return rows
+
+
+def interruption(events, ts):
+    active = [e for e in events if e["ph"] == "X" and e["ts"] <= ts < e["ts"] + e["dur"]
+              and e["name"] != "app_turn" and not e["name"].startswith(("press_to_", "hold_to_"))]
+    hit = any(e["name"] == "viewer_import_ahead" for e in active)
+    operation = min(active, key=lambda e: e["dur"])["name"] if active else None
+    later = sorted((e for e in events if e.get("ts", -1) >= ts), key=lambda e: e["ts"])
+    paused = any("the import ahead waits" in e["name"] for e in later)
+    cancel = next((e["ts"] for e in later if "abandons its import ahead" in e["name"]), None)
+    result = dict(overlap=hit, operation=operation, paused=paused)
+    if cancel is not None:
+        start = max((e["ts"] for e in events if "imports it ahead" in e["name"] and e["ts"] <= cancel),
+                    default=None)
+        require(start is not None, "abandonment without a start")
+        pieces = [e for e in events if e["name"] == "import_piece" and start <= e["ts"] < cancel]
+        slices = [e for e in events if e["name"] == "viewer_import_ahead" and start <= e["ts"] < cancel]
+        result.update(cancel_us=cancel - ts, abandoned_slices=len(slices), abandoned_pieces=len(pieces),
+                      abandoned_piece_us=sum(e["dur"] for e in pieces))
+    restored = next((e["ts"] for e in later if e["name"].startswith("book: memory restored ")
+                     and (cancel is None or e["ts"] >= cancel)), None)
+    if hit or paused or cancel is not None:
+        require(restored is not None, "no memory restoration after interruption")
+        result["restore_us"] = restored - ts
+    return result
+
+
+def analyze(events, memory, case, state, delay):
+    validate_trace(events)
+    starts = [e for e in events if e["name"].startswith("response: start ")]
+    require(len(starts) == 1 and starts[0]["name"] == f"response: start {case} {state} {delay}",
+            "wrong trial marker")
+    start = starts[0]["ts"]
+    for book in ("01a", "01b") if case == "switch" else ("01a",):
+        logs = [e["name"] for e in events if e["name"].startswith(f"book: {book}.epub:")]
+        require(logs and any("no bundle yet" in name for name in logs) == (state == "cold"),
+                f"unexpected {book} bundle state")
+    before = locations(e for e in events if e.get("ts", 0) < start)
+    after = locations(e for e in events if e.get("ts", 0) >= start)
+    require(before == [COVER, TEXT] + ([NEXT] if case == "reverse" else []), f"wrong setup {before}")
+    expected = {"idle": [NEXT], "forward": [NEXT], "reverse": [TEXT],
+                "burst": [NEXT, TEXT], "switch": [COVER], "reflow": [TEXT]}
+    require(after == expected[case], f"unexpected page sequence {after}")
+    spans = [e for e in events if e["ph"] == "X" and e["ts"] >= start]
+    presses = actions(spans)
+    require([p["button"] for p in presses] == BUTTONS[case], "wrong press sequence")
+    require("shown_us" in presses[0] and "shown_us" in presses[-1], "missing opening or final display")
+    final = completion(events, case)
+    detail = interruption(events, presses[0]["ts"])
+    if state == "cold" and case in ("reverse", "burst", "switch", "reflow"):
+        require("cancel_us" in detail and final["abandoned"] > 0, "expected import cancellation")
+    if state == "cold" and case == "forward":
+        require(detail["paused"] and not final["abandoned"], "expected a paused import")
+    if len(presses) > 1:
+        detail["last_shown_us"] = presses[-1]["shown_us"]
+        detail["sequence_us"] = presses[-1]["ts"] + presses[-1]["shown_us"] - presses[0]["ts"]
+    return dict(case=case, state=state, delay_us=delay, actions=presses, pages=after,
+                memory=memory_summary(memory), **final, **detail)
+
+
+def distribution(values):
+    ordered = sorted(values)
+    return {"n": len(ordered), "max": ordered[-1],
+            **{f"p{q}": ordered[math.ceil(len(ordered) * q / 100) - 1] for q in (50, 95, 99)}}
+
+
+def report(folder, trials):
+    groups = {}
+    for t in trials:
+        key = f"{t['case']} {t['state']}"
+        if t["state"] == "cold" and t["case"] != "idle":
+            key += " overlap" if t["overlap"] else " gap"
+        groups.setdefault(key, []).append(t)
+    lines = ["# X4 responsiveness", "", "Opening action and recovery in milliseconds, grouped by actual overlap.",
+             "Percentiles use nearest rank. Small samples can put p95 and p99 at the maximum.", "",
+             "| Trial | Metric | n | p50 | p95 | p99 | Max |", "|---|---|---:|---:|---:|---:|---:|"]
+    stats = {}
+    for key, group in sorted(groups.items()):
+        stats[key] = {}
+        for field in ("dispatch_us", "prepare_us", "refresh_us", "panel_us", "shown_us",
+                      "last_shown_us", "sequence_us", "cancel_us", "restore_us", "late_us"):
+            values = [row[field] for t in group for row in (t["actions"][0], t) if field in row]
+            if values:
+                d = stats[key][field] = distribution(values)
+                nums = " | ".join(f"{d[p] / 1000:.3f}" for p in ("p50", "p95", "p99", "max"))
+                lines.append(f"| {key} | {field[:-3]} | {d['n']} | {nums} |")
+    lines += ["", "## Individual trials", "",
+              "| Capture | Activity | Dispatches | With shown timing | Paused | Abandoned | Pieces | "
+              "Min heap | Min largest block | Import allocation failures |",
+              "|---|---|---:|---:|---|---:|---:|---:|---:|---:|"]
+    for t in trials:
+        mem = t["memory"]
+        shown = sum("shown_us" in p for p in t["actions"])
+        lines.append(f"| {t['path']} | {t['operation'] or '-'} | {len(t['actions'])} | {shown} | "
+                     f"{t['paused']} | {t['abandoned']} | {t.get('abandoned_pieces', '-')} | "
+                     f"{mem['min_free']} | {mem['min_largest']} | {mem['allocation_failures']} |")
+    (folder / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (folder / "summary.json").write_text(json.dumps(dict(stats=stats, trials=trials), indent=2) + "\n",
+                                         encoding="utf-8")
+
+
+def plan(cases, delays, state, repeat):
+    for i in range(repeat):
+        for delay in delays:
+            for case in cases:
+                for cache in ("cold", "warm") if state == "both" else (state,):
+                    yield f"{i + 1}-{delay}-{case}-{cache}", case, cache, delay
+
+
+def check(tool, folder, case, state, delay):
+    events = decode(tool, folder)
+    memory = (folder / "memory.txt").read_text(encoding="utf-8")
+    return analyze(events, memory, case, state, delay)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    run = sub.add_parser("run", help="reset the X4 and run scenarios on a dedicated test card")
+    run.add_argument("port")
+    run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--case", choices=CASES, nargs="+", default=CASES)
+    run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
+    run.add_argument("--delay-us", type=int, nargs="+", default=[50000, 120000, 200000])
+    run.add_argument("--repeat", type=int, default=1)
+    replay = sub.add_parser("check", help="re-decode a saved run without a reader")
+    replay.add_argument("out", type=Path)
+    for p in (run, replay):
+        p.add_argument("--decoder", type=Path, default=ROOT / "build/host-release/tools/trace" /
+                       ("bn-trace.exe" if os.name == "nt" else "bn-trace"))
+    args = parser.parse_args()
+    require(args.decoder.is_file(), f"build bn-trace first or specify --decoder ({args.decoder})")
+    manifest = args.out / "plan.json"
+    if args.mode == "run":
+        import serial
+        require(args.repeat > 0 and all(0 <= d <= 250000 for d in args.delay_us), "invalid repeat or delay")
+        jobs = list(plan(args.case, args.delay_us, args.state, args.repeat))
+        require(len({j[0] for j in jobs}) == len(jobs), "use --repeat for duplicate cases or delays")
+        args.out.mkdir(parents=True)
+        manifest.write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
+    else:
+        jobs = json.loads(manifest.read_text(encoding="utf-8"))
+        require(jobs and len({j[0] for j in jobs}) == len(jobs), "empty or duplicate capture plan")
+    trials = []
+    for name, case, state, delay in jobs:
+        require(re.fullmatch(r"[\w-]+", name), "invalid capture name")
+        folder = args.out / name
+        print(folder, flush=True)
+        if args.mode == "run":
+            folder.mkdir()
+            with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
+                capture(port, folder, case, state, delay)
+        trials.append(dict(path=name, **check(args.decoder, folder, case, state, delay)))
+    report(args.out, trials)
+    print(f"{len(trials)} trials passed. See {args.out / 'report.md'}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ImportError, KeyError, OSError, ValueError) as error:
+        sys.exit(str(error))

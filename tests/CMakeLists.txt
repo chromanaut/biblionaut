@@ -505,6 +505,10 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.ClearTourCache
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/clear_tour_cache.py)
 
+  add_test(
+    NAME e2e.X4Responsiveness
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/x4_responsiveness.py)
+
   # Check workload analysis on synthetic traces. Real book timings are opt-in.
   add_test(
     NAME e2e.ReaderWorkloads

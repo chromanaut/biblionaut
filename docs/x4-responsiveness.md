@@ -45,3 +45,49 @@ The firmware reports its largest timer delay separately from [application dispat
 For menu scenarios the opening press is the interruption.
 Subsequent choices wait for the screen to settle.
 The test does not include the physical button's debounce time.
+
+## Running and replaying the suite
+
+Build the host decoder and install pyserial in your Python environment.
+Use the port for the registered X4, substituting its name for COM3.
+Each live run needs a new output directory.
+
+```sh
+cmake --preset host-release
+cmake --build --preset host-release --target bn-trace
+python tools/x4-responsiveness.py run COM3 --out build/responses
+python tools/x4-responsiveness.py check build/responses
+```
+
+The runner resets the reader for each trial and pairs a cold trial with a warm one at 50, 120 and 200 ms.
+Use `--case reverse burst`, `--delay-us 50000`, `--repeat 5` or `--state cold` to change the plan.
+Use `--state warm` only after priming the corresponding books.
+The runner checks that the requested bundles were present or missing.
+A warm bundle can still have chapters left to import.
+Use `--decoder PATH` with either command to select a different host build.
+
+The directory contains the plan, one subdirectory per reset, a Markdown report and a JSON summary.
+Each capture includes the serial bytes, the selected boot, the decoded timeline and text, decoder diagnostics, slow turns and heap transitions.
+The check command rebuilds the report from captured boots without opening a port.
+A failed trial stops the run and leaves its evidence on disk.
+Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
+The fixed page offsets are specific to the fixture, fonts, settings and layout.
+
+## Reading the results
+
+Compare the first measured action after setup across trials.
+A cold interruption marked `overlap` arrived inside a traced background import step.
+A `gap` landed outside such a step even if the importer was still active.
+The activity column identifies the shortest overlapping operation.
+Dispatch measures queue time, preparation runs from dispatch to refresh, and panel time runs from refresh to the shown marker.
+Refresh and shown times are cumulative from the input timestamp.
+For multi-press trials, `last_shown` runs from the final press to its shown marker and `sequence` runs from the opening press to that same marker.
+Shown uses the reader's existing marker and does not measure later grayscale work or optical changes.
+
+The JSON retains each dispatch, including menu actions and burst inputs without a separate timed refresh.
+A missing display timing for a middle input does not by itself show that the input was lost.
+Cancellation and memory restoration times start at the opening action, including any later actions in a burst.
+Abandoned pieces count traced import pieces in the last cancelled attempt, which may still have been opening the chapter.
+Allocation failures count failed importer allocations, including retries that later succeeded.
+Heap statistics and maximum timer lateness include setup.
+The percentiles describe this sample and are not performance thresholds.

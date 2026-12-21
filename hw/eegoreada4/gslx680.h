@@ -11,7 +11,7 @@
 
 namespace bn::hw {
 
-// Protocol of the independent A4 program, gslx680-lab v0.2.0.
+// Protocol of the independent A4 program, gslx680-lab v0.2.1.
 // One task owns both the controller and its transport.
 class Gslx680 {
  public:

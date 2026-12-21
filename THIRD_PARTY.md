@@ -349,7 +349,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 ### GSLX680 lab, for Eegoread touch
 
-[Chromanaut's independent controller program v0.2.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.0) (experiments 50–53, commit `06d0ea8`) uses the same [MIT license](LICENSE) and copyright as Biblionaut.
+[Chromanaut's independent controller program v0.2.1](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.1) (commit `69df48e`) uses the same [MIT license](LICENSE) and copyright as Biblionaut.
 The Eegoread build verifies the pinned source archive and assembles `firmware/combined.s` with LLVM (`app/firmware/gslx680.cmake`).
 Biblionaut packs the instructions into 22 pages and verifies their hash against the program tested in the lab.
 Only the packed controller program ships in the Eegoread application.

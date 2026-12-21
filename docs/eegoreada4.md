@@ -92,15 +92,16 @@ tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
 
 The [usual setup for fonts and books](book-viewer.md) still applies.
 
-The build downloads `gslx680-a4-v0.2.0.tar.gz` from [gslx680-lab v0.2.0](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.0) through the shared download cache.
+The build downloads `gslx680-a4-v0.2.1.tar.gz` from [gslx680-lab v0.2.1](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.1) through the shared download cache.
 It verifies the archive, assembles `combined.s` and packs the instructions into 22 pages (`app/firmware/pack_gslx680.py`).
-The build checks the SHA-256 hash of the 2,838 packed bytes against the program tested on both models (`app/firmware/gslx680.cmake`).
+The build checks the SHA-256 hash of the 2,838 packed bytes against the hash published with the release (`app/firmware/gslx680.cmake`).
 The program goes in the application image.
 No manufacturer backup or separate flash partition is needed.
 
 Keep the screen clear for the first two seconds after startup.
 A separate task resets the GSLX680 on GPIO3 and loads 22 pages into its RAM over the board's I2C bus at 100 kHz.
 It pauses between half pages so the battery gauge can use the bus.
+The controller program selects [register window zero](https://github.com/chromanaut/gslx680-lab/blob/v0.2.1/REVERSE_ENGINEERING.md#startup-register-window) before scanning so a previous window selection cannot corrupt the scan pointers.
 The controller collects 32 baseline samples per buffer.
 If a finger was already down, the controller looks for a stable drop over five scans when it lifts and allows other channels to settle one scan later.
 

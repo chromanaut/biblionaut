@@ -378,6 +378,91 @@ TEST(Stroker, DashesGoAroundCornersWithTheirJoins) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
+// `style` with dashes and gaps of `lengths`, begun `offset` into the pattern.
+StrokeStyle Dashed(StrokeStyle style, std::initializer_list<double> lengths, double offset = 0) {
+  for (const double length : lengths) {
+    style.dashes[style.dashCount] = Of(length);
+    ++style.dashCount;
+  }
+  style.dashOffset = Of(offset);
+  return style;
+}
+
+// A square whose sides are 32 long, drawn from its top left corner: along the
+// top, down the right, back along the bottom and up the left.
+const std::vector<Part> kClosedSquare = {{.points = {{16, 16}, {48, 16}, {48, 48}, {16, 48}}, .closed = true}};
+
+TEST(Stroker, TheDashesAtTheEndAndTheStartOfAClosedOutlineAreOneDashWithACorner) {
+  // The square begins 24 into a dash of 48, so the dash goes on for 24 along
+  // the top. After a gap of 64 the next dash covers the last 8 of the bottom
+  // and all of the left side, and reaches the corner where the square began.
+  // The two are one dash, with a mitered corner there and no ends.
+  Picture picture;
+  Draw(picture, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kButt), {48, 64}, 24), kClosedSquare);
+  const Apart apart = Compare(picture, Expected([](Real p) {
+                                const bool top = p.x >= 12 && p.x <= 40 && p.y >= 12 && p.y <= 20;
+                                const bool left = p.x >= 12 && p.x <= 20 && p.y >= 12 && p.y <= 52;
+                                const bool bottom = p.x >= 12 && p.x <= 24 && p.y >= 44 && p.y <= 52;
+                                return top || left || bottom;
+                              }));
+  EXPECT_LT(apart.worst, 0.02);
+}
+
+TEST(Stroker, TheCornerThatJoinsAClosedOutlinesDashesHasNoEnds) {
+  // The first dash covers the top and 8 of the right side, and the last covers
+  // the upper 24 of the left side. With square ends and beveled corners, each
+  // far end reaches 4 further, and the corner where the square began is cut
+  // across: an end there would fill it.
+  Picture picture;
+  Draw(picture, Dashed(Style(8, StrokeJoin::kBevel, StrokeCap::kSquare), {40, 64}), kClosedSquare);
+  const Apart apart = Compare(picture, Expected([](Real p) {
+                                const bool top = p.x >= 16 && p.x <= 48 && p.y >= 12 && p.y <= 20;
+                                const bool right = p.x >= 44 && p.x <= 52 && p.y >= 16 && p.y <= 28;
+                                const bool left = p.x >= 12 && p.x <= 20 && p.y >= 16 && p.y <= 44;
+                                const bool began = p.x >= 12 && p.x <= 16 && p.y >= 12 && p.y <= 16 && p.x + p.y >= 28;
+                                const bool turned = p.x >= 48 && p.x <= 52 && p.y >= 12 && p.y <= 16 && p.x - p.y <= 36;
+                                return top || right || left || began || turned;
+                              }));
+  // The points that Expected() tries are coarser along a diagonal edge.
+  EXPECT_LT(apart.worst, 0.05);
+}
+
+TEST(Stroker, AClosedOutlineThatEndsInAGapBeginsWithAnEnd) {
+  // One dash of 24 along the top, with square ends, and nothing else: the
+  // outline ends in a gap, so the dash begins with an end, not a corner.
+  Picture picture;
+  Draw(picture, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kSquare), {24, 200}), kClosedSquare);
+  const Apart apart =
+      Compare(picture, Expected([](Real p) { return p.x >= 12 && p.x <= 44 && p.y >= 12 && p.y <= 20; }));
+  EXPECT_LT(apart.worst, 0.02);
+}
+
+TEST(Stroker, ADashLongerThanAClosedOutlineIsDrawnAsTheOutlineWithoutDashes) {
+  Picture dashed;
+  Draw(dashed, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kRound), {1000, 8}), kClosedSquare);
+  Picture solid;
+  Draw(solid, Style(8, StrokeJoin::kMiter, StrokeCap::kRound), kClosedSquare);
+  EXPECT_EQ(dashed.gray, solid.gray);
+}
+
+TEST(Stroker, TheDashesAtTheEndAndTheStartOfAnOpenOutlineHaveEnds) {
+  // The same square left open, with a line back to where it began: its last
+  // dash ends there and its first begins there, each with an end, so nothing
+  // fills the corner between them.
+  std::vector<Part> open = kClosedSquare;
+  open[0].points.push_back({16, 16});
+  open[0].closed = false;
+  Picture picture;
+  Draw(picture, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kButt), {48, 64}, 24), open);
+  const Apart apart = Compare(picture, Expected([](Real p) {
+                                const bool top = p.x >= 16 && p.x <= 40 && p.y >= 12 && p.y <= 20;
+                                const bool left = p.x >= 12 && p.x <= 20 && p.y >= 16 && p.y <= 52;
+                                const bool bottom = p.x >= 12 && p.x <= 24 && p.y >= 44 && p.y <= 52;
+                                return top || left || bottom;
+                              }));
+  EXPECT_LT(apart.worst, 0.02);
+}
+
 TEST(Stroker, AnUnusablePatternMakesASolidStroke) {
   for (const std::initializer_list<double> lengths :
        {std::initializer_list<double>{0, 0}, std::initializer_list<double>{5, -1}}) {
@@ -471,6 +556,34 @@ TEST(Stroker, EmitsNoMoreLinesForALineThanItsBound) {
       stroker.LineTo({.x = 0, .y = 0});
       stroker.Finish();
       EXPECT_LE(counter.lines - dotFrom, Stroker::kMostLinesPerEnd);
+    }
+  }
+}
+
+TEST(Stroker, EndsADashedOutlineWithNoMoreLinesThanItsBound) {
+  // The outline's first dash has ended, and its last dash, which has two
+  // lines, reaches the end: the end of the outline emits the most that it can.
+  for (const StrokeJoin join : {StrokeJoin::kMiter, StrokeJoin::kRound, StrokeJoin::kBevel}) {
+    for (const StrokeCap cap : {StrokeCap::kButt, StrokeCap::kRound, StrokeCap::kSquare}) {
+      for (const bool closed : {false, true}) {
+        Counter counter;
+        Stroker stroker;
+        stroker.Begin(counter, Dashed(Style(8, join, cap), {24, 56, 1000, 8}));
+        stroker.MoveTo(AsPoint({16, 16}));
+        stroker.LineTo(AsPoint({48, 16}));
+        stroker.LineTo(AsPoint({48, 48}));
+        stroker.LineTo(AsPoint({16, 48}));
+        stroker.LineTo(AsPoint({16, 17}));
+        const std::uint32_t before = counter.lines;
+        if (closed) {
+          // A close adds a line back to the start, and ends the subpath.
+          stroker.Close();
+          EXPECT_LE(counter.lines - before, Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd);
+        } else {
+          stroker.Finish();
+          EXPECT_LE(counter.lines - before, Stroker::kMostLinesPerEnd);
+        }
+      }
     }
   }
 }

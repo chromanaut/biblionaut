@@ -58,7 +58,8 @@ enum class SvgLeftOut : std::uint32_t {
   kLateTransform = 1U << 14U,   // A transform written after path data too long to hold: that shape is not drawn.
   kBadValue = 1U << 15U,        // An attribute that could not be parsed, or is too long to be a valid value.
   kBadPath = 1U << 16U,         // Path data with an error: drawn up to the error.
-  kHeldNumber = 1U << 17U,      // A number too large, clamped to the largest that fits.
+  kHeldNumber = 1U << 17U,      // A number too large, clamped to the largest that fits. Or an `svg` whose contents
+                                // need a scale or a position too large to fit them to its box: not drawn.
   kGroupOpacity = 1U << 18U,    // `opacity` on a group: applied to each shape in it separately, which changes the
                                 // result where they overlap.
   kViewportClip = 1U << 19U,    // A nested `svg` rotated by other than a multiple of a quarter turn, or skewed: drawn

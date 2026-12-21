@@ -2549,7 +2549,11 @@ bool SvgRenderer::OpenRoot() noexcept {
     }
   }
   if (clamped) {
+    // The drawing needs a scale or a position beyond what a matrix holds.
+    // With the largest that fits, it would be the wrong size or in the wrong
+    // place, so the renderer draws none of it.
     Note(SvgLeftOut::kHeldNumber);
+    return false;
   }
   return true;
 }
@@ -2613,7 +2617,9 @@ bool SvgRenderer::OpenInnerSvg() noexcept {
   }
   pending_.matrix = Multiply(parent.matrix, place, clamped);
   if (clamped) {
+    // As for the root: the renderer draws none of what is inside.
     Note(SvgLeftOut::kHeldNumber);
+    return false;
   }
   return true;
 }
@@ -2804,21 +2810,28 @@ void SvgRenderer::BeginStroke(const Matrix& matrix, const StrokeStyle& style) no
   stroking_ = true;
   strokeOut_ = PathFlattener(*canvas_, matrix, tolerance_);
   const std::int64_t scale = std::max<Coefficient>(LargestScale(matrix), 1);
-  // A stroke is thinnest in pixels in the direction in which the matrix scales
-  // things down most. That scale is at least the matrix's determinant divided
-  // by its largest scale, computed in kCoefficientOne-ths from the products
-  // a times d and b times c, each shifted back to that unit.
   StrokeStyle drawn = style;
   widening_ = false;
   if (thinnest_ > 0) {
-    const std::int64_t determinant = ShiftDown(std::int64_t{matrix.a} * matrix.d, kCoefficientBits) -
-                                     ShiftDown(std::int64_t{matrix.b} * matrix.c, kCoefficientBits);
-    const std::int64_t smallest = (((determinant < 0 ? -determinant : determinant) * 1024) / scale) * 1024;
-    const std::int64_t pixels = ShiftDown(std::int64_t{style.width} * smallest, kCoefficientBits);
+    // The least stretch is the absolute determinant divided by the greatest
+    // stretch. Keep both products at full precision until the division, since
+    // a small scale makes the determinant smaller still. Each product is at
+    // most INT32_MAX squared in magnitude, so their difference fits in 64 bits.
+    const std::int64_t determinant = (std::int64_t{matrix.a} * matrix.d) - (std::int64_t{matrix.b} * matrix.c);
+    const std::int64_t size = determinant < 0 ? -determinant : determinant;
+    const std::int64_t stretch = std::max<Coefficient>(LongestStretch(matrix), 1);
+    const std::int64_t smallest = std::min<std::int64_t>((size + (stretch / 2)) / stretch, kFixedMax);
+    constexpr std::int64_t kHalf = kCoefficientOne / 2;
+    const std::int64_t pixels = ShiftDown((std::int64_t{style.width} * smallest) + kHalf, kCoefficientBits);
     if (smallest > 0 && pixels < thinnest_) {
       bool clamped = false;
-      drawn.width = Clamp32((std::int64_t{thinnest_} * kCoefficientOne) / smallest, clamped);
-      widening_ = true;
+      const Fixed width = Clamp32((std::int64_t{thinnest_} * kCoefficientOne) / smallest, clamped);
+      // Rounding can leave a stroke that is as wide as the minimum just under
+      // it: only a width that grows counts as widened.
+      if (width > style.width) {
+        drawn.width = width;
+        widening_ = true;
+      }
     }
   }
   stroker_.Begin(strokeOut_, drawn);

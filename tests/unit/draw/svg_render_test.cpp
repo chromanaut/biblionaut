@@ -858,6 +858,62 @@ TEST(SvgRender, PlacesANestedSvgByItsOwnPositionAndViewBox) {
   }
 }
 
+TEST(SvgRender, FitsAViewBoxWhenOnlyTheUnusedScaleIsTooLarge) {
+  // Fitting the width would need a scale of 2,560. The default fit uses
+  // the height instead, a scale of 640 at the root and 320 inside the drawing.
+  const std::string box = "viewBox='0 0 .015625 .0625'";
+  const std::string contents = "><rect width='.015625' height='.0625'/></svg>";
+  const Drawing root = Draw("<svg " + box + contents, 40, 40);
+  EXPECT_TRUE(root.IsBox(15, 0, 25, 40, kBlack));
+  EXPECT_EQ(root.report.leftOut, 0u);
+  const Drawing nested = DrawBody("<svg width='40' height='20' preserveAspectRatio='xMinYMin meet' " + box + contents);
+  EXPECT_TRUE(nested.IsBox(0, 0, 5, 20, kBlack));
+  EXPECT_EQ(nested.report.leftOut, 0u);
+
+  // Both of these fits actually use the larger scale.
+  const auto fitted = [&box, &contents](std::string_view how) {
+    return "<svg preserveAspectRatio='" + std::string(how) + "' " + box + contents;
+  };
+  for (const std::string_view fit : {"xMidYMid slice", "none"}) {
+    const Drawing beyond = Draw(fitted(fit), 40, 40);
+    EXPECT_EQ(beyond.Covered(), 0.0) << fit;
+    EXPECT_EQ(beyond.report.leftOut, Bits({SvgLeftOut::kHeldNumber})) << fit;
+  }
+}
+
+TEST(SvgRender, DrawsNothingOfADrawingThatNeedsAScaleBeyondWhatAMatrixHolds) {
+  const auto boxed = [](std::string_view box, std::string_view width) {
+    return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 " + std::string(box) + " " + std::string(box) +
+           "'><rect width='" + std::string(width) + "' height='" + std::string(box) + "'/></svg>";
+  };
+  // A view box a fiftieth of a unit wide, drawn 40 pixels wide, needs a scale
+  // of 2,000, which a matrix holds.
+  const Drawing within = Draw(boxed(".02", ".01"), 40, 40);
+  EXPECT_NEAR(within.Covered(), 800, 0.5);
+  EXPECT_EQ(within.report.leftOut, 0u);
+  // One a hundredth of a unit wide needs 4,000. Drawn at the largest scale
+  // that fits, it would be half the size, so the renderer draws none of it,
+  // and reports the number.
+  const Drawing beyond = Draw(boxed(".01", ".005"), 40, 40);
+  EXPECT_EQ(beyond.status, SvgStatus::kOk);
+  EXPECT_EQ(beyond.Covered(), 0.0);
+  EXPECT_EQ(beyond.report.shapes, 0u);
+  EXPECT_EQ(beyond.report.leftOut, Bits({SvgLeftOut::kHeldNumber}));
+  // The same with no view box, where the drawing's own size is what is scaled.
+  const Drawing sized = Draw(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='.01' height='.01'><rect width='1' height='1'/></svg>", 40, 40);
+  EXPECT_EQ(sized.Covered(), 0.0);
+  EXPECT_EQ(sized.report.leftOut, Bits({SvgLeftOut::kHeldNumber}));
+  // A nested `svg` that needs such a scale is left out, and the rest of the
+  // drawing is drawn.
+  const Drawing nested = DrawBody(
+      "<rect width='4' height='4'/>"
+      "<svg x='10' width='20' height='20' viewBox='0 0 .005 .005'><rect width='1' height='1'/></svg>");
+  EXPECT_TRUE(nested.IsBox(0, 0, 4, 4, kBlack));
+  EXPECT_EQ(nested.report.shapes, 1u);
+  EXPECT_EQ(nested.report.leftOut, Bits({SvgLeftOut::kHeldNumber}));
+}
+
 TEST(SvgRender, ResolvesAPercentageAgainstTheViewBoxOrTheDrawingsSize) {
   const Drawing drawing =
       Draw("<svg viewBox='0 0 400 100'><rect x='25%' y='50%' width='50%' height='30%'/></svg>", 40, 10);
@@ -3073,6 +3129,52 @@ TEST(SvgRender, WidensAStrokeThinnerThanTheMinimumToTheMinimum) {
   // A fifth is not exact in 2^20ths, so the width comes out a little over.
   EXPECT_NEAR(small.Covered(), 32, 0.2);
   EXPECT_EQ(small.report.widened, 1u);
+}
+
+TEST(SvgRender, ATurnDoesNotMakeAStrokeThinner) {
+  // A line a pixel wide is a pixel wide at any angle, so the renderer does not
+  // widen it, in a drawing turned either way or mirrored.
+  for (int degrees = 5; degrees < 360; degrees += 10) {
+    for (const std::string_view mirror : {"", " scale(-1 1)"}) {
+      const std::string turned = "<g transform='translate(20 10) rotate(" + std::to_string(degrees) + ")" +
+                                 std::string(mirror) + "'><line x1='-8' x2='8' stroke='#000'/></g>";
+      const Drawing drawing = DrawThinnest(turned, 1);
+      EXPECT_EQ(drawing.report.widened, 0u) << turned;
+      EXPECT_EQ(drawing.gray, DrawThinnest(turned, 0).gray) << turned;
+    }
+  }
+  // A line a tenth of a pixel wide, turned by an eighth of a turn, is widened
+  // to a pixel and no more: 16 long, it covers 16 pixels.
+  const Drawing hairline = DrawThinnest(
+      "<g transform='rotate(45 20 10)'><line x1='12' y1='10' x2='28' y2='10' stroke='#000' stroke-width='.1'/></g>", 1);
+  EXPECT_NEAR(hairline.Covered(), 16, 0.1);
+  EXPECT_EQ(hairline.report.widened, 1u);
+  // A stroke of 1,365 4,096ths of a unit, drawn at three times its size, is
+  // one 4,096th of a pixel under the minimum. The minimum is that many units
+  // too, to the nearest 4,096th, so the stroke is drawn as written and does not
+  // count as widened.
+  const std::string_view nearly =
+      "<g transform='scale(3)'><line x1='2' y1='3' x2='10' y2='3' stroke='#000' stroke-width='.333251953125'/></g>";
+  EXPECT_EQ(DrawThinnest(nearly, 1).report.widened, 0u);
+  EXPECT_EQ(DrawThinnest(nearly, 1).gray, DrawThinnest(nearly, 0).gray);
+  // A drawing drawn at a fifth of its size and turned: a line a unit wide is
+  // widened to five units, which is a pixel.
+  const Drawing small = DrawThinnest(
+      "<g transform='translate(20 10) rotate(30) scale(.2)'><line x1='-40' x2='40' stroke='#000'/></g>", 1);
+  EXPECT_NEAR(small.Covered(), 16, 0.2);
+  EXPECT_EQ(small.report.widened, 1u);
+}
+
+TEST(SvgRender, WidensATurnedHairlineAtASmallScaleToOnePixel) {
+  // At this scale the determinant is only about two millionths. The line
+  // is 16.8 pixels long and should cover that many pixels at every angle.
+  for (const int degrees : {0, 30, 45, 90, 135, 180}) {
+    const std::string line = "<g transform='translate(20 10) rotate(" + std::to_string(degrees) +
+                             ") scale(.0014)'><line x1='-6000' x2='6000' stroke='#000'/></g>";
+    const Drawing drawing = DrawThinnest(line, 1);
+    EXPECT_EQ(drawing.report.widened, 1u) << degrees;
+    EXPECT_NEAR(drawing.Covered(), 16.8, 0.2) << degrees;
+  }
 }
 
 TEST(SvgRender, WidensAStrokeToTheMinimumWhereItsMatrixScalesLeast) {

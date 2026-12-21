@@ -116,6 +116,10 @@ Point Apply(const Matrix& matrix, Point point, bool& clamped) noexcept;
 // the length. So the output length is at most this times the square root of
 // two.
 Coefficient LargestScale(const Matrix& matrix) noexcept;
+// The most that `matrix` multiplies any length by, whatever the length's
+// direction: 1 for a turn, and the larger factor for a scale. Within three
+// millionths of the exact value, and clamped to the largest Coefficient.
+Coefficient LongestStretch(const Matrix& matrix) noexcept;
 
 Matrix Translation(Fixed x, Fixed y) noexcept;
 Matrix Scaling(Coefficient x, Coefficient y) noexcept;

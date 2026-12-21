@@ -201,8 +201,19 @@ TEST(SvgTags, SkipsCommentsProcessingInstructionsAndADocumentType) {
   EXPECT_EQ(Said("<!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' \"svg11.dtd\" [\n"
                  "  <!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n  <!ENTITY gt2 '>>'>\n]><a/>"),
             "<a/>");
+  // A comment or a processing instruction among them is skipped whole: a
+  // quote, a bracket or a `>` inside one means nothing.
+  EXPECT_EQ(Said("<!DOCTYPE svg [\n<!-- it's > a ] comment -- - -->\n<?b ]> isn't ? > ?>\n"
+                 "<!ENTITY e \"f\">\n]><a/>"),
+            "<a/>");
+  // What only begins as a comment does is not a comment, and a quote after it opens
+  // a value.
+  EXPECT_EQ(Said("<!DOCTYPE svg [ <!ENTITY e '<!--'> <!-e ']>' > ]><a/>"), "<a/>");
+  // Outside the brackets there are no comments, and a quote opens a value.
+  EXPECT_EQ(Said("<!DOCTYPE svg <!-- ' --> '><a/>"), "<a/>");
   // The document may be cut anywhere inside each of them.
-  const std::string_view document = "<!-- a --><?b c?><!DOCTYPE d [ <!ENTITY e 'f'> ]><g/><!-- h -->";
+  const std::string_view document =
+      "<!-- a --><?b c?><!DOCTYPE d [ <!-- e's --><?f g'?> <!ENTITY e 'f'> ]><g/><!-- h -->";
   for (std::size_t piece = 1; piece < 12; ++piece) {
     EXPECT_EQ(Read(document, piece).said, "<g/>") << piece;
   }
@@ -269,6 +280,8 @@ TEST(SvgTags, ReportsWhereTagsGoWrong) {
       {"<a>&am", SvgTagStatus::kTruncated, 6, "<a>"},
       {"<a><![CDATA[b]]", SvgTagStatus::kTruncated, 15, "<a>{b}"},
       {"<!DOCTYPE a [", SvgTagStatus::kTruncated, 13, ""},
+      {"<!DOCTYPE a [<!-- b's ]>", SvgTagStatus::kTruncated, 24, ""},
+      {"<!DOCTYPE a [<?b c' ]>", SvgTagStatus::kTruncated, 22, ""},
       {"<?xml", SvgTagStatus::kTruncated, 5, ""},
   };
   for (const Case& one : cases) {

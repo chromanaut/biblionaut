@@ -54,9 +54,11 @@ struct StrokeStyle {
 // as one. A subpath of the outline that has no length is a dot, round or
 // square, if the caps are. The stroker approximates a round corner or end by
 // sides that each span at most a sixty-fourth of a turn: for a stroke 100
-// pixels wide, they lie at most 0.06 of a pixel inside the circle. The stroker
-// draws a closed subpath that has dashes as if it were open where it begins and
-// ends.
+// pixels wide, they lie at most 0.06 of a pixel inside the circle. Where a
+// closed subpath that has dashes ends within a dash and begins within one, the
+// two are one dash, with a corner where the subpath begins and ends. (SVG 2's
+// algorithm for a stroke's shape gives each an end there; the renderers that
+// books are made with join them.)
 //
 // Where two lines meet, their pieces end along the line that bisects the
 // corner, so that they share that edge and do not overlap, and the corner's own
@@ -68,8 +70,9 @@ struct StrokeStyle {
 // side's edge there come out darker than they should.
 //
 // It stores none of the outline except the current point, the start of the
-// current subpath, and its first and last lines until it knows how they begin
-// and end. One line passed to it becomes at most kMostLinesPerLine lines, and
+// current subpath, the first and last lines of the current dash until it knows
+// how they begin and end, and the first line of the subpath's first dash until
+// the subpath ends. One line passed to it becomes at most kMostLinesPerLine lines, and
 // the end of a subpath or of a dash at most kMostLinesPerEnd. It begins at most
 // kMostDashesPerOutline dashes between one Begin() and the next: beyond that,
 // the stroke is solid, and DashesCut() reports it, so that no pattern can make
@@ -83,14 +86,15 @@ class Stroker final : public LineSink {
   // A line's piece has at most six sides; a corner, half a turn of round edge,
   // its two ends and the corner point itself; a round end, half a turn and the
   // line across. A line passed to the stroker emits the piece of the previous
-  // line and the corner between them. The end of a subpath, or of a dash, emits
-  // the pieces of its first and last lines, and two ends or the corner that
-  // closes it; or a dot.
+  // line and the corner between them. The end of a dash emits the pieces of
+  // its first and last lines and two ends, or a dot. The end of a subpath emits
+  // that, and the piece and the end that the subpath's first dash begins with;
+  // or, in place of two of the ends, the corner that closes it.
   static constexpr std::uint32_t kMostLinesPerPiece = 6;
   static constexpr std::uint32_t kMostLinesPerJoin = (kRoundSteps / 2) + 2;
   static constexpr std::uint32_t kMostLinesPerCap = (kRoundSteps / 2) + 1;
   static constexpr std::uint32_t kMostLinesPerLine = kMostLinesPerPiece + kMostLinesPerJoin;
-  static constexpr std::uint32_t kMostLinesPerEnd = (2 * kMostLinesPerPiece) + (2 * kMostLinesPerCap);
+  static constexpr std::uint32_t kMostLinesPerEnd = (3 * kMostLinesPerPiece) + (3 * kMostLinesPerCap);
 
   // Begins a stroke. The stroker passes what it makes to `out`, as closed
   // outlines.
@@ -130,6 +134,13 @@ class Stroker final : public LineSink {
     Edge start;
     Edge end;
   };
+  // The first line of the subpath's first dash, once that dash has ended: its
+  // direction, its length, and how its piece ends.
+  struct HeldStart {
+    Way way;
+    std::int64_t length = 0;
+    Edge end;
+  };
 
   void StartPart(Point at) noexcept;
   void Segment(Point to) noexcept;
@@ -137,6 +148,13 @@ class Stroker final : public LineSink {
   void PieceBegin(Point at) noexcept;
   void PieceLine(Point from, Point to, const Way& way, std::int64_t length) noexcept;
   void PieceEnd(bool closing) noexcept;
+  // Ends a dash where the pattern ends it. The beginning of the dash that the
+  // subpath began with is held, not emitted.
+  void DashEnd() noexcept;
+  // Emits the held beginning of the subpath's first dash, if there is one: with
+  // an end, or joined by a corner to the dash that ends where the subpath does.
+  void EmitHeldStart() noexcept;
+  void JoinHeldStart() noexcept;
   // The corner at `at` between `before` and the line that continues from it:
   // emits the corner's piece, and sets how the two lines' pieces end and begin.
   void Join(Point at, const Line& before, const Way& after, std::int64_t afterLength, Edge& end, Edge& start) noexcept;
@@ -180,11 +198,14 @@ class Stroker final : public LineSink {
 
   // The current piece: where it began, its first line, and its last.
   bool inPiece_ = false;
+  bool pieceFromStart_ = false;  // It began where the subpath did.
   bool pieceHasLine_ = false;
   bool hasLast_ = false;
+  bool startHeld_ = false;  // The subpath's first dash has ended, and `heldStart_` is its beginning.
   Point pieceStart_;
   Line first_;
   Line last_;
+  HeldStart heldStart_;
 };
 
 }  // namespace bn::draw

@@ -33,7 +33,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   If the file cannot be opened, `BeginOpen()` returns why, and the viewer shows a note that the book cannot be opened and logs the reason.
   Once the book is open, the shelf reads the book's chapter count and language from its bundle, and treats a language that cannot be read as no language named.
 - **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
-  This applies to a book that has no bundle yet; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; and to one whose bundle was not built from its EPUB as the EPUB is now.
+  This applies to a book that has no bundle yet; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; to one whose bundle was not built from its EPUB as the EPUB is now; and to one whose bundle was built under other import rules than the importer's own.
   The shelf closes the bundle's file, so that the viewer can build the bundle there.
 - **The shelf checks a book's bundle's tables** each time the book is chosen, once its bundle is open: it reads each of the four tables, at most one read of the card at a step, and compares it with the checksum that the header page records ([The bundle](bundle.md)).
   A bundle with a table that does not match is damaged, and the shelf logs which table it is.
@@ -48,6 +48,13 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   If the EPUB has been removed since the shelf listed the books, or does not open, or the card fails to read it, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs the reason.
   A card can fail one read and succeed at the next, and making the bundle again would lose every chapter imported into it.
   `EpubChecked()` reports whether the shelf has found the checksum to be the bundle's own since the book was chosen, so that the book importer need not compute it again for each chapter ([Importing a book](book-importer.md)).
+- **The shelf compares the import rules that built the bundle** with the importer's own (`kImportTextRules` and `kImportVersion`, [Importing a chapter](chapter-import.md)) each time the book is chosen.
+  It does so once it has found the EPUB with the length that the bundle records, and before it computes the EPUB's checksum.
+  If either number differs, whether it is lower or higher, the bundle must be rebuilt, and the shelf logs the bundle's two numbers and the importer's.
+  Otherwise a chapter that the bundle already has would stay as the other rules made it, and the importer would add the remaining chapters under its own rules.
+  The shelf does not compute the EPUB's checksum for such a bundle, because the importer reads the EPUB to rebuild it.
+  If the shelf cannot find the EPUB, the reader can still read the chapters that the bundle holds.
+  The [shelf importer](shelf-importer.md) checks the same rules (`HasCurrentRules()`) before adding a chapter, in case the card finds the EPUB on a later try.
 - **The shelf opens its bundle's file again for update, and keeps what it has read of the bundle** (`OpenFileAgain()`), so that the book importer can add a chapter to the bundle through the shelf's objects, and neither of them reads the bundle again.
   Afterward the shelf opens the file for reading again.
   If the file does not open, as when something else has it open, the shelf closes the bundle.
@@ -95,6 +102,7 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 - that a bundle the book importer built opens with its EPUB;
 - that the shelf reports the bundle as needing to be rebuilt when its EPUB has the same length but its files are in another order, has the same length but is not a ZIP file, or has another length;
 - that the shelf accepts the bundle as it is when its EPUB has been removed since the shelf listed the books;
+- that the shelf reports a bundle built under other text rules or another import version, lower or higher, as needing to be rebuilt, logs the numbers, and does not read the EPUB, and that it accepts such a bundle as it is when its EPUB has been removed;
 - that the shelf reports a bundle as damaged, and logs which table, when the last byte of any one of its four tables has changed;
 - that a card failing one read, at each read that opening a book makes in turn, never makes the shelf rebuild the bundle, and that when the read that failed was of the bundle's tables, the shelf still checks the EPUB and the book opens;
 - that the shelf checks the bundle's tables and the EPUB once each time the book is chosen, and not when it opens the bundle again, and reports whether it has checked the EPUB, which it has not where the card failed a read of that check;

@@ -27,6 +27,8 @@ const char* ShelfImporter::NotImportedName(NotImported why) noexcept {
       return "the card is full";
     case NotImported::kTooLarge:
       return "the book is too large for the importer's memory";
+    case NotImported::kOtherRules:
+      return "its bundle was made under other import rules";
     case NotImported::kFailed:
       break;
   }
@@ -96,6 +98,11 @@ ShelfImporter::Result ShelfImporter::LookStep() noexcept {
   if (!epubPath_.empty() || storage_.Stat(shelf_.EpubPath(), info) != core::StorageStatus::kOk || info.isDirectory ||
       info.size != book_.epubBytes) {
     return Failed(NotImported::kNoEpub);
+  }
+  // The shelf may have kept an old bundle when the card failed to find
+  // the EPUB. Only reopening the book can rebuild it under the new rules.
+  if (!shelf_.HasCurrentRules()) {
+    return Failed(NotImported::kOtherRules);
   }
   epubPath_ = shelf_.EpubPath();
   // Where the shelf has checked the EPUB's directory since the book was

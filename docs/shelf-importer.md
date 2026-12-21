@@ -7,7 +7,9 @@ The viewer decides when to import, frees and allocates its own memory around the
 ## What it does
 
 - **A chapter**: the importer opens the EPUB that the shelf listed for the book, if the EPUB has the length that the bundle records and its ZIP directory has the checksum that the bundle records ([Importing a book](book-importer.md)).
-  Where the shelf has computed that checksum since the book was chosen, the importer compares only the length.
+  The importer checks the bundle's import rules before opening the EPUB.
+  If the shelf could not find the EPUB when it opened the book and kept a bundle made under other rules, the importer leaves that bundle unchanged even if it now finds the EPUB.
+  Where the shelf has already checked the EPUB's directory since the book was chosen, the importer compares only the length.
   That is safe only if the caller has not started storage again since the shelf's check: a card that someone takes out and puts back answers nothing until storage starts again ([Storage](storage.md)), and the viewer starts storage again only before it opens a book.
   The importer then adds the chapter to the bundle that the shelf has open, through the shelf's own file, which the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
   The step before the shelf lends the file returns `kLending`, and for an import at the press the viewer has the [page finder](page-finder.md) stop reading the bundle.
@@ -26,7 +28,7 @@ The viewer decides when to import, frees and allocates its own memory around the
   So after a chapter's import, or an import that failed or was abandoned before its commit, the shelf opens the file for reading again and reads the bundle as before.
   After a commit that failed, which closes the bundle ([The bundle](bundle.md)), or one that the viewer abandoned partway, the bundle may be in the middle of a commit, so the shelf closes it, and `End()` returns true: the viewer has the shelf open the bundle again.
   `End()` also removes a bundle that the importer began to make and did not finish, so that nothing mistakes it for a finished one.
-- **Why it failed** (`Why()`): the EPUB is not on the card, there is no memory for the importer, the card failed to read the book twice during a chapter, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
+- **Why it failed** (`Why()`): the EPUB is not on the card, the bundle was made under other import rules, there is no memory for the importer, the card failed to read the book twice during a chapter, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
   The importer finds a full card and a book too large for its memory from what the book importer reports where the import failed.
   The viewer passes its own reason, no memory for the importer, to `Fail()`.
 - **What it logs**, in the viewer's voice: the EPUB that it imports a chapter or makes a bundle from, each chapter imported and how long it took, the bundle made, an unfinished bundle removed, and why it failed.

@@ -43,8 +43,11 @@ namespace bn::reader {
 // A book whose bundle cannot be used must be rebuilt from its EPUB
 // (ToBeMade()), which the viewer does with the book importer. That applies
 // to a book that has no bundle yet; to one whose bundle is of another
-// version of the format, is damaged, or is not a bundle at all; and to one
-// whose bundle was not built from its EPUB as it is now.
+// version of the format, is damaged, or is not a bundle at all; to one whose
+// bundle was not built from its EPUB as it is now; and to one whose bundle was
+// built under other import rules than this code's (epub::kImportTextRules,
+// epub::kImportVersion), older or newer, so that every chapter of a book is
+// imported under the rules of the code that shows it.
 //
 // Each time the book is chosen, once the bundle is open, the shelf reads the
 // bundle's tables, at most one read of storage at a step, and compares each
@@ -57,7 +60,10 @@ namespace bn::reader {
 // purpose and frees afterward. It does not compare when the EPUB was last
 // written, since a bundle built on a computer records the computer's time,
 // and one built on a device the card's. Without the memory, or where the card
-// fails to read the EPUB, the shelf accepts the bundle as it is.
+// fails to read the EPUB, the shelf accepts the bundle as it is. The shelf
+// compares the import rules once it has found the EPUB and before it computes
+// the checksum: the importer reads the EPUB anyway to make the bundle again.
+// It leaves a bundle whose EPUB it does not find as it is, whatever its rules.
 //
 // The shelf keeps where each book was left in a separate file, with the
 // bundle's name, in the reader's folder of places (epub/place_file.h). The
@@ -81,9 +87,10 @@ class BookShelf final {
   // Why the book being opened must be rebuilt from its EPUB, if it must.
   enum class Remake : std::uint8_t {
     kNo,
-    kNoBundle,   // It has no bundle yet.
-    kUnusable,   // Its bundle is of another version of the format, damaged, or no bundle.
-    kOtherEpub,  // Its EPUB is not the one the bundle was built from: the EPUB has changed.
+    kNoBundle,    // It has no bundle yet.
+    kUnusable,    // Its bundle is of another version of the format, damaged, or no bundle.
+    kOtherEpub,   // Its EPUB is not the one the bundle was built from: the EPUB has changed.
+    kOtherRules,  // Its bundle was built under other import rules than this code's.
   };
 
   // `storage`, `clock` and `stream` have to outlast the shelf.
@@ -180,6 +187,10 @@ class BookShelf final {
   epub::Bundle& Bundle() noexcept { return bundle_; }
   const epub::Bundle& Bundle() const noexcept { return bundle_; }
   core::BlockFile& File() noexcept { return file_; }
+  // Whether the open bundle was made under the current import rules. Where
+  // the shelf could not find the EPUB, a bundle under other rules stays
+  // readable, but the importer must not add chapters to it.
+  bool HasCurrentRules() const noexcept;
   // Opens the bundle's file again in `mode`, and keeps what the shelf has
   // read of the bundle, which stays open: kUpdate so that something else can
   // add chapters to the bundle through the shelf's objects

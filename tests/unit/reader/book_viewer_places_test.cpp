@@ -14,6 +14,7 @@
 #include "core/trace.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
 #include "reader/book_viewer.h"
@@ -228,28 +229,33 @@ TEST(BookViewer, OpensABookFromItsStartWhenTheSavedPlaceBelongsToAnotherEpub) {
 }
 
 TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) {
-  bn::epub::BundleBook about;
-  about.textRules = 1;
   Fixture fixture;
   // Paragraphs 100 bytes apart in the source; the tenth begins at 1,000.
-  fixture.Book("book", {Short(30)}, 700, about);
+  fixture.Book("book", {Short(30)});
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
 
-  // Imported again under other rules, which made two blocks of the first
-  // paragraph. Every block after it is one further on, and began at the same
-  // place in the source.
+  // The place was saved under the rules before the importer's, and the bundle
+  // has been made again since, under the importer's rules, which make two
+  // blocks of the first paragraph. Every block after it is one further on,
+  // and began at the same place in the source.
+  fixture.Stop();
+  const std::expected<SavedPlace, bn::epub::PlaceStatus> saved = fixture.Left("book");
+  ASSERT_TRUE(saved.has_value());
+  SavedPlace older = *saved;
+  ASSERT_EQ(older.textRules, bn::epub::kImportTextRules);
+  older.textRules = static_cast<std::uint16_t>(bn::epub::kImportTextRules - 1);
+  bn::epub::PlaceFile file(fixture.storage);
+  ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), older), bn::epub::PlaceStatus::kOk);
   BookChapter chapter = Short(31);
   for (std::size_t block = 0; block < chapter.blocks.size(); ++block) {
     chapter.blocks[block].source =
         block < 2 ? static_cast<std::uint32_t>(100 + (50 * block)) : static_cast<std::uint32_t>(100 * block);
   }
-  fixture.Stop();
-  about.textRules = 2;
-  fixture.Book("book", {chapter}, 700, about);
+  fixture.Book("book", {chapter});
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 10+0");
   EXPECT_TRUE(
@@ -261,7 +267,7 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
   const std::expected<SavedPlace, bn::epub::PlaceStatus> left = fixture.Left("book");
   ASSERT_TRUE(left.has_value());
   SavedPlace place = *left;
-  EXPECT_EQ(place.textRules, 2);
+  EXPECT_EQ(place.textRules, bn::epub::kImportTextRules);
   EXPECT_EQ(place.block, 10U);
   EXPECT_EQ(place.source, 1000U);
 
@@ -270,7 +276,6 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
   fixture.Stop();
   place.source = 5;
   place.block = 20;
-  bn::epub::PlaceFile file(fixture.storage);
   ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), place), bn::epub::PlaceStatus::kOk);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 20+0");

@@ -46,7 +46,8 @@ inline std::vector<std::uint8_t> PictureEpub(const std::vector<PictureFile>& fil
 }
 
 // Fills `book` with what a bundle built from the EPUB at `path` in `storage`
-// records about the EPUB, and `records` with the records of its pictures, one
+// records about the EPUB and about the importer's rules, and `records` with
+// the records of its pictures, one
 // for each of `files` in that order, found by name in the EPUB's directory.
 // Returns false if the EPUB cannot be read.
 inline bool DescribeEpub(core::Storage& storage, const std::string& path, const std::vector<PictureFile>& files,
@@ -70,6 +71,8 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
   if (sum.Status() != epub::ZipStatus::kOk) {
     return false;
   }
+  book.textRules = epub::kImportTextRules;
+  book.importer = epub::kImportVersion;
   book.epubBytes = info.size;
   book.epubModified = info.modified;
   book.epubDirectoryChecksum = sum.Checksum();

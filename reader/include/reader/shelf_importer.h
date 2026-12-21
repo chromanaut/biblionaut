@@ -22,7 +22,8 @@ namespace bn::reader {
 // into the book's bundle, or makes the bundle of a book that has none that the
 // viewer can use (BookShelf::ToBeMade()), from the book's EPUB.
 //
-// A chapter: the importer opens the EPUB that the shelf listed, if the EPUB
+// A chapter: the importer adds chapters only to a bundle made under its own
+// rules. It opens the EPUB that the shelf listed, if the EPUB
 // has the length that the bundle records and its ZIP directory has the
 // checksum that the bundle records. Where the shelf has computed that checksum
 // since the book was chosen (BookShelf::EpubChecked()), the importer compares
@@ -78,6 +79,7 @@ class ShelfImporter final {
     kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
     kCardFull,    // The card had no room for what the importer wrote.
     kTooLarge,    // The book needs more memory than the importer has (BookImporter::OutOfMemory()).
+    kOtherRules,  // The bundle must be rebuilt before the importer can add chapters.
   };
   // Why it could not import a chapter, for a line of log text.
   static const char* NotImportedName(NotImported why) noexcept;

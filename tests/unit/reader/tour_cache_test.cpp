@@ -75,7 +75,7 @@ TEST(TourCache, FindsSharedPicturesEvenWithoutABundle) {
   std::array<std::uint8_t, 512> buffer{};
   cache.GatherIn(buffer);
   const std::uint64_t source = std::uint64_t{book.epubDirectoryChecksum} << 32U;
-  const bn::draw::PictureKey key{.source = source | 123, .width = 1, .height = 1, .levels = 2};
+  const bn::draw::PictureKey key{.source = source | 123U, .width = 1, .height = 1, .levels = 2};
   auto other = key;
   other.source ^= (std::uint64_t{1} << 32U);
   for (const auto& picture : {key, other}) {

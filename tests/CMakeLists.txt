@@ -344,6 +344,7 @@ bn_add_unit_test(checks_tests
     unit/checks/power_check_test.cpp
     unit/checks/setup_test.cpp
     unit/checks/storage_check_test.cpp
+    unit/checks/timed_input_test.cpp
   LIBS bn_checks bn_hw)
 # The tests of the checks' setup run each check in the application, over the
 # fixture that the application's own tests use (support/app_fixture.h),

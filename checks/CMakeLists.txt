@@ -12,7 +12,8 @@ add_library(bn_checks STATIC
   src/layout_check.cpp
   src/pages_check.cpp
   src/power_check.cpp
-  src/storage_check.cpp)
+  src/storage_check.cpp
+  src/timed_input.cpp)
 target_include_directories(bn_checks PUBLIC include)
 # The checks' headers include headers of every part listed as PUBLIC: the
 # reader's, epub's and layout's, and pages_check.h includes the built-in

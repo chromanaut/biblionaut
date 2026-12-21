@@ -52,11 +52,11 @@ class Shell final : public Screen {
     return view_ == View::kLibrary ? library_.Resting() && !book_.SavingCount() : book_.Resting();
   }
   bool WorkWaiting() const noexcept override {
-    return view_ == View::kListing ||
+    return WarningDue() || view_ == View::kListing ||
            (view_ == View::kLibrary ? library_.WorkWaiting() || LibrarySaveDue() : book_.WorkWaiting());
   }
   bool Idle() const noexcept override {
-    return view_ != View::kListing &&
+    return !WarningDue() && view_ != View::kListing &&
            (view_ == View::kLibrary ? library_.Idle() && !book_.SavingCount() : book_.Idle());
   }
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
@@ -74,6 +74,8 @@ class Shell final : public Screen {
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
   void EnterLibrary() noexcept;
+  bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
+  void ShowCardWarning() noexcept;
   bool LibrarySaveDue() const noexcept { return book_.SavingCount() && (library_.Idle() || library_.Sleeping()); }
 
   Desk desk_;

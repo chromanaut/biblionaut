@@ -29,7 +29,15 @@ LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, c
   name_.reserve(core::Storage::kMaxPath);
 }
 
+void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
+  cardWarning_ = true;
+  Enter(false, margin, false, false);
+}
+
 void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
+  showing_ = false;
+  listing_ = false;
+  entering_ = false;
   list_.Clear();
   spots_ = {};
   finger_.Cancel();
@@ -43,6 +51,12 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   empty_ = false;
   down_ = false;
   sleep_ = SleepStage::kAwake;
+  // A foreground import can have lent the panel's buffers to the importer.
+  if (cardWarning_ && !desk_.panel.TakeMemoryBack()) {
+    stream_.SendText("library: cannot allocate memory for the card warning");
+    sleep_ = SleepStage::kAsleep;
+    return;
+  }
   layout::ReadingChoices choices;
   choices.kind = draw::FaceRole::kSerif;
   choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - 2 * margin, 1));
@@ -55,6 +69,10 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
       sleep_ = SleepStage::kAsleep;
       return;
     }
+  }
+  if (cardWarning_) {
+    drawDue_ = true;
+    return;
   }
   // The books of the page that holds the open book, whichever of its rows
   // the book is in, or of the first page.
@@ -163,6 +181,15 @@ MenuAfter LibraryList::MenuChoose(std::uint16_t, std::size_t index) {
 }
 
 void LibraryScreen::DrawEmpty() noexcept {
+  if (cardWarning_) {
+    desk_.drawer.DrawNote("Memory card incompatible",
+                          "This reader cannot use this card reliably. It has stopped accessing the card to protect "
+                          "your books and reading progress. Insert a different, high-quality memory card and restart "
+                          "the reader.",
+                          desk_.panel, margin_);
+    stream_.SendText("library: Memory card incompatible");
+    return;
+  }
   const bool absent = status_ == core::StorageStatus::kAbsent;
   const bool empty = status_ == core::StorageStatus::kOk || status_ == core::StorageStatus::kNotFound;
   const auto title = absent ? "No memory card" : empty ? "No books" : "Cannot read books folder";
@@ -193,7 +220,7 @@ void LibraryScreen::Draw() noexcept {
 }
 
 void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
-  if (sleep_ != SleepStage::kAwake || done_) {
+  if (sleep_ != SleepStage::kAwake || done_ || (cardWarning_ && !down_)) {
     return;
   }
   const auto input = finger_.Read(event, down_ ? MenuGestures{} : spots_.Gestures());
@@ -278,6 +305,15 @@ void LibraryScreen::Tick() noexcept {
     return;
   }
   if (sleep_ == SleepStage::kRequested) {
+    if (cardWarning_) {
+      // Leave the warning visible through sleep, even if sleep was already pending.
+      if (drawDue_) {
+        drawDue_ = false;
+        Draw();
+      }
+      sleep_ = SleepStage::kBand;
+      return;
+    }
     desk_.drawer.DrawBand(SleepDrawer::AsleepLine(desk_.wakeOnPress), desk_.panel, margin_);
     desk_.panel.Show(GlyphPanel::Change::kTurn);
     showing_ = true;

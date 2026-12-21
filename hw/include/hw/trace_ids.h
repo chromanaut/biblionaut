@@ -114,7 +114,10 @@
   /* At level 3, creating a directory and each SD write command, even     */  \
   /* when FatFS issues it outside a file write.                            */ \
   X(36, kSpanSdMakeDirectory, "sd_make_directory", "")                        \
-  X(37, kSpanSdWriteBlocks, "sd_write_blocks", "sectors")
+  X(37, kSpanSdWriteBlocks, "sd_write_blocks", "sectors")                     \
+  /* Shared bus cutoff. 1 = read failed but status answered, 2 = data    */   \
+  /* changed between reads.                                               */  \
+  X(38, kInstantSdBlocked, "sd_blocked", "reason")
 
 namespace bn::hw {
 

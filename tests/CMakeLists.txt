@@ -224,6 +224,7 @@ target_compile_definitions(layout_tests PRIVATE
 # its own headers the way its sources do, as "desktop/...".
 bn_add_unit_test(hw_tests
   SOURCES
+    unit/hw/card_compatibility_test.cpp
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
     unit/hw/drive_codes_test.cpp

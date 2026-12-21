@@ -23,6 +23,10 @@ void Shell::Start() noexcept {
   }
   book_.Start();
   if (book_.CurrentState() == BookViewer::State::kReady) {
+    if (WarningDue()) {
+      ShowCardWarning();
+      return;
+    }
     Begin();
   }
 }
@@ -103,7 +107,21 @@ void Shell::Sleep() noexcept {
   }
 }
 
+void Shell::ShowCardWarning() noexcept {
+  const bool sleeping = view_ == View::kLibrary ? library_.Sleeping() : book_.SleepPending();
+  shelf_.CancelList();
+  book_.StopForCard();
+  view_ = View::kLibrary;
+  library_.ShowCardWarning(book_.MenuMargin());
+  if (sleeping) {
+    library_.Sleep();
+  }
+}
+
 void Shell::Tick() noexcept {
+  if (WarningDue()) {
+    ShowCardWarning();
+  }
   if (view_ == View::kListing) {
     ListBooks();
     return;

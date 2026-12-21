@@ -131,6 +131,10 @@ class ShelfImporter final {
   // shelf has closed the bundle, and must open it again.
   [[nodiscard]] bool End() noexcept;
 
+  // Terminal storage failure. Free the importer without reopening or
+  // trying to remove the interrupted bundle on a blocked card.
+  void Discard() noexcept { importer_.reset(); }
+
   // Both kinds of import return the file and free the importer before
   // restoring borrowed page buffers. Only then may a reopen allocate.
   enum class Finish : std::uint8_t { kReady, kReopen, kNoMemory };

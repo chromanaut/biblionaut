@@ -15,7 +15,8 @@ namespace bn::hw {
 
 struct CardBus {
   spi_host_device_t host = SPI2_HOST;
-  gpio_num_t select = GPIO_NUM_NC;  // The card's select line.
+  gpio_num_t select = GPIO_NUM_NC;       // The card's select line.
+  gpio_num_t panelSelect = GPIO_NUM_NC;  // Only when the panel shares this bus.
 };
 
 // Sets up the card's bus the first time it is called, and reports in `bus`

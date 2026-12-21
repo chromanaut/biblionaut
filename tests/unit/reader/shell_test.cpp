@@ -44,6 +44,77 @@ void Settle(Fixture& fixture, Shell& shell) {
   ASSERT_GT(quiet, 5) << "never settled";
 }
 
+void FinishWarning(Fixture& fixture) {
+  for (int turn = 0; turn < 1000; ++turn) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+    if (fixture.shell->Idle() || fixture.shell->Resting()) {
+      return;
+    }
+  }
+  FAIL() << "card warning never settled";
+}
+
+TEST(Shell, BlockedCardShowsOneWarningWithoutListingOrRetrying) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.storage.blocked = true;
+  fixture.Start();
+  FinishWarning(fixture);
+  ASSERT_TRUE(fixture.shell->Idle());
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->Library()->Listings(), 0U);
+  EXPECT_TRUE(fixture.Said("library: Memory card incompatible"));
+  const auto refreshed = fixture.display.Count(Op::kRefresh);
+  EXPECT_GT(refreshed, 0U);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kBack);
+  FinishWarning(fixture);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.shell->Library()->CardWarning());
+  fixture.shell->Sleep();
+  FinishWarning(fixture);
+  EXPECT_TRUE(fixture.shell->Resting());
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), refreshed);
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(Shell, BlockedDuringImportReclaimsThePanelForTheWarning) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kRight);
+  for (int turn = 0; turn < 1000 && !fixture.viewer->Importing(); ++turn) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing());
+  const auto refreshed = fixture.display.Count(Op::kRefresh);
+  fixture.storage.blocked = true;
+  EXPECT_TRUE(fixture.shell->WorkWaiting());
+  FinishWarning(fixture);
+  EXPECT_TRUE(fixture.shell->Idle());
+  EXPECT_TRUE(fixture.Said("library: Memory card incompatible"));
+  EXPECT_GT(fixture.display.Count(Op::kRefresh), refreshed);
+  EXPECT_FALSE(fixture.viewer->SavingCount());
+}
+
+TEST(Shell, BlockedDuringListingKeepsTheWarningWhenSleepIsPending) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Start();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.shell->Sleep();
+  fixture.storage.blocked = true;
+  FinishWarning(fixture);
+  EXPECT_TRUE(fixture.Said("library: Memory card incompatible"));
+  EXPECT_TRUE(fixture.shell->Resting());
+  EXPECT_GT(fixture.display.Count(Op::kRefresh), 0U);
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
 TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});

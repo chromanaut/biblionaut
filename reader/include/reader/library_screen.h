@@ -86,6 +86,9 @@ class LibraryScreen final {
   // open, if any, and otherwise on the first book. Without an open book there
   // is no Back action.
   void Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept;
+  // Replaces any listing or refresh with a warning until restart.
+  void ShowCardWarning(std::uint16_t margin) noexcept;
+  bool CardWarning() const noexcept { return cardWarning_; }
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
   // Presses after a choice belong to the screen that it opens.
@@ -150,6 +153,7 @@ class LibraryScreen final {
   std::size_t listings_ = 0;
   bool drawDue_ = false;
   bool showing_ = false;
+  bool cardWarning_ = false;
   bool down_ = false;
   enum class SleepStage : std::uint8_t { kAwake, kRequested, kBand, kAsleep };
   SleepStage sleep_ = SleepStage::kAwake;

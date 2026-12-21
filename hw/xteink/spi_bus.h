@@ -14,6 +14,7 @@ inline constexpr spi_host_device_t kSharedSpiHost = SPI2_HOST;
 
 // The SD card's select line, held low while the firmware addresses the card.
 inline constexpr gpio_num_t kPinSdCardSelect = GPIO_NUM_12;
+inline constexpr gpio_num_t kPinPanelSelect = GPIO_NUM_21;
 
 // The most that one transfer carries: a band of 80 rows for the panel.
 inline constexpr std::size_t kSpiMaxTransferBytes = 8000;

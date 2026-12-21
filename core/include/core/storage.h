@@ -96,6 +96,10 @@ class Storage {
   // its owner still closes it, which frees its place among the kMaxOpen.
   [[nodiscard]] virtual StorageStatus Start() noexcept = 0;
 
+  // A failed reliability check stopped access until restart. Unlike a
+  // missing card, this cannot be cleared by calling Start() again.
+  virtual bool Blocked() const noexcept { return false; }
+
   // How many files can be open at once, counting each directory that is
   // being listed as one.
   static constexpr std::size_t kMaxOpen = 8;

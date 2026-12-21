@@ -105,7 +105,7 @@ A reader that moves from block to block skips a page by its length, and needs no
   Its directory records that the writer did not keep the characters, and the writer does not count this as a thing left out of the chapter.
 - **The directory**, at the end, holds:
   - how many there are of each kind of page, where each page is, and each page's checksum, with the table's first block for a table's columns page;
-  - the chapter's blocks and characters, and the length of its source document;
+  - the chapter's blocks and characters, and how far into its source document the importer read, in the bytes of the document as the parser repaired it ([XML](xml.md#repairs));
   - the size of each picture the chapter shows, for at most 512 pictures;
   - the tables, at most 64;
   - how many rows the page of characters has, with a bit that is set if some characters had no room in it (and set with no rows if the characters were not kept);

@@ -10,7 +10,10 @@ version, configured differently, and driven by different code
 entity left unexpanded.
 
 It also checks the documents that an EPUB holds, read out of the ZIP file
-as the firmware reads them, and that bn-xml refuses what is not XML.
+as the firmware reads them, and that bn-xml refuses what is not XML. And it
+breaks chapters in each of the ways that the parser repairs, and checks that
+bn-xml, repairing them, reports what Python's expat reports for the chapters
+before they were broken.
 
 usage: xml_tool.py BN_XML WORK_DIR
 """
@@ -121,6 +124,41 @@ def bad_documents() -> dict[str, bytes]:
     }
 
 
+def broken_documents() -> dict[str, tuple[bytes, bytes]]:
+    """Chapters that are XML, each with a copy broken in ways that the parser repairs back, by file name."""
+    def plain(seed: int, paragraphs: int) -> str:
+        return (chapter(seed, paragraphs).replace(XHTML_DOCTYPE, "").replace("&nbsp;", "&#160;")
+                .replace("&mdash;", "&#8212;").replace("&hellip;", "&#8230;"))
+
+    def broken(seed: int, paragraphs: int, *changes: tuple[str, str], both: tuple[str, str] = ("", ""),
+               cut: str = "") -> tuple[bytes, bytes]:
+        good = plain(seed, paragraphs).replace(*both) if both[0] else plain(seed, paragraphs)
+        bad = good
+        for old, new in changes:
+            expect(old in bad, f"the chapter of seed {seed} has no {old!r} to break, so the test is wrong")
+            bad = bad.replace(old, new)
+        if cut:
+            expect(bad.endswith(cut), f"the chapter of seed {seed} does not end {cut!r}, so the test is wrong")
+            bad = bad[: -len(cut)]
+        return good.encode(), bad.encode()
+
+    return {
+        "repair-empty-elements.xhtml": broken(10, 40, ("<br/>", "<br>"), ('"/>', '">')),
+        "repair-out-of-turn.xhtml": broken(11, 40, ("</b></i>", "</i></b>"), ("</p>", "</P>"),
+                                           ("</h2>", "</h2></em>")),
+        "repair-html-names.xhtml": broken(12, 40, ("&#160;", "&nbsp;"), ("&#8212;", "&mdash;"),
+                                          ("&#169;", "&copy;")),
+        "repair-ampersands.xhtml": broken(13, 40, ("&amp;", "&"), ("&lt;", "<"), both=("&lt;", "&lt;1")),
+        "repair-quotes.xhtml": broken(14, 40, ('class="first"', "class=first"), ("id='c1'", "id=c1")),
+        "repair-comments.xhtml": broken(15, 40, ("a comment,", "a -- comment,")),
+        "repair-after-the-root.xhtml": broken(16, 20, ("</html>\n", "</html>\n<p>more</p>\x01</body>")),
+        "repair-control-characters.xhtml": broken(17, 40, ("the", "\x0bthe\x1f")),
+        "repair-left-open.xhtml": broken(18, 40, cut="</html>\n"),
+        "repair-semicolons.xhtml": broken(19, 40, ("&#169; ", "&#169 "), ("&#x2014; ", "&#x2014 "),
+                                          ("&#8212;", "&#8212")),
+    }
+
+
 def events_of(tool: str, path: Path, *options: str) -> subprocess.CompletedProcess:
     return subprocess.run([tool, "events", str(path), *options], capture_output=True, check=False)
 
@@ -167,6 +205,29 @@ def main() -> int:
                    f"{name}: bn-xml exited with {result.returncode} and printed {result.stderr!r}")
             got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
             expect(got == expected, f"{name}: before the error bn-xml reports {got!r}, and Python's expat {expected!r}")
+
+        # Repaired, a broken chapter reads as it did before it was broken, and
+        # a chapter that is XML has nothing to repair.
+        for name, (good_data, bad_data) in broken_documents().items():
+            path = work / name
+            path.write_bytes(bad_data)
+            well_formed, expected = expat_events(good_data)
+            expect(well_formed, f"{name}: Python's expat rejects the chapter before it was broken, so the test is wrong")
+            expect(not expat_events(bad_data)[0], f"{name}: Python's expat accepts the broken chapter, so the test is wrong")
+            result = events_of(tool, path, "--repair")
+            expect(result.returncode == 0,
+                   f"{name}: bn-xml --repair exited with {result.returncode} and printed {result.stderr!r}")
+            got = result.stdout.decode("utf-8").split("\n")[:-1]
+            for number, (mine, theirs) in enumerate(zip(got, expected)):
+                expect(mine == theirs, f"{name}: event {number + 1} is {mine!r}, Python's expat has {theirs!r}")
+            expect(len(got) == len(expected), f"{name}: {len(got)} events, Python's expat has {len(expected)}")
+            expect(b" mistakes repaired" in result.stderr, f"{name}: bn-xml reports no repairs: {result.stderr!r}")
+            good_path = work / ("good-" + name)
+            good_path.write_bytes(good_data)
+            result = events_of(tool, good_path, "--repair")
+            expect(result.returncode == 0 and b"repaired" not in result.stderr
+                   and result.stdout.decode("utf-8").split("\n")[:-1] == expected,
+                   f"{name}: bn-xml --repair changes the chapter before it was broken: {result.stderr!r}")
 
         # The same parser in little memory: enough for an ordinary chapter.
         # It has no room for a tag of 9 KB, and shortens the tag: with 16 KB,

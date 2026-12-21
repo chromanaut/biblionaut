@@ -20,8 +20,8 @@ These are the limits that change what a reader sees most, the most visible first
 2. **The viewer draws no SVG drawing, and no more than eight pictures on a page** ([Pictures](#pictures)).
    Small pictures among the words count toward the eight, so a page of a book that draws symbols as pictures can lose some.
 3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
-4. **A chapter must be well-formed XML** ([A chapter](#a-chapter)).
-   The chapter ends at the first mistake, with a note.
+4. **A chapter ends at a mistake in its XML that the reader does not repair** ([A chapter](#a-chapter)).
+   The reader repairs the mistakes that books commonly make, as a browser reads past them; at another, the chapter ends, with a note.
 5. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
    Past that, it loses its last rules, which are the ones that CSS lets win.
 6. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
@@ -112,7 +112,9 @@ Its length in itself has no limit short of a bundle's 4 GB.
 - **The pages of ids** hold about 23,000 ids whose names are 16 bytes long (measured on the desktop).
   The most ids in one document of `corpus/` is 501.
 - **One chapter in `corpus/` names 15 languages**, the etymology in *Moby-Dick*, so it has no room for another.
-- **A mistake in the XML** ends the chapter, where a browser would go on: an element that is never closed, such as `<br>`, or a name such as `&nbsp;` in a document that names no DTD ([XML](xml.md)).
+- **A mistake in the XML that the parser does not repair** ends the chapter, where a browser would go on: a name that is not a name, an attribute written twice, a mistake in the DOCTYPE, or an encoding that the parser does not read ([XML](xml.md#repairs)).
+  The parser repairs the mistakes that books commonly make: a tag closed out of turn, an element never closed, a `<br>` without its slash, a name such as `&nbsp;` in a document that names no DTD, an `&` or a `<` that begins nothing, and others.
+  The repairs take 1,696 bytes of the parser's memory.
 - **A long chapter is slow before it is wrong.**
   Any press but Down abandons the import ahead of a chapter on a device without PSRAM, so the reader may have to wait for a long one ([The book viewer](book-viewer.md#its-limits)).
 

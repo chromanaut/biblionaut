@@ -488,17 +488,18 @@ TEST(DocumentSheets, ReturnsNoSheetsForADocumentThatIsNotHtml) {
 TEST(DocumentSheets, CountsAHeadItCannotParseToTheEndAndKeepsWhatCameBeforeIt) {
   Fixture f;
   f.book.Put("broken.xhtml", "<html><head>" + LinkTo("a.css") +
-                                 "<meta charset='utf-8'><style>p { text-indent: 1em }"
-                                 "</style></head><body/></html>");
+                                 "<style>p { text-indent: 1em }</style><meta charset='utf-8' charset='x'>"
+                                 "</head><body/></html>");
   f.book.Put("cut.xhtml", "<html><head>" + LinkTo("a.css") + "<style>p { text-indent: 1em }");
   f.book.Put("a.css", "p { margin-left: 0 }");
-  // `<meta>` is not closed, which the parser detects at `</head>`: the style
-  // before that was whole, and DocumentSheets keeps it.
+  // `<meta>` has an attribute twice, which the parser does not repair: the
+  // style before it was whole, and DocumentSheets keeps it.
   EXPECT_EQ(f.Find("broken.xhtml"), (Paths{"a.css", "<style>"}));
   EXPECT_EQ(f.told.leftOut, (Paths{"head read only in part: not well-formed"}));
-  // A `<style>` that the head ends inside does not count.
-  EXPECT_EQ(f.Find("cut.xhtml"), (Paths{"a.css"}));
-  EXPECT_EQ(f.LeftOut(SheetLeftOut::kHeadNotRead), 2U);
+  // A `<style>` that the document ends inside is closed there, as a browser
+  // closes it.
+  EXPECT_EQ(f.Find("cut.xhtml"), (Paths{"a.css", "<style>"}));
+  EXPECT_EQ(f.LeftOut(SheetLeftOut::kHeadNotRead), 1U);
 
   // A file that fails partway yields the same result.
   f.book.Put("failing.xhtml", Page(LinkTo("a.css") + std::string(3000, ' ') + LinkTo("b.css")));

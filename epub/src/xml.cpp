@@ -141,7 +141,8 @@ void XmlParser::End() noexcept {
   }
 }
 
-XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep) noexcept {
+XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep,
+                           XmlRepairs repairs) noexcept {
   if (inHandler_) {
     // One of the parser's own handlers called Begin() while the parser was
     // in the middle of reporting a document. Starting again would free the
@@ -166,6 +167,18 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
   byteOffset_ = 0;
   limiter_.Begin(mostTokenBytes_);
   xmlDocuments.Add();
+  // The repairer's memory comes first, so that expat has the rest in one
+  // piece.
+  repairing_ = repairs == XmlRepairs::kHtml;
+  if (repairing_) {
+    void* const memory = heap_.Allocate(XmlRepairer::kMemoryBytes);
+    if (memory == nullptr) {
+      repairing_ = false;
+      Fail(XmlStatus::kNoMemory);
+      return status_;
+    }
+    repairer_.Begin({static_cast<std::uint8_t*>(memory), XmlRepairer::kMemoryBytes});
+  }
 
   const HeapScope scope(heap_);
   parser_ = XML_ParserCreate_MM(nullptr, &kMemory, nullptr);
@@ -203,20 +216,37 @@ bool XmlParser::Step() noexcept {
     // piece: resume expat where it paused.
     parsed = XML_ResumeParser(parser_);
   } else {
-    // The source reads straight into expat's own buffer.
+    // The source reads straight into expat's own buffer, or the repairer
+    // writes the repaired document there.
     void* buffer = XML_GetBuffer(parser_, static_cast<int>(kChunkBytes));
     if (buffer == nullptr) {
       return Fail(XmlStatus::kNoMemory);
     }
-    const std::ptrdiff_t read = source_->Read(std::span(static_cast<std::uint8_t*>(buffer), kChunkBytes));
-    if (read < 0 || static_cast<std::size_t>(read) > kChunkBytes) {
-      return Fail(XmlStatus::kSourceFailed);
+    const std::span<std::uint8_t> piece(static_cast<std::uint8_t*>(buffer), kChunkBytes);
+    std::size_t given = 0;
+    if (repairing_) {
+      // A step fills up what the repairer's input has room for, and gives
+      // expat a piece of the repaired document as long as one without repairs.
+      if (const std::span<std::uint8_t> room = repairer_.Room(); !room.empty()) {
+        const std::ptrdiff_t read = source_->Read(room);
+        if (read < 0 || static_cast<std::size_t>(read) > room.size()) {
+          return Fail(XmlStatus::kSourceFailed);
+        }
+        repairer_.Received(static_cast<std::size_t>(read));
+      }
+      given = repairer_.Write(piece);
+      lastPiece_ = repairer_.Finished();
+    } else {
+      const std::ptrdiff_t read = source_->Read(piece);
+      if (read < 0 || static_cast<std::size_t>(read) > kChunkBytes) {
+        return Fail(XmlStatus::kSourceFailed);
+      }
+      given = static_cast<std::size_t>(read);
+      lastPiece_ = read == 0;
     }
-    lastPiece_ = read == 0;
     // Expat receives the piece without the bytes that make a token too long
     // for its memory.
-    const std::size_t kept =
-        limiter_.Shorten(std::span(static_cast<std::uint8_t*>(buffer), static_cast<std::size_t>(read)));
+    const std::size_t kept = limiter_.Shorten(piece.first(given));
     // If the next read fails, expat may have lost its position when we
     // asked for its buffer. Count the bytes given to it for that case.
     byteOffset_ = Clamped(std::uint64_t{byteOffset_} + kept);

@@ -35,6 +35,7 @@ settings_file       2048  -                bn_reader bn_layout
 page_index          8192  -                bn_reader bn_layout
 segment            32768  -                bn_epub
 xml                16384  xml              bn_epub
+xml_repair          8192  xml              bn_epub
 package            16384  xml              bn_epub
 toc                16384  xml              bn_epub
 css                16384  css              bn_epub

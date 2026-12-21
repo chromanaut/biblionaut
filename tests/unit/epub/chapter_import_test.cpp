@@ -633,12 +633,28 @@ TEST(ChapterImport, KeepsTheReadablePartWhenBothPassesFailAtTheSamePlace) {
 TEST(ChapterImport, GivesADocumentThatFailsPartwayTheRulesForWhatComesBefore) {
   const std::string sheet = SheetOfManyRules(400);
   const std::string broken =
-      Page("<p class='upper'>One</p><p class='bold'>Two</p><p id='only'>Three</i><p class='first'>Four</p>");
+      Page("<p class='upper'>One</p><p class='bold'>Two</p><p id='only'>Three<i a='1' a='2'><p class='first'>Four</p>");
   ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
   ASSERT_EQ(all.Import(broken, sheet), ImportStatus::kOk);
   ASSERT_EQ(all.chapter.state, ChapterState::kCutShort);
   ImportFixture few(24576, 2048);
   ASSERT_EQ(few.Import(broken, sheet), ImportStatus::kOk);
+  EXPECT_TRUE(few.importer.ChoseRules());
+  EXPECT_EQ(few.chapter, all.chapter);
+  EXPECT_EQ(SegmentOf(few), SegmentOf(all));
+}
+
+TEST(ChapterImport, GivesADocumentWithMistakesThatTheParserRepairsTheRulesForAllOfIt) {
+  // The pass that reads the document for its names repairs it as the pass that
+  // imports it does, so the names after a mistake count too.
+  const std::string sheet = SheetOfManyRules(400);
+  const std::string mended = Page(
+      "<p class='upper'>One<br></p><p class=bold>Two</P><p id='only'>Three &amp T</b></p><p class='first'>Four</p>");
+  ImportFixture all(24576, bn::epub::CssRules::kMaxBytes);
+  ASSERT_EQ(all.Import(mended, sheet), ImportStatus::kOk);
+  ASSERT_EQ(all.chapter.state, ChapterState::kWhole);
+  ImportFixture few(24576, 2048);
+  ASSERT_EQ(few.Import(mended, sheet), ImportStatus::kOk);
   EXPECT_TRUE(few.importer.ChoseRules());
   EXPECT_EQ(few.chapter, all.chapter);
   EXPECT_EQ(SegmentOf(few), SegmentOf(all));
@@ -1431,7 +1447,7 @@ TEST(ChapterImport, ReadsPictureSizesForAChapterThatIsCutShort) {
   FakeSizer sizer;
   f.pictures = &pictures;
   f.sizer = &sizer;
-  ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/></p><p>and then <<< no more")), ImportStatus::kOk);
+  ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/></p><p>and then <i a='1' a='2'> no more")), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
   ASSERT_EQ(f.directory.size(), 1U);
   EXPECT_TRUE(f.directory[0].sized && f.directory[0].width == 8 && f.directory[0].height == 9);
@@ -2368,16 +2384,18 @@ TEST(ChapterImport, WritesNothingOfADrawingButItsPictures) {
   EXPECT_EQ(f.chapter.leftOut, 3U);
 }
 
-TEST(ChapterImport, LeavesOutWhatIsWrittenInsideARule) {
+TEST(ChapterImport, PutsWhatADocumentWritesInsideARuleAfterIt) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page(
                 "<p>Before</p><hr>Inside <b id='in'>a rule</b><br/><img alt='x'/> <pre>  y</pre></hr><p>After</p>")),
             ImportStatus::kOk);
-  // The `pre` is a separate block, though the document puts it inside the rule.
-  EXPECT_EQ(f.Texts(), Strings({"Before", "", "{0/0/3/0/1000}  y", "After"}));
+  // HTML makes a rule empty, and the importer reads a chapter as such a page
+  // does (epub/xml_repair.h): what the document writes inside the rule comes
+  // after it.
+  EXPECT_EQ(f.Texts(), Strings({"Before", "", "Inside {1/0/0/0/1000}a rule\\n", "[=x]", "{0/0/3/0/1000}  y", "After"}));
   EXPECT_EQ(f.blocks.at(1).kind, SegmentBlockKind::kRule);
   EXPECT_EQ(f.blocks.at(1).characters, 1U);
-  EXPECT_EQ(f.anchors, Strings({"in 1 0"}));
+  EXPECT_EQ(f.anchors, Strings({"in 2 6"}));
 }
 
 TEST(ChapterImport, ImportsADocumentWithNothingInItAsAWholeChapterOfNoBlocks) {
@@ -2468,7 +2486,7 @@ TEST(ChapterImport, ReadsADocumentAgainToNumberAReversedListDownFromHowManyItems
 
 TEST(ChapterImport, ReadsAgainADocumentThatStopsBeingXmlPartWayAndCutsItShortTheSame) {
   ImportFixture f;
-  ASSERT_EQ(f.Import(Page("<ol reversed=''><li>a</li><li>b</li></ol><p>The second, <b>and  <<< no more")),
+  ASSERT_EQ(f.Import(Page("<ol reversed=''><li>a</li><li>b</li></ol><p>The second, <b>and  <i a='1' a='2'> no more")),
             ImportStatus::kOk);
   EXPECT_TRUE(f.importer.ReadAgain());
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
@@ -2481,7 +2499,8 @@ TEST(ChapterImport, ReadsAgainADocumentThatStopsBeingXmlPartWayAndCutsItShortThe
 
 TEST(ChapterImport, CutsShortADocumentThatStopsBeingXmlPartWay) {
   ImportFixture f;
-  const std::string document = Page("<p id='a'>The first.</p><p>The second, <b>and  <<< no more");
+  // An attribute written twice, a mistake that the importer does not repair.
+  const std::string document = Page("<p id='a'>The first.</p><p>The second, <b>and  <i a='1' a='2'> no more");
   ASSERT_EQ(f.Import(document), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
   EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNotXml));
@@ -2489,6 +2508,31 @@ TEST(ChapterImport, CutsShortADocumentThatStopsBeingXmlPartWay) {
   // The importer keeps what came before, and ends the open block there.
   EXPECT_EQ(f.Texts(), Strings({"The first.", "The second, {1/0/0/0/1000}and"}));
   EXPECT_EQ(f.anchors, Strings({"a 0 0"}));
+}
+
+TEST(ChapterImport, RepairsTheMistakesThatBooksCommonlyMakeAndImportsTheDocumentWhole) {
+  ImportFixture f;
+  // A tag closed out of turn, an HTML name in a page that names no DTD, an
+  // empty element without its slash, an "&" and a "<" that begin nothing, and
+  // elements left open at the end.
+  ASSERT_EQ(f.Import("<!DOCTYPE html><html><body><p>a <b>b <i>c</b> d</i> e</p>"
+                     "<p>AT&T&nbsp;x<br>y < z</p><p>The end"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  EXPECT_EQ(f.importer.Reason(), ImportReason::kNone);
+  // The tag closed out of turn closes the italic with the bold, and the rest
+  // is as a browser shows it, the line break written as a line feed.
+  EXPECT_EQ(f.Texts(),
+            Strings({"a {1/0/0/0/1000}b {3/0/0/0/1000}c{0/0/0/0/1000} d e", "AT&T\xC2\xA0x\\ny < z", "The end"}));
+}
+
+TEST(ChapterImport, KeepsTheTextAfterAnEmptyElementWithALongEndTagOrAnUnquotedValue) {
+  ImportFixture f;
+  const std::string document =
+      Page("<p>before<br></br" + std::string(100, ' ') + ">after</p><p>A<span hidden=x/>B</p><p>last</p>");
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  EXPECT_EQ(f.Texts(), Strings({"before\\nafter", "AB", "last"}));
 }
 
 TEST(ChapterImport, CutsShortADocumentThatCannotBeReadToItsEnd) {

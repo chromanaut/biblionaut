@@ -167,6 +167,7 @@ bn_add_unit_test(epub_tests
     unit/epub/style_stack_test.cpp
     unit/epub/text_caser_test.cpp
     unit/epub/toc_test.cpp
+    unit/epub/xml_repair_test.cpp
     unit/epub/xml_test.cpp
     unit/epub/xml_token_limit_test.cpp
     unit/epub/zip_test.cpp

@@ -448,7 +448,7 @@ bool ChapterImporter::StepNames() noexcept {
     names_.Clear();
     // With the limit that the import itself has, so that the parser reports
     // the same elements both times, whatever becomes of the document.
-    if (parser_->Begin(*source, names_, kMostTagsPerStep) != XmlStatus::kOk) {
+    if (parser_->Begin(*source, names_, kMostTagsPerStep, XmlRepairs::kHtml) != XmlStatus::kOk) {
       return End(ImportStatus::kMisused);
     }
     namesBegun_ = true;
@@ -484,7 +484,7 @@ bool ChapterImporter::StepOpen() noexcept {
   if (!Wrote(writer_.Begin(*file_, offset_))) {
     return End(status_);
   }
-  if (parser_->Begin(*source, *this, kMostTagsPerStep) != XmlStatus::kOk) {
+  if (parser_->Begin(*source, *this, kMostTagsPerStep, XmlRepairs::kHtml) != XmlStatus::kOk) {
     return End(ImportStatus::kMisused);
   }
   stage_ = Stage::kDocument;

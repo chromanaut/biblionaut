@@ -10,6 +10,7 @@
 
 #include "core/byte_source.h"
 #include "core/region_heap.h"
+#include "epub/xml_repair.h"
 #include "epub/xml_token_limit.h"
 
 // The parser itself is expat (third_party/expat), which stays behind this
@@ -54,6 +55,13 @@ struct XML_ParserStruct;
 //     exactly as the reference was written: "&me;". Since the parser never
 //     expands anything, no document can make it expand without end.
 //
+// A caller that reads a chapter's XHTML can have the parser repair the
+// mistakes that books commonly make in it (XmlRepairs::kHtml), so that the
+// parser reads on where a browser would: an end tag out of turn, an element
+// left open, HTML's empty elements without their slash, an `&` or a `<` that
+// begins nothing, and others, which epub/xml_repair.h lists. A document that
+// is XML passes unchanged, and the parser reports the same things for it.
+//
 // That is for text. The parser passes an attribute's value whole, so it has
 // no way to report a reference inside the value by name. There, it drops a
 // reference that the document does not declare, and does not report that
@@ -73,6 +81,12 @@ enum class XmlStatus : std::uint8_t {
   kSourceFailed,         // The source that the parser was reading failed.
   kStopped,              // Stop() was called.
   kInUse,                // Begin() or Parse() was called from inside one of the parser's own handlers.
+};
+
+// What the parser repairs in a document before it reads it.
+enum class XmlRepairs : std::uint8_t {
+  kNone,  // Nothing: the document is read as XML's rules say.
+  kHtml,  // The mistakes that books commonly make in XHTML (epub/xml_repair.h).
 };
 
 // The name of a status, for diagnostics: "ok", "not well-formed", ...
@@ -183,11 +197,15 @@ class XmlParser {
   // document, counting each start tag and each end tag. A value of 0 counts
   // as 1.
   //
+  // `repairs` says what the parser repairs in the document. To repair it, the
+  // parser takes XmlRepairer::kMemoryBytes of its memory for the document,
+  // and returns kNoMemory if it has not that much.
+  //
   // Must not be called from inside one of the parser's own handlers, while
   // the parser is in the middle of a document: Begin() then returns kInUse,
   // and that document continues as before.
-  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler,
-                                std::size_t tagsPerStep = kAllTags) noexcept;
+  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep = kAllTags,
+                                XmlRepairs repairs = XmlRepairs::kNone) noexcept;
 
   // Reads the next piece of the document and reports what is in it to the
   // handler. Returns true if there is more to do, and false once the
@@ -233,8 +251,10 @@ class XmlParser {
 
   // The position that the parser has reached, or, for a document that
   // failed, where it failed. Lines count from 1; the offset is in bytes from
-  // the document's start. Neither counts the bytes that the parser removed
-  // from long tokens before that position.
+  // the document's start. Both are positions in the document as the parser
+  // read it: neither counts the bytes that the parser removed from long
+  // tokens before that position, and both count the bytes that a repair
+  // added or removed.
   std::uint32_t Line() const noexcept;
   std::uint32_t ByteOffset() const noexcept;
   // For kNotWellFormed and kUnsupportedEncoding, expat's code for the error
@@ -248,6 +268,9 @@ class XmlParser {
   // the current document it has shortened.
   std::size_t MostTokenBytes() const noexcept { return mostTokenBytes_; }
   std::uint32_t TokensShortened() const noexcept { return limiter_.Shortened(); }
+
+  // How many mistakes the parser has repaired in the current document.
+  std::uint32_t Repairs() const noexcept { return repairing_ ? repairer_.Repairs() : 0; }
 
  private:
   void End() noexcept;
@@ -265,6 +288,8 @@ class XmlParser {
   core::RegionHeap heap_;
   std::size_t mostTokenBytes_;
   XmlTokenLimiter limiter_;
+  XmlRepairer repairer_;
+  bool repairing_ = false;  // The current document passes through repairer_.
   XML_ParserStruct* parser_ = nullptr;
   core::ByteSource* source_ = nullptr;
   XmlHandler* handler_ = nullptr;

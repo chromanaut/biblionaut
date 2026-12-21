@@ -320,7 +320,7 @@ picture</a>, <a href="gone.xhtml#x">nothing</a>, <a href="//host/a">another host
 <h2>What is nothing</h2>
 <p class="gone">Nothing <b>at all</b> &nosuchname; <img src="q.png" alt="q"/><br/></p><p hidden="">Nor this.</p>
 <p>Before <span class="gone"> hidden </span> after.</p>
-<hr id="rule"/><hr/><hr>Inside <b id="in-rule">a rule</b><br/><img src="r.png" alt="r"/> </hr><p>After the rules.</p><i>Text in no block of its own</i> <b>and more.</b><a id="last"/>
+<hr id="rule"/><hr/><hr/>After <b id="after-rule">a rule</b><br/><img src="r.png" alt="r"/> <p>After the rules.</p><i>Text in no block of its own</i> <b>and more.</b><a id="last"/>
 </body></html>
 """
 ).encode("utf-8")
@@ -390,10 +390,13 @@ def random_document(rng: random.Random) -> bytes:
                                              "white-space: pre-line", "white-space: pre-wrap",
                                              "white-space: normal", "letter-spacing: 0.1em",
                                              "letter-spacing: -1px"]) + "'"
-        text += ">" + rng.choice(words)
+        # HTML's empty elements have nothing in them: the importer's parser puts anything written inside one after
+        # it (docs/xml.md, Repairs), and so does the document.
+        empty = name.lower() in ("hr", "br", "wbr", "img")
+        text += ("/>" if empty else ">") + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
             text += element(depth + 1) + rng.choice(words)
-        return text + "</" + name + ">"
+        return text + ("" if empty else "</" + name + ">")
 
     return ('<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "x.dtd">\n<html' +
             rng.choice(["", " lang='en'", " xml:lang='fr'"]) + "><head><title>t</title>" +
@@ -426,7 +429,8 @@ def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
     expect(len(places) > 0, "a document with nothing in its body cannot be cut short")
     at = places[rng.randrange(len(places) // 2, len(places))]
 
-    wrong = document[:at] + b"<<"
+    # An attribute given twice, a mistake that the importer's parser does not repair.
+    wrong = document[:at] + b"<p a='1' a='2'/>"
     parser = xml.parsers.expat.ParserCreate()
     try:
         parser.Parse(wrong, True)
@@ -495,7 +499,7 @@ def main() -> int:
             files[f"text/cut-{number}.xhtml".encode()], closed, where = cut_short(whole[name], rng)
             wrong[f"text/cut-{number}.xhtml".encode()] = (closed, where)
         files[b"text/not-xml.xhtml"] = b"This is not XML at all. <"
-        files[b"text/wrong-at-once.xhtml"] = b"<html><head><title>T</title></head><body><<</body></html>"
+        files[b"text/wrong-at-once.xhtml"] = b"<html><head><title>T</title></head><body><p a='1' a='2'>x</p></body></html>"
 
         documents = [name for name in files if name.endswith(b".xhtml")]
         rng.shuffle(documents)

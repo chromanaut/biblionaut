@@ -51,9 +51,10 @@ over every EPUB under the folders it is given, and compares, book by book:
     bn-bundle info with what that reading produces;
   - bn-bundle import with a second reading of the state in which each
     document of the spine ends as a chapter: whole where Python's expat
-    reads the document to its end, cut short or refused as not XML where
-    it does not, refused where the book has no such file, and no document
-    where the item's media type is not XHTML. It also compares each
+    reads the document to its end; where it does not, whole if the
+    importer's parser repaired the mistakes, or cut short or refused as not
+    XML; refused where the book has no such file, and no document where the
+    item's media type is not XHTML. It also compares each
     chapter's pictures, which a second reader of the segment format reads
     from the chapter's segment: they must appear in their order among
     those that Python's expat finds in the document (each img by its src
@@ -1062,6 +1063,22 @@ def count_documents(path: Path, figures: dict) -> None:
         figures[f"most {key}"] = [(value, path.name, name)]
 
 
+# The mistakes that the importer's parser does not repair (docs/xml.md, Repairs), by expat's numbers for them.
+NOT_REPAIRED = {xml.parsers.expat.errors.codes[message] for message in (
+    xml.parsers.expat.errors.XML_ERROR_DUPLICATE_ATTRIBUTE, xml.parsers.expat.errors.XML_ERROR_UNKNOWN_ENCODING,
+    xml.parsers.expat.errors.XML_ERROR_INCORRECT_ENCODING)}
+
+
+def first_mistake(document: bytes) -> int:
+    """The number by which Python's expat names the first mistake in a document that is not XML."""
+    parser = xml.parsers.expat.ParserCreate()
+    try:
+        parser.Parse(document, True)
+    except xml.parsers.expat.ExpatError as error:
+        return error.code
+    return 0
+
+
 def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
     """How each item of the book's spine should end as a chapter, by Python's reading of the book: the state, the
     reasons the importer may give, and the document's name."""
@@ -1083,8 +1100,17 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
             else:
                 if name not in read:
                     try:
-                        whole = reference.xml_events.expat_events(archive.read(entries[name]))[0]
-                        read[name] = ("whole", ("none",)) if whole else ("cut-short or refused", ("not-XML",))
+                        document = archive.read(entries[name])
+                        whole = reference.xml_events.expat_events(document)[0]
+                        # The importer's parser repairs the mistakes that books commonly make
+                        # (docs/xml.md, Repairs), which Python's reading does not, unless the first is one
+                        # that it does not repair.
+                        if whole:
+                            read[name] = ("whole", ("none",))
+                        elif first_mistake(document) in NOT_REPAIRED:
+                            read[name] = ("cut-short or refused", ("not-XML",))
+                        else:
+                            read[name] = ("repaired or cut-short or refused", ("none", "not-XML"))
                     except Exception:  # The entry cannot be read out of the ZIP file.
                         read[name] = ("cut-short or refused", ("unreadable", "no-file"))
                 expected.append((*read[name], name))
@@ -1272,8 +1298,9 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
             entries.setdefault(entry_name(info), info)
-        for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
-            if state != "whole":
+        for number, ((state, _, _, _, _), (want, _, name)) in enumerate(zip(chapters, expected)):
+            # Python's reading of a document that the parser repaired ends at its first mistake.
+            if state != "whole" or want != "whole":
                 continue
             chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
             problems += [f"bn-bundle import: chapter {number} ({name}): {problem}"
@@ -1404,8 +1431,9 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
         entries: dict[str, zipfile.ZipInfo] = {}
         for info in archive.infolist():
             entries.setdefault(entry_name(info), info)
-        for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
-            if state != "whole":
+        for number, ((state, _, _, _, _), (want, _, name)) in enumerate(zip(chapters, expected)):
+            # Python's reading of a document that the parser repaired ends at its first mistake.
+            if state != "whole" or want != "whole":
                 continue
             chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
             written = [item for block in chapter["blocks"] for item in block["items"] if item[0] == "picture"]
@@ -1479,6 +1507,8 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
         # script counts it.
         if want == "whole" and state in ("cut-short", "refused") and reason == "no-memory":
             figures["chapters short of memory"] = figures.get("chapters short of memory", 0) + 1
+        elif want.startswith("repaired or ") and state == "whole" and reason == "none":
+            figures["chapters repaired"] = figures.get("chapters repaired", 0) + 1
         elif state not in want.split(" or ") or reason not in reasons:
             problems.append(f"bn-bundle import: chapter {number} ({name}) is {state}, reason {reason}; Python's "
                             f"reading expects {want}, reason {' or '.join(reasons)}")
@@ -1890,7 +1920,7 @@ def main() -> int:
               f"are the book's and {totals.get('chapter pictures alone', 0)} stand alone, each in its order among "
               "those that Python finds in the documents by their addresses; "
               f"{totals.get('chapter pictures not written', 0)} that Python finds are not written, because they are "
-              "hidden or in a rule.")
+              "hidden.")
         print(f"The sizes of the pictures that their directories list: {totals.get('chapter sizes read', 0)} read, "
               f"{totals.get('chapter sizes none', 0)} with no size, each as a second reading of the file finds it; "
               f"{totals.get('chapter sizes not compared', 0)} drawings not compared, because the second reading "
@@ -1904,6 +1934,9 @@ def main() -> int:
         print(f"bn-pages walked {totals.get('chapters walked', 0)} of the chapters, in {totals.get('pages walked', 0)} "
               f"pages of {totals.get('lines walked', 0)} lines: it reached every page three ways, and all three "
               "agree.")
+    if totals.get("chapters repaired"):
+        print(f"{totals['chapters repaired']} chapters are whole because the importer's parser repaired mistakes in "
+              "their XHTML that end Python's reading; their pictures and cells were not compared.")
     if totals.get("chapters short of memory"):
         print(f"{totals['chapters short of memory']} chapters are cut short or refused because the parser ran out of "
               "memory, a limit that Python's reading does not have.")

@@ -47,6 +47,11 @@ For each target, the list below names the code that reads its input, and then wh
   After a handler stops the parser, the parser reports nothing more to it.
   Afterward, the parser reads a well-formed document correctly.
 
+- `xml_repair` gives its input to the repairer of a chapter's XHTML (`epub::XmlRepairer`), in pieces of one of eight sizes, and has it write into one of eight sizes of room ([XML](xml.md#repairs)).
+  The repairer must write the same bytes and count the same repairs however the input is divided and however much room it writes into, and must make no call that does nothing.
+  What it writes is never longer than `MostWrittenFor()` says.
+  Where the parser reads the input to its end without repairs, the repairer writes the input byte for byte and counts no repair; the target leaves out an input with an element that HTML defines as empty written with an end tag (`<br></br>`), whose content the repairer moves.
+
 - `package` feeds its input to `epub::Package` one step at a time, twice.
 
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
@@ -169,7 +174,7 @@ For each target, the list below names the code that reads its input, and then wh
   A picture lies in a line, except in a block that holds a picture by itself, which holds that one picture and nothing else.
   A block whose record assigns its drop cap a number of characters has at least that many characters, and begins with text or a picture.
   Each id is in a block that exists, or just after the last block, no further into its block than the block's length, and the ids follow the document's order.
-  Each block's position in the source is within the document, and not before the previous block's position.
+  Each block's position in the source is within the document as the parser repaired it, and not before the previous block's position.
 
   Where the importer kept only the rules that the document can use, the target compares the chapter with one imported using the largest table.
   It compares them only if the larger table held every rule, the smaller one held every rule the chapter could use and neither cascade ran out of room for open elements.

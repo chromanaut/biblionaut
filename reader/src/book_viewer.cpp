@@ -1519,7 +1519,7 @@ void BookViewer::BeginImport() noexcept {
   LogLine line;
   line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(" has not been imported: the viewer imports it");
   stream_.SendText(line.View());
-  if (!TakeImporterBeside()) {
+  if (!ImportBuffers().AllocateBeside(clock_, foreground_.Making())) {
     ShowImportNote(true);
     foreground_.NeedRoom();
   }
@@ -1548,57 +1548,17 @@ void BookViewer::BeginMaking() noexcept {
   stream_.SendText(line.View());
 }
 
-bool BookViewer::TakeImporterBeside() noexcept {
-  // On a device without PSRAM, the importer does not fit beside all of the
-  // viewer's memory, but it can fit beside the panel's memory and the
-  // letters, which the viewer keeps so that it can still draw the note. The
-  // pictures of the page shown are in the memory that the viewer frees, so
-  // it does not free it while the panel may still read them.
-  if (memory_.GivesUp()) {
-    if (panel_.Busy(clock_.NowUs())) {
-      return false;
-    }
-    GivePagesUp();
-  }
-  const bool allocated = importer_.Allocate();
-  diagnostics_.SampleMemory(allocated ? "importer_allocated" : "importer_failed");
-  return allocated;
-}
-
-void BookViewer::GivePagesUp() noexcept {
-  diagnostics_.SampleMemory("before_release_pages");
-  memory_.GivePagesUp(finder_, drawer_);
-  diagnostics_.SampleMemory("after_release_pages");
-  stream_.SendText(foreground_.Making() ? "book: the viewer frees its pages' memory to make the book's bundle"
-                                        : "book: the viewer frees its pages' memory to import the chapter");
-}
-
-void BookViewer::GiveUpMemory() noexcept {
-  diagnostics_.SampleMemory("before_release_all");
-  memory_.GiveUpAll(panel_, finder_, drawer_);
-  diagnostics_.SampleMemory("after_release_all");
-  importNoteOn_ = false;
-  stream_.SendText(foreground_.Making() ? "book: the viewer frees all the memory it can to make the book's bundle"
-                                        : "book: the viewer frees all the memory it can to import the chapter");
-}
-
-bool BookViewer::TakeMemoryBack() noexcept {
-  diagnostics_.SampleMemory("before_restore");
-  const bool restored = memory_.TakeBack(panel_, finder_, drawer_);
-  diagnostics_.SampleMemory(restored ? "restored" : "restore_failed");
-  return restored;
+ImportMemory BookViewer::ImportBuffers() noexcept {
+  return {memory_, panel_, finder_, drawer_, importer_, diagnostics_, stream_};
 }
 
 void BookViewer::ImportStep() noexcept {
   if (foreground_.WaitingForRoom()) {
     // A refresh can finish without the glyph list once the write ends.
     if (!panel_.Writing()) {
-      GiveUpMemory();
-      const auto work = foreground_.RoomAvailable();
-      if (foreground_.Failed() && importer_.Why() == NotImported::kNoMemory) {
-        diagnostics_.SampleMemory("retry_failed");
-      }
-      HandleImport(work);
+      importNoteOn_ = false;
+      const bool allocated = ImportBuffers().RetryWithoutPanel(foreground_.Making());
+      HandleImport(foreground_.RoomAvailable(allocated));
     }
     return;
   }
@@ -1615,7 +1575,7 @@ void BookViewer::HandleImport(ForegroundImport::Work work) noexcept {
       case Work::kMore:
         return;
       case Work::kAllocate:
-        if (!TakeImporterBeside()) {
+        if (!ImportBuffers().AllocateBeside(clock_, foreground_.Making())) {
           ShowImportNote(true);
           foreground_.NeedRoom();
           return;
@@ -1630,7 +1590,7 @@ void BookViewer::HandleImport(ForegroundImport::Work work) noexcept {
         if (foreground_.Failed() && !foreground_.Making()) {
           background_.Failed();
         }
-        work = foreground_.End([this] { return !memory_.Out() || TakeMemoryBack(); });
+        work = foreground_.End([this] { return ImportBuffers().Restore(); });
         break;
       case Work::kReady:
         AfterImport();
@@ -1838,7 +1798,7 @@ void BookViewer::BeginImportAhead() noexcept {
     keptPage_ = finder_.AheadPage();
     keptAhead_ = KeptPage::kReady;
   }
-  const bool beside = TakeImporterBeside();
+  const bool beside = ImportBuffers().AllocateBeside(clock_, false);
   if (memory_.Out()) {
     // The finder has stopped, and forgotten what it laid out ahead, whether
     // the importer then fitted or not.
@@ -1944,7 +1904,7 @@ void BookViewer::DropImportAhead() noexcept {
 
 void BookViewer::EndImportAhead(bool abandon) noexcept {
   using Finish = reader::ImportAhead::Finish;
-  const Finish result = background_.End(abandon, [this] { return !memory_.Out() || TakeMemoryBack(); });
+  const Finish result = background_.End(abandon, [this] { return ImportBuffers().Restore(); });
   keptAhead_ = KeptPage::kNone;
   if (result == Finish::kNoMemory) {
     stream_.SendText("book: the viewer cannot allocate the memory to set the text after the import ahead");

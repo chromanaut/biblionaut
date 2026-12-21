@@ -175,6 +175,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Book shelf and file lookup](docs/book-shelf.md)
 - [Shelf importer](docs/shelf-importer.md)
 - [Foreground imports](docs/foreground-import.md)
+- [Sharing page memory with the importer](docs/import-memory.md)
 - [Importing chapters ahead](docs/import-ahead.md)
 - [Choosing the next chapter to import](docs/import-ahead-chooser.md)
 

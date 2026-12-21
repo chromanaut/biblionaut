@@ -144,7 +144,7 @@ So with a full battery on a wall charger, it reports none.
 GPIO4 keeps the board's power on while it is high.
 The port switches the device off by pulling the pin low, as the maker's firmware does when the battery is empty, and the Power key then starts it again.
 The device also sleeps that way, as the X4 does ([Power](power.md#the-battery-and-switching-off)).
-On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power key every 20 ms; the key held for 0.6 s restarts the chip.
+On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power key every 20 ms; the key held for 0.6 s restarts the chip (`hw/esp32/usb_wait.h`).
 If USB power goes meanwhile, the port switches the device off.
 
 On an A4 Lite, Power held on the battery switched the device off, and Power held again started it.

@@ -7,8 +7,6 @@
 #include <esp_err.h>
 #include <esp_pm.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
-#include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -22,6 +20,7 @@
 
 #include "core/input.h"
 #include "esp32/loop.h"
+#include "esp32/usb_wait.h"
 #include "xteink/adc.h"
 
 // The Xteink X4's power.
@@ -65,8 +64,7 @@ constexpr int kLowSpeedMhz = 10;
 // goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
-// How often Sleep() looks at the Power button while it waits awake on USB
-// power.
+// How often X4ConfirmPowerOn() looks at the Power button.
 constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
 
 class X4PowerPort final : public core::Power {
@@ -201,30 +199,12 @@ class X4PowerPort final : public core::Power {
   bool CanSleep() noexcept override { return true; }
 
   // On USB power the chip stays awake, so that a computer can still reach
-  // it, and the port looks at the Power button every kButtonLookTicks: the
-  // button held for core::kHoldUs restarts the chip, as it starts the device
-  // from off on its battery (X4ConfirmPowerOn()). If USB power goes
-  // meanwhile, the port switches the device off. On its battery, the port
-  // switches it off at once.
+  // it, and the Power button, held for core::kHoldUs, restarts the chip
+  // (esp32/usb_wait.h), as it starts the device from off on its battery
+  // (X4ConfirmPowerOn()). If USB power goes meanwhile, the port switches the
+  // device off. On its battery, the port switches it off at once.
   void Sleep() noexcept override {
-    // This call does not return, so the loop's task leaves the watchdog.
-    (void)esp_task_wdt_delete(nullptr);
-    // The press that asked for sleep ends first.
-    while (gpio_get_level(kPinPowerButton) == 0) {
-      vTaskDelay(kButtonLookTicks);
-    }
-    std::int64_t downSince = -1;
-    while (ExternalPower()) {
-      const std::int64_t now = esp_timer_get_time();
-      if (gpio_get_level(kPinPowerButton) != 0) {
-        downSince = -1;
-      } else if (downSince < 0) {
-        downSince = now;
-      } else if (static_cast<std::uint64_t>(now - downSince) >= core::kHoldUs) {
-        esp_restart();
-      }
-      vTaskDelay(kButtonLookTicks);
-    }
+    StayAwakeOnUsbPower(*this, kPinPowerButton, 0);
     SwitchOff();
   }
 

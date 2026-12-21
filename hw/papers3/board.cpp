@@ -31,10 +31,8 @@ constexpr const char* kBoard = "PaperS3";
 constexpr gpio_num_t kPinPanelLogic = GPIO_NUM_45;  // EPD_PWR.
 constexpr gpio_num_t kPinPanelHigh = GPIO_NUM_46;   // BST_EN.
 
-// The clock: a BM8563, whose registers are a PCF8563's. Register 0x02 holds
-// the seconds in BCD below its top bit.
+// The clock: a BM8563, whose registers are a PCF8563's.
 constexpr std::uint8_t kClock = 0x51;
-constexpr std::uint8_t kClockSeconds = 0x02;
 // The motion sensor: Bosch's BMI270, whose register 0x00 is its chip ID.
 constexpr std::uint8_t kMotion = 0x68;
 constexpr std::uint8_t kMotionChipId = 0x00;
@@ -53,23 +51,13 @@ bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t
   return ReadI2cPart(bus, address, reg, out, count);
 }
 
-// Whether the clock returns seconds in BCD.
-bool ClockAnswers() noexcept {
-  std::uint8_t seconds = 0xFF;
-  if (!Read(kClock, kClockSeconds, &seconds, 1)) {
-    return false;
-  }
-  const unsigned bcd = unsigned{seconds} & 0x7FU;
-  return (bcd & 0x0FU) <= 9 && (bcd >> 4U) <= 5;
-}
-
 // Whether the motion sensor returns its chip ID.
 bool MotionAnswers() noexcept {
   std::uint8_t id = 0;
   return Read(kMotion, kMotionChipId, &id, 1) && id == kBmi270Id;
 }
 
-bool LooksLikePaperS3() noexcept { return ClockAnswers() && MotionAnswers(); }
+bool LooksLikePaperS3() noexcept { return I2cClockAnswers(bus, kClock) && MotionAnswers(); }
 
 // Holds the panel's two power pins low, as outputs whose level can also be
 // read back (SayPanelPins()).

@@ -35,8 +35,8 @@
 // lines are as the firmware that ran before left them.
 //
 // Each change to the expander's lines reads a port and writes it back with
-// its own lines changed, and holds one lock from the read to the write, so
-// that no change undoes another. The timer that reads the keys takes no
+// its own lines changed, and holds the expander's lock from the read to the
+// write (parts/tca9555.h), so that no change undoes another. The timer that reads the keys takes no
 // lock: ESP-IDF's driver takes the bus for each transfer.
 
 namespace bn::hw {

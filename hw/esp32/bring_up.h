@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/power.h"
+
 // What the boards whose parts are on one I2C bus share: the bus, adding a
 // part to it and reading a part's register, and the lines of a board's
 // startup report that do not depend on the board.
@@ -45,6 +47,12 @@ bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_de
 bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                  std::size_t count) noexcept;
 
+// Whether a PCF8563 clock, or a BM8563, which has the same registers,
+// answers at `address`: its register 0x02 holds the seconds in BCD below its
+// top bit, so the part answers as a clock does if they read as a number from
+// 00 to 59. Boards detect themselves by it.
+bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
+
 // Configures pins as gpio_config() does, for pins that the firmware has
 // configured before. ESP-IDF's GPIO driver records every pin that
 // gpio_config() makes an output, keeps the record when the pin becomes an
@@ -61,6 +69,14 @@ void SayI2cAnswering(const char* board, i2c_master_bus_handle_t bus) noexcept;
 
 // Logs the first sixteen registers of the clock at `address`.
 void SayI2cClock(const char* board, i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
+
+// Logs the WHO_AM_I register of the SC7A20H motion sensor of both Metalio
+// boards, at 0x19 or 0x18, whichever answers.
+void SayI2cMotion(const char* board, i2c_master_bus_handle_t bus) noexcept;
+
+// Starts `power` and logs the battery's voltage, and its current and charge
+// where the port measures them.
+void SayBattery(const char* board, core::Power& power) noexcept;
 
 // Logs how much PSRAM the heap has and how much of it is free, and whether a
 // quarter of a megabyte of it can be written and read back.

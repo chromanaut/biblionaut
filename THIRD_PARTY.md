@@ -391,6 +391,29 @@ Only the packed controller program ships in the Eegoread application.
   The pins, addresses and values, and the method, are written into `hw/metalio4plus`, which is our own code.
 - **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware.
 
+### Metalio's firmware for the E-Ink 4, for its wiring
+
+[Metalio-E-INK4](https://github.com/CloudZao/Metalio-E-INK4), the maker's own firmware for the board, as of commit `d12f481f` (13 October 2026).
+
+- **Used for**: How the E-Ink 4 is wired (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44; and the card's pins.
+  How it switches the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
+  Which registers of the CX25601N charger it reads (`main/boards/common/power/cx25601n.cc`).
+- **License**: MIT.
+  Copyright (c) 2026 CloudZao.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The pins, addresses and values, and the method, are written into `hw/metalio4`, which is our own code.
+- **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4's firmware.
+
+### FreeInk, for the Metalio E-Ink 4's wiring
+
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the E-Ink 4 (`docs/metalio-eink4-support.md`), as of commit `dae6a49a` (20 December 2026).
+
+- **Used for**: What the notes add to the maker's firmware: that the expander is a TCA9555, that the touch controller answers only while it is awake, and that a single pulse on P13 does not switch the board off.
+- **License**: MIT.
+  Copyright (c) 2026 FreeInk.
+- **How it is obtained**: Nothing is downloaded or copied.
+- **Shipped in firmware**: Yes (as those facts), in the E-Ink 4's firmware.
+
 ## Methods, standards and values taken from elsewhere
 
 ### Granlund and Montgomery's division by multiplication

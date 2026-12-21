@@ -8,7 +8,7 @@ A book with more rules than its table holds still imports whole under either, as
 | Budget | Devices | Package reader | XML parser | Table of rules |
 |---|---|---|---|---|
 | Without PSRAM | X4, X3 (ESP32-C3) | 24,576 | 24,576 | 24,576 |
-| With PSRAM | T5, PaperS3, Eegoread A4 and A4 Lite (ESP32-S3, 8 MB of PSRAM); Metalio E-Ink 4 Plus (ESP32-S31, 16 MB) | 131,072 | 65,536 | 65,536 |
+| With PSRAM | T5, PaperS3, Eegoread A4 and A4 Lite, Metalio E-Ink 4 (ESP32-S3, 8 MB of PSRAM); Metalio E-Ink 4 Plus (ESP32-S31, 16 MB) | 131,072 | 65,536 | 65,536 |
 
 - **Without PSRAM**, the package reader also has the memory that the importer lends it (below), and the two hold the package of nearly every book.
   A book that lists more than about 3,100 files, or 2,107 where each of them is a chapter, needs more, and an X4 or an X3 rejects it.

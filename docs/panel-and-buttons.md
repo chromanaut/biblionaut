@@ -206,11 +206,11 @@ The application then sends the trace and puts the device to sleep.
 Waking starts the application again.
 The first message in the diagnostic stream reports how the device started.
 
-The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power)).
+The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
 On the X3, `Power::CanSleep()` returns false.
-The X4, the T5, the PaperS3 and the Eegoread A4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when they wake.
-Press Power briefly on the PaperS3 and hold it on the other three.
-The Metalio wakes by restarting its chip, so the stream reports a software restart.
+The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when they wake.
+Press Power briefly on the PaperS3 and hold it on the others.
+The Metalio E-Ink 4 Plus wakes by restarting its chip, so the stream reports a software restart.
 
 The desktop simulates sleep.
 Once the device has been put to sleep, the run ends, as it would on a device, and Power held for 0.6 s, from the window, the keyboard or `BN_INPUT`, starts a new run, woken from deep sleep.

@@ -5,7 +5,7 @@ Each piece's own document explains its limits and the reasons for them; this one
 
 - **It leaves out the limits on one step's work**, such as how many tags the importer reads before it returns.
   They keep the buttons answering ([Architecture](architecture.md)), and no page shows them.
-- **A device without PSRAM** is the X4 or the X3, and a device with PSRAM is the T5, the PaperS3, the Metalio E-Ink 4 Plus or the Eegoread A4.
+- **A device without PSRAM** is the X4 or the X3, and a device with PSRAM is the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 or the Metalio E-Ink 4.
 - **A character** is a byte of text, as everywhere in a bundle ([Segments](segment.md)), so a Chinese character counts as three.
 - **The figures** are the constants in the code, except where the text says that a figure was measured or calculated.
   Figures measured on the desktop come from the tools and the desktop application, with an X4 simulated unless the text names another device.

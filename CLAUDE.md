@@ -8,6 +8,7 @@ It covers the rules, the commands and the common pitfalls; each piece's own docu
 Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI disabled.
 A separate firmware drives most of LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`), and another drives part of M5Stack's PaperS3, which has the same panel (`docs/papers3.md`).
 A third drives part of Metalio's E-Ink 4 Plus, an ESP32-S31 with a panel of the same kind (`docs/metalio4plus.md`), and a fourth part of Eegoread's A4 and A4 Lite, an ESP32-S3 whose panel has a controller (`docs/eegoreada4.md`).
+A fifth drives Metalio's E-Ink 4, an ESP32-S3, without its panel (`docs/metalio4.md`).
 Everything except the hardware layer also builds and runs on a desktop, where nearly all testing happens.
 
 ## Documentation
@@ -34,7 +35,7 @@ Where to start:
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
 | The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md` |
-| The T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md` |
+| The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | How much a card, a book or a page can hold, and what the reader sees past it | `docs/limits.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
@@ -175,7 +176,7 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 
 ### Firmware builds in CI
 
-CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus and the Eegoread A4.
+CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4.
 It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job.
 
@@ -245,7 +246,7 @@ hw                  ->  core
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links against.
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
-The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, and `hw/parts` for the drivers of parts that more than one board has.
+The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
 One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
 Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.

@@ -260,21 +260,23 @@ set(BN_POWER_CHECK_TURN_S "0" CACHE STRING
 #   papers3 M5Stack's PaperS3 (an ESP32-S3).
 #   metalio4plus  Metalio's E-Ink 4 Plus (an ESP32-S31).
 #   eegoreada4  Eegoread's A4 and A4 Lite: one image for both (an ESP32-S3).
+#   metalio4  Metalio's E-Ink 4 (an ESP32-S3).
 #
 # A board other than xteink is built in its own directory and keeps its
 # ESP-IDF settings there (tools/idf --board NAME does both), because ESP-IDF
 # keeps one chip's settings in a build and rejects another chip's.
 set(BN_BOARD "xteink" CACHE STRING
-    "The board the firmware is built for: xteink (the X4 and the X3), t5, papers3, metalio4plus or eegoreada4")
-set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5 papers3 metalio4plus eegoreada4)
+    "The board the firmware is built for: xteink (the X4 and the X3), t5, papers3, metalio4plus, eegoreada4 or metalio4")
+set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5 papers3 metalio4plus eegoreada4 metalio4)
 if(BN_BOARD STREQUAL "xteink")
   set(bn_board_target esp32c3)
-elseif(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3" OR BN_BOARD STREQUAL "eegoreada4")
+elseif(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3" OR BN_BOARD STREQUAL "eegoreada4" OR
+       BN_BOARD STREQUAL "metalio4")
   set(bn_board_target esp32s3)
 elseif(BN_BOARD STREQUAL "metalio4plus")
   set(bn_board_target esp32s31)
 else()
-  message(FATAL_ERROR "BN_BOARD must be xteink, t5, papers3, metalio4plus or eegoreada4, not '${BN_BOARD}'")
+  message(FATAL_ERROR "BN_BOARD must be xteink, t5, papers3, metalio4plus, eegoreada4 or metalio4, not '${BN_BOARD}'")
 endif()
 if(DEFINED ENV{IDF_TARGET} AND NOT "$ENV{IDF_TARGET}" STREQUAL "${bn_board_target}")
   message(FATAL_ERROR "The board ${BN_BOARD} is an ${bn_board_target}, and IDF_TARGET says $ENV{IDF_TARGET}")

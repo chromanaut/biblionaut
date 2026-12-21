@@ -1,0 +1,160 @@
+# The Metalio E-Ink 4
+
+Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel, two volume keys and a power key.
+It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
+The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
+
+The firmware drives the card, the volume keys and the power key, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+It does not drive the panel: drawing code finds a panel that fails to start ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
+
+The maker publishes no schematic.
+The pins and parts in this document are those of the maker's own firmware for the board and of FreeInk's notes on it (`THIRD_PARTY.md`), checked against what the firmware's [startup report](#the-startup-report) reads on a device.
+
+## The board's parts
+
+On I2C (GPIO 41 for data, 42 for the clock):
+
+| Address | Part | What the firmware does with it |
+|---|---|---|
+| 0x20 | TCA9555 expander | Detects the board by it, switches the rails and reads the volume keys through it |
+| 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
+| 0x6B | CX25601N charger | Reads three of its registers once, for the startup report |
+| 0x15 | CST816S touch controller | Reads two of its registers once, for the startup report |
+| 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
+
+The expander's lines, as the maker's firmware names them:
+
+| Line | What it is |
+|---|---|
+| P00 | Selects what the USB socket reaches: the chip while it is high, a camera while it is low |
+| P01, P04 | The amplifier's route, and its power |
+| P05 | The power of the panel and the card |
+| P06 | The main rail: the modem, the Bluetooth audio module and the vibration motor |
+| P07, P10 | Volume down and volume up, low while a key is down |
+| P11 | The touch controller's reset, low to reset |
+| P13 | The pulses that switch the board off |
+| P14 | The motion sensor's interrupt |
+
+The expander keeps its registers while the processor restarts, so the firmware finds its lines as the firmware that ran before left them.
+The firmware never changes P00: with that line low, no computer can reach the chip to flash it.
+
+On other pins:
+
+| GPIO | What it is |
+|---|---|
+| 0 | BOOT, low while the key is down |
+| 3 | The power key, low while it is down |
+| 44 | The vibration motor, which runs while the pin is high |
+| 38, 40, 39, 46 | The card: CLK, CMD, D0 and DAT3 ([The card](#the-card)) |
+| 14, 8, 45, 13, 18, 9 | The panel's SPI bus, as the maker's firmware has it: the clock, data, select, data or command, reset and BUSY |
+
+## Detecting the board
+
+Before the firmware drives anything, it checks that it is running in an E-Ink 4 (`IsMetalio4()`, `hw/metalio4/board.h`).
+It looks twice, 2 ms apart, for the expander and the clock on GPIO 41 and 42: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
+A PaperS3 has its I2C bus on the same two pins and a clock at the same address, but no expander, and there GPIO46 switches on the panel's high voltages.
+
+When it finds the board, the firmware:
+
+- stops the vibration motor, which a restart in the middle of a buzz would leave running;
+- switches the amplifier off (P04);
+- switches the power of the panel and the card on (P05);
+- and switches the main rail off (P06).
+
+It changes no other line of the expander.
+The maker's firmware switches the main rail off while the board stands by.
+This firmware uses none of the three parts on that rail.
+With the rail off, every part on the I2C bus still answers, and the card still reads.
+How much less the board draws from its battery with the rail off has not been measured.
+
+## The keys
+
+A timer reads the keys every 5 ms (`hw/metalio4/input.cpp`).
+Volume up shows the previous page (Up) and volume down the next (Down); the timer reads both from the expander.
+The power key, held, puts the device to sleep.
+The firmware turns on the chip's pull-ups for the power key and BOOT.
+It reads BOOT only for the startup report.
+
+## The card
+
+The card is wired for the S3's SDMMC host, with one data line.
+The firmware drives it in SPI mode on the same wires, as it drives every board's card ([Storage](storage.md)): CLK is the clock, CMD carries data to the card, D0 carries data from it, and DAT3 selects it (`hw/metalio4/card_bus.cpp`).
+The maker's firmware takes GPIO46, the pin of DAT3, for one that can only be an input, as it is on the ESP32-S2.
+On the S3 it is an output too.
+The firmware turns on the chip's pull-up for D0.
+
+On a device, the firmware started a 32 GB card at 20 MHz and read its FAT32 file system.
+The [storage check](storage.md#the-storage-check), which writes to the card, has not run on it.
+
+## Power
+
+A BQ27220 gauge measures the battery: its voltage, the current through it, and the charge it counts as left (`hw/metalio4/power.cpp`, `hw/parts/bq27220.h`).
+The gauge on the device counts a full battery as 3,000 mAh, which is the default of TI's settings for it, so the charge and the percentage that it reports may not be the battery's.
+
+The port reads no pin or register that shows whether USB power is present.
+It counts USB power as present while the gauge measures a current into the battery, or while a computer is at the other end of the cable, which the chip's own USB unit can tell.
+So with a full battery on a wall charger, it reports none.
+
+The board's own switch keeps its power on.
+The port switches the device off as the maker's firmware does: it switches both rails on and sends pulses on the expander's P13, high for 100 ms and low for 100 ms, until the switch cuts the power.
+The power key then starts the board again.
+If the board is still on after 5 s, as it is while USB power keeps it on, the port puts the chip into deep sleep, which the power key ends.
+The device also sleeps by switching off, as the X4 does ([Power](power.md#the-battery-and-switching-off)).
+On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the power key every 20 ms; the key held for 0.6 s restarts the chip.
+If USB power goes meanwhile, the port switches the device off.
+
+Switching off and sleep have not been tried on a device.
+
+## What the firmware does not drive
+
+- The panel, an SSD1677 on an SPI bus of its own, the X4's controller.
+  A stand-in that fails to start takes its place (`hw/s3panel/absent_panel.h`), and nothing touches the panel's pins.
+- The touch panel, and the keys drawn on the glass below the page.
+- The vibration motor, beyond stopping it at start.
+- The charger, which keeps the settings it has.
+- The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
+- The ways of using idle time: the processor stays awake and at full speed.
+- The clock, beyond the startup report.
+
+## The startup report
+
+After the line that names the firmware, it prints on the console what it found on the board (`SayMetalio4Board()`, `hw/metalio4/board.h`).
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
+It prints:
+
+- which addresses answer on I2C;
+- the expander's registers as the firmware found them and as it left them, and what that means for the two rails, the amplifier and the USB socket's switch;
+- the clock's first sixteen registers;
+- the motion sensor's WHO_AM_I register;
+- the touch controller's chip ID and firmware version, if it answers: it sleeps until a finger touches the panel;
+- the battery's voltage, current and charge;
+- the charger's part register and two status registers;
+- which keys are down;
+- the level of the card's DAT3 before the firmware pulled it up, with the chip's pulls off;
+- and the PSRAM, of which it writes and reads back a quarter of a megabyte.
+
+For example, on an E-Ink 4:
+
+```
+Biblionaut 0.1.0-dev+a48fec3c (metalio4)
+Metalio 4: devices answer on I2C at 0x15 0x19 0x20 0x51 0x55 0x6B
+Metalio 4: expander at 0x20, as found: inputs AD FB, outputs AD FF, polarity 00 00, configuration 8D F5
+Metalio 4: expander at 0x20, now: inputs AD FB, outputs AD FF, polarity 00 00, configuration 8D F5
+Metalio 4: rails: the panel's and the card's power (P05) high, the main rail (P06) low, the amplifier (P04) low
+Metalio 4: the USB socket's switch (P00) is an input that reads high
+Metalio 4: clock: registers 00 to 0F: 00 80 92 94 89 A2 96 02 00 F7 FF FF FF 10 13 FF
+Metalio 4: motion sensor: at 0x19, WHO_AM_I 11
+Metalio 4: touch: chip ID 00, firmware 00
+Metalio 4: battery: 4383 mV, 20 mA, 3000 of 3000 mAh (100 percent)
+Metalio 4: charger: part 02, registers 1E and 1F: 10 00
+Metalio 4: keys: volume up (P10) up, volume down (P07) up, power (GPIO3) up, BOOT (GPIO0) up
+Metalio 4: card: DAT3 (GPIO46) read high before the firmware pulled it up
+Metalio 4: PSRAM: 8192 KB, 8189 KB free; 256 KB written and read back correctly
+```
+
+In this report the clock has never been set: the top bit of its seconds register (0x92) reports that its voltage dropped.
+The touch controller answered, with zeros where a CST816S has its chip ID (0xB4).
+DAT3 read high without the chip's pull-up, so the card or the board pulls it up.
+
+`bn-trace` shows the report among the console lines.

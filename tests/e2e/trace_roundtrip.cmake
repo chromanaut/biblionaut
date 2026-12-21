@@ -71,6 +71,29 @@ if(NOT result EQUAL 0 OR NOT memory STREQUAL "" OR NOT diagnostic MATCHES "No pa
   message(FATAL_ERROR "unexpected desktop memory report: ${memory} ${diagnostic}")
 endif()
 
+execute_process(
+  COMMAND "${TOOL}" "${capture}" --slow-turns=0 --quiet
+  RESULT_VARIABLE result
+  OUTPUT_VARIABLE turns
+  ERROR_VARIABLE diagnostic)
+if(NOT result EQUAL 0 OR turns MATCHES "reader/heartbeat")
+  message(FATAL_ERROR "bn-trace failed to filter turns: ${diagnostic}")
+endif()
+if(tool_output MATCHES "reader/app_turn")
+  if(NOT turns MATCHES "boot=1 start_us=[0-9]+ turn_us=[0-9]+ screen_us=[0-9]+ other_us=")
+    message(FATAL_ERROR "missing application turn: ${turns}")
+  endif()
+elseif(NOT diagnostic MATCHES "No application turns")
+  message(FATAL_ERROR "bn-trace did not explain the missing turn records")
+endif()
+execute_process(
+  COMMAND "${TOOL}" "${capture}" --slow-turns=5ms
+  RESULT_VARIABLE result
+  ERROR_QUIET)
+if(result EQUAL 0)
+  message(FATAL_ERROR "bn-trace accepted a threshold with trailing characters")
+endif()
+
 # One picture for each refresh: the first picture of the test pattern, and
 # the one the button press moved on to. Each is a PNG of the panel's size,
 # one bit per pixel. (Signature, then the header chunk: width 800, height

@@ -1,12 +1,17 @@
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -14,6 +19,7 @@
 #include "trace/input.h"
 #include "trace/memory_summary.h"
 #include "trace/output.h"
+#include "trace/slow_turns.h"
 #include "trace/summary.h"
 
 namespace {
@@ -39,6 +45,7 @@ void PrintUsage(const char* program) {
                "  -q, --quiet       do not print the events\n"
                "      --summary     print a timing table per boot in place of events\n"
                "      --memory-summary  report page memory changes and heap minima per boot\n"
+               "      --slow-turns[=US]  report turns longer than US microseconds (default 5000)\n"
                "      --seconds N   stop after N seconds\n"
                "      --no-reset    do not restart a serial device before reading it\n",
                program);
@@ -51,6 +58,7 @@ struct Options {
   bool quiet = false;
   bool summary = false;
   bool memorySummary = false;
+  std::optional<std::uint32_t> slowTurns;
   bool reset = true;
   double seconds = 0;  // 0: no limit.
 };
@@ -70,6 +78,17 @@ bool ParseOptions(int argc, char** argv, Options& options) {
       options.summary = true;
     } else if (argument == "--memory-summary") {
       options.memorySummary = true;
+    } else if (argument == "--slow-turns") {
+      options.slowTurns = 5000;
+    } else if (argument.starts_with("--slow-turns=")) {
+      std::string_view number = argument;
+      number.remove_prefix(std::string_view("--slow-turns=").size());
+      std::uint32_t threshold = 0;
+      const auto result = std::from_chars(number.data(), number.data() + number.size(), threshold);
+      if (result.ec != std::errc{} || result.ptr != number.data() + number.size()) {
+        return false;
+      }
+      options.slowTurns = threshold;
     } else if (argument == "--no-reset") {
       options.reset = false;
     } else if (argument == "--seconds" && hasValue) {
@@ -146,6 +165,7 @@ int main(int argc, char** argv) {
   bn::trace_tool::PerfettoWriter timeline;
   bn::trace_tool::TimingSummary summary;
   bn::trace_tool::MemorySummary memory;
+  bn::trace_tool::SlowTurns slow(options.slowTurns.value_or(0));
   const auto show = [&](const std::vector<bn::trace_tool::Event>& events) {
     for (const bn::trace_tool::Event& event : events) {
       if (options.summary) {
@@ -154,7 +174,10 @@ int main(int argc, char** argv) {
       if (options.memorySummary) {
         memory.Add(event, std::cout);
       }
-      if (!options.quiet && !options.summary && !options.memorySummary) {
+      if (options.slowTurns) {
+        slow.Add(event, std::cout);
+      }
+      if (!options.quiet && !options.summary && !options.memorySummary && !options.slowTurns) {
         std::puts(bn::trace_tool::FormatEvent(event).c_str());
       }
       if (!options.out.empty()) {
@@ -206,6 +229,9 @@ int main(int argc, char** argv) {
   // there is.
   show(bootFilter.GiveUp());
   summary.Finish(std::cout);
+  if (options.slowTurns && !slow.Seen()) {
+    std::fprintf(stderr, "No application turns. Use a level 3 capture.\n");
+  }
   if (options.memorySummary) {
     memory.Finish(std::cout);
     if (!memory.Seen()) {

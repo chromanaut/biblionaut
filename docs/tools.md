@@ -7,7 +7,7 @@ The document of the piece that a program runs describes that program.
 
 | Program | Source | What it does | Described in |
 |---|---|---|---|
-| `bn-trace` | `tools/trace` | Decodes the diagnostic stream, from a device or from a capture | [Diagnostics](diagnostics.md), [Timing summaries](trace-summary.md), [Page memory](trace-memory.md) |
+| `bn-trace` | `tools/trace` | Decodes the diagnostic stream, from a device or from a capture | [Diagnostics](diagnostics.md), [Timing summaries](trace-summary.md), [Page memory](trace-memory.md), [Slow turns](slow-turns.md) |
 | `bn-zip` | `tools/zip` | Reads a ZIP file the way the firmware does | [ZIP files](zip.md) |
 | `bn-xml` | `tools/xml` | Reads an XML file the way the firmware does | [XML](xml.md) |
 | `bn-epub` | `tools/epub` | Prints what a book's package records about the book, and reads its table of contents | [The package](package.md), [The table of contents](toc.md) |

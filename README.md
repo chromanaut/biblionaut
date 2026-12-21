@@ -122,6 +122,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Timing work in the book viewer](docs/viewer-work-timing.md)
 - [Summarizing trace timings](docs/trace-summary.md)
 - [Summarizing page memory](docs/trace-memory.md)
+- [Finding slow application turns](docs/slow-turns.md)
 - [Measuring page memory on the X4](docs/memory-transitions.md)
 - [Book viewer diagnostics](docs/viewer-diagnostics.md)
 - [Fuzz testing](docs/fuzzing.md)

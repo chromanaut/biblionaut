@@ -63,6 +63,9 @@ add_library(bn_reader STATIC
   src/viewer_sleep.cpp
   src/viewers.cpp)
 target_include_directories(bn_reader PUBLIC include)
+if(BN_BOOK_RESPONSIVENESS)
+  target_compile_definitions(bn_reader PUBLIC BN_BOOK_RESPONSIVENESS=1)
+endif()
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
 # The reader's headers include headers of every part listed as PUBLIC: many
 # of them include epub and layout headers. So whatever includes a reader

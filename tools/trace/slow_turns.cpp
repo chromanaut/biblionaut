@@ -19,9 +19,9 @@ namespace {
 // These measure elapsed time from an earlier request, sometimes across
 // several turns. They cannot identify which operation occupied the loop.
 bool Latency(core::SpanId id) {
-  return id == reader::kSpanPressToRefresh || id == reader::kSpanPressToShown || id == reader::kSpanPressToSleep ||
-         id == reader::kSpanAskedToRefresh || id == reader::kSpanAskedToShown || id == hw::kSpanButtonPress ||
-         id == hw::kSpanButtonRelease;
+  return id == reader::kSpanPressToDispatch || id == reader::kSpanHoldToDispatch || id == reader::kSpanPressToRefresh ||
+         id == reader::kSpanPressToShown || id == reader::kSpanPressToSleep || id == reader::kSpanAskedToRefresh ||
+         id == reader::kSpanAskedToShown || id == hw::kSpanButtonPress || id == hw::kSpanButtonRelease;
 }
 
 struct Edge {

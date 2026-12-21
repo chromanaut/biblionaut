@@ -1,0 +1,279 @@
+#include "responsiveness.h"
+
+#include <driver/usb_serial_jtag.h>
+#include <esp_rom_sys.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <span>
+#include <string>
+#include <system_error>
+
+#include "core/start.h"
+#include "core/storage.h"
+#include "hw/platform.h"
+#include "reader/card_paths.h"
+#include "reader/log_line.h"
+#include "reader/tour_cache.h"
+
+namespace bn::firmware {
+namespace {
+
+using core::StorageStatus;
+
+constexpr std::array<std::string_view, 8> kCases = {"idle",   "forward", "reverse", "burst",
+                                                    "switch", "reflow",  "sleep",   "wake"};
+
+bool RemoveTestFile(core::Storage& card, std::string_view path) noexcept {
+  const auto status = card.Remove(path);
+  return status == StorageStatus::kOk || status == StorageStatus::kNotFound;
+}
+
+bool PrepareCard(bool cold, bool second, bool wake) noexcept {
+  static_assert(reader::kPlaceFolder == "/.biblionaut/test-places" &&
+                reader::kSettingsPath == "/.biblionaut/test-settings");
+  auto& card = hw::SystemStorage();
+  if (card.Start() != StorageStatus::kOk) {
+    return false;
+  }
+  for (const std::string_view name : {"01a.epub", "01b.epub"}) {
+    const std::string path = "/books/" + std::string(name);
+    core::FileInfo info;
+    if (card.Stat(path, info) != StorageStatus::kOk || info.isDirectory ||
+        info.size != (name == "01a.epub" ? 189249U : 1475470U)) {
+      return false;
+    }
+  }
+  if (wake) {
+    return !cold;
+  }
+  if (!RemoveTestFile(card, reader::kSettingsPath)) {
+    return false;
+  }
+  for (const std::string_view name : {"01a.epub", "01b.epub"}) {
+    const std::string path = "/books/" + std::string(name);
+    if (!RemoveTestFile(card, std::string(reader::kPlaceFolder) + "/" + reader::BundleName(path))) {
+      return false;
+    }
+    if (cold && reader::ClearTourCache(card, "BOOK " + std::string(name)) != StorageStatus::kOk) {
+      return false;
+    }
+    if (!second) {
+      break;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+bool Responsiveness::Prepare() noexcept {
+  if (hw::WhyStarted() != core::StartCause::kHost || std::string_view(hw::PortName()) != "x4") {
+    return false;
+  }
+  (void)hw::SystemSerial();
+  if (!usb_serial_jtag_is_driver_installed()) {
+    return false;
+  }
+  esp_rom_printf("BN-RESP ready\n");
+  std::array<char, 64> line{};
+  std::size_t used = 0;
+  while (used < line.size() && usb_serial_jtag_read_bytes(&line[used], 1, pdMS_TO_TICKS(2000)) == 1) {
+    if (line[used] == '\n') {
+      break;
+    }
+    ++used;
+  }
+  if (used == line.size() || line[used] != '\n') {
+    return false;
+  }
+  std::string_view request(line.data(), used);
+  if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
+    return false;
+  }
+  cold_ = request.starts_with("BN-RESP cold ");
+  request.remove_prefix(std::string_view("BN-RESP cold ").size());
+  const auto space = request.find(' ');
+  const auto found = std::ranges::find(kCases, request.substr(0, space));
+  if (found == kCases.end() || space == std::string_view::npos) {
+    return false;
+  }
+  scenario_ = *found;
+  request.remove_prefix(space + 1);
+  const auto delay = std::from_chars(request.data(), request.data() + request.size(), delayUs_);
+  if (delay.ec != std::errc{} || delay.ptr != request.data() + request.size() || delayUs_ > 250'000 ||
+      !PrepareCard(cold_, scenario_ == "switch", scenario_ == "wake")) {
+    esp_rom_printf("BN-RESP rejected\n");
+    return false;
+  }
+  return true;
+}
+
+void Responsiveness::Sample(void* argument) noexcept {
+  auto& workload = *static_cast<Responsiveness*>(argument);
+  if (workload.input_.Sample(static_cast<std::uint64_t>(esp_timer_get_time()))) {
+    xTaskNotifyGive(workload.loop_);
+  }
+}
+
+bool Responsiveness::Attach(reader::App& app, reader::Shell* shell) noexcept {
+  if (shell == nullptr) {
+    return false;
+  }
+  shell_ = shell;
+  shell_->OpenFirstIfMissing();
+  loop_ = xTaskGetCurrentTaskHandle();
+  esp_timer_create_args_t timer{};
+  timer.callback = &Sample;
+  timer.arg = this;
+  timer.name = "book input";
+  timer.skip_unhandled_events = true;
+  started_ = app.Device().clock.NowUs();
+  return esp_timer_create(&timer, &timer_) == ESP_OK && esp_timer_start_periodic(timer_, 1000) == ESP_OK;
+}
+
+bool Responsiveness::Arm(std::string_view buttons, std::uint32_t delayUs) noexcept {
+  std::array<checks::TimedInput::Step, checks::TimedInput::kCapacity> steps{};
+  std::size_t n = 0;
+  for (const char key : buttons) {
+    core::Button button = core::Button::kBack;
+    switch (key) {
+      case 'D':
+        button = core::Button::kDown;
+        break;
+      case 'U':
+        button = core::Button::kUp;
+        break;
+      case 'C':
+        button = core::Button::kConfirm;
+        break;
+      case 'L':
+        button = core::Button::kLeft;
+        break;
+      case 'B':
+        break;
+      default:
+        return false;
+    }
+    if (n + 2 > steps.size()) {
+      return false;
+    }
+    steps[n++] = {delayUs, button, core::InputEventKind::kPress};
+    steps[n++] = {delayUs + 20'000, button, core::InputEventKind::kRelease};
+    delayUs += 40'000;
+  }
+  return input_.Arm(static_cast<std::uint64_t>(esp_timer_get_time()), std::span(steps).first(n));
+}
+
+bool Responsiveness::Finished(reader::App& app) noexcept {
+  const auto now = app.Device().clock.NowUs();
+  const auto& book = shell_->Book();
+  const auto fail = [&]() {
+    (void)esp_timer_stop(timer_);
+    app.Stream().SendText("response: failed");
+    return true;
+  };
+  if (now - started_ > 65'000'000 || book.CurrentState() == reader::BookViewer::State::kFailed) {
+    return fail();
+  }
+  if (!input_.Idle()) {
+    return false;
+  }
+  bool first = false;
+  switch (phase_) {
+    case Phase::kCover:
+      if (book.Shown() == 0) {
+        return false;
+      }
+      if (scenario_ == "wake") {
+        app.Stream().SendText("response: wake");
+        phase_ = Phase::kResult;
+        return false;
+      }
+      if (book.BookName() != "01a.epub" || !Arm("D", 100'000)) {
+        return fail();
+      }
+      phase_ = Phase::kText;
+      return false;
+    case Phase::kText:
+      if (book.Shown() < 2) {
+        return false;
+      }
+      phase_ = Phase::kReady;
+      if (scenario_ == "reverse" && !Arm("D", 100'000)) {
+        return fail();
+      }
+      return false;
+    case Phase::kReady: {
+      if (scenario_ == "reverse" && book.Shown() < 3) {
+        return false;
+      }
+      const bool interrupt = cold_ && scenario_ != "idle";
+      if (interrupt ? !book.ImportingAhead() : !shell_->Idle()) {
+        return false;
+      }
+      reader::LogLine line;
+      line.Text("response: start ").Text(scenario_).Text(cold_ ? " cold " : " warm ").Number(delayUs_);
+      app.Stream().SendText(line.View());
+      before_ = book.Shown();
+      if (scenario_ == "sleep") {
+        // Power takes effect on the hold, not the initial press. The X4
+        // stays reachable on USB after the application flushes its trace.
+        using Step = checks::TimedInput::Step;
+        const std::array power = {Step{delayUs_, core::Button::kPower, core::InputEventKind::kPress},
+                                  Step{delayUs_ + static_cast<std::uint32_t>(core::kHoldUs), core::Button::kPower,
+                                       core::InputEventKind::kHold}};
+        phase_ = Phase::kResult;
+        return input_.Arm(app.Device().clock.NowUs(), power) ? false : fail();
+      }
+      if (scenario_ == "switch") {
+        sequence_ = "CDDDCDC";
+      } else if (scenario_ == "reflow") {
+        sequence_ = "CDCDLBB";
+      }
+      if (!sequence_.empty()) {
+        first = true;
+        phase_ = Phase::kSequence;
+        break;
+      }
+      phase_ = Phase::kResult;
+      return Arm(scenario_ == "burst" ? "DDUU" : scenario_ == "reverse" ? "U" : "D", delayUs_) ? false : fail();
+    }
+    case Phase::kSequence:
+      if (!shell_->Idle()) {
+        return false;
+      }
+      break;
+    case Phase::kResult: {
+      // A forward turn can show the prepared page and leave the importer
+      // paused. Capture its resumption and the eventual memory restoration.
+      if (book.ImportingAhead() || !shell_->Idle() || book.MenuOpen() || shell_->Library() != nullptr ||
+          book.Shown() <= before_) {
+        return false;
+      }
+      (void)esp_timer_stop(timer_);
+      reader::LogLine line;
+      line.Text("response: done late_us=")
+          .Number(input_.LateUs())
+          .Text(" abandoned=")
+          .Number(book.ImportsAheadAbandoned())
+          .Text(" size=")
+          .Number(book.Size())
+          .Text(" book=")
+          .Text(book.BookName());
+      app.Stream().SendText(line.View());
+      return true;
+    }
+  }
+  if (!Arm(sequence_.substr(0, 1), first ? delayUs_ : 30'000)) {
+    return fail();
+  }
+  sequence_.remove_prefix(1);
+  if (sequence_.empty()) {
+    phase_ = Phase::kResult;
+  }
+  return false;
+}
+
+}  // namespace bn::firmware

@@ -28,7 +28,12 @@
 #include "reader/shell.h"
 #include "reader/text_viewer.h"
 #include "reader/viewers.h"
+#ifdef BN_BOOK_RESPONSIVENESS
+#include "responsiveness.h"
+#endif
+#ifdef BN_BOOK_TOUR
 #include "tour_command.h"
+#endif
 #include "window_check.h"
 
 namespace {
@@ -124,7 +129,15 @@ extern "C" void app_main() {
     return;
   }
 #endif
+#ifdef BN_BOOK_RESPONSIVENESS
+  static bn::firmware::Responsiveness workload;
+  if (!workload.Prepare()) {
+    return;
+  }
+  static bn::reader::App app(bn::app::DefaultServices(workload.Input(), bn::hw::WhyStarted()));
+#else
   static bn::reader::App app(bn::app::DefaultServices());
+#endif
 #ifdef BN_PLANE_CHECK
   esp_rom_printf("Plane check build: the firmware reads back the panel's planes whenever the panel becomes idle.\n");
   bn::hw::CheckPanelPlanes();
@@ -235,9 +248,15 @@ extern "C" void app_main() {
 #else
   constexpr bool kBookTour = false;
 #endif
+#ifdef BN_BOOK_RESPONSIVENESS
+  if (!workload.Attach(app, bn::reader::ViewBookShell(app, kBookTour, "", kMargin, true, 0))) {
+    return;
+  }
+#else
   if (bn::reader::ViewBook(app, kBookTour, "", kMargin) == nullptr) {
     esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
   }
+#endif
 #endif
 #ifdef BN_POWER_CHECK
   esp_rom_printf("Power check build (" BN_POWER_CHECK_NAME
@@ -277,6 +296,13 @@ extern "C" void app_main() {
       taskYIELD();
     }
     app.Tick();
+#ifdef BN_BOOK_RESPONSIVENESS
+    if (workload.Finished(app)) {
+      app.Flush();
+      (void)esp_task_wdt_delete(nullptr);
+      return;
+    }
+#endif
     bn::firmware::RunCrashTest(app);
     (void)esp_task_wdt_reset();
   }

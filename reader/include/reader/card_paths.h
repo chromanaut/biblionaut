@@ -38,7 +38,11 @@ inline constexpr std::string_view kBundleFolder = "/.biblionaut/bundles";
 // Where each book was left (epub/place_file.h), a file for each book with
 // its bundle's name. The place is the one file on the card that nothing can
 // make again.
+#ifdef BN_BOOK_RESPONSIVENESS
+inline constexpr std::string_view kPlaceFolder = "/.biblionaut/test-places";
+#else
 inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
+#endif
 
 // Completed chapter counts, one file for each book and layout.
 inline constexpr std::string_view kPageIndexFolder = "/.biblionaut/page-counts";
@@ -53,7 +57,11 @@ inline constexpr std::string_view kDrawingSpoolPath = "/.biblionaut/drawing-spoo
 
 // The reader's settings (reader/settings_file.h): the book that the book
 // viewer has open, and the size, typeface and alignment it shows books in.
+#ifdef BN_BOOK_RESPONSIVENESS
+inline constexpr std::string_view kSettingsPath = "/.biblionaut/test-settings";
+#else
 inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
+#endif
 
 // Each is in the folder.
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');

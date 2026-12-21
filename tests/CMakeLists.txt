@@ -344,6 +344,7 @@ bn_add_unit_test(checks_tests
     unit/checks/power_check_test.cpp
     unit/checks/setup_test.cpp
     unit/checks/storage_check_test.cpp
+    unit/checks/timed_input_test.cpp
   LIBS bn_checks bn_hw)
 # The tests of the checks' setup run each check in the application, over the
 # fixture that the application's own tests use (support/app_fixture.h),
@@ -503,6 +504,10 @@ if(Python3_Interpreter_FOUND)
   add_test(
     NAME e2e.ClearTourCache
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/clear_tour_cache.py)
+
+  add_test(
+    NAME e2e.X4Responsiveness
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/x4_responsiveness.py)
 
   # Check workload analysis on synthetic traces. Real book timings are opt-in.
   add_test(

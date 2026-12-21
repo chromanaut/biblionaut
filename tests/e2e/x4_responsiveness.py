@@ -1,0 +1,115 @@
+"""Exercise the X4 report offline, without pyserial or an attached reader."""
+
+import json
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+
+suite = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/x4-responsiveness.py"))
+HEAP = ("boot=1 heap samples=4 min_free=20000 min_largest=12000 low=11000 restored=1 "
+        "allocation_failures=1 restore_failures=0 unpaired=0")
+
+
+def log(ts, name):
+    return dict(ph="i", ts=ts, name=name)
+
+
+def span(ts, name, dur, button=5):
+    return dict(ph="X", ts=ts, name=name, dur=dur, args=dict(button=button))
+
+
+def trial():
+    return [
+        dict(ph="C", name="trace_dropped", args=dict(value=0)),
+        dict(ph="C", name="stream_lost", args=dict(value=0)),
+        log(1, "book: 01a.epub: no bundle yet"),
+        log(2, "book: chapter 1 at 0+0, 1 line, 2 glyphs:"),
+        span(3, "press_to_dispatch", 1),
+        log(4, "book: chapter 2 at 0+0, 12 lines, 249 glyphs:"),
+        log(5, "book: chapter 3 has not been imported: the viewer imports it ahead"),
+        log(6, "response: start forward cold 5"),
+        span(7, "viewer_import_ahead", 12),
+        span(10, "sd_read", 6),
+        span(11, "press_to_dispatch", 9),
+        log(21, "book: Down shows the page written ahead, and the import ahead waits"),
+        span(11, "press_to_refresh", 15),
+        span(11, "press_to_shown", 60),
+        log(80, "book: chapter 2 at 1+204, 14 lines, 285 glyphs:"),
+        log(90, "book: memory restored heap free=100"),
+        log(91, "response: done late_us=2 abandoned=0 size=30 book=01a.epub"),
+    ]
+
+
+def analyze(events):
+    return suite["analyze"](events, HEAP, "forward", "cold", 5)
+
+
+class Responsiveness(unittest.TestCase):
+    def test_distinguishes_dispatch_from_drawing_and_panel(self):
+        result = analyze(trial())
+        self.assertTrue(result["paused"] and result["overlap"])
+        self.assertEqual(result["operation"], "sd_read")
+        self.assertEqual(result["restore_us"], 79)
+        self.assertEqual(result["actions"], [dict(ts=11, button=5, dispatch_us=9, prepare_us=6,
+                                                  refresh_us=15, shown_us=60, panel_us=45)])
+
+    def test_rejects_missing_or_corrupt_evidence(self):
+        for name in ("press_to_refresh", "press_to_shown", "press_to_dispatch", "book: memory",
+                     "response: done", "response: start", "book: chapter 2 at 1", "stream_lost"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                analyze([e for e in trial() if not e["name"].startswith(name)])
+        for event in [span(11, "press_to_dispatch", 1), span(22, "press_to_shown", 1),
+                      log(30, "book: the viewer drops a press"), dict(ph="C", name="trace_dropped", args=dict(value=1))]:
+            with self.assertRaises(ValueError):
+                analyze(trial() + [event])
+        for field in ("unpaired", "restore_failures"):
+            with self.assertRaises(ValueError):
+                suite["memory_summary"](HEAP.replace(field + "=0", field + "=1"))
+
+    def test_missing_middle_redraws_keep_their_dispatch(self):
+        rows = suite["actions"]([span(1, "press_to_dispatch", 2), span(3, "press_to_dispatch", 1),
+                                 span(1, "press_to_shown", 10), span(1, "press_to_refresh", 5)])
+        self.assertEqual(rows[1], dict(ts=3, button=5, dispatch_us=1))
+
+    def test_cancel_counts_only_current_attempt(self):
+        result = suite["interruption"](trial() + [
+            span(1, "import_piece", 2), span(6, "import_piece", 3),
+            log(22, "book: chapter 3: a press abandons its import ahead")], 11)
+        self.assertEqual(result["cancel_us"], 11)
+        self.assertEqual(result["abandoned_pieces"], 1)
+
+    def test_sleep_uses_hold_and_reopens_saved_text(self):
+        events = trial()[:7] + [
+            log(5, "book: its place is saved, chapter 2 at 0+0, in 1 ms"),
+            log(6, "response: start sleep cold 5"),
+            span(11, "press_to_dispatch", 1, 6),
+            span(20, "viewer_import_ahead", 4),
+            span(21, "hold_to_dispatch", 3, 6),
+            log(25, "book: sleep abandons the import ahead"),
+            log(27, "book: memory restored heap free=100"),
+            span(21, "press_to_sleep", 60),
+        ]
+        result = suite["analyze"](events, HEAP, "sleep", "cold", 5)
+        self.assertEqual(result["cancel_us"], 4)
+        with self.assertRaises(ValueError):
+            suite["analyze"](events[:-1], HEAP, "sleep", "cold", 5)
+        wake = [log(1, "book: where it was left: chapter 2 at 0+0"), trial()[5],
+                log(5, "response: wake"), trial()[-1]]
+        self.assertEqual(suite["check_wake"](wake, HEAP)["page_at_us"], 4)
+        with self.assertRaises(ValueError):
+            suite["check_wake"](wake[1:], HEAP)
+
+    def test_missed_target_is_a_separate_population(self):
+        first = analyze(trial())
+        second = analyze([e for e in trial() if e["name"] != "viewer_import_ahead"])
+        self.assertEqual(second["restore_us"], 79)
+        with tempfile.TemporaryDirectory() as tmp:
+            suite["report"](Path(tmp), [dict(path="a", **first), dict(path="b", **second)])
+            groups = json.loads((Path(tmp) / "summary.json").read_text())["stats"]
+            self.assertEqual(set(groups), {"forward cold overlap", "forward cold gap"})
+        self.assertEqual(suite["distribution"](range(1, 101))["p95"], 95)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,106 @@
+# Measuring responsiveness on the X4
+
+Use a dedicated test card.
+The test expects the first two visible EPUBs in `/books` to be `01a.epub` and `01b.epub`, copies of `corpus/gutenberg/pg11-images-3.epub` and `corpus/gutenberg/pg28885-images-3.epub` respectively.
+The 20-cycle card also works.
+Use the default Noto fonts and an 8 px margin.
+The firmware checks both filenames and sizes before preparing the card.
+It uses `/.biblionaut/test-places` and `/.biblionaut/test-settings` for reading positions and settings.
+
+Follow the [X4 installation instructions](building.md#install-the-reader-on-an-x4-or-x3) for the toolchain and fonts.
+This command replaces the application on the registered X4.
+
+```sh
+tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 build flash
+```
+
+## What runs on the device
+
+Only this build replaces physical input with timed events.
+A USB reset opens a command window before the reader starts.
+After `BN-RESP ready`, the host sends a line such as `BN-RESP cold reverse 50000` ending in LF.
+No command leaves the device idle.
+A cold request clears the first book's bundle, counts and pictures, plus the second book's for a switch.
+Identical copies share pictures.
+A warm request reuses existing caches.
+Both start with fresh test settings and positions except for the paired wake check.
+
+The reader opens the cover and turns to the start of the first text chapter.
+An ESP timer task checks deadlines every millisecond and timestamps events when it generates them, independently of the application loop.
+The delay in microseconds selects a point up to 250,000 microseconds after arming.
+Cold interruption scenarios arm when the background importer is active.
+Warm scenarios and the idle baseline arm when the page is ready and the reader is idle.
+Each tap lasts 20 ms.
+The firmware reports its largest timer delay separately from [application dispatch](turn-timing.md).
+
+| Scenario | Action and expected result |
+| --- | --- |
+| `idle` | Turn forward from the settled text page. |
+| `forward` | Turn forward while importing, then wait for the importer to return page memory. |
+| `reverse` | Advance once more before arming, then return to the first text page. |
+| `burst` | Press Down twice and Up twice at 40 ms intervals, ending where the burst began. |
+| `switch` | Open the menu, select Books, then choose the second book. |
+| `reflow` | Open Text through the menu, decrease the size and return to the same text. |
+| `sleep` | Hold Power and verify the saved position on the next boot. |
+
+For menu scenarios the opening press is the interruption.
+Subsequent choices wait for the screen to settle.
+The test does not include the physical button's debounce time.
+
+## Running and replaying the suite
+
+Build the host decoder and install pyserial in your Python environment.
+Use the port for the registered X4, substituting its name for COM3.
+Each live run needs a new output directory.
+
+```sh
+cmake --preset host-release
+cmake --build --preset host-release --target bn-trace
+python tools/x4-responsiveness.py run COM3 --out build/responses
+python tools/x4-responsiveness.py check build/responses
+```
+
+The runner resets the reader for each trial and pairs a cold trial with a warm one at 50, 120 and 200 ms.
+Use `--case reverse burst`, `--delay-us 50000`, `--repeat 5` or `--state cold` to change the plan.
+Use `--state warm` only after priming the corresponding books.
+The runner checks that the requested bundles were present or missing.
+A warm bundle can still have chapters left to import.
+Use `--decoder PATH` with either command to select a different host build.
+
+The directory contains the plan, one subdirectory per reset, a Markdown report and a JSON summary.
+Each capture includes the serial bytes, the selected boot, the decoded timeline and text, decoder diagnostics, slow turns and heap transitions.
+The check command rebuilds the report from captured boots without opening a port.
+A failed trial stops the run and leaves its evidence on disk.
+Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
+The fixed page offsets are specific to the fixture, fonts, settings and layout.
+
+## Reading the results
+
+Compare the first measured action after setup across trials.
+A cold interruption marked `overlap` arrived inside a traced background import step.
+A `gap` landed outside such a step even if the importer was still active.
+The activity column identifies the shortest overlapping operation.
+Dispatch measures queue time, preparation runs from dispatch to refresh, and panel time runs from refresh to the shown marker.
+Refresh and shown times are cumulative from the input timestamp.
+For multi-press trials, `last_shown` runs from the final press to its shown marker and `sequence` runs from the opening press to that same marker.
+Shown uses the reader's existing marker and does not measure later grayscale work or optical changes.
+
+The JSON retains each dispatch, including menu actions and burst inputs without a separate timed refresh.
+A missing display timing for a middle input does not by itself show that the input was lost.
+Cancellation and memory restoration times start at the opening action, including any later actions in a burst.
+Abandoned pieces count traced import pieces in the last cancelled attempt, which may still have been opening the chapter.
+Allocation failures count failed importer allocations, including retries that later succeeded.
+Heap statistics and maximum timer lateness include setup.
+The percentiles describe this sample and are not performance thresholds.
+
+## Sleep and resume
+
+The sleep trial measures from the generated Power hold, 600 ms after the press.
+The cold trial requires an abandoned import and both trials require a saved position and a completed sleep span.
+The trace ends before a normal completion marker, so this trial has no maximum timer lateness.
+The X4 stays powered over USB.
+After checking sleep, the runner resets the reader and sends `BN-RESP warm wake 0` without clearing the test settings or position.
+It verifies that the reader read the saved place and displayed the same book and text on its first page.
+The nested `wake` directory contains that boot.
+The wake page timestamp comes from the firmware clock and includes startup through the page log.
+This checks persistence across a USB reset and leaves physical wake and battery behavior untested.

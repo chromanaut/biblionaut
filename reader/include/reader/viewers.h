@@ -8,6 +8,7 @@ namespace bn::reader {
 
 class App;
 class BookViewer;
+class Shell;
 class ControlsViewer;
 class DrawingViewer;
 class TextViewer;
@@ -72,5 +73,9 @@ inline constexpr std::uint16_t kBookMargin = 8;
 const BookViewer* ViewBook(App& app, bool tour = false, std::string_view justify = {},
                            std::optional<std::uint32_t> margin = {}, bool lines = true,
                            std::optional<std::uint64_t> sleepAfterUs = {}) noexcept;
+
+// Same setup, with access to both screens for scripted input.
+Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines,
+                     std::optional<std::uint64_t> sleepAfterUs) noexcept;
 
 }  // namespace bn::reader

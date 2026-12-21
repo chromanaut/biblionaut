@@ -66,6 +66,9 @@ class FakeStorage final : public core::Storage {
 
   FakeStorage() { entries["/"] = Directory(); }
 
+  bool blocked = false;
+  bool Blocked() const noexcept override { return blocked; }
+
   // ---- For tests to set things up and look at them ----
 
   // Stores a file at `path`, already synced, and creates the directories above

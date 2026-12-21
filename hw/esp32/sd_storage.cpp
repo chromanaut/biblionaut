@@ -24,6 +24,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "esp32/card_bus.h"
+#include "esp32/card_compatibility.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 
@@ -78,6 +79,31 @@ esp_err_t TraceTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) 
   return sdspi_host_do_transaction(device, command);
 }
 #endif
+
+// There is one storage volume. Keep the cutoff at the host boundary so
+// even a FatFS retry or a dirty file being closed cannot issue a write.
+constinit CardGuard cardGuard;
+
+esp_err_t GuardedTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
+  if (cardGuard.Blocked()) {
+    return ESP_ERR_INVALID_STATE;
+  }
+#if BN_TRACE_LEVEL >= 3
+  const esp_err_t result = TraceTransaction(device, command);
+#else
+  const esp_err_t result = sdspi_host_do_transaction(device, command);
+#endif
+  if (command->opcode == MMC_READ_BLOCK_SINGLE || command->opcode == MMC_READ_BLOCK_MULTIPLE) {
+    cardGuard.ReadResult(result == ESP_ERR_TIMEOUT || result == ESP_ERR_INVALID_CRC);
+  } else if (command->opcode == MMC_SEND_STATUS) {
+    // ESP-IDF asks for status even when a sector read failed.
+    cardGuard.StatusResult(result == ESP_OK);
+    if (cardGuard.Blocked()) {
+      BN_TRACE_INSTANT(kInstantSdBlocked, 1U);
+    }
+  }
+  return result;
+}
 
 // How many bytes of a read or a write of `size` bytes at `offset` in a
 // file, into or out of `memory`, the card's driver moves through a block
@@ -215,6 +241,60 @@ void Deselect(gpio_num_t select) noexcept {
   gpio_set_direction(select, GPIO_MODE_OUTPUT);
 }
 
+// Acquire the bus before touching either select, including on a remount
+// while the panel is in use. The test device has no hardware select.
+bool SendTestStrip(const CardBus& bus, std::span<const std::uint8_t> bytes) noexcept {
+  spi_device_interface_config_t config = {};
+  config.clock_speed_hz = 20'000'000;
+  config.spics_io_num = -1;
+  config.queue_size = 1;
+  spi_device_handle_t device = nullptr;
+  if (spi_bus_add_device(bus.host, &config, &device) != ESP_OK) {
+    return false;
+  }
+  bool sent = false;
+  if (spi_device_acquire_bus(device, portMAX_DELAY) == ESP_OK) {
+    spi_transaction_t transfer = {};
+    transfer.length = bytes.size() * 8;
+    transfer.tx_buffer = bytes.data();
+    sent = gpio_set_level(bus.select, 1) == ESP_OK && gpio_set_level(bus.panelSelect, 1) == ESP_OK &&
+           gpio_set_direction(bus.panelSelect, GPIO_MODE_OUTPUT) == ESP_OK &&
+           spi_device_polling_transmit(device, &transfer) == ESP_OK;
+    spi_device_release_bus(device);
+  }
+  spi_bus_remove_device(device);
+  return sent;
+}
+
+bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
+  if (card.csd.sector_size != kSectorBytes) {
+    return false;
+  }
+  alignas(4) std::array<std::uint8_t, kCardCheckBytes> buffer{};
+  esp_err_t error = ESP_OK;
+  const auto read = [&](std::span<std::uint8_t> sector) noexcept {
+    error = sdmmc_read_sectors(&card, sector.data(), 0, 1);
+    return error == ESP_OK;
+  };
+  const auto send = [&](std::span<const std::uint8_t> bytes) noexcept {
+    if (!SendTestStrip(bus, bytes)) {
+      return false;
+    }
+    // Use the same confirmation for the first read after the strip as
+    // for every later read. A removal mid-check still permits a retry.
+    card.host.do_transaction = GuardedTransaction;
+    return true;
+  };
+  const CardCheck result = CheckSharedCard(buffer, read, send);
+  esp_rom_printf("SD shared bus check=%u read=%d\n", static_cast<unsigned>(result), error);
+  // An absent card or a local setup error is not evidence of incompatibility.
+  if (result == CardCheck::kChanged || result == CardCheck::kUnstable) {
+    cardGuard.Block();
+    BN_TRACE_INSTANT(kInstantSdBlocked, 2U);
+  }
+  return result == CardCheck::kPassed;
+}
+
 // The size of a cluster of a mounted file system, in bytes.
 std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
 #if FF_MAX_SS == FF_MIN_SS
@@ -262,7 +342,12 @@ class FatPath {
 
 class SdCardStorage final : public core::Storage {
  public:
+  bool Blocked() const noexcept override { return cardGuard.Blocked(); }
+
   [[nodiscard]] StorageStatus Start() noexcept override {
+    if (Blocked()) {
+      return StorageStatus::kFailed;
+    }
     if (started_) {
       // Asks the card for its status. A card that someone has taken out and
       // put back has lost its power, and with it what Mount() told it: it
@@ -688,6 +773,10 @@ class SdCardStorage final : public core::Storage {
     const std::uint64_t bytes = static_cast<std::uint64_t>(card_.csd.capacity) * card_.csd.sector_size;
     BN_TRACE_INSTANT(kInstantSdCard, static_cast<std::uint32_t>(bytes >> 20U));
     SayCard(card_, bytes);
+    if (bus.panelSelect != GPIO_NUM_NC && !Compatible(card_, bus)) {
+      sdspi_host_remove_device(device);
+      return StorageStatus::kFailed;
+    }
 
     // The file system on it.
     BYTE drive = FF_DRV_NOT_USED;
@@ -725,7 +814,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   StorageStatus Check(std::string_view path) const noexcept {
-    if (!started_) {
+    if (Blocked() || !started_) {
       return StorageStatus::kAbsent;
     }
     return core::IsStoragePath(path) ? StorageStatus::kOk : StorageStatus::kBadPath;
@@ -802,7 +891,7 @@ class SdCardStorage final : public core::Storage {
   // since. A file belongs to one task at a time, so the lookup takes no
   // lock.
   OpenFile* Find(core::FileHandle file) noexcept {
-    if (!started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
+    if (Blocked() || !started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return nullptr;
     }
     OpenFile& found = open_[static_cast<std::size_t>(file)];
@@ -811,7 +900,7 @@ class SdCardStorage final : public core::Storage {
 
   // The same, for a directory being listed.
   ListedDirectory* FindDirectory(core::DirectoryHandle directory) noexcept {
-    if (!started_ || directory < 0 || static_cast<std::size_t>(directory) >= listed_.size()) {
+    if (Blocked() || !started_ || directory < 0 || static_cast<std::size_t>(directory) >= listed_.size()) {
       return nullptr;
     }
     ListedDirectory& found = listed_[static_cast<std::size_t>(directory)];

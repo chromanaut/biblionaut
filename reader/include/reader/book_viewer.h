@@ -361,7 +361,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The fonts image is not valid, the panel did not start, or there was no memory.
+    kFailed,  // The viewer cannot use the fonts, panel, memory or card.
     kAsleep,
   };
 
@@ -641,6 +641,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // A failed listing stops the tour and logs the storage error.
   void EndTour(core::StorageStatus status) noexcept;
   void ReleaseDesk() noexcept;
+  bool CardBlocked() const noexcept { return storage_.Blocked(); }
+  bool SleepPending() const noexcept { return sleep_.Requested(); }
+  void StopForCard() noexcept;
   void RetryCard() noexcept;
   void Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept;
   bool Touched() const noexcept { return menu_.Touched(); }

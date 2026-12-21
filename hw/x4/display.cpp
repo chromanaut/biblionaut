@@ -54,7 +54,7 @@ namespace bn::hw {
 
 namespace {
 
-constexpr gpio_num_t kPinSelect = GPIO_NUM_21;
+constexpr gpio_num_t kPinSelect = kPinPanelSelect;
 constexpr gpio_num_t kPinDataNotCommand = GPIO_NUM_4;
 constexpr gpio_num_t kPinReset = GPIO_NUM_5;
 constexpr gpio_num_t kPinBusy = GPIO_NUM_6;  // High while the controller is working.

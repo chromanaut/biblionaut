@@ -127,6 +127,24 @@ Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's 
 So when the firmware fails to start a card, or gives one up, it drives the line high itself.
 Otherwise a card that is in the slot but not in use, such as one formatted as exFAT, would be selected or not as the line happens to float, while on an X4 or an X3 the panel's data passes on the wires that the card shares.
 
+### Cards sharing the display bus
+
+Some cards stop returning data after a particular strip of pixels passes on the SPI bus with the card deselected.
+The same card can work in a reader whose display uses different wires.
+On boards whose `CardBus` names a panel select line (the X4 and X3), the firmware checks this before each fresh mount.
+It reads sector zero twice, compares the checksums, clocks the known 960-byte strip at 20 MHz with both select lines high, then reads the sector again.
+The check sends no write command and uses no files.
+An incomplete check prevents the mount.
+The test covers one observed failure and cannot establish that every card that passes is reliable.
+
+If the contents differ, the firmware blocks card access for the rest of the boot (`hw/sd_blocked reason=2`).
+From the first read after the strip onward, a read timeout or CRC error followed by a successful status command (CMD13) also blocks access (`reason=1`).
+A missing card fails the status command too and remains retryable.
+Once blocked, the driver refuses further commands, including pending writes and attempts to start storage again.
+The [book viewer](book-viewer.md) shows "Memory card incompatible" using the firmware fonts.
+Replace the card and restart the reader.
+Changes that had not yet reached the card may be lost.
+
 ## Creating and growing directories
 
 FatFS clears a whole cluster when it creates a directory or extends a full one.

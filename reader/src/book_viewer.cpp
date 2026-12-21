@@ -228,6 +228,11 @@ void BookViewer::Start() noexcept {
     Fail();
     return;
   }
+  if (CardBlocked()) {
+    // The warning needs only the panel and the firmware fonts.
+    state_ = State::kReady;
+    return;
+  }
   diagnostics_.SampleMemory("before_allocate");
   if (!memory_.Allocate(panel_, finder_, drawer_, {hyphenators_.get(), hyphenatorCount_}, storage_, clock_,
                         kPictureCache, std::max<std::uint32_t>(display_.Levels(), 2))) {
@@ -2404,6 +2409,12 @@ bool BookViewer::LeaveForLibrary() noexcept {
   SaveWhereLeft();
   ReleaseDesk();
   return true;
+}
+
+void BookViewer::StopForCard() noexcept {
+  desk_.Release();
+  importer_.Discard();
+  Fail();
 }
 
 void BookViewer::ReleaseDesk() noexcept {

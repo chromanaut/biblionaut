@@ -229,6 +229,8 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   The library offers a retry for an empty folder, a missing card or a folder read error.
+  If the [shared bus check](storage.md#cards-sharing-the-display-bus) blocks the card, the reader stops importing and saving and shows "Memory card incompatible" instead.
+  The warning stays on the panel through sleep and asks the reader to replace the card and restart.
 - **Closing the menu on a note that shows no page of a book looks for the card again** before it does anything else: the viewer starts storage again (`Storage::Start()`), which finds a card that someone has put in, or taken out to copy books to it and put back ([Storage](storage.md)).
   That changes nothing while the card that was there still answers, which on a device costs one command to the card.
   With no card, the same press takes as long as storage takes to find none, and the viewer logs that it found no card (`book: found no memory card (absent)`).

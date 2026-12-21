@@ -32,8 +32,9 @@ style and the role the reader chose in their place. The script compares:
   - all of these for a reader of the serif and a reader of the sans, at
     three sizes, in a book whose body is serif, one whose body is sans,
     and one with a chapter that has not been imported, whose body class
-    is not known yet; and the body class that `bn-pages walk` reports,
-    against a count made here;
+    is not known while its imported chapters have less text than settles
+    it (`--body-after`) and is known once they have as much; and the body
+    class that `bn-pages walk` reports, against a count made here;
   - with the hyphenation table TABLE, the tool breaks words, and a line
     that ends inside a word is as wide as its letters plus the face's
     hyphen. It breaks words in the book's own English, and in English
@@ -337,13 +338,12 @@ def width_in(faces: dict):
     return width_of
 
 
-def body_of(chapters: dict) -> str | None:
-    """The book's body class: sans where more of its text, headings aside, is in a sans face than in a serif face
-    and in no named face together; and None while a chapter has not been imported."""
-    if any(chapter is None for chapter in chapters.values()):
-        return None
+def text_by_class(chapters: dict) -> list[int]:
+    """How many characters of the imported chapters' text, headings aside, are in each class of face."""
     count = [0] * 8
     for chapter in chapters.values():
+        if chapter is None:
+            continue
         kind, family = 0, UNSET
         for thing in chapter["things"]:
             if thing[0] == "block":
@@ -352,6 +352,16 @@ def body_of(chapters: dict) -> str | None:
                 family = thing[3] & 7
             elif thing[0] == "text" and kind != HEADING:
                 count[family] += len(thing[1])
+    return count
+
+
+def body_of(chapters: dict, enough: int) -> str | None:
+    """The book's body class: sans where more of the text of its imported chapters, headings aside, is in a sans
+    face than in a serif face and in no named face together; and None while a chapter has not been imported and the
+    others have fewer than `enough` characters in those three kinds of face."""
+    count = text_by_class(chapters)
+    if any(chapter is None for chapter in chapters.values()) and count[UNSET] + count[SERIF] + count[SANS] < enough:
+        return None
     return "sans" if count[SANS] > count[UNSET] + count[SERIF] else "serif"
 
 
@@ -653,7 +663,8 @@ def main() -> int:
         checked = set_lines = 0
         given_up = 0
         # A book whose body is serif, one whose body is sans, and one with a
-        # chapter that has not been imported, whose body class is not known.
+        # chapter that has not been imported, whose body class is known only
+        # where its imported chapters have the text that settles it.
         for name, sans, whole in (("serif", False, True), ("sans", True, True), ("part", True, False)):
             bundle = work / f"{name}.bundle"
             ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
@@ -675,19 +686,30 @@ def main() -> int:
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                        f"{wrote.stderr.decode()!r}")
-            body = body_of(chapters)
-            expect(body == (None if not whole else "sans" if sans else "serif"), f"the {name} book's body is {body}")
-
-            readers = (("serif", 26), ("sans", 20)) if name == "serif" else \
-                      (("sans", 34), ("serif", 20)) if name == "sans" else (("serif", 34),)
-            for reader, size in readers:
+            # How much text settles the body class of a book with a chapter
+            # that has not been imported is the test's own choice: one
+            # character more than the book has imported, which leaves the class
+            # unknown, and then exactly as much, which settles it. A book with
+            # every chapter imported has its class whatever is asked for.
+            counted = text_by_class(chapters)
+            counted = counted[UNSET] + counted[SERIF] + counted[SANS]
+            expect(counted > 0, f"the {name} book has no text to tell its body by")
+            readers = (("serif", 26, counted + 1), ("sans", 20, counted + 1)) if name == "serif" else \
+                      (("sans", 34, counted + 1), ("serif", 20, counted + 1)) if name == "sans" else \
+                      (("serif", 34, counted + 1), ("serif", 34, counted))
+            for reader, size, enough in readers:
+                body = body_of(chapters, enough)
+                known = whole or enough <= counted
+                expect(body == (("sans" if sans else "serif") if known else None),
+                       f"the {name} book's body is {body} where {enough} characters settle it")
                 # The test's own limits, and none at size 20.
                 limits = pages_tool.NO_LIMITS if size == 20 else pages_tool.LIMITS
                 geometry = ["--fonts", image, "--face", reader, "--size", size, "--width", PAGE[0], "--height",
-                            PAGE[1], *pages_tool.spacing(limits)]
+                            PAGE[1], "--body-after", enough, *pages_tool.spacing(limits)]
                 for number in (0, 1, 2):
                     blocks = blocks_of(chapters[number], faces, reader, size, body, limits)
-                    what = f"the {name} book read in the {reader} at {size}, chapter {number}"
+                    what = (f"the {name} book read in the {reader} at {size}, its body settled by {enough} "
+                            f"characters, chapter {number}")
                     lines = pages_tool.check_lines(what, pages_tool.lines_printed(tool, bundle, number, geometry),
                                                    blocks, width_in(faces))
                     set_lines += len(lines)

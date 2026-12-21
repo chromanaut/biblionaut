@@ -41,12 +41,47 @@ TEST(BodyClass, IsSansOnlyWhereMoreTextIsSansThanSerifAndUnnamedTogether) {
   EXPECT_EQ(BodyClassOf(TotalsOf(100, 0, 101)), BodyClass::kSans);
 }
 
-TEST(BodyClass, IsUndeterminedWhileAChapterHasNotBeenImported) {
+TEST(BodyClass, IsUndeterminedWhileAChapterHasNotBeenImportedAndTheRestHoldTooLittleTextToTell) {
   BundleTotals totals = TotalsOf(0, 0, 500);
   totals.notImported = 1;
   EXPECT_EQ(BodyClassOf(totals), BodyClass::kUndetermined);
   totals.notImported = 0;
   EXPECT_EQ(BodyClassOf(totals), BodyClass::kSans);
+}
+
+TEST(BodyClass, IsSettledByEnoughTextInASerifASansAndNoNamedFaceTogether) {
+  using bn::layout::kBodyClassCharacters;
+  // TotalsOf() adds a million characters in each of the other classes, which
+  // settle nothing.
+  for (const std::uint32_t notImported : {1U, 500U}) {
+    BundleTotals totals = TotalsOf(0, 0, kBodyClassCharacters - 1);
+    totals.notImported = notImported;
+    EXPECT_EQ(BodyClassOf(totals), BodyClass::kUndetermined);
+    totals = TotalsOf(0, 0, kBodyClassCharacters);
+    totals.notImported = notImported;
+    EXPECT_EQ(BodyClassOf(totals), BodyClass::kSans);
+    totals = TotalsOf(kBodyClassCharacters / 2, kBodyClassCharacters / 2, 0);
+    totals.notImported = notImported;
+    EXPECT_EQ(BodyClassOf(totals), BodyClass::kSerif);
+    // A title page in the face of the book's headings, and then the text.
+    totals = TotalsOf(0, kBodyClassCharacters - 20, 20);
+    totals.notImported = notImported;
+    EXPECT_EQ(BodyClassOf(totals), BodyClass::kSerif);
+  }
+}
+
+TEST(BodyClass, IsSettledByAsMuchTextAsTheCallerStates) {
+  BundleTotals totals = TotalsOf(10, 0, 20);
+  totals.notImported = 1;
+  EXPECT_EQ(BodyClassOf(totals, 31), BodyClass::kUndetermined);
+  EXPECT_EQ(BodyClassOf(totals, 30), BodyClass::kSans);
+  EXPECT_EQ(BodyClassOf(totals, 0), BodyClass::kSans);
+  // With nothing imported and nothing asked for, a book has the class of a
+  // book with no text.
+  totals = TotalsOf(0, 0, 0);
+  totals.notImported = 3;
+  EXPECT_EQ(BodyClassOf(totals, 0), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(totals), BodyClass::kUndetermined);
 }
 
 TEST(BodyClass, EachHasAName) {

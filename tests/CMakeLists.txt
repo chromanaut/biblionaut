@@ -275,6 +275,7 @@ bn_add_unit_test(reader_tests
     unit/reader/book_menu_test.cpp
     unit/reader/book_shelf_test.cpp
     unit/reader/tour_cache_test.cpp
+    unit/reader/book_viewer_body_class_test.cpp
     unit/reader/book_viewer_contents_test.cpp
     unit/reader/book_viewer_draw_ahead_test.cpp
     unit/reader/book_viewer_failures_test.cpp

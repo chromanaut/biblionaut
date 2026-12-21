@@ -36,7 +36,11 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   | sans | serif | sans | serif |
 
   The body class is the family class that most of the book's text is in (`BodyClassOf()`: sans where more of the text is in a sans face than in a serif face and in no named face together, headings left out).
-  It is undetermined while any chapter has not been imported, and meanwhile all of this text is in the role the reader chose.
+  `BodyClassOf()` counts the text of the chapters that have been imported.
+  While a chapter has not been imported, the class is undetermined until the imported chapters hold 5,000 characters in those three kinds of face (`kBodyClassCharacters`), and meanwhile all of this text is in the role the reader chose.
+  A book often sets its title page and its contents page in the face of its headings, and that much text keeps those pages from deciding the class.
+  A class that the count gives before every chapter is imported can still change: a book whose body is serif can open with a long part in a sans.
+  The caller reads the class again as chapters are imported, as the [book viewer](book-viewer.md) does.
   Text in a monospace face is in the monospace face.
   Text in a face drawn to imitate handwriting is in the role the reader chose, with italic and upright swapped.
   Text in a face that nothing is known about is in the role the reader chose.

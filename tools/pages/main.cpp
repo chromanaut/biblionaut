@@ -149,6 +149,10 @@ void PrintUsage(const char* program) {
                "                      with --fonts (default: serif)\n"
                "  --size N            the text size in pixels, with --fonts; the tool uses the\n"
                "                      nearest size that the image has (default: 30)\n"
+               "  --body-after N      how many characters of imported text settle the body\n"
+               "                      class of a book with a chapter that has not been\n"
+               "                      imported, with --fonts (default: the reader's,\n"
+               "                      layout::kBodyClassCharacters)\n"
                "  --spacing M,I,S,L,X,W,T\n"
                "                      the limits on a book's spacing, each in thousandths or\n"
                "                      none: a margin, of the page's width; an indent, of the\n"
@@ -237,6 +241,7 @@ struct Options {
   std::string fontsPath;
   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif;
   std::uint16_t size = 30;
+  std::uint64_t bodyAfter = bn::layout::kBodyClassCharacters;
   bn::layout::Justification justification = bn::layout::Justification::kAsTheBook;
   bn::layout::HyphenGaps raggedHyphens = bn::layout::kRaggedHyphens;
   bn::layout::HyphenGaps justifiedHyphens = bn::layout::kJustifiedHyphens;
@@ -351,6 +356,8 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.kind = arguments[++i] == "sans" ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
     } else if (argument == "--size" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.size = static_cast<std::uint16_t>(number);
+    } else if (argument == "--body-after" && hasValue && Number(arguments[++i], 1000000000, number)) {
+      options.bodyAfter = number;
     } else if (argument == "--spacing" && hasValue) {
       if (!Limits(arguments[++i], options.spacing)) {
         return false;
@@ -430,7 +437,7 @@ class Setting {
       std::fprintf(stderr, "error: %s: %s\n", options.fontsPath.c_str(), bn::draw::FontStatusName(status));
       return;
     }
-    body_ = bn::layout::BodyClassOf(totals);
+    body_ = bn::layout::BodyClassOf(totals, options.bodyAfter);
     // The page's width is given in the measure's unit, as it is for the
     // made-up face.
     const bn::layout::ReadingChoices choices{

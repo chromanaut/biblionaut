@@ -21,6 +21,8 @@ The viewer also handles turns that lead beyond the book, using the same skipped 
 The route translates each turn into a [finder goal](page-finder.md).
 A note ends its chapter, so Down starts the next chapter.
 For Up, [page history](page-history.md) can repeat the original layout of a page the panel showed.
+When the viewer tries a new body class, the route bypasses history and asks the finder to fill the previous page up to the current page's start.
+This preserves history if the viewer rejects the new layout.
 Normal turns clear the pending route when the page reaches the panel and keep the history.
 Opening another book or changing the layout clears the history too.
 

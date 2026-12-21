@@ -118,6 +118,7 @@ The table declares its language, and the tool breaks a run's words with it only 
 `--default-language` sets the language that the tool assumes for a book that names none, as the application's default language does on a device; without it, the tool uses the table's language.
 `--fonts` names a fonts image to lay out the text in, the output of `bn-font build`.
 With it, `--face serif` or `--face sans` sets the kind of face that the tool lays out the book's own text in, and `--size` sets the size in pixels; the tool uses the nearest size the image has.
+`--body-after N`, with `--fonts`, sets how many characters of imported text settle the body class of a book with a chapter that has not been imported; without it, the tool uses the reader's figure ([The face setting](face-setting.md)).
 `--spacing M,I,S,L,X,W,T` sets the limits on a book's spacing, in the made-up face and in an image's faces alike.
 Each limit is a number of thousandths, or `none`:
 
@@ -405,6 +406,7 @@ Its second calculation covers:
   The text uses only letters that no face of the image kerns or joins, which the test checks first.
 - What each block's record amounts to in pixels at the reader's text size, and the pages chosen by adding up the lines' heights.
 - A book whose body is serif, one whose body is sans, and one with a chapter that has not been imported, each read in the serif and in the sans at three sizes; and the body class that `walk` reports, against a count made in the test.
+  The test lays out the book with a chapter that has not been imported twice: with `--body-after` one character above the text that the book has imported, where the class is undetermined, and with exactly that much, where the class is known.
 - Words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters plus the face's hyphen.
   The tool breaks words in the book's own English, and in English written as another country's English or by its three-letter code, and does not break them in German or in Middle English, which the table is not for.
 - With `--image`, a page of plain paragraphs drawn for the X4 at two margins and for the X3, T5, A4 and A4 Lite, and read back from the PNG with Python's `zlib`.

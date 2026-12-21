@@ -23,8 +23,10 @@ PageRoute::Decision PageRoute::Pending(Asked asked, Progress progress, bool from
 }
 
 PageRoute::Leg PageRoute::Previous(Page page) const noexcept {
-  if (const auto before = history_.Before(page.chapter, page.first)) {
-    return {.goal = *before, .asked = Asked::kPreviousPage, .asShown = true};
+  if (page.sameLayout) {
+    if (const auto before = history_.Before(page.chapter, page.first)) {
+      return {.goal = *before, .asked = Asked::kPreviousPage, .asShown = true};
+    }
   }
   // Before the first chapter, the finder recognizes the out-of-range goal.
   // A refused chapter has a note at its start. A cut-short chapter has its

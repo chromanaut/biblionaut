@@ -21,7 +21,7 @@ namespace bn::layout {
 
 // The family class that most of a book's text is in.
 enum class BodyClass : std::uint8_t {
-  kUndetermined = 0,  // Some chapter has not been imported yet.
+  kUndetermined = 0,  // Too little of the book's text has been imported to tell.
   kSerif,
   kSans,
 };
@@ -29,11 +29,21 @@ enum class BodyClass : std::uint8_t {
 // "undetermined", "serif" or "sans".
 const char* BodyClassName(BodyClass body) noexcept;
 
-// The body class of a book whose chapters add up to `totals`: sans where more
-// of its text is in a sans face than in a serif face and in no named face
-// together, and otherwise serif, as for a book with no text. Undetermined while
-// any chapter has not been imported.
-BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
+// How much text settles a book's body class while some of its chapters have not
+// been imported: this many characters, counted as a bundle counts text by
+// family class (epub::BundleTotals::classCharacters), in a serif face, a sans
+// face and no named face together. Less than this can be a title page set in
+// the face of the book's headings, which says nothing about the book's text.
+inline constexpr std::uint64_t kBodyClassCharacters = 5000;
+
+// The body class of a book whose imported chapters add up to `totals`: sans
+// where more of their text is in a sans face than in a serif face and in no
+// named face together, and otherwise serif, as for a book with no text.
+// Undetermined while a chapter has not been imported and the imported chapters
+// have fewer than `enough` characters of such text. So the class of a book
+// that is still being imported can change as more of its chapters are
+// imported; the class of a book with every chapter imported cannot.
+BodyClass BodyClassOf(const epub::BundleTotals& totals, std::uint64_t enough = kBodyClassCharacters) noexcept;
 
 // How the reader wants lines aligned where a book aligns them to the start side
 // or justifies them.

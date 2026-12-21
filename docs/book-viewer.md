@@ -296,6 +296,21 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a pending page, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
 - **The viewer imports chapters ahead** while the reader reads the page shown, every chapter that has not been imported, so that the reader seldom waits for an import ([Importing ahead](#importing-ahead)).
+- **The viewer lays out a book's text by the book's body class**, which decides the faces of text that the book sets in a serif or a sans ([The face setting](face-setting.md)).
+  The bundle's counts give the class when the viewer opens the book, and a book with too little text imported has none yet: all its text is then in the typeface that the reader chose.
+  A chapter that the viewer imports at a press contributes to the class before the viewer lays out its first page.
+  Background imports update the bundle totals while the page on the panel, its layout and its count stay together.
+  The viewer checks the latest totals when it can change faces, once the importer has returned any memory it borrowed.
+  Several imports can change the class and change it back without any work on the count.
+  On Down, the viewer can change faces if the next page starts at the beginning of a block (`page_.next.into == 0`).
+  On Up, the current page must start at a block boundary instead.
+  The viewer then fills the previous page upward, since replaying an earlier page in different faces could change where it ends.
+  In either direction the viewer checks that the pages meet at exactly the requested place, and retries in the old faces if they overlap or leave a gap.
+  A chapter jump, a contents selection or a reflow such as a change of text size can use the new class immediately.
+  When the viewer tries the new faces it discards pages prepared in the old ones but keeps the page history until it accepts the new layout.
+  It then clears the history, switches to the [pagination key](pagination-key.md) for those faces and looks for a matching saved count before counting again.
+  A press that reverses the turn before the panel refreshes restores the class of the page still on the panel.
+  It logs the change (`book: its body serif: the viewer lays its text out by that`).
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
@@ -838,6 +853,7 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer, th
 - `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn and written ahead;
 - `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;
 - `book_viewer_import_ahead_test.cpp`: chapters imported ahead;
+- `book_viewer_body_class_test.cpp`: the body class of a book that the viewer is still importing;
 - `book_viewer_failures_test.cpp`: a card or a panel that fails;
 - `book_viewer_settings_test.cpp`: the settings, the light, its warmth and the vibration;
 - `book_viewer_sleep_test.cpp`: the screen for sleep.
@@ -902,7 +918,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - going through the rest of the book from a chapter in its middle, the viewer imports the chapters after it and then those before it, nearest first, with the EPUB opened once, then has nothing more to do, and Down and Up reach those chapters with no import at the press;
 - without PSRAM, Down while the importer has written part of the chapter into the bundle shows the page written ahead, the import continues at the next rest, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
 - without PSRAM, Down shows the small pictures among the words on a page kept during import and logs their status and preparation time once;
-- without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead;
+- without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead when the layout stays the same;
 - with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
 - without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
 - after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
@@ -917,6 +933,19 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - with the importer beside the viewer's memory, opening the library abandons a paused import ahead, and the first book's bundle counts nothing that the importer wrote;
 - with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;
 - on a tour, the viewer imports the rest of the book before the tour's first page turn, with the EPUB opened once.
+
+The body class tests use chapters with sans openings and a font image whose different letter widths change the line breaks.
+They check the following behavior.
+
+- The viewer uses the reader's face while it has too little text to identify the body class.
+- A chapter imported at a press can settle the class for its own first page.
+- An import ahead leaves the page on the panel alone, even when the viewer lends the importer its memory.
+- A press immediately after the import can use the new class.
+- Down and Up preserve the text at a page break inside a paragraph and adopt the new class at a block boundary.
+- After Down adopts the new class, Up fills the previous page anew, and that page ends where the page on the panel begins.
+- If a table row fits on one page in the new faces, the viewer retries a turn inside it in the original faces.
+- A reversal keeps the displayed page and its layout, and changing the text size applies the new class immediately.
+- The viewer reuses saved counts, fills gaps in a sparse count using the matching layout and avoids recounting for intermediate classes during import.
 
 The tests of pages up check that:
 

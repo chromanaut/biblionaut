@@ -1,0 +1,111 @@
+#include "trace/slow_turns.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <ostream>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include "hw/trace_ids.h"
+#include "reader/trace_ids.h"
+#include "trace/names.h"
+
+namespace bn::trace_tool {
+namespace {
+
+// These measure elapsed time from an earlier request, sometimes across
+// several turns. They cannot identify which operation occupied the loop.
+bool Latency(core::SpanId id) {
+  return id == reader::kSpanPressToRefresh || id == reader::kSpanPressToShown || id == reader::kSpanPressToSleep ||
+         id == reader::kSpanAskedToRefresh || id == reader::kSpanAskedToShown || id == hw::kSpanButtonPress ||
+         id == hw::kSpanButtonRelease;
+}
+
+struct Edge {
+  std::uint64_t time;
+  std::size_t index;
+  bool start;
+};
+
+}  // namespace
+
+void SlowTurns::Add(const Event& event, std::ostream& out) {
+  if (event.boot != boot_) {
+    boot_ = event.boot;
+    spans_.clear();
+    incomplete_ = false;
+  }
+  if (event.kind == EventKind::kDropped) {
+    incomplete_ = true;
+  }
+  if (event.kind != EventKind::kSpan) {
+    return;
+  }
+  if (event.id == reader::kSpanAppTurn) {
+    seen_ = true;
+    if (event.durationUs > thresholdUs_) {
+      Report(event, out);
+    }
+    spans_.clear();
+    incomplete_ = false;
+    return;
+  }
+  // A live capture at lower trace levels may never send an app_turn.
+  constexpr std::size_t kMaxSpans = 4096;
+  if (event.durationUs != 0 && !Latency(event.id)) {
+    if (spans_.size() == kMaxSpans) {
+      incomplete_ = true;
+    } else {
+      spans_.push_back({event.timeUs, event.durationUs, event.id, event.task});
+    }
+  }
+}
+
+void SlowTurns::Report(const Event& turn, std::ostream& out) const {
+  std::vector<Edge> edges;
+  for (std::size_t i = 0; i < spans_.size(); ++i) {
+    const Span& span = spans_.at(i);
+    if (span.task == turn.task && span.start >= turn.timeUs &&
+        span.start + span.duration <= turn.timeUs + turn.durationUs) {
+      edges.push_back({span.start, i, true});
+      edges.push_back({span.start + span.duration, i, false});
+    }
+  }
+  std::ranges::sort(edges, {}, &Edge::time);
+
+  // Charge each interval once to the shortest active span. Nested work
+  // then belongs to the inner call. Equal lengths use completion order.
+  std::set<std::pair<std::uint64_t, std::size_t>> active;
+  std::map<core::SpanId, std::uint64_t> times;
+  std::uint64_t last = turn.timeUs;
+  std::uint64_t other = turn.durationUs;
+  for (const Edge& edge : edges) {
+    if (!active.empty() && edge.time > last) {
+      times[spans_.at(active.begin()->second).id] += edge.time - last;
+      other -= edge.time - last;
+    }
+    const auto key = std::pair{spans_.at(edge.index).duration, edge.index};
+    if (edge.start) {
+      active.insert(key);
+    } else {
+      active.erase(key);
+    }
+    last = edge.time;
+  }
+
+  out << "boot=" << boot_ << " start_us=" << turn.timeUs << " turn_us=" << turn.durationUs << " screen_us=" << turn.arg
+      << " other_us=" << other;
+  if (incomplete_) {
+    out << " incomplete";
+  }
+  for (const auto& [id, duration] : times) {
+    const auto info = Describe(id);
+    out << " " << info.part << '/' << info.name << "=" << duration;
+  }
+  out << '\n';
+}
+
+}  // namespace bn::trace_tool

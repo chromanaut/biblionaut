@@ -8,6 +8,7 @@ add_library(bn_trace_tool STATIC
   memory_summary.cpp
   names.cpp
   output.cpp
+  slow_turns.cpp
   summary.cpp)
 # Each operating system reads the device's serial line with its own code.
 if(WIN32)

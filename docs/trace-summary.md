@@ -15,7 +15,7 @@ Both counts include durations over 20 ms.
 At [trace level 3](turn-timing.md), compare `reader/app_turn` with `reader/screen_tick`, derived from its screen time.
 Check the [viewer spans](viewer-work-timing.md) for long operations.
 A turn can include several spans, and the longest screen time and longest turn can occur on different turns.
-Use the timeline to match them up.
+Use [`--slow-turns`](slow-turns.md) or the timeline to match them up.
 
 The summary replaces the event listing, even with `--quiet`.
 It ignores instants, text and metrics and retains a count for each distinct duration until the boot ends.

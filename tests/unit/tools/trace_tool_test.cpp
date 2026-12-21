@@ -33,6 +33,7 @@
 #include "trace/memory_summary.h"
 #include "trace/names.h"
 #include "trace/output.h"
+#include "trace/slow_turns.h"
 #include "trace/summary.h"
 #include "trace_fakes.h"
 
@@ -772,6 +773,74 @@ TEST(MemorySummary, RejectsMalformedReadingsAndNeverPairsAcrossBootsOrLoss) {
   EXPECT_TRUE(out.str().contains("unpaired=1\nboot=1 heap samples=2 min_free=0"));
   EXPECT_TRUE(out.str().ends_with("unpaired=2\n"));
   EXPECT_FALSE(out.str().contains("free_delta="));
+}
+
+TEST(SlowTurns, ChargesNestedReadsAndPanelWritesOnlyOnceOnTheLoopTask) {
+  Device<> device;
+  device.stream.SendHello("test");
+  device.Span(bn::reader::kSpanAppTurn, 0, 5000);
+  device.Span(bn::reader::kSpanViewerSeek, 4900, 200);
+  device.Span(bn::hw::kSpanSdRead, 5500, 1000);
+  device.Span(bn::hw::kSpanSdRead, 6500, 500);
+  device.trace.sync.task = 2;
+  device.Span(bn::hw::kSpanRefreshFull, 6900, 200);
+  device.trace.sync.task = 0;
+  device.Span(bn::reader::kSpanViewerPage, 5200, 3800);
+  device.Span(bn::hw::kSpanPanelWrite, 9100, 600);
+  device.Span(bn::reader::kSpanViewerPanel, 9000, 1000);
+  device.Span(bn::reader::kSpanPressToShown, 5000, 5100);
+  device.PumpAll();
+  device.Span(bn::reader::kSpanAppTurn, 5000, 6000, 5200);
+  device.PumpAll();
+  bn::trace_tool::SlowTurns slow(5000);
+  std::ostringstream out;
+  for (const auto& event : Decode(device.sink.received)) {
+    slow.Add(event, out);
+  }
+  EXPECT_TRUE(slow.Seen());
+  EXPECT_EQ(out.str(),
+            "boot=1 start_us=5000 turn_us=6000 screen_us=5200 other_us=1200 "
+            "hw/panel_write=600 hw/sd_read=1500 reader/viewer_page=2300 reader/viewer_panel=400\n");
+}
+
+TEST(SlowTurns, SeparatesBootsAndMarksIncompleteTurns) {
+  bn::trace_tool::SlowTurns slow(0);
+  std::ostringstream out;
+  Event event;
+  event.kind = EventKind::kSpan;
+  event.durationUs = 8;
+  event.id = bn::reader::kSpanViewerDraw;
+  slow.Add(event, out);
+  EXPECT_FALSE(slow.Seen());
+  event.boot = 1;
+  event.kind = EventKind::kDropped;
+  slow.Add(event, out);
+  event.kind = EventKind::kSpan;
+  event.id = bn::reader::kSpanAppTurn;
+  slow.Add(event, out);
+  event.timeUs = 8;
+  slow.Add(event, out);
+  EXPECT_EQ(out.str(),
+            "boot=1 start_us=0 turn_us=8 screen_us=0 other_us=8 incomplete\n"
+            "boot=1 start_us=8 turn_us=8 screen_us=0 other_us=8\n");
+}
+
+TEST(SlowTurns, ResolvesPartialOverlapAndEqualDurationsInCompletionOrder) {
+  bn::trace_tool::SlowTurns slow(0);
+  std::ostringstream out;
+  Event event;
+  event.kind = EventKind::kSpan;
+  event.durationUs = 7;
+  event.id = bn::hw::kSpanSdRead;
+  slow.Add(event, out);
+  event.timeUs = 3;
+  event.id = bn::reader::kSpanViewerDraw;
+  slow.Add(event, out);
+  event.timeUs = 0;
+  event.durationUs = 10;
+  event.id = bn::reader::kSpanAppTurn;
+  slow.Add(event, out);
+  EXPECT_EQ(out.str(), "boot=0 start_us=0 turn_us=10 screen_us=0 other_us=0 hw/sd_read=7 reader/viewer_draw=3\n");
 }
 
 TEST(TimingSummary, CountsRepeatedDurationsAndUsesNearestRanksPerSpan) {

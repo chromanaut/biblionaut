@@ -75,6 +75,8 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 [Summarizing page memory](trace-memory.md) compares heap readings before and after imports.
 
+[Finding slow application turns](slow-turns.md) shows how to account for nested operations in a single turn.
+
 ## Crash reports
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.

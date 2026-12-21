@@ -247,6 +247,22 @@ bool There(PictureCache& cache, const PictureKey& key) {
   return ReadBack(cache, key, read) == PictureCacheStatus::kOk;
 }
 
+TEST(PictureCache, DiscardingOneSourceLeavesLaterCollisionsReadable) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  const auto keys = KeysOfOneHome(Key(), 3);
+  ASSERT_EQ(keys.size(), 3U);
+  Keep(made.cache, keys[0], RowsFor(keys[0]));
+  Keep(made.cache, keys[1], RowsFor(keys[1]));
+  ASSERT_EQ(made.cache.DiscardSources(keys[0].source, keys[0].source), PictureCacheStatus::kOk);
+  EXPECT_FALSE(There(made.cache, keys[0]));
+  EXPECT_TRUE(There(made.cache, keys[1]));
+  Keep(made.cache, keys[2], RowsFor(keys[2]));
+  EXPECT_TRUE(There(made.cache, keys[1]));
+  EXPECT_TRUE(There(made.cache, keys[2]));
+}
+
 TEST(PictureCache, KeepsEveryPictureWithOneHomeWhilePlacesRemain) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

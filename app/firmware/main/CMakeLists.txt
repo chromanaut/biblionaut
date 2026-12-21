@@ -6,7 +6,7 @@
 # project's options are known, and every firmware has those three anyway.
 idf_component_register(
   SRCS "app_main.cpp"
-  PRIV_REQUIRES bn_hw esp_partition esp_rom esp_system esp_timer freertos spi_flash)
+  PRIV_REQUIRES bn_hw esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos spi_flash)
 
 # The project defines bn_checks, bn_reader, bn_core and bn_core_runtime after
 # it registers the components. CMake resolves the names when it generates
@@ -170,6 +170,7 @@ if(BN_BOOK_VIEWER)
                   "Configure with -DBN_BOOK_VIEWER=OFF for a normal build.")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_VIEWER=1)
   if(BN_BOOK_TOUR)
+    target_sources(${COMPONENT_LIB} PRIVATE tour_command.cpp)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_TOUR=1)
   endif()
   if(NOT BN_BOOK_MARGIN STREQUAL "")

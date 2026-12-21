@@ -205,6 +205,11 @@ class PictureCache {
   // its header, so a later search finds it damaged.
   void Close() noexcept;
 
+  // Discards every cached size and orientation whose source is in the
+  // inclusive range. Requires a gather buffer. Leaves other keys reachable
+  // even if they were stored after one of these files in a collision.
+  [[nodiscard]] PictureCacheStatus DiscardSources(std::uint64_t first, std::uint64_t last) noexcept;
+
  private:
   enum class Mode : std::uint8_t { kNone, kWriting, kReading };
 

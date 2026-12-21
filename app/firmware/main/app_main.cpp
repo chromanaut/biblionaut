@@ -28,6 +28,7 @@
 #include "reader/shell.h"
 #include "reader/text_viewer.h"
 #include "reader/viewers.h"
+#include "tour_command.h"
 #include "window_check.h"
 
 namespace {
@@ -118,6 +119,11 @@ extern "C" void app_main() {
   bn::firmware::RunWindowCheck();
   bn::firmware::RunGrayCheck();
 
+#ifdef BN_BOOK_TOUR
+  if (bn::firmware::RunTourCommand()) {
+    return;
+  }
+#endif
   static bn::reader::App app(bn::app::DefaultServices());
 #ifdef BN_PLANE_CHECK
   esp_rom_printf("Plane check build: the firmware reads back the panel's planes whenever the panel becomes idle.\n");

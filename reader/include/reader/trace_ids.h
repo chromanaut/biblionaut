@@ -107,7 +107,12 @@
   X(41, kSpanViewerContents, "viewer_contents", "")                            \
   X(42, kSpanViewerMemory, "viewer_memory", "")                                \
   X(43, kSpanViewerLoadCount, "viewer_load_count", "")                         \
-  X(44, kSpanViewerSaveCount, "viewer_save_count", "")
+  X(44, kSpanViewerSaveCount, "viewer_save_count", "")                         \
+  X(45, kSpanPageIndexValidate, "page_index_validate", "")                     \
+  X(46, kSpanPageIndexOpenRead, "page_index_open_read", "")                    \
+  X(47, kSpanPageIndexOpenUpdate, "page_index_open_update", "")                \
+  X(48, kSpanPageIndexMakeDirectories, "page_index_make_directories", "")      \
+  X(49, kSpanPageIndexCreate, "page_index_create", "")
 
 namespace bn::reader {
 

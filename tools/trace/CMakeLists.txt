@@ -5,6 +5,7 @@
 add_library(bn_trace_tool STATIC
   decoder.cpp
   input.cpp
+  memory_summary.cpp
   names.cpp
   output.cpp
   summary.cpp)

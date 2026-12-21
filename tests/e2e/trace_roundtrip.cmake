@@ -61,6 +61,16 @@ if(NOT result EQUAL 0 OR NOT summary MATCHES "=== boot 1 timings ===" OR
   message(FATAL_ERROR "bn-trace did not summarize the captured spans correctly: ${summary}")
 endif()
 
+# The desktop has no heap probe. Keep the sample count distinct from zero bytes free.
+execute_process(
+  COMMAND "${TOOL}" "${capture}" --memory-summary
+  RESULT_VARIABLE result
+  OUTPUT_VARIABLE memory
+  ERROR_VARIABLE diagnostic)
+if(NOT result EQUAL 0 OR NOT memory STREQUAL "" OR NOT diagnostic MATCHES "No page memory samples")
+  message(FATAL_ERROR "unexpected desktop memory report: ${memory} ${diagnostic}")
+endif()
+
 # One picture for each refresh: the first picture of the test pattern, and
 # the one the button press moved on to. Each is a PNG of the panel's size,
 # one bit per pixel. (Signature, then the header chunk: width 800, height

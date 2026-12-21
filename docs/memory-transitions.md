@@ -15,6 +15,7 @@ Build the matching host tool with `cmake --build --preset host-release --target 
 Use `bn-trace --save cycle.bin` to record the device, then stop with Ctrl-C.
 Use `--no-reset` to attach to a running device.
 Decode with `bn-trace cycle.bin --out cycle.json`.
+Run [`bn-trace cycle.bin --memory-summary`](trace-memory.md) to compare releases with restorations.
 Keep the original capture with the firmware revision, device, card, fonts, settings and book versions.
 
 Each `book: memory` line identifies the point, the heap (`heap` or `psram`) and three byte counts.

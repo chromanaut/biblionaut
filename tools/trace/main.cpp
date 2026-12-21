@@ -12,6 +12,7 @@
 
 #include "trace/decoder.h"
 #include "trace/input.h"
+#include "trace/memory_summary.h"
 #include "trace/output.h"
 #include "trace/summary.h"
 
@@ -37,6 +38,7 @@ void PrintUsage(const char* program) {
                "  -s, --save FILE   also write the bytes it reads, unchanged, to FILE\n"
                "  -q, --quiet       do not print the events\n"
                "      --summary     print a timing table per boot in place of events\n"
+               "      --memory-summary  report page memory changes and heap minima per boot\n"
                "      --seconds N   stop after N seconds\n"
                "      --no-reset    do not restart a serial device before reading it\n",
                program);
@@ -48,6 +50,7 @@ struct Options {
   std::string save;
   bool quiet = false;
   bool summary = false;
+  bool memorySummary = false;
   bool reset = true;
   double seconds = 0;  // 0: no limit.
 };
@@ -65,6 +68,8 @@ bool ParseOptions(int argc, char** argv, Options& options) {
       options.quiet = true;
     } else if (argument == "--summary") {
       options.summary = true;
+    } else if (argument == "--memory-summary") {
+      options.memorySummary = true;
     } else if (argument == "--no-reset") {
       options.reset = false;
     } else if (argument == "--seconds" && hasValue) {
@@ -140,11 +145,16 @@ int main(int argc, char** argv) {
   bn::trace_tool::StreamDecoder decoder;
   bn::trace_tool::PerfettoWriter timeline;
   bn::trace_tool::TimingSummary summary;
+  bn::trace_tool::MemorySummary memory;
   const auto show = [&](const std::vector<bn::trace_tool::Event>& events) {
     for (const bn::trace_tool::Event& event : events) {
       if (options.summary) {
         summary.Add(event, std::cout);
-      } else if (!options.quiet) {
+      }
+      if (options.memorySummary) {
+        memory.Add(event, std::cout);
+      }
+      if (!options.quiet && !options.summary && !options.memorySummary) {
         std::puts(bn::trace_tool::FormatEvent(event).c_str());
       }
       if (!options.out.empty()) {
@@ -196,6 +206,12 @@ int main(int argc, char** argv) {
   // there is.
   show(bootFilter.GiveUp());
   summary.Finish(std::cout);
+  if (options.memorySummary) {
+    memory.Finish(std::cout);
+    if (!memory.Seen()) {
+      std::fprintf(stderr, "No page memory samples. Use a level 3 capture from a device with a heap probe.\n");
+    }
+  }
 
   if (!options.out.empty()) {
     std::ofstream out(options.out);

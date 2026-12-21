@@ -30,6 +30,7 @@
 #include "temp_folder.h"
 #include "trace/decoder.h"
 #include "trace/input.h"
+#include "trace/memory_summary.h"
 #include "trace/names.h"
 #include "trace/output.h"
 #include "trace/summary.h"
@@ -715,6 +716,62 @@ TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndAHelloFromAnOlderProtocol) {
   EXPECT_EQ(events[4].text, "odd");
   EXPECT_EQ(events[4].cause, bn::core::StartCause::kUnknown);
   EXPECT_EQ(decoder.Stats().unsupportedFrames, 0u);
+}
+
+TEST(MemorySummary, ComparesRestoredHeapsWithTheFirstReleaseEvenAfterARetry) {
+  Device<> device;
+  device.stream.SendHello("test");
+  device.stream.SendText("book: memory before_release_pages heap free=100 largest=50 low=90");
+  device.stream.SendText("book: memory before_release_pages psram free=500 largest=450 low=300");
+  device.stream.SendText("book: memory importer_failed heap free=220 largest=130 low=80");
+  device.stream.SendText("book: memory before_release_all heap free=220 largest=130 low=80");
+  device.trace.clock.now = 123;
+  device.stream.SendText("book: memory restored heap free=95 largest=40 low=70");
+  device.stream.SendText("book: memory restored psram free=510 largest=460 low=300");
+  device.stream.SendText("book: memory before_release_pages heap free=95 largest=40 low=70");
+  device.stream.SendText("book: memory retry_failed heap free=125 largest=70 low=60");
+  device.stream.SendText("book: memory restore_failed heap free=86 largest=30 low=55");
+  StreamDecoder decoder;
+  bn::trace_tool::MemorySummary summary;
+  std::ostringstream out;
+  for (const auto& event : Decode(device.sink.received, decoder)) {
+    summary.Add(event, out);
+  }
+  summary.Finish(out);
+  EXPECT_TRUE(summary.Seen());
+  EXPECT_EQ(out.str(),
+            "boot=1 heap restored_us=123 free=95 largest=40 free_delta=-5 largest_delta=-10\n"
+            "boot=1 psram restored_us=123 free=510 largest=460 free_delta=10 largest_delta=10\n"
+            "boot=1 heap samples=7 min_free=86 min_largest=30 low=55 restored=1 allocation_failures=2 "
+            "restore_failures=1 unpaired=0\n"
+            "boot=1 psram samples=2 min_free=500 min_largest=450 low=300 restored=1 allocation_failures=0 "
+            "restore_failures=0 unpaired=0\n");
+}
+
+TEST(MemorySummary, RejectsMalformedReadingsAndNeverPairsAcrossBootsOrLoss) {
+  bn::trace_tool::MemorySummary summary;
+  std::ostringstream out;
+  Event event;
+  event.kind = EventKind::kText;
+  event.text = "book: memory restored heap free=4294967296 largest=20 low=10";
+  summary.Add(event, out);
+  event.text = "book: memory restored heap free=10 largest=3 low=1x";
+  summary.Add(event, out);
+  EXPECT_FALSE(summary.Seen());
+  event.text = "book: memory before_release_all heap free=30 largest=20 low=10";
+  summary.Add(event, out);
+  event.boot = 1;
+  summary.Add(event, out);
+  event.kind = EventKind::kDropped;
+  summary.Add(event, out);
+  event.kind = EventKind::kText;
+  event.text = "book: memory restored heap free=0 largest=0 low=0";
+  summary.Add(event, out);
+  summary.Finish(out);
+  EXPECT_TRUE(out.str().starts_with("boot=0 heap samples=1 min_free=30"));
+  EXPECT_TRUE(out.str().contains("unpaired=1\nboot=1 heap samples=2 min_free=0"));
+  EXPECT_TRUE(out.str().ends_with("unpaired=2\n"));
+  EXPECT_FALSE(out.str().contains("free_delta="));
 }
 
 TEST(TimingSummary, CountsRepeatedDurationsAndUsesNearestRanksPerSpan) {

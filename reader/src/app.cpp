@@ -235,6 +235,15 @@ void App::Tick() noexcept {
   core::InputEvent event{};
   for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(event); ++count) {
     usedAtUs_ = now;
+#if BN_TRACE_LEVEL >= 3
+    // The port timestamps input independently of this loop. A response
+    // starts at the same timestamp even if a busy turn delayed dispatch.
+    if (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold) {
+      const auto id = event.kind == core::InputEventKind::kPress ? kSpanPressToDispatch : kSpanHoldToDispatch;
+      BN_TRACE_SPAN_SINCE(id, static_cast<std::uint32_t>(event.timeUs),
+                          std::uint32_t{std::to_underlying(event.button)});
+    }
+#endif
     if (event.button == core::Button::kPower &&
         (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
       OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);

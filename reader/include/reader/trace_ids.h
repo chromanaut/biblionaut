@@ -112,7 +112,9 @@
   X(46, kSpanPageIndexOpenRead, "page_index_open_read", "")                    \
   X(47, kSpanPageIndexOpenUpdate, "page_index_open_update", "")                \
   X(48, kSpanPageIndexMakeDirectories, "page_index_make_directories", "")      \
-  X(49, kSpanPageIndexCreate, "page_index_create", "")
+  X(49, kSpanPageIndexCreate, "page_index_create", "")                         \
+  X(50, kSpanPressToDispatch, "press_to_dispatch", "button")                   \
+  X(51, kSpanHoldToDispatch, "hold_to_dispatch", "button")
 
 namespace bn::reader {
 

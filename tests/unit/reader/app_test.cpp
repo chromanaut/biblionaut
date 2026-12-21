@@ -389,6 +389,28 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   EXPECT_EQ(passes, 3);
 }
 
+TEST(App, TimesQueuedButtonPressesAndHoldsOnlyAtLevelThree) {
+  AppFixture fixture;
+  fixture.app.Start();
+  fixture.input.PressAndHold(bn::core::Button::kDown, fixture.clock.now);
+  fixture.clock.now += bn::core::kHoldUs + 1'000;
+  fixture.app.Tick();
+  fixture.app.Flush();
+  int presses = 0;
+  int holds = 0;
+  for (const auto& [id, arg] : fixture.TraceRecords()) {
+    if (id == std::to_underlying(bn::reader::kSpanPressToDispatch)) {
+      ++presses;
+      EXPECT_EQ(arg, std::to_underlying(bn::core::Button::kDown));
+    }
+    if (id == std::to_underlying(bn::reader::kSpanHoldToDispatch)) {
+      ++holds;
+    }
+  }
+  EXPECT_EQ(presses, BN_TRACE_LEVEL >= 3 ? 1 : 0);
+  EXPECT_EQ(holds, BN_TRACE_LEVEL >= 3 ? 1 : 0);
+}
+
 TEST(App, StepsThroughTheTestPatternAtATouchAsAtTheButtonItStandsFor) {
   AppFixture fixture;
   fixture.display.present = true;

@@ -498,6 +498,11 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
 endif()
 
 if(Python3_Interpreter_FOUND)
+  # Check workload analysis on synthetic traces. Real book timings are opt-in.
+  add_test(
+    NAME e2e.ReaderWorkloads
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/reader_workloads.py)
+
   # tools/check-docs.py, which requires one sentence per line in the
   # documents and a full list of them in README.md and CLAUDE.md, on files
   # the test writes.

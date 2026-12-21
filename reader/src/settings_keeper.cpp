@@ -5,6 +5,7 @@
 #include <expected>
 #include <optional>
 
+#include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "layout/reading_choices.h"
@@ -16,9 +17,12 @@
 namespace bn::reader {
 
 void SettingsKeeper::ForgetCard() noexcept {
-  saved_.reset();
+  latest_.reset();
+  retry_ = false;
+  limitedSize_.reset();
   margin_.reset();
   light_.reset();
+  lightOn_.reset();
   warmth_.reset();
   vibration_.reset();
   sleepScreen_ = SleepScreen::kCover;
@@ -41,12 +45,16 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
     return std::nullopt;
   }
   known_ = true;
-  saved_ = *read;
+  latest_ = *read;
+  retry_ = false;
+  limitedSize_.reset();
   sleepScreen_ = read->sleepScreen;
   margin_ = read->margin;
   light_ = read->light;
+  lightOn_ = read->lightOn;
   warmth_ = read->warmth;
   vibration_ = read->vibration;
+  SetLightAsKept();
   line.Text("book: its settings are read: size ")
       .Number(std::size_t{read->sizeStep} + 1)
       .Text(" of the image's, the ")
@@ -60,6 +68,9 @@ std::optional<ReaderSettings> SettingsKeeper::Read() noexcept {
   }
   if (read->light) {
     line.Text("; the light at ").Number(*read->light);
+  }
+  if (read->lightOn && !*read->lightOn) {
+    line.Text(read->light ? ", switched off" : "; the light switched off");
   }
   if (read->warmth) {
     line.Text("; the light's warmth at ").Number(*read->warmth);
@@ -78,7 +89,46 @@ void SettingsKeeper::ChooseSleepScreen(SleepScreen screen) noexcept {
 
 void SettingsKeeper::ChooseLight(std::uint8_t position) noexcept {
   light_ = position;
+  if (lightOn_) {
+    lightOn_ = position != 0;
+  }
   known_ = true;
+}
+
+void SettingsKeeper::SetLightAsKept() noexcept {
+  if (frontLight_ == nullptr) {
+    return;
+  }
+  // The warmth first, so that the light comes on at the warmth kept.
+  if (warmth_ && frontLight_->HasWarmth()) {
+    frontLight_->SetWarmth(*warmth_);
+  }
+  const std::uint16_t level = light_ ? core::LightAt(*light_) : std::uint16_t{0};
+  if (lightOn_ && !*lightOn_) {
+    // The reader left the light switched off: it stays off, or goes off
+    // where the device starts it on, and comes on again at the level kept.
+    if (frontLight_->Level() != 0) {
+      frontLight_->Set(0);
+    }
+    frontLight_->SetToggleLevel(level);
+  } else if (light_) {
+    frontLight_->Set(level);
+  }
+}
+
+void SettingsKeeper::LightSwitched(std::uint16_t level) noexcept {
+  lightOn_ = level != 0;
+  // Several dim positions give the same level. Keep the exact position
+  // where it still matches, and keep it while the light is off.
+  if (level != 0 && (!light_ || core::LightAt(*light_) != level)) {
+    light_ = core::LightPosition(level);
+  }
+}
+
+void SettingsKeeper::SavePending() noexcept {
+  if (latest_) {
+    Save(*latest_);
+  }
 }
 
 void SettingsKeeper::ChooseWarmth(std::uint8_t warmth) noexcept {
@@ -100,15 +150,19 @@ void SettingsKeeper::Save(ReaderSettings now) noexcept {
   if (!known_) {
     return;
   }
+  if (limitedSize_) {
+    now.sizeStep = *limitedSize_;
+  }
   if (justificationGiven_) {
-    now.justification = saved_ ? saved_->justification : layout::Justification::kRagged;
+    now.justification = latest_ ? latest_->justification : layout::Justification::kRagged;
   }
   now.sleepScreen = sleepScreen_;
   now.margin = margin_;
   now.light = light_;
+  now.lightOn = lightOn_;
   now.warmth = warmth_;
   now.vibration = vibration_;
-  if (saved_ && *saved_ == now) {
+  if (!retry_ && latest_ && *latest_ == now) {
     return;
   }
   const std::uint64_t began = clock_.NowUs();
@@ -118,7 +172,9 @@ void SettingsKeeper::Save(ReaderSettings now) noexcept {
   }
   const core::SlotStatus status = file_.Write(kSettingsPath, now);
   LogLine line;
-  if (status != core::SlotStatus::kOk) {
+  latest_ = now;
+  retry_ = status != core::SlotStatus::kOk;
+  if (retry_) {
     folderMade_ = false;  // The next save makes the folder again, and then tries the file.
     line.Text("book: the viewer could not save its settings (")
         .Text(core::SlotStatusName(status))
@@ -128,7 +184,6 @@ void SettingsKeeper::Save(ReaderSettings now) noexcept {
     stream_.SendText(line.View());
     return;
   }
-  saved_ = now;
   line.Text("book: its settings are saved, in ").Number((clock_.NowUs() - began) / 1000).Text(" ms");
   stream_.SendText(line.View());
 }

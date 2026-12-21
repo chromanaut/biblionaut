@@ -145,9 +145,9 @@ The T5, Metalio E-Ink 4 Plus and Eegoread A4 support the light controls.
 The desktop’s simulated T5 keeps the level it is set to.
 Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
 The [button shortcuts](panel-and-buttons.md#front-light-shortcuts) work with the menu open or closed.
-Both methods restore the last nonzero level in this run, or 2% of full current if the light has stayed off since startup.
-They leave warmth and saved settings alone.
-When the device wakes, the viewer uses the brightness and warmth saved from the sliders.
+Both methods leave the warmth alone and restore the last nonzero level, including the saved brightness after a start with the light switched off.
+With no such level, the first switch on uses 2% of full current.
+The [settings](settings.md#when-the-viewer-reads-and-saves-them) keep whether the reader left the light on or off.
 
 The Brightness slider starts at the current light level.
 When several positions map to the same level, the slider and the top list show the saved position if it still matches.
@@ -171,8 +171,8 @@ Back, or a touch on Back in the title bar, returns to the top list.
 
 The menu logs each button adjustment immediately and each drag when the finger lifts, for example `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
 It logs the warmth the same way: `book: warmth set to 30 by a finger`.
-It passes that position, or that warmth, to the screen, and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer sets the light to them as it starts, the warmth first.
-Until the reader uses a slider, the settings keep no value for it.
+The menu passes the position or warmth to the screen for the next save.
+The keeper restores warmth first, then brightness if the light was left on.
 
 ## The vibration
 

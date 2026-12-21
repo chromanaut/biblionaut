@@ -72,6 +72,7 @@ class SteadyLight final : public core::Light {
   std::uint16_t Level() noexcept override { return core::LightAt(40); }
   void Set(std::uint16_t thousandths) noexcept override { static_cast<void>(thousandths); }
   std::uint16_t Toggle() noexcept override { return Level(); }
+  void SetToggleLevel(std::uint16_t thousandths) noexcept override { static_cast<void>(thousandths); }
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
@@ -110,6 +111,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
   void MenuKeepLight(std::uint8_t position) noexcept override { static_cast<void>(position); }
+  void MenuKeepLightSwitch(std::uint16_t level) noexcept override { static_cast<void>(level); }
   void MenuKeepWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
   void MenuKeepVibration(bool on) noexcept override { static_cast<void>(on); }
 

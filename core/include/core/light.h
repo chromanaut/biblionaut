@@ -54,6 +54,12 @@ class Light {
   // kFirstLightLevel). Returns the resulting level. Leaves warmth alone.
   virtual std::uint16_t Toggle() noexcept = 0;
 
+  // Sets the level that Toggle() turns the light on at, at most kLightWhole,
+  // and leaves the light as it is. Ignores 0. A screen calls this where the
+  // reader left the light switched off, so that it comes on again at the
+  // level it had.
+  virtual void SetToggleLevel(std::uint16_t thousandths) noexcept = 0;
+
   // Whether the light has two colors, whose mix SetWarmth() sets.
   [[nodiscard]] virtual bool HasWarmth() noexcept = 0;
 

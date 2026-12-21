@@ -20,6 +20,8 @@ class Screen {
   virtual void Start() noexcept = 0;
   // Handles a button or finger event.
   virtual void OnInput(const core::InputEvent& event) noexcept = 0;
+  // The application's light shortcut changed the level, in thousandths.
+  virtual void LightSwitched(std::uint16_t /*level*/) noexcept {}
   // Advances its work when the panel and the clock allow. Call often; it
   // never waits.
   virtual void Tick() noexcept = 0;

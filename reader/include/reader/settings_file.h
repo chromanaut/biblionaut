@@ -16,9 +16,10 @@
 // (kSettingsPath, reader/card_paths.h), so that it starts as it was left:
 // in the book it had open, in the same size, typeface and alignment. They
 // also keep what the screen shows while the device sleeps, the front
-// light's position on a device with a light (core/light.h) and its warmth on
-// a device whose light has two colors, and whether a touch buzzes the
-// vibration motor on a device with one (core/haptics.h).
+// light's position on a device with a light (core/light.h), whether the
+// reader switched that light off, and its warmth on a device whose light has
+// two colors, and whether a touch buzzes the vibration motor on a device
+// with one (core/haptics.h).
 //
 // The size is kept as its position in the fonts image's list of sizes, not
 // in pixels: an image made for a denser panel scales the same list of
@@ -46,7 +47,8 @@
 //   275   1  the light's warmth (core/light.h) plus one, 1 to 101; 0 for
 //            none kept
 //   276   2  the margin in pixels plus one, 0 for none kept
-//   278      zeros
+//   278   1  the light's switch: 1 off, 2 on; 0 for none kept
+//   279      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -56,11 +58,12 @@
 // screen reads as the serif, as left or as the cover, one with a longer
 // path reads as having no book, one whose light's byte or warmth's byte is
 // above 101 reads as keeping no light or no warmth, and one whose vibration's
-// byte is above 2 reads as keeping no vibration. The code that uses the size's
-// position must clamp it to the sizes that the fonts image has.
+// byte or switch's byte is above 2 reads as keeping no vibration or no
+// switch. The code that uses the size's position must clamp it to the sizes
+// that the fonts image has.
 //
-// Version 2 has fields for vibration, warmth and margin, or zeros in their
-// place: a firmware that does not know a byte writes a zero there, which
+// Version 2 has fields for vibration, warmth, margin and the light's switch,
+// or zeros in their place: a firmware that does not know a byte writes a zero there, which
 // reads as none kept, and ignores the byte where another firmware wrote it.
 
 namespace bn::reader {
@@ -101,6 +104,10 @@ struct ReaderSettings {
   // reader sets the light, so that the light starts as the device starts
   // it.
   std::optional<std::uint8_t> light;
+  // Whether the light is switched on. Off keeps the position, which the
+  // light returns to when the reader switches it on again. None until the
+  // reader switches the light: it then starts on at a position above 0.
+  std::optional<bool> lightOn;
   // Whether a touch buzzes the vibration motor; none until the reader
   // chooses, so that the motor buzzes as the device starts it.
   std::optional<bool> vibration;

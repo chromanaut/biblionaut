@@ -95,6 +95,11 @@ class Light final : public core::Light {
   std::uint16_t Toggle() noexcept override {
     return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
   }
+  void SetToggleLevel(std::uint16_t thousandths) noexcept override {
+    if (started.load(std::memory_order_acquire)) {
+      level.SetToggleLevel(thousandths, lock);
+    }
+  }
   bool HasWarmth() noexcept override { return true; }
   std::uint8_t Warmth() noexcept override { return warmth.load(std::memory_order_relaxed); }
   void SetWarmth(std::uint8_t value) noexcept override {

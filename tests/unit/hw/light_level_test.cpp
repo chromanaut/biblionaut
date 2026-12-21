@@ -75,6 +75,27 @@ TEST(LightLevel, TogglesTheLightOffAndOnAgainAtTheLastLevelAboveZero) {
   EXPECT_EQ(level.Toggle(lock, drive), 0);
 }
 
+TEST(LightLevel, TurnsTheLightOnAtALevelItIsGivenWithoutDrivingIt) {
+  LightLevel level(20);
+  TestLock lock;
+  Driver driver;
+  const auto drive = [&driver](std::uint16_t thousandths) { return driver.Drive(thousandths); };
+  // As at a start where the reader left the light switched off.
+  level.SetToggleLevel(400, lock);
+  EXPECT_EQ(level.Level(), 0);
+  EXPECT_TRUE(driver.driven.empty());
+  EXPECT_EQ(level.Toggle(lock, drive), 400);
+  EXPECT_EQ(level.Toggle(lock, drive), 0);
+  // It ignores 0 and holds a level past the whole to the whole.
+  level.SetToggleLevel(0, lock);
+  EXPECT_EQ(level.Toggle(lock, drive), 400);
+  level.SetToggleLevel(5000, lock);
+  EXPECT_EQ(level.Level(), 400);
+  EXPECT_EQ(level.Toggle(lock, drive), 0);
+  EXPECT_EQ(level.Toggle(lock, drive), bn::core::kLightWhole);
+  EXPECT_EQ(driver.driven, (std::vector<std::uint16_t>{400, 0, 400, 0, bn::core::kLightWhole}));
+}
+
 // One thread sets the light again and again, as a finger slides along the
 // light's slider, while another toggles it, as the T5's key does. The light
 // must end at the level that the last change recorded, which is the last

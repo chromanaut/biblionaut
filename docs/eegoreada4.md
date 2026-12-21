@@ -233,7 +233,8 @@ A test program timed the two writes with the same code.
 ## The front light
 
 On the A4, [Light](book-menu.md#the-light) in the book menu sets brightness and warmth.
-The toggle restores the last nonzero level in this session.
+The toggle restores the last nonzero level in this session, or the saved brightness after a start with the light switched off.
+The reader starts with the light as it was left, on or off.
 The A4 Lite has no light and shows neither control.
 Both readers run the same firmware.
 At startup the firmware raises GPIO12, checks the revision and reset values of the LM3630A with the LEDs off, then lowers GPIO12.

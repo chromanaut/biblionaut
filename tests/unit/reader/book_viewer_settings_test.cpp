@@ -93,6 +93,29 @@ TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRe
   EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
 }
 
+TEST(BookViewer, KeepsASizeBeyondTheImagesStepsUntilTheReaderChoosesAnotherSize) {
+  Fixture fixture;
+  fixture.Book("book", {Short(20)});
+  bn::reader::SettingsFile file(fixture.storage);
+  bn::reader::ReaderSettings settings;
+  ASSERT_TRUE(settings.SetBook(Fixture::EpubOf("book")));
+  settings.sizeStep = 4;
+  ASSERT_EQ(file.Write(bn::reader::kSettingsPath, settings), bn::core::SlotStatus::kOk);
+  fixture.Start();
+  fixture.Settle();
+  // This image has only 20 and 30. Saving another choice keeps step 4.
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  settings.justification = bn::layout::Justification::kJustified;
+  EXPECT_EQ(file.Read(bn::reader::kSettingsPath), settings);
+
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  settings.sizeStep = 0;
+  EXPECT_EQ(file.Read(bn::reader::kSettingsPath), settings);
+}
+
 TEST(BookViewer, LimitsTheSavedMarginWithoutReplacingItOnASmallerPanel) {
   Fixture fixture;
   fixture.Book("a", {Short(20)});
@@ -693,6 +716,141 @@ TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {
     FAIL() << "no settings read";
   }
   EXPECT_EQ(kept->light, std::optional<std::uint8_t>(50));
+}
+
+TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAtTheLevelKept) {
+  bn::test::FakeLight light;
+  light.level = bn::core::LightAt(50);
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // The reader sets the light with its slider, and then switches it off in
+  // the menu.
+  OpenLight(fixture);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Turn light off"})) << fixture.AllLines();
+  EXPECT_EQ(light.level, 0);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.shell->Sleep();
+  fixture.Settle();
+  {
+    bn::reader::SettingsFile file(fixture.storage);
+    const auto kept = file.Read(bn::reader::kSettingsPath);
+    if (!kept) {
+      FAIL() << "no settings read";
+    }
+    EXPECT_EQ(kept->light, std::optional<std::uint8_t>(45));
+    EXPECT_EQ(kept->lightOn, std::optional<bool>(false));
+  }
+
+  // The next start leaves the light off, and the key turns it on at the
+  // position kept, not at the level a light first comes on at.
+  bn::test::FakeLight next;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("; the light at 45, switched off")) << fixture.AllLines();
+  EXPECT_TRUE(next.sets.empty());
+  EXPECT_EQ(next.level, 0);
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light on");
+  fixture.Go(Button::kBack);
+  fixture.shell->LightSwitched(next.Toggle());
+  EXPECT_EQ(next.Level(), bn::core::LightAt(45));
+  fixture.shell->Sleep();
+  fixture.Settle();
+
+  // Switched on again, it starts on.
+  bn::test::FakeLight third;
+  fixture.light = &third;
+  fixture.StartAgain();
+  EXPECT_FALSE(fixture.Said("switched off")) << fixture.AllLines();
+  EXPECT_EQ(third.sets, std::vector<std::uint16_t>{bn::core::LightAt(45)});
+}
+
+TEST(BookViewer, KeepsALightSwitchedOffWhileTheLibraryShowsWhenTheDeviceSleepsThere) {
+  bn::test::FakeLight light;
+  light.level = bn::core::LightAt(50);
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  OpenLight(fixture);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.shell->LightSwitched(light.Toggle());
+  fixture.shell->Sleep();
+  fixture.Settle();
+
+  bn::test::FakeLight next;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_TRUE(fixture.Said("; the light at 45, switched off")) << fixture.AllLines();
+  EXPECT_TRUE(next.sets.empty());
+}
+
+TEST(BookViewer, RetriesASwitchThatFailedToSaveOnTheWayToTheLibrary) {
+  bn::test::FakeLight light;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.shell->LightSwitched(light.Toggle());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved"));
+
+  fixture.shell->LightSwitched(light.Toggle());
+  fixture.storage.failWrites = bn::core::StorageStatus::kFailed;
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_TRUE(fixture.Said("could not save its settings"));
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  fixture.shell->Sleep();
+  fixture.Settle();
+
+  bn::test::FakeLight next;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_EQ(next.Level(), 0);
+  EXPECT_TRUE(fixture.Said("switched off")) << fixture.AllLines();
+}
+
+TEST(BookViewer, AFailedWarmthChangeDoesNotSwitchOffTheSavedLight) {
+  bn::test::FakeLight light;
+  light.warm = true;
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Turn light on"}));
+  const auto level = light.Level();
+  ASSERT_GT(level, 0);
+  OpenLight(fixture);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kLeft);
+  ASSERT_EQ(light.warmth, 45);
+  // An A4 cuts power to the light if the driver cannot set the mix.
+  light.level = 0;
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  fixture.shell->Sleep();
+  fixture.Settle();
+
+  bn::test::FakeLight next;
+  next.warm = true;
+  fixture.light = &next;
+  fixture.StartAgain();
+  EXPECT_EQ(next.Level(), bn::core::LightAt(bn::core::LightPosition(level)));
+  EXPECT_EQ(next.Warmth(), 45);
 }
 
 TEST(BookViewer, KeepsTheLightsWarmthInItsSettingsAndSetsItAsItStarts) {

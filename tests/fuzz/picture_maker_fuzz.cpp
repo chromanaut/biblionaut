@@ -32,7 +32,9 @@
 //     the levels;
 //   - a finished picture has every row, and its status is ok;
 //   - a GIF whose first image has more pixels for the GIF reader to decode
-//     than PictureMaker::kMostPixels produces no row.
+//     than PictureMaker::kMostPixels produces no row;
+//   - neither does a picture whose header specifies more pixels than that, or
+//     more rows than PictureMaker::kMostRows: the maker begins none.
 
 #include <algorithm>
 #include <cstddef>
@@ -194,6 +196,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
   BN_FUZZ_CHECK(maker->Status() == PictureMakeStatus::kOk, "a picture begun is not well");
+  BN_FUZZ_CHECK(std::uint64_t{maker->Width()} * maker->Height() <= PictureMaker::kMostPixels &&
+                    maker->Height() <= PictureMaker::kMostRows,
+                "a picture was begun whose header specifies more pixels or rows than the most");
   BN_FUZZ_CHECK(width > 0 && height > 0 && width <= kWidest && levels >= 2 && levels <= 256,
                 "a picture was begun of a size or levels that cannot be made");
   more = true;

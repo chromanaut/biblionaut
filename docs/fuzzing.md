@@ -619,6 +619,7 @@ For each target, the list below names the code that reads its input, and then wh
   Every pixel is the gray of one of the levels.
   A finished picture has every row, and an unfinished one reports why.
   A picture that the maker rejects as too large, which for a GIF it can do after `Make()` has accepted the picture, has produced no row.
+  The maker begins no picture whose header specifies more pixels than `PictureMaker::kMostPixels` or more rows than `PictureMaker::kMostRows`.
   Neither has a GIF whose first image has more pixels for the GIF reader to decode than `PictureMaker::kMostPixels`: the target reads the file as far as the image descriptor with its own GIF reader to count them.
   The target abandons a picture once its steps have covered 4,000,000 pixels, counting a step as a row of the wider of the picture read and the picture made.
   The limit is there because a GIF of a few hundred bytes can claim a screen thousands of pixels wide and tens of thousands high, and its reader produces every row of it.

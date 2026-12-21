@@ -198,6 +198,25 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     return PictureCacheStatus::kStoreFailed;
   }
+  // The order of the picture must be later than that of every picture in the
+  // cache, not only of those in its own places: another picture's places can
+  // hold this picture's file beside files that this search does not read. So
+  // the first time, the cache reads the header of every file. A folder that
+  // the cache has just made holds none.
+  if (!surveyed_) {
+    surveyed_ = true;
+    if (made == core::StorageStatus::kExists) {
+      // Where storage fails, the cache does not know the file's order. It
+      // stops there, so that on a card that has stopped answering, this
+      // reading costs one failed call and not kSlots, and reads every header
+      // again before the next picture. The search of the picture's places,
+      // below, still tries each of them.
+      for (std::size_t slot = 0; surveyed_ && slot < kSlots; ++slot) {
+        surveyed_ = Look(SlotPath(slot, 0)).status != PictureCacheStatus::kStoreFailed;
+        Close();
+      }
+    }
+  }
   // Choose a place: the one that already holds this picture, else the first
   // that holds no complete picture, else the one stored longest ago. The
   // cache never stores a picture past a place with no file, so the search
@@ -223,7 +242,7 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
     }
   }
   const std::size_t chosen = own != kPlaces ? own : empty != kPlaces ? empty : oldest;
-  // The order is later than that of every header the cache has seen.
+  // The order is later than that of every header in the cache.
   order_ = seen_ ? latest_ + 1 : 0;
   // The header's sector stays empty until all the rows are written.
   const std::span<std::uint8_t> nothing = buffer_.first(kHeaderBytes);

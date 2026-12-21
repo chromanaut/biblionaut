@@ -28,7 +28,8 @@ enum class PictureMakeStatus : std::uint8_t {
   kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them: a JPEG's at an eighth.
   kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects;
                 // or the ditherer rejects the request, as it does one for a single level.
-  kTooLarge,    // More pixels than kMostPixels, according to the header or to a GIF's image descriptor.
+  kTooLarge,    // More pixels than kMostPixels, according to the header or to a GIF's image descriptor, or more
+                // rows than kMostRows.
 };
 
 // The name of a status, for diagnostics: "ok", "not begun", "not made",
@@ -93,6 +94,11 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // before any row, if the GIF reader would decode more than kMostPixels pixels
 // for the image (GifReader::ImagePixels()).
 //
+// The work also grows with the picture's number of rows, each of which takes
+// a step however narrow it is, and a PNG's header can specify 16,777,216 rows
+// of one pixel. So the maker also rejects a picture of more than kMostRows
+// rows, with the same status.
+//
 // With a clock, the maker adds up the time spent in each part (Times()), and
 // counts none of the sink's own time in any of them.
 //
@@ -121,6 +127,8 @@ class PictureMaker {
 
   // The most pixels a picture may have, its width times its height.
   static constexpr std::uint64_t kMostPixels = 16777216;
+  // The most rows a picture may have: as many as a JPEG or a GIF can specify.
+  static constexpr std::uint32_t kMostRows = 65535;
 
   // The most bytes that one Step() consumes from its source, whatever the
   // file.

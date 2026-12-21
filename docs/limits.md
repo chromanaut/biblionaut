@@ -186,6 +186,7 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 | A picture that stays among the words | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |
 | A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
+| A picture's rows | 65,535 | It is not shown | `PictureMaker::kMostRows` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
 | A progressive JPEG's scans of gray | 16, or as many as fit in 32 KB | The viewer shows the picture from the earlier scans, less exact | `JpegReader::kMostScans` |
 | A progressive JPEG's file | 8 MB | The viewer shows the picture soft, from its first scan | `PagePictures::kMostCopyBytes` |

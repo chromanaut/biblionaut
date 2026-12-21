@@ -70,6 +70,12 @@ const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 // into BitsFor() bits, with the leftmost pixel in the top bits of the first
 // byte.
 //
+// A header records when the cache stored its picture as a count, which each
+// picture stored raises by one. The count continues from the latest in any
+// file, so that a picture stored after a restart is later than every picture
+// stored before it. The cache finds the latest by reading the header of every
+// file, once, before it first stores a picture.
+//
 // Storage reads and writes in sectors, and a write that begins or ends
 // partway through a sector costs a read of that sector and a write of all of
 // it. So the header fills a sector, and the cache gathers the rows in memory
@@ -140,7 +146,10 @@ class PictureCache {
 
   // Begins storing the picture of `key` in one of its places, chosen as
   // above. To choose, the cache reads the places' headers, up to the first
-  // place that has no file.
+  // place that has no file. The first call in a folder that already exists
+  // also reads the header of each of the kSlots files that is there. If
+  // storage fails for one of them, the call reads no more of them, and the
+  // next call reads them all again.
   [[nodiscard]] PictureCacheStatus BeginWrite(const PictureKey& key) noexcept;
   // Writes the picture's next rows, complete: a multiple of RowBytesFor()
   // bytes.
@@ -229,6 +238,7 @@ class PictureCache {
   std::uint32_t order_ = 0;   // Of the picture being written.
   std::uint32_t latest_ = 0;  // The latest order seen in a header,
   bool seen_ = false;         // once the cache has seen one.
+  bool surveyed_ = false;     // The cache has read every file's header, so `latest_` is the latest of them all.
   std::uint32_t rows_ = 0;
   std::uint32_t crc_ = 0;   // Of the rows so far,
   std::uint32_t kept_ = 0;  // and as the header records it, when reading.

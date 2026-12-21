@@ -189,6 +189,10 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
+option(BN_BOOK_RESPONSIVENESS "Run USB-selected book input scenarios instead of the automatic tour" OFF)
+if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRACE_LEVEL STREQUAL "3"))
+  message(FATAL_ERROR "Use BN_BOOK_RESPONSIVENESS with BN_BOOK_VIEWER=ON, BN_BOOK_TOUR=OFF and BN_TRACE_LEVEL=3.")
+endif()
 # With BN_BOOK_VIEWER: the space it leaves around a page's text, in pixels,
 # on every side, as the desktop's BN_BOOK_MARGIN sets it. When empty, the
 # viewer uses the saved margin or the default (docs/book-viewer.md).

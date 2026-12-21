@@ -119,6 +119,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Local checks and CI](docs/checks.md)
 - [Diagnostics, traces and crash reports](docs/diagnostics.md)
 - [Measuring application turns](docs/turn-timing.md)
+- [Measuring responsiveness on the X4](docs/x4-responsiveness.md)
 - [Timing work in the book viewer](docs/viewer-work-timing.md)
 - [Summarizing trace timings](docs/trace-summary.md)
 - [Summarizing page memory](docs/trace-memory.md)

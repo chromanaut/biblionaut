@@ -62,6 +62,12 @@ const ControlsViewer* ViewControls(App& app) noexcept {
 
 const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
                            bool lines, std::optional<std::uint64_t> sleepAfterUs) noexcept {
+  Shell* shell = ViewBookShell(app, tour, justify, margin, lines, sleepAfterUs);
+  return shell == nullptr ? nullptr : &shell->Book();
+}
+
+Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines,
+                     std::optional<std::uint64_t> sleepAfterUs) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
     justification = layout::Justification::kAsTheBook;
@@ -101,7 +107,7 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   if (device.heapPsramBytes < epub::kLeastPsramBytes) {
     viewer->GiveUpMemoryToImport();
   }
-  return viewer;
+  return shell;
 }
 
 }  // namespace bn::reader

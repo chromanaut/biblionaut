@@ -127,13 +127,21 @@ If the reader opens the menu while the viewer is still preparing a page, the men
 Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
-The viewer keeps the chosen alignment, size and typeface, the sleep screen, the light and its warmth, the vibration, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
+The viewer keeps the chosen alignment, margins, size and typeface, the sleep screen, the light and its warmth, the vibration, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
 It sets the light to the warmth and the position that the settings keep as it starts ([The light](book-menu.md#the-light)), and turns the vibration on or off as they keep it ([The vibration](book-menu.md#the-vibration)).
 
-The page's text is inset from each edge of the panel by the margin that the application passes the viewer, the same on all four sides.
-The application passes it 8 pixels (`kBookMargin` in `reader/viewers.h`), which reads well on an X4, whose frame matches its paper.
-On the desktop, setting `BN_BOOK_MARGIN` to a number of pixels passes the viewer that margin instead of 8, and the desktop rejects a value that is not a number.
-The viewer limits a margin to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4.
+### Page margins
+
+Open **Text → Margins** to adjust the space between the page and the frame on all four sides.
+The default is 8 pixels (`kBookMargin` in `reader/viewers.h`).
+The slider runs from zero to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4 and 135 on a T5.
+The book title and footer follow the margin, while menus and the library keep their original width.
+When the menu closes, the viewer lays out the book around the current reading position.
+The [pagination key](pagination-key.md) includes the margin, so the reader only reuses saved page counts for the matching layout.
+
+Setting `BN_BOOK_MARGIN` on the desktop or at firmware build time overrides the saved margin until the reader adjusts the slider.
+The override leaves the saved value intact.
+The desktop rejects a value that is not a number.
 
 ## The lines above and below a page
 

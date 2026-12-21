@@ -191,7 +191,7 @@ option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the f
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 # With BN_BOOK_VIEWER: the space it leaves around a page's text, in pixels,
 # on every side, as the desktop's BN_BOOK_MARGIN sets it. When empty, the
-# viewer uses the application's default margin (docs/book-viewer.md).
+# viewer uses the saved margin or the default (docs/book-viewer.md).
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_MARGIN=16 build
 set(BN_BOOK_MARGIN "" CACHE STRING "With BN_BOOK_VIEWER: the margin around the text, in pixels; empty for the reader's")

@@ -64,6 +64,7 @@ So the book viewer allocates its hyphenators first, and then starts the desk and
 
 `reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
 It uses the same [menu](menus.md) and drawer as the book viewer.
+The library uses the menu margin even when a book has wider reading margins.
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
 A listing keeps as many books as a page can have rows, 24 (`RowSpots::kMostRows`), so where a page has fewer rows, the library lists the folder only every few pages.

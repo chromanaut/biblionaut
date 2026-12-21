@@ -45,7 +45,8 @@
 //   274   1  the vibration: 1 off, 2 on; 0 for none kept
 //   275   1  the light's warmth (core/light.h) plus one, 1 to 101; 0 for
 //            none kept
-//   276      zeros
+//   276   2  the margin in pixels plus one, 0 for none kept
+//   278      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -58,7 +59,7 @@
 // byte is above 2 reads as keeping no vibration. The code that uses the size's
 // position must clamp it to the sizes that the fonts image has.
 //
-// Version 2 has the vibration's byte and the warmth's, or a zero in their
+// Version 2 has fields for vibration, warmth and margin, or zeros in their
 // place: a firmware that does not know a byte writes a zero there, which
 // reads as none kept, and ignores the byte where another firmware wrote it.
 
@@ -106,6 +107,9 @@ struct ReaderSettings {
   // The front light's warmth, 0 to core::kWarmthMost; none until the reader
   // sets it, so that the light starts at the warmth the device gives it.
   std::optional<std::uint8_t> warmth;
+  // No display can use more than a quarter of its narrower side.
+  static constexpr std::uint16_t kMostMargin = UINT16_MAX / 4;
+  std::optional<std::uint16_t> margin = std::nullopt;
 
   std::string_view Book() const noexcept { return {bookBytes.data(), bookLength}; }
   // Keeps `path` as the open book's. Returns false, and keeps no book, if

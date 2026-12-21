@@ -67,6 +67,7 @@ constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
 constexpr std::size_t kAtWarmth = 275;
+constexpr std::size_t kAtMargin = 276;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -134,6 +135,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   const std::uint8_t vibration = bytes[at + kAtVibration];
   if (vibration == 1 || vibration == 2) {
     slot.settings.vibration = vibration == 2;
+  }
+  const std::uint32_t margin = U16(bytes, at + kAtMargin);
+  if (margin >= 1 && margin <= ReaderSettings::kMostMargin + 1) {
+    slot.settings.margin = static_cast<std::uint16_t>(margin - 1);
   }
   const std::uint8_t warmth = bytes[at + kAtWarmth];
   if (warmth >= 1 && warmth <= bn::core::kWarmthMost + 1) {
@@ -212,6 +217,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // Saves other settings over the file, and reads them again.
   ReaderSettings saved = read.value_or(ReaderSettings{});
   saved.sizeStep = static_cast<std::uint8_t>(saved.sizeStep + 1);
+  saved.margin = static_cast<std::uint16_t>((saved.margin.value_or(0) + 1) % (ReaderSettings::kMostMargin + 1));
   saved.kind = saved.kind == bn::draw::FaceRole::kSans ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans;
   saved.sleepScreen = saved.sleepScreen == bn::reader::SleepScreen::kPlain ? bn::reader::SleepScreen::kCover
                                                                            : bn::reader::SleepScreen::kPlain;

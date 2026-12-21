@@ -82,6 +82,9 @@ const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::o
   if (tour) {
     viewer->Tour();
   }
+  if (margin) {
+    viewer->UseGivenMargin();
+  }
   viewer->PageLines(lines);
   viewer->ShowBattery(&app.Battery());
   viewer->UseLight(device.light);

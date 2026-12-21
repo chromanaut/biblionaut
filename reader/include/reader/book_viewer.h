@@ -617,9 +617,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
-  // The space around the page's text: as given, and, once the viewer has
-  // started, as limited.
-  std::uint16_t Margin() const noexcept { return margin_; }
+  // Apply the application's margin for this run until the reader changes it.
+  void UseGivenMargin() noexcept { marginGiven_ = true; }
+  std::uint16_t Margin() const noexcept { return choices_.pageMargin; }
+  // The reading margin never moves the menus or narrows their controls.
+  std::uint16_t MenuMargin() const noexcept { return defaultMargin_; }
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
@@ -910,6 +912,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   BookMenu::Chosen MenuChosen() const noexcept override;
   bool MenuHasKind(draw::FaceRole kind) const noexcept override;
   void MenuChooseSize(std::uint16_t size) noexcept override;
+  void MenuChooseMargin(std::uint16_t margin) noexcept override;
   bool MenuChooseKind(draw::FaceRole kind) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
   void MenuChooseSleepScreen(SleepScreen screen) noexcept override;
@@ -932,7 +935,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   core::Storage& storage_;
   core::TraceStream& stream_;
   std::string_view defaultLanguage_;
-  std::uint16_t margin_;
+  std::uint16_t defaultMargin_;
+  bool marginGiven_ = false;
 
   bool tour_ = false;
   bool tourDone_ = false;

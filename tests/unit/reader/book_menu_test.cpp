@@ -50,11 +50,17 @@ class KeepingOwner final : public BookMenu::Owner {
             .size = size,
             .sizes = sizes,
             .justification = justification,
+            .margin = margin,
+            .mostMargin = 100,
             .sleepScreen = sleepScreen,
             .entries = entries.size(),
             .entry = entry};
   }
   bool MenuHasKind(FaceRole asked) const noexcept override { return asked == FaceRole::kSerif || hasSans; }
+  void MenuChooseMargin(std::uint16_t chosen) noexcept override {
+    calls.push_back("margin " + std::to_string(chosen));
+    margin = chosen;
+  }
   void MenuChooseSize(std::uint16_t chosen) noexcept override {
     calls.push_back("size " + std::to_string(chosen));
     size = chosen;
@@ -98,6 +104,7 @@ class KeepingOwner final : public BookMenu::Owner {
   bool hasSans = true;
   std::vector<std::uint16_t> sansSizes;  // Where the sans comes in sizes of its own.
   Justification justification = Justification::kRagged;
+  std::uint16_t margin = 8;
   SleepScreen sleepScreen = SleepScreen::kCover;
   // The table of contents, which a book may not have.
   struct Entry {
@@ -384,10 +391,12 @@ TEST(BookMenu, OpensTheTextPageWithWhatItsOwnerHas) {
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   ASSERT_TRUE(fixture.menu.TextOpen());
   EXPECT_EQ(fixture.menu.ShownTitle(), "Text");
-  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Typeface / Serif", "Size / Medium", "Alignment / Left"}));
+  EXPECT_EQ(fixture.Rows(),
+            (std::vector<std::string>{"Typeface / Serif", "Size / Medium", "Alignment / Left", "Margins / 8 px"}));
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
   fixture.menu.LogShown();
-  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Text: Serif, Medium, Left, the mark on 1"});
+  EXPECT_EQ(fixture.Lines(),
+            std::vector<std::string>{"book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 1"});
   // Back goes up to the top list, with nothing chosen.
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_FALSE(fixture.menu.TextOpen());
@@ -598,7 +607,8 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   const std::uint16_t typeface = Page::Down(fixture.menu.PageSpots().rows[0].top + 4);
   finger(Kind::kTouch, 200, typeface);
   finger(Kind::kTouchLift, 200, typeface);
-  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Typeface / Sans", "Size / Small", "Alignment / Left"}));
+  EXPECT_EQ(fixture.Rows(),
+            (std::vector<std::string>{"Typeface / Sans", "Size / Small", "Alignment / Left", "Margins / 8 px"}));
   // The panel may still be refreshing, so the owner has heard of none of it.
   EXPECT_TRUE(fixture.owner.calls.empty());
   page.Draw(fixture.menu);

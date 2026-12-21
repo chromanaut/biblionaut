@@ -7,7 +7,7 @@ The viewer decides when the menu is on the panel, passes it each press that wait
 ## Its lists
 
 - **Contents**, for a book that has a table of contents: its entries ([The contents](#the-contents)).
-- **Text**: a page where the reader chooses the typeface, the size and the alignment of a book's text ([The Text page](#the-text-page)).
+- **Text**: a page where the reader chooses the typeface, size, alignment and margins of a book ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider for its brightness, and one for its warmth where the light has two colors ([The light](#the-light)).
 - **Turn light on** or **Turn light off** switches the front light and returns to the book.
@@ -26,17 +26,21 @@ A list of options opens with its mark on the option in force.
 
 ## The Text page
 
-Choosing Text opens a page of controls in place of the list ([Controls](controls.md)), with three rows and a sample paragraph below them:
+Choosing Text opens four [controls](controls.md) with a sample paragraph below them.
 
 | Row | What it chooses |
 |---|---|
 | Typeface | Serif or Sans |
 | Size | A slider over the sizes that the fonts image has, by name ([Sizes](#sizes)) |
 | Alignment | Left, As in the book, or Justified |
+| Margins | A slider that sets the same margin on all four sides of a page, in pixels |
 
 Up and Down mark a row, and Right and Left change it.
-Drag Size or tap **−** or **+** to move one size at a time.
-Tap either other row to advance to its next choice.
+Drag a slider or tap **−** or **+** to move one size or one pixel at a time.
+Tap Typeface or Alignment to advance to its next choice.
+If the frame covers letters near the edges, increase Margins until the sample is easy to read.
+The sample follows the new reading width while the controls stay in place.
+The [reader saves the margin](settings.md) for all books.
 On the X4 and the X3, the strip at the page's foot says so: "Done", "Next", "− Less" and "More +".
 Back, or a touch on Back in the title bar, returns to the top list.
 Where the image has faces of one typeface only, Typeface shows that one with "The only one on this device" under it, and nothing changes it.
@@ -73,13 +77,13 @@ It names a size that the image lacks as the nearest size the image has.
 
 ## Choosing
 
-The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the sleep screen and how many entries the contents have.
+The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the margin and its limit, the sleep screen and how many entries the contents have.
 It passes each choice to that screen, which applies it.
 So the menu decides which lists and pages there are, what each item says, and which option an item is; the screen decides what a choice changes.
 
 | Chosen | The menu then |
 |---|---|
-| A typeface, a size or an alignment | Stays on the Text page, which the screen draws again with its sample in that choice |
+| A typeface, size, alignment or margin | Stays on the Text page, which the screen draws again with its sample in that choice |
 | A sleep screen, or On or Off for the vibration | Goes up a list |
 | A book | Closes |
 | An entry of the contents | Closes, or stays on the list if the entry leads to no page |
@@ -182,7 +186,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
-`LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
+`LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
 
 ## Its limits
 

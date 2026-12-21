@@ -9,6 +9,8 @@ A start after the device has slept is a fresh start, so without the settings eve
 - **The size**, as its position in the fonts image's list of sizes, not in pixels.
   An image made for a denser panel can scale the same list of sizes, so the same position is about the same size on the page, and a card moved between two devices keeps it.
 - **The typeface**, the serif or the sans.
+- **The margin** in pixels on all four sides of a book page, once the reader changes [Text → Margins](book-menu.md#the-text-page).
+  When a card moves to a smaller screen, the viewer limits the margin to a quarter of the shorter side and keeps the saved value until the reader adjusts it.
 - **The alignment**: left, as in the book, or justified ([The book viewer](book-viewer.md#the-menu)).
 - **The sleep screen**: the book's cover, a band over the page, or a plain page ([The book viewer](book-viewer.md#going-to-sleep)).
 - **The light**, as its position from 0 to 100, once the reader has set it ([The light](book-menu.md#the-light)).
@@ -24,7 +26,7 @@ A start after the device has slept is a fresh start, so without the settings eve
 
 The viewer decides when to read the settings and applies those it reads.
 [Reading progress](reading-progress.md) schedules saves and the viewer can request one immediately.
-`SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the sleep screen, the light, its warmth and the vibration between saves, and logs what it did.
+`SettingsKeeper` (`reader/settings_keeper.h`) reads and saves them for it: it decides whether a save is safe and whether anything has changed, keeps the margin, sleep screen, light, warmth and vibration between saves, and logs what it did.
 
 At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
 A retry from the library follows the same steps, even if the previous card's settings were readable.
@@ -40,7 +42,7 @@ The settings affect startup in the following ways.
 
 Where the card has no settings, or neither of the file's slots is whole, the shell opens the library.
 The viewer defaults to the serif, left alignment and the size nearest 30 pixels.
-It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified; asleep, the cover`, followed by `; the light at 50` where they keep the light, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
+It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified; asleep, the cover`, followed by `; margin 20 px` when a margin is set, `; the light at 50` where they keep the light, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
 
 Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
 It waits to save settings until it can read them, the reader chooses a book in the library, or the reader changes a setting in the menu.
@@ -74,11 +76,15 @@ A slot holds:
 | 273 | 1 | the light's position plus one, 1 to 101; 0 for none kept |
 | 274 | 1 | the vibration: 1 off, 2 on; 0 for none kept |
 | 275 | 1 | the light's warmth plus one, 1 to 101; 0 for none kept |
-| 276 | 232 | zeros |
+| 276 | 2 | the page margin in pixels plus one, or 0 for the application default |
+| 278 | 230 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
-Version 2 has the vibration's byte and the warmth's, or a zero in their place: a firmware that does not know a byte writes a zero there, which reads as none kept, and ignores the byte where another firmware wrote it.
+Version 2 uses reserved bytes for vibration, warmth and margins.
+Older firmware ignores unknown fields when reading and writes zeros in their place.
+A zero field means no preference, so a saved margin of zero pixels uses the value 1.
+The viewer ignores a margin above 16,383 pixels, the maximum for a panel with 16-bit dimensions.
 So the bytes need no new version, and no reader loses the settings on their card to them.
 `SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,326 bytes of flash (both measured with the firmware compiler).
 Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.

@@ -40,7 +40,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 |---|---|---|
 | `menu` | X4, margin 8, size 30, ragged | A list with its mark, rows with a second line, and what the buttons do |
 | `menu-contents` | X4, margin 8, size 30 | Nested entries, and labels that end with an ellipsis |
-| `menu-text` | X4, margin 8, size 30, justified | Options and a slider on one page, and a sample laid out as a page is, with hyphens |
+| `menu-text` | X4, margin 8, size 30, justified | Typeface and alignment options, size and margin sliders, and a sample paragraph at the reading width |
 | `menu-books` | T5, margin 8, size 34 | Back, an option in force among more items than fit, and the foot of a long list |
 | `menu-light` | T5, margin 8, size 30 | One slider between minus and plus buttons, with no mark |
 | `controls` | X3, margin 24, size 26 | Sliders at their least, between and at their most, and the mark |

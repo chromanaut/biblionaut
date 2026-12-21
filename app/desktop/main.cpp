@@ -77,7 +77,7 @@ void PrintUsage(const char* program) {
                "no button presses; BN_BOOK_JUSTIFY to ragged, book or justified for how\n"
                "the viewer justifies lines at first (book follows the book's own setting;\n"
                "if the variable is not set, as the settings on the card keep, or ragged);\n"
-               "BN_BOOK_MARGIN to the margin around the text, in pixels (8; at most a\n"
+               "BN_BOOK_MARGIN to override the saved margin in pixels (default 8, at most a\n"
                "quarter of the panel's narrower side, 120 on an X4); and BN_BOOK_LINES to\n"
                "off for pages without the book's title above and the chapter's below.\n"
                "BN_BOOK_SLEEP_MS sets how long after the last press the device goes to\n"

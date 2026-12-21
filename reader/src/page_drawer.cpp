@@ -629,6 +629,13 @@ void PageDrawer::OnPicture(std::int32_t pen, std::uint16_t width) noexcept {
   }
   // Its foot is as far below the line's baseline as the setting placed it.
   const std::int32_t top = baseline_ + inline_.below - inline_.height;
+  // One of the page's own pictures, which take none of its boxes; or a box,
+  // where PagePictures does not add it so.
+  const std::uint32_t at = pictures_->AddOwn(inlineNumber_, width, inline_.height, own_, ownAt_);
+  if (at != PagePictures::kNone) {
+    panel_->PlaceOwn(at, static_cast<std::uint8_t>(width), static_cast<std::uint8_t>(inline_.height), pen, top);
+    return;
+  }
   const std::uint32_t index = pictures_->Add(inlineNumber_, width, inline_.height);
   if (index == PagePictures::kNone || !panel_->PlacePicture(index, pen, top, width, inline_.height)) {
     ++left_.pictures;

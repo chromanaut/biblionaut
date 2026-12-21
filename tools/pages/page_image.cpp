@@ -59,7 +59,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
                source.margin, source.margin, source.height);
   while (!drawer.Step()) {
   }
-  if (pictures.Count() != 0) {
+  if (pictures.Any()) {
     pictures.BeginMaking();
     while (pictures.Step()) {
     }
@@ -77,6 +77,14 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
                               .height = pictures.Height(i),
                               .shown = pictures.StateOf(i) == reader::PagePictures::State::kKept,
                               .note = note != nullptr ? note : ""});
+  }
+  for (std::size_t i = 0; i < pictures.OwnCount(); ++i) {
+    const reader::PagePictures::OwnPicture picture = pictures.Own(i);
+    drawn.pictures.push_back({.number = picture.number,
+                              .width = picture.width,
+                              .height = picture.height,
+                              .shown = picture.state == reader::PagePictures::State::kKept,
+                              .note = picture.note != nullptr ? picture.note : ""});
   }
   return true;
 }

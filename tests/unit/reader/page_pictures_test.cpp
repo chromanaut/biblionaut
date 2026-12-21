@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/block_file.h"
+#include "draw/font.h"
 #include "draw/picture_cache.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
@@ -380,6 +381,20 @@ Bytes TwinJpeg(bool progressive, std::vector<Bytes> before = {}) {
 bool OnTheCard(bn::test::FakeStorage& storage, const std::string& path) {
   bn::core::FileInfo info;
   return storage.Stat(path, info) == bn::core::StorageStatus::kOk;
+}
+
+// How many of the cache's files the card holds.
+std::size_t CacheFiles(bn::test::FakeStorage& storage) {
+  std::size_t files = 0;
+  for (std::size_t slot = 0; slot < bn::draw::PictureCache::kSlots; ++slot) {
+    std::string path = "/.picture-cache/";
+    path += "0123456789abcdef"[slot / 16];
+    path += "0123456789abcdef"[slot % 16];
+    if (OnTheCard(storage, path)) {
+      ++files;
+    }
+  }
+  return files;
 }
 
 TEST(PagePictures, MakesAProgressiveJpegFromACopyOfItThatItRemovesAfterward) {
@@ -913,6 +928,156 @@ TEST(PagePictures, AddsNoMorePicturesThanAPageMayHaveAndNoneOfZeroSizeOrWiderTha
   EXPECT_FALSE(HasRow(fixture.pictures, 1, 100));
 }
 
+// The ink of pixel (x, y) of an own picture `width` by `height` whose bytes
+// begin `at` bytes into `own`, as the glyph panel reads it.
+unsigned OwnInk(const Bytes& own, std::uint32_t at, std::uint8_t width, std::uint8_t height, std::uint32_t x,
+                std::uint32_t y) {
+  bn::draw::Glyph glyph;
+  glyph.width = width;
+  glyph.height = height;
+  glyph.picture = std::span<const std::uint8_t>(own).subspan(at, bn::draw::PictureBytes(width, height));
+  return glyph.Ink(x, y);
+}
+
+TEST(PagePictures, MakesThePagesOwnPicturesInItsBytesAsTheGlyphPanelReadsThem) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(12, 6)},
+                                          {.name = "b.png", .bytes = LevelsPng(5, 7)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  constexpr std::size_t kRecord = sizeof(PagePictures::OwnPicture);
+  for (const bool cached : {false, true}) {
+    fixture.Open("/pages/book.bundle");
+    Bytes own(100, 0xAB);
+    std::span<std::uint8_t> room(own);
+    std::uint32_t used = 2;  // The bytes of a letter before them.
+    EXPECT_EQ(fixture.pictures.AddOwn(0, 12, 6, room, used), 2U);
+    EXPECT_EQ(used, 20U);
+    EXPECT_EQ(fixture.pictures.AddOwn(1, 5, 7, room, used), 20U);
+    EXPECT_EQ(used, 29U);
+    // Their records are at the end of the bytes, which the caller no longer has.
+    EXPECT_EQ(room.size(), 100 - (2 * kRecord));
+    // The same picture at the same size takes no more of the bytes.
+    EXPECT_EQ(fixture.pictures.AddOwn(0, 12, 6, room, used), 2U);
+    EXPECT_EQ(used, 29U);
+    EXPECT_EQ(room.size(), 100 - (2 * kRecord));
+    EXPECT_EQ(fixture.pictures.Count(), 0U);
+    ASSERT_EQ(fixture.pictures.OwnCount(), 2U);
+    EXPECT_TRUE(fixture.pictures.Any());
+    EXPECT_EQ(fixture.pictures.Own(0).state, State::kWaiting);
+    // Paper until they are made.
+    EXPECT_TRUE(std::all_of(own.begin() + 2, own.begin() + 29, [](std::uint8_t byte) { return byte == 0; }));
+    const int steps = fixture.Make();
+    for (std::size_t i = 0; i < 2; ++i) {
+      const PagePictures::OwnPicture picture = fixture.pictures.Own(i);
+      ASSERT_EQ(picture.state, State::kKept) << i << ": " << picture.note;
+      EXPECT_EQ(picture.made, !cached) << i;
+      EXPECT_EQ(picture.fileKind, bn::core::PictureKind::kPng) << i;
+      // As a box's rows are: black, level 0, is the most ink.
+      for (std::uint32_t y = 0; y < picture.height; ++y) {
+        for (std::uint32_t x = 0; x < picture.width; ++x) {
+          EXPECT_EQ(OwnInk(own, picture.at, picture.width, picture.height, x, y), 3 - LevelAt(x, y))
+              << i << ": " << x << "," << y;
+        }
+      }
+    }
+    // The bytes around them are as they were.
+    EXPECT_EQ(own[1], 0xAB);
+    EXPECT_TRUE(
+        std::all_of(own.begin() + 29, own.end() - (2 * kRecord), [](std::uint8_t byte) { return byte == 0xAB; }));
+    if (cached) {
+      // For each, a look in the cache, then a row a step.
+      EXPECT_EQ(steps, 1 + 6 + 1 + 7);
+    }
+    fixture.pictures.Clear();
+    EXPECT_FALSE(fixture.pictures.Any());
+  }
+}
+
+TEST(PagePictures, AddsNoOwnPictureThatItsBytesHaveNoRoomForOrThatIsTooLarge) {
+  Fixture fixture;
+  // Room for three pictures of 4 bytes and one of 2, and the records of three.
+  constexpr std::size_t kRecord = sizeof(PagePictures::OwnPicture);
+  Bytes own(10 + (3 * kRecord));
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 0, 4, room, used), PagePictures::kNone);
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 4, 0, room, used), PagePictures::kNone);
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 256, 1, room, used), PagePictures::kNone);
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 1, 256, room, used), PagePictures::kNone);
+  EXPECT_EQ(used, 0U);
+  EXPECT_EQ(room.size(), own.size());
+  // Each 4 by 4 takes 4 bytes.
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 4, 4, room, used), 0U);
+  EXPECT_EQ(fixture.pictures.AddOwn(1, 4, 4, room, used), 4U);
+  EXPECT_EQ(fixture.pictures.AddOwn(2, 4, 4, room, used), PagePictures::kNone);
+  EXPECT_EQ(used, 8U);
+  // One that the page has needs no room; at another size it is another.
+  EXPECT_EQ(fixture.pictures.AddOwn(1, 4, 4, room, used), 4U);
+  EXPECT_EQ(fixture.pictures.AddOwn(1, 4, 3, room, used), PagePictures::kNone);
+  EXPECT_EQ(fixture.pictures.AddOwn(1, 2, 4, room, used), 8U);
+  EXPECT_EQ(used, 10U);
+  EXPECT_EQ(room.size(), 10U);
+  EXPECT_EQ(fixture.pictures.OwnCount(), 3U);
+
+  // No more than kMostOwn that differ, however much room there is.
+  fixture.pictures.Clear();
+  Bytes large(70000);
+  room = large;
+  used = 0;
+  for (std::uint16_t number = 0; number < PagePictures::kMostOwn; ++number) {
+    EXPECT_EQ(fixture.pictures.AddOwn(number, 1, 1, room, used), number);
+  }
+  EXPECT_EQ(fixture.pictures.AddOwn(PagePictures::kMostOwn, 1, 1, room, used), PagePictures::kNone);
+  EXPECT_EQ(fixture.pictures.AddOwn(3, 1, 1, room, used), 3U);
+  // None that would begin past the first 65,535 bytes.
+  fixture.pictures.Clear();
+  room = large;
+  used = 65536;
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 1, 1, room, used), PagePictures::kNone);
+  used = 65535;
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 1, 1, room, used), 65535U);
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 255, 255, room, used), PagePictures::kNone);
+}
+
+TEST(PagePictures, LeavesAnOwnPictureThatItCannotShowAsPaperAndSaysWhy) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = Bytes(20, 3)},
+                                          {.name = "b.png", .bytes = LevelsPng(8, 8)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(100, 0xAB);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
+  ASSERT_EQ(fixture.pictures.AddOwn(1, 8, 8, room, used), 16U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.Own(0).state, State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Own(0).note, "not png");
+  EXPECT_EQ(fixture.pictures.Own(1).state, State::kKept);
+  EXPECT_TRUE(std::all_of(own.begin(), own.begin() + 16, [](std::uint8_t byte) { return byte == 0; }));
+
+  // The cache's copy of the second is damaged in its last row, which the cache
+  // finds once it has read the rows before it into the picture's bytes.
+  bool damaged = false;
+  for (auto& [path, entry] : fixture.storage.entries) {
+    if (path.starts_with("/.picture-cache/") && !entry.isDirectory && !entry.data.empty()) {
+      entry.data.back() = static_cast<std::uint8_t>(entry.data.back() ^ 0xFFU);
+      damaged = true;
+    }
+  }
+  ASSERT_TRUE(damaged);
+  fixture.pictures.Clear();
+  std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+  room = own;
+  used = 0;
+  ASSERT_EQ(fixture.pictures.AddOwn(1, 8, 8, room, used), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.Own(0).state, State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Own(0).note, "the cache's copy of it is damaged");
+  EXPECT_TRUE(std::all_of(own.begin(), own.begin() + 16, [](std::uint8_t byte) { return byte == 0; }));
+  EXPECT_EQ(own[16], 0xAB);
+}
+
 TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
   struct Case {
     std::uint32_t width, height;        // The picture's own size,
@@ -944,6 +1109,92 @@ TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
     EXPECT_EQ(fixture.pictures.Width(0), c.fitWidth);
     EXPECT_EQ(fixture.pictures.Height(0), c.fitHeight);
   }
+}
+
+TEST(PagePictures, KeepsOwnRecordsWhenItFreesItsMemoryAndReopensTheEpubForANewPicture) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(8, 8)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(128);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
+  fixture.Make();
+  fixture.pictures.GiveBackMemory(/*keepOwn=*/true);
+  ASSERT_EQ(fixture.pictures.OwnCount(), 1U);
+  EXPECT_EQ(fixture.pictures.Own(0).state, State::kKept);
+  EXPECT_TRUE(fixture.pictures.EpubFound());
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);  // Only the bundle.
+  fixture.pictures.Clear();
+  EXPECT_FALSE(fixture.pictures.Any());
+  EXPECT_FALSE(fixture.pictures.EpubFound());
+  ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
+  fixture.Make();
+  EXPECT_TRUE(fixture.pictures.EpubFound());
+  EXPECT_EQ(fixture.Rows(0, 4, 4).size(), 4U);
+  fixture.pictures.GiveBackMemory(/*keepOwn=*/true);
+  EXPECT_FALSE(fixture.pictures.Any());
+}
+
+TEST(PagePictures, KeepsABoxReadableAfterMakingInlinePicturesThatShareItsCacheSlots) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(80, 80)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(16384);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  // For the same file at four levels, these eight sizes and 80 by 80 have the
+  // same home in the cache.
+  for (std::uint16_t height = 8; height <= 15; ++height) {
+    ASSERT_NE(fixture.pictures.AddOwn(0, 63, height, room, used), PagePictures::kNone);
+  }
+  ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
+  fixture.Make();
+  // Nine pictures in eight files: the box replaced the file of one of the others.
+  ASSERT_EQ(CacheFiles(fixture.storage), bn::draw::PictureCache::kPlaces);
+  for (std::size_t i = 0; i < 8; ++i) {
+    ASSERT_EQ(fixture.pictures.Own(i).state, State::kKept);
+  }
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept);
+  EXPECT_TRUE(HasRow(fixture.pictures, 0, 80)) << fixture.pictures.Note(0);
+}
+
+TEST(PagePictures, KeepsACachedBoxWhenAnotherBoxNeedsOneOfItsPlaces) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(80, 80)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  // Fill all eight places, with the box needed on both pages stored first.
+  ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
+  for (std::uint16_t height = 8; height < 15; ++height) {
+    ASSERT_NE(fixture.pictures.Add(0, 63, height), PagePictures::kNone);
+  }
+  fixture.Make();
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
+  ASSERT_EQ(fixture.pictures.Add(0, 63, 15), 1U);
+  fixture.Make();
+  // Nine pictures in eight files: the second box replaced the file of another.
+  ASSERT_EQ(CacheFiles(fixture.storage), bn::draw::PictureCache::kPlaces);
+  EXPECT_FALSE(fixture.pictures.Made(0));
+  EXPECT_TRUE(fixture.pictures.Made(1));
+  EXPECT_EQ(fixture.Rows(0, 80, 80).size(), 80U);
+  EXPECT_EQ(fixture.Rows(1, 63, 15).size(), 15U);
+}
+
+TEST(PagePictures, RejectsAnOwnPictureWiderThanThePageBeforeReservingItsBytes) {
+  Fixture fixture(10);
+  Bytes own(16384);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  // A cached 80-pixel row at four levels needs 20 bytes. This page has ten.
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 80, 10, room, used), PagePictures::kNone);
+  EXPECT_EQ(used, 0U);
+  EXPECT_EQ(room.size(), own.size());
+  EXPECT_EQ(fixture.pictures.OwnCount(), 0U);
+  EXPECT_EQ(fixture.pictures.AddOwn(0, 10, 10, room, used), 0U);
 }
 
 }  // namespace

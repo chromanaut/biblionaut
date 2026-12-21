@@ -17,8 +17,9 @@ These are the limits that change what a reader sees most, the most visible first
 1. **The fonts image has no Chinese, Japanese, Korean, Arabic or Hebrew characters** ([Text and fonts](#text-and-fonts)).
    The reader sees the mark for a missing character in place of each one.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
-2. **The viewer draws no SVG drawing, and no more than eight pictures on a page** ([Pictures](#pictures)).
-   Small pictures among the words count toward the eight, so a page of a book that draws symbols as pictures can lose some.
+2. **The viewer draws no SVG drawing and places at most eight picture boxes on a page** ([Pictures](#pictures)).
+   It can also place up to 32 distinct small pictures among the words if they fit in the 16 KB shared with drop caps and markers.
+   Pictures that do not fit need a box, and the viewer leaves them blank if all eight boxes are in use.
 3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
 4. **A chapter ends at a mistake in its XML that the reader does not repair** ([A chapter](#a-chapter)).
    The reader repairs the mistakes that books commonly make, as a browser reads past them; at another, the chapter ends, with a note.
@@ -42,7 +43,7 @@ The viewer shows a note in these cases only:
 
 The rest leave one of these traces:
 
-- **A line in the diagnostic stream**: a picture that is not shown and why, pictures past a page's eighth, glyphs past a page's list, and a chapter too long to count its pages.
+- **A line in the diagnostic stream**: a picture that is not shown and why, pictures past a page's eighth box, glyphs past a page's list, and a chapter too long to count its pages.
 - **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, and style rules that the chapter can use and that had no room.
 - **Nothing in the viewer**: style sheets that had no room.
   `bn-css sheets --dropped` lists them.
@@ -181,7 +182,8 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Pictures on a page, those among the words included | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
+| Pictures placed as boxes on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
+| Small pictures among the words on a page that differ | 32, in 16 KB shared with the page's drop caps and markers | The later ones count toward the eight | `PagePictures::kMostOwn` |
 | Large pictures among a block's words, each on a line of its own | 8 | The later ones stay among the words, no higher than the line | `ChapterPager::kMostLonePictures` |
 | A picture that stays among the words | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |
 | A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
@@ -190,6 +192,11 @@ The viewer leaves a blank space for a picture that it does not show, except wher
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
 | A progressive JPEG's scans of gray | 16, or as many as fit in 32 KB | The viewer shows the picture from the earlier scans, less exact | `JpegReader::kMostScans` |
 | A progressive JPEG's file | 8 MB | The viewer shows the picture soft, from its first scan | `PagePictures::kMostCopyBytes` |
+
+The viewer stores a small picture once for each size on the page.
+Each occurrence takes one place in the glyph list.
+A picture wider or higher than 255 pixels needs a box, as does one whose pixels and record do not fit in the remaining bytes.
+Each distinct picture and size also takes a place in the cache on the card.
 
 **The viewer does not show these at all**, whatever their size:
 

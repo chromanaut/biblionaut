@@ -149,8 +149,11 @@ class PictureCache {
   // place that has no file. The first call in a folder that already exists
   // also reads the header of each of the kSlots files that is there. If
   // storage fails for one of them, the call reads no more of them, and the
-  // next call reads them all again.
-  [[nodiscard]] PictureCacheStatus BeginWrite(const PictureKey& key) noexcept;
+  // next call reads them all again. When choosing the oldest picture to
+  // replace, skips the keys in `keep`. Returns kStoreFailed if all the
+  // places hold pictures the caller still needs.
+  [[nodiscard]] PictureCacheStatus BeginWrite(const PictureKey& key,
+                                              std::span<const PictureKey* const> keep = {}) noexcept;
   // Writes the picture's next rows, complete: a multiple of RowBytesFor()
   // bytes.
   [[nodiscard]] PictureCacheStatus WriteRows(std::span<const std::uint8_t> rows) noexcept;

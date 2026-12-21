@@ -303,11 +303,15 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   The drawer does not draw a capital or a marker that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
   Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([Page pictures](page-pictures.md)).
-  The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
+  The viewer first reads each small picture among the words into the page's own bytes, once per size, and the glyph panel places it with the glyphs.
+  It then prepares the pictures placed as boxes and keeps them in the cache so the glyph panel can read their rows as it makes the page's bands.
   The viewer handles a press while it makes them as it handles one while a page is pending ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   The viewer logs a line about what happened to each picture, and one after them with how many pictures the page had and how long they took to be ready.
+  The line about a picture among the words says so, and reports how long making it took, without the details of its file.
   For a progressive JPEG made from a copy, a separate line reports how long copying took and how many scans the JPEG reader decoded and left out.
-  A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
+  A page has up to 32 distinct small pictures among the words, subject to the [space available](limits.md#pictures).
+  Any that do not fit compete with larger pictures for the page's eight boxes.
+  The viewer counts a picture with no box available or no known size as not placed in the log after the page's line.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
   When the finder begins a page with more than eight faces held, it releases them all ([The page finder](page-finder.md)), and the page then holds the faces it needs again.
   It does the same before the viewer draws its menu, a note, or a screen for sleep that takes the page's place.
@@ -424,17 +428,18 @@ So the viewer imports chapters while the reader reads:
     The finder then reads the bundle through the file that the importer has opened for update, between the importer's steps.
     The importer writes a chapter after every chapter committed, so the finder reads nothing that the importer writes.
     The viewer lets nothing read the bundle while the importer commits a chapter, so a press made then waits for the commit, which takes a few steps.
-  - Without PSRAM, Down onto the page after pauses it too, where the panel wrote that page ahead and the page has no picture.
+  - Without PSRAM, Down also pauses the import if the panel wrote the next page ahead and the page has no picture boxes.
     The panel shows that page from its spare plane with the memory that the viewer kept, and the viewer continues the import at the next rest.
     Once that chapter is imported, the viewer frees the importer, allocates its pages' memory again and lays out the pages around the page shown ahead, and imports the next chapter at the next rest.
-    The panel draws a page's pictures from the memory that the viewer freed, so Down onto a page with a picture does not pause the import.
+    The viewer keeps the page's own pictures with the letters and reports them and their preparation time when Down shows the page.
+    A picture box still needs the buffers the viewer freed, so Down onto a page with a box abandons the import.
   - Down from the chapter's last page or its note, or Right, where it reaches the chapter being imported, continues the import at the press, as an import at the press.
     The reader waits only for what is left of it, and sees the note that the chapter is being prepared once the wait has lasted a second.
   - The panel can show the prepared page only once.
     If a second Down arrives before the import resumes, it continues the import when the prepared page ended the chapter and the importer is working on the next chapter.
     If the current chapter has another page, the viewer releases the importer so the finder can lay out that page.
     A chapter that was cut short still has a note after its last page.
-  - Without PSRAM, other presses that need the finder's memory abandon the import, including Up, a request for a different chapter, the menu and Down onto a page with a picture.
+  - Without PSRAM, other presses that need the finder's memory abandon the import, including Up, a request for a different chapter, the menu and Down onto a page with a picture box.
     The viewer frees the importer, commits nothing of the chapter, allocates its pages' memory again, and handles the press as a request with nothing laid out ahead.
   - With PSRAM, a search that reaches another chapter that has not been imported abandons the import, since the viewer has one importer.
   - On every device, another book and sleep abandon it.
@@ -545,10 +550,10 @@ The viewer shows a page on the panel with:
 
 After the gray pass, or, on a panel that swaps its planes as the X4's does, after every switch-off of the drive voltages, the panel requests the page once more and writes it into the old-image plane in black and white before the next page begins, so that the next fast refresh leaves no trace of this one.
 
-The glyph panel makes a page that has a picture in bands of the page's rows, from its top, so that it reads each picture's rows from the cache once per pass, in order.
+When a page has picture boxes, the glyph panel makes bands of the page's rows from the top so it reads each box's rows from the cache once per pass, in order.
 On a panel turned a quarter turn, as the X4's is, a band of 16 of the page's rows is 16 of the panel's columns, the panel's full height, and the X4's panel writes it as a window two bytes wide, which takes about 0.16 ms more than writing the same bytes as part of whole rows ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)).
-The glyph panel makes a page with no picture in bands of the panel's rows.
-The glyph panel reads a page's pictures once more if the panel requests the page again.
+When a page has no picture boxes, the glyph panel makes bands of the panel's rows, even if the page has small pictures among the words.
+If the panel requests the page again, the glyph panel reads the boxes from the cache again.
 
 For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
@@ -638,7 +643,7 @@ book: the panel: planes 17 ms, half refresh 1591 ms, gray planes 26 ms, gray pas
 book: from the press, 43 ms to the refresh and 1629 ms to the page
 ```
 
-Writing the planes of a page with a picture takes longer, because the page's bands are windows, and the glyph panel reads the picture's rows from the cache as the panel writes the planes.
+Writing the planes of a page with a picture box takes longer, because the page's bands are windows, and the glyph panel reads the picture's rows from the cache as the panel writes the planes.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons: in each book, it goes six pages forward from the start and two back, and logs a line when it is done.
 It begins with the first book, and the shell lists the folder for the book after each one ([The shell](screens.md#the-shell)).
@@ -675,7 +680,7 @@ Over the whole tour of 280 pages, the viewer had written ahead each of the 111 p
 The refresh of each of those pages began within 3 ms of the tour's request, and the page was on the panel in black and white 503 to 506 ms later.
 The viewer showed 55 pages up with a fast refresh, and had laid out 53 of them ahead; it left the other two to the request because more than eight faces were held.
 The refresh of a page up began 46 to 171 ms after the request, with a median of 69.
-A page with a picture takes longer, because the glyph panel reads the picture's rows from the cache for each write.
+A page with a picture box takes longer, because the glyph panel reads the picture's rows from the cache for each write.
 Writing the planes of Alice's cover, a picture across the page, took 280 ms, and each of the other two writes, the marks of its grays and the old-image plane, took about as long again.
 The rest is the panel's own time.
 A fast refresh, which shows a page of the same chapter as the page before, took 503 ms.
@@ -749,16 +754,16 @@ The pages are the ones the desktop shows for the same bundle.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
-  - 16 KB in which the drawer makes a page's own pictures (its drop caps' and its markers');
+  - 16 KB shared by drop caps, markers and small pictures among the words, including the records of those small pictures;
   - 12 KB in which the drawer's painter fills a capital ([The page drawer](page-drawer.md));
-  - under 2 KB for a page's pictures and a row of one.
+  - about 2.2 KB for [page pictures](page-pictures.md), plus a row buffer as wide as the page.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
   The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small piece for the book's paths and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
   Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
   It keeps the glyph list and the band, so that it can still draw a note, and the 16 KB for a page's own pictures, and it allocates the importer beside them.
-  The panel may still need the page shown, whose pictures are in the memory that the viewer frees, so the viewer does this only while the panel is at rest.
+  The panel may still need those buffers to read the boxes on the page shown, so the viewer frees them only while the panel is at rest.
   If the panel is busy, or the importer does not fit even so, the viewer shows the note that it is preparing the chapter or the book at once, and waits until the panel has started that note's refresh.
   It then frees all the memory it holds except its own object, and allocates the importer again.
   After the import, the viewer allocates the memory it freed again, and lays out and draws the page as usual.
@@ -867,6 +872,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - the viewer imports nothing ahead, and has no work waiting, until the page has rested for two seconds; going as far as the next chapter, it then imports the chapter that Down reaches, and only that one, with the importer beside its memory, Down shows that chapter's first page with no import at the press, and from a book's last chapter the viewer imports nothing ahead;
 - going through the rest of the book from a chapter in its middle, the viewer imports the chapters after it and then those before it, nearest first, with the EPUB opened once, then has nothing more to do, and Down and Up reach those chapters with no import at the press;
 - without PSRAM, Down while the importer has written part of the chapter into the bundle shows the page written ahead, the import continues at the next rest, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
+- without PSRAM, Down shows the small pictures among the words on a page kept during import and logs their status and preparation time once;
 - without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead;
 - with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
 - without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;

@@ -88,7 +88,7 @@ class PagePreparation final {
     }
     ahead_.drawnUs += clock_.NowUs() - began;
     if (done) {
-      if (pictures.Count() != 0) {
+      if (pictures.Any()) {
         pictures.BeginMaking();
         ahead_.made = true;
         drawnAhead_ = DrawnAhead::kPicturing;

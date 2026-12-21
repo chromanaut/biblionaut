@@ -68,6 +68,11 @@ class Light final : public core::Light {
   std::uint16_t Toggle() noexcept override {
     return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
   }
+  void SetToggleLevel(std::uint16_t thousandths) noexcept override {
+    if (started.load(std::memory_order_acquire)) {
+      level.SetToggleLevel(thousandths, lock);
+    }
+  }
   // The T5's light is warm only.
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }

@@ -95,6 +95,9 @@ class KeepingOwner final : public BookMenu::Owner {
     return entries[index].leads;
   }
   void MenuKeepLight(std::uint8_t position) noexcept override { calls.push_back("light " + std::to_string(position)); }
+  void MenuKeepLightSwitch(std::uint16_t level) noexcept override {
+    calls.push_back("switch " + std::to_string(level));
+  }
   void MenuKeepWarmth(std::uint8_t warmth) noexcept override { calls.push_back("warmth " + std::to_string(warmth)); }
   void MenuKeepVibration(bool on) noexcept override { calls.push_back(on ? "vibration on" : "vibration off"); }
 
@@ -296,7 +299,7 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
-TEST(BookMenu, TogglesTheLightAndReturnsToTheBookWithoutChangingSettings) {
+TEST(BookMenu, TogglesTheLightAndReportsTheResultToTheOwner) {
   Fixture fixture;
   fixture.light.warm = true;
   fixture.light.warmth = 35;
@@ -317,7 +320,7 @@ TEST(BookMenu, TogglesTheLightAndReturnsToTheBookWithoutChangingSettings) {
   EXPECT_EQ(fixture.light.level, 317);
   EXPECT_EQ(fixture.light.warmth, 35);
   EXPECT_TRUE(fixture.light.warmths.empty());
-  EXPECT_TRUE(fixture.owner.calls.empty());
+  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"switch 20", "switch 0", "switch 317"}));
 }
 
 TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {

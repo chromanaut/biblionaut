@@ -87,6 +87,13 @@ class Light final : public core::Light {
     return Level();
   }
 
+  void SetToggleLevel(std::uint16_t value) noexcept override {
+    const LightGuard guard(mutex_);
+    if (value != 0) {
+      lastOn_ = std::min(value, core::kLightWhole);
+    }
+  }
+
   bool HasWarmth() noexcept override { return true; }
   std::uint8_t Warmth() noexcept override { return warmth_.load(std::memory_order_relaxed); }
 

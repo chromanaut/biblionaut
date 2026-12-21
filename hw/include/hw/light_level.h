@@ -55,6 +55,18 @@ class LightLevel {
     return level;
   }
 
+  // Sets the level that Toggle() turns the light on at, at most
+  // core::kLightWhole, and drives nothing. Ignores 0.
+  template <typename Lock>
+  void SetToggleLevel(std::uint16_t thousandths, Lock& lock) noexcept {
+    if (thousandths == 0) {
+      return;
+    }
+    lock.Lock();
+    lastOn_ = std::min(thousandths, core::kLightWhole);
+    lock.Unlock();
+  }
+
  private:
   template <typename Drive>
   bool DriveLocked(std::uint16_t thousandths, Drive& drive) noexcept {

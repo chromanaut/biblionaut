@@ -290,13 +290,6 @@ std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
   if (!keeper_.JustificationGiven()) {
     choices_.justification = kept->justification;
   }
-  // The warmth first, so that the light comes on at the warmth kept.
-  if (kept->warmth && light_ != nullptr && light_->HasWarmth()) {
-    light_->SetWarmth(*kept->warmth);
-  }
-  if (kept->light && light_ != nullptr) {
-    light_->Set(core::LightAt(*kept->light));
-  }
   if (kept->vibration && haptics_ != nullptr) {
     haptics_->SetOn(*kept->vibration);
   }
@@ -314,6 +307,9 @@ bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept 
     // The kept size's position, among the sizes this image has.
     const std::span<const std::uint16_t> steps = setting_.Steps();
     if (!steps.empty()) {
+      if (kept->sizeStep >= steps.size()) {
+        keeper_.KeepLimitedSize(kept->sizeStep);
+      }
       choices_.size = steps[std::min<std::size_t>(kept->sizeStep, steps.size() - 1)];
       if (!Choose()) {
         choices_.size = kFirstSize;
@@ -2328,7 +2324,7 @@ void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
     choices_.size = size;
     static_cast<void>(ChooseSetting());
   }
-  keeper_.Chosen();
+  keeper_.ChooseSize();
 }
 
 void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {

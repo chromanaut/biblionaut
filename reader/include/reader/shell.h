@@ -45,6 +45,7 @@ class Shell final : public Screen {
   void OpenFirstIfMissing() noexcept { openFirst_ = true; }
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
+  void LightSwitched(std::uint16_t level) noexcept override { keeper_.LightSwitched(level); }
   void Tick() noexcept override;
   void Sleep() noexcept override;
   bool Resting() const noexcept override {

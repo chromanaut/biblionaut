@@ -239,7 +239,11 @@ void App::Tick() noexcept {
         (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold)) {
       OnPower(event.timeUs, event.kind == core::InputEventKind::kHold);
     } else if (event.kind == core::InputEventKind::kBezelHold && services_.light != nullptr && !sleepAsked_) {
-      services_.light->Toggle();
+      const bool wasOn = services_.light->Level() != 0;
+      const std::uint16_t level = services_.light->Toggle();
+      if (screen_ != nullptr && (level != 0) != wasOn) {
+        screen_->LightSwitched(level);
+      }
     }
     if (screen_ != nullptr) {
       screen_->OnInput(event);

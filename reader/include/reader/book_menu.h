@@ -143,6 +143,8 @@ class BookMenu final : private MenuSource {
     // Keeps the position that the reader left the light's slider at, from 0
     // to core::kLightMost. The menu has set the light already.
     virtual void MenuKeepLight(std::uint8_t position) noexcept = 0;
+    // The menu switched the light to this level in thousandths.
+    virtual void MenuKeepLightSwitch(std::uint16_t level) noexcept = 0;
     // Keeps the warmth that the reader left the light's Warmth slider at, from
     // 0 to core::kWarmthMost. The menu has set the light's warmth already.
     virtual void MenuKeepWarmth(std::uint8_t warmth) noexcept = 0;

@@ -23,9 +23,10 @@
 //     than the band or the plain page as the cover, a path longer than the
 //     most a path holds as no book, a light's byte of 0 or above 101 as no
 //     light (any other is the position plus one), a vibration's byte other
-//     than 1 (off) or 2 (on) as none, and a warmth's byte of 0 or above 101
-//     as no warmth (any other is the warmth plus one). Reading returns no
-//     settings if neither slot is whole;
+//     than 1 (off) or 2 (on) as none, a warmth's byte of 0 or above 101 as
+//     no warmth (any other is the warmth plus one), and a byte for the
+//     light's switch other than 1 (off) or 2 (on) as none. Reading returns
+//     no settings if neither slot is whole;
 //   - saving settings over the file writes one whole slot where the format
 //     specifies (the one that is not the newer whole one, or the first where
 //     neither is), syncs once, and leaves the other slot unchanged. Reading
@@ -62,12 +63,13 @@ using Bytes = std::vector<std::uint8_t>;
 const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
 // The version of the format, and where a slot holds the light, the
-// vibration and the light's warmth.
+// vibration, the light's warmth, the margin and the light's switch.
 constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
 constexpr std::size_t kAtWarmth = 275;
 constexpr std::size_t kAtMargin = 276;
+constexpr std::size_t kAtLightSwitch = 278;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -143,6 +145,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   const std::uint8_t warmth = bytes[at + kAtWarmth];
   if (warmth >= 1 && warmth <= bn::core::kWarmthMost + 1) {
     slot.settings.warmth = static_cast<std::uint8_t>(warmth - 1);
+  }
+  const std::uint8_t lightSwitch = bytes[at + kAtLightSwitch];
+  if (lightSwitch == 1 || lightSwitch == 2) {
+    slot.settings.lightOn = lightSwitch == 2;
   }
   return slot;
 }
@@ -246,6 +252,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     saved.warmth = static_cast<std::uint8_t>(*saved.warmth + 1);
   } else {
     saved.warmth.reset();
+  }
+  // No switch becomes off, off becomes on, and on becomes none.
+  if (!saved.lightOn) {
+    saved.lightOn = false;
+  } else if (!*saved.lightOn) {
+    saved.lightOn = true;
+  } else {
+    saved.lightOn.reset();
   }
   storage.written.clear();
   const int syncs = storage.syncs;

@@ -480,7 +480,11 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
     case kTop: {
       const TopItem item = TopItemAt(index);
       if (item == TopItem::kToggleLight && light_ != nullptr) {
-        light_->Toggle();
+        const bool wasOn = light_->Level() != 0;
+        const std::uint16_t level = light_->Toggle();
+        if ((level != 0) != wasOn) {
+          owner_.MenuKeepLightSwitch(level);
+        }
         return MenuAfter::kClose;
       }
       if (item == TopItem::kSleepNow) {
@@ -580,7 +584,7 @@ void BookMenu::SyncLight() noexcept {
 void BookMenu::ReadLight() noexcept {
   static_assert(std::to_underlying(kLightRows) <= std::to_underlying(kTextRows),
                 "the light's page uses the first of the menu's controls");
-  // The shortcut can change the brightness without changing the saved setting.
+  // The shortcut can switch the light off without moving its saved position.
   lightLevel_ = light_ != nullptr ? light_->Level() : 0;
   controls_[kBrightnessRow] = {
       .value = owner_.MenuChosen().LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};

@@ -66,6 +66,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
   settings.sleepScreen = SleepScreen::kBand;
   settings.light = 40;
+  settings.lightOn = false;
   settings.vibration = false;
   settings.warmth = 70;
   settings.margin = 300;
@@ -86,8 +87,9 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[274], 1);   // The vibration off.
   EXPECT_EQ(bytes[275], 71);  // The light's warmth, plus one.
   EXPECT_EQ(U16(bytes, 276), 301U);
+  EXPECT_EQ(bytes[278], 1);  // The light switched off.
   for (std::size_t i = 34; i < 508; ++i) {
-    if (i < 273 || i > 277) {
+    if (i < 273 || i > 278) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -175,6 +177,36 @@ TEST(SettingsFile, KeepsTheVibrationOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   }
   EXPECT_EQ(read->vibration, std::nullopt);
   settings.vibration.reset();
+  EXPECT_EQ(read, settings);
+}
+
+TEST(SettingsFile, KeepsTheLightSwitchedOnOffOrNoneAndReadsAnyOtherByteAsNone) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  settings.light = 40;
+  for (const std::optional<bool> lightOn :
+       {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
+    // A new file each time, whose first slot holds the settings.
+    SettingsFixture fixture;
+    settings.lightOn = lightOn;
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+    EXPECT_EQ(fixture.OnCard()[278], !lightOn ? 0 : *lightOn ? 2 : 1);
+    EXPECT_EQ(fixture.OnCard()[273], 41);  // Switched off, the light keeps its position.
+  }
+  // A byte past on read from the card is none, as is the zero of a file that
+  // a firmware without the byte wrote.
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  bytes[278] = 3;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  const auto read = fixture.file.Read(kPath);
+  if (!read) {
+    FAIL() << "no settings read";
+  }
+  EXPECT_EQ(read->lightOn, std::nullopt);
+  settings.lightOn.reset();
   EXPECT_EQ(read, settings);
 }
 

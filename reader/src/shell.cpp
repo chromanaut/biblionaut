@@ -91,6 +91,8 @@ void Shell::OnInput(const core::InputEvent& event) noexcept {
 
 void Shell::Sleep() noexcept {
   if (view_ == View::kLibrary) {
+    // The viewer saves nothing while the library shows.
+    keeper_.SavePending();
     library_.Sleep();
   } else {
     if (view_ == View::kListing) {

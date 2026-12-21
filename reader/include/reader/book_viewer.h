@@ -516,7 +516,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // this, and the menu then has no Light. `light` must outlive the viewer.
   // Call before Start().
   void UseLight(core::Light* light) noexcept {
-    light_ = light;
+    keeper_.UseLight(light);
     menu_.UseLight(light);
   }
   // The vibration motor's buzz that the menu's Vibration turns on and off
@@ -716,9 +716,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
-  // Has the keeper read the settings, and applies their typeface, their
-  // light, and their alignment, unless Justify() chose one. Returns them, or
-  // nothing where none are saved, the card could not be read, or on a tour.
+  // Has the keeper read the settings, which sets the light as they keep it,
+  // and applies their typeface and their alignment, unless Justify() chose
+  // one. Returns nothing where none are saved, the card could not be read,
+  // or on a tour.
   std::optional<ReaderSettings> ReadSettings() noexcept;
   // Passes the reading choices to the face setting, in their typeface or,
   // where the image has no face for it, the other, and at the size whose
@@ -933,6 +934,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t MenuEntryDepth(std::size_t index) noexcept override;
   bool MenuChooseEntry(std::size_t index) noexcept override;
   void MenuKeepLight(std::uint8_t position) noexcept override;
+  void MenuKeepLightSwitch(std::uint16_t level) noexcept override { keeper_.LightSwitched(level); }
   void MenuKeepWarmth(std::uint8_t warmth) noexcept override;
   void MenuKeepVibration(bool on) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
@@ -979,10 +981,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Where the entries of the book's table of contents are, for the menu.
   epub::ContentsIndex contents_;
 
-  // The front light, which the viewer sets as it starts, to the position and
-  // the warmth that the settings keep for it, and the vibration motor's buzz,
-  // which it turns on or off as the settings keep it.
-  core::Light* light_ = nullptr;
+  // The vibration motor's buzz, which the viewer turns on or off as it
+  // starts, as the settings keep it.
   core::Haptics* haptics_ = nullptr;
 
   // The faces, and the reading choices.

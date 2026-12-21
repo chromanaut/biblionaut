@@ -27,6 +27,11 @@ class SimLight final : public core::Light {
     level_ = level_ == 0 ? lastOn_ : 0;
     return level_;
   }
+  void SetToggleLevel(std::uint16_t thousandths) noexcept override {
+    if (thousandths != 0) {
+      lastOn_ = std::min(thousandths, core::kLightWhole);
+    }
+  }
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }

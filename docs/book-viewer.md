@@ -128,7 +128,8 @@ Where the settings keep no alignment, the initial alignment is left: the viewer 
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
 The viewer keeps the chosen alignment, margins, size and typeface, the sleep screen, the light and its warmth, the vibration, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
-It sets the light to the warmth and the position that the settings keep as it starts ([The light](book-menu.md#the-light)), and turns the vibration on or off as they keep it ([The vibration](book-menu.md#the-vibration)).
+At startup the keeper restores the [light](book-menu.md#the-light), leaving it off if the reader switched it off.
+The viewer restores the [vibration](book-menu.md#the-vibration) setting.
 
 ### Page margins
 

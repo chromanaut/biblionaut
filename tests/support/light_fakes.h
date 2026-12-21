@@ -29,6 +29,11 @@ class FakeLight final : public core::Light {
     }
     return level;
   }
+  void SetToggleLevel(std::uint16_t thousandths) noexcept override {
+    if (thousandths != 0) {
+      lastOn = std::min(thousandths, core::kLightWhole);
+    }
+  }
   bool HasWarmth() noexcept override { return warm; }
   std::uint8_t Warmth() noexcept override { return warm ? warmth : std::uint8_t{0}; }
   void SetWarmth(std::uint8_t value) noexcept override {

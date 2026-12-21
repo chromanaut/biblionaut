@@ -54,6 +54,9 @@ struct Calls {
   int starts = 0;
   int ticks = 0;
   int inputs = 0;
+  // GCC requires every member that a designated initializer leaves out to have
+  // a default value here, and clang-tidy reports this one as redundant.
+  std::vector<std::uint16_t> lightSwitches = {};  // NOLINT(readability-redundant-member-init)
   bool destroyed = false;
   // What the check answers when the application asks whether it is working.
   bool working = false;
@@ -98,6 +101,7 @@ class CountingScreen final : public bn::reader::Screen {
   ~CountingScreen() override { calls_.destroyed = true; }
 
   void Start() noexcept override { ++calls_.starts; }
+  void LightSwitched(std::uint16_t level) noexcept override { calls_.lightSwitches.push_back(level); }
   void OnInput(const bn::core::InputEvent& /*event*/) noexcept override { ++calls_.inputs; }
   void Tick() noexcept override {
     ++calls_.ticks;
@@ -460,7 +464,9 @@ TEST(App, ABezelHoldTogglesTheLightAndATapLeavesItAlone) {
   using enum bn::core::InputEventKind;
   bn::test::FakeLight light;
   light.level = 317;
+  Calls calls;
   AppFixture fixture(light);
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
   fixture.power.canSleep = true;
   fixture.app.Start();
   fixture.input.events.push_back({.kind = kBezelTap});
@@ -472,6 +478,7 @@ TEST(App, ABezelHoldTogglesTheLightAndATapLeavesItAlone) {
   fixture.input.events.push_back({.kind = kBezelHold});
   fixture.app.Tick();
   EXPECT_EQ(light.sets, (std::vector<std::uint16_t>{0, 317}));
+  EXPECT_EQ(calls.lightSwitches, (std::vector<std::uint16_t>{0, 317}));
   EXPECT_FALSE(fixture.app.Asleep());
 }
 

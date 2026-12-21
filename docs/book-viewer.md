@@ -719,6 +719,35 @@ Filling a capital beside three lines of text at 30 pixels took 9.7 ms, and filli
 The drawer drew a page with a drop cap in 14 to 21 ms, where a similar page without one took 11 to 12 ms.
 The pages are the ones the desktop shows for the same bundle.
 
+## Clearing the cache for a cold tour
+
+With `-DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON`, the firmware accepts a cache request over USB before it opens the first book.
+Use the Python environment from ESP-IDF or install `pyserial`.
+Wait for the tour to finish and close the program recording the serial port.
+Choose one of these commands, replacing `COM3` with the reader's port.
+
+```sh
+python tools/clear-tour-cache.py COM3 --book 01a.epub
+python tools/clear-tour-cache.py COM3 --all
+```
+
+The first command takes the exact filename of one visible EPUB in `/books`, including its extension and case.
+The second visits every visible EPUB at the top of that folder.
+Each command removes the matching bundles and page counts for every layout and empties the picture slots for those books.
+Identical copies share pictures, so clearing one copy can make another decode its pictures again.
+The EPUBs, saved reading positions, settings and unrelated files stay in place.
+
+The tool resets the reader, waits for the tour firmware to identify itself and asks it to clear the selected cache.
+A successful request prints `Cache cleared` and leaves the reader idle.
+Start a new capture with [bn-trace](diagnostics.md) to reset the reader and record the cold run.
+Reset again without clearing to measure a warm run.
+If the command fails, some files may already have been cleared.
+Check the card and repeat the command before recording.
+
+Only a USB reset of tour firmware opens the one-second command window.
+The wait is part of elapsed time from boot, before the viewer starts.
+The clearing work runs in a separate boot and does not enter the measured trace.
+
 ## Its limits
 
 - **The first page of the next chapter**: the viewer imports chapters ahead, but does not lay out, draw or write the next chapter's first page ahead, and shows that page with a half refresh.

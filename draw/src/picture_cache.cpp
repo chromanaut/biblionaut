@@ -144,6 +144,35 @@ void PictureCache::Close() noexcept {
   mode_ = Mode::kNone;
 }
 
+PictureCacheStatus PictureCache::DiscardSources(std::uint64_t first, std::uint64_t last) noexcept {
+  Close();
+  if (first > last || folder_.size() > kLongestFolder || buffer_.empty()) {
+    return PictureCacheStatus::kMisused;
+  }
+  for (std::size_t slot = 0; slot < kSlots; ++slot) {
+    const std::string_view path = SlotPath(slot, 0);
+    const Held held = Look(path);
+    Close();
+    if (held.status == PictureCacheStatus::kStoreFailed) {
+      return held.status;
+    }
+    if (held.status != PictureCacheStatus::kOk || held.key.source < first || held.key.source > last) {
+      continue;
+    }
+    // A missing file ends the search in BeginRead(). Leave an empty file
+    // instead, which BeginWrite() can reuse without hiding later pictures.
+    if (storage_.Open(path, core::OpenMode::kCreate, file_) != core::StorageStatus::kOk) {
+      return PictureCacheStatus::kStoreFailed;
+    }
+    const core::StorageStatus synced = storage_.Sync(file_);
+    Close();
+    if (synced != core::StorageStatus::kOk) {
+      return PictureCacheStatus::kStoreFailed;
+    }
+  }
+  return PictureCacheStatus::kOk;
+}
+
 PictureCache::Held PictureCache::Look(std::string_view path) noexcept {
   Held held;
   const core::StorageStatus opened = storage_.Open(path, core::OpenMode::kRead, file_);

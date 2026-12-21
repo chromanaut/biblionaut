@@ -274,6 +274,7 @@ bn_add_unit_test(reader_tests
     unit/reader/book_input_test.cpp
     unit/reader/book_menu_test.cpp
     unit/reader/book_shelf_test.cpp
+    unit/reader/tour_cache_test.cpp
     unit/reader/book_viewer_contents_test.cpp
     unit/reader/book_viewer_draw_ahead_test.cpp
     unit/reader/book_viewer_failures_test.cpp
@@ -498,6 +499,10 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
 endif()
 
 if(Python3_Interpreter_FOUND)
+  add_test(
+    NAME e2e.ClearTourCache
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/clear_tour_cache.py)
+
   # Check workload analysis on synthetic traces. Real book timings are opt-in.
   add_test(
     NAME e2e.ReaderWorkloads

@@ -212,7 +212,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
   For the battery: which pin its voltage is on, and that two resistors halve the voltage at that pin.
 - **License**: MIT.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are written into `hw/x4/display.cpp`, `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code.
+  The values are written into `hw/x4/display.cpp`, `hw/parts/ssd1677.cpp` (the gray table), `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code.
 - **Shipped in firmware**: Yes (as those values).
 
 ### OpenX4 E-Paper Community SDK, for the X3
@@ -391,24 +391,29 @@ Only the packed controller program ships in the Eegoread application.
   The pins, addresses and values, and the method, are written into `hw/metalio4plus`, which is our own code.
 - **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware.
 
-### Metalio's firmware for the E-Ink 4, for its wiring
+### Metalio's firmware for the E-Ink 4, for its wiring and its panel
 
 [Metalio-E-INK4](https://github.com/CloudZao/Metalio-E-INK4), the maker's own firmware for the board, as of commit `d12f481f` (13 October 2026).
 
 - **Used for**: How the E-Ink 4 is wired (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44; and the card's pins.
   How it switches the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
   Which registers of the CX25601N charger it reads (`main/boards/common/power/cx25601n.cc`).
-- **License**: MIT.
+  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins and its 10 MHz clock; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages and VCOM; and the border setting of a partial update.
+  The waveform tables of a full and a fast refresh, and the voltages each runs at (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
+  That the gray pass uses the table and the voltages that the X4's uses (`main/display/LUT/epd_lut_4gray.h`).
+- **License**: MIT, as the repository's license file states.
   Copyright (c) 2026 CloudZao.
+  The headers of the panel driver's files and of the two tables' files mark them Apache-2.0, and name no copyright holder.
 - **How it is obtained**: Nothing is downloaded or copied.
   The pins, addresses and values, and the method, are written into `hw/metalio4`, which is our own code.
-- **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4's firmware.
+  The two tables are in `hw/metalio4/display.cpp`, and a script compared them, byte for byte, with the maker's files.
+- **Shipped in firmware**: Yes (as those values, those tables and that method), in the E-Ink 4's firmware.
 
 ### FreeInk, for the Metalio E-Ink 4's wiring
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the E-Ink 4 (`docs/metalio-eink4-support.md`), as of commit `dae6a49a` (20 December 2026).
 
-- **Used for**: What the notes add to the maker's firmware: that the expander is a TCA9555, that the touch controller answers only while it is awake, and that a single pulse on P13 does not switch the board off.
+- **Used for**: What the notes add to the maker's firmware: that the expander is a TCA9555, that the touch controller answers only while it is awake, that a single pulse on P13 does not switch the board off, and that the panel's data-or-command and reset lines are as the maker's code has them, not as its list of pins does.
 - **License**: MIT.
   Copyright (c) 2026 FreeInk.
 - **How it is obtained**: Nothing is downloaded or copied.

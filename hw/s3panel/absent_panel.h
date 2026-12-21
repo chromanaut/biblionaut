@@ -16,9 +16,7 @@
 // two planes of one bit per pixel, which only the checks of such a
 // controller use, so on those boards AbsentPlanes is always that
 // controller. AbsentLevels takes the panel's place in a firmware built
-// without the board's panel option. The Metalio E-Ink 4's panel has such a
-// controller, which the firmware does not drive, and AbsentPlanes takes its
-// place.
+// without the board's panel option.
 
 namespace bn::hw {
 

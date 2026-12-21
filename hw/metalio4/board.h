@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+#include "hw/plane_controller.h"
+
 // Metalio's E-Ink 4: the parts of the board that the rest of its code
 // shares. Its pins and parts are those of the maker's firmware for the board
 // (CloudZao/Metalio-E-INK4, main/boards/metalio-e-ink-4/config.h) and of
@@ -85,6 +87,9 @@ inline constexpr unsigned kMetalio4VolumeUp = 0x0100U;    // P10.
 // If it returns, after 5 s, the board is still on, as it is while USB power
 // keeps it on, and P13 is an output at high.
 void PulseMetalio4Off() noexcept;
+
+// The board's panel, on an SSD1677 (metalio4/display.cpp).
+PlaneController& Metalio4Panel() noexcept;
 
 // Logs to the console what the board has, by reading only: which addresses
 // answer on I2C, the expander's registers as the firmware found them and as

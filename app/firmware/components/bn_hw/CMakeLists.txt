@@ -93,6 +93,7 @@ elseif(BN_BOARD STREQUAL "metalio4")
     "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/metalio4/board.cpp"
     "${bn_root}/hw/metalio4/card_bus.cpp"
+    "${bn_root}/hw/metalio4/display.cpp"
     "${bn_root}/hw/metalio4/input.cpp"
     "${bn_root}/hw/metalio4/platform.cpp"
     "${bn_root}/hw/metalio4/power.cpp"
@@ -119,7 +120,8 @@ endif()
 
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge,
-# the GT911 touch controller and the TCA9555 expander.
+# the GT911 touch controller, the TCA9555 expander and the SSD1677 panel
+# controller.
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
@@ -129,6 +131,9 @@ if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3")
 endif()
 if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/tca9555.cpp")
+endif()
+if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "metalio4")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/ssd1677.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

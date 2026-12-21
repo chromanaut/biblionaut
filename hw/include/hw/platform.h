@@ -67,9 +67,9 @@ void CheckPanelPlanes() noexcept;
 
 // The panel's controller, with its two planes. On a device, it is the
 // controller of the device that the firmware is running on: the X4's, the
-// X3's or the Eegoread A4's. The T5, the PaperS3 and the Metalio E-Ink 4 Plus
-// have no such controller, and the firmware does not drive the Metalio E-Ink
-// 4's: there it is a stand-in that fails to start and accepts nothing
+// X3's, the Eegoread A4's or the Metalio E-Ink 4's. The T5, the PaperS3 and
+// the Metalio E-Ink 4 Plus have no such controller: there it is a stand-in
+// that fails to start and accepts nothing
 // (hw/s3panel/absent_panel.h). On the desktop it is a simulation
 // that keeps the two planes in memory and computes what a real panel would
 // show. When the BN_DISPLAY_OUT environment variable is set, the simulation

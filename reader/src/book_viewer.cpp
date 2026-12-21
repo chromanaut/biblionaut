@@ -550,7 +550,7 @@ void BookViewer::TakeWaiting() noexcept {
 }
 
 bool BookViewer::TakeAsked() noexcept {
-  const Asked asked = asked_;
+  Asked asked = asked_;
   if (asked == Asked::kNothing) {
     return false;
   }
@@ -592,6 +592,12 @@ bool BookViewer::TakeAsked() noexcept {
     const std::optional<std::string_view> saved = RetrySettings() ? shelf_.FindBook(keeper_.SavedBook()) : std::nullopt;
     OpenBook(saved.value_or(std::string_view(shelf_.Name())));
     return true;
+  }
+  if (CanChangeBody(asked)) {
+    SetBodyClass(layout::BodyClassOf(shelf_.Bundle().Totals()));
+    if (asked == Asked::kReturn && setting_.Choices().body != choices_.body) {
+      asked = Asked::kAgain;
+    }
   }
   const Leg* leg = hasPage_ ? route_.Append(asked, CurrentPage(), entryChapter_, !entryId_.empty()) : nullptr;
   if (leg == nullptr) {
@@ -683,6 +689,8 @@ void BookViewer::BackToShown() noexcept {
   panel_.GiveUp();
   memory_.Pictures().Clear();
   preparation_.AbandonList();
+  SetBodyClass(displayedBody_);
+  AcceptBodyClass();
   page_ = displayed_.Page();
   chapter_ = displayed_.Chapter();
   note_ = displayed_.Note();
@@ -1395,6 +1403,7 @@ void BookViewer::CardFailed() noexcept {
 }
 
 void BookViewer::Stay() noexcept {
+  SetBodyClass(choices_.body);
   if (!hasPage_ && fromWhereLeft_) {
     // The search began where the book was left, and goes forward only. The
     // chapter it was left in and every chapter after it may have nothing to
@@ -1486,6 +1495,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 }
 
 void BookViewer::DrawAndShowNote() noexcept {
+  SetBodyClass(choices_.body);
   // The panel keeps none of the page before, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
@@ -1654,6 +1664,9 @@ void BookViewer::AfterImport() noexcept {
     ShowNotImported();
     return;
   }
+  // The chapter's text can settle the book's body class, or change it: the
+  // viewer lays the chapter out by the class as it now stands.
+  SetBodyClass(layout::BodyClassOf(shelf_.Bundle().Totals()));
   // The finder looks for the page again, in the chapter that is now imported.
   finder_.Again();
   phase_ = Phase::kSeeking;
@@ -1749,6 +1762,52 @@ void BookViewer::ShowNotImported() noexcept {
   hasPage_ = true;
   NotImportedWords(importer_.Why(), chapter_, shelf_.Chapters(), noteTitle_, noteText_);
   DrawAndShowNote();
+}
+
+// ---- Changing the book's body class ----
+
+bool BookViewer::CanChangeBody(Asked asked) const noexcept {
+  // Keep a single layout while retracing pages skipped by rapid presses.
+  if (phase_ != Phase::kIdle || !hasPage_ || memory_.Out() || !shelf_.Bundle().IsOpen()) {
+    return false;
+  }
+  // Inside a block the new line containing this place may start earlier.
+  // Chapter jumps and explicit reflows have no adjoining page to match.
+  if (asked == Asked::kNextPage) {
+    return page_.next.into == 0;
+  }
+  if (asked == Asked::kPreviousPage) {
+    return page_.first.into == 0;
+  }
+  return true;
+}
+
+void BookViewer::SetBodyClass(layout::BodyClass body) noexcept {
+  if (setting_.Choices().body == body) {
+    return;
+  }
+  finder_.Forget();
+  preparation_.Discard();
+  // Only the mapping of the book's faces changes. The reader's face, size,
+  // margins and space for the header and footer stay the same.
+  auto trial = choices_;
+  trial.body = body;
+  static_cast<void>(setting_.Choose(trial));
+}
+
+void BookViewer::AcceptBodyClass() noexcept {
+  const auto body = setting_.Choices().body;
+  if (body == choices_.body) {
+    return;
+  }
+  choices_.body = body;
+  preparation_.LeaveCount();
+  route_.ForgetHistory();
+  LogLine line;
+  line.Text("book: its body ")
+      .Text(layout::BodyClassName(choices_.body))
+      .Text(": the viewer lays its text out by that");
+  stream_.SendText(line.View());
 }
 
 // ---- Importing ahead ----
@@ -1985,6 +2044,21 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::PageFound() noexcept {
+  if (setting_.Choices().body != choices_.body) {
+    const Goal& goal = finder_.Wanted();
+    const auto& page = finder_.Page();
+    // Even a block start can lie inside a table row. If the new page
+    // overlaps the old one or leaves a gap, retry in the original faces.
+    const bool down = goal.entry == Entry::kDown && goal.direction > 0 && page.first != goal.place;
+    const bool up = goal.entry == Entry::kUp && page.next != goal.place;
+    if (goal.chapter == chapter_ && (down || up)) {
+      SetBodyClass(choices_.body);
+      finder_.Again();
+      phase_ = Phase::kSeeking;
+      return;
+    }
+    AcceptBodyClass();
+  }
   page_ = finder_.Page();
   chapter_ = finder_.Chapter();
   note_ = Note::kNone;
@@ -2081,6 +2155,7 @@ void BookViewer::Finished() noexcept {
                       .asShown = asShown_,
                       .press = press_},
                      times_, finder_, drawer_, panel_);
+  displayedBody_ = choices_.body;
   displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, entryDrawn_);
   menuChanged_ = false;
   restSinceUs_ = clock_.NowUs();

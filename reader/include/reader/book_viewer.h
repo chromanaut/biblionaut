@@ -691,7 +691,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   using Entry = PageFinder::Entry;
 
   PageRoute::Page CurrentPage() const noexcept {
-    return {.chapter = chapter_, .first = page_.first, .next = page_.next, .note = note_ != Note::kNone};
+    return {.chapter = chapter_,
+            .first = page_.first,
+            .next = page_.next,
+            .note = note_ != Note::kNone,
+            .sameLayout = setting_.Choices().body == choices_.body};
   }
 
   void ReclaimDesk() noexcept;
@@ -786,6 +790,15 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // After handling input and a due save, the same choice drives Tick and the
   // loop's decision to pause. A pending panel write keeps its place in line.
   RestWork NextRestWork(Goal& before, bool busy) const noexcept;
+
+  // Imports update the bundle totals. Keep the layout and count of the
+  // current page until a turn can change faces without splitting a block.
+  bool CanChangeBody(Asked asked) const noexcept;
+  // Only the finder tries the new class. Accept it for pagination once the
+  // page meets the old one at the requested place.
+  void SetBodyClass(layout::BodyClass body) noexcept;
+  void AcceptBodyClass() noexcept;
+
   // Whether the finder should lay out the page after the one shown ahead now.
   bool AheadWanted() const noexcept;
   // Whether the finder should lay out the page before the one shown ahead,
@@ -980,6 +993,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
+  // A reversal can abandon a page even after the viewer starts drawing it.
+  layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
   SettingsKeeper& keeper_;

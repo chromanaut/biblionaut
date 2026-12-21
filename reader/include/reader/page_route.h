@@ -43,6 +43,8 @@ class PageRoute final {
     layout::ChapterPlace first;
     layout::ChapterPlace next;
     bool note = false;
+    // A different layout can move the end of a remembered page.
+    bool sameLayout = true;
   };
 
   // The first page of a newly opened book has no displayed predecessor.

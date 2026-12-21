@@ -17,6 +17,7 @@
 #include "reader/card_paths.h"
 #include "reader/shell.h"
 #include "storage_fakes.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 // The chapters that the book viewer imports ahead.
@@ -248,8 +249,10 @@ TEST(BookViewer, FreesTheImporterBeforeTheNextChapterOnceDownHasShownThePageWrit
   fixture.importAhead = ImportReach::kRestOfBook;
   fixture.drawAhead = true;
   fixture.giveUpMemory = true;
-  // A first chapter, imported, and two that are not, each long enough that
-  // the importer writes pages of its segment before it commits it.
+  // Each chapter fills several segment pages before the importer commits
+  // it. Chapter one also settles the body class, so the later imports leave
+  // the layout of the page drawn ahead unchanged.
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfChapters(3, 600, "xx xx xx xx")));
   fixture.EpubBook("book", "/books/book.epub", 3, 600, {0});
   const std::size_t made = fixture.storage.Contents(Fixture::BundleOf("book")).size();
   fixture.Start();

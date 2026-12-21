@@ -52,6 +52,13 @@ TEST(PageRoute, ReusesDisplayedRangesAcrossTurnsButForgetsThemWhenLayoutChanges)
   EXPECT_TRUE(previous.asShown);
   EXPECT_EQ(previous.goal.entry, Entry::kDown);
   EXPECT_EQ(previous.goal.place.block, 1U);
+  auto changing = kPage;
+  changing.sameLayout = false;
+  const auto up = route.Previous(changing);
+  EXPECT_FALSE(up.asShown);
+  EXPECT_EQ(up.goal.entry, Entry::kUp);
+  EXPECT_EQ(up.goal.place, kPage.first);
+  EXPECT_TRUE(route.Previous(kPage).asShown);
   route.ForgetHistory();
   EXPECT_EQ(route.Previous(kPage).goal.entry, Entry::kUp);
   EXPECT_EQ(PageRoute::ReturnTo(kPage, true).entry, Entry::kAbout);

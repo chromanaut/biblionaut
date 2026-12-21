@@ -1,0 +1,110 @@
+"""Check the desktop workload reports without running timed scenarios in CI."""
+
+import json
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+
+suite = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/reader-workloads.py"))
+Failure = suite["Failure"]
+SUMMARY = """=== boot 1 timings ===
+span\tcount\tp50_us\tp95_us\tp99_us\tmax_us\tover_5ms\tover_20ms
+reader/app_turn\t2\t0\t6000\t6000\t6000\t1\t0
+"""
+TURN = "boot=1 start_us=30 turn_us=6000 screen_us=5500 other_us=500 hw/sd_read=1000 reader/viewer_page=4500"
+COVER = "book: chapter 1 at 0+0, 1 line, 1 glyph:"
+START = "book: chapter 2 at 0+0, 4 lines, 40 glyphs:"
+NEXT = "book: chapter 2 at 1+2, 3 lines, 30 glyphs:"
+SAVED = "book: its place is saved, chapter 2 at 0+0, in 3 ms"
+
+
+class ReaderWorkloads(unittest.TestCase):
+    def test_turns_by_boot(self):
+        tables = suite["summaries"](SUMMARY + SUMMARY.replace("boot 1", "boot 2"))
+        turns = suite["slow_turns"](TURN + "\n" + TURN.replace("boot=1", "boot=2"), tables)
+        self.assertEqual(tables[1]["reader/app_turn"]["p50_us"], 0)
+        self.assertEqual(turns[1], turns[2])
+        self.assertEqual(sum(turns[1][0]["operations"].values()), 6000)
+        for invalid in ("", TURN + " incomplete", TURN.replace("other_us=500", "other_us=501")):
+            with self.assertRaises(Failure):
+                suite["slow_turns"](invalid, {1: tables[1]})
+        with self.assertRaises(Failure):
+            suite["summaries"](SUMMARY.replace("app_turn", "viewer_page"))
+
+    def test_reading(self):
+        check = suite["check_path"]
+        third = NEXT.replace("1+2", "2+3")
+        check("reading", [[COVER, START, NEXT, third, NEXT, START, SAVED]])
+        with self.assertRaises(Failure):
+            check("reading", [[COVER, START, NEXT, third, third, START, SAVED]])
+
+    def test_reflow_requires_a_page_after_the_change(self):
+        check = suite["check_path"]
+        setting = "book: menu: Text: Sans, Small, Left, margin 9 px"
+        check("reflow", [[COVER, START, setting, START, SAVED]])
+        with self.assertRaises(Failure):
+            check("reflow", [[COVER, START, START, setting, SAVED]])
+
+    def test_switch_requires_the_other_book(self):
+        check = suite["check_path"]
+        first = "book: 0.epub: 10 chapters, 5 pictures"
+        second = "book: 1.epub: 12 chapters, 2 pictures"
+        check("switch", [[first, COVER, second, COVER]])
+        with self.assertRaises(Failure):
+            check("switch", [[first, COVER, first, COVER]])
+
+    def test_burst(self):
+        logs = [COVER, START, NEXT, START, SAVED]
+        events = [{"pid": 2, "name": "process_name", "ph": "M", "args": {"name": "test (boot 1)"}}]
+        events.extend({"pid": 2, "ph": "i", "cat": "log", "name": line} for line in logs)
+        for name in ("press_to_refresh", "press_to_shown"):
+            for i, button in enumerate((1, 5, 5, 4)):
+                events.append({"pid": 2, "ph": "X", "cat": "reader", "name": name, "ts": i,
+                               "args": {"button": button}, "dur": 10 + i})
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "summary.tsv").write_bytes(SUMMARY.encode())
+            (folder / "slow.txt").write_bytes(TURN.encode())
+            timeline = folder / "timeline.json"
+            timeline.write_bytes(json.dumps({"traceEvents": events}).encode())
+            result = suite["analyze"]("burst", folder)
+            self.assertEqual(result["boots"][0]["press_to_shown"], [12, 13])
+            events.append({"pid": 2, "ph": "C", "name": "stream_lost", "args": {"value": 1}})
+            timeline.write_bytes(json.dumps({"traceEvents": events}).encode())
+            with self.assertRaisesRegex(Failure, "lost data"):
+                suite["analyze"]("burst", folder)
+        for wrong in ([COVER, START, SAVED], [COVER, START, NEXT, SAVED], logs[:-1]):
+            with self.assertRaises(Failure):
+                suite["check_path"]("burst", [wrong])
+
+    def test_wake(self):
+        first = [COVER, START, SAVED, "book: asleep"]
+        check = suite["check_path"]
+        check("sleep", [first, [START]])
+        for boots in ([first], [first, [COVER]], [first[:-1], [START]]):
+            with self.assertRaises(Failure):
+                check("sleep", boots)
+
+    def test_import_overlap(self):
+        logs = [COVER, START, COVER]
+        check = suite["check_path"]
+        with self.assertRaises(Failure):
+            check("ahead", [logs])
+        logs.insert(1, "book: chapter 2 has not been imported: the viewer imports it ahead")
+        self.assertEqual(check("ahead", [logs]), "no interruption observed")
+        logs.insert(2, "book: a press ends the import ahead between two chapters")
+        self.assertEqual(check("ahead", [logs]), "interrupted between chapters")
+
+    def test_cold_and_warm_are_distinct(self):
+        check = suite["check_path"]
+        cold = [COVER, "book: picture 1 made from a JPEG"]
+        warm = [COVER, "book: picture 1 from the cache"]
+        check("pictures-cold", [cold])
+        check("pictures-warm", [warm])
+        with self.assertRaises(Failure):
+            check("pictures-warm", [cold])
+
+
+if __name__ == "__main__":
+    unittest.main()

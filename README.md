@@ -127,6 +127,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Book viewer diagnostics](docs/viewer-diagnostics.md)
 - [Fuzz testing](docs/fuzzing.md)
 - [Testing with real books](docs/real-books.md)
+- [Measuring desktop reading workloads](docs/desktop-workloads.md)
 - [Import and layout costs](docs/costs.md)
 - [Rendered pages and screen comparisons](docs/drawn-pages.md)
 

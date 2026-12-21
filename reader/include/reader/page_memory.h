@@ -53,6 +53,9 @@ class PageMemory {
   void GiveUpToImport() noexcept { givesUp_ = true; }
   bool GivesUp() const noexcept { return givesUp_; }
   bool Out() const noexcept { return out_; }
+#ifdef BN_TEST_PAGE_RESTORE
+  void FailDrawerRestore() noexcept { failDrawerRestore_ = true; }
+#endif
 
   // Frees the finder's and the drawer's memory and the page's pictures'; and
   // that and the panel's memory and the letters. Each stops the finder and the
@@ -83,6 +86,9 @@ class PageMemory {
   std::span<layout::Hyphenator> hyphenators_;
   bool givesUp_ = false;
   bool out_ = false;
+#ifdef BN_TEST_PAGE_RESTORE
+  bool failDrawerRestore_ = false;
+#endif
   std::size_t pagesGivenUp_ = 0;
   std::size_t memoryGivenUp_ = 0;
 };

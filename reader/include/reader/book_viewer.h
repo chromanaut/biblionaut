@@ -486,6 +486,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the importer beside its own memory, and frees its memory only if that
   // allocation fails. Call it before Start().
   void GiveUpMemoryToImport() noexcept { memory_.GiveUpToImport(); }
+#ifdef BN_TEST_PAGE_RESTORE
+  void FailDrawerRestore() noexcept { memory_.FailDrawerRestore(); }
+#endif
   // Sample the device's heaps at page memory transitions in profiling builds.
   // The probe outlives the viewer.
   void ObserveMemory(core::MemoryProbe& probe) noexcept { diagnostics_.ObserveMemory(probe); }

@@ -261,6 +261,8 @@ bn_add_unit_test(thread_tests
   LABELS threads)
 target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 
+# Keep the failure local to one viewer and out of firmware builds.
+target_compile_definitions(bn_reader PUBLIC BN_TEST_PAGE_RESTORE)
 bn_add_unit_test(reader_tests
   SOURCES
     unit/app/default_services_test.cpp

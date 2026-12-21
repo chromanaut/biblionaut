@@ -107,9 +107,42 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
     }
     stream_.SendText(line.View());
   }
+  for (std::size_t i = 0; i < pictures.OwnCount(); ++i) {
+    const PagePictures::OwnPicture own = pictures.Own(i);
+    LogLine line;
+    line.Text("book: picture ")
+        .Number(own.number + 1U)
+        .Text(" of ")
+        .Number(total)
+        .Text(", ")
+        .Number(own.width)
+        .Text("x")
+        .Number(own.height)
+        .Text(" among the words: ");
+    switch (own.state) {
+      case PagePictures::State::kKept:
+        if (own.made) {
+          line.Text("made from a ")
+              .Text(PagePictures::FileNameOf(own.fileKind))
+              .Text(" in ")
+              .Number(own.makingUs / 1000)
+              .Text(" ms");
+        } else {
+          line.Text("from the cache");
+        }
+        break;
+      case PagePictures::State::kWaiting:
+        line.Text("not shown, the viewer abandoned the page");
+        break;
+      case PagePictures::State::kNotShown:
+        line.Text("not shown, ").Text(own.note != nullptr ? own.note : "?");
+        break;
+    }
+    stream_.SendText(line.View());
+  }
   LogLine line;
   line.Text("book: ")
-      .Count(pictures.Count(), " picture", " pictures")
+      .Count(pictures.Count() + pictures.OwnCount(), " picture", " pictures")
       .Text(" on the page, ready in ")
       .Number(elapsed.picturedUs / 1000)
       .Text(" ms");

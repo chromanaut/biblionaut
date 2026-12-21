@@ -37,7 +37,7 @@ class PageMemory {
  public:
   // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
   // either one as large as a letter's picture can be, 255 pixels each way, or
-  // several smaller ones; and its markers drawn as pictures.
+  // several smaller ones, its markers and its small pictures among the words.
   static constexpr std::size_t kLetterBytes = 16384;
 
   // Allocates the memory once the panel has started: the finder's, with

@@ -271,6 +271,32 @@ TEST(PictureCache, KeepsEveryPictureWithOneHomeWhilePlacesRemain) {
   }
 }
 
+TEST(PictureCache, ReplacesOnlyPicturesTheCallerNoLongerNeeds) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  const std::vector<PictureKey> keys = KeysOfOneHome(Key(), PictureCache::kPlaces + 1);
+  ASSERT_EQ(keys.size(), PictureCache::kPlaces + 1);
+  std::vector<const PictureKey*> keep;
+  for (std::size_t i = 0; i < PictureCache::kPlaces; ++i) {
+    Keep(cache, keys[i], RowsFor(keys[i]));
+    keep.push_back(&keys[i]);
+  }
+  EXPECT_EQ(cache.BeginWrite(keys.back(), keep), PictureCacheStatus::kStoreFailed);
+  for (const PictureKey* key : keep) {
+    EXPECT_TRUE(There(cache, *key));
+  }
+  keep.resize(2);
+  ASSERT_EQ(cache.BeginWrite(keys.back(), keep), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.WriteRows(RowsFor(keys.back())), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.FinishWrite(), PictureCacheStatus::kOk);
+  EXPECT_TRUE(There(cache, keys[0]));
+  EXPECT_TRUE(There(cache, keys[1]));
+  EXPECT_FALSE(There(cache, keys[2]));
+  EXPECT_TRUE(There(cache, keys.back()));
+}
+
 TEST(PictureCache, ReplacesThePictureItStoredLongestAgo) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

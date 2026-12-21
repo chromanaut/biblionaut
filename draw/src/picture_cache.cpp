@@ -189,7 +189,7 @@ PictureCache::Held PictureCache::Look(std::string_view path) noexcept {
   return held;
 }
 
-PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
+PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key, std::span<const PictureKey* const> keep) noexcept {
   Close();
   if (!Keepable(key) || folder_.size() > kLongestFolder || buffer_.empty()) {
     return PictureCacheStatus::kMisused;
@@ -236,12 +236,17 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key) noexcept {
       }
     } else if (held.key == key) {
       own = place;
-    } else if (oldest == kPlaces || Later(oldestOrder, held.order)) {
+    } else if ((oldest == kPlaces || Later(oldestOrder, held.order)) &&
+               std::none_of(keep.begin(), keep.end(),
+                            [&held](const PictureKey* needed) { return *needed == held.key; })) {
       oldest = place;
       oldestOrder = held.order;
     }
   }
   const std::size_t chosen = own != kPlaces ? own : empty != kPlaces ? empty : oldest;
+  if (chosen == kPlaces) {
+    return PictureCacheStatus::kStoreFailed;
+  }
   // The order is later than that of every header in the cache.
   order_ = seen_ ? latest_ + 1 : 0;
   // The header's sector stays empty until all the rows are written.

@@ -42,6 +42,18 @@ namespace bn::reader {
 // picture made for one bundle serves every bundle of the same EPUB, and
 // PagePictures makes a picture again when its file changes.
 //
+// A small picture, such as one among the words of a line, can instead be one
+// of the page's own pictures (AddOwn()): PagePictures makes and stores it as
+// it does any other, then reads its rows from the cache once, into bytes that
+// the caller provides, in a glyph's format (draw/font.h). The glyph panel
+// places it from there as it places a drop cap (GlyphPanel::PlaceOwn()), so it
+// takes none of the page's kMostPictures, and PagePictures reads nothing for
+// it while the panel shows the page. A picture that the page has at the same
+// size already takes no more of those bytes. PagePictures keeps its record of
+// each such picture at the end of the same bytes, so the page's own pictures
+// take none of its own memory but the record that they share while each is
+// made.
+//
 // PagePictures does not trust what it reads. It shows nothing for a picture
 // that it cannot find, read or store, and reports what happened to it (Note()).
 //
@@ -87,13 +99,14 @@ namespace bn::reader {
 // look for the EPUB (a file's size, opening it as a ZIP file, or one read
 // of its directory), a record read from the bundle, a look in the cache,
 // one read of up to 4 KB of a progressive JPEG from the EPUB with at most
-// one write of 4 KB to its copy, or a step of the picture maker together
-// with storing the rows it makes.
+// one write of 4 KB to its copy, a step of the picture maker together with
+// storing the rows it makes, or the read of one row of an own picture from
+// the cache into its bytes.
 //
 // One task uses it.
 class PagePictures final : public GlyphPanel::PictureRows {
  public:
-  // The most pictures of a page.
+  // The most pictures placed as boxes on a page.
   static constexpr std::size_t kMostPictures = GlyphPanel::kMostPictures;
   // The least space for a picture's rows as they are read.
   static constexpr std::size_t kLeastRowBytes = 16384;
@@ -114,12 +127,35 @@ class PagePictures final : public GlyphPanel::PictureRows {
   static constexpr std::uint32_t kMostCopyBytes = 8388608;
   // What Add() returns for a picture that it does not add.
   static constexpr std::uint32_t kNone = 0xFFFFFFFF;
+  // The most of the page's own pictures that differ (AddOwn()), which bounds
+  // AddOwn()'s search for one that the page has already.
+  static constexpr std::size_t kMostOwn = 32;
+  // The widest and highest that one of them can be, as the glyph panel
+  // places it.
+  static constexpr std::uint16_t kLargestOwn = 255;
 
   // What happened to one of the page's pictures.
   enum class State : std::uint8_t {
     kWaiting,   // Not looked for yet.
     kKept,      // The cache has it: found there, or made just now.
     kNotShown,  // It cannot be shown: Note() returns why.
+  };
+
+  // One of the page's own pictures: its number in the book, its size, where
+  // its bytes begin among the page's own bytes, what happened to it, why it is
+  // not shown if it is not, whether it was made just now (and not found in the
+  // cache), its kind of file, and how long making it took. PagePictures keeps
+  // it at the end of those bytes.
+  struct OwnPicture {
+    std::uint16_t number = 0;
+    std::uint8_t width = 0;
+    std::uint8_t height = 0;
+    std::uint16_t at = 0;
+    State state = State::kWaiting;
+    bool made = false;
+    core::PictureKind fileKind = core::PictureKind::kOther;
+    std::uint32_t makingUs = 0;
+    const char* note = nullptr;
   };
 
   // `storage` is the card, `cacheFolder` where the cache keeps pictures,
@@ -140,10 +176,11 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   // Clears the page's pictures, and abandons whatever was being made or read.
   void Clear() noexcept;
-  // Frees the memory it allocated from the heap. The page then has no
-  // pictures. PagePictures closes the EPUB and looks for it again when it
-  // next needs it, and allocates the memory again as it needs it.
-  void GiveBackMemory() noexcept;
+  // Frees the heap buffers and closes the EPUB. The next picture that needs
+  // them allocates them again and checks the EPUB again. Clears the page
+  // unless the caller keeps its own bytes and the page has only completed
+  // own pictures, whose records the viewer can still report.
+  void GiveBackMemory(bool keepOwn = false) noexcept;
   // Adds picture `number` of the book to the page, to be shown `width` by
   // `height`. Returns its index, which the glyph panel receives, or kNone if
   // the page has kMostPictures already, or the size is zero or wider than
@@ -156,10 +193,33 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // where the cache has the picture at that size; Width() and Height() return
   // the size once the picture is made. Returns kNone as Add() does.
   std::uint32_t AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
+  // Adds picture `number` of the book to the page as one of its own pictures,
+  // `width` by `height`, which PagePictures makes in `own`, the page's own
+  // bytes, of which the first `used` are taken. Returns where in `own` the
+  // picture's bytes begin, which the glyph panel receives. Where the page has
+  // the picture at that size already, returns where its bytes are. Otherwise
+  // it takes draw::PictureBytes() of them from `used` on, clears them to
+  // paper, and adds that to `used`; and it takes sizeof(OwnPicture) from the
+  // end of `own` for its record, and shortens `own` by them, so that the
+  // caller does not use them. Returns kNone, and takes nothing, if the page has
+  // kMostOwn such pictures already, `own` has no room for the picture and its
+  // record, the picture would begin past the first 65,535 bytes, the picture
+  // is wider than the page, or a side is 0 or more than kLargestOwn. `own`
+  // begins at the same byte for every call for a page, and the bytes must
+  // stay unchanged until the pictures are made.
+  std::uint32_t AddOwn(std::uint16_t number, std::uint16_t width, std::uint16_t height, std::span<std::uint8_t>& own,
+                       std::uint32_t& used) noexcept;
+  // The pictures that the glyph panel places as boxes (Add(), AddFitted()),
+  // which the accessors below take the index of; and the page's own pictures.
   std::size_t Count() const noexcept { return count_; }
+  std::size_t OwnCount() const noexcept { return ownCount_; }
+  OwnPicture Own(std::size_t index) const noexcept;
+  // Whether the page has any picture of either kind.
+  bool Any() const noexcept { return count_ + ownCount_ != 0; }
 
-  // Makes the page's pictures that the cache does not have: call
-  // BeginMaking(), then Step() until it reports that there is no more.
+  // Makes the page's pictures that the cache does not have, and fills its own
+  // pictures' bytes: call BeginMaking(), then Step() until it reports that
+  // there is no more.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
 
@@ -179,8 +239,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   bool Made(std::uint32_t index) const noexcept { return pictures_[index].made; }
   std::uint32_t ReadWidth(std::uint32_t index) const noexcept { return pictures_[index].readWidth; }
   std::uint32_t ReadHeight(std::uint32_t index) const noexcept { return pictures_[index].readHeight; }
-  const char* FileName(std::uint32_t index) const noexcept {
-    switch (pictures_[index].fileKind) {
+  const char* FileName(std::uint32_t index) const noexcept { return FileNameOf(pictures_[index].fileKind); }
+  // The name of a kind of file, as FileName() returns it.
+  static const char* FileNameOf(core::PictureKind kind) noexcept {
+    switch (kind) {
       case core::PictureKind::kJpeg:
         return "JPEG";
       case core::PictureKind::kGif:
@@ -200,7 +262,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   // Whether the book's EPUB has been found, and its path; or why it was
   // not, once it has been looked for.
-  bool EpubFound() const noexcept { return epub_ == Epub::kFound; }
+  bool EpubFound() const noexcept { return epub_ == Epub::kFound || epub_ == Epub::kClosed; }
   const std::string& EpubPath() const noexcept { return epubPath_; }
 
   // GlyphPanel::PictureRows: reads a row of a stored picture from the
@@ -214,17 +276,19 @@ class PagePictures final : public GlyphPanel::PictureRows {
     kLooking,  // The EPUB is to be checked.
     kSumming,  // A file of the right length is open, and its directory's checksum is being computed.
     kFound,
+    kClosed,  // Found for the retained page, but closed for an import.
     kAbsent,  // The file at the path is missing, or is not the EPUB.
   };
 
   // How far making the current picture has progressed.
   enum class Making : std::uint8_t {
-    kRecord,  // Next: read its record from the bundle, and look in the cache.
-    kEpub,    // Looking for the EPUB.
-    kHeader,  // Reading its header.
-    kCopy,    // Copying a progressive JPEG out of the EPUB into a file of its own.
-    kRows,    // Making its rows and storing them.
-    kCheck,   // Reading the rest of its entry in the EPUB, whose checksum the picture is stored on.
+    kRecord,   // Next: read its record from the bundle, and look in the cache.
+    kEpub,     // Looking for the EPUB.
+    kHeader,   // Reading its header.
+    kCopy,     // Copying a progressive JPEG out of the EPUB into a file of its own.
+    kRows,     // Making its rows and storing them.
+    kCheck,    // Reading the rest of its entry in the EPUB, whose checksum the picture is stored on.
+    kOwnRows,  // Reading one of the page's own pictures from the cache into its bytes.
   };
 
   struct Picture {
@@ -299,6 +363,19 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // A step of making the current picture.
   void MakeStep() noexcept;
   void KeepRow(std::span<const std::uint8_t> gray) noexcept;
+  // The record of the picture being made: one of those placed as boxes, or
+  // the one that the page's own pictures share.
+  Picture& Current() noexcept { return at_ < ownCount_ ? ownMaking_ : pictures_[at_ - ownCount_]; }
+  // Begins storing a picture without replacing a box the panel will read.
+  bool BeginWrite() noexcept;
+  // The current picture is stored: shows a box's, or begins reading one of
+  // the page's own pictures into its bytes, with the cache open to read it
+  // if `open`.
+  void Stored(bool open) noexcept;
+  // Reads the next row of the own picture being read into its bytes.
+  void OwnRowStep() noexcept;
+  // Replaces the record of own picture `index`.
+  void PutOwn(std::size_t index, const OwnPicture& picture) noexcept;
 
   core::Storage& storage_;
   core::Clock& clock_;
@@ -325,8 +402,16 @@ class PagePictures final : public GlyphPanel::PictureRows {
   const char* epubNote_ = nullptr;
 
   std::array<Picture, kMostPictures> pictures_{};
+  // How many own pictures the page has; the bytes they are made in, as long as
+  // they were before any record was taken from their end; the record that the
+  // pictures share while each is made; and the next row of the one being read
+  // into its bytes.
+  std::size_t ownCount_ = 0;
+  std::span<std::uint8_t> ownBytes_;
+  Picture ownMaking_;
+  std::uint32_t ownRow_ = 0;
   std::size_t count_ = 0;
-  std::size_t at_ = 0;  // The picture being made.
+  std::size_t at_ = 0;  // The picture being made: the page's own pictures first, then the boxes.
   Making making_ = Making::kRecord;
   bool makingOn_ = false;
   bool keptWell_ = true;  // Every row of the picture being made was stored.

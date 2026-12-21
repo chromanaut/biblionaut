@@ -28,6 +28,7 @@ using bn::reader::BookViewer;
 using bn::test::BookBlock;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
+using bn::test::BookPicture;
 using bn::test::BookPictureBlock;
 using bn::test::BookStyle;
 using bn::test::BookText;
@@ -369,6 +370,31 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   EXPECT_EQ(fixture.LinesThatBegin("book: 1 picture on the page, ready in 0 ms (made ahead in ").size(), 1U)
       << fixture.AllLines();
   EXPECT_LT(at("book: picture 1 of 1, "), at("book: chapter 1 at 9+0")) << fixture.AllLines();
+}
+
+TEST(BookViewer, MakesThePicturesAmongTheWordsOfAPageDrawnAheadBeforeItShowsThePage) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  // The page after begins with a picture among the words, which the page's own
+  // pictures hold; it has no other picture.
+  BookChapter chapter = Short(9);
+  BookBlock block;
+  block.pieces = {BookText("xx"), BookPicture(0, 8, 8), BookText("xx")};
+  chapter.blocks.push_back(block);
+  for (int paragraph = 0; paragraph < 16; ++paragraph) {
+    chapter.blocks.push_back(BookParagraph("xx"));
+  }
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(15, 15)}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, {chapter}));
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  // After the two letters of 15, on the baseline 26 below the line's top.
+  EXPECT_EQ(PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: 1 picture on the page, ready in 0 ms (made ahead in ").size(), 1U)
+      << fixture.AllLines();
 }
 
 TEST(BookViewer, LogsThatAPageWasDrawnAheadOnlyForThePageItDrewAhead) {

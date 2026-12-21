@@ -874,7 +874,7 @@ void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
   }
   // Drawn, with its pictures made: the viewer shows it, and the panel continues
   // from whatever of it was written ahead.
-  if (memory_.Pictures().Count() != 0) {
+  if (memory_.Pictures().Any()) {
     SayPictures();
   }
   ShowDrawn();
@@ -1803,7 +1803,8 @@ void BookViewer::BeginImportAhead() noexcept {
     aheadEnd_ = finder_.End();
   }
   // The panel can show a page from its spare plane without the finder.
-  // Pictures still need the memory the viewer releases for the importer.
+  // Pictures placed as boxes still need the memory the viewer releases for
+  // the importer; the page's own pictures are in the letters, which it keeps.
   if (memory_.GivesUp() && preparation_.Written() && memory_.Pictures().Count() == 0 &&
       finder_.AheadSet(chapter_, page_.next)) {
     keptPage_ = finder_.AheadPage();
@@ -1862,14 +1863,15 @@ void BookViewer::ShowKeptAhead() noexcept {
                 .asked = Asked::kNextPage});
   asShown_ = false;
   BeginTimes();
-  // The viewer keeps only a page with no pictures.
-  const WorkAhead& work = preparation_.Work();
-  times_.ahead = WorkAhead{.drawnUs = work.drawnUs, .writtenUs = work.writtenUs, .written = work.written};
+  times_.ahead = preparation_.Work();
   page_ = keptPage_;
   note_ = Note::kNone;
   hasPage_ = true;
   keptAhead_ = KeptPage::kShown;
   stream_.SendText("book: Down shows the page written ahead, and the import ahead waits");
+  if (memory_.Pictures().Any()) {
+    SayPictures();
+  }
   ShowDrawn();
 }
 
@@ -2040,7 +2042,7 @@ void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
 }
 
 void BookViewer::Drawn() noexcept {
-  if (memory_.Pictures().Count() != 0) {
+  if (memory_.Pictures().Any()) {
     memory_.Pictures().BeginMaking();
     phase_ = Phase::kPicturing;
     return;

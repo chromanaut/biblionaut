@@ -33,13 +33,14 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   The drawer logs each capital's layout and how long its picture took to fill.
   The viewer provides 16 KB for the page's own pictures, and the drawer makes the pictures of the page's capitals there.
   That is enough for one capital as large as a capital can be, or for several smaller ones.
+  The page's markers drawn as pictures and its small pictures among the words share those bytes (below).
   The drawer does not draw a glyph of a capital that does not fit in the remaining space, and counts it (`Left()`), which the viewer's log line for the page reports.
 - **The drawer draws a drop cap that is a picture beside its lines**, at the size the face setting gives it ([The face setting](face-setting.md#drop-caps)).
   It finds the picture as the pager does: a picture that comes before any character of a block whose record states a drop cap.
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it where the block's lines start, or at the right in a block read from right to left, with its top level with the tops of the first line's capitals.
   The lines beside it begin after it, as they do beside a letter.
   The drawer places the picture only where the block's first line is on the page.
-  It is one of the page's eight pictures, and the drawer counts it as not placed where the page has eight already.
+  It takes one of the page's eight picture boxes, and the drawer counts it as not placed if all eight boxes are in use.
 - **The drawer places the marker before a list item** with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([The face setting](face-setting.md#a-lists-marker)).
   It sits one space before the start of the line, on the line's baseline.
   Where the block is also the first block of items around the item, the drawer places those items' markers on the same line, each outside its own item.
@@ -64,14 +65,17 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of that line and the page's height.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
-  A page has at most eight pictures.
-  The drawer does not draw a picture whose size the chapter does not know, or one past the page's eighth, and counts it as not placed.
+  A page has at most eight pictures placed as boxes.
+  The drawer does not draw a picture whose size the chapter does not know, or one past the page's eighth box, and counts it as not placed.
 - **The drawer draws a picture among the words in its line**, where the line placer reports it ([The line placer](line-placer.md)).
   It asks the face setting for the picture's size as the pager did (`MeasureInline()`), and passes the picture's byte to the placer in the style that the setting returns, which leaves the picture's width in the line ([The chapter pager](chapter-pager.md)).
   The drawer does not look up the size of a picture among the words that comes before the page's first line.
   Where the block began on an earlier page, the drawer still measures its drop cap, because the room beside the capital limits the width of every picture among the block's words.
   The picture's foot is on the line's baseline, or lower where the setting holds it within the line ([The face setting](face-setting.md)).
-  Such pictures count toward the page's eight.
+  The drawer adds such a picture to the page's own pictures ([Page pictures](page-pictures.md)), which the viewer makes in the bytes that the page has for them, and places it with the page's glyphs, as it places a capital.
+  A picture that the page has at the same size already takes no more of those bytes, so a symbol that a book draws as a picture takes them once however often the page has it.
+  So such pictures take none of the page's eight boxes.
+  Where those bytes have no room left, the page has 32 such pictures that differ, or the picture is wider or higher than 255 pixels, the drawer adds it as a box, one of the eight.
   A picture whose size the chapter does not record stays a character of the text around it, which the drawer draws as the mark a face has for a character it lacks.
 
 The drawer does not draw:
@@ -106,7 +110,7 @@ Each of them must stay unchanged until the panel has shown the page or released 
 - **Flash**: about 7.5 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   The drawer draws a chapter that it cannot read again as far as it can.
-  It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.
+  It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth box.
   It counts each of these for the viewer's log line.
 
 ## Tests

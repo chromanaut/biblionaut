@@ -89,12 +89,67 @@ TEST(BookViewer, DrawsASmallPictureAmongTheWordsInItsLineOnTheBaselineOrFromTheL
   // line is above its baseline, reaches down from the line's top.
   EXPECT_EQ(PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
   EXPECT_EQ(PictureTop(fixture, 24 + 30, 30, 30), 24 + 36);
-  // The letters after each picture follow it, and no mark is drawn.
+  // Each is placed with the glyphs, as one of the page's own pictures, and
+  // the letters after it follow it; no mark is drawn.
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
-  ASSERT_EQ(glyphs.size(), 8U);
-  EXPECT_EQ(glyphs[2].x, glyphs[1].x + 15 + 15);
-  EXPECT_EQ(glyphs[6].x, glyphs[5].x + 15 + 30);
+  ASSERT_EQ(glyphs.size(), 10U);
+  EXPECT_EQ(glyphs[2].kind, BookViewer::Placed::Kind::kOwn);
+  EXPECT_EQ(glyphs[2].x, glyphs[1].x + 15);
+  EXPECT_EQ(glyphs[2].width, 15);
+  EXPECT_EQ(glyphs[3].x, glyphs[1].x + 15 + 15);
+  EXPECT_EQ(glyphs[7].kind, BookViewer::Placed::Kind::kOwn);
+  EXPECT_EQ(glyphs[7].x, glyphs[6].x + 15);
+  EXPECT_EQ(glyphs[7].height, 30);
+  EXPECT_EQ(glyphs[8].x, glyphs[6].x + 15 + 30);
   EXPECT_TRUE(fixture.Said("book: 2 pictures on the page, ready in ")) << fixture.AllLines();
+}
+
+// Whether the panel shows a test picture `width` by `height` with its top left
+// corner at `left` across and `top` down.
+bool ShowsPictureAt(const Fixture& fixture, std::int32_t left, std::int32_t top, std::uint32_t width,
+                    std::uint32_t height) {
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      if (fixture.display.LevelAt(static_cast<std::uint32_t>(left) + x, static_cast<std::uint32_t>(top) + y) !=
+          bn::test::viewer::PictureLevel(x, y)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+TEST(BookViewer, DrawsEverySmallPictureAmongTheWordsOfAPageWithMoreThanEight) {
+  Fixture fixture;
+  // Twelve pictures that differ, then the first again twenty times, each 15 by
+  // 15 beside text of 30.
+  std::vector<PictureFile> files;
+  BookBlock block;
+  for (std::uint16_t number = 0; number < 12; ++number) {
+    files.push_back({.name = "OEBPS/p" + std::to_string(number) + ".png", .bytes = LevelsPng(15, 15)});
+    block.pieces.push_back(BookPicture(number, 8, 8));
+    block.pieces.push_back(BookText(" "));
+  }
+  for (int time = 0; time < 20; ++time) {
+    block.pieces.push_back(BookPicture(0, 8, 8));
+    block.pieces.push_back(BookText(" "));
+  }
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files,
+                                       {{.imported = true, .blocks = {block}}}));
+  fixture.Start();
+  fixture.Settle();
+  // Each is one of the page's own pictures, the first made once, and the panel
+  // shows every one where it is placed.
+  std::size_t placed = 0;
+  for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
+    if (glyph.kind == BookViewer::Placed::Kind::kOwn) {
+      ++placed;
+      EXPECT_TRUE(ShowsPictureAt(fixture, glyph.x, glyph.y, 15, 15)) << glyph.x << "," << glyph.y;
+    }
+  }
+  EXPECT_EQ(placed, 32U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: picture ").size(), 12U) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: 12 pictures on the page, ready in ")) << fixture.AllLines();
 }
 
 // Whether the panel is white from `left` to `right` across and `top` to
@@ -295,7 +350,7 @@ TEST(BookViewer, DrawsASmallPictureAmongTheWordsOfATableCellNoWiderThanTheCell) 
   ShowTableRow(fixture, 88, 6, cell);
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
-  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x6: made from a PNG", 0), 0U) << said[0];
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x6 among the words: made from a PNG in ", 0), 0U) << said[0];
   EXPECT_EQ(PictureTop(fixture, 24 + 103, 88, 6), kMargin + 26 - 6);
   const auto lines = fixture.viewer->Lines();
   ASSERT_EQ(lines.size(), 2U);

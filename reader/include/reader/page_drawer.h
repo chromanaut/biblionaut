@@ -51,7 +51,7 @@ namespace bn::reader {
 // Where the capital is a picture, which is one that comes before any of the
 // block's characters, the drawer adds it to the page's pictures at the size
 // that the face setting gives it, and places it beside the lines as it places
-// a letter. It does not place one past the page's eighth picture, and Left()
+// a letter. It does not place one past the page's eighth box, and Left()
 // counts it.
 //
 // The drawer places the markers before a list item with the item's first line,
@@ -98,8 +98,15 @@ namespace bn::reader {
 // the setting returns for it (layout::FaceSetting::MeasureInline()), which are
 // those that the pager laid it out at. It passes the picture's byte to the
 // placer in the style that the setting returns, as the pager passed it to the
-// setter. A picture whose size the chapter does not record stays a character
-// of the text around it, which the face draws as a character it lacks.
+// setter. It adds the picture to the page's own pictures, which PagePictures
+// makes in the bytes that the page has for them (PagePictures::AddOwn()), and
+// places it with the page's glyphs, as many times as the page has it. Where
+// PagePictures does not add it so (the bytes have no room left, the page has
+// PagePictures::kMostOwn such pictures, or the picture is larger than
+// PagePictures::kLargestOwn), the drawer adds the picture as a box, as it does
+// a picture that stands alone. A picture whose size the chapter does not record
+// stays a character of the text around it, which the face draws as a character
+// it lacks.
 //
 // What the drawer does not draw yet: a drawing, whose place it leaves empty;
 // and the line under or through a drop cap.
@@ -123,7 +130,8 @@ class PageDrawer final : private layout::GlyphSink {
 
   // Where a page is drawn: the list of its glyphs; the bytes in which the
   // drawer makes the page's pictures that are not glyphs of the fonts image
-  // (capitals and markers), and from which the panel places them
+  // (capitals and markers), and PagePictures makes its pictures among the
+  // words, and from which the panel places them
   // (GlyphPanel::UseOwnPictures()); and the page's pictures, whose rows the
   // panel receives. Each must stay unchanged until the panel has shown the page
   // or released it.
@@ -138,7 +146,7 @@ class PageDrawer final : private layout::GlyphSink {
   struct LeftOut {
     std::size_t letters = 0;   // Glyphs of drop caps.
     std::size_t markers = 0;   // Markers drawn as pictures.
-    std::size_t pictures = 0;  // Pictures that stand alone in their block.
+    std::size_t pictures = 0;  // Pictures not placed, for lack of room or of a size.
   };
 
   // `setting` lays out the blocks as the person reading chose, in the faces
@@ -305,7 +313,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::int32_t letterLeft_ = 0;      // Where their ink begins on the page,
   std::int32_t letterBaseline_ = 0;  // and their baseline.
   std::uint64_t fillUs_ = 0;         // How long they have taken to fill.
-  std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters and markers use.
+  std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters, markers and pictures use.
 
   std::array<TextLine, 2> textLines_{};
 

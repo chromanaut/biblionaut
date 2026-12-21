@@ -196,7 +196,7 @@ namespace bn::reader {
 //     that the importer has opened for update. Nothing reads the bundle while
 //     the importer commits a chapter (ImportAhead::HoldsBundle());
 //   - without PSRAM, pauses it for Down onto the page after, where the panel
-//     wrote that page ahead and it has no picture, and abandons it otherwise.
+//     wrote that page ahead and it has no picture boxes, and abandons it otherwise.
 //     After that Down, the viewer frees the importer once the chapter is
 //     imported, so that it can lay out the pages around the page shown;
 //   - continues it at the press, as an import at the press, where the press
@@ -686,7 +686,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   using Asked = PageRoute::Asked;
   using Leg = PageRoute::Leg;
   using DrawnAhead = PagePreparation::DrawnAhead;
-  using WorkAhead = PagePreparation::WorkAhead;
 
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
@@ -1052,7 +1051,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint64_t restSinceUs_ = 0;  // When the viewer last received a press or showed a page.
   bool reseatPaging_ = false;      // The finder has reopened the chapter and is laying out the page.
   // While the importer uses the finder's memory, the viewer can still show
-  // one picture-free page and recognize the end of a whole chapter.
+  // one page without picture boxes and recognize the end of a whole chapter.
   KeptPage keptAhead_ = KeptPage::kNone;
   layout::ChapterPage keptPage_;
   std::optional<layout::ChapterPlace> aheadEnd_;

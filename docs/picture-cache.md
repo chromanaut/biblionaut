@@ -13,7 +13,11 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   Among those 8, the cache chooses a file to store the picture in, in this order of preference:
   - the file that already holds a copy of the picture;
   - the first file that holds no complete picture;
-  - the file whose picture it stored longest ago.
+  - the file whose picture it stored longest ago among those the caller no longer needs.
+
+  The caller can pass `BeginWrite()` the keys of pictures to keep when replacing the oldest picture.
+  The [page pictures](page-pictures.md) use this to keep earlier boxes readable until the panel shows them.
+  If all eight files hold other pictures the caller needs, the cache returns `kStoreFailed` and leaves them intact.
 - **Longest ago**: each header records a count, which every picture stored raises by one, so the cache can compare any two pictures.
   The count continues from the latest in any file.
   A cache that has just started knows no count, so before it first stores a picture it reads the header of each of its 64 files.
@@ -59,6 +63,7 @@ The unit tests:
 - fill more files than the cache has;
 - store as many pictures with one home as it has places, and then more;
 - store one where a file holds no complete picture;
+- replace the oldest picture outside the caller's list and leave all eight files intact if the caller needs every one;
 - start a cache again and store a picture among pictures with later counts in files that its own places do not include, and check that the next picture replaces the one stored longest ago;
 - check that a cache reads every file's header once before it first stores a picture, none in a folder that it has just made, and after that only the headers of a picture's places;
 - check that it stops reading every file's header at the first that storage fails for, and reads them all before the next picture;

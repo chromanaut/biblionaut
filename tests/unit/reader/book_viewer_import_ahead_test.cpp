@@ -12,6 +12,7 @@
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
 #include "epub/place_file.h"
+#include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/shell.h"
@@ -816,6 +817,37 @@ TEST(BookViewer, ImportsTheRestOfTheBookAheadOfATour) {
                         "book: chapter " + std::to_string(chapter) + " has not been imported: the viewer imports it"),
               0U);
   }
+}
+
+TEST(BookViewer, ReportsInlinePicturesOnAPageKeptWhileImportingAhead) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.importAhead = ImportReach::kNextChapter;
+  fixture.giveUpMemory = true;
+  bn::test::BookChapter chapter = bn::test::viewer::Short(9);
+  bn::test::BookBlock block;
+  block.pieces = {bn::test::BookText("xx"), bn::test::BookPicture(0, 8, 8), bn::test::BookText("xx")};
+  chapter.blocks.push_back(block);
+  for (int paragraph = 0; paragraph < 16; ++paragraph) {
+    chapter.blocks.push_back(bn::test::BookParagraph("xx"));
+  }
+  const std::vector<bn::test::PictureFile> files = {
+      {.name = "OEBPS/a.png", .bytes = bn::test::viewer::LevelsPng(15, 15)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files,
+                                       {chapter, {.imported = false, .blocks = {}}}));
+  fixture.Start();
+  fixture.Settle();
+  RestUntilImportingAhead(fixture);
+  ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+  EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty());
+  fixture.Go(Button::kDown);
+  ASSERT_TRUE(fixture.Said("book: Down shows the page written ahead")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(bn::test::viewer::PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: the viewer reads its pictures from /books/book.epub").size(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: picture 1 of 1, ").size(), 1U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: 1 picture on the page, ready in 0 ms (made ahead in ").size(), 1U)
+      << fixture.AllLines();
 }
 
 }  // namespace

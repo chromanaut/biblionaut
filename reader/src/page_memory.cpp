@@ -34,7 +34,7 @@ bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
 void PageMemory::GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept {
   finder.Stop();
   drawer.Stop();
-  pictures_->GiveBackMemory();
+  pictures_->GiveBackMemory(/*keepOwn=*/true);
   out_ = true;
   ++pagesGivenUp_;
 }

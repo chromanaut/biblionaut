@@ -127,6 +127,47 @@ Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's 
 So when the firmware fails to start a card, or gives one up, it drives the line high itself.
 Otherwise a card that is in the slot but not in use, such as one formatted as exFAT, would be selected or not as the line happens to float, while on an X4 or an X3 the panel's data passes on the wires that the card shares.
 
+## Creating and growing directories
+
+FatFS clears a whole cluster when it creates a directory or extends a full one.
+With the long filename buffer on the stack, ESP-IDF's FatFS writes one sector at a time.
+The firmware keeps names on the stack and changes only how FatFS clears a cluster.
+It requests up to 4 KiB of internal DMA memory for this operation and writes up to eight 512-byte sectors per command.
+A one-sector cluster or a failed allocation uses the existing sector buffer.
+FatFS frees the temporary buffer even if a write fails.
+The change leaves the disk format and the order of metadata updates intact.
+
+At trace level 3, `hw/sd_make_directory` times each call to `f_mkdir`, including a call that finds the directory already present.
+Each `hw/sd_write_blocks` span times a single SD write command (CMD24 or CMD25) and records its sector count.
+These spans include writes to filesystem metadata that happen outside `hw/sd_write`.
+A file creation that extends a directory can issue the same series of commands without a call to `f_mkdir`.
+Count the commands within the operation and avoid adding their durations to that of the enclosing span.
+
+### X4 measurements
+
+One optimized firmware (`-O2`) ran three copies of FatFS in rotating order for six rounds on one FAT32 card with 32 KiB clusters.
+The table gives median times in milliseconds and the peak bytes that FatFS requested from the heap during directory creation.
+The command count covers just the writes that clear one cluster.
+Each creation also issued five single-sector writes for metadata.
+
+| FatFS configuration | Clear commands | Peak bytes | Create directory | Extend directory | Create and write 4 KiB | Open and read 4 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stack names, original | 64 | 0 | 110.72 | 243.20 | 16.64 | 5.22 |
+| Heap names, original | 1 | 33,280 | 37.86 | 175.77 | 16.70 | 5.21 |
+| Stack names, 4 KiB limit | 8 | 4,096 | 44.94 | 178.74 | 16.54 | 5.25 |
+
+Each run created a new directory under the existing `/.biblionaut`, then created, wrote, synced and closed a file there.
+It opened, read, closed and verified the file four times and removed it.
+To force growth it created 49 empty files with distinct 255-character ASCII names.
+The extension time covers creating and closing the 49th file, including the directory search.
+The check then removed its files and directory.
+A separate run forced allocation failure and verified that both operations completed with 64 single-sector writes to clear each cluster.
+
+The 4 KiB limit saved about 66 ms per creation on this card.
+The larger heap buffer saved another 7 ms but also required a 512-byte allocation on ordinary file opens.
+With the 4 KiB limit the X4 book viewer image grew by 152 bytes and static RAM stayed at 75,227 bytes.
+These are storage timings on one card, and the time to extend a directory also depends on its contents.
+
 ## The storage check
 
 A firmware built with `-DBN_STORAGE_CHECK=ON` exercises the card (on the desktop, set `BN_STORAGE_CHECK`).

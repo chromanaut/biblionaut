@@ -255,7 +255,7 @@ Use a writable [FAT card](storage.md#prepare-an-sd-card).
 Create a folder called `books` at its root and copy EPUBs directly into it.
 Leave the EPUBs there so the viewer can load illustrations and rebuild its cache.
 
-On macOS or Linux, install the [host prerequisites](#host-build) and run the following from the repository root.
+On macOS or Linux, install the [host prerequisites](#host-build) and the `patch` utility, then run the following from the repository root.
 On Windows, build in [WSL](#in-wsl) and [attach the reader over USB](#usb-access-in-wsl) before flashing.
 The first command installs ESP-IDF and its compilers once under `.esp/` and downloads a few gigabytes.
 
@@ -314,6 +314,11 @@ The build also needs the computer's own C and C++ compilers, the ones the host b
 The firmware build makes the table of American English hyphenation patterns with `bn-hyphen`, a program that runs on the computer, not on the device.
 The firmware build compiles `bn-hyphen` from the host build's CMake files, in a separate build under `app/firmware/build/host-tools` that makes nothing else.
 That build uses the files that the firmware build downloaded, and downloads nothing itself.
+
+The firmware builds a private copy of FatFS with [faster directory writes](storage.md#creating-and-growing-directories).
+`app/firmware/fatfs.cmake` checks the SHA-256 of ESP-IDF's `components/fatfs/src/ff.c` before it applies `fatfs-directory.patch` in the build directory.
+The installed SDK stays unchanged.
+When updating ESP-IDF, review any change to `dir_clear` and the patch before updating the expected hash.
 
 The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on; `app/firmware/sdkconfig.defaults` sets both.
 Every figure in these documents that was measured on a device comes from such a build, and the optimization level matters.

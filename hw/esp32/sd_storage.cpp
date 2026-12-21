@@ -9,6 +9,7 @@
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <sd_protocol_defs.h>
 #include <sdmmc_cmd.h>
 
 #include <array>
@@ -65,6 +66,18 @@ constexpr std::uint32_t kMapFromClusters = 128;
 
 // A card's sector, the unit in which the card is read and written.
 constexpr std::size_t kSectorBytes = 512;
+
+#if BN_TRACE_LEVEL >= 3
+// File writes omit the sectors FatFS writes for its own tables and directories.
+// Time each write command at the SPI host, after the driver splits transfers.
+esp_err_t TraceTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
+  if (command->opcode == MMC_WRITE_BLOCK_SINGLE || command->opcode == MMC_WRITE_BLOCK_MULTIPLE) {
+    BN_TRACE_SCOPE_ARG(kSpanSdWriteBlocks, static_cast<std::uint32_t>(command->datalen / kSectorBytes));
+    return sdspi_host_do_transaction(device, command);
+  }
+  return sdspi_host_do_transaction(device, command);
+}
+#endif
 
 // How many bytes of a read or a write of `size` bytes at `offset` in a
 // file, into or out of `memory`, the card's driver moves through a block
@@ -454,6 +467,7 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kExists;
     }
     const FatPath name(path);
+    BN_TRACE_PROFILE_SCOPE(kSpanSdMakeDirectory);
     return FromFatFs(f_mkdir(name.Text()));
   }
 
@@ -619,6 +633,9 @@ class SdCardStorage final : public core::Storage {
     // 40 MHz here.
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = device;
+#if BN_TRACE_LEVEL >= 3
+    host.do_transaction = TraceTransaction;
+#endif
     error = sdmmc_card_init(&host, &card_);
     if (error != ESP_OK) {
       // Nothing in the slot, or nothing that answers as a card should.

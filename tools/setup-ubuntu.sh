@@ -38,7 +38,7 @@ sudo apt-get install -y \
   git cmake ninja-build g++-14 python3 zip zlib1g-dev \
   pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
-  wget flex bison gperf python3-pip python3-venv ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+  wget patch flex bison gperf python3-pip python3-venv ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
 
 # LLVM's own packages of the pinned version, which Ubuntu's do not have.
 list=/etc/apt/sources.list.d/llvm-toolchain.list

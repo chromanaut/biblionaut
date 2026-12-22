@@ -3,11 +3,13 @@
 #include <atomic>
 #include <cstdint>
 
-// The buzz of a vibration motor that one line switches on and off, timed by
-// the readings of a board's input (core/haptics.h). The Metalio E-Ink 4
-// Plus's input starts a buzz when a finger lands on a control, and ends it at
-// the first reading after the buzz has lasted its length
-// (metalio4plus/input.cpp).
+#include "core/haptics.h"
+
+// The buzz of a vibration motor that a board switches on and off, timed by
+// the readings of the board's input (core/haptics.h). The inputs of the two
+// Metalio boards start a buzz when a finger lands on a control, and end it
+// at the first reading after the buzz has lasted its length
+// (metalio4plus/input.cpp, metalio4/input.cpp).
 //
 // A motor that is left running drains the battery, so once a buzz has begun
 // the pulse switches the motor off at each reading until a write that does so
@@ -81,6 +83,19 @@ class MotorPulse {
   // Only the input's task reads and writes these.
   State state_ = State::kOff;
   std::uint64_t startedUs_ = 0;
+};
+
+// The application's switch for a board's buzz: it turns `pulse` on and off,
+// from any task. `pulse` must outlive it.
+class MotorPulseSwitch final : public core::Haptics {
+ public:
+  explicit constexpr MotorPulseSwitch(MotorPulse& pulse) noexcept : pulse_(pulse) {}
+
+  bool On() noexcept override { return pulse_.On(); }
+  void SetOn(bool on) noexcept override { pulse_.SetOn(on); }
+
+ private:
+  MotorPulse& pulse_;
 };
 
 }  // namespace bn::hw

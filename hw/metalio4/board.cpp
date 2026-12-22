@@ -76,6 +76,10 @@ bool expanderFoundRead = false;
 // chip's pulls off: high if the board pulls the line up itself.
 bool cardSelectFoundHigh = false;
 bool keysReady = false;
+// Set once the board is switching off. The switch-off sets it before it takes
+// the expander's lock to stop the motor, so a change to the motor that holds
+// the lock after that sees it (SetMetalio4Motor()).
+std::atomic<bool> switchingOff{false};
 
 constexpr std::uint64_t Bit(gpio_num_t pin) noexcept { return 1ULL << static_cast<unsigned>(std::to_underlying(pin)); }
 
@@ -238,9 +242,35 @@ void ResetMetalio4Touch() noexcept {
   (void)expander.Set(1, kTouchReset, kTouchReset);
 }
 
+bool SetMetalio4Motor(bool on) noexcept {
+  if (!IsMetalio4()) {
+    return false;
+  }
+  const Tca9555::Held held(expander);
+  if (switchingOff.load(std::memory_order_acquire)) {
+    // The switch-off keeps the rail on: only the motor's own line changes.
+    gpio_set_level(kPinMotor, 0);
+    return !on;
+  }
+  if (on) {
+    if (!expander.SetPort(held, 0, kMainPower, kMainPower)) {
+      return false;
+    }
+    gpio_set_level(kPinMotor, 1);
+    return true;
+  }
+  gpio_set_level(kPinMotor, 0);
+  return expander.SetPort(held, 0, kMainPower, 0);
+}
+
 void PulseMetalio4Off() noexcept {
   if (!IsMetalio4()) {
     return;
+  }
+  switchingOff.store(true, std::memory_order_release);
+  {
+    const Tca9555::Held held(expander);
+    gpio_set_level(kPinMotor, 0);
   }
   // The maker's firmware has both rails on while it sends the pulses.
   (void)expander.Set(0, kPanelAndCardPower | kMainPower, kPanelAndCardPower | kMainPower);

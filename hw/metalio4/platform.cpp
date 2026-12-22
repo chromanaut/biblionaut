@@ -13,8 +13,8 @@
 // panel does, so the panel goes under a PlanePanel
 // (hw/panel/system_display.cpp, metalio4/display.cpp).
 //
-// The firmware does not drive the vibration motor: the main rail powers
-// it, and the firmware keeps that rail off (metalio4/board.h).
+// The vibration motor's switch for the application (SystemHaptics()) is in
+// metalio4/input.cpp, beside the input that buzzes the motor.
 
 namespace bn::hw {
 
@@ -23,8 +23,6 @@ PlaneController& SystemPlaneController() noexcept { return Metalio4Panel(); }
 core::Power& SystemPower() noexcept { return Metalio4PowerPort(); }
 
 core::Light* SystemLight() noexcept { return nullptr; }
-
-core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
 bool HasButtonRow() noexcept { return false; }
 

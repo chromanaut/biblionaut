@@ -5,9 +5,11 @@
 
 #include <cstdint>
 
+#include "core/haptics.h"
 #include "esp32/polled_input.h"
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
+#include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "metalio4/board.h"
 #include "metalio4/touch.h"
@@ -31,6 +33,14 @@
 // finger on the panel. A reading without an answer is a reading without a
 // finger.
 //
+// A finger landing on the page or a drawn key buzzes the motor, as on the
+// E-Ink 4 Plus. The buzz begins at the reading that first sees the finger
+// and ends at the first reading after kTouchBuzzUs (hw/motor_pulse.h). The
+// main rail, which powers the motor, is on only for the buzz
+// (metalio4/board.h). The application turns the buzz off and on
+// (SystemHaptics()). The keys on the case give the finger something to
+// feel, so they do not buzz the motor.
+//
 // A timer reads the keys and the touch panel every few milliseconds, as on
 // every board (esp32/polled_input.h), and queues what the readings show as
 // events. A reading that the expander does not answer shows the volume keys
@@ -43,6 +53,11 @@ namespace {
 // A touch with no report for this long counts as lifted.
 constexpr std::uint64_t kTouchLostUs = 100'000;
 
+// How long a buzz drives the motor, at the least: the length of the maker's
+// firmware's pulse. The buzz ends at the first reading after it, so it lasts
+// 35 to 40 ms.
+constexpr std::uint64_t kTouchBuzzUs = 35'000;
+
 class Metalio4Input final : public PolledInput {
  public:
   [[nodiscard]] bool Start() noexcept override {
@@ -53,6 +68,9 @@ class Metalio4Input final : public PolledInput {
       return false;  // On another board these pins serve other purposes.
     }
     ReadyMetalio4Keys();
+    // If the board's startup writes failed, the timer must keep trying to
+    // stop the motor and switch its rail off.
+    buzz_.Stop(SetMetalio4Motor);
     // The firmware that ran before may have put the controller to sleep
     // for good, and only a reset wakes it then. A touch panel that cannot
     // be added leaves the keys.
@@ -62,6 +80,10 @@ class Metalio4Input final : public PolledInput {
     }
     return StartReading("input");
   }
+
+  // The buzz of a touch. The timer's task drives the motor through it, and
+  // the application's task turns it on and off (SystemHaptics()).
+  MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
  private:
   // A missing report releases the finger after kTouchLostUs.
@@ -83,7 +105,12 @@ class Metalio4Input final : public PolledInput {
       QueueFinger(finger_.Lift(now));
       return;
     }
-    QueueFinger(finger_.Down(x, y, now));
+    const bool landed = !finger_.IsDown();
+    const auto eventOnPage = finger_.Down(x, y, now);
+    QueueFinger(eventOnPage);
+    if (landed && (finger_.Key() || eventOnPage)) {
+      buzz_.Touch(now, SetMetalio4Motor);
+    }
   }
 
   void Read(std::uint64_t now) noexcept override {
@@ -103,6 +130,7 @@ class Metalio4Input final : public PolledInput {
     }
     QueueFinger(menuKey_.Read(gpio_get_level(kMetalio4Boot) == 0, now));
     ReadTouchPanel(now);
+    buzz_.Tick(now, SetMetalio4Motor);
     if (const auto key = finger_.Key()) {
       reading |= core::ButtonBit(*key);
     }
@@ -116,13 +144,21 @@ class Metalio4Input final : public PolledInput {
   DebouncedMenuKey menuKey_{false};
   DrawnKeyTouch finger_{kMetalio4Touch};
   std::uint64_t lastTouchUs_ = 0;
+  MotorPulse buzz_{kTouchBuzzUs};
 };
+
+Metalio4Input& Input() noexcept {
+  static Metalio4Input instance;
+  return instance;
+}
 
 }  // namespace
 
-core::Input& SystemInput() noexcept {
-  static Metalio4Input instance;
-  return instance;
+core::Input& SystemInput() noexcept { return Input(); }
+
+core::Haptics* SystemHaptics() noexcept {
+  static MotorPulseSwitch instance(Input().TouchBuzz());
+  return IsMetalio4() ? &instance : nullptr;
 }
 
 }  // namespace bn::hw

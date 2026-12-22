@@ -178,19 +178,12 @@ Metalio4PlusInput& Input() noexcept {
   return instance;
 }
 
-// The application's switch for the buzz.
-class Buzz final : public core::Haptics {
- public:
-  bool On() noexcept override { return Input().TouchBuzz().On(); }
-  void SetOn(bool on) noexcept override { Input().TouchBuzz().SetOn(on); }
-};
-
 }  // namespace
 
 core::Input& SystemInput() noexcept { return Input(); }
 
 core::Haptics* SystemHaptics() noexcept {
-  static Buzz instance;
+  static MotorPulseSwitch instance(Input().TouchBuzz());
   return IsMetalio4Plus() ? &instance : nullptr;
 }
 

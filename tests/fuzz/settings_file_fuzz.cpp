@@ -49,6 +49,7 @@
 #include "draw/font.h"
 #include "fuzz_support.h"
 #include "layout/reading_choices.h"
+#include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "storage_fakes.h"
 

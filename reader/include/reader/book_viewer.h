@@ -11,9 +11,7 @@
 
 #include "core/clock.h"
 #include "core/display.h"
-#include "core/haptics.h"
 #include "core/input.h"
-#include "core/light.h"
 #include "core/memory_probe.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
@@ -48,10 +46,10 @@
 #include "reader/page_preparation.h"
 #include "reader/page_route.h"
 #include "reader/panel_recovery.h"
+#include "reader/reader_settings.h"
 #include "reader/reading_progress.h"
 #include "reader/screen.h"
-#include "reader/settings_file.h"
-#include "reader/settings_keeper.h"
+#include "reader/settings_session.h"
 #include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
 #include "reader/viewer_diagnostics.h"
@@ -115,15 +113,9 @@ namespace bn::reader {
 // not saved the page shown by then. The viewer opens a book where it was left,
 // if its place belongs to the same book's EPUB, and from its start otherwise.
 //
-// The viewer also keeps its settings on the card (reader/settings_file.h): the
-// open book, the size, typeface and alignment, the sleep screen, the light's
-// position and warmth once the reader has set them, and the vibration once
-// the reader has chosen it. It reads them as it starts, opens the book they
-// name if the card still has it, and lays out text as they say, except for an
-// alignment that Justify() chose, which it does not keep. It saves them
-// whenever it saves a place, if they changed. If it could not read them as it
-// started, it reads them once it finds the card again, and saves none until
-// it has read them or the reader has chosen something in the menu.
+// The shell shares a settings session between books and the library.
+// The viewer applies its text choices to the available fonts and panel.
+// ReadingProgress requests a save whenever the viewer saves a place.
 // On a tour, the viewer neither reads nor saves a place or its settings.
 //
 // The books are the files of the folder, in the order of their names: the
@@ -447,12 +439,12 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // `desk` holds the panel and the fonts that the viewer draws with
   // (reader/desk.h). The viewer starts it in Start(). The desk, shelf,
-  // settings keeper and default language must outlast the viewer. The viewer
+  // settings session and default language must outlast the viewer. The viewer
   // uses `defaultLanguage` for a book that names none. `margin` is the space
   // around the page's text, in pixels, on every side, which Start() limits to
   // MostMargin(). `budget` is the memory budget that the importer imports a
   // chapter with: the device's (epub/memory_budget.h).
-  BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock, core::Storage& storage,
+  BookViewer(Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock, core::Storage& storage,
              core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
   ~BookViewer() override;
@@ -473,11 +465,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Start().
   void Justify(layout::Justification justification) noexcept {
     choices_.justification = justification;
-    keeper_.GiveJustification();
+    settings_.GiveJustification(justification);
   }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   // What the screen shows while the device sleeps.
-  SleepScreen SleepScreenChosen() const noexcept { return keeper_.SleepScreenChosen(); }
+  SleepScreen SleepScreenChosen() const noexcept { return settings_.Device().SleepScreenChosen(); }
   bool TourDone() const noexcept { return tourDone_; }
   // Makes the viewer free its pages' memory for every chapter or book that
   // it imports, and all the memory it can where the importer does not fit
@@ -512,22 +504,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
-  // The front light that the menu's Light sets (core/light.h); none without
-  // this, and the menu then has no Light. `light` must outlive the viewer.
-  // Call before Start().
-  void UseLight(core::Light* light) noexcept {
-    keeper_.UseLight(light);
-    menu_.UseLight(light);
-  }
-  // The vibration motor's buzz that the menu's Vibration turns on and off
-  // (core/haptics.h); none without this, and the menu then has no Vibration.
-  // `haptics` must outlive the viewer. Call before Start().
-  void UseHaptics(core::Haptics* haptics) noexcept {
-    haptics_ = haptics;
-    menu_.UseHaptics(haptics);
-  }
-  // Whether the device has a row of four buttons below the page, which the menu
-  // then labels; it does not unless this says so. Call before Start().
+  // Whether to label the physical buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
   void OfferSleep(bool offer, bool wakeOnPress) noexcept {
     menu_.OfferSleep(offer);
@@ -618,7 +595,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
   // Apply the application's margin for this run until the reader changes it.
-  void UseGivenMargin() noexcept { marginGiven_ = true; }
+  void UseGivenMargin() noexcept { settings_.UseGivenMargin(); }
   std::uint16_t Margin() const noexcept { return choices_.pageMargin; }
   // The reading margin never moves the menus or narrows their controls.
   std::uint16_t MenuMargin() const noexcept { return defaultMargin_; }
@@ -719,16 +696,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
-  // Has the keeper read the settings, which sets the light as they keep it,
-  // and applies their typeface and their alignment, unless Justify() chose
-  // one. Returns nothing where none are saved, the card could not be read,
-  // or on a tour.
-  std::optional<ReaderSettings> ReadSettings() noexcept;
-  // Passes the reading choices to the face setting, in their typeface or,
-  // where the image has no face for it, the other, and at the size whose
-  // position `kept` holds, if it holds one. Returns false if the image has
-  // no face to lay out text in.
-  bool ChooseKept(const std::optional<ReaderSettings>& kept) noexcept;
+  // Select the typeface and then resolve the size against that face.
+  bool ChooseKept() noexcept;
   // On retry, return whether the viewer recovered settings it could not
   // read at startup and should open the book they name.
   bool RetrySettings() noexcept;
@@ -931,15 +900,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void MenuChooseMargin(std::uint16_t margin) noexcept override;
   bool MenuChooseKind(draw::FaceRole kind) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
-  void MenuChooseSleepScreen(SleepScreen screen) noexcept override;
   void MenuBooks() noexcept override;
   std::string MenuEntryLabel(std::size_t index) noexcept override;
   std::size_t MenuEntryDepth(std::size_t index) noexcept override;
   bool MenuChooseEntry(std::size_t index) noexcept override;
-  void MenuKeepLight(std::uint8_t position) noexcept override;
-  void MenuKeepLightSwitch(std::uint16_t level) noexcept override { keeper_.LightSwitched(level); }
-  void MenuKeepWarmth(std::uint8_t warmth) noexcept override;
-  void MenuKeepVibration(bool on) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
@@ -953,7 +917,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   core::TraceStream& stream_;
   std::string_view defaultLanguage_;
   std::uint16_t defaultMargin_;
-  bool marginGiven_ = false;
 
   bool tour_ = false;
   bool tourDone_ = false;
@@ -977,16 +940,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
   // it has changed how pages are laid out since the page shown was.
-  BookMenu menu_{*this, stream_};
+  SettingsSession& settings_;
+  BookMenu menu_{*this, settings_.Device(), stream_};
   bool libraryAsked_ = false;
   bool menuShown_ = false;
   bool menuChanged_ = false;
   // Where the entries of the book's table of contents are, for the menu.
   epub::ContentsIndex contents_;
-
-  // The vibration motor's buzz, which the viewer turns on or off as it
-  // starts, as the settings keep it.
-  core::Haptics* haptics_ = nullptr;
 
   // The faces, and the reading choices.
   draw::FontImage& fonts_;
@@ -1000,8 +960,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
-  SettingsKeeper& keeper_;
-  ReadingProgress progress_{shelf_, keeper_, clock_};
+  ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;
 
   // The page that is shown or pending.

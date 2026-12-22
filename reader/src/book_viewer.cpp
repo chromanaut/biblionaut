@@ -23,7 +23,7 @@
 #include "layout/reading_choices.h"
 #include "reader/log_line.h"
 #include "reader/page_count.h"
-#include "reader/settings_file.h"
+#include "reader/reader_settings.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -183,9 +183,9 @@ void NotOpenedWords(BookViewer::NotOpened why, std::string_view file, std::strin
 
 }  // namespace
 
-BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock, core::Storage& storage,
-                       core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
-                       const epub::MemoryBudget& budget)
+BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock,
+                       core::Storage& storage, core::TraceStream& stream, std::string_view defaultLanguage,
+                       std::uint16_t margin, const epub::MemoryBudget& budget)
     : desk_(desk),
       display_(desk.display),
       clock_(clock),
@@ -193,11 +193,11 @@ BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsKeeper& keeper, cor
       stream_(stream),
       defaultLanguage_(defaultLanguage),
       defaultMargin_(margin),
+      settings_(settings),
       fonts_(desk.fonts),
       measure_(desk.measure),
       setting_(desk.setting),
       shelf_(shelf),
-      keeper_(keeper),
       finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
       panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
@@ -251,10 +251,10 @@ void BookViewer::StartCard() noexcept {
   choices_.kind = draw::FaceRole::kSerif;
   choices_.size = kFirstSize;
   choices_.pageMargin = defaultMargin_;
-  if (!keeper_.JustificationGiven()) {
-    choices_.justification = layout::Justification::kRagged;
+  if (!tour_) {
+    settings_.Read();
   }
-  if (!ChooseKept(ReadSettings())) {
+  if (!ChooseKept()) {
     stream_.SendText("book: the fonts image has no regular serif or sans face.");
     Fail();
     return;
@@ -274,52 +274,25 @@ void BookViewer::RetryCard() noexcept {
   contents_.Forget();
   memory_.Pictures().NoBook();
   shelf_.ForgetCard();
-  keeper_.ForgetCard();
+  settings_.ForgetCard();
   LookForCard();
   ReclaimDesk();
   StartCard();
 }
 
-std::optional<ReaderSettings> BookViewer::ReadSettings() noexcept {
-  if (tour_) {
-    return std::nullopt;
-  }
-  const std::optional<ReaderSettings> kept = keeper_.Read();
-  if (!kept) {
-    return std::nullopt;
-  }
-  choices_.kind = kept->kind;
-  if (!marginGiven_ && kept->margin) {
-    choices_.pageMargin = std::min(*kept->margin, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
-  }
-  if (!keeper_.JustificationGiven()) {
-    choices_.justification = kept->justification;
-  }
-  if (kept->vibration && haptics_ != nullptr) {
-    haptics_->SetOn(*kept->vibration);
-  }
-  return kept;
-}
-
-bool BookViewer::ChooseKept(const std::optional<ReaderSettings>& kept) noexcept {
+bool BookViewer::ChooseKept() noexcept {
+  settings_.ApplyText(choices_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   if (!Choose()) {
     choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
     if (!Choose()) {
       return false;
     }
   }
-  if (kept) {
-    // The kept size's position, among the sizes this image has.
-    const std::span<const std::uint16_t> steps = setting_.Steps();
-    if (!steps.empty()) {
-      if (kept->sizeStep >= steps.size()) {
-        keeper_.KeepLimitedSize(kept->sizeStep);
-      }
-      choices_.size = steps[std::min<std::size_t>(kept->sizeStep, steps.size() - 1)];
-      if (!Choose()) {
-        choices_.size = kFirstSize;
-        (void)Choose();
-      }
+  if (const auto size = settings_.SavedSize(setting_.Steps())) {
+    choices_.size = *size;
+    if (!Choose()) {
+      choices_.size = kFirstSize;
+      (void)Choose();
     }
   }
   return true;
@@ -351,17 +324,13 @@ bool BookViewer::Choose() noexcept {
 }
 
 bool BookViewer::RetrySettings() noexcept {
-  if (keeper_.Known()) {
-    return false;
-  }
-  const std::optional<ReaderSettings> kept = ReadSettings();
-  if (!kept) {
+  if (tour_ || settings_.Known() || !settings_.Read()) {
     return false;
   }
   // The panel is at rest. Release the startup faces before selecting the
   // saved typeface or the fallback that worked at startup.
   fonts_.ReleaseFaces();
-  (void)ChooseKept(kept);
+  (void)ChooseKept();
   finder_.Forget();
   return true;
 }
@@ -438,7 +407,7 @@ void BookViewer::BookOpened() noexcept {
       .Text(", its body ")
       .Text(layout::BodyClassName(choices_.body))
       .Text("; laid out in the ")
-      .Text(BookMenu::KindName(choices_.kind))
+      .Text(FaceKindName(choices_.kind))
       .Text(" at ")
       .Number(setting_.Size())
       .Text(" px");
@@ -590,7 +559,8 @@ bool BookViewer::TakeAsked() noexcept {
   if (!hasPage_ && (asked == Asked::kAgain || asked == Asked::kReturn)) {
     // The selected book failed to open. A new card can name another book.
     LookForCard();
-    const std::optional<std::string_view> saved = RetrySettings() ? shelf_.FindBook(keeper_.SavedBook()) : std::nullopt;
+    const std::optional<std::string_view> saved =
+        RetrySettings() ? shelf_.FindBook(settings_.SavedBook()) : std::nullopt;
     OpenBook(saved.value_or(std::string_view(shelf_.Name())));
     return true;
   }
@@ -1285,7 +1255,7 @@ void BookViewer::BeginSleep() noexcept {
   using Page = ViewerSleep::Page;
   const bool current = displayed_.Visible() && preparation_.ListMatchesPage();
   const Page page = !hasPage_ || note_ != Note::kNone ? Page::kMissing : current ? Page::kCurrent : Page::kStale;
-  sleep_.Begin(keeper_.SleepScreenChosen(), SleepPage(), page);
+  sleep_.Begin(SleepScreenChosen(), SleepPage(), page);
   if (sleep_.Redrawing()) {
     BeginTimes();
     Go(ShownAgain());
@@ -2316,8 +2286,6 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .justification = choices_.justification,
           .margin = Margin(),
           .mostMargin = MostMargin(panel_.PageWidth(), panel_.PageHeight()),
-          .sleepScreen = keeper_.SleepScreenChosen(),
-          .light = keeper_.LightChosen(),
           .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
           .entry = entry ? *entry : contents_.Nearest()};
 }
@@ -2329,12 +2297,11 @@ void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
     choices_.size = size;
     static_cast<void>(ChooseSetting());
   }
-  keeper_.ChooseSize();
+  settings_.ChooseSize();
 }
 
 void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {
-  marginGiven_ = false;
-  keeper_.ChooseMargin(margin);
+  settings_.ChooseMargin(margin);
   if (margin != Margin()) {
     choices_.pageMargin = margin;
     static_cast<void>(ChooseSetting());
@@ -2351,16 +2318,16 @@ bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {
     choices_.kind = was;
     static_cast<void>(Choose());
     LogLine line;
-    line.Text("book: the fonts image has no ").Text(BookMenu::KindName(kind));
+    line.Text("book: the fonts image has no ").Text(FaceKindName(kind));
     stream_.SendText(line.View());
     return false;
   }
-  keeper_.Chosen();
+  settings_.Chosen();
   return true;
 }
 
 void BookViewer::MenuChooseJustification(layout::Justification justification) noexcept {
-  keeper_.ChooseJustification();
+  settings_.ChooseJustification();
   if (justification != choices_.justification) {
     // Where lines break is the same however they are justified.
     choices_.justification = justification;
@@ -2370,18 +2337,6 @@ void BookViewer::MenuChooseJustification(layout::Justification justification) no
     menuChanged_ = true;
     LogLine line;
     line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
-    stream_.SendText(line.View());
-  }
-}
-
-void BookViewer::MenuChooseSleepScreen(SleepScreen screen) noexcept {
-  const bool changed = screen != keeper_.SleepScreenChosen();
-  keeper_.ChooseSleepScreen(screen);
-  if (changed) {
-    // Nothing on the page changes, so the viewer saves the choice with the
-    // page that it shows again as the menu closes.
-    LogLine line;
-    line.Text("book: sleep screen chosen: ").Text(SleepScreenName(screen));
     stream_.SendText(line.View());
   }
 }
@@ -2436,7 +2391,7 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
   }
   const GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
   if (chosen) {
-    keeper_.Chosen();
+    settings_.Chosen();
     asked_ = Asked::kNothing;
     pressAsked_ = {};
     press_ = press;
@@ -2506,17 +2461,6 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
   return true;
 }
 
-void BookViewer::MenuKeepLight(std::uint8_t position) noexcept { keeper_.ChooseLight(position); }
-
-void BookViewer::MenuKeepWarmth(std::uint8_t warmth) noexcept { keeper_.ChooseWarmth(warmth); }
-
-void BookViewer::MenuKeepVibration(bool on) noexcept {
-  keeper_.ChooseVibration(on);
-  LogLine line;
-  line.Text(on ? "book: vibration chosen: on" : "book: vibration chosen: off");
-  stream_.SendText(line.View());
-}
-
 bool BookViewer::ChooseSetting() noexcept {
   // Every face held is of the previous size or kind: the panel is at rest, so
   // the viewer releases them.
@@ -2529,7 +2473,7 @@ bool BookViewer::ChooseSetting() noexcept {
   menuChanged_ = true;
   LogLine line;
   line.Text("book: laid out in the ")
-      .Text(BookMenu::KindName(choices_.kind))
+      .Text(FaceKindName(choices_.kind))
       .Text(" at ")
       .Number(setting_.Size())
       .Text(" px");

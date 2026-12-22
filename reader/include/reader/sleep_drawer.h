@@ -15,7 +15,7 @@
 namespace bn::reader {
 
 // Draws each of the screens that the device may show while it sleeps
-// (reader::SleepScreen, reader/settings_file.h) into the book viewer's panel
+// (reader::SleepScreen, reader/reader_settings.h) into the book viewer's panel
 // list (reader/glyph_panel.h). Each screen says how to wake the device. The
 // screens are:
 //

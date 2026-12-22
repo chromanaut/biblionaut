@@ -24,6 +24,7 @@ add_library(bn_reader STATIC
   src/controls.cpp
   src/controls_viewer.cpp
   src/desk.cpp
+  src/device_settings.cpp
   src/displayed_page.cpp
   src/drawing_viewer.cpp
   src/foreground_import.cpp
@@ -48,11 +49,13 @@ add_library(bn_reader STATIC
   src/pagination_key.cpp
   src/panel_recovery.cpp
   src/pattern_viewer.cpp
+  src/reader_settings.cpp
   src/reading_progress.cpp
   src/row_spots.cpp
   src/screen_text.cpp
   src/settings_file.cpp
   src/settings_keeper.cpp
+  src/settings_session.cpp
   src/shelf_importer.cpp
   src/shell.cpp
   src/sleep_drawer.cpp

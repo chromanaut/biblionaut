@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <string_view>
 
 #include "core/endian.h"
@@ -12,6 +11,7 @@
 #include "core/slot_file.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
+#include "reader/reader_settings.h"
 
 namespace bn::reader {
 
@@ -100,35 +100,6 @@ SleepScreen SleepScreenOf(std::uint8_t byte) noexcept {
 }
 
 }  // namespace
-
-const char* SleepScreenName(SleepScreen screen) noexcept {
-  switch (screen) {
-    case SleepScreen::kCover:
-      return "the cover";
-    case SleepScreen::kBand:
-      return "a band over the page";
-    case SleepScreen::kPlain:
-      return "a plain page";
-  }
-  return "?";
-}
-
-bool ReaderSettings::SetBook(std::string_view path) noexcept {
-  if (path.size() > kMostPathBytes) {
-    bookLength = 0;
-    return false;
-  }
-  std::copy(path.begin(), path.end(), bookBytes.begin());
-  std::fill(bookBytes.begin() + static_cast<std::ptrdiff_t>(path.size()), bookBytes.end(), '\0');
-  bookLength = static_cast<std::uint16_t>(path.size());
-  return true;
-}
-
-bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
-  return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
-         sleepScreen == other.sleepScreen && Book() == other.Book() && light == other.light &&
-         lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth && margin == other.margin;
-}
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
   std::fill(out.begin(), out.end(), std::uint8_t{0});

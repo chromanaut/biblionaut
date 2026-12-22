@@ -93,8 +93,8 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   }
   viewer->PageLines(lines);
   viewer->ShowBattery(&app.Battery());
-  viewer->UseLight(device.light);
-  viewer->UseHaptics(device.haptics);
+  shell->Device().UseLight(device.light);
+  shell->Device().UseHaptics(device.haptics);
   viewer->ObserveMemory(device.memory);
   viewer->OfferSleep(device.power.WakeOnlyKey(), device.power.WakeOnPress());
   viewer->UseButtonRow(device.buttonRow);

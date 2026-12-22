@@ -22,7 +22,7 @@
 #include "reader/book_viewer.h"
 #include "reader/chapter_titles.h"
 #include "reader/menu_drawer.h"
-#include "reader/settings_file.h"
+#include "reader/reader_settings.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "viewer_fixture.h"

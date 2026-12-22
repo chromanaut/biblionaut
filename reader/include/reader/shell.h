@@ -13,15 +13,16 @@
 #include "reader/book_shelf.h"
 #include "reader/book_viewer.h"
 #include "reader/desk.h"
+#include "reader/device_settings.h"
 #include "reader/library_screen.h"
 #include "reader/screen.h"
-#include "reader/settings_keeper.h"
+#include "reader/settings_session.h"
 
 namespace bn::reader {
 
 // The screens that the application shows for reading books, as the one Screen
 // that App::Show() takes (docs/screens.md). The shell owns the desk, the
-// shelf and the settings keeper that its screens use. It passes each call
+// shelf and the settings session that its screens use. It passes each call
 // from the application to the screen that has the panel.
 //
 // The desk and the screens are one block of the heap. On a device without PSRAM,
@@ -41,11 +42,13 @@ class Shell final : public Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
+  DeviceSettings& Device() noexcept { return settings_.Device(); }
+
   // Automated page tests start with a book even on a fresh card.
   void OpenFirstIfMissing() noexcept { openFirst_ = true; }
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
-  void LightSwitched(std::uint16_t level) noexcept override { keeper_.LightSwitched(level); }
+  void LightSwitched(std::uint16_t level) noexcept override { Device().LightSwitched(level); }
   void Tick() noexcept override;
   void Sleep() noexcept override;
   bool Resting() const noexcept override {
@@ -80,7 +83,7 @@ class Shell final : public Screen {
 
   Desk desk_;
   BookShelf shelf_;
-  SettingsKeeper keeper_;
+  SettingsSession settings_;
   BookViewer book_;
   LibraryScreen library_;
   enum class View : std::uint8_t { kListing, kBook, kLibrary };

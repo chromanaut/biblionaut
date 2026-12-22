@@ -315,7 +315,7 @@ bn_add_unit_test(reader_tests
     unit/reader/pattern_viewer_test.cpp
     unit/reader/screen_text_test.cpp
     unit/reader/settings_file_test.cpp
-    unit/reader/settings_keeper_test.cpp
+    unit/reader/settings_session_test.cpp
     unit/reader/shelf_importer_test.cpp
     unit/reader/shell_test.cpp
     unit/reader/sleep_drawer_test.cpp

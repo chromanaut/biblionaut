@@ -3,27 +3,24 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "core/haptics.h"
 #include "core/input.h"
-#include "core/light.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_input.h"
 #include "reader/controls.h"
+#include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/row_spots.h"
 #include "reader/screen_text.h"
-#include "reader/settings_file.h"
 
 // The book viewer's menu (reader/book_viewer.h): what its lists hold, what
 // choosing an item does, its pages of controls, and how the viewer draws them.
@@ -69,10 +66,9 @@
 // that waited comes (Apply()): the panel is at rest then, and several steps of
 // a control are one choice.
 //
-// The menu sets the light at each change of its sliders, as the finger slides,
-// at once: the light is what the reader watches while sliding. It turns the
-// vibration on or off as the reader chooses, at once, so that the next touch
-// shows what was chosen.
+// The menu asks DeviceSettings to preview each slider movement immediately.
+// It reports the final position when the finger lifts. Vibration changes
+// take effect on the next touch.
 
 namespace bn::reader {
 
@@ -99,19 +95,11 @@ class BookMenu final : private MenuSource {
     layout::Justification justification = layout::Justification::kRagged;
     std::uint16_t margin = 0;
     std::uint16_t mostMargin = 0;
-    SleepScreen sleepScreen = SleepScreen::kCover;
-    std::optional<std::uint8_t> light = std::nullopt;
     // How many entries the open book's table of contents has, and which of
     // them the page shown is in. The number may become smaller while the menu
     // is open, where the card fails.
     std::size_t entries = 0;
     std::size_t entry = 0;
-
-    // Several dim positions give the same current. Prefer the exact choice
-    // while it still matches the light, including after an off/on toggle.
-    std::uint8_t LightPosition(std::uint16_t level) const noexcept {
-      return light && core::LightAt(*light) == level ? *light : core::LightPosition(level);
-    }
   };
 
   // The screen that a menu belongs to: what the reader has chosen, and what
@@ -129,7 +117,6 @@ class BookMenu final : private MenuSource {
     // left the choice as it was.
     virtual bool MenuChooseKind(draw::FaceRole kind) noexcept = 0;
     virtual void MenuChooseJustification(layout::Justification justification) noexcept = 0;
-    virtual void MenuChooseSleepScreen(SleepScreen screen) noexcept = 0;
     // Closes the menu to open the library.
     virtual void MenuBooks() noexcept = 0;
     // The label of the entry at `index` of the table of contents, and how many
@@ -140,17 +127,6 @@ class BookMenu final : private MenuSource {
     // Returns false if the entry leads to no page: the menu then stays on its
     // list.
     virtual bool MenuChooseEntry(std::size_t index) noexcept = 0;
-    // Keeps the position that the reader left the light's slider at, from 0
-    // to core::kLightMost. The menu has set the light already.
-    virtual void MenuKeepLight(std::uint8_t position) noexcept = 0;
-    // The menu switched the light to this level in thousandths.
-    virtual void MenuKeepLightSwitch(std::uint16_t level) noexcept = 0;
-    // Keeps the warmth that the reader left the light's Warmth slider at, from
-    // 0 to core::kWarmthMost. The menu has set the light's warmth already.
-    virtual void MenuKeepWarmth(std::uint8_t warmth) noexcept = 0;
-    // Keeps whether a touch buzzes the vibration motor. The menu has turned
-    // the buzz on or off already.
-    virtual void MenuKeepVibration(bool on) noexcept = 0;
 
    protected:
     ~Owner() = default;  // Never destroyed through the interface.
@@ -163,19 +139,12 @@ class BookMenu final : private MenuSource {
     kClosed,   // The menu closed.
   };
 
-  // `owner` and `stream` outlast the menu, which logs to `stream`.
-  BookMenu(Owner& owner, core::TraceStream& stream) noexcept;
+  // The owner, device settings and stream outlast the menu.
+  BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept;
   // It holds a reference to its own controls, so it cannot be copied.
   BookMenu(const BookMenu&) = delete;
   BookMenu& operator=(const BookMenu&) = delete;
   ~BookMenu() = default;
-
-  // The device's front light, or null if it has none: the top list then has
-  // no Light. The light outlasts the menu.
-  void UseLight(core::Light* light) noexcept { light_ = light; }
-  // The device's vibration motor, or null if it has none: the top list then
-  // has no Vibration. The motor outlasts the menu.
-  void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
   // Offer Sleep separately from the choice of sleep screen. The reader
   // consumes each request once, even when USB power prevents sleep.
@@ -272,9 +241,6 @@ class BookMenu final : private MenuSource {
   std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_[kBrightnessRow].value); }
   std::uint8_t WarmthAt() const noexcept { return static_cast<std::uint8_t>(controls_[kWarmthRow].value); }
 
-  // "serif" or "sans": what the menu and the viewer's log call a kind of
-  // face.
-  static const char* KindName(draw::FaceRole kind) noexcept;
   // A book's name as its owner named its file, without .epub, in any case:
   // how the Books list and the notes about a book name it.
   static std::string_view BookLabel(std::string_view file) noexcept;
@@ -324,6 +290,7 @@ class BookMenu final : private MenuSource {
   void SetLight(ControlPage::Result result, bool byFinger, bool released, std::size_t row) noexcept;
 
   Owner& owner_;
+  DeviceSettings& device_;
   core::TraceStream& stream_;
   Menu menu_{*this};
   // Whether a touch has come, after which Draw() draws for a touch screen;
@@ -344,15 +311,12 @@ class BookMenu final : private MenuSource {
   bool hasContents_ = false;
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
-  // The vibration motor.
-  core::Haptics* haptics_ = nullptr;
 
   // The front light. The page of controls that the menu shows, if it shows one,
   // whether the panel has shown it since it opened, and whether it changed while
   // a finger held a slider; its controls, of which a page uses the first few,
   // and where Draw() drew them; and which of the Text page's the reader has
   // changed since the menu last passed the owner what it chose (Apply()).
-  core::Light* light_ = nullptr;
   std::uint16_t lightLevel_ = 0;
   Page page_ = Page::kNone;
   bool pageShown_ = false;

@@ -16,6 +16,7 @@
 #include "picture_books.h"
 #include "png_builder.h"
 #include "reader/book_viewer.h"
+#include "reader/reader_settings.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "viewer_fixture.h"

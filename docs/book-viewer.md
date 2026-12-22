@@ -127,9 +127,9 @@ If the reader opens the menu while the viewer is still preparing a page, the men
 Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
-The viewer keeps the chosen alignment, margins, size and typeface, the sleep screen, the light and its warmth, the vibration, and the book that is open, from one run to the next ([The reader's settings](settings.md)).
-At startup the keeper restores the [light](book-menu.md#the-light), leaving it off if the reader switched it off.
-The viewer restores the [vibration](book-menu.md#the-vibration) setting.
+The [settings session](settings.md#responsibilities) supplies the text choices and the sleep screen.
+The viewer applies the text choices to the available fonts and panel.
+The session restores the [light](book-menu.md#the-light) and [vibration](book-menu.md#the-vibration) through `DeviceSettings`.
 
 ### Page margins
 

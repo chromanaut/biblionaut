@@ -35,8 +35,8 @@ The text viewer and the drawing viewer have no desk: the first chooses its faces
 ## The shell
 
 `reader::Shell` (`reader/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `reader/viewers.h`).
-The shell owns the desk, the [book shelf](book-shelf.md), the [settings keeper](settings.md) and the screens that use them.
-The shelf lists the books and holds the open bundle, and the keeper holds the saved choices, including the path of the last book.
+The shell owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities) and the screens that use them.
+The shelf lists the books and holds the open bundle, and the session holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
 The shell routes input to the screen that has the panel.
 At startup the shell opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.

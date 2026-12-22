@@ -244,13 +244,17 @@ TEST(FontStems, LeavesAnOutlineWithNoStemAsItIs) {
 TEST(FontStems, LeavesAnOutlineWhoseContoursDoNotMatchItsPointsAsItIs) {
   Outline outline;
   outline.Rectangle(83, 0, 240, 1024);
-  outline.ends = {5};
-  EXPECT_EQ(outline.LineUp().stems, 0U);
-  outline.ends = {2, 1};
-  EXPECT_EQ(outline.LineUp().stems, 0U);
   StemWork work;
+  // The last contour ends after the last point, or before it; a contour ends
+  // before it starts; and the outline has no contours.
+  constexpr std::array<std::uint16_t, 1> kPastTheEnd = {5};
+  constexpr std::array<std::uint16_t, 2> kShortOfTheEnd = {2, 1};
+  constexpr std::array<std::uint16_t, 2> kBackward = {3, 3};
+  EXPECT_EQ(LineUpStems(outline.points, kPastTheEnd, kSize, kAdvance, work).stems, 0U);
+  EXPECT_EQ(LineUpStems(outline.points, kShortOfTheEnd, kSize, kAdvance, work).stems, 0U);
+  EXPECT_EQ(LineUpStems(outline.points, kBackward, kSize, kAdvance, work).stems, 0U);
   EXPECT_EQ(LineUpStems(outline.points, {}, kSize, kAdvance, work).stems, 0U);
-  outline.ends = {3};
+  // Its own contour, at a size of no pixels.
   EXPECT_EQ(LineUpStems(outline.points, outline.ends, 0, kAdvance, work).stems, 0U);
   EXPECT_EQ(outline.Xs(), (std::vector<std::int32_t>{83, 83, 240, 240}));
 }

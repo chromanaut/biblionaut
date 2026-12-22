@@ -2,6 +2,7 @@
 
 #include <esp_rom_sys.h>
 
+#include "esp32/flash_mapping.h"
 #include "xteink/board.h"
 #include "xteink/power.h"
 
@@ -22,6 +23,7 @@ bool HasButtonRow() noexcept { return true; }
 const char* PortName() noexcept { return BoardName(FindBoard()); }
 
 void BringUpBoard() noexcept {
+  InstallFlashMappingPool();
   if (FindBoard() == Board::kX4) {
     X4ConfirmPowerOn();
     return;

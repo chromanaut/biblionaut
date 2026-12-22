@@ -42,7 +42,7 @@ Where to start:
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
 | Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/text-caser.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/contents-index.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
-| Fonts | `docs/fonts.md` |
+| Fonts | `docs/fonts.md`, `docs/render-check.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
@@ -365,7 +365,7 @@ The firmware reads no font files.
 It downloads the preset's font files only then (`third_party/fonts`); the sizes are in `presets/ladder.preset`.
 On a device the image lives in the `fonts` partition of the firmware's partition table (`app/firmware/partitions.csv`).
 Flashing a firmware leaves that partition unchanged; `tools/idf --device x4 -DBN_FONTS_IMAGE=PATH fonts-flash` writes it.
-Only `bn-font` links FreeType.
+Only `bn-font` links FreeType, and the render check, a firmware that draws glyphs from font files to measure what that costs (`-DBN_RENDER_CHECK=ON`, `docs/render-check.md`).
 The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
 The `bn-font` tests use Courier Prime, which the build downloads for them (`third_party/courier-prime`), and, for kerning and ligatures, two Noto files that a build with tests downloads.

@@ -50,7 +50,7 @@ class Dependency(NamedTuple):
 
 DEPENDENCIES = [
     Dependency("expat", "third_party/expat/CMakeLists.txt", r"set\(bn_expat_version ([0-9.]+)\)", "libexpat/libexpat", False, r"^R_(\d+_\d+_\d+)$"),
-    Dependency("FreeType", "third_party/freetype/CMakeLists.txt", r"set\(bn_freetype_version ([0-9.]+)\)", "freetype/freetype", True, r"^VER-(\d+-\d+-\d+)$"),
+    Dependency("FreeType", "third_party/freetype/version.cmake", r"set\(bn_freetype_version ([0-9.]+)\)", "freetype/freetype", True, r"^VER-(\d+-\d+-\d+)$"),
     Dependency("SDL", "third_party/sdl/CMakeLists.txt", r"set\(bn_sdl_version ([0-9.]+)\)", "libsdl-org/SDL", False, r"^release-(3\.\d+\.\d+)$"),
     Dependency("zlib", "third_party/zlib/CMakeLists.txt", r"set\(bn_zlib_version ([0-9.]+)\)", "madler/zlib", False, r"^v(\d+\.\d+(?:\.\d+)*)$"),
     Dependency("GoogleTest", "tests/CMakeLists.txt", r"googletest/releases/download/v([0-9.]+)/", "google/googletest", False, r"^v(\d+\.\d+\.\d+)$"),

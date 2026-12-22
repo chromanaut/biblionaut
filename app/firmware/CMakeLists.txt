@@ -223,6 +223,40 @@ set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flas
 # fonts image, which must be flashed again afterwards (fonts-flash).
 option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing, and check it at start" OFF)
 
+# For finding out, on a device, what drawing glyphs from font files costs,
+# and what writing to flash costs while the firmware runs
+# (main/render_check.h describes the check):
+#
+#   tools/idf -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_FONTS=/a/Serif.ttf;/a/Sans.otf" build flash
+#
+# Flashing such a build writes the named font files to the start of the fonts
+# partition, in place of any fonts image, which must be flashed again
+# afterwards (fonts-flash). The check also writes to the last megabyte of
+# that partition.
+option(BN_RENDER_CHECK "Draw glyphs from font files in the fonts partition, and write to it, at start" OFF)
+set(BN_RENDER_CHECK_FONTS "" CACHE STRING "The font files that the render check draws from, separated by semicolons")
+# What the check does, any of these (docs/render-check.md describes each):
+# check, the check of each font that `bn-font render-check` makes; sets, all,
+# list, spread and profile, the glyph trials; writes, erasing and writing the
+# last megabyte of the fonts partition. And the sizes it draws at, in pixels.
+#
+#   tools/idf -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_RUNS=sets;profile" "-DBN_RENDER_CHECK_SIZES=30" ... build
+set(BN_RENDER_CHECK_RUNS "check;writes" CACHE STRING "What the render check does, separated by semicolons")
+set(BN_RENDER_CHECK_SIZES "22;30;38" CACHE STRING "The sizes that the render check draws at, in pixels")
+# A render check can run some of its code from RAM, which shows how much of a
+# step's time is the processor fetching that code from flash. The first
+# option places the stem alignment there. The second names source files
+# of FreeType, each by its name without ".c": "autofit" is the hinter,
+# "ftbase" the arithmetic and the outline functions, "smooth" the rasterizer.
+# The RAM comes out of the heap.
+#
+#   tools/idf -DBN_RENDER_CHECK_STEMS_IN_RAM=ON "-DBN_RENDER_CHECK_FREETYPE_IN_RAM=autofit;ftbase" build
+option(BN_RENDER_CHECK_STEMS_IN_RAM "Run the render check's stem alignment from RAM" OFF)
+set(BN_RENDER_CHECK_FREETYPE_IN_RAM "" CACHE STRING "FreeType source files that the render check runs from RAM")
+# The same for single functions of FreeType, each as its source file's name
+# and its own, "autofit:af_latin_hints_apply".
+set(BN_RENDER_CHECK_FUNCTIONS_IN_RAM "" CACHE STRING "Functions of FreeType that the render check runs from RAM")
+
 # For finding out, on a device, what its battery is used for
 # (checks/power_check.h describes the record): a firmware that keeps a
 # record on the SD card, in /biblionaut-power, and spends its idle time in
@@ -452,6 +486,11 @@ set(BN_HYPHEN "${bn_host_tools}/tools/hyphen/bn-hyphen")
 set(BN_HYPHEN_DEPENDS bn_host_tools)
 bn_add_portable_parts("${CMAKE_BINARY_DIR}/bn")
 
+# The render check draws with FreeType, compiled for the device.
+if(BN_RENDER_CHECK)
+  include("${BN_ROOT}/third_party/freetype/device.cmake")
+endif()
+
 include(ExternalProject)
 include(FetchContent)
 # Nothing is installed from that build; this only stops CMake from asking
@@ -490,6 +529,42 @@ if(BN_PARTITION_CHECK)
   add_custom_target(bn_fonts_pattern ALL DEPENDS "${bn_fonts_pattern}")
   esptool_py_flash_to_partition(flash fonts "${bn_fonts_pattern}")
   add_dependencies(flash bn_fonts_pattern)
+endif()
+
+# The render check's fonts, packed as the check reads them from the start of
+# the fonts partition. `flash` writes them to the partition along with
+# everything else.
+if(BN_RENDER_CHECK)
+  if(NOT BN_BOARD STREQUAL "xteink")
+    message(FATAL_ERROR "BN_RENDER_CHECK reads the cache counters and the interrupted address of the X4's and the "
+                        "X3's processor: it builds only for them.")
+  endif()
+  if(BN_PARTITION_CHECK)
+    message(FATAL_ERROR "BN_RENDER_CHECK and BN_PARTITION_CHECK both fill the fonts partition: configure with one OFF.")
+  endif()
+  if(NOT BN_RENDER_CHECK_FONTS)
+    message(FATAL_ERROR "BN_RENDER_CHECK needs the font files to draw from: "
+                        "-DBN_RENDER_CHECK_FONTS=/a/Serif.ttf;/a/Sans.otf")
+  endif()
+  foreach(bn_render_font IN LISTS BN_RENDER_CHECK_FONTS)
+    if(NOT EXISTS "${bn_render_font}")
+      message(FATAL_ERROR "BN_RENDER_CHECK_FONTS: there is no file ${bn_render_font}")
+    endif()
+  endforeach()
+  idf_build_get_property(bn_python PYTHON)
+  partition_table_get_partition_info(bn_fonts_size "--partition-name fonts" "size")
+  set(bn_render_fonts "${CMAKE_BINARY_DIR}/render_check_fonts.bin")
+  add_custom_command(
+    OUTPUT "${bn_render_fonts}"
+    COMMAND ${bn_python} "${CMAKE_CURRENT_LIST_DIR}/render_check_fonts.py" "${bn_fonts_size}" "${bn_render_fonts}"
+            ${BN_RENDER_CHECK_FONTS}
+    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/render_check_fonts.py" "${CMAKE_CURRENT_LIST_DIR}/partitions.csv"
+            ${BN_RENDER_CHECK_FONTS}
+    COMMENT "Packing the render check's fonts for the fonts partition"
+    VERBATIM)
+  add_custom_target(bn_render_fonts ALL DEPENDS "${bn_render_fonts}")
+  esptool_py_flash_to_partition(flash fonts "${bn_render_fonts}")
+  add_dependencies(flash bn_render_fonts)
 endif()
 
 # `fonts-flash`: writes the fonts image to the fonts partition, and nothing

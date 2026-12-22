@@ -191,6 +191,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 <summary>Typography, layout and pagination</summary>
 
 - [Fonts, presets and the fonts partition](docs/fonts.md)
+- [Drawing glyphs from font files on a device](docs/render-check.md)
 - [Choosing a typeface for each run of text](docs/face-setting.md)
 - [Hyphenation](docs/hyphenation.md)
 - [Line breaking](docs/line-breaker.md)

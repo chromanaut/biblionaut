@@ -10,12 +10,11 @@
 # bzip2, libpng, HarfBuzz, Brotli), which the kinds of fonts that bn-font
 # reads do not need.
 #
-# To move to another release: change the version and the hash together.
-# The hash is the SHA-256 of the .tar.xz on FreeType's download page.
+# version.cmake names the release, for this file and for device.cmake, which
+# compiles FreeType for a device's render check.
 include(BnDownload)
 include(FetchContent)
-set(bn_freetype_version 2.15.0)
-set(bn_freetype_hash 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5)
+include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
 bn_download("https://download.savannah.gnu.org/releases/freetype/freetype-${bn_freetype_version}.tar.xz"
             ${bn_freetype_hash} bn_freetype_archive)
 FetchContent_Declare(

@@ -28,6 +28,7 @@
 #include "reader/shell.h"
 #include "reader/text_viewer.h"
 #include "reader/viewers.h"
+#include "render_check.h"
 #ifdef BN_BOOK_RESPONSIVENESS
 #include "responsiveness.h"
 #endif
@@ -121,6 +122,7 @@ extern "C" void app_main() {
   AnnounceSavedCrash();
   bn::firmware::AnnounceCrashTest();
   bn::firmware::RunPartitionCheck();
+  bn::firmware::RunRenderCheck();
   bn::firmware::RunWindowCheck();
   bn::firmware::RunGrayCheck();
 

@@ -4,9 +4,39 @@
 # (BN_PARTITION_CHECK below). They are listed whether or not the check is
 # built, because ESP-IDF resolves what a component requires before the
 # project's options are known, and every firmware has those three anyway.
+# esp_driver_gptimer and soc are listed for the render check (BN_RENDER_CHECK
+# below) on the same grounds. The check also reads a register of the RISC-V
+# processor through ESP-IDF's riscv component, which is not listed: only a
+# board with such a processor has that component, and ESP-IDF gives it to
+# every component of that board's build.
+#
+# A render check can run some of its code from RAM, to measure how much of a
+# step's time is the processor fetching code from flash (see
+# BN_RENDER_CHECK_STEMS_IN_RAM, BN_RENDER_CHECK_FREETYPE_IN_RAM and
+# BN_RENDER_CHECK_FUNCTIONS_IN_RAM in the project file). A linker fragment written here names the object files of
+# this component whose code and constants the linker places in RAM.
+set(bn_main_fragments "")
+if(NOT CMAKE_BUILD_EARLY_EXPANSION AND (BN_RENDER_CHECK_STEMS_IN_RAM OR BN_RENDER_CHECK_FREETYPE_IN_RAM
+                                         OR BN_RENDER_CHECK_FUNCTIONS_IN_RAM))
+  set(bn_ram_entries "")
+  if(BN_RENDER_CHECK_STEMS_IN_RAM)
+    string(APPEND bn_ram_entries "    stems (noflash)\n")
+  endif()
+  foreach(bn_ram_part IN LISTS BN_RENDER_CHECK_FREETYPE_IN_RAM)
+    string(APPEND bn_ram_entries "    ${bn_ram_part} (noflash)\n")
+  endforeach()
+  foreach(bn_ram_function IN LISTS BN_RENDER_CHECK_FUNCTIONS_IN_RAM)
+    string(APPEND bn_ram_entries "    ${bn_ram_function} (noflash)\n")
+  endforeach()
+  file(WRITE "${CMAKE_BINARY_DIR}/render_check_ram.lf"
+       "[mapping:bn_render_check_ram]\narchive: libmain.a\nentries:\n${bn_ram_entries}")
+  set(bn_main_fragments LDFRAGMENTS "${CMAKE_BINARY_DIR}/render_check_ram.lf")
+endif()
 idf_component_register(
   SRCS "app_main.cpp"
-  PRIV_REQUIRES bn_hw esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos spi_flash)
+  PRIV_REQUIRES bn_hw esp_driver_gptimer esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos
+                soc spi_flash
+  ${bn_main_fragments})
 
 # The project defines bn_checks, bn_reader, bn_core and bn_core_runtime after
 # it registers the components. CMake resolves the names when it generates
@@ -213,6 +243,49 @@ if(BN_PARTITION_CHECK)
                   "build, and flash the fonts image again (fonts-flash).")
   target_sources(${COMPONENT_LIB} PRIVATE partition_check.cpp)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PARTITION_CHECK=1)
+endif()
+
+# A firmware that draws glyphs from font files and writes to flash at start
+# (see BN_RENDER_CHECK in the project file). Only such a build compiles its
+# code: render_check.cpp, the check itself and the glyph drawing it shares
+# with bn-font (tools/font), and FreeType (third_party/freetype/device.cmake).
+if(BN_RENDER_CHECK)
+  message(WARNING "This firmware draws glyphs from font files and writes to the fonts partition at start. Flashing "
+                  "it writes those font files to that partition, in place of any fonts image. Configure with "
+                  "-DBN_RENDER_CHECK=OFF for a normal build, and flash the fonts image again (fonts-flash).")
+  target_sources(${COMPONENT_LIB} PRIVATE
+    render_check.cpp
+    "${BN_ROOT}/tools/font/glyph.cpp"
+    "${BN_ROOT}/tools/font/glyph_trials.cpp"
+    "${BN_ROOT}/tools/font/render_check.cpp"
+    "${BN_ROOT}/tools/font/stems.cpp")
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_RENDER_CHECK=1)
+  set(bn_render_kinds check sets all list spread profile writes)
+  foreach(bn_render_run IN LISTS BN_RENDER_CHECK_RUNS)
+    if(NOT bn_render_run IN_LIST bn_render_kinds)
+      message(FATAL_ERROR "BN_RENDER_CHECK_RUNS names '${bn_render_run}', which is none of: ${bn_render_kinds}")
+    endif()
+  endforeach()
+  foreach(bn_render_kind IN LISTS bn_render_kinds)
+    string(TOUPPER "${bn_render_kind}" bn_render_name)
+    if(bn_render_kind IN_LIST BN_RENDER_CHECK_RUNS)
+      target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_RENDER_CHECK_RUN_${bn_render_name}=1)
+    else()
+      target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_RENDER_CHECK_RUN_${bn_render_name}=0)
+    endif()
+  endforeach()
+  if(NOT BN_RENDER_CHECK_SIZES)
+    message(FATAL_ERROR "BN_RENDER_CHECK_SIZES names no size: give the sizes in pixels, such as 22;30;38")
+  endif()
+  foreach(bn_render_size IN LISTS BN_RENDER_CHECK_SIZES)
+    if(NOT bn_render_size MATCHES "^[1-9][0-9]?[0-9]?$" OR bn_render_size GREATER 255)
+      message(FATAL_ERROR "BN_RENDER_CHECK_SIZES names '${bn_render_size}', which is not a size from 1 to 255")
+    endif()
+  endforeach()
+  list(JOIN BN_RENDER_CHECK_SIZES "," bn_render_sizes)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE "BN_RENDER_CHECK_SIZES=${bn_render_sizes}")
 endif()
 
 # A firmware that keeps a record of the battery (see BN_POWER_CHECK in the

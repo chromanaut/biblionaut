@@ -472,6 +472,7 @@ The folder only grows, since a file whose version has been superseded stays in i
 ## Dependencies
 
 Each library a build downloads is pinned in the file that fetches it, by its version and by the SHA-256 of the download, and has an entry in `THIRD_PARTY.md`.
+FreeType's pin is in `third_party/freetype/version.cmake`, which the host build and the render check's firmware build both read.
 No tool that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` compares each pin with the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF and the GSLX680 touch program.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.

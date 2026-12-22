@@ -42,6 +42,7 @@
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/menu_drawer.h"
+#include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "reader/shell.h"
 #include "storage_fakes.h"
@@ -447,8 +448,8 @@ struct Fixture {
     if (battery != nullptr) {
       viewer->ShowBattery(battery);
     }
-    viewer->UseLight(light);
-    viewer->UseHaptics(haptics);
+    shell->Device().UseLight(light);
+    shell->Device().UseHaptics(haptics);
     if (justification) {
       viewer->Justify(*justification);
     }

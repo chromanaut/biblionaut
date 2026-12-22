@@ -116,7 +116,8 @@ Each color's duty is its share of the level's 204 steps, rounded to the nearest 
 At a fixed warmth, brightness positions 1 through 8 all give the same output on this device.
 At position 9, at least one color rises to two steps.
 
-The light starts off, at half warmth, and the book viewer sets it to what its settings keep as it starts, or leaves it off where the reader switched it off ([The light](book-menu.md#the-light)).
+The light starts off at half warmth.
+`DeviceSettings` restores the [light](book-menu.md#the-light) and leaves it off if the reader switched it off.
 The menu's Light page has a slider for the light's brightness and another for its warmth.
 To switch the light off or restore the last nonzero brightness, [hold Menu for 0.6 s](panel-and-buttons.md#front-light-shortcuts) or choose Turn light off or Turn light on in the top list.
 Only the loop sets the light, and the port's sleep turns it off in the same task, but each change holds a FreeRTOS mutex all the same (`hw::LightLevel`, `hw/light_level.h`).

@@ -9,7 +9,7 @@
 #include "reader/book_shelf.h"
 #include "reader/displayed_page.h"
 #include "reader/page_drawer.h"
-#include "reader/settings_keeper.h"
+#include "reader/settings_session.h"
 
 namespace bn::reader {
 
@@ -18,8 +18,8 @@ namespace bn::reader {
 // unchanged records. See docs/reading-progress.md.
 class ReadingProgress final {
  public:
-  ReadingProgress(BookShelf& shelf, SettingsKeeper& keeper, core::Clock& clock) noexcept
-      : shelf_(shelf), keeper_(keeper), clock_(clock) {}
+  ReadingProgress(BookShelf& shelf, SettingsSession& settings, core::Clock& clock) noexcept
+      : shelf_(shelf), settings_(settings), clock_(clock) {}
 
   static constexpr std::uint64_t kSaveAfterUs = 500'000;
 
@@ -34,7 +34,7 @@ class ReadingProgress final {
 
  private:
   BookShelf& shelf_;
-  SettingsKeeper& keeper_;
+  SettingsSession& settings_;
   core::Clock& clock_;
   std::optional<std::uint64_t> saveAtUs_;
 };

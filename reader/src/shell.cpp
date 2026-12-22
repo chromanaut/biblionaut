@@ -11,8 +11,8 @@ Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage,
              const epub::MemoryBudget& budget)
     : desk_(display, clock, fonts),
       shelf_(storage, clock, stream),
-      keeper_(storage, clock, stream),
-      book_(desk_, shelf_, keeper_, clock, storage, stream, defaultLanguage, margin, budget),
+      settings_(storage, clock, stream),
+      book_(desk_, shelf_, settings_, clock, storage, stream, defaultLanguage, margin, budget),
       library_(desk_, shelf_, clock, stream) {}
 
 Shell::~Shell() = default;
@@ -33,7 +33,7 @@ void Shell::Start() noexcept {
 
 void Shell::Begin() noexcept {
   view_ = View::kBook;
-  if (const std::optional<std::string_view> saved = shelf_.FindBook(keeper_.SavedBook())) {
+  if (const std::optional<std::string_view> saved = shelf_.FindBook(settings_.SavedBook())) {
     book_.BeginReading(*saved);
     return;
   }
@@ -96,7 +96,7 @@ void Shell::OnInput(const core::InputEvent& event) noexcept {
 void Shell::Sleep() noexcept {
   if (view_ == View::kLibrary) {
     // The viewer saves nothing while the library shows.
-    keeper_.SavePending();
+    settings_.SavePending();
     library_.Sleep();
   } else {
     if (view_ == View::kListing) {

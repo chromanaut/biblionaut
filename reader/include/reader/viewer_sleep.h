@@ -6,7 +6,7 @@
 #include "core/trace_stream.h"
 #include "reader/desk.h"
 #include "reader/page_finder.h"
-#include "reader/settings_file.h"
+#include "reader/reader_settings.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::reader {

@@ -1,7 +1,22 @@
 # The reader's settings
 
-`reader/settings_file.h` keeps the reader's settings on the card, so that the [book viewer](book-viewer.md) starts as it was left: in the book it had open, in the same size, typeface and alignment.
-A start after the device has slept is a fresh start, so without the settings every wake would return to the library.
+Biblionaut saves the open book and the reader's choices on the card.
+Waking the device starts a new run, so these settings let the [book viewer](book-viewer.md) resume the same book with the same choices.
+
+## Responsibilities
+
+| Component | Responsibility |
+|---|---|
+| `ReaderSettings` in `reader/reader_settings.h` | Describes one complete record, including settings for hardware this device may lack. |
+| `SettingsFile` and `SettingsKeeper` | The file encodes and validates card slots. The keeper protects unreadable settings, skips unchanged writes and retains the latest record for retries. |
+| [Book menu](book-menu.md) | Presents the available choices, tracks gestures and decides when to preview or finish a change. |
+| `SettingsSession` in `reader/settings_session.h` | Combines the current book and layout with the reader's choices. Preserves saved values when the application overrides them or a device limits them. |
+| `DeviceSettings` in `reader/device_settings.h` | Drives the light and vibration motor, remembers completed adjustments and supplies the sleep screen. |
+| [Book viewer](book-viewer.md) | Selects fonts, lays out pages and draws the chosen sleep screen. |
+
+The [shell](screens.md#the-shell) owns one session across books and the library.
+The menu needs no access to the card to change a device setting.
+Only the session combines those choices with a book path and text settings for a save.
 
 ## What the settings keep
 
@@ -28,22 +43,20 @@ A start after the device has slept is a fresh start, so without the settings eve
 
 ## When the viewer reads and saves them
 
-The viewer decides when to read the settings and applies the reading choices.
+The viewer asks the session to read the card at startup and again on a retry.
 [Reading progress](reading-progress.md) schedules saves and the viewer can request one immediately.
-`SettingsKeeper` (`reader/settings_keeper.h`) restores the light and decides whether a save is safe and whether anything has changed.
 
 At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
 A retry from the library follows the same steps, even if the previous card's settings were readable.
 
-The settings affect startup in the following ways.
+The viewer selects the saved typeface or the other face if the fonts image lacks that typeface.
+The session resolves the saved size against that face's available sizes.
+An alignment supplied by the application (`BN_BOOK_JUSTIFY` on the desktop) takes precedence for this run until the reader chooses an alignment.
 
-- it lays out text in the kept typeface, or in the other one if the fonts image has no face for the kept one;
-- it lays out text at the kept size's position, or at the image's largest size if the image has fewer sizes;
-- it aligns text as kept, unless the application chose an alignment (on the desktop, `BN_BOOK_JUSTIFY`), which wins for that run, while the settings keep their own until the reader chooses an alignment in the menu;
-- the keeper sets the light to the kept warmth and then to the kept position, on a device with a light, the warmth only where the light has two colors;
-- where the reader left the light switched off, the keeper leaves the light off, or turns it off on a device that starts it on, and has the light come on again at the kept position (`core::Light::SetToggleLevel()`);
-- it turns the vibration on or off as kept, on a device with a vibration motor;
-- and the shell opens the saved book if the card still has it, or the [library](screens.md#the-library) otherwise.
+`DeviceSettings` restores warmth first on a light with two colors.
+It then restores brightness, unless the reader left the light switched off.
+In that case it turns off a light that started on and sets the level for the next switch on with `core::Light::SetToggleLevel()`.
+It restores the vibration setting on devices with a motor.
 
 Where the card has no settings, or neither of the file's slots is whole, the shell opens the library.
 The viewer defaults to the serif, left alignment and the size nearest 30 pixels.
@@ -54,20 +67,21 @@ It waits to save settings until it can read them, the reader chooses a book in t
 Once the reader puts the card back and presses Confirm or taps the retry note, the viewer tries to read the settings again.
 The shell then opens the saved book if it finds it, or shows the library.
 
-The menu and the device's key report each successful switch to the keeper.
-A hardware fault can leave the light at zero, so the keeper never infers a switch from the level at save time.
-When the light comes on, the keeper retains the exact slider position if it gives that level, or takes the nearest position otherwise.
+The menu and the device's key report each successful switch to `DeviceSettings`.
+A hardware fault can leave the light at zero, so the session never infers a switch from the level at save time.
+When the light comes on, `DeviceSettings` retains the exact slider position if it gives that level, or takes the nearest position otherwise.
 Switching off leaves the position alone.
 Once the settings keep a switch, moving the brightness slider to zero sets it to off and moving it above zero sets it to on.
 
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)), half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
-Switching the light waits for the next save.
-Before the library sleeps, the shell calls `SettingsKeeper::SavePending()` to save a switch made there or retry a failed write, including the first save of a book.
-The keeper uses the book and text settings it last read or tried to save on this card.
-It skips the write if nothing has changed since a successful read or save.
-It logs that it saved them and how long saving took, or why it could not, and then tries again at the next save.
-With no book chosen, it saves nothing.
-On a library retry the viewer discards the old book and cached settings before it reads the card again, preserving any alignment the application supplied for this run.
+Switching the light takes effect immediately and schedules no extra save.
+Before the library sleeps, the shell calls `SettingsSession::SavePending()` to save a switch made there or retry a failed write, including the first save of a book.
+The session uses the book and text settings the keeper last read or tried to save on this card.
+The keeper skips the write if nothing has changed since a successful read or save.
+It logs the time a successful save took or the reason a write failed.
+After a failure it retries at the next save.
+Until the session reads a record or gets a book to save, it leaves the card alone.
+On a library retry the viewer discards the old book and cached settings before it reads the card again, preserving any alignment and margin the application supplied for this run.
 On a tour the viewer neither reads nor saves the settings, so that every tour is the same.
 
 ## The file
@@ -111,8 +125,8 @@ Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files
 They cover each typeface, alignment and sleep screen, a path of the most bytes and none, no light and the light at 0, 1 and 100, no vibration, off and on, no warmth and the warmth at 0, 1 and 100, no switch of the light, off and on, a slot that names an unknown typeface, alignment or sleep screen, too long a path, a light or a warmth past 100 or an unknown vibration or switch, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
 
-The keeper's tests (`tests/unit/reader/settings_keeper_test.cpp`) cover restoring the light, keeping the position when the light is off, and recording the switches reported by the key and menu.
-They cover the sleep screen, warmth, vibration and a temporary alignment override.
+The session tests (`tests/unit/reader/settings_session_test.cpp`) cover restoring the light, keeping the position when the light is off, and recording the switches reported by the key and menu.
+They cover the sleep screen, warmth, vibration, limited font sizes and temporary alignment and margin overrides across cards.
 They also check that the keeper skips unchanged settings, protects a card it could not read, retries failed writes before the library sleeps and drops pending changes when the card changes.
 
 The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; a light that the reader switched off, in the menu or while the library shows, which stays off at the next start and comes on again at the position kept; the light's warmth and the vibration likewise; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses a book or changes a setting.

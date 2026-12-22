@@ -16,11 +16,11 @@
 #include "reader/actions.h"
 #include "reader/book_menu.h"
 #include "reader/book_viewer.h"
+#include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/library_screen.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
-#include "reader/settings_file.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::tools {
@@ -105,15 +105,10 @@ class MenuOwner final : public reader::BookMenu::Owner {
   void MenuChooseJustification(layout::Justification justification) noexcept override {
     static_cast<void>(justification);
   }
-  void MenuChooseSleepScreen(reader::SleepScreen screen) noexcept override { static_cast<void>(screen); }
   void MenuBooks() noexcept override {}
   std::string MenuEntryLabel(std::size_t index) noexcept override { return std::string(kEntries[index].label); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
-  void MenuKeepLight(std::uint8_t position) noexcept override { static_cast<void>(position); }
-  void MenuKeepLightSwitch(std::uint16_t level) noexcept override { static_cast<void>(level); }
-  void MenuKeepWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
-  void MenuKeepVibration(bool on) noexcept override { static_cast<void>(on); }
 
  private:
   const ScreenSource& source_;
@@ -132,9 +127,10 @@ struct Drawing {
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   SteadyLight light;
-  reader::BookMenu menu(owner, drawing.desk.Stream());
+  reader::DeviceSettings device(drawing.desk.Stream());
+  reader::BookMenu menu(owner, device, drawing.desk.Stream());
   if (drawing.source.light) {
-    menu.UseLight(&light);
+    device.UseLight(&light);
   }
   menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();

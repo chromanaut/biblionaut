@@ -21,11 +21,12 @@
 #include "reader/actions.h"
 #include "reader/card_paths.h"
 #include "reader/controls.h"
+#include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
-#include "reader/settings_file.h"
+#include "reader/reader_settings.h"
 
 namespace bn::reader {
 
@@ -128,11 +129,8 @@ constexpr std::string_view kTextSample =
 
 }  // namespace
 
-BookMenu::BookMenu(Owner& owner, core::TraceStream& stream) noexcept : owner_(owner), stream_(stream) {}
-
-const char* BookMenu::KindName(draw::FaceRole kind) noexcept {
-  return kind == draw::FaceRole::kSans ? "sans" : "serif";
-}
+BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept
+    : owner_(owner), device_(device), stream_(stream) {}
 
 std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
   if (file.size() > kBookEnding.size()) {
@@ -143,7 +141,7 @@ std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
 
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
-  lightLevel_ = light_ != nullptr ? light_->Level() : 0;
+  lightLevel_ = device_.Level();
   menu_.Open(kTop);
   page_ = Page::kNone;
   spots_ = {};
@@ -370,7 +368,7 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
 std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
-      return std::size_t{3} + (hasContents_ ? 1 : 0) + (light_ != nullptr ? 2 : 0) + (haptics_ != nullptr ? 1 : 0) +
+      return std::size_t{3} + (hasContents_ ? 1 : 0) + (device_.HasLight() ? 2 : 0) + (device_.HasVibration() ? 1 : 0) +
              (offerSleep_ ? 1 : 0);
     case kSleep:
       return kSleepScreens.size();
@@ -400,14 +398,13 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
                   .value = kOpens};
         }
         case TopItem::kSleep:
-          return {.label = "Sleep screen", .second = SleepScreenLabel(chosen.sleepScreen), .value = kOpens};
+          return {.label = "Sleep screen", .second = SleepScreenLabel(device_.SleepScreenChosen()), .value = kOpens};
         case TopItem::kLight:
-          return {.label = "Light", .second = std::to_string(chosen.LightPosition(lightLevel_)), .value = kOpens};
+          return {.label = "Light", .second = std::to_string(device_.LightPosition(lightLevel_)), .value = kOpens};
         case TopItem::kToggleLight:
           return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
         case TopItem::kVibration:
-          return {
-              .label = "Vibration", .second = VibrationLabel(haptics_ != nullptr && haptics_->On()), .value = kOpens};
+          return {.label = "Vibration", .second = VibrationLabel(device_.Vibration()), .value = kOpens};
         case TopItem::kSleepNow:
           return {.label = "Sleep", .second = "On battery only"};
         case TopItem::kBooks:
@@ -461,10 +458,11 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {};
     case kSleep:
       return {.kind = MenuItem::Kind::kOption,
-              .current = index < kSleepScreens.size() && kSleepScreens[index] == chosen.sleepScreen};
+              .current = index < kSleepScreens.size() && kSleepScreens[index] == device_.SleepScreenChosen()};
     case kVibration:
-      return {.kind = MenuItem::Kind::kOption,
-              .current = haptics_ != nullptr && index < kVibrationLabels.size() && (index == 0) == haptics_->On()};
+      return {
+          .kind = MenuItem::Kind::kOption,
+          .current = device_.HasVibration() && index < kVibrationLabels.size() && (index == 0) == device_.Vibration()};
     case kContents:
       return {.kind = MenuItem::Kind::kOption, .current = index == chosen.entry};
     default:
@@ -475,16 +473,11 @@ MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
 
 MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   // An index that the list does not have chooses what is in force.
-  const Chosen chosen = owner_.MenuChosen();
   switch (list) {
     case kTop: {
       const TopItem item = TopItemAt(index);
-      if (item == TopItem::kToggleLight && light_ != nullptr) {
-        const bool wasOn = light_->Level() != 0;
-        const std::uint16_t level = light_->Toggle();
-        if ((level != 0) != wasOn) {
-          owner_.MenuKeepLightSwitch(level);
-        }
+      if (item == TopItem::kToggleLight && device_.HasLight()) {
+        device_.ToggleLight();
         return MenuAfter::kClose;
       }
       if (item == TopItem::kSleepNow) {
@@ -501,18 +494,17 @@ MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       } else if (item == TopItem::kLight) {
         ReadLight();
         // Warmth only where the light has two colors.
-        OpenPage(Page::kLight, light_ != nullptr && light_->HasWarmth() ? std::size_t{kLightRows} : std::size_t{1});
+        OpenPage(Page::kLight, device_.HasWarmth() ? std::size_t{kLightRows} : std::size_t{1});
       }
       return MenuAfter::kStay;
     }
     case kSleep:
-      owner_.MenuChooseSleepScreen(index < kSleepScreens.size() ? kSleepScreens[index] : chosen.sleepScreen);
+      device_.ChooseSleepScreen(index < kSleepScreens.size() ? kSleepScreens[index] : device_.SleepScreenChosen());
       return MenuAfter::kUp;
     case kVibration:
-      if (haptics_ != nullptr) {
-        const bool on = index < kVibrationLabels.size() ? index == 0 : haptics_->On();
-        haptics_->SetOn(on);
-        owner_.MenuKeepVibration(on);
+      if (device_.HasVibration()) {
+        const bool on = index < kVibrationLabels.size() ? index == 0 : device_.Vibration();
+        device_.ChooseVibration(on);
       }
       return MenuAfter::kUp;
     case kContents:
@@ -529,8 +521,8 @@ BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
                                              TopItem::kBooks,    TopItem::kSleepNow};
   for (const TopItem item : kItems) {
     if ((item == TopItem::kContents && !hasContents_) ||
-        ((item == TopItem::kLight || item == TopItem::kToggleLight) && light_ == nullptr) ||
-        (item == TopItem::kVibration && haptics_ == nullptr) || (item == TopItem::kSleepNow && !offerSleep_)) {
+        ((item == TopItem::kLight || item == TopItem::kToggleLight) && !device_.HasLight()) ||
+        (item == TopItem::kVibration && !device_.HasVibration()) || (item == TopItem::kSleepNow && !offerSleep_)) {
       continue;
     }
     if (index == 0) {
@@ -568,14 +560,14 @@ void BookMenu::ReadText() noexcept {
 }
 
 void BookMenu::SyncLight() noexcept {
-  if (light_ == nullptr || (page_ != Page::kLight && (page_ != Page::kNone || menu_.List() != kTop))) {
+  if (!device_.HasLight() || (page_ != Page::kLight && (page_ != Page::kNone || menu_.List() != kTop))) {
     return;
   }
-  const auto level = light_->Level();
+  const auto level = device_.Level();
   if (level != lightLevel_) {
     lightLevel_ = level;
     if (page_ == Page::kLight) {
-      controls_[kBrightnessRow].value = owner_.MenuChosen().LightPosition(level);
+      controls_[kBrightnessRow].value = device_.LightPosition(level);
     }
     dirty_ = true;
   }
@@ -585,11 +577,9 @@ void BookMenu::ReadLight() noexcept {
   static_assert(std::to_underlying(kLightRows) <= std::to_underlying(kTextRows),
                 "the light's page uses the first of the menu's controls");
   // The shortcut can switch the light off without moving its saved position.
-  lightLevel_ = light_ != nullptr ? light_->Level() : 0;
-  controls_[kBrightnessRow] = {
-      .value = owner_.MenuChosen().LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};
-  controls_[kWarmthRow] = {
-      .value = light_ != nullptr ? light_->Warmth() : std::uint8_t{0}, .most = core::kWarmthMost, .step = 5};
+  lightLevel_ = device_.Level();
+  controls_[kBrightnessRow] = {.value = device_.LightPosition(lightLevel_), .most = core::kLightMost, .step = 5};
+  controls_[kWarmthRow] = {.value = device_.Warmth(), .most = core::kWarmthMost, .step = 5};
 }
 
 std::string BookMenu::TypefaceName() const {
@@ -669,12 +659,11 @@ ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action ac
 void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released, std::size_t row) noexcept {
   const bool warmth = row == kWarmthRow;
   const std::uint8_t value = warmth ? WarmthAt() : LightAt();
-  if (result == ControlPage::Result::kChanged && light_ != nullptr) {
+  if (result == ControlPage::Result::kChanged && device_.HasLight()) {
     if (warmth) {
-      light_->SetWarmth(value);
+      device_.PreviewWarmth(value);
     } else {
-      lightLevel_ = core::LightAt(value);
-      light_->Set(lightLevel_);
+      lightLevel_ = device_.PreviewLight(value);
     }
   }
   // A tap on minus or plus completes on landing. Only a drag needs to
@@ -683,9 +672,9 @@ void BookMenu::SetLight(ControlPage::Result result, bool byFinger, bool released
     // The settings keep where the reader left the light, even over settings
     // that the viewer could not read.
     if (warmth) {
-      owner_.MenuKeepWarmth(value);
+      device_.ChooseWarmth(value);
     } else {
-      owner_.MenuKeepLight(value);
+      device_.ChooseLight(value);
     }
     LogLine line;
     line.Text(warmth ? "book: warmth set to " : "book: light set to ")

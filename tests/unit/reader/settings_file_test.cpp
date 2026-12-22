@@ -15,6 +15,7 @@
 #include "draw/font.h"
 #include "epub/place_file.h"
 #include "layout/reading_choices.h"
+#include "reader/reader_settings.h"
 #include "storage_fakes.h"
 
 namespace {

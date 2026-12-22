@@ -13,6 +13,7 @@
 #include "hw/plane_panel.h"
 #include "reader/book_viewer.h"
 #include "reader/menu_drawer.h"
+#include "reader/reader_settings.h"
 #include "viewer_fixture.h"
 
 // The presses and touches that the book viewer handles while it works, and its

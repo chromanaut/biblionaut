@@ -77,9 +77,10 @@ It names a size that the image lacks as the nearest size the image has.
 
 ## Choosing
 
-The menu requests what the reader has chosen from the screen it belongs to (`BookMenu::Owner`, which the book viewer implements) each time it needs a label: the kind of face and its size, the sizes the image has, the alignment, the margin and its limit, the sleep screen and how many entries the contents have.
-It passes each choice to that screen, which applies it.
-So the menu decides which lists and pages there are, what each item says, and which option an item is; the screen decides what a choice changes.
+The menu gets the current text layout and contents from `BookMenu::Owner`, which the book viewer implements.
+It asks the owner to apply text choices and navigate the book.
+It reads and changes the sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
+The menu chooses the labels, lists and gestures for each control.
 
 | Chosen | The menu then |
 |---|---|
@@ -90,9 +91,9 @@ So the menu decides which lists and pages there are, what each item says, and wh
 | Text, Light | Shows its page in place of the list |
 | Turn light on, Turn light off | Switches the light and closes the menu |
 
-The menu passes a choice to the screen even when it is the one in force.
+The menu reports a choice even when it matches the current value.
 Choosing a setting makes it the reader's own, so the viewer keeps it even if it could not read the previous settings ([The reader's settings](settings.md)).
-Toggling the light leaves those settings unchanged.
+A light toggle alone cannot overwrite settings the device failed to read.
 
 ## The contents
 
@@ -140,7 +141,7 @@ On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, 
 ## The light
 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
-The application passes the viewer the device's light (`core/light.h`), and the viewer passes it to the menu.
+The application connects the light (`core/light.h`) to the settings session through the shell.
 The T5, Metalio E-Ink 4 Plus and Eegoread A4 support the light controls.
 The desktop’s simulated T5 keeps the level it is set to.
 Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
@@ -162,7 +163,7 @@ Tap **−** or **+** beside either slider to adjust it by one, or tap or drag th
 The slider follows the finger even if a volume key moves the mark.
 The T5's light has one color, and its page has Brightness alone.
 
-The menu sets the light immediately as the finger moves, on each tap of **−** or **+**, and on each physical adjustment button press.
+The menu calls `PreviewLight()` or `PreviewWarmth()` on each movement, tap of **−** or **+**, and physical adjustment button press.
 Physical buttons still adjust the light in steps of five.
 The page is due to be drawn again only once no finger holds a slider (`RedrawDue()`), and the viewer then shows it with a fast refresh, so a drag draws one page, when the finger lifts.
 The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
@@ -171,16 +172,15 @@ Back, or a touch on Back in the title bar, returns to the top list.
 
 The menu logs each button adjustment immediately and each drag when the finger lifts, for example `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
 It logs the warmth the same way: `book: warmth set to 30 by a finger`.
-The menu passes the position or warmth to the screen for the next save.
-The keeper restores warmth first, then brightness if the light was left on.
+The menu calls `ChooseLight()` or `ChooseWarmth()` to keep the completed adjustment for the next save.
 
 ## The vibration
 
 On a device with a vibration motor, the top list has Vibration, which offers On and Off.
-The application passes the viewer the device's motor (`core/haptics.h`), and the viewer passes it to the menu; only the Metalio E-Ink 4 Plus's is driven so far ([The vibration motor](metalio4plus.md#the-vibration-motor)), and no device that the desktop simulates has one.
-The device's own code decides when to buzz, as a finger lands on a control, and the menu only turns that on or off.
-The menu turns it on or off at once, so the next touch shows what the reader chose, and passes the choice to the screen.
-The viewer logs it (`book: vibration chosen: off`), and the viewer's settings keep it ([The reader's settings](settings.md)); the viewer turns the vibration on or off as the settings keep it as it starts.
+The application connects the motor (`core/haptics.h`) to the settings session through the shell.
+Only the [Metalio E-Ink 4 Plus](metalio4plus.md#the-vibration-motor) drives a motor, and the desktop simulates none.
+The device decides when to buzz as a finger lands on a control.
+`DeviceSettings` applies the choice immediately, logs it (`book: vibration chosen: off`) and restores it on startup.
 Until the reader chooses, the settings keep none, and the motor buzzes as the device starts it, which is on.
 
 ## Drawing
@@ -191,39 +191,39 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 ## Its limits
 
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
-  A new list is a new entry in `BookMenu::List`, its labels, and a function of `BookMenu::Owner` that applies its choice.
+  A new list needs an entry in `BookMenu::List`, labels and a handler for the choice.
+  Route book actions to `BookMenu::Owner` and device choices to `DeviceSettings`.
 - **Flash**: about 14 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests
 
-`tests/unit/reader/book_menu_test.cpp` gives the menu a screen that keeps what the menu chooses and records each call.
-It checks that:
+`tests/unit/reader/book_menu_test.cpp` pairs a screen that records layout and navigation requests with `DeviceSettings` and simulated hardware.
+The tests check the following behavior.
 
-- the top list shows what the reader chose, and has Light only on a device with a light;
-- the toggle returns to the book, restores the exact level and leaves warmth and settings alone;
-- the top list has Vibration only on a device with a vibration motor;
-- choosing On or Off turns the vibration on or off at once and reaches the screen, even when it is the one in force, and the list opens with its mark on the one in force;
-- the Text page opens with what the screen has, each row goes through its choices, and each choice reaches the screen;
-- a choice made while the panel may be refreshing reaches the screen only when the page is drawn, or before the next press that waited;
-- the select action marks the next row on a device with a row of buttons, and changes the marked one on a device without;
-- the names of an image's sizes follow from how many it has, more than seven are numbered, and a size that the image lacks is named as the nearest it has;
-- the Text page has a sample paragraph below its rows, in the size in force, and its rows stay where they are at every size;
-- a choice reaches the screen even when it is the one in force;
-- where the image has one typeface, its row says so and has nothing else to choose;
-- choosing Books closes the menu and requests the library.
-- the top list has Contents, as its first item, only for a book that has a table of contents, and keeps it while the menu is open;
-- the Contents list opens with the mark on the entry of the page shown without reading a label, each entry has its depth, choosing one that leads to a page closes the menu, and choosing one that does not leaves the menu on the list;
-- Back closes the menu from the top list, and the menu action closes it from any list;
-- the menu ignores and logs a swipe that started on the reading page;
-- a tap acts on what the menu last drew, and the menu has Back only once a finger has touched the panel;
-- a touch hides the mark of a list and of the Text page, and a button's press shows it again, even one that does nothing else;
-- a device with a row of buttons below the page has what each does at the foot of the list;
-- a change that a press makes is the screen's to draw, so the menu does not report it as due to be drawn;
-- the light's page opens at the light's position, each press steps the light and reaches the screen, and Back returns to the list;
-- a finger on the slider sets the light at each move, and the page is due to be drawn again, and the position reaches the screen, only once the finger lifts;
-- a touch that waited for the light's page is a tap;
-- the light's page has Warmth under Brightness only where the light has two colors, and logs both;
-- the buttons and a finger set the warmth from its slider and pass it to the screen, and leave the brightness alone.
+- The top list reflects the active choices and offers Light and Vibration only when the device supports them.
+- Toggling the light closes the menu, records the switch and restores the exact level without changing warmth.
+- The vibration list marks the active choice and applies each selection immediately, including a repeated choice.
+- The Text page opens with the current layout and cycles through the available choices.
+- The menu reports a choice even if it matches the current value.
+- While the panel refreshes, text choices wait for the next draw or the next queued press.
+- Select marks the next row on devices with a button row and changes the selected value on other devices.
+- Size labels reflect the number of available sizes, with numbers for more than seven and the nearest label for a missing size.
+- The Text page draws a sample below the controls and keeps the rows in place at every size.
+- A single available typeface leaves no alternative on its row.
+- Choosing Books closes the menu and requests the library.
+- Contents appears first for books with a table of contents and stays in place while the menu is open.
+- The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
+- Back closes the top list and the menu action closes any list.
+- The menu ignores and logs swipes that started on the reading page.
+- Taps act on the last drawing and the title bar shows Back only after a touch.
+- Touch hides the list or Text mark until the next button press, even if that press changes nothing else.
+- Devices with a physical button row show the button labels at the foot of the list.
+- The screen draws changes from presses without a separate redraw request from the menu.
+- The light page opens at the current brightness, responds to each press and returns to the list on Back.
+- Dragging previews each movement and records the final value and requests a redraw only when the finger lifts.
+- A touch that waited for the light page acts as a tap.
+- Two-color lights have a Warmth slider below Brightness and the menu logs both values.
+- Touch and buttons change warmth without changing brightness.
 
 The book viewer's tests show the menu on a panel, and check what each choice changes on the page ([The book viewer](book-viewer.md#tests)).

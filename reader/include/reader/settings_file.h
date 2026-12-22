@@ -1,31 +1,15 @@
 #pragma once
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <string_view>
 
 #include "core/slot_file.h"
 #include "core/storage.h"
-#include "draw/font.h"
-#include "layout/reading_choices.h"
+#include "reader/reader_settings.h"
 
-// The reader's settings, which the book viewer keeps on the card
-// (kSettingsPath, reader/card_paths.h), so that it starts as it was left:
-// in the book it had open, in the same size, typeface and alignment. They
-// also keep what the screen shows while the device sleeps, the front
-// light's position on a device with a light (core/light.h), whether the
-// reader switched that light off, and its warmth on a device whose light has
-// two colors, and whether a touch buzzes the vibration motor on a device
-// with one (core/haptics.h).
-//
-// The size is kept as its position in the fonts image's list of sizes, not
-// in pixels: an image made for a denser panel scales the same list of
-// sizes, so the same position is about the same size on the page, and a
-// card moved between two devices keeps it.
-//
+// The reader's settings on the card (kSettingsPath, reader/card_paths.h).
 // The file is a slot file (core/slot_file.h): two slots of 512 bytes,
 // written in turn, so that a power loss while the settings are being saved
 // loses that change and no other. A slot holds:
@@ -72,59 +56,6 @@ namespace bn::reader {
 inline constexpr std::uint16_t kSettingsFormat = 2;
 // What marks a slot of the settings file.
 inline constexpr core::SlotKind kSettingsKind = {.magic = {'B', 'N', 'S', 'T'}, .version = kSettingsFormat};
-
-// What the screen shows while the device sleeps, under a line that says
-// how to wake it.
-enum class SleepScreen : std::uint8_t {
-  kCover = 0,  // The book's cover; for a book with no cover, the plain page.
-  kBand,       // The page shown, with a band across its foot.
-  kPlain,      // A page with the book's title and the chapter.
-};
-
-// "the cover", "a band over the page" or "a plain page".
-const char* SleepScreenName(SleepScreen screen) noexcept;
-
-// The settings.
-struct ReaderSettings {
-  // The most bytes of the open book's path: the most a path on the card
-  // holds.
-  static constexpr std::size_t kMostPathBytes = 255;
-
-  // The size's position in the fonts image's list of sizes, 0 for the
-  // first.
-  std::uint8_t sizeStep = 0;
-  draw::FaceRole kind = draw::FaceRole::kSerif;
-  layout::Justification justification = layout::Justification::kRagged;
-  SleepScreen sleepScreen = SleepScreen::kCover;
-  // The open book's path on the card, such as "/books/Dune.epub"; empty
-  // for none.
-  std::array<char, kMostPathBytes> bookBytes{};
-  std::uint16_t bookLength = 0;
-  // The front light's position, 0 to core::kLightMost; none until the
-  // reader sets the light, so that the light starts as the device starts
-  // it.
-  std::optional<std::uint8_t> light;
-  // Whether the light is switched on. Off keeps the position, which the
-  // light returns to when the reader switches it on again. None until the
-  // reader switches the light: it then starts on at a position above 0.
-  std::optional<bool> lightOn;
-  // Whether a touch buzzes the vibration motor; none until the reader
-  // chooses, so that the motor buzzes as the device starts it.
-  std::optional<bool> vibration;
-  // The front light's warmth, 0 to core::kWarmthMost; none until the reader
-  // sets it, so that the light starts at the warmth the device gives it.
-  std::optional<std::uint8_t> warmth;
-  // No display can use more than a quarter of its narrower side.
-  static constexpr std::uint16_t kMostMargin = UINT16_MAX / 4;
-  std::optional<std::uint16_t> margin = std::nullopt;
-
-  std::string_view Book() const noexcept { return {bookBytes.data(), bookLength}; }
-  // Keeps `path` as the open book's. Returns false, and keeps no book, if
-  // the path is longer than kMostPathBytes.
-  bool SetBook(std::string_view path) noexcept;
-
-  bool operator==(const ReaderSettings& other) const noexcept;
-};
 
 // Converts settings to a slot as the file holds it, and back.
 // LoadSettingsSlot() returns false if the slot is not whole: its four

@@ -23,10 +23,11 @@
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/actions.h"
+#include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
-#include "reader/settings_file.h"
+#include "reader/reader_settings.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 
@@ -52,7 +53,6 @@ class KeepingOwner final : public BookMenu::Owner {
             .justification = justification,
             .margin = margin,
             .mostMargin = 100,
-            .sleepScreen = sleepScreen,
             .entries = entries.size(),
             .entry = entry};
   }
@@ -80,10 +80,6 @@ class KeepingOwner final : public BookMenu::Owner {
     calls.push_back(std::string("justification ") + bn::layout::JustificationName(chosen));
     justification = chosen;
   }
-  void MenuChooseSleepScreen(SleepScreen chosen) noexcept override {
-    calls.push_back(std::string("sleep screen ") + bn::reader::SleepScreenName(chosen));
-    sleepScreen = chosen;
-  }
   void MenuBooks() noexcept override { calls.push_back("library"); }
   std::string MenuEntryLabel(std::size_t index) noexcept override {
     ++labelsRead;
@@ -94,13 +90,6 @@ class KeepingOwner final : public BookMenu::Owner {
     calls.push_back("entry " + std::to_string(index));
     return entries[index].leads;
   }
-  void MenuKeepLight(std::uint8_t position) noexcept override { calls.push_back("light " + std::to_string(position)); }
-  void MenuKeepLightSwitch(std::uint16_t level) noexcept override {
-    calls.push_back("switch " + std::to_string(level));
-  }
-  void MenuKeepWarmth(std::uint8_t warmth) noexcept override { calls.push_back("warmth " + std::to_string(warmth)); }
-  void MenuKeepVibration(bool on) noexcept override { calls.push_back(on ? "vibration on" : "vibration off"); }
-
   FaceRole kind = FaceRole::kSerif;
   std::uint16_t size = 30;
   std::vector<std::uint16_t> sizes = {24, 30, 36};
@@ -108,7 +97,6 @@ class KeepingOwner final : public BookMenu::Owner {
   std::vector<std::uint16_t> sansSizes;  // Where the sans comes in sizes of its own.
   Justification justification = Justification::kRagged;
   std::uint16_t margin = 8;
-  SleepScreen sleepScreen = SleepScreen::kCover;
   // The table of contents, which a book may not have.
   struct Entry {
     std::string label;
@@ -172,7 +160,14 @@ struct Fixture {
   KeepingOwner owner;
   bn::test::FakeLight light;
   bn::test::FakeHaptics haptics;
-  BookMenu menu{owner, stream};
+  bn::reader::DeviceSettings device{stream};
+  BookMenu menu{owner, device, stream};
+
+  bn::reader::ReaderSettings Choices() const {
+    bn::reader::ReaderSettings result;
+    device.Collect(result);
+    return result;
+  }
 };
 
 // A clock that advances a little each time it is read.
@@ -272,7 +267,7 @@ TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
   fixture.owner.kind = FaceRole::kSans;
   fixture.owner.size = 36;
   fixture.owner.justification = Justification::kAsTheBook;
-  fixture.owner.sleepScreen = SleepScreen::kBand;
+  fixture.device.ChooseSleepScreen(SleepScreen::kBand);
   EXPECT_FALSE(fixture.menu.IsOpen());
   fixture.menu.Open();
   ASSERT_TRUE(fixture.menu.IsOpen());
@@ -285,29 +280,30 @@ TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
 TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(40);
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
                                                       "Light / 40", "Turn light off", "Books"}));
   // Books follows both light actions.
   EXPECT_EQ(fixture.Select(4), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
-  fixture.menu.UseLight(nullptr);
+  fixture.device.UseLight(nullptr);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownCount(), 3U);
   EXPECT_EQ(fixture.Select(2), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
-TEST(BookMenu, TogglesTheLightAndReportsTheResultToTheOwner) {
+TEST(BookMenu, TogglesTheLightAndKeepsTheResult) {
   Fixture fixture;
   fixture.light.warm = true;
   fixture.light.warmth = 35;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownLabel(3), "Turn light on");
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_EQ(fixture.light.level, bn::core::kFirstLightLevel);
+  EXPECT_EQ(fixture.Choices().lightOn, true);
 
   // Preserve even a level between slider positions.
   fixture.light.Set(317);
@@ -315,17 +311,19 @@ TEST(BookMenu, TogglesTheLightAndReportsTheResultToTheOwner) {
   EXPECT_EQ(fixture.menu.ShownLabel(3), "Turn light off");
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_EQ(fixture.light.level, 0);
+  EXPECT_EQ(fixture.Choices().lightOn, false);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_EQ(fixture.light.level, 317);
   EXPECT_EQ(fixture.light.warmth, 35);
   EXPECT_TRUE(fixture.light.warmths.empty());
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"switch 20", "switch 0", "switch 317"}));
+  EXPECT_EQ(fixture.Choices().lightOn, true);
+  EXPECT_EQ(fixture.Choices().light, bn::core::LightPosition(317));
 }
 
 TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {
   Fixture fixture;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.OfferSleep(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(),
@@ -341,28 +339,28 @@ TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary
 TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(40);
-  fixture.menu.UseLight(&fixture.light);
-  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.device.UseLight(&fixture.light);
+  fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
                                                       "Light / 40", "Turn light off", "Vibration / On", "Books"}));
   // The item after Vibration is Books, with or without the motor.
   EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
-  fixture.menu.UseHaptics(nullptr);
+  fixture.device.UseHaptics(nullptr);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light off", "Books"}));
   // Without the light, Vibration comes after Sleep screen.
-  fixture.menu.UseLight(nullptr);
-  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.device.UseLight(nullptr);
+  fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Vibration", "Books"}));
   EXPECT_TRUE(fixture.haptics.sets.empty());
 }
 
-TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndPassesItsOwnerTheChoice) {
+TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndKeepsTheChoice) {
   Fixture fixture;
-  fixture.menu.UseHaptics(&fixture.haptics);
+  fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Vibration");
@@ -371,10 +369,10 @@ TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndPassesItsOwnerTheChoice) {
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 0U);
   EXPECT_EQ(fixture.Select(1), Took::kChanged);
   EXPECT_FALSE(fixture.haptics.on);
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"vibration off"});
+  EXPECT_EQ(fixture.Choices().vibration, false);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
   EXPECT_EQ(fixture.Rows()[2], "Vibration / Off");
-  // Off is in force now, and the menu passes the owner a choice of it again.
+  // Choosing Off again still records an explicit choice.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 1U);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
@@ -384,7 +382,9 @@ TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndPassesItsOwnerTheChoice) {
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_TRUE(fixture.haptics.on);
   EXPECT_EQ(fixture.haptics.sets, (std::vector<bool>{false, false, true}));
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"vibration off", "vibration off", "vibration on"}));
+  EXPECT_EQ(fixture.Choices().vibration, true);
+  EXPECT_EQ(fixture.Lines(), (std::vector<std::string>{"book: vibration chosen: off", "book: vibration chosen: off",
+                                                       "book: vibration chosen: on"}));
 }
 
 TEST(BookMenu, OpensTheTextPageWithWhatItsOwnerHas) {
@@ -532,7 +532,7 @@ TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
   EXPECT_GT(large.back().y, small.back().y);
 }
 
-TEST(BookMenu, PassesAChoiceToItsOwnerEvenWhenItIsTheOneInForce) {
+TEST(BookMenu, RecordsAChoiceEvenWhenItIsTheOneInForce) {
   Fixture fixture;
   fixture.menu.Open();
   // Sleep screen, whose mark is on the cover, the one in force.
@@ -540,12 +540,13 @@ TEST(BookMenu, PassesAChoiceToItsOwnerEvenWhenItIsTheOneInForce) {
   EXPECT_EQ(fixture.menu.ShownTitle(), "Sleep screen");
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"The book's cover", "A band over the page", "A plain page"}));
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"sleep screen the cover"});
+  EXPECT_TRUE(fixture.device.Chosen());
+  EXPECT_EQ(fixture.Choices().sleepScreen, SleepScreen::kCover);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
   // From the cover, two items on is a plain page.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"sleep screen the cover", "sleep screen a plain page"}));
+  EXPECT_EQ(fixture.Choices().sleepScreen, SleepScreen::kPlain);
   EXPECT_EQ(fixture.Rows()[1], "Sleep screen / A plain page");
 }
 
@@ -685,7 +686,7 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   // The last item is still Books, with the light before it or not.
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownCount(), 6U);
   EXPECT_EQ(fixture.Select(5), Took::kClosed);
@@ -778,18 +779,19 @@ TEST(BookMenu, ActsOnATapOnWhatItDrewOnceAFingerHasTouchedThePanel) {
   // The menu has not drawn that list yet, so a tap where its rows will be
   // lands on the list that the panel still shows, and does nothing.
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, secondRow)), Took::kNothing);
-  EXPECT_TRUE(fixture.owner.calls.empty());
+  EXPECT_FALSE(fixture.device.Chosen());
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, secondRow)), Took::kChanged);
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"sleep screen a band over the page"});
+  EXPECT_EQ(fixture.Choices().sleepScreen, SleepScreen::kBand);
   // Back, at the right of the title bar, closes the menu from the top list.
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.menu.Take(TouchAt(390, 12)), Took::kClosed);
   const std::vector<std::string> lines = fixture.Lines();
-  ASSERT_EQ(lines.size(), 4U);
+  ASSERT_EQ(lines.size(), 5U);
   EXPECT_EQ(lines[0].substr(0, 16), "book: a touch at");
   EXPECT_EQ(lines[0].substr(lines[0].find(" in the menu")), " in the menu: item 2");
-  EXPECT_EQ(lines[3].substr(lines[3].find(" in the menu")), " in the menu: back");
+  EXPECT_EQ(lines[3], "book: sleep screen chosen: a band over the page");
+  EXPECT_EQ(lines[4].substr(lines[4].find(" in the menu")), " in the menu: back");
 }
 
 TEST(BookMenu, ShowsItsMarkOnATouchScreenOnlyOnceAButtonIsPressed) {
@@ -859,7 +861,7 @@ TEST(BookMenu, LeavesItsScreenToDrawAChangeThatAPressReturns) {
 TEST(BookMenu, OpensTheLightsPageWhereTheLightIsAndStepsItAtEachPress) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(50);
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.UseButtonRow(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
@@ -869,11 +871,12 @@ TEST(BookMenu, OpensTheLightsPageWhereTheLightIsAndStepsItAtEachPress) {
   // Previous, the upper button, raises the slider by 5.
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
   EXPECT_EQ(fixture.menu.LightAt(), 55);
+  EXPECT_EQ(fixture.Choices().light, 55);
   EXPECT_EQ(fixture.light.level, bn::core::LightAt(55));
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.light.level, bn::core::LightAt(45));
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"light 55", "light 50", "light 45"}));
+  EXPECT_EQ(fixture.Choices().light, 45);
   // Select has no other slider to go to.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
   // Back returns to the list, which shows where the light is.
@@ -890,7 +893,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   Fixture fixture;
   Page page;
   fixture.light.level = bn::core::LightAt(50);
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -910,11 +913,11 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   EXPECT_EQ(fixture.menu.LightAt(), 0);
   EXPECT_EQ(fixture.light.level, 0);
   EXPECT_FALSE(fixture.menu.RedrawDue());
-  EXPECT_TRUE(fixture.owner.calls.empty());
+  EXPECT_FALSE(fixture.Choices().light.has_value());
   fixture.menu.TakeEvent(
       {.kind = bn::core::InputEventKind::kTouchLift, .across = Page::Across(row.from - 2), .down = down});
   EXPECT_TRUE(fixture.menu.RedrawDue());
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"light 0"});
+  EXPECT_EQ(fixture.Choices().light, 0);
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 0 by a finger"});
   // The page drawn again has Back, since a finger has touched the panel, and
   // a touch on it returns to the list.
@@ -931,7 +934,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   Fixture fixture;
   Page page;
   fixture.light.level = bn::core::LightAt(50);
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -939,7 +942,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   // The finger has lifted since, so the tap sets the slider and lets it go.
   EXPECT_EQ(fixture.menu.Take(TouchAt(row.to + 2, (row.top + row.bottom) / 2)), Took::kChanged);
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"light 100"});
+  EXPECT_EQ(fixture.Choices().light, 100);
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 100 by a finger"});
 }
 
@@ -947,7 +950,7 @@ TEST(BookMenu, TapsOnWarmthButtonsApplyAndSaveOnceEvenWhenQueued) {
   Fixture fixture;
   Page page;
   fixture.light.warm = true;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   ASSERT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -960,14 +963,14 @@ TEST(BookMenu, TapsOnWarmthButtonsApplyAndSaveOnceEvenWhenQueued) {
   EXPECT_TRUE(fixture.menu.RedrawDue());
   fixture.menu.TakeEvent({.kind = kTouchLift, .across = 0, .down = Page::Down(y)});
   EXPECT_EQ(fixture.light.warmths, (std::vector<std::uint8_t>{49, 50}));
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"warmth 49", "warmth 50"}));
+  EXPECT_EQ(fixture.Choices().warmth, 50);
   EXPECT_TRUE(fixture.light.sets.empty());
 }
 
 TEST(BookMenu, HasAWarmthSliderUnderBrightnessOnlyWhereTheLightHasTwoColors) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(50);
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.UseButtonRow(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
@@ -988,7 +991,7 @@ TEST(BookMenu, SetsTheLightsWarmthFromItsSliderAndLeavesTheBrightnessAsItIs) {
   Fixture fixture;
   fixture.light.level = bn::core::LightAt(50);
   fixture.light.warm = true;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.UseButtonRow(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
@@ -1004,7 +1007,7 @@ TEST(BookMenu, SetsTheLightsWarmthFromItsSliderAndLeavesTheBrightnessAsItIs) {
   EXPECT_EQ(fixture.light.warmths, (std::vector<std::uint8_t>{55, 50, 45}));
   EXPECT_TRUE(fixture.light.sets.empty());
   EXPECT_EQ(fixture.menu.LightAt(), 50);
-  EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"warmth 55", "warmth 50", "warmth 45"}));
+  EXPECT_EQ(fixture.Choices().warmth, 45);
   EXPECT_EQ(fixture.Lines(),
             (std::vector<std::string>{"book: warmth set to 55 by a button", "book: warmth set to 50 by a button",
                                       "book: warmth set to 45 by a button"}));
@@ -1015,7 +1018,7 @@ TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLif
   Page page;
   fixture.light.level = bn::core::LightAt(50);
   fixture.light.warm = true;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -1029,10 +1032,10 @@ TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLif
       {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.from - 2), .down = down});
   EXPECT_EQ(fixture.menu.WarmthAt(), 0);
   EXPECT_EQ(fixture.light.warmth, 0);
-  EXPECT_TRUE(fixture.owner.calls.empty());
+  EXPECT_FALSE(fixture.Choices().warmth.has_value());
   fixture.menu.TakeEvent(
       {.kind = bn::core::InputEventKind::kTouchLift, .across = Page::Across(row.from - 2), .down = down});
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"warmth 0"});
+  EXPECT_EQ(fixture.Choices().warmth, 0);
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: warmth set to 0 by a finger"});
   EXPECT_TRUE(fixture.light.sets.empty());
 }
@@ -1042,7 +1045,7 @@ TEST(BookMenu, FollowsTheWarmthSliderWhenAVolumeKeyMarksBrightnessDuringADrag) {
   Page page;
   fixture.light.level = bn::core::LightAt(50);
   fixture.light.warm = true;
-  fixture.menu.UseLight(&fixture.light);
+  fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   ASSERT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -1060,7 +1063,7 @@ TEST(BookMenu, FollowsTheWarmthSliderWhenAVolumeKeyMarksBrightnessDuringADrag) {
       {.kind = bn::core::InputEventKind::kTouchLift, .across = Page::Across(row.to + 2), .down = down});
   EXPECT_EQ(fixture.menu.WarmthAt(), 100);
   EXPECT_EQ(fixture.light.warmth, 100);
-  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"warmth 100"});
+  EXPECT_EQ(fixture.Choices().warmth, 100);
   EXPECT_TRUE(fixture.light.sets.empty());
 }
 
@@ -1068,8 +1071,8 @@ TEST(BookMenu, NamesABookAsItsFileIsNamedWithoutTheEnding) {
   EXPECT_EQ(BookMenu::BookLabel("Emma.epub"), "Emma");
   EXPECT_EQ(BookMenu::BookLabel("Emma.EPUB"), "Emma");
   EXPECT_EQ(BookMenu::BookLabel(".epub"), ".epub");
-  EXPECT_STREQ(BookMenu::KindName(FaceRole::kSerif), "serif");
-  EXPECT_STREQ(BookMenu::KindName(FaceRole::kSans), "sans");
+  EXPECT_STREQ(bn::reader::FaceKindName(FaceRole::kSerif), "serif");
+  EXPECT_STREQ(bn::reader::FaceKindName(FaceRole::kSans), "sans");
 }
 
 }  // namespace

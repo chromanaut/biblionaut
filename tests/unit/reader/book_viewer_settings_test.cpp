@@ -17,6 +17,7 @@
 #include "light_fakes.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"

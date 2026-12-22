@@ -4,6 +4,7 @@
 
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
+#include "reader/reader_settings.h"
 
 namespace bn::reader {
 

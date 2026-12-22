@@ -1,4 +1,4 @@
-#include "reader/settings_keeper.h"
+#include "reader/settings_session.h"
 
 #include <gtest/gtest.h>
 
@@ -18,6 +18,7 @@
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/card_paths.h"
+#include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -29,7 +30,7 @@ using bn::layout::Justification;
 using bn::reader::kSettingsPath;
 using bn::reader::ReaderSettings;
 using bn::reader::SettingsFile;
-using bn::reader::SettingsKeeper;
+using bn::reader::SettingsSession;
 using bn::reader::SleepScreen;
 
 // What a viewer has in force: the sans, at the third size, in a book.
@@ -42,10 +43,20 @@ ReaderSettings InForce(Justification justification = Justification::kRagged) {
   return settings;
 }
 
+// The session gets the effective layout, just as it would from a book.
+void Save(SettingsSession& session, const ReaderSettings& now) {
+  constexpr std::array<std::uint16_t, 5> kSteps{20, 25, 30, 35, 40};
+  ASSERT_LT(now.sizeStep, kSteps.size());
+  bn::layout::ReadingChoices choices;
+  choices.kind = now.kind;
+  choices.justification = now.justification;
+  session.SaveBook(now.Book(), choices, kSteps, kSteps[now.sizeStep]);
+}
+
 struct Fixture {
   Fixture() { EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk); }
 
-  // The settings on the card, read without the keeper.
+  // The settings on the card, read without the session.
   std::optional<ReaderSettings> OnCard() {
     SettingsFile file(storage);
     const std::expected<ReaderSettings, bn::core::SlotStatus> read = file.Read(kSettingsPath);
@@ -70,18 +81,18 @@ struct Fixture {
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
-  SettingsKeeper keeper{storage, trace.clock, stream};
+  SettingsSession session{storage, trace.clock, stream};
 };
 
-TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenLightWarmthAndVibrationThatTheReaderChose) {
+TEST(SettingsSession, SavesWhatIsInForceWithTheSleepScreenLightWarmthAndVibrationThatTheReaderChose) {
   Fixture f;
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  EXPECT_TRUE(f.keeper.Known());  // The card has none, so a save replaces nothing.
-  f.keeper.ChooseSleepScreen(SleepScreen::kBand);
-  f.keeper.ChooseLight(40);
-  f.keeper.ChooseWarmth(70);
-  f.keeper.ChooseVibration(false);
-  f.keeper.Save(InForce());
+  EXPECT_FALSE(f.session.Read());
+  EXPECT_TRUE(f.session.Known());  // The card has none, so a save replaces nothing.
+  f.session.Device().ChooseSleepScreen(SleepScreen::kBand);
+  f.session.Device().ChooseLight(40);
+  f.session.Device().ChooseWarmth(70);
+  f.session.Device().ChooseVibration(false);
+  Save(f.session, InForce());
   ReaderSettings want = InForce();
   want.sleepScreen = SleepScreen::kBand;
   want.light = 40;
@@ -89,42 +100,43 @@ TEST(SettingsKeeper, SavesWhatIsInForceWithTheSleepScreenLightWarmthAndVibration
   want.vibration = false;
   EXPECT_EQ(f.OnCard(), want);
 
-  SettingsKeeper next(f.storage, f.trace.clock, f.stream);
-  EXPECT_EQ(next.Read(), want);
-  EXPECT_EQ(next.SleepScreenChosen(), SleepScreen::kBand);
+  SettingsSession next(f.storage, f.trace.clock, f.stream);
+  ASSERT_TRUE(next.Read());
+  EXPECT_EQ(next.SavedBook(), want.Book());
+  EXPECT_EQ(next.Device().SleepScreenChosen(), SleepScreen::kBand);
 }
 
-TEST(SettingsKeeper, SavesOnlyWhatDiffersFromWhatTheCardHas) {
+TEST(SettingsSession, SavesOnlyWhatDiffersFromWhatTheCardHas) {
   Fixture f;
   f.Leave(InForce());
-  ASSERT_TRUE(f.keeper.Read().has_value());
-  f.keeper.Save(InForce());
+  ASSERT_TRUE(f.session.Read());
+  Save(f.session, InForce());
   EXPECT_EQ(f.Logged("book: its settings are saved"), 0);
-  f.keeper.Save(InForce(Justification::kJustified));
+  Save(f.session, InForce(Justification::kJustified));
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
-  f.keeper.Save(InForce(Justification::kJustified));
+  Save(f.session, InForce(Justification::kJustified));
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
 }
 
-TEST(SettingsKeeper, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChooses) {
+TEST(SettingsSession, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChooses) {
   Fixture f;
   f.Leave(InForce());
   f.storage.failReads = true;
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  EXPECT_FALSE(f.keeper.Known());
+  EXPECT_FALSE(f.session.Read());
+  EXPECT_FALSE(f.session.Known());
   EXPECT_EQ(f.Logged("book: the viewer could not read its settings ("), 1);
   f.storage.failReads = false;
-  f.keeper.Save(InForce(Justification::kJustified));
+  Save(f.session, InForce(Justification::kJustified));
   EXPECT_EQ(f.OnCard(), InForce());
-  f.keeper.Chosen();
-  f.keeper.Save(InForce(Justification::kJustified));
+  f.session.Chosen();
+  Save(f.session, InForce(Justification::kJustified));
   EXPECT_EQ(f.OnCard(), InForce(Justification::kJustified));
 }
 
-TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
+TEST(SettingsSession, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
   struct Choice {
     const char* what = nullptr;
-    void (*choose)(SettingsKeeper& keeper) = nullptr;
+    void (*choose)(SettingsSession& session) = nullptr;
     // What the settings then keep.
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;
@@ -132,27 +144,29 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
     std::optional<std::uint8_t> warmth = std::nullopt;
   };
   const std::array<Choice, 6> choices{{
-      {.what = "a size, a typeface or a book", .choose = [](SettingsKeeper& keeper) { keeper.Chosen(); }},
-      {.what = "an alignment", .choose = [](SettingsKeeper& keeper) { keeper.ChooseJustification(); }},
+      {.what = "a size, a typeface or a book", .choose = [](SettingsSession& session) { session.Chosen(); }},
+      {.what = "an alignment", .choose = [](SettingsSession& session) { session.ChooseJustification(); }},
       {.what = "a sleep screen",
-       .choose = [](SettingsKeeper& keeper) { keeper.ChooseSleepScreen(SleepScreen::kPlain); },
+       .choose = [](SettingsSession& session) { session.Device().ChooseSleepScreen(SleepScreen::kPlain); },
        .sleepScreen = SleepScreen::kPlain},
-      {.what = "the light", .choose = [](SettingsKeeper& keeper) { keeper.ChooseLight(40); }, .light = 40},
+      {.what = "the light", .choose = [](SettingsSession& session) { session.Device().ChooseLight(40); }, .light = 40},
       {.what = "the vibration",
-       .choose = [](SettingsKeeper& keeper) { keeper.ChooseVibration(true); },
+       .choose = [](SettingsSession& session) { session.Device().ChooseVibration(true); },
        .vibration = true},
-      {.what = "the light's warmth", .choose = [](SettingsKeeper& keeper) { keeper.ChooseWarmth(70); }, .warmth = 70},
+      {.what = "the light's warmth",
+       .choose = [](SettingsSession& session) { session.Device().ChooseWarmth(70); },
+       .warmth = 70},
   }};
   for (const Choice& choice : choices) {
     SCOPED_TRACE(choice.what);
     Fixture f;
     f.Leave(InForce());
     f.storage.failReads = true;
-    EXPECT_FALSE(f.keeper.Read().has_value());
-    EXPECT_FALSE(f.keeper.Known());
+    EXPECT_FALSE(f.session.Read());
+    EXPECT_FALSE(f.session.Known());
     f.storage.failReads = false;
-    choice.choose(f.keeper);
-    f.keeper.Save(InForce(Justification::kJustified));
+    choice.choose(f.session);
+    Save(f.session, InForce(Justification::kJustified));
     ReaderSettings want = InForce(Justification::kJustified);
     want.sleepScreen = choice.sleepScreen;
     want.light = choice.light;
@@ -162,27 +176,27 @@ TEST(SettingsKeeper, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
   }
 }
 
-TEST(SettingsKeeper, KeepsItsOwnAlignmentWhereOneWasGivenForTheRunUntilTheReaderChoosesOne) {
+TEST(SettingsSession, KeepsItsOwnAlignmentWhereOneWasGivenForTheRunUntilTheReaderChoosesOne) {
   Fixture f;
   f.Leave(InForce(Justification::kAsTheBook));
-  f.keeper.GiveJustification();
-  ASSERT_TRUE(f.keeper.Read().has_value());
+  f.session.GiveJustification(Justification::kJustified);
+  ASSERT_TRUE(f.session.Read());
   ReaderSettings now = InForce(Justification::kJustified);
   now.sizeStep = 4;
-  f.keeper.Save(now);
+  Save(f.session, now);
   ReaderSettings want = InForce(Justification::kAsTheBook);
   want.sizeStep = 4;
   EXPECT_EQ(f.OnCard(), want);
-  f.keeper.ChooseJustification();
-  f.keeper.Save(now);
+  f.session.ChooseJustification();
+  Save(f.session, now);
   EXPECT_EQ(f.OnCard(), now);
 }
 
-TEST(SettingsKeeper, KeepsLeftForAnAlignmentGivenForTheRunWhereTheCardHasNoSettings) {
+TEST(SettingsSession, KeepsLeftForAnAlignmentGivenForTheRunWhereTheCardHasNoSettings) {
   Fixture f;
-  f.keeper.GiveJustification();
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  f.keeper.Save(InForce(Justification::kJustified));
+  f.session.GiveJustification(Justification::kJustified);
+  EXPECT_FALSE(f.session.Read());
+  Save(f.session, InForce(Justification::kJustified));
   EXPECT_EQ(f.OnCard(), InForce(Justification::kRagged));
 }
 
@@ -198,21 +212,21 @@ ReaderSettings WithLight(std::optional<std::uint8_t> position, std::optional<boo
   return settings;
 }
 
-TEST(SettingsKeeper, SetsTheLightToTheWarmthAndThePositionKeptAsItReadsTheSettings) {
+TEST(SettingsSession, SetsTheLightToTheWarmthAndThePositionKeptAsItReadsTheSettings) {
   Fixture f;
   f.Leave(WithLight(50, std::nullopt, 30));
   bn::test::FakeLight light;
   light.warm = true;
-  f.keeper.UseLight(&light);
-  ASSERT_TRUE(f.keeper.Read().has_value());
+  f.session.Device().UseLight(&light);
+  ASSERT_TRUE(f.session.Read());
   EXPECT_EQ(light.warmths, std::vector<std::uint8_t>{30});
   EXPECT_EQ(light.sets, std::vector<std::uint16_t>{bn::core::LightAt(50)});
   // A switch kept on does the same.
   Fixture on;
   on.Leave(WithLight(50, true));
   bn::test::FakeLight lit;
-  on.keeper.UseLight(&lit);
-  ASSERT_TRUE(on.keeper.Read().has_value());
+  on.session.Device().UseLight(&lit);
+  ASSERT_TRUE(on.session.Read());
   EXPECT_EQ(lit.sets, std::vector<std::uint16_t>{bn::core::LightAt(50)});
   // A light of one color gets no warmth, and settings that keep no light
   // leave the light as the device started it.
@@ -220,18 +234,18 @@ TEST(SettingsKeeper, SetsTheLightToTheWarmthAndThePositionKeptAsItReadsTheSettin
   none.Leave(WithLight(std::nullopt, std::nullopt, 30));
   bn::test::FakeLight plain;
   plain.level = 300;
-  none.keeper.UseLight(&plain);
-  ASSERT_TRUE(none.keeper.Read().has_value());
+  none.session.Device().UseLight(&plain);
+  ASSERT_TRUE(none.session.Read());
   EXPECT_TRUE(plain.warmths.empty());
   EXPECT_TRUE(plain.sets.empty());
 }
 
-TEST(SettingsKeeper, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtThePositionKept) {
+TEST(SettingsSession, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtThePositionKept) {
   Fixture f;
   f.Leave(WithLight(45, false));
   bn::test::FakeLight light;
-  f.keeper.UseLight(&light);
-  ASSERT_TRUE(f.keeper.Read().has_value());
+  f.session.Device().UseLight(&light);
+  ASSERT_TRUE(f.session.Read());
   EXPECT_EQ(f.Logged("book: its settings are read: size 3 of the image's, the sans, ragged; asleep, the cover; "
                      "the light at 45, switched off"),
             1);
@@ -244,8 +258,8 @@ TEST(SettingsKeeper, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtThePo
   started.Leave(WithLight(45, false));
   bn::test::FakeLight lit;
   lit.level = 300;
-  started.keeper.UseLight(&lit);
-  ASSERT_TRUE(started.keeper.Read().has_value());
+  started.session.Device().UseLight(&lit);
+  ASSERT_TRUE(started.session.Read());
   EXPECT_EQ(lit.level, 0);
   EXPECT_EQ(lit.Toggle(), bn::core::LightAt(45));
 
@@ -253,104 +267,104 @@ TEST(SettingsKeeper, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtThePo
   Fixture bare;
   bare.Leave(WithLight(std::nullopt, false));
   bn::test::FakeLight unset;
-  bare.keeper.UseLight(&unset);
-  ASSERT_TRUE(bare.keeper.Read().has_value());
+  bare.session.Device().UseLight(&unset);
+  ASSERT_TRUE(bare.session.Read());
   EXPECT_EQ(bare.Logged("book: its settings are read: size 3 of the image's, the sans, ragged; asleep, the cover; "
                         "the light switched off"),
             1);
   EXPECT_EQ(unset.Toggle(), bn::core::kFirstLightLevel);
 }
 
-TEST(SettingsKeeper, KeepsTheSwitchThatTheKeyOrMenuReports) {
+TEST(SettingsSession, KeepsTheSwitchThatTheKeyOrMenuReports) {
   Fixture f;
   f.Leave(WithLight(45));
   bn::test::FakeLight light;
-  f.keeper.UseLight(&light);
-  ASSERT_TRUE(f.keeper.Read().has_value());
+  f.session.Device().UseLight(&light);
+  ASSERT_TRUE(f.session.Read());
   // Nothing switched: nothing to save.
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45));
   // The key or the menu turns the light off, and the next save keeps that
   // with the position.
-  f.keeper.LightSwitched(light.Toggle());
-  f.keeper.Save(InForce());
+  f.session.Device().LightSwitched(light.Toggle());
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
   // And on again.
-  f.keeper.LightSwitched(light.Toggle());
-  f.keeper.Save(InForce());
+  f.session.Device().LightSwitched(light.Toggle());
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45, true));
 }
 
-TEST(SettingsKeeper, KeepsTheLevelThatALightCameOnAtWhereThePositionKeptDoesNotGiveIt) {
+TEST(SettingsSession, KeepsTheLevelThatALightCameOnAtWhereThePositionKeptDoesNotGiveIt) {
   // A reader who has never used the slider turns the light on with the key.
   Fixture f;
   bn::test::FakeLight light;
-  f.keeper.UseLight(&light);
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  f.keeper.Save(InForce());
+  f.session.Device().UseLight(&light);
+  EXPECT_FALSE(f.session.Read());
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), InForce());
-  f.keeper.LightSwitched(light.Toggle());
+  f.session.Device().LightSwitched(light.Toggle());
   EXPECT_EQ(light.Level(), bn::core::kFirstLightLevel);
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   const std::uint8_t position = bn::core::LightPosition(bn::core::kFirstLightLevel);
   EXPECT_EQ(f.OnCard(), WithLight(position, true));
 
   // The next start turns the light on there, and off with the key keeps it
   // off at the start after.
-  SettingsKeeper next(f.storage, f.trace.clock, f.stream);
+  SettingsSession next(f.storage, f.trace.clock, f.stream);
   bn::test::FakeLight second;
-  next.UseLight(&second);
-  ASSERT_TRUE(next.Read().has_value());
+  next.Device().UseLight(&second);
+  ASSERT_TRUE(next.Read());
   EXPECT_EQ(second.sets, std::vector<std::uint16_t>{bn::core::LightAt(position)});
-  next.LightSwitched(second.Toggle());
-  next.Save(InForce());
-  SettingsKeeper last(f.storage, f.trace.clock, f.stream);
+  next.Device().LightSwitched(second.Toggle());
+  Save(next, InForce());
+  SettingsSession last(f.storage, f.trace.clock, f.stream);
   bn::test::FakeLight third;
-  last.UseLight(&third);
-  ASSERT_TRUE(last.Read().has_value());
+  last.Device().UseLight(&third);
+  ASSERT_TRUE(last.Read());
   EXPECT_TRUE(third.sets.empty());
 }
 
-TEST(SettingsKeeper, ASliderMovesAKeptSwitchAndKeepsNoneWhereTheSettingsKeepNone) {
+TEST(SettingsSession, ASliderMovesAKeptSwitchAndKeepsNoneWhereTheSettingsKeepNone) {
   Fixture f;
   bn::test::FakeLight light;
-  f.keeper.UseLight(&light);
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  // The menu sets the light and then tells the keeper the position.
+  f.session.Device().UseLight(&light);
+  EXPECT_FALSE(f.session.Read());
+  // The menu sets the light and then tells the session the position.
   light.Set(bn::core::LightAt(40));
-  f.keeper.ChooseLight(40);
-  f.keeper.Save(InForce());
+  f.session.Device().ChooseLight(40);
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(40));
   light.Set(0);
-  f.keeper.ChooseLight(0);
-  f.keeper.Save(InForce());
+  f.session.Device().ChooseLight(0);
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(0));
   // Once the settings keep a switch, a slider at 0 is off and above 0 is on.
-  f.keeper.LightSwitched(light.Toggle());
-  f.keeper.Save(InForce());
+  f.session.Device().LightSwitched(light.Toggle());
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(40, true));
   light.Set(0);
-  f.keeper.ChooseLight(0);
-  f.keeper.Save(InForce());
+  f.session.Device().ChooseLight(0);
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(0, false));
   light.Set(bn::core::LightAt(25));
-  f.keeper.ChooseLight(25);
-  f.keeper.Save(InForce());
+  f.session.Device().ChooseLight(25);
+  Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(25, true));
 }
 
-TEST(SettingsKeeper, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
+TEST(SettingsSession, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
   Fixture f;
   f.Leave(WithLight(45));
   bn::test::FakeLight light;
-  f.keeper.UseLight(&light);
-  ASSERT_TRUE(f.keeper.Read().has_value());
-  f.keeper.SavePending();
+  f.session.Device().UseLight(&light);
+  ASSERT_TRUE(f.session.Read());
+  f.session.SavePending();
   EXPECT_EQ(f.Logged("book: its settings are saved"), 0);
-  f.keeper.LightSwitched(light.Toggle());
-  f.keeper.SavePending();
+  f.session.Device().LightSwitched(light.Toggle());
+  f.session.SavePending();
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
 
@@ -358,50 +372,100 @@ TEST(SettingsKeeper, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
   // keeps the switch for the next save.
   Fixture dark;
   dark.Leave(InForce());
-  ASSERT_TRUE(dark.keeper.Read().has_value());
-  dark.keeper.SavePending();
+  ASSERT_TRUE(dark.session.Read());
+  dark.session.SavePending();
   EXPECT_EQ(dark.Logged("book: its settings are saved"), 0);
   Fixture fresh;
   bn::test::FakeLight unset;
-  fresh.keeper.UseLight(&unset);
-  EXPECT_FALSE(fresh.keeper.Read().has_value());
-  fresh.keeper.LightSwitched(unset.Toggle());
-  fresh.keeper.SavePending();
+  fresh.session.Device().UseLight(&unset);
+  EXPECT_FALSE(fresh.session.Read());
+  fresh.session.Device().LightSwitched(unset.Toggle());
+  fresh.session.SavePending();
   EXPECT_FALSE(fresh.OnCard().has_value());
-  fresh.keeper.Save(InForce());
+  Save(fresh.session, InForce());
   EXPECT_EQ(fresh.OnCard(), WithLight(bn::core::LightPosition(bn::core::kFirstLightLevel), true));
 }
 
-TEST(SettingsKeeper, RetriesTheFirstSaveFromTheLibraryAndForgetsItWhenTheCardChanges) {
+TEST(SettingsSession, RetriesTheFirstSaveFromTheLibraryAndForgetsItWhenTheCardChanges) {
   Fixture f;
-  EXPECT_FALSE(f.keeper.Read().has_value());
-  f.keeper.ChooseLight(45);
-  f.keeper.LightSwitched(0);
+  EXPECT_FALSE(f.session.Read());
+  f.session.Device().ChooseLight(45);
+  f.session.Device().LightSwitched(0);
   f.storage.failWrites = bn::core::StorageStatus::kFailed;
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   f.storage.failWrites = bn::core::StorageStatus::kOk;
-  f.keeper.SavePending();
+  f.session.SavePending();
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
-  f.keeper.SavePending();
+  f.session.SavePending();
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
 
   f.storage.failWrites = bn::core::StorageStatus::kFailed;
-  f.keeper.Save(InForce(Justification::kJustified));
+  Save(f.session, InForce(Justification::kJustified));
   f.storage.failWrites = bn::core::StorageStatus::kOk;
-  f.keeper.ForgetCard();
-  f.keeper.SavePending();
+  f.session.ForgetCard();
+  f.session.SavePending();
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
 }
 
-TEST(SettingsKeeper, TriesAgainAtTheNextSaveAfterOneThatFailed) {
+TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   Fixture f;
-  EXPECT_FALSE(f.keeper.Read().has_value());
+  auto saved = InForce(Justification::kAsTheBook);
+  saved.margin = 90;
+  saved.sizeStep = 4;
+  f.Leave(saved);
+  f.session.UseGivenMargin();
+  f.session.GiveJustification(Justification::kJustified);
+  ASSERT_TRUE(f.session.Read());
+  bn::layout::ReadingChoices active;
+  active.pageMargin = 8;
+  f.session.ApplyText(active, 40);
+  EXPECT_EQ(active.pageMargin, 8);
+  EXPECT_EQ(active.justification, Justification::kJustified);
+  constexpr std::array<std::uint16_t, 2> kSteps{20, 30};
+  EXPECT_EQ(f.session.SavedSize(kSteps), 30);
+  f.session.Device().ChooseSleepScreen(SleepScreen::kBand);
+  f.session.SaveBook(saved.Book(), active, kSteps, 30);
+  saved.sleepScreen = SleepScreen::kBand;
+  EXPECT_EQ(f.OnCard(), saved);
+
+  f.session.ForgetCard();
+  // Swap the fake card's contents without replacing the storage service.
+  bn::test::FakeStorage second;
+  f.storage.entries.swap(second.entries);
+  saved.sizeStep = 0;
+  saved.margin = 12;
+  f.Leave(saved);
+  ASSERT_TRUE(f.session.Read());
+  f.session.ApplyText(active, 40);
+  EXPECT_EQ(active.pageMargin, 8);
+  EXPECT_EQ(active.justification, Justification::kJustified);
+  EXPECT_EQ(f.session.SavedSize(kSteps), 20);
+  f.session.SaveBook(saved.Book(), active, kSteps, 20);
+  EXPECT_EQ(f.OnCard(), saved);
+}
+
+TEST(SettingsSession, AShortcutCannotReplaceUnreadableSettings) {
+  Fixture f;
+  f.Leave(InForce());
+  f.storage.failReads = true;
+  EXPECT_FALSE(f.session.Read());
+  f.storage.failReads = false;
+  f.session.Device().LightSwitched(0);
+  EXPECT_FALSE(f.session.Known());
+  Save(f.session, InForce(Justification::kJustified));
+  f.session.SavePending();
+  EXPECT_EQ(f.OnCard(), InForce());
+}
+
+TEST(SettingsSession, TriesAgainAtTheNextSaveAfterOneThatFailed) {
+  Fixture f;
+  EXPECT_FALSE(f.session.Read());
   f.storage.failWrites = bn::core::StorageStatus::kFailed;
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   EXPECT_EQ(f.Logged("book: the viewer could not save its settings ("), 1);
   EXPECT_EQ(f.Logged("book: its settings are saved"), 0);
   f.storage.failWrites = bn::core::StorageStatus::kOk;
-  f.keeper.Save(InForce());
+  Save(f.session, InForce());
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
   EXPECT_EQ(f.OnCard(), InForce());
 }

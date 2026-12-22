@@ -376,8 +376,9 @@ if(BN_FONT_TOOL)
   target_sources(tools_tests PRIVATE unit/tools/font_kerning_test.cpp unit/tools/font_ligatures_test.cpp
                                      unit/tools/font_small_capitals_test.cpp
                                      unit/tools/font_stems_test.cpp unit/tools/font_tool_test.cpp)
-  # The tests check with zlib what bn-font compresses pictures to.
-  target_link_libraries(tools_tests PRIVATE bn_font_tool ZLIB::ZLIB)
+  # The tests check with zlib what bn-font compresses pictures to, and load
+  # glyphs with FreeType to compare the stem alignment with a second one.
+  target_link_libraries(tools_tests PRIVATE bn_font_tool freetype ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
   add_dependencies(tools_tests bn_font_files_tests)
   target_compile_definitions(tools_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")

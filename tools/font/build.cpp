@@ -16,10 +16,10 @@
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/outline.h"
+#include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
 #include "font/small_capitals.h"
-#include "font/stems.h"
 
 namespace bn::font_tool {
 
@@ -83,19 +83,6 @@ class Font {
  private:
   FT_Face face_ = nullptr;
   bool ok_ = false;
-};
-
-// One glyph, drawn.
-struct Picture {
-  std::uint16_t advance = 0;
-  std::uint8_t width = 0;
-  std::uint8_t height = 0;
-  std::int8_t left = 0;
-  std::int8_t top = 0;
-  std::vector<std::uint8_t> bytes;
-  bool stemsLinedUp = false;  // Whether its outline had stems, aligned with the pixel grid (font/stems.h).
-  std::int8_t leftMoved = 0;  // How far that moved its sides, in 64ths of a pixel.
-  std::int8_t rightMoved = 0;
 };
 
 // A font that supplies a face's glyphs where the face's own font has none: a
@@ -287,96 +274,27 @@ void KernFace(const FontKerning& kerning, std::uint16_t size, std::uint32_t unit
   drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
 }
 
-PointKind KindOf(unsigned char tag) {
-  switch (FT_CURVE_TAG(tag)) {
-    case FT_CURVE_TAG_CONIC:
-      return PointKind::kQuadratic;
-    case FT_CURVE_TAG_CUBIC:
-      return PointKind::kCubic;
-    default:
-      return PointKind::kOn;
+// Draws glyph `index` of `face`, whose size is already set (font/glyph.h).
+// Returns false and sets `error` if FreeType cannot rasterize it, or if the
+// result does not fit a record.
+bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work, std::string& error) {
+  switch (DrawGlyph(face, index, lineUpStems, picture, work)) {
+    case DrawStatus::kDrawn:
+      return true;
+    case DrawStatus::kNotLoaded:
+      error = "FreeType could not load glyph " + std::to_string(index);
+      return false;
+    case DrawStatus::kNotRendered:
+      error = "FreeType could not render glyph " + std::to_string(index);
+      return false;
+    case DrawStatus::kNotGray:
+      error = "FreeType did not render glyph " + std::to_string(index) + " in grays (is it a bitmap font?)";
+      return false;
+    case DrawStatus::kTooLarge:
+      error = "glyph " + std::to_string(index) + " is too large for a record at this size";
+      return false;
   }
-}
-
-// Aligns the vertical stems of the outline that FreeType has loaded into
-// `slot` (font/stems.h). Records in `picture` how far its sides moved, except
-// for a font whose letters all have one width. Returns true if the outline
-// has any stems.
-bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
-  const FT_Outline& outline = slot->outline;
-  if (slot->format != FT_GLYPH_FORMAT_OUTLINE || outline.n_points == 0 || outline.n_contours == 0) {
-    return false;
-  }
-  std::vector<OutlinePoint> points(outline.n_points);
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    points[i] = OutlinePoint{.x = static_cast<std::int32_t>(outline.points[i].x),
-                             .y = static_cast<std::int32_t>(outline.points[i].y),
-                             .kind = KindOf(outline.tags[i])};
-  }
-  // The advance width, converted from 16.16 pixels to 64ths of a pixel.
-  const StemsLinedUp lined = LineUpStems(points, std::span<const std::uint16_t>(outline.contours, outline.n_contours),
-                                         static_cast<std::uint16_t>(slot->face->size->metrics.x_ppem),
-                                         static_cast<std::int32_t>(slot->linearHoriAdvance / 1024));
-  if (lined.moved) {
-    for (std::size_t i = 0; i < points.size(); ++i) {
-      outline.points[i].x = points[i].x;
-    }
-  }
-  // A font whose letters all have one width keeps that width, each letter
-  // the same whole number of pixels after the one before, so that its
-  // columns line up. So its glyphs record no side moves for the pen step.
-  if (!FT_IS_FIXED_WIDTH(slot->face)) {
-    picture.leftMoved = lined.left;
-    picture.rightMoved = lined.right;
-  }
-  return lined.stems > 0;
-}
-
-// Rasterizes glyph `index` of `face`, whose size is already set, first
-// aligning its stems with the pixel grid if `lineUpStems`. Returns false and
-// sets `error` if FreeType cannot rasterize it, or if the result does not
-// fit a record.
-bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::string& error) {
-  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
-    error = "FreeType could not load glyph " + std::to_string(index);
-    return false;
-  }
-  picture.stemsLinedUp = lineUpStems && LineUpOutline(face->glyph, picture);
-  if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
-    error = "FreeType could not render glyph " + std::to_string(index);
-    return false;
-  }
-  const FT_GlyphSlotRec* slot = face->glyph;
-  const FT_Bitmap& bitmap = slot->bitmap;
-  if (bitmap.width > 0 && bitmap.pixel_mode != FT_PIXEL_MODE_GRAY) {
-    error = "FreeType did not render glyph " + std::to_string(index) + " in grays (is it a bitmap font?)";
-    return false;
-  }
-  // What a record's signed byte holds.
-  constexpr int kLeast = -128;
-  constexpr int kMost = 127;
-  if (bitmap.width > 255 || bitmap.rows > 255 || slot->bitmap_left < kLeast || slot->bitmap_left > kMost ||
-      slot->bitmap_top < kLeast || slot->bitmap_top > kMost) {
-    error = "glyph " + std::to_string(index) + " is too large for a record at this size";
-    return false;
-  }
-  // The outline's advance width, from 16.16 pixels to quarters of a pixel.
-  const double quarters = std::round(static_cast<double>(slot->linearHoriAdvance) * 4.0 / 65536.0);
-  picture.advance = static_cast<std::uint16_t>(std::clamp(quarters, 0.0, 65535.0));
-  picture.width = static_cast<std::uint8_t>(bitmap.width);
-  picture.height = static_cast<std::uint8_t>(bitmap.rows);
-  picture.left = static_cast<std::int8_t>(slot->bitmap_left);
-  picture.top = static_cast<std::int8_t>(slot->bitmap_top);
-  picture.bytes.assign(draw::PictureBytes(picture.width, picture.height), 0);
-  for (unsigned y = 0; y < bitmap.rows; ++y) {
-    for (unsigned x = 0; x < bitmap.width; ++x) {
-      const unsigned gray = bitmap.buffer[(static_cast<std::ptrdiff_t>(y) * bitmap.pitch) + x];
-      const unsigned ink = ((gray * 3) + 127) / 255;
-      const std::size_t bit = ((static_cast<std::size_t>(y) * bitmap.width) + x) * 2;
-      picture.bytes[bit / 8] = static_cast<std::uint8_t>(picture.bytes[bit / 8] | (ink << (6 - (bit % 8))));
-    }
-  }
-  return true;
+  return false;
 }
 
 // Converts `units` of a font whose em is `unitsToTheEm` units to pixels at
@@ -462,8 +380,9 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   LinesOf(face, size, drawn.built);
   // An italic face's stems slant, so the builder leaves them where they are.
   const bool lineUpStems = (file.style & draw::kItalic) == 0;
+  GlyphWork work;
   Picture missing;
-  if (!Draw(face, 0, lineUpStems, missing, error)) {
+  if (!Draw(face, 0, lineUpStems, missing, work, error)) {
     error.insert(0, file.path + ": ");
     return false;
   }
@@ -474,7 +393,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   const auto drawFrom = [&](FT_Face from, const FaceFile& fromFile, std::uint32_t codePoint, FT_UInt index,
                             std::uint32_t fontGlyph) {
     Picture picture;
-    if (!Draw(from, index, lineUpStems, picture, error)) {
+    if (!Draw(from, index, lineUpStems, picture, work, error)) {
       error.insert(0, fromFile.path + ": ");
       return false;
     }
@@ -552,7 +471,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   // after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
-    if (!Draw(face, index, lineUpStems, picture, error)) {
+    if (!Draw(face, index, lineUpStems, picture, work, error)) {
       error.insert(0, file.path + ": ");
       return false;
     }

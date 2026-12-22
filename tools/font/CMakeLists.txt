@@ -21,6 +21,7 @@ add_library(bn_font_tool STATIC
   opentype.cpp
   preset.cpp
   render_check.cpp
+  resident_face.cpp
   sizes.cpp
   small_capitals.cpp
   stems.cpp)

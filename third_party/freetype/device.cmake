@@ -19,6 +19,10 @@
 #     FT_CONFIG_OPTION_POSTSCRIPT_NAMES stays on too: the
 #     CFF reader does not open a font without the module it builds. So does
 #     TT_CONFIG_OPTION_POSTSCRIPT_NAMES, which that module's code refers to.
+#     BN_FREETYPE_RENDER_POOL, if set, replaces FT_RENDER_POOL_SIZE, the
+#     bytes of stack that the rasterizer works in: 16,384 in FreeType's own
+#     file, and at least 2,048. For a glyph that needs more, the rasterizer
+#     allocates its working memory instead, and frees it after the glyph.
 #
 # The build leaves out FreeType's ftsystem.c, which reads files and allocates
 # with the C library: the check gives FreeType its fonts in memory and its
@@ -62,6 +66,17 @@ foreach(option IN LISTS bn_freetype_options_off)
   endif()
   set(bn_freetype_options "${bn_freetype_options_changed}")
 endforeach()
+if(BN_FREETYPE_RENDER_POOL)
+  if(NOT BN_FREETYPE_RENDER_POOL MATCHES "^[1-9][0-9]*$" OR BN_FREETYPE_RENDER_POOL LESS 2048)
+    message(FATAL_ERROR "BN_FREETYPE_RENDER_POOL is '${BN_FREETYPE_RENDER_POOL}': give a number of bytes, 2048 or more")
+  endif()
+  string(REGEX REPLACE "\n#define FT_RENDER_POOL_SIZE[ \t]+[0-9]+L\n" "\n#define FT_RENDER_POOL_SIZE  ${BN_FREETYPE_RENDER_POOL}L\n"
+         bn_freetype_options_changed "${bn_freetype_options}")
+  if(bn_freetype_options_changed STREQUAL bn_freetype_options AND NOT BN_FREETYPE_RENDER_POOL EQUAL 16384)
+    message(FATAL_ERROR "FreeType's ftoption.h does not define FT_RENDER_POOL_SIZE as ${CMAKE_CURRENT_LIST_FILE} expects")
+  endif()
+  set(bn_freetype_options "${bn_freetype_options_changed}")
+endif()
 set(bn_freetype_settings "${CMAKE_BINARY_DIR}/bn_freetype_device")
 file(CONFIGURE OUTPUT "${bn_freetype_settings}/freetype/config/ftoption.h" CONTENT "${bn_freetype_options}" @ONLY
      NEWLINE_STYLE LF)

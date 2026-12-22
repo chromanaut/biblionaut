@@ -22,6 +22,9 @@
 //     (tools/font/glyph_trials.h), with how often the processor's cache went
 //     to flash, and for profile the addresses that a timer found the
 //     processor at;
+//   - region: what a face kept open needs of one block that holds all of
+//     FreeType's memory (tools/font/resident_face.h), of
+//     BN_RENDER_CHECK_REGION bytes;
 //   - writes: how long erasing and writing the last megabyte of the fonts
 //     partition takes, a sector, a block and a megabyte at a time, and the
 //     longest time for which each kept ESP-IDF's timer task from running,

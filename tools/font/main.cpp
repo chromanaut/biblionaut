@@ -23,6 +23,7 @@
 #include "font/glyph_trials.h"
 #include "font/preset.h"
 #include "font/render_check.h"
+#include "font/resident_face.h"
 #include "font/sizes.h"
 
 namespace {
@@ -58,6 +59,7 @@ void PrintUsage(const char* program) {
                "       %s letter IMAGE ROLE STYLE U+XXXX SIZE OUT.pgm [--rows N] [--against FONT]\n"
                "       %s render-check FONT... [--sizes N,N...] [--passes N]\n"
                "                 [--sets | --all | --list] [--plain-fallback]\n"
+               "                 [--resident BATCHES [--latin] [--region BYTES]]\n"
                "\n"
                "Builds and reads the fonts image: every face the firmware draws text in, at\n"
                "every size.\n"
@@ -138,7 +140,11 @@ void PrintUsage(const char* program) {
                "         glyphs from across the font, each in order and shuffled; --all\n"
                "         draws every glyph of the font; and --list does that and prints what\n"
                "         each glyph is drawn as. --plain-fallback leaves the glyphs that the\n"
-               "         hinter assigns to no script unhinted.\n"
+               "         hinter assigns to no script unhinted. --resident keeps a face of\n"
+               "         each font open instead, draws BATCHES batches of 12 glyphs of its\n"
+               "         set (the ASCII characters and, with --latin, the Latin characters\n"
+               "         beyond them that the font has), and reports the memory FreeType\n"
+               "         holds, which with --region comes from a region of BYTES bytes.\n"
                "\n"
                "Exits with 0 if it succeeds, 1 if it cannot read the preset or a font, cannot\n"
                "write the image, or the file it reads is not an image.\n",
@@ -667,6 +673,36 @@ std::uint64_t NowUs() noexcept {
 
 void SayRenderCheck(const char* line) noexcept { std::printf("render check: %s\n", line); }
 
+// Keeps a face of `font` open at `size`, draws `batches` batches of 12 of its
+// set, and reports what was drawn and the memory it took, in the lines that
+// the device's render check logs for its resident face.
+bool SayResident(const bn::font_tool::RenderCheckFont& font, std::uint16_t size, bool latin, std::size_t batches,
+                 std::size_t regionBytes) {
+  std::vector<std::uint8_t> region(regionBytes);
+  const char* set = latin ? "Latin" : "ASCII";
+  bn::font_tool::ResidentFace face;
+  if (!face.Open(font, size, latin, region)) {
+    std::printf("render check: %s at %u px, resident, %s: FAILED. FreeType could not open the font and draw its set.\n",
+                font.name, unsigned{size}, set);
+    return false;
+  }
+  std::printf("render check: %s at %u px, resident, %s: a set of %zu glyphs, checksum %08x.\n", font.name,
+              unsigned{size}, set, face.Glyphs(), static_cast<unsigned>(face.Checksum()));
+  std::size_t drawn = 0;
+  std::size_t failed = 0;
+  for (std::size_t i = 0; i < batches; ++i) {
+    const bn::font_tool::ResidentFace::Batch batch = face.DrawNext(12);
+    drawn += batch.drawn;
+    failed += batch.failed;
+  }
+  std::array<char, 176> memory{};
+  bn::font_tool::Describe(face.Memory(), memory);
+  std::printf("render check: %s at %u px, resident, %s: %zu batches, %zu glyphs drawn, %zu failed.\n", font.name,
+              unsigned{size}, set, batches, drawn, failed);
+  std::printf("render check: %s at %u px, resident, %s: %s.\n", font.name, unsigned{size}, set, memory.data());
+  return failed == 0;
+}
+
 // `render-check`: draws the printable ASCII characters of each font file as
 // `build` draws a glyph, and reports the time, FreeType's memory and the
 // pictures' checksums in the lines that the device's render check logs
@@ -679,8 +715,27 @@ int RunRenderCheck(const std::vector<std::string>& arguments) {
   // With --sets or --all, the glyph trials (font/glyph_trials.h) in place of
   // the check.
   bn::font_tool::GlyphTrials trials;
+  // With --resident, a face kept open (font/resident_face.h) in place of
+  // both: how many batches it draws, whether its set has Latin characters
+  // beyond ASCII, and the size of the region that FreeType's memory comes
+  // from, or 0 for the C library's.
+  long residentBatches = 0;
+  bool residentLatin = false;
+  long residentRegion = 0;
   for (std::size_t i = 0; i < arguments.size(); ++i) {
-    if (arguments[i] == "--sets") {
+    if (arguments[i] == "--resident" && i + 1 < arguments.size()) {
+      residentBatches = std::strtol(arguments[++i].c_str(), nullptr, 10);
+      if (residentBatches < 1) {
+        return -1;
+      }
+    } else if (arguments[i] == "--latin") {
+      residentLatin = true;
+    } else if (arguments[i] == "--region" && i + 1 < arguments.size()) {
+      residentRegion = std::strtol(arguments[++i].c_str(), nullptr, 10);
+      if (residentRegion < 1) {
+        return -1;
+      }
+    } else if (arguments[i] == "--sets") {
       trials.sets = true;
       trials.spread = true;
     } else if (arguments[i] == "--all") {
@@ -729,7 +784,13 @@ int RunRenderCheck(const std::vector<std::string>& arguments) {
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const std::size_t slash = path.find_last_of('/');
     const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1).substr(0, 23);
-    if (trials.sets || trials.allGlyphs) {
+    if (residentBatches > 0) {
+      for (const std::uint16_t size : sizes) {
+        ok = SayResident({.name = name.c_str(), .bytes = bytes}, size, residentLatin,
+                         static_cast<std::size_t>(residentBatches), static_cast<std::size_t>(residentRegion)) &&
+             ok;
+      }
+    } else if (trials.sets || trials.allGlyphs) {
       ok = bn::font_tool::RunGlyphTrials(host, {.name = name.c_str(), .bytes = bytes}, sizes, passes, trials) && ok;
     } else {
       ok = bn::font_tool::RunRenderCheck(host, {.name = name.c_str(), .bytes = bytes}, sizes, passes) && ok;

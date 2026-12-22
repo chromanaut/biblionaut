@@ -104,7 +104,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The render check, a firmware that measures what drawing glyphs costs on a device (`-DBN_RENDER_CHECK=ON`, `docs/render-check.md`), draws with it too.
 - **License**: The FreeType License (`docs/FTL.TXT`), which this project chose of the two licenses that FreeType's `LICENSE.TXT` offers: BSD-like, with a clause that a product's documentation credits the FreeType Project.
   Copyright 1996-2002, 2006 by David Turner, Robert Wilhelm, and Werner Lemberg.
-- **How it is obtained**: CMake downloads it from FreeType's own releases when a host build is configured, and checks it against the SHA-256 in `third_party/freetype/CMakeLists.txt`.
+- **How it is obtained**: CMake downloads it from FreeType's own releases when a host build is configured, and checks it against the SHA-256 in `third_party/freetype/version.cmake`.
   Its own CMake files build it as a static library, without any of the other libraries it can use.
   Not in this repository.
 - **Shipped in firmware**: Not in a firmware for reading.

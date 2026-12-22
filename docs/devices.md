@@ -32,7 +32,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | | X4 | X3 | T5 | PaperS3 | E-Ink 4 Plus | Eegoread A4 | E-Ink 4 |
 |---|---|---|---|---|---|---| --- |
 | The panel, in black, white and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes | Yes |
-| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch | Two volume keys and Power |
+| Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch | Four keys and touch |
 | Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that its maker's firmware drives |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes | Yes, in SPI mode on its SDMMC wires |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes | Not tried |
@@ -125,7 +125,7 @@ Its maker's firmware is derived from CrossPoint, and the device accepts other fi
 ### The Metalio E-Ink 4
 
 The Metalio E-Ink 4 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
-The firmware drives its panel, its card, its two volume keys, its power key and its battery gauge, and not its touch panel ([The Metalio E-Ink 4](metalio4.md)).
+The firmware drives its panel, its card, its touch panel, its keys and its battery gauge ([The Metalio E-Ink 4](metalio4.md)).
 Its panel is 3.97 in and 800 by 480 at 235 ppi, with an SSD1677 controller, the X4's, and one driver drives both.
 Its controller stores no waveforms, so the firmware sends it the maker's before every refresh.
 Its maker publishes its firmware under the MIT license, and no schematic.

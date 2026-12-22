@@ -7,7 +7,9 @@
 #include <optional>
 #include <tuple>
 
-#include "metalio4plus/menu_key.h"
+#include "hw/debounced_menu_key.h"
+#include "hw/drawn_key_touch.h"
+#include "metalio4/touch.h"
 #include "metalio4plus/touch.h"
 #include "t5/touch.h"
 
@@ -124,8 +126,8 @@ TEST(T5Touch, CrossingBetweenPageAndKeyDoesNotStartAnotherGesture) {
   EXPECT_FALSE(touch.Read(up, frame, 900'000));
 }
 
-TEST(MetalioMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {
-  bn::hw::MetalioMenuKey menu;
+TEST(DebouncedMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {
+  bn::hw::DebouncedMenuKey menu(true);
   EXPECT_FALSE(menu.Read(true, 0));
   EXPECT_FALSE(menu.Read(true, bn::core::kHoldUs));
   EXPECT_FALSE(menu.Read(false, 700'000));
@@ -144,8 +146,8 @@ TEST(MetalioMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {
   EXPECT_FALSE(menu.Read(false, 1'410'000));
 }
 
-TEST(MetalioMenuKey, HoldsOnceWithoutOpeningTheMenuAndAcceptsTheNextClick) {
-  bn::hw::MetalioMenuKey menu;
+TEST(DebouncedMenuKey, HoldsOnceWithoutOpeningTheMenuAndAcceptsTheNextClick) {
+  bn::hw::DebouncedMenuKey menu(true);
   EXPECT_FALSE(menu.Read(false, 0));
   EXPECT_FALSE(menu.Read(false, 5'000));
   EXPECT_FALSE(menu.Read(true, 10'000));
@@ -162,8 +164,19 @@ TEST(MetalioMenuKey, HoldsOnceWithoutOpeningTheMenuAndAcceptsTheNextClick) {
   EXPECT_EQ(menu.Read(false, 1'505'000).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
 }
 
-TEST(MetalioTouch, FollowsTheFingerFromTheTopThroughTheBottomOfThePage) {
-  bn::hw::MetalioTouch finger;
+TEST(DebouncedMenuKey, WithoutALightOpensTheMenuAfterAHoldToo) {
+  bn::hw::DebouncedMenuKey menu(false);
+  EXPECT_FALSE(menu.Read(false, 0));
+  EXPECT_FALSE(menu.Read(false, 5'000));
+  EXPECT_FALSE(menu.Read(true, 10'000));
+  EXPECT_FALSE(menu.Read(true, 15'000));
+  EXPECT_FALSE(menu.Read(true, 10'000 + (2 * bn::core::kHoldUs)));
+  EXPECT_FALSE(menu.Read(false, 2'000'000));
+  EXPECT_EQ(menu.Read(false, 2'005'000).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
+}
+
+TEST(DrawnKeyTouch, FollowsTheFingerFromTheTopThroughTheBottomOfThePage) {
+  bn::hw::DrawnKeyTouch finger(bn::hw::kMetalio4PlusTouch);
   const auto touch = finger.Down(342, 0, 1);
   ASSERT_TRUE(touch);
   EXPECT_EQ(touch.value_or(InputEvent{}).kind, InputEventKind::kTouch);
@@ -182,8 +195,8 @@ TEST(MetalioTouch, FollowsTheFingerFromTheTopThroughTheBottomOfThePage) {
   EXPECT_FALSE(finger.Lift(5));
 }
 
-TEST(MetalioTouch, HoldsOnlyTheDrawnKeyWhereTheFingerLanded) {
-  bn::hw::MetalioTouch finger;
+TEST(DrawnKeyTouch, HoldsOnlyTheDrawnKeyWhereTheFingerLanded) {
+  bn::hw::DrawnKeyTouch finger(bn::hw::kMetalio4PlusTouch);
   std::uint16_t x = 0;
   for (const Button key : {Button::kBack, Button::kUp, Button::kDown}) {
     x += 100;
@@ -231,3 +244,29 @@ TEST(TouchTurns, ATrailReportsWhereAFingerLandsSlidesAndLifts) {
 }
 
 }  // namespace
+
+TEST(DrawnKeyTouch, FindsTheEInk4sKeysAtTheirPointsAndItsPageAboveThem) {
+  bn::hw::DrawnKeyTouch finger(bn::hw::kMetalio4Touch);
+  const auto touch = finger.Down(240, 400, 1);
+  ASSERT_TRUE(touch);
+  EXPECT_EQ(touch.value_or(InputEvent{}).kind, InputEventKind::kTouch);
+  EXPECT_EQ(touch.value_or(InputEvent{}).across, 500);
+  EXPECT_EQ(touch.value_or(InputEvent{}).down, 500);
+  EXPECT_FALSE(finger.Key());
+  EXPECT_TRUE(finger.Lift(2));
+
+  struct Case {
+    std::uint16_t x;
+    Button button;
+  };
+  for (const Case key : {Case{80, Button::kBack}, Case{240, Button::kDown}, Case{400, Button::kUp}}) {
+    EXPECT_FALSE(finger.Down(key.x, 900, 3));
+    EXPECT_EQ(finger.Key(), key.button);
+    EXPECT_FALSE(finger.Lift(4));
+    EXPECT_FALSE(finger.Key());
+  }
+  // Below the page and on no key.
+  EXPECT_FALSE(finger.Down(160, 900, 5));
+  EXPECT_FALSE(finger.Key());
+  EXPECT_FALSE(finger.Lift(6));
+}

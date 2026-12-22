@@ -1,23 +1,20 @@
 #include "core/input.h"
 
 #include <driver/gpio.h>
-#include <driver/i2c_master.h>
-#include <esp_err.h>
 #include <esp_rom_sys.h>
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <utility>
 
 #include "core/haptics.h"
-#include "esp32/bring_up.h"
 #include "esp32/polled_input.h"
+#include "hw/debounced_menu_key.h"
+#include "hw/drawn_key_touch.h"
 #include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "metalio4plus/board.h"
-#include "metalio4plus/menu_key.h"
 #include "metalio4plus/touch.h"
+#include "parts/point_touch.h"
 
 // The E-Ink 4 Plus's input: its keys and its touch panel.
 //
@@ -54,16 +51,10 @@ namespace {
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
 
 // The touch panel: FocalTech's FT6336U, whose chip ID (0x64) is in register
-// 0xA3. Its report begins at register 0x02: the number of points in the low
-// four bits, then the first point's event and x (its high four bits) and
-// x's low byte, and its ID and y (its high four bits) and y's low byte.
+// 0xA3 (parts/point_touch.h reads its report).
 constexpr std::uint8_t kTouchAddress = 0x38;
 constexpr std::uint8_t kTouchChipId = 0xA3;
 constexpr std::uint8_t kFt6336uId = 0x64;
-constexpr std::uint8_t kTouchReport = 0x02;
-constexpr std::size_t kTouchReportBytes = 5;
-// A point's event: 1 is a lift.
-constexpr unsigned kTouchLifted = 1;
 // A touch with no report for this long counts as lifted.
 constexpr std::uint64_t kTouchLostUs = 100'000;
 
@@ -103,53 +94,40 @@ class Metalio4PlusInput final : public PolledInput {
   MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
  private:
-  bool ReadTouch(std::uint8_t reg, std::uint8_t* bytes, std::size_t count) noexcept {
-    return i2c_master_transmit_receive(touch_, &reg, 1, bytes, count, kBoardI2cTimeoutMs) == ESP_OK;
-  }
-
   void FindTouch() noexcept {
-    i2c_master_bus_handle_t bus = Metalio4PlusBus();
-    if (touch_ != nullptr || bus == nullptr) {
+    if (touch_.Started() || Metalio4PlusBus() == nullptr) {
       return;
     }
-    i2c_device_config_t config = {};
-    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    config.device_address = kTouchAddress;
-    config.scl_speed_hz = kBoardI2cHz;
-    if (i2c_master_bus_add_device(bus, &config, &touch_) != ESP_OK) {
-      touch_ = nullptr;
+    if (!touch_.Start(Metalio4PlusBus(), kTouchAddress)) {
       esp_rom_printf("Metalio 4 Plus: the touch panel cannot be added to the bus\n");
       return;
     }
     std::uint8_t id = 0;
-    if (!ReadTouch(kTouchChipId, &id, 1) || id != kFt6336uId) {
+    if (!touch_.ReadRegister(kTouchChipId, &id, 1) || id != kFt6336uId) {
       esp_rom_printf("Metalio 4 Plus: no FT6336U answers at 0x38 (chip ID %02X)\n", id);
-      i2c_master_bus_rm_device(touch_);
-      touch_ = nullptr;
+      touch_.Stop();
     }
   }
 
   // A missing report releases the finger after kTouchLostUs.
   void ReadTouchPanel(std::uint64_t now) noexcept {
-    if (touch_ == nullptr) {
+    if (!touch_.Started()) {
       return;
     }
-    std::array<std::uint8_t, kTouchReportBytes> report{};
-    if (!ReadTouch(kTouchReport, report.data(), report.size())) {
+    std::uint16_t x = 0;
+    std::uint16_t y = 0;
+    const PointTouch::Reading reading = touch_.Read(x, y);
+    if (reading == PointTouch::Reading::kNoAnswer) {
       if (now - lastTouchUs_ > kTouchLostUs) {
         QueueFinger(finger_.Lift(now));
       }
       return;
     }
     lastTouchUs_ = now;
-    const unsigned points = unsigned{report[0]} & 0x0FU;
-    const unsigned event = unsigned{report[1]} >> 6U;
-    if (points == 0 || points > 2 || event == kTouchLifted) {
+    if (reading == PointTouch::Reading::kUp) {
       QueueFinger(finger_.Lift(now));
       return;
     }
-    const auto x = static_cast<std::uint16_t>(((unsigned{report[1]} & 0x0FU) << 8U) | unsigned{report[2]});
-    const auto y = static_cast<std::uint16_t>(((unsigned{report[3]} & 0x0FU) << 8U) | unsigned{report[4]});
     const bool landed = !finger_.IsDown();
     const auto eventOnPage = finger_.Down(x, y, now);
     QueueFinger(eventOnPage);
@@ -188,9 +166,9 @@ class Metalio4PlusInput final : public PolledInput {
   }
 
   // The touch panel, which Start() finds and only the timer's task reads.
-  i2c_master_dev_handle_t touch_ = nullptr;
-  MetalioMenuKey menuKey_;
-  MetalioTouch finger_;
+  PointTouch touch_;
+  DebouncedMenuKey menuKey_{true};
+  DrawnKeyTouch finger_{kMetalio4PlusTouch};
   std::uint64_t lastTouchUs_ = 0;
   MotorPulse buzz_{kTouchBuzzUs};
 };

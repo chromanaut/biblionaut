@@ -3,6 +3,8 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <esp_rom_sys.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <array>
 #include <atomic>
@@ -39,6 +41,7 @@ constexpr std::uint8_t kExpanderAddress = 0x20;
 constexpr unsigned kAmplifier = 0x10U;          // P04.
 constexpr unsigned kPanelAndCardPower = 0x20U;  // P05.
 constexpr unsigned kMainPower = 0x40U;          // P06.
+constexpr unsigned kTouchReset = 0x02U;         // P11.
 constexpr unsigned kSwitchOffPulse = 0x08U;     // P13.
 
 // The pulses that switch the board off, as the maker's firmware sends them
@@ -223,6 +226,17 @@ void ReadyMetalio4Keys() noexcept {
 }
 
 bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept { return IsMetalio4() && expander.Inputs(inputs); }
+
+void ResetMetalio4Touch() noexcept {
+  if (!IsMetalio4()) {
+    return;
+  }
+  (void)expander.Set(1, kTouchReset, 0);
+  // The controller needs 5 ms; the maker's firmware holds the line for 10.
+  // A delay of n ticks can end just after n - 1, hence the extra tick.
+  vTaskDelay(pdMS_TO_TICKS(10) + 1);
+  (void)expander.Set(1, kTouchReset, kTouchReset);
+}
 
 void PulseMetalio4Off() noexcept {
   if (!IsMetalio4()) {

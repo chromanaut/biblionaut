@@ -98,7 +98,8 @@ elseif(BN_BOARD STREQUAL "metalio4")
     "${bn_root}/hw/metalio4/platform.cpp"
     "${bn_root}/hw/metalio4/power.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
-    "${bn_root}/hw/panel/system_display.cpp")
+    "${bn_root}/hw/panel/system_display.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
@@ -120,8 +121,8 @@ endif()
 
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge,
-# the GT911 touch controller, the TCA9555 expander and the SSD1677 panel
-# controller.
+# the GT911 touch controller, the TCA9555 expander, the SSD1677 panel
+# controller, and the reader of a touch controller that reports one point.
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
@@ -134,6 +135,9 @@ if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
 endif()
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/ssd1677.cpp")
+endif()
+if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/point_touch.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

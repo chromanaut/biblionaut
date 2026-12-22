@@ -66,13 +66,14 @@ The firmware reads the side buttons separately from the three touch keys below t
 | Home, drawn below the page | Back | Back |
 
 The Metalio reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw/metalio4plus/touch.h`, `hw::TouchTrail`).
+`hw/parts/point_touch.h` reads the controller's report, and `hw/drawn_key_touch.h` tells the page from the keys drawn below it; the [E-Ink 4](metalio4.md#the-keys-and-the-touch-panel) uses both.
 Tap the left third for the previous page and anywhere else, including the middle, for the next page.
 Swipe down from the top edge to open the [book menu](book-viewer.md), then tap an item or Back, or drag a slider.
 A finger that lands on a key drawn below the page holds that key until it lifts.
 Sliding between the page and the keys cannot start another action.
 
 The firmware enables the chip's pull-up on GPIO61 because the board has none and the pin otherwise floats low within a second.
-The input timer waits for two matching readings and ignores a button held through startup (`hw/metalio4plus/menu_key.h`).
+The input timer waits for two matching readings and ignores a button held through startup (`hw/debounced_menu_key.h`).
 The Menu button and the T5 face button use the same [tap and hold timing](panel-and-buttons.md#front-light-shortcuts).
 
 The volume keys and the power key each read low on the expander while they are pressed.

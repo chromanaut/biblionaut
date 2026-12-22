@@ -4,8 +4,8 @@ Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 wi
 It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
 The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
 
-The firmware drives the panel, the card, the volume keys and the power key, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
-It does not read the touch panel ([What the firmware does not drive](#what-the-firmware-does-not-drive)).
+The firmware drives the panel, the card, the touch panel with the three keys drawn below the page, the volume keys, the power key and BOOT, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+[What the firmware does not drive](#what-the-firmware-does-not-drive) lists the rest.
 
 The maker publishes no schematic.
 The pins and parts in this document are those of the maker's own firmware for the board and of FreeInk's notes on it (`THIRD_PARTY.md`), checked against what the firmware's [startup report](#the-startup-report) reads on a device.
@@ -20,7 +20,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 | 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
 | 0x6B | CX25601N charger | Reads three of its registers once, for the startup report |
-| 0x15 | CST816S touch controller | Reads two of its registers once, for the startup report |
+| 0x15 | CST816S touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
 | 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
 
 The expander's lines, as the maker's firmware names them:
@@ -45,6 +45,7 @@ On other pins:
 | GPIO | What it is |
 |---|---|
 | 0 | BOOT, low while the key is down |
+| 1 | The touch controller's interrupt |
 | 3 | The power key, low while it is down |
 | 44 | The vibration motor, which runs while the pin is high |
 | 38, 40, 39, 46 | The card: CLK, CMD, D0 and DAT3 ([The card](#the-card)) |
@@ -108,13 +109,43 @@ These are the controller's own times, from the trace.
 Nobody has yet judged by eye what the panel shows: whether the maker's tables leave ghosting, and whether the X4's gray table gives four even levels on this panel.
 The controller's deep sleep has not been tried.
 
-## The keys
+## The keys and the touch panel
 
-A timer reads the keys every 5 ms (`hw/metalio4/input.cpp`).
-Volume up shows the previous page (Up) and volume down the next (Down); the timer reads both from the expander.
-The power key, held, puts the device to sleep.
+A timer reads the keys and the touch panel every 5 ms (`hw/metalio4/input.cpp`).
+
+| Input | Button | On a page of a book |
+|---|---|---|
+| BOOT (GPIO0) | Menu | Click to open the menu |
+| Volume up | Up | The previous page |
+| Volume down | Down | The next page |
+| The power key | Power | Hold to sleep |
+| Home, drawn below the page on the left | Back | Back |
+| Previous, drawn below the page in the middle | Up | The previous page |
+| Next, drawn below the page on the right | Down | The next page |
+
+The timer reads the volume keys from the expander.
 The firmware turns on the chip's pull-ups for the power key and BOOT.
-It reads BOOT only for the startup report.
+The input timer waits for two matching readings of BOOT and ignores a press held through startup (`hw/debounced_menu_key.h`).
+The board has no light for a hold of BOOT to toggle, so a release after any length of press opens the menu.
+
+The touch controller reports one finger, in the page's reading orientation: x runs across the page to 480 and y down it to 800, with the keys drawn on the glass below the page (`hw/metalio4/touch.h`).
+The E-Ink 4 reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw::TouchTrail`).
+Tap the left third for the previous page and anywhere else, including the middle, for the next page.
+Swipe down from the top edge to open the [book menu](book-viewer.md), then tap an item or Back, or drag a slider.
+
+The controller reports a finger on a drawn key as that key's own point, below the page at y 900.
+The keys are in the E-Ink 4 Plus's order: Home, Previous, Next.
+Home reports x 80, Previous x 400 and Next x 240: the middle key reports the point furthest across.
+A finger that lands within 30 of a key's point holds that key until it lifts (`hw/drawn_key_touch.h`, which the E-Ink 4 Plus uses too).
+Sliding between the page and the keys cannot start another action.
+
+The controller's report has the layout of the E-Ink 4 Plus's FT6336U, and one reader reads both (`hw/parts/point_touch.h`).
+On a device the controller answers every reading, with or without a finger on the panel.
+A finger whose reports stop for a tenth of a second counts as lifted.
+The input resets the controller as it starts, by holding the expander's P11 low for 10 ms: the maker's firmware puts the controller to sleep in a way that only a reset ends.
+The firmware does not use the controller's interrupt line (GPIO1).
+
+Nothing buzzes at a touch: the main rail powers the vibration motor, and the firmware keeps that rail off.
 
 ## The card
 
@@ -148,8 +179,7 @@ Switching off and sleep have not been tried on a device.
 
 ## What the firmware does not drive
 
-- The touch panel, and the keys drawn on the glass below the page.
-- The vibration motor, beyond stopping it at start.
+- The vibration motor, beyond stopping it at start: the main rail powers it.
 - The charger, which keeps the settings it has.
 - The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
 - The ways of using idle time: the processor stays awake and at full speed.
@@ -165,7 +195,7 @@ It prints:
 - the expander's registers as the firmware found them and as it left them, and what that means for the two rails, the amplifier and the USB socket's switch;
 - the clock's first sixteen registers;
 - the motion sensor's WHO_AM_I register;
-- the touch controller's chip ID and firmware version, if it answers: it sleeps until a finger touches the panel;
+- the touch controller's chip ID and firmware version, if it answers;
 - the battery's voltage, current and charge;
 - the charger's part register and two status registers;
 - which keys are down;

@@ -93,6 +93,7 @@ faces 6, pictures 173583 bytes, kerning 0 bytes, image 208897 bytes
 `bn-font` rasterizes glyphs with FreeType's light hinting, which for TrueType fonts means FreeType's auto-hinter in light mode.
 Light hinting snaps an outline to the pixel grid vertically but not horizontally.
 `bn-font` reduces FreeType's 256 gray levels to the image's four levels.
+One function draws a glyph through all of these steps, the stem alignment below among them (`tools/font/glyph.h`).
 
 Horizontally, the builder moves a glyph's vertical stems itself before FreeType rasterizes the glyph, in every face except italic ones (`tools/font/stems.h`).
 If a stem stayed where its outline puts it, it would fall on a different fraction of a pixel in each letter, and the same stem would be drawn as different columns of ink: on a panel that shows one bit per pixel, two pixels wide in one letter and three in the next.
@@ -116,6 +117,8 @@ Every stem of a given width is then drawn the same way in every letter of a face
 - The builder finds a stem by a straight vertical edge of the outline that is at least a sixth of an em long.
   The stem's other side is the next point where a horizontal line meets the outline, at a curve or a straight edge, no more than a sixth of an em away.
   The builder leaves round and slanted strokes where they are.
+- The alignment computes in 32-bit numbers, so it leaves a glyph unchanged if its outline reaches further than 16,384 pixels from the origin.
+  A preset's largest size is 96 pixels, so no glyph of an image comes near that.
 
 `build` reports, for each face except italic ones, how many of its glyphs had their stems aligned.
 If a preset names a regular style for a serif or a sans but not all three of the other styles, `build` still builds it, with a warning for each missing style: the code that reads the image substitutes the nearest style that the role has.
@@ -644,6 +647,8 @@ The test parses the image itself, and parses the font file as far as its tables 
 It checks that the image has a glyph for exactly the characters the font has, each moving the pen by the font's width for it at that size, and that each face has the lines that the font's tables specify at its size.
 It checks that `bn-font info --glyphs` reports for every glyph what the image's bytes hold, and that `bn-font sizes` reports the sizes that the test computes a second time, by writing the runs again and compressing them with Python's zlib.
 The tests check the stem alignment on outlines made for them, with a separate test for each thing it does (`tests/unit/tools/font_stems_test.cpp`).
+They also compare it with a second alignment, written in the plainest way with 64-bit numbers (`tests/support/font_stems_reference.h`).
+The two must move every point alike in 20,000 outlines made at random, some of them nearly as large as the alignment allows, and in every glyph of Noto Sans, Noto Serif Italic and Courier Prime at six sizes.
 They also check it on Noto Sans, whose lowercase stems must come out as the same columns of ink in every letter at every size of the ladder (`presets/ladder.preset`), and on an italic face, Noto Serif Italic, none of whose stems may be aligned.
 The tests check a fallback of two files on Noto Sans and Courier Prime, each as the first file.
 Every character must be drawn, bitmap for bitmap, as it is drawn in an image of the first of the files that has it.

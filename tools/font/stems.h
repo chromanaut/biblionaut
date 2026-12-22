@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 // Aligns a glyph's vertical stems with the pixel grid before the glyph is
 // rasterized.
@@ -59,6 +60,22 @@
 //
 // The code computes everything in whole 64ths of a pixel, so that every
 // compiler produces the same image.
+//
+// The code is written to cost little for each glyph, on a 32-bit processor
+// too:
+//
+//   - It computes in 32-bit numbers, which is exact while every coordinate
+//     of the outline is within kMostStemCoordinate. It leaves an outline with
+//     a coordinate beyond that as it is, with no stems aligned. A glyph is
+//     that large only at a size of thousands of pixels.
+//   - It keeps its working memory between glyphs, in a StemWork.
+//   - It looks for the outline's straight vertical edges first, and returns
+//     at once for a glyph that has none, as most round and slanted letters
+//     do.
+//   - It cuts a curve into lines only where a horizontal line through a stem
+//     can meet the curve. A curve whose control points all lie on one side of
+//     the line cannot cross it, because every point that the curve is cut at
+//     lies among its control points.
 
 namespace bn::font_tool {
 
@@ -77,6 +94,10 @@ struct OutlinePoint {
 inline constexpr std::int32_t kLeastSideMove = -128;
 inline constexpr std::int32_t kMostSideMove = 127;
 
+// The largest coordinate, either way, of an outline whose stems the code
+// aligns, in 64ths of a pixel: 16,384 pixels.
+inline constexpr std::int32_t kMostStemCoordinate = 1048576;
+
 struct StemsLinedUp {
   std::size_t stems = 0;  // Stems aligned, with stems that overlap horizontally counted once.
   bool moved = false;     // Whether any point was moved.
@@ -86,11 +107,34 @@ struct StemsLinedUp {
   std::int8_t right = 0;
 };
 
+// The working memory of LineUpStems(). One of these serves any number of
+// glyphs, one at a time, and grows to what the largest of them needs.
+struct StemWork {
+  // A straight vertical edge of the outline.
+  struct Edge {
+    std::int32_t x = 0;
+    std::int32_t bottom = 0;
+    std::int32_t top = 0;
+    bool up = false;  // Whether the outline goes up along it.
+  };
+  struct Stem {
+    std::int32_t left = 0;
+    std::int32_t right = 0;
+    std::int32_t move = 0;
+  };
+  std::vector<Edge> edges;
+  std::vector<std::int32_t> crossings;
+  std::vector<Stem> stems;
+  std::vector<Stem> merged;
+  std::vector<std::int32_t> moves;
+};
+
 // Moves the x coordinates of the points of an outline at `size` pixels per
 // em, whose contours end at the points that `contourEnds` lists in order,
 // and whose advance width is `advance` (in 64ths). An outline whose contours
-// do not match its points is left as it is, and has no stems.
+// do not match its points is left as it is, and has no stems. So is an
+// outline with a coordinate beyond kMostStemCoordinate.
 StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::uint16_t> contourEnds, std::uint16_t size,
-                         std::int32_t advance);
+                         std::int32_t advance, StemWork& work);
 
 }  // namespace bn::font_tool

@@ -14,6 +14,7 @@ endif()
 
 add_library(bn_font_tool STATIC
   build.cpp
+  glyph.cpp
   kerning.cpp
   ligatures.cpp
   opentype.cpp

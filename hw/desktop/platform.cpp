@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <thread>
 
+#include "core/haptics.h"
 #include "desktop/device_profile.h"
 
 namespace bn::hw {
@@ -20,6 +21,18 @@ class DesktopClock final : public core::Clock {
 
  private:
   std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+};
+
+// The vibration motor of a simulated device that has one: it keeps whether
+// the buzz is on, and buzzes nothing. Like a device's, it is on from the
+// start. The desktop runs everything on one thread.
+class SimHaptics final : public core::Haptics {
+ public:
+  bool On() noexcept override { return on_; }
+  void SetOn(bool on) noexcept override { on_ = on; }
+
+ private:
+  bool on_ = true;
 };
 
 }  // namespace
@@ -61,7 +74,9 @@ std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
 bool HasButtonRow() noexcept { return ChosenDevice().buttonRow; }
 
-// No device that the desktop simulates has a vibration motor.
-core::Haptics* SystemHaptics() noexcept { return nullptr; }
+core::Haptics* SystemHaptics() noexcept {
+  static SimHaptics instance;
+  return ChosenDevice().haptics ? &instance : nullptr;
+}
 
 }  // namespace bn::hw

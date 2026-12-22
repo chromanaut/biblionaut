@@ -54,6 +54,25 @@ constexpr std::array<ButtonSpot, 3> kA4Buttons = {{
     {.button = core::Button::kPower, .label = "Power", .edge = Edge::kTop, .start = 408, .length = 84},
 }};
 
+// The Metalio E-Ink 4 has three keys on its case that the firmware reads as
+// buttons: the two volume keys, of which the upper is Up and the lower Down,
+// and the power key. They are on its right side, as the E-Ink 4 Plus's are:
+// the volume keys below BOOT, the uppermost key, which is no button
+// (hw/metalio4/input.cpp), and the power key below them. Their positions
+// along the edge are approximate, not measured. Below its page, three keys
+// are drawn on the glass, which its touch panel reports as points of their
+// own (hw/metalio4/touch.h): Home on the left is Back, Previous in the
+// middle is Up, and Next on the right is Down. The drawn keys are centered
+// where the touch panel reports them, 80, 240 and 400 across a page of 480.
+constexpr std::array<ButtonSpot, 6> kMetalio4Buttons = {{
+    {.button = core::Button::kUp, .label = "Up", .edge = Edge::kRight, .start = 150, .length = 90},
+    {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 250, .length = 90},
+    {.button = core::Button::kPower, .label = "Power", .edge = Edge::kRight, .start = 400, .length = 84},
+    {.button = core::Button::kBack, .label = "Back", .edge = Edge::kBottom, .start = 30, .length = 100},
+    {.button = core::Button::kUp, .label = "Up", .edge = Edge::kBottom, .start = 190, .length = 100},
+    {.button = core::Button::kDown, .label = "Down", .edge = Edge::kBottom, .start = 350, .length = 100},
+}};
+
 constexpr DeviceProfile Eegoread(const char* name, PanelTimes times) noexcept {
   return {.name = name,
           .panel = {.width = 768, .height = 552, .cornerRadius = 64},
@@ -69,7 +88,7 @@ constexpr DeviceProfile Eegoread(const char* name, PanelTimes times) noexcept {
           .heapPsramBytes = 8388608};
 }
 
-constexpr std::array<DeviceProfile, 5> kDevices = {{
+constexpr std::array<DeviceProfile, 6> kDevices = {{
     {.name = "x4",
      .panel = {.width = 800, .height = 480},
      // The panel's rows run across the device when it is turned a
@@ -171,6 +190,41 @@ constexpr std::array<DeviceProfile, 5> kDevices = {{
                         .grayRefreshUs = 162'000,
                         .powerOffUs = 47'000,
                         .powerOnUs = 40'000}),
+    {.name = "metalio4",
+     .panel = {.width = 800, .height = 480},
+     // The panel's rows run across the device when it is turned a
+     // quarter-turn counterclockwise from reading orientation, as the X4's
+     // do.
+     .turn = ReadingTurn::kClockwise,
+     // Black, two grays and white, the grays from a gray pass.
+     .levels = 4,
+     // A fast refresh swaps the planes, and switching off puts them back, as
+     // on the X4: found by reading an E-Ink 4's planes back.
+     .planes = hw::PlaneKeeping::kSwapping,
+     // From the controller's BUSY periods on an E-Ink 4. With the voltages
+     // off at the start, a full refresh took 871 ms and a fast refresh 417.
+     // The gray pass with the switch-off after it took 282 ms from voltages
+     // off and 202 ms from voltages on, and a switch-off alone 138. So the
+     // voltages take 80 ms to come on and the gray pass itself 64 ms. The
+     // refresh times here are the measured ones minus those 80 ms, on the
+     // assumption that the voltages take as long to come on before any
+     // refresh. The panel has no shorter refresh that flashes: a half
+     // refresh is a full one (hw/metalio4/display.cpp).
+     .times = {.fullRefreshUs = 791'000,
+               .halfRefreshUs = 791'000,
+               .fastRefreshUs = 337'000,
+               .grayRefreshUs = 64'000,
+               .powerOffUs = 138'000,
+               .powerOnUs = 80'000},
+     .buttons = kMetalio4Buttons,
+     .touch = true,
+     .haptics = true,
+     // The S3 has 512 mapping pages. PSRAM takes 128, and a firmware with
+     // the book viewer maps 11 pages of instructions and 3 of constants:
+     // computed from that firmware's image, not measured.
+     .fontPages = 370,
+     // 8 MB, as the E-Ink 4's firmware finds it at start.
+     .heapPsramBytes = 8388608},
 }};
 
 const DeviceProfile& Chosen() noexcept {
@@ -205,6 +259,8 @@ const DeviceProfile& T5() noexcept { return kDevices[2]; }
 const DeviceProfile& A4() noexcept { return kDevices[3]; }
 
 const DeviceProfile& A4Lite() noexcept { return kDevices[4]; }
+
+const DeviceProfile& Metalio4() noexcept { return kDevices[5]; }
 
 std::span<const DeviceProfile> Devices() noexcept { return kDevices; }
 

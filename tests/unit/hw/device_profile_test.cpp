@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <set>
@@ -28,6 +29,7 @@ TEST(DeviceProfile, FindsEachDeviceByItsName) {
   EXPECT_EQ(FindDevice("t5"), &T5());
   EXPECT_EQ(FindDevice("a4"), &bn::hw::A4());
   EXPECT_EQ(FindDevice("a4lite"), &bn::hw::A4Lite());
+  EXPECT_EQ(FindDevice("metalio4"), &bn::hw::Metalio4());
   EXPECT_EQ(FindDevice("X4"), nullptr);
   EXPECT_EQ(FindDevice(""), nullptr);
   EXPECT_EQ(FindDevice("x9"), nullptr);
@@ -140,11 +142,65 @@ TEST(DeviceProfile, DescribesTheEegoreadButtonsAndMemory) {
   }
 }
 
-TEST(DeviceProfile, DescribesTouchAndPanelKindIndependently) {
+TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
+  const DeviceProfile& device = bn::hw::Metalio4();
+  EXPECT_STREQ(device.name, "metalio4");
+  // The X4's panel and controller: the same size, turn, grays and planes.
+  EXPECT_EQ(device.panel.width, X4().panel.width);
+  EXPECT_EQ(device.panel.height, X4().panel.height);
+  EXPECT_EQ(device.turn, ReadingTurn::kClockwise);
+  EXPECT_EQ(device.levels, 4u);
+  EXPECT_EQ(device.kind, bn::hw::PanelKind::kPlanes);
+  EXPECT_EQ(device.planes, X4().planes);
+  // What the device took with its voltages off at the start: 871 ms for a
+  // full or a half refresh, 417 for a fast one, and 282 for a gray pass
+  // with the switch-off after it, or 202 with the voltages already on.
+  const bn::hw::PanelTimes& times = device.times;
+  EXPECT_EQ(times.powerOnUs + times.fullRefreshUs, 871'000u);
+  EXPECT_EQ(times.powerOnUs + times.halfRefreshUs, 871'000u);
+  EXPECT_EQ(times.powerOnUs + times.fastRefreshUs, 417'000u);
+  EXPECT_EQ(times.powerOnUs + times.grayRefreshUs + times.powerOffUs, 282'000u);
+  EXPECT_EQ(times.grayRefreshUs + times.powerOffUs, 202'000u);
+  EXPECT_EQ(times.powerOffUs, 138'000u);
+  // The keys on the case first, then the keys drawn below the page from the
+  // left: Home, Previous and Next, which are Back, Up and Down.
+  ASSERT_EQ(device.buttons.size(), 6u);
+  const auto onCase = device.buttons.first(3);
+  EXPECT_EQ(onCase[0].button, bn::core::Button::kUp);
+  EXPECT_EQ(onCase[1].button, bn::core::Button::kDown);
+  EXPECT_EQ(onCase[2].button, bn::core::Button::kPower);
+  EXPECT_LT(onCase[0].start, onCase[1].start);
+  for (const ButtonSpot& spot : onCase) {
+    EXPECT_NE(spot.edge, Edge::kBottom) << spot.label;
+  }
+  const auto drawn = device.buttons.last(3);
+  EXPECT_EQ(drawn[0].button, bn::core::Button::kBack);
+  EXPECT_EQ(drawn[1].button, bn::core::Button::kUp);
+  EXPECT_EQ(drawn[2].button, bn::core::Button::kDown);
+  // Each drawn key is centered where the touch panel reports it, across a
+  // page of 480.
+  constexpr std::array<int, 3> kCenters = {80, 240, 400};
+  for (std::size_t i = 0; i < drawn.size(); ++i) {
+    EXPECT_EQ(drawn[i].edge, Edge::kBottom) << drawn[i].label;
+    EXPECT_EQ(drawn[i].start + (drawn[i].length / 2), kCenters[i]) << drawn[i].label;
+  }
+  EXPECT_FALSE(device.buttonRow);
+  EXPECT_TRUE(device.touch);
+  EXPECT_FALSE(device.light);
+  EXPECT_TRUE(device.haptics);
+  EXPECT_EQ(device.heapPsramBytes, 8388608u);
+  // The whole of the fonts partition, 14 MB, mapped at once.
+  EXPECT_GE(device.fontPages * bn::hw::kFontPageBytes, 14680064u);
+}
+
+TEST(DeviceProfile, DescribesTouchPanelKindAndMotorIndependently) {
   for (const DeviceProfile& device : Devices()) {
-    EXPECT_EQ(device.touch, &device == &T5() || &device == &bn::hw::A4() || &device == &bn::hw::A4Lite())
+    EXPECT_EQ(device.touch, &device == &T5() || &device == &bn::hw::A4() || &device == &bn::hw::A4Lite() ||
+                                &device == &bn::hw::Metalio4())
         << device.name;
     EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
+    EXPECT_EQ(device.light, &device == &T5()) << device.name;
+    EXPECT_EQ(device.haptics, &device == &bn::hw::Metalio4()) << device.name;
   }
 }
 

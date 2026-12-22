@@ -230,10 +230,12 @@ def main() -> int:
 
         # The tool rejects a book whose package needs more memory than an X4's
         # importer provides where BN_DEVICE names an X4, and makes its bundle
-        # where BN_DEVICE names a T5 or either A4, or is unset.
+        # where BN_DEVICE names a T5, either A4 or a Metalio E-Ink 4, or is
+        # unset.
         package, files = epub_tool.novel(2105, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
-        for device, made in (("x4", False), ("t5", True), ("a4", True), ("a4lite", True), (None, True)):
+        for device, made in (("x4", False), ("t5", True), ("a4", True), ("a4lite", True), ("metalio4", True),
+                             (None, True)):
             bundle = work / f"more-than-an-x4-{device}.bundle"
             ran = run(tool, "make", work / "more-than-an-x4.epub", bundle,
                       env=environment_with({"BN_DEVICE": device}) if device else None)

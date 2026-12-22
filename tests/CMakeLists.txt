@@ -434,6 +434,7 @@ endfunction()
 add_touch_test(T5 t5 000003c00000021c)  # 960 by 540
 add_touch_test(A4 a4 0000030000000228)  # 768 by 552
 add_touch_test(A4Lite a4lite 0000030000000228)
+add_touch_test(Metalio4 metalio4 00000320000001e0)  # 800 by 480
 
 # The Power button on the desktop: the device goes to sleep, and wakes into
 # a new run.

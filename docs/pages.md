@@ -305,10 +305,10 @@ The page is the device's panel in the orientation for reading a book, less the m
 The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).
-The page measures 480 by 800 on `x4` (the default), 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.
+The page measures 480 by 800 on `x4` (the default) and `metalio4`, 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.
 `--margin` sets the room left around the text, in pixels.
 It is 8 by default, which is the margin that the application leaves by default, and at most a quarter of the panel's narrower side, as the viewer limits it.
-The image is in as many levels of gray as the device's panel shows, which is four on all five devices; on a panel with two levels, the darker two would be black and the lighter two white.
+The image is in as many levels of gray as the device's panel shows, which is four on all six devices; on a panel with two levels, the darker two would be black and the lighter two white.
 `--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
 The book viewer's default is `ragged`.
 `--hyphens H,R,L`, with `--fonts`, sets what ending lines that are not justified with hyphens costs, and `--justified-hyphens H,R,L` sets what it costs in justified lines.

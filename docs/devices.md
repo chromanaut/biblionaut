@@ -45,7 +45,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer | Not tried |
 | Crash reports | Yes | Yes | Yes | Yes | Not tried | Not tried | Not tried |
 | The memory budget for an import | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM | The larger budget, with PSRAM |
-| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | Yes, panel, buttons, screen touch and PSRAM on both | No |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, and a light that lights nothing | No | No | Yes, panel, buttons, screen touch and PSRAM on both | Yes: panel, keys on the case and drawn, touch and PSRAM |
 
 The [book viewer](book-viewer.md#open-a-book) imports EPUBs on the device as you read.
 For batch preparation, use [`bn-bundle` on a computer](book-viewer.md#optional-pre-import) or the [import check on the device](import-check.md).

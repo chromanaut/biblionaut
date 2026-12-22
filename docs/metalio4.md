@@ -10,6 +10,20 @@ The firmware drives the panel, the card, the touch panel with the three keys dra
 The maker publishes no schematic.
 The pins and parts in this document are those of the maker's own firmware for the board and of FreeInk's notes on it (`THIRD_PARTY.md`), checked against what the firmware's [startup report](#the-startup-report) reads on a device.
 
+## Try the desktop simulator
+
+After [building the window](panel-and-buttons.md#a-window-on-the-desktop), run the E-Ink 4 with the following command.
+
+```
+BN_DEVICE=metalio4 ./build/window/app/desktop/biblionaut-desktop --window
+```
+
+The desktop simulates the panel with the times measured on a device, the 8 MB of PSRAM, and a vibration motor that keeps whether its buzz is on and buzzes nothing, so the book menu has its Vibration item ([The panel and the buttons](panel-and-buttons.md#desktop-simulation)).
+Click or drag on the page to simulate a finger.
+Below the page, the window has the three drawn keys as the buttons they are: Back for Home, Up for Previous and Down for Next.
+On the right edge it has the volume keys, as Up and Down, and Power below them; their places along the edge are approximate.
+The window has no key for BOOT: swipe down from the top of the page to open the menu.
+
 ## The board's parts
 
 On I2C (GPIO 41 for data, 42 for the clock):
@@ -123,6 +137,7 @@ A timer reads the keys and the touch panel every 5 ms (`hw/metalio4/input.cpp`).
 | Previous, drawn below the page in the middle | Up | The previous page |
 | Next, drawn below the page on the right | Down | The next page |
 
+The keys on the case are on its right side, as the [E-Ink 4 Plus](metalio4plus.md#the-keys-and-the-touch-panel)'s are: BOOT uppermost, the volume keys below it, and the power key below them.
 The timer reads the volume keys from the expander.
 The firmware turns on the chip's pull-ups for the power key and BOOT.
 The input timer waits for two matching readings of BOOT and ignores a press held through startup (`hw/debounced_menu_key.h`).

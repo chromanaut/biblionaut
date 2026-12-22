@@ -516,7 +516,8 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
     the PNG holds. Then the function checks what the tool refuses."""
     drawn = 0
     for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24),
-                                  ("t5", (540, 960), 24), ("a4", (552, 768), 8), ("a4lite", (552, 768), 8)):
+                                  ("t5", (540, 960), 24), ("a4", (552, 768), 8), ("a4lite", (552, 768), 8),
+                                  ("metalio4", (480, 800), 8)):
         out = work / f"page-{device}-{margin}.png"
         ran = run(tool, "page", bundle, 0, "start", "--fonts", image, "--size", 26, "--device", device, "--margin",
                   margin, "--image", out, "--glyphs")
@@ -579,7 +580,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         drawn += 1
     for wrong, said in ((["--fonts", image, "--width", 1000], b"--width and --height are not allowed"),
                         ([], b"it needs --fonts"),
-                        (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5, a4, a4lite")):
+                        (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5, a4, a4lite, metalio4")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
         expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
                f"bn-pages did not reject --image with {wrong}: {ran.returncode} {ran.stderr!r}")

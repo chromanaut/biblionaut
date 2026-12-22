@@ -141,9 +141,11 @@ core::Power& SystemPower() noexcept;
 core::Light* SystemLight() noexcept;
 
 // The vibration motor (core/haptics.h); null on a device without one that the
-// firmware drives. Only the Metalio E-Ink 4 Plus's is driven so far, and its
-// input buzzes it as a finger lands on a control (metalio4plus/input.cpp). No
-// device that the desktop simulates has one.
+// firmware drives. The two Metalio boards' are driven so far, and each
+// board's input buzzes its motor as a finger lands on the page or on a drawn
+// key (metalio4/input.cpp, metalio4plus/input.cpp). On the desktop, a device
+// that has a motor (hw/desktop/device_profile.h) has one that keeps whether
+// the buzz is on and buzzes nothing.
 core::Haptics* SystemHaptics() noexcept;
 
 // Whether Back, Confirm, Left and Right stand in a row below the page, in that

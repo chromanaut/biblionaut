@@ -15,9 +15,10 @@ namespace bn::tools {
 
 // The PSRAM from which the heap of the named device serves an ordinary
 // request, as hw::HeapPsramBytes() returns it on that device: 8 MB on the
-// T5 and both A4 models. Unknown devices get the smaller budget.
+// T5, both A4 models and the Metalio E-Ink 4. Unknown devices get the
+// smaller budget.
 constexpr std::size_t HeapPsramOfDevice(std::string_view device) noexcept {
-  return device == "t5" || device == "a4" || device == "a4lite" ? 8388608 : 0;
+  return device == "t5" || device == "a4" || device == "a4lite" || device == "metalio4" ? 8388608 : 0;
 }
 
 // Returns the budget (epub/memory_budget.h) of the device that the

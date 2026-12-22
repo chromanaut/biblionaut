@@ -47,7 +47,7 @@ struct PanelTimes {
 // What kind of controller a panel has, and so which panel class sits over it.
 enum class PanelKind : std::uint8_t {
   // Two planes of one bit per pixel (hw/plane_controller.h), under a
-  // PlanePanel: the X4, X3 and Eegoread A4 controllers.
+  // PlanePanel: the X4, X3, Eegoread A4 and Metalio E-Ink 4 controllers.
   kPlanes,
   // Two images of four levels (hw/level_controller.h), under a LevelPanel:
   // the T5's, whose controller is the firmware itself.
@@ -66,9 +66,10 @@ struct DeviceProfile {
   // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
-  // Every spot where a button is. A button wired to more than one spot, as
-  // Up and Down may be on a device with them on both sides, is listed once
-  // for each spot, and is the same button whichever spot is pressed.
+  // Every spot where a button is. A button at more than one spot, as Up and
+  // Down are on the Metalio E-Ink 4, which has them as keys on its case and
+  // as keys drawn below its page, is listed once for each spot, and is the
+  // same button whichever spot is pressed.
   std::span<const ButtonSpot> buttons;
   // Whether Back, Confirm, Left and Right stand in a row below the page
   // (hw::HasButtonRow()).
@@ -81,6 +82,10 @@ struct DeviceProfile {
   // T5 does. The desktop's light keeps the level it is set to and lights
   // nothing (hw::SystemLight()).
   bool light = false;
+  // Whether the device has a vibration motor that the firmware buzzes at a
+  // touch, as the Metalio E-Ink 4 does. The desktop's motor keeps whether
+  // the buzz is on and buzzes nothing (hw::SystemHaptics()).
+  bool haptics = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: the room that the processor's address space has left beside the
   // firmware.
@@ -108,6 +113,9 @@ const DeviceProfile& T5() noexcept;
 // The Eegoread A4 and A4 Lite.
 const DeviceProfile& A4() noexcept;
 const DeviceProfile& A4Lite() noexcept;
+
+// The Metalio E-Ink 4.
+const DeviceProfile& Metalio4() noexcept;
 
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/haptics.h"
 #include "core/light.h"
 #include "draw/font.h"
 #include "layout/line_breaker.h"
@@ -78,6 +79,13 @@ class SteadyLight final : public core::Light {
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
 };
 
+// A vibration motor whose buzz is on.
+class SteadyHaptics final : public core::Haptics {
+ public:
+  bool On() noexcept override { return true; }
+  void SetOn(bool on) noexcept override { static_cast<void>(on); }
+};
+
 // The screen that the menu belongs to: the reader reads in the typeface and
 // the size that the screens are drawn in, with its lines aligned as they ask,
 // and has chosen nothing else.
@@ -127,10 +135,14 @@ struct Drawing {
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   SteadyLight light;
+  SteadyHaptics haptics;
   reader::DeviceSettings device(drawing.desk.Stream());
   reader::BookMenu menu(owner, device, drawing.desk.Stream());
   if (drawing.source.light) {
     device.UseLight(&light);
+  }
+  if (drawing.source.haptics) {
+    device.UseHaptics(&haptics);
   }
   menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();

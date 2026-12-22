@@ -13,7 +13,8 @@
 // panel does, so the panel goes under a PlanePanel
 // (hw/panel/system_display.cpp, metalio4/display.cpp).
 //
-// The firmware does not read the touch panel or drive the vibration motor.
+// The firmware does not drive the vibration motor: the main rail powers
+// it, and the firmware keeps that rail off (metalio4/board.h).
 
 namespace bn::hw {
 

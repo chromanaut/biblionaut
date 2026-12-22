@@ -70,6 +70,15 @@ i2c_master_bus_handle_t Metalio4Bus() noexcept;
 // E-Ink 4; calling it again changes nothing.
 void ReadyMetalio4Keys() noexcept;
 
+// The touch controller's address on the I2C bus: a CST816S.
+inline constexpr std::uint8_t kMetalio4TouchAddress = 0x15;
+
+// Resets the touch controller, which wakes it if it sleeps: holds its reset
+// line (P11) low for 10 ms and leaves it high. The controller answers about
+// a tenth of a second later. The calling task waits those 10 ms, so call it
+// from no timer. Only on an E-Ink 4.
+void ResetMetalio4Touch() noexcept;
+
 // The volume keys among the expander's inputs, as ReadMetalio4Inputs()
 // returns them: bit n for P0n, and bit 8 + n for P1n. Each reads low while
 // its key is down.

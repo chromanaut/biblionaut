@@ -25,6 +25,7 @@ using bn::draw::kHalfTurn;
 using bn::draw::kQuarterTurn;
 using bn::draw::kUnitOne;
 using bn::draw::LargestScale;
+using bn::draw::LongestStretch;
 using bn::draw::Matrix;
 using bn::draw::Multiply;
 using bn::draw::Point;
@@ -310,6 +311,11 @@ TEST(Matrix, DoesNotOverflowAtTheLimits) {
     (void)Apply(m, {.x = -value, .y = value}, clamped);
     EXPECT_TRUE(clamped);
     EXPECT_EQ(LargestScale(m), kFixedMax);
+    EXPECT_EQ(LongestStretch(m), kFixedMax);
+    // And with the signs that make each of its two lengths as large as it can
+    // be.
+    m.c = m.d = value == kFixedMax ? kFixedMin : kFixedMax;
+    EXPECT_EQ(LongestStretch(m), kFixedMax);
   }
 }
 
@@ -328,6 +334,34 @@ TEST(Matrix, GrowsNoLengthByMoreThanItsLargestScale) {
       ASSERT_LE(std::max(std::abs(x), std::abs(y)), bound + 1e-6);
     }
   }
+}
+
+TEST(Matrix, MeasuresTheMostThatItStretchesALength) {
+  // A turn stretches nothing, whatever the angle, and a scale stretches by its
+  // larger factor, whatever its signs.
+  std::mt19937 random = Repeatable(7);
+  for (int i = 0; i < 2000; ++i) {
+    ASSERT_NEAR(Factor(LongestStretch(Rotation(static_cast<Angle>(random())))), 1.0, 4e-6);
+  }
+  EXPECT_EQ(LongestStretch(Matrix()), kCoefficientOne);
+  EXPECT_EQ(LongestStretch(Scaling(AsFactor(3), AsFactor(-0.5))), AsFactor(3));
+  EXPECT_EQ(LongestStretch(Scaling(AsFactor(-0.25), AsFactor(0.125))), AsFactor(0.25));
+  EXPECT_EQ(LongestStretch(Scaling(0, 0)), 0);
+  // Any matrix: the larger of its two singular values, small factors and the
+  // largest that a matrix holds alike.
+  double worst = 0;
+  for (const double scale : {0.01, 1.0, 6.0, 2047.0}) {
+    for (int i = 0; i < 2000; ++i) {
+      const Matrix m = RandomMatrix(random, scale, 100.0);
+      const Real real = AsReal(m);
+      const double squares = (real.a * real.a) + (real.b * real.b) + (real.c * real.c) + (real.d * real.d);
+      const double determinant = (real.a * real.d) - (real.b * real.c);
+      const double exact =
+          std::sqrt((squares + std::sqrt(std::max(0.0, (squares * squares) - (4 * determinant * determinant)))) / 2);
+      worst = std::max(worst, std::abs(Factor(LongestStretch(m)) - std::min(exact, Factor(kFixedMax))));
+    }
+  }
+  EXPECT_LE(worst, 4e-6);
 }
 
 }  // namespace

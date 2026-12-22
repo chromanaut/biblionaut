@@ -136,6 +136,8 @@ class SvgTagReader {
     kComment,             // In `<!-- ... -->`.
     kCData,               // In `<![CDATA[ ... ]]>`.
     kDeclaration,         // In `<!DOCTYPE ... >`.
+    kSubsetComment,       // In a comment between the square brackets of a document type.
+    kSubsetInstruction,   // In a processing instruction there.
   };
 
   std::size_t Give(SvgTagToken::Kind kind, std::string_view text, bool ofInput, std::size_t taken,

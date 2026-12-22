@@ -1,0 +1,6 @@
+<!DOCTYPE svg [
+<!-- it's > a ] comment -- - -->
+<?b isn't ]> ? > ?>
+<!ENTITY e "f">
+<!ENTITY g '<!--'> <!-h ']>' >
+]><svg/>

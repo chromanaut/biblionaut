@@ -77,6 +77,9 @@ def make() -> None:
                  b"<circle cx='30' cy='12' r='8' fill='inherit' visibility='hidden'/></g>"), piece=2, rows=5)
     seed("no-view-box-and-no-size", drawing(b"<rect width='150' height='75'/>", b""), rows=3)
     seed("a-view-box-of-no-size", drawing(b"<rect width='9' height='9'/>", b"viewBox='0 0 0 10'"))
+    seed("a-view-box-too-small-to-fit",
+         drawing(b"<rect width='1' height='1'/><svg width='9' viewBox='0 0 .001 .001'><circle r='1'/></svg>",
+                 b"viewBox='0 0 .01 .01'"), piece=3, rows=2)
     seed("numbers-too-large", drawing(b"<path d='M0 0h99999999v9e9H-9e9z' transform='scale(2047)'/>"
                                       b"<rect x='-9e9' y='9e9' width='9e9' height='9e9' rx='9e9'/><circle r='9e9'/>",
                                       b"viewBox='-9e9 9e9 9e9 9e9'"), piece=4, rows=1)
@@ -249,6 +252,20 @@ def make() -> None:
                  b"<g transform='scale(6 .5)'><line x1='1' y1='40' x2='5' y2='44'/></g>"
                  b"<circle cx='30' cy='14' r='6' stroke-width='3'/></g>"), piece=3, rows=2, thinnest=1)
     seed("hairlines-a-pixel-wide-turned", drawing(strokes), piece=2, rows=3, turn=2, thinnest=1)
+    seed("hairlines-in-groups-turned-and-mirrored",
+         drawing(b"<g stroke='#000' fill='none'><g transform='rotate(30 20 12)'><path d='M4 12h32' stroke-width='.1'/>"
+                 b"<path d='M4 16h32'/></g><g transform='translate(20 12) rotate(-75) scale(-.2 .2)'>"
+                 b"<circle r='40'/></g><g transform='matrix(.6 .8 .8 -.6 20 4)'><line x2='12' y2='5'/></g></g>"),
+         piece=3, rows=2, thinnest=1)
+    seed("dashes-that-meet-where-closed-outlines-begin",
+         drawing(b"<g fill='none' stroke='#000' stroke-width='2'>"
+                 b"<path d='M4 4h10v8h-10z' stroke-dasharray='14 9' stroke-dashoffset='6'/>"
+                 b"<polygon points='20,4 30,4 30,12 20,12' stroke-dasharray='12 8' stroke-linejoin='bevel'"
+                 b" stroke-linecap='square'/>"
+                 b"<rect x='4' y='14' width='10' height='6' stroke-dasharray='99 1' stroke-linejoin='round'"
+                 b" stroke-linecap='round'/>"
+                 b"<circle cx='30' cy='17' r='3' stroke-dasharray='5 2.5' stroke-linecap='round'/>"
+                 b"<path d='M34 2h4v4h-4zm0 6h4v4h-4z' stroke-dasharray='5 3 4 100'/></g>"), piece=3, rows=3)
     seed("dashes-more-than-an-outline-may-have",
          drawing(b"<path d='M0 12c10-20 30 20 40 0' fill='none' stroke='#000' stroke-dasharray='.001 .002'/>"),
          piece=4, rows=3)

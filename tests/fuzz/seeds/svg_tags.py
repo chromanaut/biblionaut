@@ -24,6 +24,9 @@ def make() -> None:
          b"<?xml version='1.0'?><!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' \"svg11.dtd\" [\n"
          b"  <!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n  <!ENTITY more '>>'>\n]>\n"
          b"<!-- a comment -- with > and <tags/> in it ---><?php echo '?'; ?><svg/>")
+    seed("comments-and-instructions-inside-a-document-type", 2, 0,
+         b"<!DOCTYPE svg [\n<!-- it's > a ] comment -- - -->\n<?b isn't ]> ? > ?>\n<!ENTITY e \"f\">\n"
+         b"<!ENTITY g '<!--'> <!-h ']>' >\n]><svg/>")
     seed("text-marked-as-text", 4, 3, b"<style><![CDATA[ .a > .b { fill: red } ]] ]]]></style><a><![CDATA[x]y]]z]]]]></a>")
     seed("a-name-too-long", 0, 0, b"<" + b"n" * 60 + b" " + b"a" * 60 + b"='1'></" + b"n" * 60 + b">")
     seed("either-quote-and-space-anywhere", 4, 0, b"<a\n  b = \"it's\"\tc\r\n=\n'say \"x > y\"' d e=''  >\n</a  >")

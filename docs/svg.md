@@ -186,10 +186,13 @@ So the stroke has the width SVG specifies in the outline's own coordinate system
   The exception is a corner too sharp for the segments beside it, where the bisector would extend past the midpoint of either segment.
   There the pieces end square and overlap on the inner side of the corner.
   At such corners, and where a stroke crosses itself, the pixels where edges cross come out darker than they should, and never lighter.
-- **A closed subpath with dashes**: the stroker draws it as if it were open where it begins and ends, with caps and no join there.
-- **Memory**: the stroker keeps only the first and last segments of the current subpath, until it knows how the subpath begins and ends.
-  The object is 336 bytes on the device, and its code 9 KB.
-- **What a call can cost**: one segment passed to the stroker becomes at most 40 segments (`kMostLinesPerLine`), and the end of a subpath or of a dash at most 78 (`kMostLinesPerEnd`).
+- **A closed subpath with dashes**: where the subpath ends within a dash and begins within one, the two are one dash, with a join and no caps where the subpath begins and ends.
+  A dash longer than the whole subpath is drawn as the subpath without dashes.
+  SVG 2's algorithm for the shape of a stroke gives each dash its own caps, there as elsewhere; `rsvg-convert` and Skia, the library that Chrome draws with, join the two, and the stroker does as they do.
+  A dash that begins or ends exactly at a corner of the outline, or exactly where a closed subpath begins, has a cap there, and the stroker draws no join at that corner.
+- **Memory**: the stroker keeps only the first and last segments of the current dash or subpath, until it knows how that begins and ends, and the first segment of a subpath's first dash, until the subpath ends.
+  The object is 400 bytes on the device, and its code 10 KB.
+- **What a call can cost**: one segment passed to the stroker becomes at most 40 segments (`kMostLinesPerLine`), and the end of a dash or of a subpath at most 117 (`kMostLinesPerEnd`).
   The stroker begins at most 4,096 dashes in one outline (`kMostDashesPerOutline`).
   Beyond that the stroke is solid, and the stroker reports it, so that a dash pattern too fine to see cannot demand endless work.
 
@@ -211,7 +214,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A piece is at most 512 bytes (`kLongestPiece`), however much input the tag reader has at once.
   The renderer consumes the front of a piece and hands the rest back, and without that limit the tag reader would scan the rest again on every call.
   On the X4, with the renderer reading 8 KB at a time, an engraving of 3.5 MB takes 7.0 s to render with the limit and 9.6 s without it.
-  The tag reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration.
+  The tag reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration, with the comments and processing instructions inside its square brackets.
   It does not check that an end tag matches its element's name, and an entity that a file declares for itself expands to nothing.
 - **Style sheets** (`draw/svg_sheet.h`): `SvgSheetReader` parses the text of a `<style>` element as it arrives, in pieces split anywhere.
   For each rule it reports the selectors, then each declaration, then the end of the rule.
@@ -259,6 +262,10 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     Where `overflow` specifies one value for each direction, the renderer clips to all four edges unless both values let the contents show.
   - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` specifies, unless `PlaceOn()` turns the picture by other than a multiple of a quarter turn.
     When the caller places the picture in a larger one, as the viewer places it on the page, the drawing covers its own area and no more.
+  - The renderer draws nothing of a drawing whose fit needs a scale or a position beyond what a matrix holds ("Limits", above), and reports the number.
+    A square `viewBox` a hundredth of a unit across, drawn into a 40 by 40 pixel picture, needs a scale of 4,000, about twice the largest a matrix holds.
+    With the default `meet` fit, only the smaller of the two scales needs to fit in the matrix.
+    The renderer leaves out a nested `svg` in the same way, and draws the rest of the drawing.
 - **Definitions**: `use` draws an element that `defs` holds.
   The renderer translates the element by the `use` element's `x` and `y` and then applies the `use` element's `transform`, so `x` and `y` are in the coordinates that the `transform` sets up.
   It paints the element with the `use` element's paint properties wherever the element sets none of its own.
@@ -307,20 +314,21 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,352 bytes on the device.
+- **Memory**: the renderer is 8,416 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
-  - A thirteenth is the stroking: the stroker and the flattener it draws through.
+  - A twelfth is the stroking: the stroker and the flattener it draws through.
   - A fifteenth each is the path data it can hold, and the reading of a style sheet and one of its rules.
   - A seventeenth is the reading of a gradient and the ramp a shape is filled with.
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 42 KB, the stroker 9 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
+- **Flash**: as compiled for the device, the renderer is 42 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
   The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
   The renderer draws a stroke that would come out thinner, measured in the direction in which its shape's matrix scales things down most, at that width, and the report counts it (`widened`).
+  Turning or mirroring a shape does not change that measure, so a stroke as wide as the minimum is drawn as written at any angle.
   Under a matrix that scales one axis more than the other, this widens the stroke more than necessary in the other direction.
   With no minimum set, the default, every stroke keeps its own width, and a stroke under a pixel wide comes out a light gray, which a panel with two or four gray levels shows as a broken line.
   Drawn 480 pixels wide, the width of a page on the X4, nearly every stroke in a book's drawings is under a pixel wide.

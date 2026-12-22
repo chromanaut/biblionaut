@@ -330,6 +330,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         if (nameSize_ == 0 && c != '-' && c != '[') {
           quote_ = 0;
           nesting_ = 0;
+          matched_ = 0;
           state_ = State::kDeclaration;
         } else if (nameSize_ == 0) {
           AddToName(c);
@@ -363,6 +364,29 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           matched_ = 0;
         } else if (matched_ < 2) {
           ++matched_;
+        }
+        break;
+
+      case State::kSubsetComment:
+        // As a comment, but it ends inside the document type declaration.
+        ++at;
+        if (c == '>' && matched_ == 2) {
+          matched_ = 0;
+          state_ = State::kDeclaration;
+        } else if (c != '-') {
+          matched_ = 0;
+        } else if (matched_ < 2) {
+          ++matched_;
+        }
+        break;
+
+      case State::kSubsetInstruction:
+        ++at;
+        if (c == '>' && matched_ == 1) {
+          matched_ = 0;
+          state_ = State::kDeclaration;
+        } else {
+          matched_ = c == '?' ? 1 : 0;
         }
         break;
 
@@ -403,14 +427,28 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         }
         break;
 
-      case State::kDeclaration:
+      case State::kDeclaration: {
         // The declaration ends at a `>` that is not inside quotes or square
-        // brackets.
+        // brackets. Inside the brackets, a comment or a processing instruction
+        // can hold a quote that opens nothing, a bracket or a `>`: `matched_`
+        // counts how much of `<!--` the tag reader has just read.
         ++at;
         if (quote_ != 0) {
           if (c == quote_) {
             quote_ = 0;
           }
+          break;
+        }
+        const std::uint8_t opening = nesting_ > 0 ? matched_ : 0;
+        matched_ = 0;
+        if (opening == 1 && c == '?') {
+          state_ = State::kSubsetInstruction;
+        } else if (opening == 3 && c == '-') {
+          state_ = State::kSubsetComment;
+        } else if ((opening == 1 && c == '!') || (opening == 2 && c == '-')) {
+          matched_ = static_cast<std::uint8_t>(opening + 1);
+        } else if (c == '<') {
+          matched_ = 1;
         } else if (c == '"' || c == '\'') {
           quote_ = c;
         } else if (c == '[') {
@@ -425,6 +463,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           state_ = State::kContent;
         }
         break;
+      }
     }
   }
   offset_ += static_cast<std::uint32_t>(size);

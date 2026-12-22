@@ -69,6 +69,7 @@ void Stroker::Begin(PathSink& out, const StrokeStyle& style) noexcept {
 void Stroker::Finish() noexcept {
   if (inPart_) {
     PieceEnd(false);
+    EmitHeldStart();
     inPart_ = false;
   }
 }
@@ -93,8 +94,18 @@ void Stroker::Close() noexcept {
   if (current_ != partStart_) {
     Segment(partStart_);
   }
-  // A subpath drawn whole from its start has a corner there, not ends.
-  PieceEnd(!dashed_ && pieceStart_ == partStart_);
+  if (inPiece_ && pieceFromStart_) {
+    // A subpath drawn whole from its start, or a dash that covers all of it,
+    // has a corner there, not ends.
+    PieceEnd(true);
+  } else if (startHeld_ && inPiece_ && pieceHasLine_) {
+    // The dash that reaches the end of the subpath and the dash that the
+    // subpath began with are one dash, with a corner between them.
+    JoinHeldStart();
+  } else {
+    PieceEnd(false);
+    EmitHeldStart();
+  }
   inPart_ = false;
   current_ = partStart_;
 }
@@ -104,6 +115,8 @@ void Stroker::StartPart(Point at) noexcept {
   partHasSegment_ = false;
   partStart_ = at;
   current_ = at;
+  pieceFromStart_ = false;
+  startHeld_ = false;
   if (dashed_) {
     // Where in the pattern the subpath begins.
     std::int64_t into = style_.dashOffset % dashCycle_;
@@ -131,6 +144,7 @@ void Stroker::StartPart(Point at) noexcept {
     }
   }
   PieceBegin(at);
+  pieceFromStart_ = true;
 }
 
 void Stroker::Segment(Point to) noexcept {
@@ -157,7 +171,7 @@ void Stroker::Segment(Point to) noexcept {
     if (dashLeft_ == 0) {
       // A dash or a gap ends here, and the next begins.
       if (dashOn_) {
-        PieceEnd(false);
+        DashEnd();
       }
       dashIndex_ = static_cast<std::uint8_t>((dashIndex_ + 1) % dashTotal_);
       dashLeft_ = style_.dashes[dashIndex_ % style_.dashCount];
@@ -196,9 +210,57 @@ void Stroker::Segment(Point to) noexcept {
 
 void Stroker::PieceBegin(Point at) noexcept {
   inPiece_ = true;
+  pieceFromStart_ = false;
   pieceHasLine_ = false;
   hasLast_ = false;
   pieceStart_ = at;
+}
+
+void Stroker::DashEnd() noexcept {
+  if (!pieceFromStart_ || !pieceHasLine_) {
+    PieceEnd(false);
+    return;
+  }
+  // The dash that the subpath began with. Whether it begins with an end or
+  // with a corner depends on how the subpath ends, so the stroker holds its
+  // beginning: the piece of its first line, and the end or corner before it.
+  inPiece_ = false;
+  startHeld_ = true;
+  heldStart_ = {
+      .way = first_.way, .length = first_.length, .end = hasLast_ ? first_.end : Square(first_.to, first_.way)};
+  if (hasLast_) {
+    Emit(last_.start, Square(last_.to, last_.way));
+  }
+  const Line& final = hasLast_ ? last_ : first_;
+  Cap(final.to, final.way);
+}
+
+void Stroker::EmitHeldStart() noexcept {
+  if (!startHeld_) {
+    return;
+  }
+  startHeld_ = false;
+  Emit(Square(partStart_, heldStart_.way), heldStart_.end);
+  Cap(partStart_, {.x = -heldStart_.way.x, .y = -heldStart_.way.y});
+}
+
+void Stroker::JoinHeldStart() noexcept {
+  startHeld_ = false;
+  inPiece_ = false;
+  const Line& final = hasLast_ ? last_ : first_;
+  Edge end;
+  Edge start;
+  Join(partStart_, final, heldStart_.way, heldStart_.length, end, start);
+  Emit(start, heldStart_.end);
+  // The dash that ends here began with an end of its own.
+  const Edge open = Square(pieceStart_, first_.way);
+  if (hasLast_) {
+    Emit(open, first_.end);
+    Emit(last_.start, end);
+  } else {
+    Emit(open, end);
+  }
+  Cap(pieceStart_, {.x = -first_.way.x, .y = -first_.way.y});
 }
 
 Stroker::Edge Stroker::Square(Point at, const Way& way) noexcept {

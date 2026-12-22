@@ -177,6 +177,27 @@ Coefficient LargestScale(const Matrix& matrix) noexcept {
   return Clamp32(std::max(size(matrix.a) + size(matrix.c), size(matrix.b) + size(matrix.d)), clamped);
 }
 
+Coefficient LongestStretch(const Matrix& matrix) noexcept {
+  // The length of (x, y), where each is at most 2^32 in size. Halving both
+  // first, if either is 2^31 or more, keeps the sum of their squares in range.
+  const auto length = [](std::int64_t x, std::int64_t y) noexcept -> std::int64_t {
+    const auto sizeX = static_cast<std::uint64_t>(x < 0 ? -x : x);
+    const auto sizeY = static_cast<std::uint64_t>(y < 0 ? -y : y);
+    const unsigned halved = (sizeX | sizeY) >= 0x80000000U ? 1U : 0U;
+    const std::uint64_t halfX = sizeX >> halved;
+    const std::uint64_t halfY = sizeY >> halved;
+    return static_cast<std::int64_t>(std::uint64_t{SquareRoot((halfX * halfX) + (halfY * halfY))} << halved);
+  };
+  // For the matrix with rows (a c) and (b d), the larger singular value is half
+  // of the length of (a + d, b - c) plus half of the length of (a - d, b + c).
+  const std::int64_t a = matrix.a;
+  const std::int64_t b = matrix.b;
+  const std::int64_t c = matrix.c;
+  const std::int64_t d = matrix.d;
+  bool clamped = false;
+  return Clamp32((length(a + d, b - c) + length(a - d, b + c) + 1) / 2, clamped);
+}
+
 Matrix Translation(Fixed x, Fixed y) noexcept {
   Matrix matrix;
   matrix.e = x;

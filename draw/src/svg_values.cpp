@@ -601,16 +601,20 @@ Matrix FitBox(const SvgBox& box, const SvgBox& space, const SvgFit& fit, bool& c
   // Rounds each ratio to the nearest Coefficient, so that a box thousands of
   // units wide still ends within a few hundredths of a pixel of where it
   // should.
-  const auto ratio = [&clamped](Fixed over, Fixed under) noexcept {
+  const auto ratio = [](Fixed over, Fixed under) noexcept {
     const std::int64_t by = std::max<Fixed>(under, 1);
-    return Clamp32(((std::int64_t{over} * kCoefficientOne) + (by / 2)) / by, clamped);
+    return ((std::int64_t{over} * kCoefficientOne) + (by / 2)) / by;
   };
-  Coefficient scaleX = ratio(space.width, box.width);
-  Coefficient scaleY = ratio(space.height, box.height);
+  // With "meet" the larger ratio can exceed the range of a Coefficient
+  // even though the smaller one fits. Clamp only the scales the fit uses.
+  std::int64_t across = ratio(space.width, box.width);
+  std::int64_t down = ratio(space.height, box.height);
   if (!fit.stretch) {
-    scaleX = fit.slice ? std::max(scaleX, scaleY) : std::min(scaleX, scaleY);
-    scaleY = scaleX;
+    across = fit.slice ? std::max(across, down) : std::min(across, down);
+    down = across;
   }
+  const Coefficient scaleX = Clamp32(across, clamped);
+  const Coefficient scaleY = Clamp32(down, clamped);
   // The length of a side of the box once scaled, and where the box goes in
   // the space left over.
   const auto scaled = [](Fixed length, Coefficient by) noexcept {

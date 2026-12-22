@@ -1,7 +1,7 @@
 #include "reader/book_importer.h"
 
 #include <algorithm>
-#include <new>
+#include <new>  // IWYU pragma: keep (placement new)
 #include <span>
 #include <type_traits>
 

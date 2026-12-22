@@ -55,7 +55,7 @@ class PageMemory {
   bool GivesUp() const noexcept { return givesUp_; }
   bool Out() const noexcept { return out_; }
 #ifdef BN_TEST_PAGE_RESTORE
-  enum class StartupFailure { kNone, kLetters, kPictures };
+  enum class StartupFailure : std::uint8_t { kNone, kLetters, kPictures };
   void FailWithWorkspace(StartupFailure failure) noexcept { startupFailure_ = failure; }
   void FailDrawerRestore() noexcept { failDrawerRestore_ = true; }
 #endif

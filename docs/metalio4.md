@@ -4,7 +4,7 @@ Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 wi
 It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
 The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
 
-The firmware drives the panel, the card, the touch panel with the three keys drawn below the page, the volume keys, the power key and BOOT, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel, the card, the touch panel with the three keys drawn below the page, the volume keys, the power key and BOOT, the vibration motor, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
 [What the firmware does not drive](#what-the-firmware-does-not-drive) lists the rest.
 
 The maker publishes no schematic.
@@ -47,7 +47,7 @@ On other pins:
 | 0 | BOOT, low while the key is down |
 | 1 | The touch controller's interrupt |
 | 3 | The power key, low while it is down |
-| 44 | The vibration motor, which runs while the pin is high |
+| 44 | The vibration motor, which runs while the pin is high and the main rail is on |
 | 38, 40, 39, 46 | The card: CLK, CMD, D0 and DAT3 ([The card](#the-card)) |
 | 14, 8, 45, 13, 18, 9 | The panel's SPI bus: the clock, data, select, data or command, reset and BUSY ([The panel](#the-panel)) |
 
@@ -62,7 +62,7 @@ When it finds the board, the firmware:
 - stops the vibration motor, which a restart in the middle of a buzz would leave running;
 - switches the amplifier off (P04);
 - switches the power of the panel and the card on (P05);
-- and switches the main rail off (P06).
+- and switches the main rail off (P06), which it then switches on only for a buzz ([The vibration motor](#the-vibration-motor)).
 
 It changes no other line of the expander.
 The maker's firmware switches the main rail off while the board stands by.
@@ -145,7 +145,22 @@ A finger whose reports stop for a tenth of a second counts as lifted.
 The input resets the controller as it starts, by holding the expander's P11 low for 10 ms: the maker's firmware puts the controller to sleep in a way that only a reset ends.
 The firmware does not use the controller's interrupt line (GPIO1).
 
-Nothing buzzes at a touch: the main rail powers the vibration motor, and the firmware keeps that rail off.
+## The vibration motor
+
+A finger landing anywhere on the page or on a key drawn below it buzzes the vibration motor once, as on the [E-Ink 4 Plus](metalio4plus.md#the-vibration-motor).
+Moving or lifting the finger and pressing a case key do not buzz it.
+
+The main rail powers the motor, and the same rail powers the modem and the Bluetooth audio module, which the firmware does not use.
+So the firmware switches the rail on only for the buzz (`SetMetalio4Motor()`, `hw/metalio4/board.h`): it raises P06 and then GPIO44, and at the end of the buzz lowers GPIO44 and then P06.
+On a device the motor runs at once: a buzz with no wait after the rail feels the same as one that waits a tenth of a second.
+The other parts on the rail get power for the length of each buzz.
+
+The buzz lasts 35 ms at the least, the length of the maker's firmware's pulse (`kTouchBuzzUs`, `hw/metalio4/input.cpp`).
+The timer that reads the touch panel every 5 ms starts it at the reading that first sees the finger and ends it at the first reading after those 35 ms, so it lasts 35 to 40 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
+If a write to the expander fails, the timer lowers GPIO44 and tries to switch the rail off at each reading until it succeeds, even with vibration turned off.
+Once the firmware begins switching the board off, which needs the rail on, the motor stays off and the rail stays as the switch-off sets it.
+
+The book viewer's menu has Vibration, which turns the buzz on or off ([The vibration](book-menu.md#the-vibration)); it is on until the reader turns it off.
 
 ## The card
 
@@ -179,7 +194,6 @@ Switching off and sleep have not been tried on a device.
 
 ## What the firmware does not drive
 
-- The vibration motor, beyond stopping it at start: the main rail powers it.
 - The charger, which keeps the settings it has.
 - The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
 - The ways of using idle time: the processor stays awake and at full speed.

@@ -105,6 +105,24 @@ TEST(MotorPulse, LeavesTheMotorStillWhileTheBuzzIsOff) {
   EXPECT_TRUE(line.running);
 }
 
+TEST(MotorPulseSwitch, TurnsItsPulseOffAndOnForTheApplication) {
+  MotorPulse pulse(kLengthUs);
+  bn::hw::MotorPulseSwitch buzz(pulse);
+  bn::core::Haptics& haptics = buzz;
+  EXPECT_TRUE(haptics.On());
+  haptics.SetOn(false);
+  EXPECT_FALSE(haptics.On());
+  EXPECT_FALSE(pulse.On());
+  Line line;
+  const auto drive = [&line](bool on) { return line.Write(on); };
+  pulse.Touch(0, drive);
+  EXPECT_TRUE(line.writes.empty());
+  haptics.SetOn(true);
+  EXPECT_TRUE(pulse.On());
+  pulse.Touch(1, drive);
+  EXPECT_TRUE(line.running);
+}
+
 TEST(MotorPulse, EndsABuzzUnderWayAtItsUsualTimeAfterTheBuzzIsTurnedOff) {
   MotorPulse pulse(kLengthUs);
   Line line;

@@ -25,9 +25,10 @@
 // - P05 switches the power of the panel and the card.
 // - P06 switches the main rail, which powers the modem, the Bluetooth audio
 //   module and the vibration motor. The maker's firmware switches it off
-//   while the board stands by. This firmware uses none of the three, and
-//   keeps it off: with it off, every part on the I2C bus still answers and
-//   the card still reads.
+//   while the board stands by. This firmware uses only the motor, and
+//   switches the rail on only while the motor runs (SetMetalio4Motor()):
+//   with it off, every part on the I2C bus still answers and the card still
+//   reads.
 // - P07 and P10 read the two volume keys, low while a key is down.
 // - P11 resets the touch controller while it is low.
 // - P13 carries the pulses that switch the board off.
@@ -69,6 +70,15 @@ i2c_master_bus_handle_t Metalio4Bus() noexcept;
 // Makes BOOT and the power key inputs with the chip's pull-ups. Only on an
 // E-Ink 4; calling it again changes nothing.
 void ReadyMetalio4Keys() noexcept;
+
+// Switches the vibration motor (GPIO44) on or off. The main rail powers the
+// motor, so it switches the rail on before the motor and off after it; on a
+// device the motor runs at once, with no wait after the rail. Returns false
+// if the board was not detected, if the expander did not take the change, or
+// if `on` asks to switch the motor on once PulseMetalio4Off() has begun,
+// which keeps the rail on and the motor off. The input calls it before
+// starting its timer and then only from the timer (metalio4/input.cpp).
+[[nodiscard]] bool SetMetalio4Motor(bool on) noexcept;
 
 // The touch controller's address on the I2C bus: a CST816S.
 inline constexpr std::uint8_t kMetalio4TouchAddress = 0x15;

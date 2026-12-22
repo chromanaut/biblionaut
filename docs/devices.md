@@ -136,7 +136,7 @@ Pulses on one of the expander's lines switch the board off; deep sleep alone swi
 A BQ27220 gauge, the same gauge as the X3's and the T5's, measures its battery.
 Its card is wired for SDMMC, with one data line, and the firmware drives it in SPI mode on the same wires.
 It has a clock, a motion sensor, a vibration motor, a Bluetooth audio module, and on some units a 4G modem.
-The firmware keeps the rail of the modem, the audio module and the motor switched off.
+The firmware buzzes the motor at a touch, and switches the rail that the modem, the audio module and the motor share on only for each buzz.
 
 ## Similar devices
 

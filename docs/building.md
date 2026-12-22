@@ -469,6 +469,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |
 | `-DBN_PARTITION_CHECK=ON` | Makes flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
+| `-DBN_RENDER_CHECK=ON`, with `-DBN_RENDER_CHECK_FONTS` naming font files | Makes flashing write the font files to the fonts partition, and draws their glyphs with FreeType at start, timing them | [Drawing glyphs from font files on a device](render-check.md) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
 | `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [The text viewer](text-viewer.md) |
 | `-DBN_CONTROLS_VIEWER=ON` | Shows a page of sliders that set nothing, in the faces of the fonts image in the fonts partition | [Controls](controls.md) |
@@ -485,4 +486,4 @@ The function allocates the check or the viewer and gives it to the application (
 So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.
 
 The desktop application runs a check or a viewer when an environment variable is set, and the check's or viewer's document names that variable; for a check, it has the same name as the option.
-The window, gray and partition checks have no such variable, and run only on a device.
+The window, gray, partition and render checks have no such variable, and run only on a device.

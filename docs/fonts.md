@@ -57,6 +57,7 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 
 `bn-font` (`tools/font`) makes the image from font files.
 It rasterizes each glyph with FreeType, which the host build downloads (`third_party/freetype`) and which is not part of the firmware.
+(The one firmware that contains FreeType is the render check, which draws glyphs from font files to measure what that costs on a device: [Drawing glyphs from font files on a device](render-check.md).)
 (A build configured with `-DBN_FONT_TOOL=OFF` has no `bn-font`, and downloads neither FreeType nor the fonts that the `bn-font` tests use (Courier Prime and two Noto files); the firmware build configures its own build of the host tools this way.)
 A preset, a text file, names the font files and the sizes (the build has some presets of its own: The presets, below):
 

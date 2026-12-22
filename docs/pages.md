@@ -347,6 +347,26 @@ picture 7, 71x75: not shown, the viewer did not find its EPUB
 
 `e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages and screens](drawn-pages.md)).
 
+## Counting a book's glyphs
+
+`bn-pages glyphs BUNDLE --fonts IMAGE` draws every page of every imported chapter as a device draws it, from the book's first page to its last, and counts the glyphs.
+It takes the options of a drawn page (`--device`, `--margin`, `--size`, `--face`, `--table`), and shows no pictures unless the book's EPUB is beside the bundle.
+It first prints a line for each face of the image: its number, its role (0 serif, 1 sans, 2 mono, 3 fallback), its style, its size and how many glyphs it has.
+Then it prints a line for each page:
+
+```
+$ bn-pages glyphs alice.bundle --fonts fonts.bnfn --table american_english.bnhy --device x4
+face 0: role 0 style 0 size 22 glyphs 2063
+...
+page 2 0: lines 12 placed 274 distinct 49 own 0 left-out 0 new: 4.41.189.72 4.49.142.80 4.53.149.84 ...
+...
+```
+
+A page's line gives its chapter and its number in the chapter, its lines, the glyphs placed on it, and how many of those are different glyphs.
+`own` counts the pictures that the drawer made itself, such as a capital, and `left-out` what had no room.
+After `new:` comes each glyph that no earlier page of the book placed: its face, its number in the face, the bytes of its picture, and its character (0 for a glyph that no character of the face has).
+The lines show how many glyphs a device that drew its own glyphs would draw at each page, and how many bytes of pictures a whole book needs ([Drawing glyphs from font files on a device](render-check.md)).
+
 ## Drawing a screen
 
 `bn-pages screen NAME --fonts IMAGE --image FILE` draws one of the reader's own screens as a device shows it, and writes it to FILE as a PNG.

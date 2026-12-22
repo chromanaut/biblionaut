@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -19,7 +20,9 @@
 #include "draw/letter.h"
 #include "draw/outline.h"
 #include "font/build.h"
+#include "font/glyph_trials.h"
 #include "font/preset.h"
+#include "font/render_check.h"
 #include "font/sizes.h"
 
 namespace {
@@ -53,6 +56,8 @@ void PrintUsage(const char* program) {
                "                 [--outlines U+XXXX[-U+YYYY]...]\n"
                "       %s sizes IMAGE\n"
                "       %s letter IMAGE ROLE STYLE U+XXXX SIZE OUT.pgm [--rows N] [--against FONT]\n"
+               "       %s render-check FONT... [--sizes N,N...] [--passes N]\n"
+               "                 [--sets | --all | --list] [--plain-fallback]\n"
                "\n"
                "Builds and reads the fonts image: every face the firmware draws text in, at\n"
                "every size.\n"
@@ -123,9 +128,21 @@ void PrintUsage(const char* program) {
                "         with FreeType's own rendering of the character from FONT at that\n"
                "         size, and counts the pixels that differ.\n"
                "\n"
+               "  render-check draws the printable ASCII characters of each font file as\n"
+               "         build draws a glyph, at each size (22, 30 and 38 pixels unless\n"
+               "         --sizes lists others), and reports the time a glyph takes, the\n"
+               "         memory FreeType holds, and a checksum of each picture, in the lines\n"
+               "         that the device's render check logs. --passes sets how many times\n"
+               "         it draws them (3). In place of that, --sets draws the ASCII\n"
+               "         characters, as many Latin characters beyond them, and as many\n"
+               "         glyphs from across the font, each in order and shuffled; --all\n"
+               "         draws every glyph of the font; and --list does that and prints what\n"
+               "         each glyph is drawn as. --plain-fallback leaves the glyphs that the\n"
+               "         hinter assigns to no script unhinted.\n"
+               "\n"
                "Exits with 0 if it succeeds, 1 if it cannot read the preset or a font, cannot\n"
                "write the image, or the file it reads is not an image.\n",
-               program, program, program, program);
+               program, program, program, program, program);
 }
 
 bool ReadFile(const std::string& path, std::string& contents) {
@@ -641,6 +658,86 @@ int RunSizes(const std::vector<std::string>& arguments) {
   return 0;
 }
 
+// The clock and the output of `render-check` (font/render_check.h).
+std::uint64_t NowUs() noexcept {
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+}
+
+void SayRenderCheck(const char* line) noexcept { std::printf("render check: %s\n", line); }
+
+// `render-check`: draws the printable ASCII characters of each font file as
+// `build` draws a glyph, and reports the time, FreeType's memory and the
+// pictures' checksums in the lines that the device's render check logs
+// (app/firmware/main/render_check.h), with the same name for a font: its
+// file's name, cut to 23 characters.
+int RunRenderCheck(const std::vector<std::string>& arguments) {
+  std::vector<std::string> fonts;
+  std::vector<std::uint16_t> sizes;
+  int passes = 3;
+  // With --sets or --all, the glyph trials (font/glyph_trials.h) in place of
+  // the check.
+  bn::font_tool::GlyphTrials trials;
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+    if (arguments[i] == "--sets") {
+      trials.sets = true;
+      trials.spread = true;
+    } else if (arguments[i] == "--all") {
+      trials.allGlyphs = true;
+    } else if (arguments[i] == "--plain-fallback") {
+      trials.plainFallback = true;
+    } else if (arguments[i] == "--list") {
+      trials.allGlyphs = true;
+      trials.list = true;
+    } else if (arguments[i] == "--sizes" && i + 1 < arguments.size()) {
+      const std::string& list = arguments[++i];
+      for (std::size_t at = 0; at < list.size();) {
+        std::size_t end = list.find(',', at);
+        end = end == std::string::npos ? list.size() : end;
+        const long size = std::strtol(list.substr(at, end - at).c_str(), nullptr, 10);
+        if (size < 4 || size > 255) {
+          std::fprintf(stderr, "bn-font: a size is from 4 to 255 pixels\n");
+          return 1;
+        }
+        sizes.push_back(static_cast<std::uint16_t>(size));
+        at = end + 1;
+      }
+    } else if (arguments[i] == "--passes" && i + 1 < arguments.size()) {
+      passes = static_cast<int>(std::strtol(arguments[++i].c_str(), nullptr, 10));
+    } else if (!arguments[i].empty() && arguments[i][0] == '-') {
+      return -1;
+    } else {
+      fonts.push_back(arguments[i]);
+    }
+  }
+  if (fonts.empty() || passes < 1) {
+    return -1;
+  }
+  if (sizes.empty()) {
+    sizes = {22, 30, 38};
+  }
+  const bn::font_tool::RenderCheckHost host{
+      .nowUs = NowUs, .say = SayRenderCheck, .rest = nullptr, .profile = nullptr, .cache = nullptr};
+  bool ok = true;
+  for (const std::string& path : fonts) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+      std::fprintf(stderr, "bn-font: cannot read %s\n", path.c_str());
+      return 1;
+    }
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t slash = path.find_last_of('/');
+    const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1).substr(0, 23);
+    if (trials.sets || trials.allGlyphs) {
+      ok = bn::font_tool::RunGlyphTrials(host, {.name = name.c_str(), .bytes = bytes}, sizes, passes, trials) && ok;
+    } else {
+      ok = bn::font_tool::RunRenderCheck(host, {.name = name.c_str(), .bytes = bytes}, sizes, passes) && ok;
+    }
+  }
+  return ok ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -656,6 +753,8 @@ int main(int argc, char** argv) {
       result = RunSizes(arguments);
     } else if (all[1] == "letter") {
       result = RunLetter(arguments);
+    } else if (all[1] == "render-check") {
+      result = RunRenderCheck(arguments);
     }
   }
   if (result < 0) {

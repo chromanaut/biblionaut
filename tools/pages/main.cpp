@@ -15,12 +15,14 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -79,6 +81,7 @@ void PrintUsage(const char* program) {
                "       %s back BUNDLE CHAPTER end [OPTIONS]\n"
                "       %s walk BUNDLE [CHAPTER] [--pages] [OPTIONS]\n"
                "       %s figures BUNDLE [OPTIONS]\n"
+               "       %s glyphs BUNDLE --fonts IMAGE [OPTIONS]\n"
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
                "       %s screen NAME --fonts IMAGE --image FILE [OPTIONS]\n"
                "\n"
@@ -126,6 +129,13 @@ void PrintUsage(const char* program) {
                "and each page is the page above the page before. Entered lays out again each\n"
                "page that down reached, as the page shown when the chapter is entered at that\n"
                "page's first line.\n"
+               "\n"
+               "glyphs draws every page of every imported chapter as a device draws it, from\n"
+               "the book's first page to its last, and prints a line for each page: its chapter\n"
+               "and its number in the chapter, its lines, the glyphs placed on it, how many of\n"
+               "them are different glyphs, and each glyph that no earlier page placed, as its\n"
+               "face in the image, its number in the face, the bytes of its picture and its\n"
+               "character. It first prints a line for each face of the image.\n"
                "\n"
                "contents prints the page that entry ENTRY of the table of contents, from 0,\n"
                "leads to.\n"
@@ -202,7 +212,7 @@ void PrintUsage(const char* program) {
                "table row laid out side by side, \"cell\" and where its cell's lines begin and how\n"
                "wide they may be; and after a bar, the line's text. A picture prints as \\x1A,\n"
                "and a backslash or any other byte below a space as \\xNN.\n",
-               program, program, program, program, program, program, program, program, program);
+               program, program, program, program, program, program, program, program, program, program);
 }
 
 // Returns text as the tool prints it: each byte that could confuse a program
@@ -1134,6 +1144,115 @@ int ReadContents(Bundle& bundle, std::uint32_t entry, std::uint32_t& chapter, st
   }
 }
 
+// glyphs: draws every page of every imported chapter as the book viewer
+// draws it, from the book's first page to its last, and prints for each page
+// how many glyphs it places, how many of them are different glyphs, and each
+// glyph that no earlier page of the book placed: its face, its number in the
+// face, the bytes of its picture, and its character (0 for a glyph that no
+// character of the face has).
+int CountGlyphs(const Out& out) {
+  const Options& options = out.options;
+  OpenBundle& opened = out.opened;
+  Setting& setting = out.setting;
+  const bn::draw::FontImage& fonts = setting.Fonts();
+  struct Known {
+    std::size_t face = 0;
+    std::uint32_t index = 0;
+    std::size_t bytes = 0;
+  };
+  std::map<std::uint32_t, Known> byPicture;
+  for (std::size_t face = 0; face < fonts.Faces(); ++face) {
+    const bn::draw::Face one = fonts.FaceAt(face);
+    std::printf("face %zu: role %u style %u size %u glyphs %u\n", face,
+                static_cast<unsigned>(std::to_underlying(one.Role())), static_cast<unsigned>(one.Style()),
+                static_cast<unsigned>(one.Size()), static_cast<unsigned>(one.Glyphs()));
+    for (std::uint32_t index = 0; index < one.Glyphs(); ++index) {
+      bn::draw::Glyph glyph;
+      if (one.GlyphAt(index, glyph) && !glyph.picture.empty()) {
+        byPicture.try_emplace(glyph.pictureAt, Known{.face = face, .index = index, .bytes = glyph.picture.size()});
+      }
+    }
+  }
+  std::set<std::uint32_t> seen;
+  // The character of each glyph of a face, found when a page first uses
+  // the face.
+  std::map<std::size_t, std::map<std::uint32_t, std::uint32_t>> characters;
+  const auto characterOf = [&characters, &fonts](std::size_t face, std::uint32_t index) -> std::uint32_t {
+    auto [found, added] = characters.try_emplace(face);
+    if (added) {
+      const bn::draw::Face one = fonts.FaceAt(face);
+      for (std::uint32_t character = 0; character <= 0xFFFF; ++character) {
+        bn::draw::Glyph glyph;
+        if (one.Find(character, glyph)) {
+          found->second.try_emplace(glyph.index, character);
+        }
+      }
+    }
+    const auto at = found->second.find(index);
+    return at == found->second.end() ? 0 : at->second;
+  };
+  for (std::size_t chapter = 0; chapter < opened.bundle.Book().documents; ++chapter) {
+    if (!IsImported(opened.bundle, chapter)) {
+      continue;
+    }
+    OpenChapter open(opened, chapter, options, setting);
+    if (!open.ok) {
+      return 1;
+    }
+    Pager& pager = open.pager;
+    std::size_t pageNumber = 0;
+    for (LineRef first{}; first != pager.End(); ++pageNumber) {
+      Page page;
+      if (!pager.Forward(first, page) || !page.found || !(page.next > first)) {
+        std::fprintf(stderr, "error: chapter %zu: %s\n", chapter, pager.Error().c_str());
+        return 1;
+      }
+      first = page.next;
+      const bn::tools::PageSource source{.reader = open.reader,
+                                         .chapter = chapter,
+                                         .lines = page.laid,
+                                         .fonts = fonts,
+                                         .setting = setting.Faces(),
+                                         .measure = setting.FaceMeasure(),
+                                         .bundle = opened.bundle,
+                                         .bundlePath = options.words[0],
+                                         .margin = options.margin,
+                                         .height = options.geometry.height};
+      bn::tools::DrawnPage drawn;
+      std::string error;
+      if (!bn::tools::DrawPage(source, options.panel, drawn, error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+      }
+      std::size_t placed = 0;
+      std::size_t own = 0;
+      std::set<std::uint32_t> onPage;
+      std::string fresh;
+      for (const bn::reader::GlyphPanel::Placed& glyph : drawn.image.glyphs) {
+        if (glyph.kind == bn::reader::GlyphPanel::Placed::Kind::kOwn) {
+          ++own;
+        }
+        if (glyph.kind != bn::reader::GlyphPanel::Placed::Kind::kGlyph) {
+          continue;
+        }
+        ++placed;
+        onPage.insert(glyph.picture);
+        if (seen.insert(glyph.picture).second) {
+          const auto found = byPicture.find(glyph.picture);
+          fresh += found == byPicture.end()
+                       ? " ?"
+                       : " " + std::to_string(found->second.face) + "." + std::to_string(found->second.index) + "." +
+                             std::to_string(found->second.bytes) + "." +
+                             std::to_string(characterOf(found->second.face, found->second.index));
+        }
+      }
+      std::printf("page %zu %zu: lines %zu placed %zu distinct %zu own %zu left-out %zu new:%s\n", chapter, pageNumber,
+                  page.lines.size(), placed, onPage.size(), own, drawn.image.glyphsLeftOut, fresh.c_str());
+    }
+  }
+  return 0;
+}
+
 int Run(const std::string& command, const Options& options) {
   const std::vector<std::string>& words = options.words;
   if (words.empty()) {
@@ -1190,6 +1309,10 @@ int Run(const std::string& command, const Options& options) {
                 count(walked.entered));
     std::printf("checksum of where the pages begin %08x\n", static_cast<unsigned>(walked.checksum));
     return 0;
+  }
+
+  if (command == "glyphs" && words.size() == 1) {
+    return CountGlyphs(out);
   }
 
   if (command == "figures" && words.size() == 1) {
@@ -1325,22 +1448,26 @@ int Run(const std::string& command, const Options& options) {
 // the book viewer allows (reader/book_viewer.h). Returns false, and prints
 // why, if the image cannot be drawn as requested.
 bool PlaceOnDevice(const std::string& command, Options& options) {
-  if (options.imagePath.empty()) {
+  if (options.imagePath.empty() && command != "glyphs") {
     return true;
   }
-  if (command != "page" && command != "forward" && command != "back" && command != "contents" && command != "screen") {
+  if (command != "glyphs" && command != "page" && command != "forward" && command != "back" && command != "contents" &&
+      command != "screen") {
     std::fprintf(stderr,
                  "error: --image draws one page, so it works only with page, forward, back, contents or screen\n");
     return false;
   }
+  const bool counting = command == "glyphs";
   if (options.fontsPath.empty()) {
-    std::fprintf(stderr, "error: --image draws the page in the faces of a fonts image, so it needs --fonts\n");
+    std::fprintf(stderr, "error: %s in the faces of a fonts image, so it needs --fonts\n",
+                 counting ? "glyphs draws every page" : "--image draws the page");
     return false;
   }
   if (options.geometryGiven) {
     std::fprintf(stderr,
-                 "error: with --image the page is the device's panel less the margin, so --width and --height "
-                 "are not allowed\n");
+                 "error: with %s the page is the device's panel less the margin, so --width and --height "
+                 "are not allowed\n",
+                 counting ? "glyphs" : "--image");
     return false;
   }
   const bn::hw::DeviceProfile* device = bn::hw::FindDevice(options.device);

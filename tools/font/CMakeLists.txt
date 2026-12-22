@@ -15,10 +15,12 @@ endif()
 add_library(bn_font_tool STATIC
   build.cpp
   glyph.cpp
+  glyph_trials.cpp
   kerning.cpp
   ligatures.cpp
   opentype.cpp
   preset.cpp
+  render_check.cpp
   sizes.cpp
   small_capitals.cpp
   stems.cpp)

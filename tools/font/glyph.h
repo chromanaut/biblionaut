@@ -3,6 +3,7 @@
 #include <ft2build.h>  // IWYU pragma: keep (it defines FT_FREETYPE_H)
 #include FT_FREETYPE_H
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -14,11 +15,14 @@
 // rasterizer, and the reduction of its 256 grays to the image's four levels
 // of ink.
 //
-// The font builder draws every glyph of an image with this (font/build.h).
-// It needs nothing else of the builder, so other code can draw a glyph
-// exactly as an image holds it.
+// The font builder draws every glyph of an image with this (font/build.h),
+// and the render check draws glyphs with it on a device
+// (font/render_check.h), so the two produce the same pictures from the same
+// font wherever FreeType computes the same outline.
 
 namespace bn::font_tool {
+
+struct StemWork;
 
 // One glyph, drawn.
 struct Picture {
@@ -41,6 +45,19 @@ enum class DrawStatus : std::uint8_t {
   kTooLarge,     // The picture does not fit a glyph's record at this size.
 };
 
+// How long the steps of drawing took, added up over the glyphs drawn with
+// one of these, in the units of its clock.
+struct DrawTimes {
+  std::uint64_t (*now)() noexcept = nullptr;
+  std::uint64_t hinting = 0;    // FreeType loading the glyph with light hinting.
+  std::uint64_t stems = 0;      // The stem alignment.
+  std::uint64_t rendering = 0;  // FreeType's rasterizer.
+  std::uint64_t levels = 0;     // Reducing the grays to four levels.
+};
+
+// Whether `face` is an italic. The builder does not align an italic's stems.
+[[nodiscard]] bool IsItalic(FT_Face face) noexcept;
+
 // The working memory of DrawGlyph(). One of these serves any number of
 // glyphs, one at a time, and grows to what the largest of them needs.
 struct GlyphWork {
@@ -49,7 +66,64 @@ struct GlyphWork {
 };
 
 // Rasterizes glyph `index` of `face`, whose size is already set, first
-// aligning its stems with the pixel grid if `lineUpStems`.
-DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work);
+// aligning its stems with the pixel grid if `lineUpStems`. Adds the time of
+// each step to `times`, if there is one.
+DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
+                     DrawTimes* times = nullptr);
+
+// Draws several glyphs a step at a time: hints them all, then aligns the
+// stems of them all, then rasterizes them all. The pictures are those that
+// DrawGlyph() draws.
+//
+// A small processor keeps only a little code at hand (the cache of an
+// ESP32-C3 holds 16 KB), and fetches the rest from flash each time it runs.
+// DrawGlyph() runs FreeType's loader and hinter, the stem alignment and the
+// rasterizer in turn for every glyph, so each pushes the others out. A batch
+// runs each of them over all its glyphs before the next. The cost is the
+// memory for the outlines of a batch, which Bytes() reports.
+//
+// Use: Clear(), Hint() for each glyph, LineUpStems() once, then Render() for
+// each glyph, by the number of its Hint() call.
+class GlyphBatch {
+ public:
+  void Clear() noexcept;
+  // Loads glyph `index` of `face`, whose size is set, with light hinting,
+  // and keeps its outline.
+  void Hint(FT_Face face, FT_UInt index);
+  // Aligns the stems of every kept outline (font/stems.h).
+  void LineUpStems(GlyphWork& work);
+  // Rasterizes kept outline `at` into `picture`. Adds the time of the
+  // rasterizer and of the reduction to four levels to `times`, if there is
+  // one.
+  DrawStatus Render(FT_Library library, std::size_t at, Picture& picture, DrawTimes* times = nullptr);
+
+  [[nodiscard]] std::size_t Size() const noexcept { return kept_.size(); }
+  // The memory that the batch holds for outlines and for one glyph's grays.
+  [[nodiscard]] std::size_t Bytes() const noexcept;
+
+ private:
+  struct Kept {
+    bool loaded = false;
+    bool outline = false;
+    bool fixedWidth = false;
+    bool stemsLinedUp = false;
+    std::int8_t leftMoved = 0;
+    std::int8_t rightMoved = 0;
+    std::uint16_t size = 0;  // Pixels per em.
+    std::uint16_t points = 0;
+    std::uint16_t contours = 0;
+    int flags = 0;     // The outline's, as FreeType set them.
+    long advance = 0;  // The outline's advance width, in 16.16 pixels.
+    std::size_t firstPoint = 0;
+    std::size_t firstContour = 0;
+  };
+  FT_Outline OutlineOf(const Kept& kept) noexcept;
+
+  std::vector<Kept> kept_;
+  std::vector<FT_Vector> points_;
+  std::vector<unsigned char> tags_;
+  std::vector<std::uint16_t> contours_;
+  std::vector<unsigned char> grays_;
+};
 
 }  // namespace bn::font_tool

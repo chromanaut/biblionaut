@@ -101,13 +101,16 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [FreeType](https://freetype.org) 2.15.0.
 
 - **Used for**: Rendering the glyphs of font files for `bn-font` (`tools/font`), the program that makes the fonts image on the build computer.
+  The render check, a firmware that measures what drawing glyphs costs on a device (`-DBN_RENDER_CHECK=ON`, `docs/render-check.md`), draws with it too.
 - **License**: The FreeType License (`docs/FTL.TXT`), which this project chose of the two licenses that FreeType's `LICENSE.TXT` offers: BSD-like, with a clause that a product's documentation credits the FreeType Project.
   Copyright 1996-2002, 2006 by David Turner, Robert Wilhelm, and Werner Lemberg.
 - **How it is obtained**: CMake downloads it from FreeType's own releases when a host build is configured, and checks it against the SHA-256 in `third_party/freetype/CMakeLists.txt`.
   Its own CMake files build it as a static library, without any of the other libraries it can use.
   Not in this repository.
-- **Shipped in firmware**: No.
+- **Shipped in firmware**: Not in a firmware for reading.
   A fonts image holds the glyphs that FreeType rendered, and none of FreeType's code.
+  The render check contains FreeType, which `third_party/freetype/device.cmake` compiles for the device from the same download.
+  Anyone who distributes that firmware has to credit the FreeType Project in its documentation.
   If `bn-font` itself is ever distributed as a program, its documentation has to say that it uses FreeType.
 
 ### Courier Prime

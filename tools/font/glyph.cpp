@@ -5,10 +5,13 @@
 #include FT_OUTLINE_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
+#include "core/checksum.h"
 #include "draw/font.h"
 #include "font/stems.h"
 
@@ -98,6 +101,18 @@ constexpr int kLeastByte = -128;
 constexpr int kMostByte = 127;
 
 }  // namespace
+
+std::uint32_t ChecksumOf(const Picture& picture) noexcept {
+  const std::array<std::uint8_t, 8> measurements{static_cast<std::uint8_t>(picture.advance & 0xFFU),
+                                                 static_cast<std::uint8_t>(picture.advance >> 8U),
+                                                 picture.width,
+                                                 picture.height,
+                                                 static_cast<std::uint8_t>(picture.left),
+                                                 static_cast<std::uint8_t>(picture.top),
+                                                 static_cast<std::uint8_t>(picture.leftMoved),
+                                                 static_cast<std::uint8_t>(picture.rightMoved)};
+  return core::Crc32(picture.bytes, core::Crc32(measurements));
+}
 
 bool IsItalic(FT_Face face) noexcept {
   return (static_cast<unsigned long>(face->style_flags) & static_cast<unsigned long>(FT_STYLE_FLAG_ITALIC)) != 0;

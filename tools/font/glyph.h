@@ -55,6 +55,10 @@ struct DrawTimes {
   std::uint64_t levels = 0;     // Reducing the grays to four levels.
 };
 
+// A checksum of a glyph's measurements and its picture, which is the same
+// wherever the picture is.
+[[nodiscard]] std::uint32_t ChecksumOf(const Picture& picture) noexcept;
+
 // Whether `face` is an italic. The builder does not align an italic's stems.
 [[nodiscard]] bool IsItalic(FT_Face face) noexcept;
 

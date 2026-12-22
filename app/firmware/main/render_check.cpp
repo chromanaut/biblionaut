@@ -24,6 +24,7 @@
 
 #include "font/glyph_trials.h"
 #include "font/render_check.h"
+#include "font/resident_face.h"
 
 // Only compiled into a build with BN_RENDER_CHECK.
 
@@ -62,7 +63,11 @@ constexpr bool kRunAll = BN_RENDER_CHECK_RUN_ALL != 0;          // Every glyph o
 constexpr bool kRunList = BN_RENDER_CHECK_RUN_LIST != 0;        // With that, what each glyph is drawn as.
 constexpr bool kRunSpread = BN_RENDER_CHECK_RUN_SPREAD != 0;    // Glyphs from across each font, last.
 constexpr bool kRunProfile = BN_RENDER_CHECK_RUN_PROFILE != 0;  // A profile of drawing the ASCII characters.
+constexpr bool kRunRegion = BN_RENDER_CHECK_RUN_REGION != 0;    // font/resident_face.h, in one block.
 constexpr bool kRunWrites = BN_RENDER_CHECK_RUN_WRITES != 0;    // Erasing and writing flash.
+// The bytes of the block that the region run gives FreeType
+// (BN_RENDER_CHECK_REGION).
+constexpr std::size_t kRegionBytes = BN_RENDER_CHECK_REGION;
 constexpr int kPasses = 3;
 constexpr std::size_t kMostFonts = 8;
 
@@ -242,6 +247,65 @@ std::size_t ReadFonts(const esp_partition_t& partition, std::array<FontEntry, kM
   return count;
 }
 
+// Keeps a face of `font` open with FreeType's memory in one block of
+// kRegionBytes, at each size, with the ASCII characters and then with the
+// Latin characters beyond them too, and reports what the face needed of the
+// block and how long it took. The lines that name a checksum are the ones
+// that `bn-font render-check --resident` prints.
+bool CheckRegion(const font_tool::RenderCheckFont& font) noexcept {
+  auto* block = static_cast<std::uint8_t*>(heap_caps_malloc(kRegionBytes, MALLOC_CAP_DEFAULT));
+  if (block == nullptr) {
+    Line("%s, resident: FAILED. The heap has no block of %u bytes.", font.name, U(kRegionBytes));
+    return false;
+  }
+  bool ok = true;
+  constexpr std::size_t kBatch = 12;
+  constexpr int kRounds = 2;
+  for (const std::uint16_t size : kSizes) {
+    for (const bool latin : {false, true}) {
+      const char* set = latin ? "Latin" : "ASCII";
+      font_tool::ResidentFace face;
+      const std::uint64_t start = NowUs();
+      if (!face.Open(font, size, latin, {block, kRegionBytes})) {
+        Line("%s at %u px, resident, %s: FAILED. FreeType could not open the font and draw its set in %u bytes.",
+             font.name, unsigned{size}, set, U(kRegionBytes));
+        ok = false;
+        continue;
+      }
+      const std::uint64_t opened = NowUs() - start;
+      Line("%s at %u px, resident, %s: a set of %u glyphs, checksum %08x.", font.name, unsigned{size}, set,
+           U(face.Glyphs()), static_cast<unsigned>(face.Checksum()));
+      std::size_t batches = 0;
+      std::size_t drawn = 0;
+      std::size_t failed = 0;
+      const std::uint64_t before = NowUs();
+      for (std::size_t glyph = 0; glyph < face.Glyphs() * kRounds; glyph += kBatch) {
+        const font_tool::ResidentFace::Batch batch = face.DrawNext(kBatch);
+        batches += 1;
+        drawn += batch.drawn;
+        failed += batch.failed;
+        if (batches % 8 == 0) {
+          Rest();
+        }
+      }
+      const std::uint64_t later = NowUs() - before;
+      std::array<char, 176> memory{};
+      font_tool::Describe(face.Memory(), memory);
+      Line("%s at %u px, resident, %s: %u batches, %u glyphs drawn, %u failed.", font.name, unsigned{size}, set,
+           U(batches), U(drawn), U(failed));
+      Line("%.23s at %u px, resident, %s: %.160s.", font.name, unsigned{size}, set, memory.data());
+      Line(
+          "%s at %u px, resident, %s: opening the face and drawing its set took %u us, and a glyph later %u us; the "
+          "check's task has used %u bytes of stack.",
+          font.name, unsigned{size}, set, U(opened), U(later / (drawn == 0 ? 1 : drawn)),
+          U(kStack - uxTaskGetStackHighWaterMark(nullptr)));
+      ok = ok && failed == 0;
+    }
+  }
+  heap_caps_free(block);
+  return ok;
+}
+
 void CheckFonts(const esp_partition_t& partition) noexcept {
   std::array<FontEntry, kMostFonts> fonts{};
   const std::size_t count = ReadFonts(partition, fonts);
@@ -279,6 +343,9 @@ void CheckFonts(const esp_partition_t& partition) noexcept {
                   host, file, kSizes, kPasses,
                   {.sets = kRunSets, .allGlyphs = kRunAll, .profile = kRunProfile, .list = kRunAll && kRunList}) &&
               drawn;
+    }
+    if (kRunRegion) {
+      drawn = CheckRegion(file) && drawn;
     }
     SayHeap(font.name.data());
     esp_partition_munmap(handle);

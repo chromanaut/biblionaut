@@ -237,12 +237,18 @@ option(BN_RENDER_CHECK "Draw glyphs from font files in the fonts partition, and 
 set(BN_RENDER_CHECK_FONTS "" CACHE STRING "The font files that the render check draws from, separated by semicolons")
 # What the check does, any of these (docs/render-check.md describes each):
 # check, the check of each font that `bn-font render-check` makes; sets, all,
-# list, spread and profile, the glyph trials; writes, erasing and writing the
-# last megabyte of the fonts partition. And the sizes it draws at, in pixels.
+# list, spread and profile, the glyph trials; region, a face kept open with
+# FreeType's memory in one block of BN_RENDER_CHECK_REGION bytes; writes,
+# erasing and writing the last megabyte of the fonts partition. And the sizes
+# it draws at, in pixels.
 #
 #   tools/idf -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_RUNS=sets;profile" "-DBN_RENDER_CHECK_SIZES=30" ... build
 set(BN_RENDER_CHECK_RUNS "check;writes" CACHE STRING "What the render check does, separated by semicolons")
 set(BN_RENDER_CHECK_SIZES "22;30;38" CACHE STRING "The sizes that the render check draws at, in pixels")
+set(BN_RENDER_CHECK_REGION "112640" CACHE STRING "The bytes of the block that the render check's region run gives FreeType")
+# The bytes of stack that FreeType's rasterizer works in, in a render check:
+# empty for FreeType's own 16384 (third_party/freetype/device.cmake).
+set(BN_FREETYPE_RENDER_POOL "" CACHE STRING "The bytes of stack that FreeType's rasterizer works in; empty for FreeType's own")
 # A render check can run some of its code from RAM, which shows how much of a
 # step's time is the processor fetching that code from flash. The first
 # option places the stem alignment there. The second names source files

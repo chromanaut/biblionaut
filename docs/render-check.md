@@ -9,6 +9,7 @@ It is a measuring tool: no reading firmware draws glyphs this way, and no normal
 - [On a desktop](#on-a-desktop)
 - [On a device](#on-a-device)
 - [The glyph trials](#the-glyph-trials)
+- [A face kept open in one block](#a-face-kept-open-in-one-block)
 - [FreeType on a device](#freetype-on-a-device)
 - [The glyphs a book needs](#the-glyphs-a-book-needs)
 
@@ -59,7 +60,7 @@ render check: NotoSerif-Regular.ttf at 30 px from U+0021: a0306edb 39c99042 a25e
 ```
 
 `--sizes N,N...` names the sizes in pixels (22, 30 and 38 without it), and `--passes N` the number of passes (3 without it).
-`--sets`, `--all` and `--list` run the glyph trials in place of the check (below).
+`--sets`, `--all` and `--list` run the glyph trials in place of the check (below), and `--resident` keeps a face open in place of both ([A face kept open in one block](#a-face-kept-open-in-one-block)).
 `--plain-fallback` leaves unhinted the glyphs that the hinter assigns to no script, as a FreeType built without its CJK hinter does (below).
 The tool names a font by its file's name, cut to 23 characters, as the device does.
 
@@ -93,6 +94,7 @@ Two more options choose what the check does:
 |---|---|
 | `check` | The check above, for each font |
 | `sets`, `all`, `list`, `spread`, `profile` | The glyph trials of those names, for each font (below) |
+| `region` | Keeps a face of each font open with FreeType's memory in one block (below) |
 | `writes` | Erases and writes the last megabyte of the fonts partition, and times it |
 
 Around the runs, the firmware logs how much of the heap is free, the largest free block, the least that was ever free, and how much of its stack the check used.
@@ -151,6 +153,41 @@ The RAM comes out of the heap.
 - `-DBN_RENDER_CHECK_STEMS_IN_RAM=ON` places the stem alignment there.
 - `-DBN_RENDER_CHECK_FREETYPE_IN_RAM=autofit;ftbase` places whole source files of FreeType there: `autofit` is the hinter, `ftbase` the arithmetic and the outline functions, `smooth` the rasterizer.
 - `-DBN_RENDER_CHECK_FUNCTIONS_IN_RAM=autofit:af_latin_hints_apply;...` places single functions there, each as its source file's name and its own.
+
+## A face kept open in one block
+
+A reader that draws its own glyphs keeps a face open while it reads, and on a device without PSRAM its memory has to come from a block that the reader already owns.
+`ResidentFace` (`tools/font/resident_face.h`) measures what that takes.
+It opens a face with FreeType's memory in a region that the caller provides, through a `core::RegionHeap`, or in the C library's memory if it is given none.
+It draws a set of the font's glyphs in batches of 12, around and around: the ASCII characters, or with them every character from U+00A1 to U+024F that the font has.
+Opening the face draws the set once, so the hinter has examined every script that the set touches.
+
+`bn-font render-check --resident BATCHES` draws that many batches of each font at each size, with `--latin` for the larger set and `--region BYTES` for a region of that size:
+
+```
+$ bn-font render-check --sizes 30 --resident 16 --latin --region 262144 NotoSerif-Regular.ttf
+render check: NotoSerif-Regular.ttf at 30 px, resident, Latin: a set of 525 glyphs, checksum 000c0a12.
+render check: NotoSerif-Regular.ttf at 30 px, resident, Latin: 16 batches, 192 glyphs drawn, 0 failed.
+render check: NotoSerif-Regular.ttf at 30 px, resident, Latin: FreeType holds 117553 bytes (most 128481, refused 0), in a region 163208 (most 173248, reached 176712, largest free 94408), and the batch 19278.
+```
+
+The last line gives the memory:
+
+- the bytes that FreeType has requested and not freed, the most that has been, and how many requests were refused;
+- with a region, the bytes of it in use, and the most that has been: these also count the region heap's record for each piece, and the size that the face keeps before each block;
+- how far from the region's start a piece has ended, which is the size of the smallest region that would have done;
+- the largest request that the region would still grant;
+- the bytes that the batch holds for its outlines, which come from the C library.
+
+A desktop's figures are larger than a device's, because its pointers are twice as wide.
+The set's checksum is the sum of its pictures' checksums, and is the same on a device.
+
+On a device, the `region` run does this for each font at each size, with each set, in a block of `-DBN_RENDER_CHECK_REGION` bytes (112,640 unless the option gives another size; an X4's heap has no block much larger once the check's task has its stack).
+It goes around each set twice, and also logs how long opening the face and drawing its set took, the time of a glyph after that, and the stack that the check's task has used.
+A face that needs more than the block fails to open, and FreeType 2.15.0 can stop the firmware instead when the hinter is refused memory for a script's tables.
+
+`-DBN_FREETYPE_RENDER_POOL=BYTES` sets the bytes of stack that FreeType's rasterizer works in, which are 16,384 in FreeType's own settings and at least 2,048.
+For a glyph that needs more, the rasterizer allocates its working memory from FreeType's memory, and frees it after the glyph.
 
 ## FreeType on a device
 

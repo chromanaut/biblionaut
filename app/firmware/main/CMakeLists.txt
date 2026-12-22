@@ -4,6 +4,11 @@
 # (BN_PARTITION_CHECK below). They are listed whether or not the check is
 # built, because ESP-IDF resolves what a component requires before the
 # project's options are known, and every firmware has those three anyway.
+# esp_driver_gptimer and soc are listed for the render check (BN_RENDER_CHECK
+# below) on the same grounds. The check also reads a register of the RISC-V
+# processor through ESP-IDF's riscv component, which is not listed: only a
+# board with such a processor has that component, and ESP-IDF gives it to
+# every component of that board's build.
 #
 # A render check can run some of its code from RAM, to measure how much of a
 # step's time is the processor fetching code from flash (see
@@ -30,7 +35,7 @@ endif()
 idf_component_register(
   SRCS "app_main.cpp"
   PRIV_REQUIRES bn_hw esp_driver_gptimer esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos
-                riscv soc spi_flash
+                soc spi_flash
   ${bn_main_fragments})
 
 # The project defines bn_checks, bn_reader, bn_core and bn_core_runtime after

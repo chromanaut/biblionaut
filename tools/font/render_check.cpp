@@ -148,7 +148,7 @@ PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, Gly
 
 // Draws every character once, `batchSize` at a time, a step at a time
 // (font/glyph.h, GlyphBatch).
-PassResult BatchPass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, std::size_t batchSize,
+PassResult BatchPass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, std::uint32_t batchSize,
                      GlyphBatch& batch, GlyphWork& work) noexcept {
   PassResult result;
   result.times.now = host.nowUs;
@@ -245,7 +245,7 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
 
   // The same passes with the glyphs drawn in batches, a step at a time, which
   // must draw the same pictures too.
-  for (const std::size_t batchSize : {std::size_t{4}, std::size_t{12}, std::size_t{32}}) {
+  for (const std::uint32_t batchSize : {std::uint32_t{4}, std::uint32_t{12}, std::uint32_t{32}}) {
     GlyphBatch batch;
     PassResult batched;
     bool batchSame = true;

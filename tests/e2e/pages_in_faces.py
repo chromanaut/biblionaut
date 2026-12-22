@@ -49,6 +49,16 @@ style and the role the reader chose in their place. The script compares:
     of them; and a printed checksum that is that of its pixels. The script
     also checks what the tool refuses.
 
+It also reads a book through a glyph store (`bn-pages glyphs --store`,
+draw/glyph_store.h) and checks the store's file with a second reader of its
+layout (reference/glyph_store.py): each glyph that the tool reports as new
+to the book is in the store under its key, with a picture of the size
+reported, the store holds nothing else, and the figures that the tool
+prints are those that the file shows. A second image read through the same
+store finds its own glyphs, a stored glyph whose metrics differ from the
+image's fails the tool, and the tool refuses a file that is not a store of
+the current format.
+
 usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
 """
 
@@ -69,6 +79,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 import epub_tool  # noqa: E402  (found through the path set just above)
 import pages_tool  # noqa: E402
 import segment_tool  # noqa: E402
+from reference import glyph_store  # noqa: E402
 from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
@@ -650,6 +661,130 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
     return broken
 
 
+def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, courier: Path) -> int:
+    """Reads a book through a glyph store with `bn-pages glyphs --store`, twice, and checks the store's file with a
+    second reader of its layout: every glyph that the tool reports as new to the book is in the store under its key,
+    with eight bytes of metrics and a picture of the size reported, and the store holds nothing else. Then reads the
+    book in a second fonts image through the same store, and checks that each image finds its own glyphs; that the
+    tool fails, and leaves the file alone, when a stored glyph's metrics differ from the image's although its record
+    is whole; and that it refuses a file that is not a store, and a store of another format. Returns how many
+    glyphs the first image's reading stored."""
+    store = work / "store.bin"
+    store.unlink(missing_ok=True)
+    arguments = (tool, "glyphs", bundle, "--fonts", image, "--device", "x4", "--store", store, "--store-kb", 256)
+    first = run(*arguments)
+    expect(first.returncode == 0, f"glyphs --store exited with {first.returncode}: {first.stderr.decode()!r}")
+    said = first.stdout.decode().splitlines()
+    image_crc = zlib.crc32(image.read_bytes())
+    faces = {}
+    for line in said:
+        face = re.fullmatch(r"face (\d+): role (\d+) style (\d+) size (\d+) glyphs \d+", line)
+        if face:
+            number = int(face.group(1))
+            faces[number] = (zlib.crc32(number.to_bytes(4, "little"), image_crc), int(face.group(4)))
+    fresh = [tuple(int(part) for part in glyph.split("."))
+             for line in said if line.startswith("page ") for glyph in line.split(" new:")[1].split()]
+    placed = sum(int(re.search(r" placed (\d+) ", line).group(1)) for line in said if line.startswith("page "))
+    expect(fresh and len(store.read_bytes()) == 256 * 1024, f"the book placed {len(fresh)} glyphs")
+    read = glyph_store.Store(store.read_bytes())
+    expect(read.groups == 8, f"a store of 256 KiB has {read.groups} groups")
+    examined = 0
+    for face, index, picture, _ in fresh:
+        font, size = faces[face]
+        found = read.find(font, index, size, 1)
+        expect(found is not None, f"glyph {index} of face {face} is not in the store")
+        value, _, steps = found
+        examined += steps
+        width, height = value[2], value[3]
+        expect(len(value) == 8 + picture and picture == (width * height * 2 + 7) // 8,
+               f"glyph {index} of face {face}: {len(value)} bytes stored for a picture of {picture}, "
+               f"{width} by {height}")
+    held = read.values()
+    expect(len(held) == len(fresh), f"the store holds {len(held)} values for {len(fresh)} glyphs")
+    filled = sum(read.records_end(number) - read.table_end for number in range(read.groups) if read.is_open(number))
+    opened = sum(read.is_open(number) for number in range(read.groups))
+    lines = [line for line in said if line.startswith("store: ")]
+    expect(lines[0].startswith(f"store: lookups {placed}, ")
+           and lines[1].startswith(f"store: stored {len(fresh)}, 0 of them")
+           and lines[1].endswith("groups erased 0, in 0 erases")
+           and lines[2].endswith("glyphs that differ from the image's 0")
+           and lines[3] == (f"store: holds {len(fresh)} glyphs in {opened} of 8 groups; their records fill "
+                            f"{filled} of {8 * (read.group_bytes - read.table_end)} bytes"),
+           f"the tool reported {lines!r}; the second reader finds {len(fresh)} glyphs in {opened} groups, "
+           f"{filled} bytes of records, for {placed} glyphs placed")
+    # The bytes that the tool reports writing: a header for each group, and a record and a slot for each glyph.
+    wrote = opened * 16 + sum(19 + len(value) + 8 for _, _, value in held)
+    writes = opened + sum(1 + (19 + len(value) + 255) // 256 for _, _, value in held)
+    expect(f"store: wrote {wrote} bytes in {writes} writes; " in lines[2],
+           f"the tool reported {lines[2]!r}, and the store's file holds {wrote} written bytes")
+
+    # Read again, the book finds every glyph, and the store's file is unchanged.
+    before = store.read_bytes()
+    again = run(*arguments)
+    expect(again.returncode == 0, f"glyphs --store exited with {again.returncode} the second time")
+    lines = [line for line in again.stdout.decode().splitlines() if line.startswith("store: ")]
+    looked = re.fullmatch(rf"store: lookups {placed}, slots examined (\d+), at most (\d+) for a lookup", lines[0])
+    expect(looked is not None and placed <= int(looked.group(1)) <= placed * int(looked.group(2))
+           and int(looked.group(2)) <= glyph_store.MOST_PROBES
+           and lines[1].startswith("store: stored 0, ") and lines[2].startswith("store: wrote 0 bytes in 0 writes;")
+           and store.read_bytes() == before,
+           f"the second reading reported {lines!r}")
+    expect(len(fresh) <= examined <= len(fresh) * glyph_store.MOST_PROBES,
+           f"the second reader examined {examined} slots for {len(fresh)} glyphs")
+
+    # Keep the same roles, styles and sizes but change the regular serif font.
+    # Both images should then hit their own glyphs on the same flash.
+    preset = work / "custom.preset"
+    preset.write_text(re.sub(r"^serif regular .*", lambda _: f"serif regular {courier / 'CourierPrime-Regular.ttf'}",
+                             (work / "faces.preset").read_text(), flags=re.MULTILINE))
+    custom = work / "custom.bnfn"
+    built = run(bn_font, "build", preset, "--out", custom)
+    expect(built.returncode == 0, f"building the second image failed: {built.stderr!r}")
+    changed = (tool, "glyphs", bundle, "--fonts", custom, "--device", "x4", "--store", store)
+    other = run(*changed)
+    expect(other.returncode == 0 and re.search(rb"store: stored [1-9]", other.stdout),
+           f"the second image did not populate the shared store: {other.stdout[-300:]!r}")
+    for trial in (arguments, changed):
+        repeated = run(*trial)
+        expect(repeated.returncode == 0 and b"store: stored 0," in repeated.stdout,
+               f"reading the shared store with {trial[4]}: {repeated.stdout[-300:]!r}")
+
+    # Swap the dimensions without changing the picture length, or alter a side
+    # movement. Recompute the CRC so the trial itself must catch the mismatch.
+    group, key, value = next(item for item in held if item[2][2] != item[2][3])
+    record = before.index(key + len(value).to_bytes(2, "little") + value, group * read.group_bytes)
+    at = record + 14
+    tail = at + len(value)
+    for field in (2, 6, 7):
+        damaged = bytearray(before)
+        if field == 2:
+            damaged[at + 2:at + 4] = value[2:4][::-1]
+        else:
+            damaged[at + field] ^= 1
+        damaged[tail:tail + 4] = zlib.crc32(damaged[record:tail]).to_bytes(4, "little")
+        store.write_bytes(damaged)
+        checked = run(*arguments)
+        expect(checked.returncode == 1 and re.search(rb"glyphs that differ from the image's [1-9]", checked.stdout)
+               and store.read_bytes() == damaged, f"the trial missed changed metrics at byte {field}")
+
+    # Neither unrelated data nor a store with another version may be reclaimed.
+    old = bytearray(before)
+    old[group * read.group_bytes + 4] = 1
+    old[group * read.group_bytes + 12] = 254
+    for contents in (b"X" * read.group_bytes, old):
+        store.write_bytes(contents)
+        refused = run(*arguments)
+        expect(refused.returncode == 1 and b"not a recognized glyph store" in refused.stderr
+               and store.read_bytes() == contents, f"unrecognized store: {refused.returncode} {refused.stderr!r}")
+
+    # A store too small for a group.
+    small = run(tool, "glyphs", bundle, "--fonts", image, "--device", "x4", "--store", work / "small.bin",
+                "--store-kb", 16)
+    expect(small.returncode == 1 and b"a glyph store needs at least 32768 bytes" in small.stderr,
+           f"a store of 16 KiB: {small.returncode} {small.stderr!r}")
+    return len(held)
+
+
 def main() -> int:
     if len(sys.argv) != 8:
         print(__doc__, file=sys.stderr)
@@ -748,6 +883,7 @@ def main() -> int:
         wrote = run(bundle_tool, "write-chapter", plain, 0, work / "plain-0.txt")
         expect(wrote.returncode == 0, f"write-chapter exited with {wrote.returncode}: {wrote.stderr.decode()!r}")
         drawn = check_image(tool, plain, image, work)
+        stored = check_store(tool, work / "serif.bundle", image, work, bn_font, courier)
 
         # A size equally near two steps rounds to the smaller, and the tool
         # reports a file that is not an image.
@@ -770,7 +906,7 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     print(f"bn-pages --fonts: {set_lines} lines set in an image's faces match a second computation, {checked} "
           f"pages match one that adds up heights, {given_up} runs set in their block's own face, {broken} lines "
-          f"ended inside a word, {drawn} pages drawn as images")
+          f"ended inside a word, {drawn} pages drawn as images, {stored} glyphs in a store that a second reader finds")
     return 0
 
 

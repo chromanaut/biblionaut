@@ -11,6 +11,7 @@ add_library(bn_draw STATIC
   src/flatten.cpp
   src/font.cpp
   src/gif.cpp
+  src/glyph_store.cpp
   src/jpeg.cpp
   src/letter.cpp
   src/marker.cpp

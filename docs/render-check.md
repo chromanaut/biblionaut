@@ -205,3 +205,4 @@ A firmware that contains FreeType must credit the FreeType Project if it is dist
 
 `bn-pages glyphs BUNDLE --fonts IMAGE` counts the glyphs that reading a book asks for, page by page ([Pages](pages.md#counting-a-books-glyphs)).
 It shows how many glyphs a device that draws its own would draw at a book's first page, at each later page, and for the whole book.
+With `--store FILE` it reads the book through a [glyph store](glyph-store.md), which keeps drawn glyphs in flash.

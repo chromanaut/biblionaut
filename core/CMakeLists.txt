@@ -13,6 +13,7 @@ add_library(bn_core STATIC
   src/input.cpp
   src/light.cpp
   src/metrics.cpp
+  src/nor_flash.cpp
   src/power.cpp
   src/region_heap.cpp
   src/slot_file.cpp

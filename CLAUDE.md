@@ -42,7 +42,7 @@ Where to start:
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
 | Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/text-caser.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/contents-index.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
-| Fonts | `docs/fonts.md`, `docs/render-check.md` |
+| Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
@@ -252,7 +252,7 @@ Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
-`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `CrashStore`, `MemoryProbe`).
+`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
 The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.

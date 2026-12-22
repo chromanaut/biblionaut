@@ -367,6 +367,10 @@ A page's line gives its chapter and its number in the chapter, its lines, the gl
 After `new:` comes each glyph that no earlier page of the book placed: its face, its number in the face, the bytes of its picture, and its character (0 for a glyph that no character of the face has).
 The lines show how many glyphs a device that drew its own glyphs would draw at each page, and how many bytes of pictures a whole book needs ([Drawing glyphs from font files on a device](render-check.md)).
 
+With `--store FILE`, the tool also looks up every glyph that it places in a glyph store, stores each one that the store lacks, and prints what that cost ([The glyph store](glyph-store.md#reading-a-book-through-a-store)).
+The keys identify each face in the exact fonts image, so different images can share a store.
+Use a new path or an existing store of the current format.
+
 ## Drawing a screen
 
 `bn-pages screen NAME --fonts IMAGE --image FILE` draws one of the reader's own screens as a device shows it, and writes it to FILE as a PNG.

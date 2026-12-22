@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,6 +23,7 @@
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 #include "reader/pagination_key.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -91,7 +91,7 @@ namespace bn::reader {
 // state of the search, and the finder logs a line that states why it could not
 // read, open or lay out a chapter.
 //
-// Start() allocates from the heap the memory for the line breaker, the
+// Start() allocates the memory for the line breaker, the
 // paragraph setter, the pager's records and the lines of the page found: about
 // 24 KB. Stop() frees it while the viewer imports a chapter.
 class PageFinder final {
@@ -153,11 +153,10 @@ class PageFinder final {
   PageFinder(const PageFinder&) = delete;
   PageFinder& operator=(const PageFinder&) = delete;
 
-  // Allocates the finder's memory from the heap. `hyphenators` holds one
-  // hyphenator for each built-in table, and must outlast the finder. Returns
-  // false if the heap does not have the memory, and then the finder finds
-  // nothing.
-  bool Start(std::span<layout::Hyphenator> hyphenators) noexcept;
+  // Allocates the finder buffers in the supplied region or on the heap.
+  // Each built-in table has a hyphenator, which must outlast the finder.
+  // On failure the finder finds nothing.
+  bool Start(std::span<layout::Hyphenator> hyphenators, WorkspaceRegion* region = nullptr) noexcept;
   // Frees that memory, closes the open chapter, and forgets the page found and
   // what was laid out ahead. Call neither a search nor Forget() until the next
   // Start().
@@ -417,14 +416,14 @@ class PageFinder final {
 
   // The paragraph setter, the pager and the memory they work in, and the lines
   // of the page found, copied from the pager's.
-  std::unique_ptr<layout::LineBreaker::Node[]> nodes_;
-  std::unique_ptr<layout::ParagraphSetter::Record[]> records_;
-  std::unique_ptr<layout::ParagraphSetter> setter_;
-  std::unique_ptr<layout::PageFromBottom::Entry[]> entries_;
-  std::unique_ptr<layout::ChapterLine[]> pagerLines_;
-  std::unique_ptr<layout::ChapterLine[]> lines_;
+  WorkspacePtr<layout::LineBreaker::Node[]> nodes_;
+  WorkspacePtr<layout::ParagraphSetter::Record[]> records_;
+  WorkspacePtr<layout::ParagraphSetter> setter_;
+  WorkspacePtr<layout::PageFromBottom::Entry[]> entries_;
+  WorkspacePtr<layout::ChapterLine[]> pagerLines_;
+  WorkspacePtr<layout::ChapterLine[]> lines_;
   std::size_t lineCount_ = 0;
-  std::unique_ptr<layout::ChapterPager> pager_;
+  WorkspacePtr<layout::ChapterPager> pager_;
   // The page found; and the page after, once its lines are copied into the
   // page found.
   layout::ChapterPage page_;

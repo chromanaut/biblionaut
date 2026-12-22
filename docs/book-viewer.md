@@ -289,7 +289,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   `PageMemory` (`reader/page_memory.h`) holds the memory that the viewer lays out and draws pages in, frees it for an import, and allocates it again afterward.
-  On a device without PSRAM, the order in which it allocates and frees decides how the heap is split up, and so which allocations succeed.
+  On a device without PSRAM, the viewer and importer reuse the [reader workspace](import-memory.md) when the shell can reserve it.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, the book is too large for the importer's memory, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
   Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
   If the card now finds an EPUB it could not find when the book opened, and the bundle was made under other import rules, the note asks the reader to reopen the book from the library so the viewer can rebuild the bundle.
@@ -798,30 +798,26 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.4 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The index of the contents](contents-index.md)).
-  For the X4's panel, the viewer allocates about 90 KB more:
-  - about 40 KB for the glyph list and a band;
-  - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
-  - 16 KB shared by drop caps, markers and small pictures among the words, including the records of those small pictures;
-  - 12 KB in which the drawer's painter fills a capital ([The page drawer](page-drawer.md));
-  - about 2.2 KB for [page pictures](page-pictures.md), plus a row buffer as wide as the page.
+  On the X4 and X3, the shell reserves 175,712 bytes of heap for the [reader workspace](import-memory.md#reader-workspace) at startup.
+  It keeps both blocks while reading text, showing pictures and browsing the library.
+  While reading, the [finder](page-finder.md) uses about 24 KB for layout and the [drawer](page-drawer.md) uses 12 KB for its painter.
+  [Page pictures](page-pictures.md) use about 4.5 KB to read pictures and about 106 KB more to make them on the X4.
+  The shelf can use about 8 KB to check a book's EPUB at the same time.
+  These buffers all fit in the reservation.
+  Outside it, the X4 uses about 40 KB for the glyph list and a band, 16 KB for drop caps, markers and small pictures among the words, and about 2.2 KB for the page's picture records plus a row as wide as the page.
+  Each built-in hyphenation table also needs about 0.5 KB for its hyphenator.
 
-  It also allocates about 0.5 KB for the hyphenator of each built-in table.
-  The viewer allocates the importer that imports a chapter or makes a book's bundle only for that job, or for the chapters it imports ahead in a row, and frees it afterward: 148 KB on a device without PSRAM, plus a small piece for the book's paths and 20 KB for the code that reads pictures' sizes ([Importing a book](book-importer.md)).
-  On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside all of the viewer's, and the application reports that to the viewer by calling `GiveUpMemoryToImport()`.
-  Before each import, the viewer then frees the memory it lays out and draws pages in: the finder's 24 KB, the painter's 12 KB and the memory for a page's pictures.
-  It keeps the glyph list and the band, so that it can still draw a note, and the 16 KB for a page's own pictures, and it allocates the importer beside them.
-  The panel may still need those buffers to read the boxes on the page shown, so the viewer frees them only while the panel is at rest.
-  If the panel is busy, or the importer does not fit even so, the viewer shows the note that it is preparing the chapter or the book at once, and waits until the panel has started that note's refresh.
-  It then frees all the memory it holds except its own object, and allocates the importer again.
-  After the import, the viewer allocates the memory it freed again, and lays out and draws the page as usual.
-  It frees its pages' memory in the same way for an import ahead, and keeps the record of the page after and the place where the chapter shown ends; it never frees all its memory for an import ahead, and imports nothing more ahead where the importer does not fit beside the panel's memory.
-  On an X4, the importer fitted beside the panel's memory for each chapter of a small test book, and for its bundle, with at least 31,824 bytes of the heap free at the importer's peak (measured on the device).
-  The heap had the same free total and the same largest free block before each import.
-  The refresh of each imported chapter's first page began 284 to 459 ms after the tour requested the page, and the viewer showed no note, since each import took under 0.2 s (measured on the device).
-  On other devices, the viewer allocates the importer beside its own memory, and frees its memory first only if that allocation fails.
-  If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
-  The shelf briefly allocates about 8 KB more each time a book is chosen, to check the book's EPUB.
-  A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
+  The application calls `GiveUpMemoryToImport()` on a device without PSRAM.
+  Once the panel stops reading the page, the viewer releases the finder, painter and picture buffers so the [importer](book-importer.md) can use the same blocks.
+  It keeps the glyph list, band and 16 KB of the page's own pictures so it can draw a note.
+  If the panel is busy or the importer does not fit, a foreground import shows a preparation note, waits for its refresh to begin, releases those remaining buffers and tries again.
+  An import ahead keeps the panel buffers and stops if the importer does not fit beside them.
+  The viewer restores the page buffers after the importer finishes or the reader cancels it.
+
+  If the reservation fails or leaves too little memory to start, the viewer returns both blocks and allocates individual buffers on the heap.
+  In that case the shelf allocates its check only while checking the EPUB, and the viewer allocates the picture buffers on demand.
+  With PSRAM the viewer uses separate allocations and first tries to keep its page buffers during an import.
+  If the importer still cannot fit after the retry, the viewer shows a note that there is not enough memory.
 - **Flash**: about 61 KB of the viewer's own code, as compiled for the device, of which the functions of the import ahead are about 4 KB; and besides that:
   - about 14 KB for its menu's lists and pages ([The book viewer's menu](book-menu.md));
   - about 12 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));

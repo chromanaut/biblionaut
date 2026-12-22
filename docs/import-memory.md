@@ -5,6 +5,36 @@ The [foreground import](foreground-import.md) and [import ahead](import-ahead.md
 The viewer passes references for each operation.
 It keeps no extra copy of the allocation state.
 
+## Reader workspace
+
+On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
+After the panel starts, `PageMemory` tries to reserve two blocks for the smaller import budget.
+On the X4 and X3 the two blocks take 114,011 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
+The device cannot supply their combined size in one block.
+If either reservation fails, the viewer releases any block it acquired and uses individual heap allocations.
+Even if both fit, there must still be room for the letters and the page's picture records.
+The picture records include a fixed buffer for the `scans.tmp` path so constructing them needs no further allocation.
+If startup fails with the workspace, the viewer stops the drawer and finder, returns the letters and both blocks, and retries once with individual allocations.
+The panel receives its pointers only after startup succeeds.
+A device with PSRAM keeps its separate page and import allocations.
+
+| Use | First block | Second block |
+| --- | --- | --- |
+| Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check |
+| Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules, character set |
+
+Each block fits the larger of its two layouts, including alignment padding.
+The page width determines how much space the decoder and scaler need.
+The panel, letters and small pictures already on the page stay outside both blocks.
+The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
+
+Each owner destroys its objects before it returns their storage.
+A region rewinds when its last owner releases it.
+A change of use fails while any owner still holds storage.
+An allocation that does not fit fails within the region.
+The [importer](book-importer.md) keeps the book's paths while adding chapters.
+If the picture-size reader cannot fit beside them, it uses the XML parser's memory after the document ends.
+
 ## Making room
 
 When the importer fits beside the viewer, both keep their buffers.
@@ -24,4 +54,5 @@ The viewer stops if any of these allocations fail.
 It loads picture buffers on demand.
 
 The `BookViewer` tests exercise both allocation paths, cancellation, sleep and a failure while restoring the drawer.
+The `ReaderWorkspace` tests also force a startup failure after reservation, reopen illustrated books and decode a new picture after each of several imports.
 [Measuring page memory on the X4](memory-transitions.md) describes the reports for each step.

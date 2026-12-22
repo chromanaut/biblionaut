@@ -30,9 +30,9 @@ namespace bn::reader {
 // too (GiveUpAll()). TakeBack() allocates again what either freed, except the
 // pictures' memory, which PagePictures allocates as it needs it.
 //
-// On a device without PSRAM, the order in which each call allocates and frees
-// decides how the heap is split up, and so which allocations succeed: a change
-// to it needs measuring on such a device.
+// The shell can lend the viewer two blocks for its page and import
+// buffers. If they leave too little room to start, the viewer returns both
+// blocks and tries again with individual heap allocations.
 class PageMemory {
  public:
   // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
@@ -46,7 +46,8 @@ class PageMemory {
   // could not be allocated.
   [[nodiscard]] bool Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                               std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
-                              std::string_view cacheFolder, std::uint32_t levels) noexcept;
+                              std::string_view cacheFolder, std::uint32_t levels,
+                              ReaderWorkspace* workspace = nullptr) noexcept;
 
   // Whether the viewer frees its memory for an import, which a device without
   // PSRAM needs; and whether it has freed some of it.
@@ -54,6 +55,8 @@ class PageMemory {
   bool GivesUp() const noexcept { return givesUp_; }
   bool Out() const noexcept { return out_; }
 #ifdef BN_TEST_PAGE_RESTORE
+  enum class StartupFailure { kNone, kLetters, kPictures };
+  void FailWithWorkspace(StartupFailure failure) noexcept { startupFailure_ = failure; }
   void FailDrawerRestore() noexcept { failDrawerRestore_ = true; }
 #endif
 
@@ -81,12 +84,14 @@ class PageMemory {
   // The panel places its own pictures from the letters.
   void UseLetters(GlyphPanel& panel) noexcept;
 
+  ReaderWorkspace* workspace_ = nullptr;
   std::unique_ptr<PagePictures> pictures_;
   std::unique_ptr<std::uint8_t[]> letters_;
   std::span<layout::Hyphenator> hyphenators_;
   bool givesUp_ = false;
   bool out_ = false;
 #ifdef BN_TEST_PAGE_RESTORE
+  StartupFailure startupFailure_ = StartupFailure::kNone;
   bool failDrawerRestore_ = false;
 #endif
   std::size_t pagesGivenUp_ = 0;

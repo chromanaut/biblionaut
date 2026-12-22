@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string_view>
 
@@ -19,6 +18,7 @@
 #include "layout/line_placer.h"
 #include "reader/glyph_panel.h"
 #include "reader/page_pictures.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -118,7 +118,7 @@ namespace bn::reader {
 // drawing and logs a line that reports this, and the viewer shows the page as
 // far as the drawer drew it.
 //
-// Start() allocates the painter's memory from the heap: about 12 KB.
+// Start() allocates the painter's memory, about 12 KB.
 class PageDrawer final : private layout::GlyphSink {
  public:
   // The most bytes of a block's text that the drawer passes the line placer in
@@ -157,9 +157,9 @@ class PageDrawer final : private layout::GlyphSink {
   PageDrawer(const PageDrawer&) = delete;
   PageDrawer& operator=(const PageDrawer&) = delete;
 
-  // Allocates the painter's memory from the heap. Returns false if the heap
-  // does not have the memory, and then the drawer draws nothing.
-  bool Start() noexcept;
+  // Allocates the painter in the supplied region or on the heap.
+  // On failure the drawer draws nothing.
+  bool Start(WorkspaceRegion* region = nullptr) noexcept;
   // Frees that memory: the drawer draws nothing until the next Start().
   void Stop() noexcept;
 
@@ -318,9 +318,9 @@ class PageDrawer final : private layout::GlyphSink {
   std::array<TextLine, 2> textLines_{};
 
   // The letter painter, and the memory it works in.
-  std::unique_ptr<std::int16_t[]> cells_;
-  std::unique_ptr<std::uint8_t[]> gray_;
-  std::unique_ptr<draw::LetterPainter> painter_;
+  WorkspacePtr<std::int16_t[]> cells_;
+  WorkspacePtr<std::uint8_t[]> gray_;
+  WorkspacePtr<draw::LetterPainter> painter_;
 };
 
 }  // namespace bn::reader

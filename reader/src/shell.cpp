@@ -6,11 +6,22 @@
 
 namespace bn::reader {
 
+namespace {
+
+// A caller that supplies a larger import budget needs separate allocations.
+bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
+  constexpr auto kSmall = epub::kBudgetWithoutPsram;
+  return budget.xmlBytes <= kSmall.xmlBytes && budget.rulesBytes <= kSmall.rulesBytes &&
+         budget.packageBytes <= kSmall.packageBytes;
+}
+
+}  // namespace
+
 Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget)
     : desk_(display, clock, fonts),
-      shelf_(storage, clock, stream),
+      shelf_(storage, clock, stream, FitsWorkspace(budget) ? &workspace_ : nullptr),
       settings_(storage, clock, stream),
       book_(desk_, shelf_, settings_, clock, storage, stream, defaultLanguage, margin, budget),
       library_(desk_, shelf_, clock, stream) {}

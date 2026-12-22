@@ -17,6 +17,7 @@
 #include "reader/library_screen.h"
 #include "reader/screen.h"
 #include "reader/settings_session.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -82,6 +83,7 @@ class Shell final : public Screen {
   bool LibrarySaveDue() const noexcept { return book_.SavingCount() && (library_.Idle() || library_.Sleeping()); }
 
   Desk desk_;
+  ReaderWorkspace workspace_;
   BookShelf shelf_;
   SettingsSession settings_;
   BookViewer book_;

@@ -1,0 +1,237 @@
+#include "reader/workspace.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <string>
+
+#include "epub/memory_budget.h"
+#include "reader/book_importer.h"
+#include "reader/book_shelf.h"
+#include "reader/card_paths.h"
+#include "reader/desk.h"
+#include "reader/page_memory.h"
+#include "reader/shelf_importer.h"
+#include "storage_fakes.h"
+#include "test_books.h"
+#include "viewer_fixture.h"
+
+namespace {
+
+using bn::reader::ArrayIn;
+using bn::reader::MakeIn;
+using bn::reader::ReaderWorkspace;
+using bn::test::viewer::Fixture;
+using Use = ReaderWorkspace::Use;
+
+struct alignas(16) Borrower {
+  explicit Borrower(unsigned& count) : destroyed(count) {}
+  Borrower(const Borrower&) = delete;
+  Borrower& operator=(const Borrower&) = delete;
+  ~Borrower() { ++destroyed; }
+  unsigned& destroyed;
+};
+
+TEST(ReaderWorkspace, WaitsForEveryOwnerAndRewindsAfterDestruction) {
+  ReaderWorkspace workspace;
+  EXPECT_FALSE(workspace.Reserve(0));
+  EXPECT_FALSE(workspace.Reserved());
+  EXPECT_FALSE(workspace.SwitchTo(Use::kPages));
+  ASSERT_TRUE(workspace.Reserve(480));
+  const auto bytes = workspace.Primary().Available();
+  unsigned destroyed = 0;
+  auto prefix = ArrayIn<std::uint8_t>(&workspace.Primary(), 3);
+  auto object = MakeIn<Borrower>(&workspace.Primary(), destroyed);
+  ASSERT_NE(object, nullptr);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(object.get()) % alignof(Borrower), 0U);
+  EXPECT_FALSE(workspace.Reserve(528));
+  EXPECT_FALSE(workspace.Unreserve());
+  EXPECT_FALSE(workspace.SwitchTo(Use::kImport));
+  prefix.reset();
+  EXPECT_LT(workspace.Primary().Available(), bytes);
+  EXPECT_EQ(destroyed, 0U);
+  object.reset();
+  EXPECT_EQ(destroyed, 1U);
+  EXPECT_EQ(workspace.Primary().Available(), bytes);
+  auto check = ArrayIn<std::byte>(&workspace.Check(), bn::reader::BookShelf::CheckBytes());
+  ASSERT_NE(check, nullptr);
+  EXPECT_FALSE(workspace.SwitchTo(Use::kImport));
+  check.reset();
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  EXPECT_EQ(workspace.Check().Available(), 0U);
+  EXPECT_FALSE(ArrayIn<std::byte>(&workspace.Check(), 1));
+  EXPECT_FALSE(ArrayIn<std::uint64_t>(&workspace.Paths(), std::numeric_limits<std::size_t>::max()));
+  EXPECT_FALSE(ArrayIn<std::byte>(&workspace.Paths(), workspace.Paths().Available() + 1));
+  auto paths = ArrayIn<std::byte>(&workspace.Paths(), workspace.Paths().Available());
+  ASSERT_NE(paths, nullptr);
+  EXPECT_FALSE(workspace.SwitchTo(Use::kPages));
+  paths.reset();
+  EXPECT_TRUE(workspace.SwitchTo(Use::kPages));
+  EXPECT_EQ(workspace.Paths().Available(), 0U);
+  ASSERT_TRUE(workspace.Unreserve());
+  EXPECT_FALSE(workspace.Reserved());
+  EXPECT_EQ(workspace.Bytes(), 0U);
+  EXPECT_EQ(workspace.Primary().Available(), 0U);
+  EXPECT_EQ(workspace.Secondary().Available(), 0U);
+  EXPECT_EQ(workspace.Check().Available(), 0U);
+  EXPECT_TRUE(workspace.Reserve(528));
+}
+
+TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
+  bn::test::FakeStorage storage;
+  for (const auto width : std::array<std::uint16_t, 4>{480, 528, 792, 800}) {
+    ReaderWorkspace workspace;
+    ASSERT_TRUE(workspace.Reserve(width));
+    const auto bytes = workspace.Bytes();
+    for (int turn = 0; turn < 3; ++turn) {
+      ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+      auto importer =
+          MakeIn<bn::reader::BookImporter>(&workspace.Primary(), storage, bn::epub::kBudgetWithoutPsram, &workspace);
+      ASSERT_NE(importer, nullptr);
+      EXPECT_TRUE(importer->HasMemory());
+      EXPECT_FALSE(workspace.SwitchTo(Use::kPages));
+      importer.reset();
+      ASSERT_TRUE(workspace.SwitchTo(Use::kPages));
+      EXPECT_EQ(workspace.Bytes(), bytes);
+    }
+  }
+}
+
+void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
+  bn::test::viewer::Fixture fixture;
+  bn::core::MemoryByteMap map(fixture.image);
+  bn::reader::Desk desk(fixture.planes, fixture.clock, map);
+  ASSERT_TRUE(desk.Start(fixture.stream, "book"));
+  ReaderWorkspace workspace;
+  const bn::layout::ReadingChoices choices{};
+  bn::reader::PageFinder finder(fixture.clock, fixture.stream, desk.fonts, desk.measure, desk.setting, choices, "en");
+  bn::reader::PageDrawer drawer(fixture.clock, fixture.stream, desk.setting, desk.measure);
+  bn::reader::PageMemory memory;
+  memory.GiveUpToImport();
+  memory.FailWithWorkspace(failure);
+  ASSERT_TRUE(memory.Allocate(desk.panel, finder, drawer, {}, fixture.storage, fixture.clock,
+                              bn::reader::kPictureCacheFolder, 4, &workspace));
+  EXPECT_FALSE(workspace.Reserved());
+  EXPECT_EQ(memory.Letters().size(), bn::reader::PageMemory::kLetterBytes);
+
+  // The shelf must use the heap too. The next restore must still succeed.
+  bn::reader::BookShelf shelf(fixture.storage, fixture.clock, fixture.stream, &workspace);
+  bn::reader::ShelfImporter importer(fixture.storage, fixture.clock, fixture.stream, shelf,
+                                     bn::epub::kBudgetWithoutPsram);
+  memory.GivePagesUp(finder, drawer);
+  ASSERT_TRUE(importer.Allocate());
+  EXPECT_FALSE(importer.End());
+  EXPECT_TRUE(memory.TakeBack(desk.panel, finder, drawer));
+  EXPECT_FALSE(workspace.Reserved());
+}
+
+TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheReservationLeavesNoRoomForLetters) {
+  CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kLetters);
+}
+
+TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheLettersFitButThePicturesDoNot) {
+  CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kPictures);
+}
+
+// Give each document a different PNG so the cache cannot hide a failure
+// to allocate the decoder again after an import.
+auto IllustratedBook(std::size_t chapters, std::size_t pictures) {
+  auto files = bn::test::BookOfManyFiles(chapters, pictures);
+  const std::string last = "p" + std::to_string(pictures - 1) + ".png";
+  for (std::size_t chapter = 0; chapter < chapters; ++chapter) {
+    auto& text = files.at(2 + chapter).contents;
+    text.replace(text.find(last), last.size(), "p" + std::to_string(chapter) + ".png");
+  }
+  const auto png = bn::test::viewer::LevelsPng(40, 30);
+  for (std::size_t i = 0; i < pictures; ++i) {
+    files.push_back({.name = "p" + std::to_string(i) + ".png", .contents = std::string(png.begin(), png.end())});
+  }
+  return bn::test::Epub(files);
+}
+
+TEST(ReaderWorkspace, KeepsPictureSizesAcrossThePathTableBoundaryAndOnReopen) {
+  // With one document the paths take 1,021 bytes, 1,027 bytes or 1,207 bytes.
+  for (const auto pictures : {169U, 170U, 200U}) {
+    SCOPED_TRACE(pictures);
+    bn::test::viewer::Fixture fixture;
+    fixture.giveUpMemory = true;
+    fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(1, pictures));
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(fixture.StateOf("book", 0), bn::epub::ChapterState::kWhole);
+    EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
+    fixture.giveUpMemory = false;
+    fixture.StartAgain();
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
+    EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
+  }
+}
+
+TEST(ReaderWorkspace, ReusesTheParserForAnotherChapterAfterReadingPictureSizes) {
+  using Importer = bn::reader::BookImporter;
+  Fixture fixture;
+  const auto path = Fixture::EpubOf("book");
+  fixture.storage.Put(path, IllustratedBook(2, 200));
+  fixture.EpubBook("book", path, 2, 1);
+  ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  auto importer = MakeIn<Importer>(&workspace.Primary(), fixture.storage, bn::epub::kBudgetWithoutPsram, &workspace);
+  ASSERT_TRUE(importer && importer->HasMemory());
+  ASSERT_TRUE(importer->OpenBook(path));
+  while (importer->Step()) {
+  }
+  ASSERT_TRUE(importer->BeginAdding(Fixture::BundleOf("book")));
+  while (importer->Step()) {
+  }
+  for (std::size_t chapter = 0; chapter < 2; ++chapter) {
+    ASSERT_TRUE(importer->BeginChapter(chapter));
+    while (importer->Step()) {
+    }
+    ASSERT_EQ(importer->CurrentState(), Importer::State::kAdding);
+    EXPECT_EQ(importer->Importer().PicturesSized(), 1U);
+    EXPECT_TRUE(importer->Parser().Memory().IsConsistent());
+    EXPECT_EQ(importer->Parser().Memory().MisuseCount(), 0U);
+  }
+  importer.reset();
+  EXPECT_TRUE(workspace.SwitchTo(Use::kPages));
+}
+
+TEST(ReaderWorkspace, LeavesTheChapterUncommittedIfEvenTheParserCannotFitTheSizer) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.budget = bn::epub::kBudgetWithoutPsram;
+  fixture.budget->xmlBytes = 20000;
+  fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(1, 200));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.StateOf("book", 0), bn::epub::ChapterState::kNotImported) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
+  fixture.budget.reset();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.StateOf("book", 0), bn::epub::ChapterState::kWhole);
+  EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
+}
+
+TEST(ReaderWorkspace, DecodesPicturesAgainAfterEachImportAndRestore) {
+  bn::test::viewer::Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(3, 200));
+  fixture.Start();
+  fixture.Settle();
+  for (std::size_t chapter = 0; chapter < 3; ++chapter) {
+    if (chapter != 0) {
+      fixture.Go(bn::core::Button::kRight);
+    }
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), chapter + 1);
+    EXPECT_TRUE(fixture.Said("book: picture " + std::to_string(chapter + 1) + " of 200, 40x30: made from a PNG"))
+        << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", chapter), bn::epub::ChapterState::kWhole);
+    EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
+  }
+}
+
+}  // namespace

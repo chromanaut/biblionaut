@@ -80,7 +80,8 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   During a listing the shelf can also keep one alternative spelling of the open name to handle a change of case.
   The library requests at most 47 names, leaving room for that spelling within 48 names.
   It allocates two names of 255 bytes as it is made, for the open book and for the name where a listing's window starts, so that it never allocates them again.
-  Checking a book's EPUB allocates about 8 KB from the heap, which the shelf frees once the check is done.
+  Checking a book's EPUB takes about 8 KB in the [reader workspace](import-memory.md) or on the heap when the workspace is unavailable.
+  The shelf returns this memory as soon as the check finishes.
 - **Flash**: about 11 KB, as compiled for the device, and about 1 KB for the file of a book's place.
 - **Bad input**: a book can do nothing worse than fail to open.
   The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.

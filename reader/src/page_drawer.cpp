@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <new>
 #include <utility>
 
 #include "draw/marker.h"
@@ -31,14 +30,14 @@ PageDrawer::PageDrawer(core::Clock& clock, core::TraceStream& stream, layout::Fa
 
 PageDrawer::~PageDrawer() = default;
 
-bool PageDrawer::Start() noexcept {
+bool PageDrawer::Start(WorkspaceRegion* region) noexcept {
   constexpr std::size_t kRows = draw::LetterPainter::kMostStripRows;
-  cells_.reset(new (std::nothrow) std::int16_t[draw::LetterPainter::CellsFor(kWidestLetter, kRows)]);
-  gray_.reset(new (std::nothrow) std::uint8_t[draw::LetterPainter::GrayFor(kWidestLetter, kRows)]);
+  cells_ = ArrayIn<std::int16_t>(region, draw::LetterPainter::CellsFor(kWidestLetter, kRows));
+  gray_ = ArrayIn<std::uint8_t>(region, draw::LetterPainter::GrayFor(kWidestLetter, kRows));
   if (cells_ && gray_) {
-    painter_.reset(new (std::nothrow)
-                       draw::LetterPainter({cells_.get(), draw::LetterPainter::CellsFor(kWidestLetter, kRows)},
-                                           {gray_.get(), draw::LetterPainter::GrayFor(kWidestLetter, kRows)}));
+    painter_ = MakeIn<draw::LetterPainter>(region,
+                                           std::span{cells_.get(), draw::LetterPainter::CellsFor(kWidestLetter, kRows)},
+                                           std::span{gray_.get(), draw::LetterPainter::GrayFor(kWidestLetter, kRows)});
   }
   return painter_ != nullptr;
 }

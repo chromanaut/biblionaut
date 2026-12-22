@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <new>
 #include <string_view>
 
 #include "core/storage.h"
@@ -54,7 +53,14 @@ void ShelfImporter::BeginBundle(std::string_view madeBy, std::uint64_t nowUs) no
 }
 
 bool ShelfImporter::Allocate() noexcept {
-  importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
+  ReaderWorkspace* workspace = shelf_.Workspace();
+  if (workspace && !workspace->Reserved()) {
+    workspace = nullptr;
+  }
+  if (workspace && !workspace->SwitchTo(ReaderWorkspace::Use::kImport)) {
+    return false;
+  }
+  importer_ = MakeIn<BookImporter>(workspace ? &workspace->Primary() : nullptr, storage_, budget_, workspace);
   if (importer_ && importer_->HasMemory()) {
     return true;
   }

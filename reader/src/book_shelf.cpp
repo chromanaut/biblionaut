@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <expected>
 #include <iterator>
-#include <new>
 #include <optional>
 
 #include "core/text.h"
@@ -68,8 +67,11 @@ struct BookShelf::EpubCheck {
   epub::ZipDirectorySum sum;
 };
 
-BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept
-    : storage_(storage), clock_(clock), stream_(stream) {
+std::size_t BookShelf::CheckBytes() noexcept { return sizeof(EpubCheck) + alignof(EpubCheck) - 1; }
+
+BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
+                     ReaderWorkspace* workspace) noexcept
+    : storage_(storage), clock_(clock), stream_(stream), workspace_(workspace) {
   from_.reserve(kLongestName);
   name_.reserve(kLongestName);
 }
@@ -421,7 +423,7 @@ bool BookShelf::BeginCheck() noexcept {
     ToMakeAgain(Remake::kOtherRules);
     return false;
   }
-  check_.reset(new (std::nothrow) EpubCheck());
+  check_ = MakeIn<EpubCheck>(workspace_ && workspace_->Reserved() ? &workspace_->Check() : nullptr);
   if (!check_) {
     stream_.SendText("book: no memory to check the EPUB of its bundle; the shelf uses the bundle as it is");
     return false;

@@ -162,9 +162,8 @@ namespace bn::reader {
 // device with PSRAM. Where the importer does not fit even so, or the panel
 // is still busy with the page shown, whose pictures are in the memory it
 // would free, the viewer shows the note at once, waits until the panel has
-// started the note's refresh, and frees all the memory it holds except its
-// own object. Either way, it allocates the memory it freed again after the
-// import.
+// started the note's refresh, and releases the panel buffers and letters
+// too. After the import it restores the page buffers.
 //
 // For a chapter that the viewer cannot import, because the EPUB is missing,
 // there is not enough free memory, or importing it failed, the viewer shows a
@@ -332,13 +331,11 @@ namespace bn::reader {
 // long as the panel waits for a refresh before it fails, so the viewer tries
 // again only when a press asks it to.
 //
-// At Start(), the viewer allocates from the heap the memory for the glyphs of a
-// page, the bands, the bytes of the page's own pictures, the finder's line
-// breaker, paragraph setter, pager's records and lines of the page found, and
-// the drawer's painter: about 92 KB for the X4's panel. It allocates what a
-// page's pictures need the first time a page needs it, and keeps it: about 4.5
-// KB to show a picture that the cache has, and about 106 KB more to make one
-// (reader/page_pictures.h).
+// On the X4 and X3, Start() tries to reserve about 172 KiB of heap for the
+// finder, painter, picture buffers and EPUB check. The importer uses those
+// same blocks between pages. The glyph list, band and page's own pictures
+// stay separate. If the reservation fails or leaves too little room to
+// start, the viewer uses individual heap allocations (docs/import-memory.md).
 class BookViewer final : public Screen, private BookMenu::Owner {
  public:
   static constexpr std::string_view kFolder = BookShelf::kFolder;

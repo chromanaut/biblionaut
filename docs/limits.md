@@ -179,6 +179,8 @@ The widest table in `corpus/`, in *The Wealth of Nations*, has ten columns, so n
 ## Pictures
 
 The viewer leaves a blank space for a picture that it does not show, except where the table says otherwise.
+To place a picture, the viewer needs its size in the chapter's directory, which holds up to 512 picture sizes.
+If a book's paths leave too little room for the size reader in the [reader workspace](import-memory.md), the importer uses the XML parser's memory after reading the document.
 
 | What | At most | Past it | Set by |
 |---|---|---|---|

@@ -3,8 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -25,6 +23,7 @@
 #include "epub/package.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -89,17 +88,11 @@ namespace bn::reader {
 // forgets the book's files. The importer does all its reading and writing of
 // the card through the storage that the caller passes.
 //
-// One task uses it. Without PSRAM it uses about 148 KB, and more with a
-// larger budget. It occupies 40 KB itself, most of it the pages through
-// which it reads and writes a book's files and its bundle. It allocates
-// 109 KB more from the heap separately, in pieces none larger than 32 KB,
-// so that the heap need provide no block larger than that: the inflater's
-// window, the parser's memory, the piece that the package reader and the
-// table of rules share, the chapter importer's working memory and the
-// memory that holds a chapter's characters. It allocates all of them when
-// it is constructed, and the book's paths, which are small, last of all.
-// The code that reads pictures' sizes needs 20 KB more, which the importer
-// also allocates separately.
+// One task uses it. With the smaller budget the importer occupies about
+// 40 KB and needs another 109 KB for its inflater, XML parser, package,
+// rules, chapter and character set. Standalone callers allocate separate
+// pieces on the heap. In the workspace the 21 KB picture-size reader
+// fits beside small path tables or reuses the finished parser's memory.
 class BookImporter {
  public:
   // What it is doing, or has open.
@@ -141,13 +134,13 @@ class BookImporter {
   static const char* FailureName(Failure failure) noexcept;
 
   // `storage` has the card; `budget` is the device's.
-  BookImporter(core::Storage& storage, const epub::MemoryBudget& budget) noexcept;
+  BookImporter(core::Storage& storage, const epub::MemoryBudget& budget, ReaderWorkspace* workspace = nullptr) noexcept;
 
   BookImporter(const BookImporter&) = delete;
   BookImporter& operator=(const BookImporter&) = delete;
   ~BookImporter() = default;
 
-  // Whether it allocated the memory it needs from the heap besides itself.
+  // Whether it allocated the memory it needs besides itself.
   // Without that memory, the caller must not use the importer.
   bool HasMemory() const noexcept {
     return window_ && !xmlMemory_.empty() && !sharedMemory_.empty() && work_ && characters_;
@@ -223,9 +216,8 @@ class BookImporter {
   // not tell a full card from any other failed write, and the caller can tell
   // the reader what to do about a full one.
   bool CardFull() const noexcept { return cardFull_; }
-  // Whether what failed was memory: the book's package needs more than the
-  // memory the package reader has, or the heap had no block for the book's
-  // paths. Trying again with the same memory fails the same way,
+  // Whether the package, paths or workspace picture-size reader ran out
+  // of memory. Trying again with the same memory fails the same way,
   // and the caller can tell the reader that the book is too large for the
   // device.
   bool OutOfMemory() const noexcept { return outOfMemory_; }
@@ -297,28 +289,28 @@ class BookImporter {
   bool Import() noexcept;
   bool Commit() noexcept;
 
-  // A piece of memory that the importer allocates from the heap separately.
-  // It allocates the larger pieces this way, apart from itself, so that the
-  // device's heap need provide no block larger than the largest of them. A
-  // piece is empty where its allocation failed, and then the caller must not
-  // use the importer (HasMemory()).
+  // A piece of memory that the importer allocates separately.
+  // Each piece comes from its assigned region or, outside the workspace,
+  // from a separate heap allocation. The caller checks HasMemory() before
+  // using the importer.
   template <std::size_t Bytes>
   struct alignas(8) Piece {
     std::array<std::uint8_t, Bytes> bytes{};
   };
   template <std::size_t Bytes>
-  static std::unique_ptr<Piece<Bytes>> Take() noexcept {
-    return std::unique_ptr<Piece<Bytes>>(new (std::nothrow) Piece<Bytes>());
+  static WorkspacePtr<Piece<Bytes>> Take(WorkspaceRegion* region) noexcept {
+    return MakeIn<Piece<Bytes>>(region);
   }
   template <std::size_t Bytes>
-  static std::span<std::uint8_t> BytesOf(const std::unique_ptr<Piece<Bytes>>& piece) noexcept {
+  static std::span<std::uint8_t> BytesOf(const WorkspacePtr<Piece<Bytes>>& piece) noexcept {
     return piece ? std::span<std::uint8_t>(piece->bytes) : std::span<std::uint8_t>();
   }
   // A piece whose size the budget sets, known only when the importer is
   // constructed. Allocates `words` to hold it, in words of eight bytes so
   // that it is aligned as a Piece is, and returns the bytes; returns none
   // where the allocation failed.
-  static std::span<std::uint8_t> TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept;
+  static std::span<std::uint8_t> TakeBytes(WorkspacePtr<std::uint64_t[]>& words, std::size_t bytes,
+                                           WorkspaceRegion* region) noexcept;
 
   core::Storage& storage_;
   State state_ = State::kNothing;
@@ -346,21 +338,22 @@ class BookImporter {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> records_{};
   epub::MemoryBudget budget_;
-  std::unique_ptr<Piece<core::Inflater::kWindowBytes>> window_;
-  std::unique_ptr<std::uint64_t[]> xmlWords_;
+  WorkspacePtr<Piece<core::Inflater::kWindowBytes>> window_;
+  WorkspacePtr<std::uint64_t[]> xmlWords_;
   std::span<std::uint8_t> xmlMemory_;
   // The piece that the package reader and the table of rules share, the
   // part of it that the table of rules uses, and the piece that holds the
   // book's paths once a bundle is open for adding chapters. Until then, the
   // package reader also has the chapter importer's piece (`work_`).
-  std::unique_ptr<std::uint64_t[]> sharedWords_;
+  WorkspacePtr<std::uint64_t[]> sharedWords_;
   std::span<std::uint8_t> sharedMemory_;
   std::span<std::uint8_t> rulesMemory_;
-  std::unique_ptr<std::uint64_t[]> pathWords_;
+  WorkspaceRegion* pathSpace_;
+  WorkspacePtr<std::uint64_t[]> pathWords_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
-  std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
-  std::unique_ptr<Piece<epub::kCharacterSetBytes>> characters_;
+  WorkspacePtr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
+  WorkspacePtr<Piece<epub::kCharacterSetBytes>> characters_;
 
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;
@@ -378,11 +371,9 @@ class BookImporter {
   // chapters are added to lists them; made when the bundle is open for
   // adding chapters.
   std::optional<epub::BundlePictures> pictures_;
-  // The code that reads the pictures' sizes: 20 KB that the importer
-  // allocates on the heap separately, so that it needs no larger a block
-  // than it must. Null if the allocation failed, and then the importer reads
-  // no sizes.
-  std::unique_ptr<draw::PictureSizes> sizer_;
+  // A sizer for the whole book. When the paths leave no room in the
+  // workspace, Import() supplies a sizer for each illustrated chapter.
+  WorkspacePtr<draw::PictureSizes> sizer_;
   epub::BookBundler bundler_;
   // The importer's own bundle and its file, and the bundle and file that it
   // uses: its own, or the caller's after BeginAddingTo().

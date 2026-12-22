@@ -486,7 +486,7 @@ std::uint32_t CommentIn(const bn::test::FakeStorage& storage, const std::string&
 
 // Leave the copy open before its first read. The comment after the scans
 // means the copy must read beyond the header.
-void StartCopy(Fixture& fixture, PagePictures& pictures) {
+void StartCopy(Fixture& fixture, PagePictures& pictures, const std::string& path = "/.picture-cache/scans.tmp") {
   const Bytes jpeg = TwinJpegWithACommentAtItsEnd(true);
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = jpeg, .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
@@ -496,7 +496,7 @@ void StartCopy(Fixture& fixture, PagePictures& pictures) {
   pictures.BeginMaking();
   for (int step = 0; step < 1000; ++step) {
     ASSERT_TRUE(pictures.Step());
-    if (OnTheCard(fixture.storage, "/.picture-cache/scans.tmp")) {
+    if (OnTheCard(fixture.storage, path)) {
       return;
     }
   }
@@ -735,11 +735,13 @@ TEST(PagePictures, LeavesTheLastFileHandleForTheCache) {
 
 TEST(PagePictures, DestructionClosesAndRemovesAnUnfinishedCopy) {
   Fixture fixture;
+  const std::string folder = "/" + std::string(bn::draw::PictureCache::kLongestFolder - 1, 'a');
+  const std::string path = folder + "/scans.tmp";
   {
-    PagePictures pictures(fixture.storage, fixture.clock, "/.picture-cache", 4, 100);
-    ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, pictures));
+    PagePictures pictures(fixture.storage, fixture.clock, folder, 4, 100);
+    ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, pictures, path));
   }
-  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  EXPECT_FALSE(OnTheCard(fixture.storage, path));
   EXPECT_EQ(fixture.storage.OpenCount(), 1);  // Only the fixture's bundle.
 }
 

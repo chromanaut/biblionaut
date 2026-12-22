@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <string_view>
 
@@ -13,6 +12,7 @@
 #include "epub/memory_budget.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -109,7 +109,7 @@ class ShelfImporter final {
   // if something else was begun.
   void BeginChapter(std::size_t chapter, std::uint64_t nowUs) noexcept;
   void BeginBundle(std::string_view madeBy, std::uint64_t nowUs) noexcept;
-  // Allocates the importer, about 150 KB of the heap and more on a device with
+  // Allocates the importer, about 150 KB plus picture sizes, and more with
   // PSRAM (docs/book-importer.md). False if there is not enough memory, and
   // then nothing stays allocated.
   [[nodiscard]] bool Allocate() noexcept;
@@ -196,7 +196,7 @@ class ShelfImporter final {
   core::TraceStream& stream_;
   BookShelf& shelf_;
   epub::MemoryBudget budget_;
-  std::unique_ptr<BookImporter> importer_;
+  WorkspacePtr<BookImporter> importer_;
 
   // What it is doing: making a bundle, and not importing a chapter; how far
   // it has progressed; the chapter, and what the bundle records of the book,

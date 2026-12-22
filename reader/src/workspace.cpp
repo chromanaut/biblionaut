@@ -1,0 +1,107 @@
+#include "reader/workspace.h"
+
+#include <algorithm>
+
+#include "reader/book_importer.h"
+#include "reader/book_shelf.h"
+#include "reader/page_drawer.h"
+#include "reader/page_finder.h"
+#include "reader/page_pictures.h"
+
+namespace bn::reader {
+namespace {
+
+// Allow padding even when the first byte of a block is unaligned.
+template <class T>
+constexpr std::size_t Room(std::size_t count = 1) noexcept {
+  return sizeof(T) * count + alignof(T) - 1;
+}
+
+constexpr std::size_t LayoutBytes() noexcept {
+  constexpr std::size_t kRows = draw::LetterPainter::kMostStripRows;
+  return Room<layout::LineBreaker::Node>(layout::LineBreaker::kUsualNodes) +
+         Room<layout::ParagraphSetter::Record>(layout::ParagraphSetter::kUsualRecords) +
+         Room<layout::PageFromBottom::Entry>(layout::PageFromBottom::kUsualEntries) +
+         2 * Room<layout::ChapterLine>(PageFinder::kMostLines) + Room<layout::ParagraphSetter>() +
+         Room<layout::ChapterPager>() +
+         Room<std::int16_t>(draw::LetterPainter::CellsFor(PageDrawer::kWidestLetter, kRows)) +
+         draw::LetterPainter::GrayFor(PageDrawer::kWidestLetter, kRows) + Room<draw::LetterPainter>();
+}
+
+std::size_t DecoderBytes(std::uint16_t width) noexcept {
+  return core::Inflater::kWindowBytes + draw::PngReader::kWindowBytes + PagePictures::RowBytesFor(width) +
+         2 * std::size_t{width} + Room<std::int16_t>(draw::Ditherer::ErrorsFor(width)) + Room<core::BlockFile>() +
+         Room<epub::ZipArchive>() + Room<epub::ZipDirectorySum>() + Room<epub::ZipEntryReader>() +
+         Room<draw::PictureMaker>();
+}
+
+constexpr auto kBudget = epub::kBudgetWithoutPsram;
+// The fixed pieces are aligned to eight bytes and their sizes round up
+// to a multiple of eight. The XML and package budgets use the same words.
+constexpr std::size_t Piece(std::size_t bytes) noexcept { return Room<std::uint64_t>((bytes + 7) / 8); }
+constexpr std::size_t kImportFirst =
+    Room<BookImporter>() + Piece(kBudget.xmlBytes) + Piece(epub::ChapterImporter::kWorkBytes);
+constexpr std::size_t kImportSecond = Piece(core::Inflater::kWindowBytes) +
+                                      Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes)) +
+                                      Piece(epub::kCharacterSetBytes);
+// Small tables share this space with the picture-size reader. For larger
+// tables the reader uses the XML parser's memory after each document.
+constexpr std::size_t kPathSpace = Piece(1024) + Room<draw::PictureSizes>();
+
+}  // namespace
+
+bool ReaderWorkspace::Reserve(std::uint16_t pageWidth) noexcept {
+  if (Reserved() || pageWidth == 0) {
+    return false;
+  }
+  const auto first = std::max(DecoderBytes(pageWidth), kImportFirst + kPathSpace);
+  const auto second =
+      std::max(LayoutBytes() + Room<std::uint32_t>(draw::Scaler::SumsFor(pageWidth)) + PagePictures::kGatherBytes +
+                   PagePictures::kBlockBytes + 2 * (alignof(std::uint32_t) - 1) + pageWidth + BookShelf::CheckBytes(),
+               kImportSecond);
+  std::unique_ptr<std::byte[]> primary(new (std::nothrow) std::byte[first]);
+  if (!primary) {
+    return false;
+  }
+  std::unique_ptr<std::byte[]> secondary(new (std::nothrow) std::byte[second]);
+  if (!secondary) {
+    return false;
+  }
+  primary_ = std::move(primary);
+  secondary_ = std::move(secondary);
+  primaryBytes_ = first;
+  secondaryBytes_ = second;
+  return SwitchTo(Use::kPages);
+}
+
+bool ReaderWorkspace::Unreserve() noexcept {
+  if (!Empty()) {
+    return false;
+  }
+  first_.memory_ = {};
+  second_.memory_ = {};
+  check_.memory_ = {};
+  paths_.memory_ = {};
+  primary_.reset();
+  secondary_.reset();
+  primaryBytes_ = 0;
+  secondaryBytes_ = 0;
+  return true;
+}
+
+bool ReaderWorkspace::SwitchTo(Use use) noexcept {
+  if (!Reserved() || !Empty()) {
+    return false;
+  }
+  const std::span<std::byte> primary(primary_.get(), primaryBytes_);
+  const std::span<std::byte> secondary(secondary_.get(), secondaryBytes_);
+  const auto split = use == Use::kPages ? primaryBytes_ : kImportFirst;
+  const auto tail = use == Use::kPages ? BookShelf::CheckBytes() : 0;
+  first_.memory_ = primary.first(split);
+  paths_.memory_ = primary.subspan(split);
+  second_.memory_ = secondary.first(secondaryBytes_ - tail);
+  check_.memory_ = secondary.last(tail);
+  return true;
+}
+
+}  // namespace bn::reader

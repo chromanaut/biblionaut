@@ -402,15 +402,17 @@ Only the packed controller program ships in the Eegoread application.
   How the touch panel reports (`config.h`, `main/boards/metalio-e-ink-4/display/metalio_touch.c`): in the page's reading orientation, 480 across and 800 down, with the three keys drawn below the page as the points (80, 900), (240, 900) and (400, 900), named Home, Next and Previous; and that the controller's interrupt is on GPIO1 and that a 10 ms low on its reset line wakes it.
   How it switches the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
   Which registers of the CX25601N charger it reads (`main/boards/common/power/cx25601n.cc`).
-  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins and its 10 MHz clock; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages and VCOM; and the border setting of a partial update.
-  The waveform tables of a full and a fast refresh, and the voltages each runs at (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
+  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages and VCOM; and the border setting of a partial update.
+  The waveform table of a full refresh, and the voltages that a full and a fast refresh run at (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
+  How long a fast refresh drives a pixel that changes, 13 frames at 50 frames a second (`epd_lut_partial.h`).
   That the gray pass uses the table and the voltages that the X4's uses (`main/display/LUT/epd_lut_4gray.h`).
 - **License**: MIT, as the repository's license file states.
   Copyright (c) 2026 CloudZao.
   The headers of the panel driver's files and of the two tables' files mark them Apache-2.0, and name no copyright holder.
 - **How it is obtained**: Nothing is downloaded or copied.
   The pins, addresses and values, and the method, are written into `hw/metalio4`, which is our own code.
-  The two tables are in `hw/metalio4/display.cpp`, and a script compared them, byte for byte, with the maker's files.
+  The table of a full refresh is in `hw/metalio4/display.cpp`, and a script compared it, byte for byte, with the maker's file.
+  The table of a fast refresh there is our own.
 - **Shipped in firmware**: Yes (as those values, those tables and that method), in the E-Ink 4's firmware.
 
 ### FreeInk, for the Metalio E-Ink 4's wiring

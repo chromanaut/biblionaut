@@ -18,20 +18,21 @@
 // hw/parts/ssd1677.h drives. This file states what that driver needs to know
 // about this panel, and sets up the SPI bus that the panel has to itself.
 //
-// The pins, the rate, the values sent while setting up the panel and the
-// waveform of a fast refresh are those of the maker's firmware for the board
-// (CloudZao/Metalio-E-INK4, see THIRD_PARTY.md). The maker's list of pins
-// gives data-or-command and reset the other way round from its code; these
-// are the code's, as FreeInk's notes on the board also have them.
+// The pins and the values sent while setting up the panel are those of the
+// maker's firmware for the board (CloudZao/Metalio-E-INK4, see
+// THIRD_PARTY.md). The maker's list of pins gives data-or-command and reset
+// the other way round from its code; these are the code's, as FreeInk's notes
+// on the board also have them.
 //
 // The panel's maker stored no waveforms in the controller: measured on a
 // device, a refresh that loads the controller's own waveform ends in 84 ms
 // and drives nothing, and the options the controller reads from its own
 // storage are all zero. So the driver sends the waveform of every refresh,
-// as the maker's firmware does. A full refresh and a fast refresh use the
-// maker's tables, and the gray pass uses the same table as the X4, at the
-// same voltages, as the maker's firmware does. The maker's firmware has no
-// shorter refresh that flashes, so a half refresh is a full refresh.
+// as the maker's firmware does. A full refresh uses the maker's table, and
+// the gray pass uses the same table as the X4, at the same voltages, as the
+// maker's firmware does. The maker's firmware has no shorter refresh that
+// flashes, so a half refresh is a full refresh. A fast refresh uses a table
+// of this file's own (kFastTable).
 
 namespace bn::hw {
 
@@ -192,25 +193,29 @@ constexpr std::array<std::uint8_t, 105> kFullTable = {
     0x22,  //
 };
 
-// The waveform of a fast refresh, which is the maker's table for a partial
-// update (main/display/LUT/epd_lut_partial.h in its firmware). A pixel that
-// changes is driven toward its new value for 13 frames, at 50 frames a
-// second. A pixel that stays black is driven for 4 more frames at the lower
-// of the two positive voltages, and a pixel that stays white is not driven.
+// How many frames a fast refresh drives a pixel that changes, at 50 frames a
+// second: as many as the maker's table for a partial update drives one
+// (main/display/LUT/epd_lut_partial.h in its firmware).
+constexpr std::uint8_t kFastFrames = 13;
+// For how many of them, the last, it drives a pixel that stays black, toward
+// black at the full voltage. Such a pixel may be one that the gray pass
+// after the last picture moved toward white, for 48 ms at the most at the
+// same voltage: the planes hold a gray pixel as black
+// (hw/include/hw/plane_panel.h), and a pixel that is not driven back stays
+// gray inside a letter of the next page. Three frames are 60 ms.
+constexpr std::uint8_t kFastBlackFrames = 3;
+
+// The waveform of a fast refresh. A pixel that changes is driven toward its
+// new value for kFastFrames frames, in two phases. A pixel that stays black
+// is driven toward black during the second phase, and a pixel that stays
+// white is not driven. The maker's table drives a pixel that stays black for
+// 4 frames after the others, at the lower of the two positive voltages. Seen
+// on a device, pages shown with that table had light spots in their letters,
+// and pages shown with this one have none.
 constexpr std::array<std::uint8_t, 105> kFastTable = {
     // The voltage for each phase: black staying black, black to white, white
     // to black, white staying white, and the common electrode.
-    0x00,
-    0xCC,
-    0x00,
-    0x00,
-    0x00,
-    0x00,
-    0x00,
-    0x00,
-    0x00,
-    0x00,  //
-    0x80,
+    0x10,
     0x00,
     0x00,
     0x00,
@@ -220,7 +225,17 @@ constexpr std::array<std::uint8_t, 105> kFastTable = {
     0x00,
     0x00,
     0x00,  //
-    0x40,
+    0xA0,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x50,
     0x00,
     0x00,
     0x00,
@@ -252,12 +267,12 @@ constexpr std::array<std::uint8_t, 105> kFastTable = {
     0x00,  //
     // How long each phase lasts, ten groups of four phases and a repeat
     // count.
-    0x0D,
-    0x00,
+    kFastFrames - kFastBlackFrames,
+    kFastBlackFrames,
     0x00,
     0x00,
     0x00,  //
-    0x04,
+    0x00,
     0x00,
     0x00,
     0x00,
@@ -339,7 +354,9 @@ constexpr Ssd1677Panel kPanel = {
     .dataNotCommand = GPIO_NUM_13,
     .reset = GPIO_NUM_18,
     .busy = GPIO_NUM_9,
-    .clockHz = 10'000'000,
+    // The fastest that the controller takes what is written to it, by its
+    // datasheet, and twice the rate of the maker's firmware.
+    .clockHz = 20'000'000,
     .mostTransferBytes = kMostTransferBytes,
     .ready = &Ready,
     .size = {.width = 800, .height = 480},

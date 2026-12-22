@@ -81,9 +81,9 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
   It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern), and a lift event there 80 ms later, or as many milliseconds later as a third field gives.
   `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
-  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 1.1 s on a T5, 1.6 s on an A4 and 1.5 s on an A4 Lite.
-- Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4` or `a4lite`.
-  The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5 and both A4 models have 8 MB ([Import memory budgets](memory-budgets.md)).
+  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 1.1 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite and 0.9 s on a Metalio E-Ink 4.
+- Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite` or `metalio4`.
+  The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5, both A4 models and the Metalio E-Ink 4 have 8 MB ([Import memory budgets](memory-budgets.md)).
 
 Each device's profile describes, in one place, which parts of that device the desktop simulates (`hw/desktop/device_profile.h`):
 
@@ -94,10 +94,12 @@ Each device's profile describes, in one place, which parts of that device the de
 - which buttons the device has, on which edges, and where along them, and whether four of them stand in a row below the page, which the reader's menu labels (`hw::HasButtonRow()`);
 - whether a touch panel lies over the panel;
 - whether the device has a front light, which on the desktop has one color, keeps the level it is set to and lights nothing (`hw::SystemLight()`);
+- whether the device has a vibration motor, which on the desktop keeps whether its buzz is on and buzzes nothing (`hw::SystemHaptics()`);
 - how much of a fonts image the device can map at once;
 - how much PSRAM its heap provides.
 
-The profile lists a button that is wired to more than one spot, as Up and Down are on a device that has them on both sides, once for each spot.
+The profile lists a button that is at more than one spot once for each spot.
+Up and Down are at two spots each on the [Metalio E-Ink 4](metalio4.md#the-keys-and-the-touch-panel): the volume keys on its case, and the Previous and Next keys drawn on the glass below its page, where the profile also places Home, which is Back.
 It is the same button whichever spot is pressed, and the window lights it at all of its spots.
 The simulated panel and the window read everything they need from the profile.
 The profile also specifies the kind of controller the panel has.
@@ -110,10 +112,12 @@ The T5's times were measured on a T5 in the book viewer.
 The [A4 and A4 Lite](eegoreada4.md#the-panel) use their own measured times with 18 frames for a fast refresh and 7 for the gray pass.
 The two passes share one power-up.
 The A4's half refresh time is an estimate from the Lite's, scaled by the ratio of their full refresh times.
+The [Metalio E-Ink 4](metalio4.md#the-panel)'s times were measured on an E-Ink 4, each from a start with the voltages off.
+Its gray pass was also measured with the voltages already on, and took 80 ms less, so the profile counts 80 ms for switching the voltages on and the rest of each measured time for the refresh.
 The buttons' positions along the edges are approximate.
 The number of grays is a property of each panel: the drawing code draws in 256 levels and dithers to as many levels as the panel shows.
-All five simulated devices show four levels.
-The X4, X3 and both A4 models reach them with a gray pass, and the T5 within a single refresh.
+All six simulated devices show four levels.
+The X4, the X3, both A4 models and the Metalio E-Ink 4 reach them with a gray pass, and the T5 within a single refresh.
 The simulated panel keeps a level for each pixel and shows the levels in the window.
 It saves its picture at one bit per pixel while it shows only black and white, and at two bits per pixel once it shows grays.
 

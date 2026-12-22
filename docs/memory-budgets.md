@@ -35,9 +35,9 @@ A device's budget depends on the memory it has, not on its name or its chip: an 
 - **On a device**, the amount is the PSRAM that the chip found at startup.
   It is zero in a build whose heap does not serve `new` from PSRAM on its own (`CONFIG_SPIRAM_USE_MALLOC`): in such a build, a request receives PSRAM only if it requests PSRAM explicitly.
   A new board with PSRAM receives the larger budget with no change to `BudgetForPsram()`, once its build configures PSRAM as the S3's build does.
-- **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5 and both A4 models ([The panel and the buttons](panel-and-buttons.md)).
+- **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5, both A4 models and the Metalio E-Ink 4 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`**, the amount is the PSRAM of the device that `BN_DEVICE` names, which the tools look up in their own table (`tools/support/device_budget.h`).
-  The T5 and both A4 models have 8 MB, and the X4, the X3 and any unknown name have none.
+  The T5, both A4 models and the Metalio E-Ink 4 have 8 MB, and the X4, the X3 and any unknown name have none.
   So `bn-bundle` rejects what that device rejects, and `bn-epub` provides its package reader with as much memory as the device's importer does, the lent memory included:
 
 ```
@@ -54,4 +54,4 @@ Without `BN_DEVICE`, each tool provides the package reader with as much memory a
 - `tests/unit/epub/memory_budget_test.cpp` checks which budget each amount of PSRAM selects, and that the larger budget is at most an eighth of the least PSRAM.
 - `tests/unit/checks/setup_test.cpp` checks that the function that sets up the import check (`CheckImport()`) gives the check the budget for the amount of PSRAM that the application's services report for the heap.
 - `tests/unit/checks/import_check_test.cpp` checks that the import check rejects a book whose package needs more memory than an importer without PSRAM has for it, and imports the same book whole under the larger budget.
-- `tests/e2e/epub_tool.py` and `tests/e2e/bundle_tool.py` check the same behavior of the tools, with `BN_DEVICE` naming an X4, an X3, a T5 or either A4 model.
+- `tests/e2e/epub_tool.py` and `tests/e2e/bundle_tool.py` check the same behavior of the tools, with `BN_DEVICE` naming an X4, an X3, a T5, either A4 model or a Metalio E-Ink 4.

@@ -353,9 +353,9 @@ def main() -> int:
         # bn-epub rejects a book whose package needs more memory than an X4
         # provides (24,576 bytes and the 26,000 that its importer lends) where
         # BN_DEVICE names an X4 or an X3, and reads it where BN_DEVICE names a
-        # T5 or either A4, is unset, or --memory allows enough. A book of 2,104
-        # chapters and 4 other files leaves 16 bytes free. One more chapter
-        # needs 24 bytes.
+        # T5, either A4 or a Metalio E-Ink 4, is unset, or --memory allows
+        # enough. A book of 2,104 chapters and 4 other files leaves 16 bytes
+        # free. One more chapter needs 24 bytes.
         package, files = novel(2104, "3.0")
         write_book(work / "all-of-an-x4.epub", "OEBPS/content.opf", package, files, None)
         result = info(tool, work / "all-of-an-x4.epub", device="x4")
@@ -365,7 +365,8 @@ def main() -> int:
         package, files = novel(2105, "3.0")
         write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True),
-                                      ("a4", (), True), ("a4lite", (), True), (None, (), True),
+                                      ("a4", (), True), ("a4lite", (), True), ("metalio4", (), True),
+                                      (None, (), True),
                                       ("x4", ("--memory", "1048576"), True)):
             result = info(tool, work / "more-than-an-x4.epub", *options, device=device)
             what = f"more-than-an-x4.epub with BN_DEVICE={device} {' '.join(options)}".rstrip()

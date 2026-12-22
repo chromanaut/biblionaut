@@ -184,7 +184,7 @@ void PrintUsage(const char* program) {
                ".biblionaut/picture-cache beside the bundle.\n"
                "\n"
                "  --device NAME       the device to draw for, one of those that the desktop\n"
-               "                      simulates: x4 (default), x3, t5, a4 or a4lite\n"
+               "                      simulates: x4 (default), x3, t5, a4, a4lite or metalio4\n"
                "  --margin N          the space around the text, in pixels (default: 8, the\n"
                "                      reader's), at most a quarter of the panel's narrower side\n"
                "  --glyphs            print each glyph placed: its position and size, its face\n"
@@ -255,6 +255,7 @@ struct Options {
   bn::tools::ImagePanel panel;
   bool touch = false;              // Whether the device has a touch panel,
   bool light = false;              // whether it has a front light,
+  bool haptics = false;            // whether it has a vibration motor,
   bool buttonRow = false;          // and whether four buttons stand below its page.
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
@@ -722,6 +723,7 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
                                        .margin = options.margin,
                                        .touch = options.touch,
                                        .light = options.light,
+                                       .haptics = options.haptics,
                                        .buttonRow = options.buttonRow};
   bn::tools::PanelImage image;
   std::string error;
@@ -1360,6 +1362,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
       .width = width, .height = height, .levels = device->levels, .cornerRadius = device->panel.cornerRadius};
   options.touch = device->touch;
   options.light = device->light;
+  options.haptics = device->haptics;
   options.buttonRow = device->buttonRow;
   options.geometry.width =
       static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);

@@ -1,7 +1,6 @@
 #include "reader/page_finder.h"
 
 #include <algorithm>
-#include <new>
 #include <string_view>
 
 #include "layout/chapter_hyphenators.h"
@@ -32,21 +31,21 @@ PageFinder::PageFinder(core::Clock& clock, core::TraceStream& stream, draw::Font
 
 PageFinder::~PageFinder() = default;
 
-bool PageFinder::Start(std::span<layout::Hyphenator> hyphenators) noexcept {
+bool PageFinder::Start(std::span<layout::Hyphenator> hyphenators, WorkspaceRegion* region) noexcept {
   hyphenators_ = hyphenators;
-  nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
-  records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
-  entries_.reset(new (std::nothrow) layout::PageFromBottom::Entry[layout::PageFromBottom::kUsualEntries]);
-  pagerLines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
-  lines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
+  nodes_ = ArrayIn<layout::LineBreaker::Node>(region, layout::LineBreaker::kUsualNodes);
+  records_ = ArrayIn<layout::ParagraphSetter::Record>(region, layout::ParagraphSetter::kUsualRecords);
+  entries_ = ArrayIn<layout::PageFromBottom::Entry>(region, layout::PageFromBottom::kUsualEntries);
+  pagerLines_ = ArrayIn<ChapterLine>(region, kMostLines);
+  lines_ = ArrayIn<ChapterLine>(region, kMostLines);
   if (nodes_ && records_ && entries_ && pagerLines_ && lines_) {
-    setter_.reset(new (std::nothrow) layout::ParagraphSetter({nodes_.get(), layout::LineBreaker::kUsualNodes},
-                                                             {records_.get(), layout::ParagraphSetter::kUsualRecords}));
+    setter_ = MakeIn<layout::ParagraphSetter>(region, std::span{nodes_.get(), layout::LineBreaker::kUsualNodes},
+                                              std::span{records_.get(), layout::ParagraphSetter::kUsualRecords});
   }
   if (setter_) {
-    pager_.reset(new (std::nothrow) layout::ChapterPager(reader_, *setter_, measure_, setting_,
-                                                         {entries_.get(), layout::PageFromBottom::kUsualEntries},
-                                                         {pagerLines_.get(), kMostLines}));
+    pager_ = MakeIn<layout::ChapterPager>(region, reader_, *setter_, measure_, setting_,
+                                          std::span{entries_.get(), layout::PageFromBottom::kUsualEntries},
+                                          std::span{pagerLines_.get(), kMostLines});
   }
   return pager_ != nullptr;
 }

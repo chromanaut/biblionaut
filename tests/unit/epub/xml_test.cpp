@@ -174,6 +174,30 @@ struct XmlFixture {
   XmlStatus status = XmlStatus::kNotStarted;
 };
 
+TEST(XmlParser, LendsMemoryOnlyAfterTheDocumentAndTakesItBackOnBegin) {
+  XmlFixture f;
+  PiecewiseSource source("<p>text</p>", 3);
+  ASSERT_EQ(f.parser.Begin(source, f.recorder), XmlStatus::kOk);
+  EXPECT_EQ(f.parser.ScratchAfterDocument(64), nullptr);
+  while (f.parser.Step()) {
+  }
+  ASSERT_TRUE(f.parser.Finished());
+  const auto offset = f.parser.ByteOffset();
+  auto* scratch = static_cast<std::uint8_t*>(f.parser.ScratchAfterDocument(24000));
+  ASSERT_NE(scratch, nullptr);
+  std::fill_n(scratch, 24000, std::uint8_t{0xff});
+  EXPECT_EQ(f.parser.ScratchAfterDocument(1), nullptr);
+  EXPECT_EQ(f.parser.ByteOffset(), offset);
+  EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
+  f.Parse("<broken>");
+  ASSERT_EQ(f.status, XmlStatus::kNotWellFormed);
+  const auto failedAt = f.parser.ByteOffset();
+  EXPECT_NE(f.parser.ScratchAfterDocument(24000), nullptr);
+  EXPECT_EQ(f.parser.ByteOffset(), failedAt);
+  f.Parse("<ok/>");
+  EXPECT_TRUE(f.parser.Finished());
+}
+
 TEST(XmlParser, ReportsElementsAttributesAndText) {
   XmlFixture f;
   const std::string events = f.Parse(R"(<?xml version="1.0" encoding="UTF-8"?>

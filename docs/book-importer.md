@@ -39,7 +39,7 @@ When the folder must grow to hold the new file, however, FatFS refuses to create
 The storage then reports `failed`, so `CardFull()` returns false, and the viewer shows its general note.
 
 When opening the book fails for memory, `OutOfMemory()` returns true.
-That is the case where the book's package needs more than the memory the package reader has (`no memory`), and where the heap has no block for the book's paths (below).
+That is the case where the book's package needs more than the memory the package reader has (`no memory`), and where there is no room for the book's paths (below).
 Trying again with the same memory fails the same way, and the [book viewer](book-viewer.md) uses `OutOfMemory()` to tell the reader that the book is too large for the device.
 
 A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
@@ -66,7 +66,7 @@ It does all its reading and writing of the card through the storage that the cal
 
 The importer occupies 40 KB on the device.
 Most of that is the pages through which it reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
-Without PSRAM, it allocates 109 KB more from the heap in separate pieces, none larger than 32 KB:
+Without PSRAM, it allocates 109 KB more in separate pieces, none larger than 32 KB:
 
 - the inflater's window (32 KB);
 - the parser's memory (24 KB);
@@ -88,13 +88,17 @@ So it copies the paths into a piece of exactly their size (`epub::BookPaths`, [I
 From then on, the importer cannot build the bundle of that book again until the caller opens the book again.
 The paths take 6 bytes for each chapter and each picture, and a bit more for each chapter: 101 bytes at the median of the books in `corpus/`, and 931 at the most (calculated).
 For a book that fills the package reader's memory without PSRAM, they take 13 KB where the book's files are all chapters, and 19 KB where nearly all are pictures.
-The importer allocates all its other pieces when it is constructed, and the paths last, so that a small allocation never splits a free block before the large pieces have their places.
-It frees the paths when it closes the book.
-On an X4 whose book viewer had freed its own memory for the import, the heap had at least 88,696 bytes free while the importer made a small book's bundle and imported three of its chapters (measured on the device).
-Before each import and after the last, the heap had the same free total and the same largest free block, so the importer's pieces leave no gaps behind them.
+In the [reader workspace](import-memory.md), the importer allocates the paths before the picture-size reader.
+Tables up to 1,024 bytes always fit alongside that reader.
+When a larger table leaves too little space, the importer constructs the reader in the XML parser's 24 KB after it finishes the document.
+The parser keeps the document's final offset and reclaims the memory when it begins the next document.
+If the workspace cannot provide the reader even then, the importer reports the memory failure and leaves the chapter uncommitted.
+The importer keeps the table across bundle changes and returns the space when it closes the book.
+Outside the workspace the importer allocates its pieces on the heap at construction and allocates the paths when it needs them.
 
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
-The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately; without it, the importer reads no sizes.
+Outside the workspace the importer allocates about 21 KB separately for the picture-size reader (`draw::PictureSizes`).
+If that allocation fails, the importer reads no sizes.
 If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
 If it cannot allocate the piece for the book's paths, opening a bundle for adding chapters fails (`the importer cannot read the book's package: no memory to keep its paths`), and `OutOfMemory()` returns true.
 

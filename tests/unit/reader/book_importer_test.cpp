@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,6 +31,7 @@ using bn::epub::ChapterState;
 using bn::epub::kBudgetWithoutPsram;
 using bn::reader::BookImporter;
 using bn::test::BookOfEveryKind;
+using bn::test::BookOfManyFiles;
 using bn::test::Epub;
 using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
@@ -269,38 +269,6 @@ TEST(BookImporter, HasThePackageForgetTheBooksFilesOnceChaptersAreAdded) {
   EXPECT_EQ(card.storage.Contents(std::string(kBundle)).size(), made);
   importer.Close();
   EXPECT_TRUE(importer.Package().Title().empty());
-}
-
-// A book of `chapters` chapters, each of which links to the last and shows
-// the last of `pictures` pictures.
-std::vector<bn::test::BookFile> BookOfManyFiles(std::size_t chapters, std::size_t pictures) {
-  std::ostringstream manifest;
-  std::ostringstream spine;
-  for (std::size_t i = 0; i < chapters; ++i) {
-    manifest << "<item id=\"c" << i << "\" href=\"c" << i << ".xhtml\" media-type=\"application/xhtml+xml\"/>";
-    spine << "<itemref idref=\"c" << i << "\"/>";
-  }
-  for (std::size_t i = 0; i < pictures; ++i) {
-    manifest << "<item id=\"p" << i << "\" href=\"p" << i << ".png\" media-type=\"image/png\"/>";
-  }
-  std::ostringstream body;
-  body << "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body><p><a href=\"c"
-       << chapters - 1 << ".xhtml\">last</a></p><p><img src=\"p" << pictures - 1
-       << ".png\" alt=\"\"/></p></body></html>";
-  std::vector<bn::test::BookFile> files;
-  files.push_back({.name = "META-INF/container.xml",
-                   .contents = "<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" version=\"1.0\">"
-                               "<rootfiles><rootfile full-path=\"p.opf\" "
-                               "media-type=\"application/oebps-package+xml\"/></rootfiles></container>"});
-  files.push_back({.name = "p.opf",
-                   .contents = "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata "
-                               "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>t</dc:title></metadata>"
-                               "<manifest>" +
-                               manifest.str() + "</manifest><spine>" + spine.str() + "</spine></package>"});
-  for (std::size_t i = 0; i < chapters; ++i) {
-    files.push_back({.name = "c" + std::to_string(i) + ".xhtml", .contents = body.str()});
-  }
-  return files;
 }
 
 TEST(BookImporter, ImportsAChapterOfABookThatFillsThePackagesMemory) {

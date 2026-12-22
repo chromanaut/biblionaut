@@ -55,6 +55,8 @@ Check the decoder warnings and the `trace_dropped` and `stream_lost` metrics.
    Record each reboot as a new run.
 
 Compare the same page and cache state after warm-up.
+With the [reader workspace](import-memory.md), the two blocks stay allocated from startup through the import and restoration.
+Releasing a buffer inside them makes room for another use of the block without increasing the heap's free total.
 Picture buffers return on demand, so compare the next illustrated page as well as `restored`.
 Investigate a shrinking largest block even if the total free recovers.
 A low-water mark can only fall during one boot.

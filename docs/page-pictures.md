@@ -96,6 +96,8 @@ Making a picture that the cache does not have allocates about 106 KB more:
 - the scaler's and the ditherer's rows for a picture as wide as the page.
 
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
+The [reader workspace](import-memory.md) reserves the buffers for both reading and making pictures alongside page layout.
+Other callers allocate the buffers on the heap.
 On a device where the importer's memory does not fit beside these buffers, the viewer has `PagePictures` free them while it imports a chapter or makes a book's bundle, and `PagePictures` allocates them again when it next needs them.
 The room for rows is enough for a 4:2:0 JPEG twice as wide as the page, and at least 16 KB: 16,384 bytes on an X4, 16,896 on an X3, 17,408 on a T5 and 22,016 on a page 684 pixels wide.
 A wider JPEG is at least as wide as the page at half its size, so the picture maker never has to read a 4:2:0 JPEG smaller than the page shows it.

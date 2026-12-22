@@ -57,8 +57,9 @@ The shell finishes the save before the library puts the panel to sleep.
 
 The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.
-On a device without PSRAM the order of those allocations matters: a small block between two large ones splits the memory that an import needs in one piece.
-So the book viewer allocates its hyphenators first, and then starts the desk and allocates the memory for its pages, with nothing between the two.
+On a device without PSRAM the viewer allocates its hyphenators first, starts the desk, then tries to reserve the two blocks of the [reader workspace](import-memory.md).
+The shell keeps those blocks while either screen is active.
+If the viewer cannot start with the reservation, it returns both blocks and tries individual allocations.
 
 ## The library
 

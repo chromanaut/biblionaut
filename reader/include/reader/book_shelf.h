@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +17,7 @@
 #include "epub/segment.h"
 #include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -56,8 +56,8 @@ namespace bn::reader {
 // the bundle as it is. The shelf then checks the EPUB: the EPUB must have the
 // length the bundle records, and its ZIP directory the checksum the bundle
 // records (epub::ZipDirectorySum). The shelf computes that checksum a step at
-// a time, in memory (about 8 KB) that it allocates from the heap for the
-// purpose and frees afterward. It does not compare when the EPUB was last
+// a time, in about 8 KB of workspace or heap storage that it releases
+// afterward. It does not compare when the EPUB was last
 // written, since a bundle built on a computer records the computer's time,
 // and one built on a device the card's. Without the memory, or where the card
 // fails to read the EPUB, the shelf accepts the bundle as it is. The shelf
@@ -94,7 +94,10 @@ class BookShelf final {
   };
 
   // `storage`, `clock` and `stream` have to outlast the shelf.
-  BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept;
+  BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
+            ReaderWorkspace* workspace = nullptr) noexcept;
+  ReaderWorkspace* Workspace() const noexcept { return workspace_; }
+  static std::size_t CheckBytes() noexcept;
   ~BookShelf();
   BookShelf(const BookShelf&) = delete;
   BookShelf& operator=(const BookShelf&) = delete;
@@ -222,8 +225,7 @@ class BookShelf final {
 
  private:
   // The code that computes the checksum of the ZIP directory of a bundle's
-  // EPUB. The shelf allocates it from the heap for the check, and
-  // frees it afterward.
+  // EPUB. The shelf holds it only for the duration of the check.
   struct EpubCheck;
 
   // The path where the shelf saves the open book's place.
@@ -284,7 +286,8 @@ class BookShelf final {
   bool opening_ = false;
   Remake remake_ = Remake::kNo;
   epub::BundleStatus unusable_ = epub::BundleStatus::kOk;
-  std::unique_ptr<EpubCheck> check_;
+  ReaderWorkspace* workspace_;
+  WorkspacePtr<EpubCheck> check_;
   bool checked_ = false;
   // The bundle's tables: whether, since the book was last chosen, the shelf
   // has found each of them to match its checksum, and which one it is

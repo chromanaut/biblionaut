@@ -205,6 +205,8 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
 - **Its size in pixels**, as its file records it.
   After the importer finishes the document, it reads the size of each of the book's pictures that the chapter shows, up to the 512 that the chapter's directory has room for, and records the size in the directory.
   The caller's `BookPictures` opens each picture's file, and the `core::PictureSizer` that the caller passes reads its size.
+  A caller that passes no sizer to `Begin()` can supply one with `UsePictureSizer()` when `NeedsPictureSizer()` first returns true.
+  At that point parsing has ended and the next step would skip the sizes without a sizer.
   `BundlePictures` opens the file where the bundle's table of pictures locates it, and `draw::PictureSizes` reads its size ([Pictures](pictures.md#a-pictures-size)).
   A picture whose file cannot be opened, whose size cannot be read, or which is wider or taller than 65,535 pixels, has no size in the directory.
   The importer reads sizes for a chapter that was cut short just as for a whole one.

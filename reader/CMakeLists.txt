@@ -43,6 +43,7 @@ add_library(bn_reader STATIC
   src/page_finder.cpp
   src/page_history.cpp
   src/page_memory.cpp
+  src/workspace.cpp
   src/page_pictures.cpp
   src/page_preparation.cpp
   src/page_route.cpp

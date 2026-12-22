@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <new>
 #include <type_traits>
 
 #include "core/inflate.h"
@@ -14,10 +13,6 @@ namespace bn::reader {
 
 namespace {
 
-// The cache gathers its sectors into reads and writes of this size.
-constexpr std::size_t kGatherBytes = 4096;
-// PagePictures reads the EPUB through a block of this size.
-constexpr std::size_t kBlockBytes = 4096;
 // PagePictures copies the record of an own picture in and out of the page's
 // own bytes.
 static_assert(std::is_trivially_copyable_v<PagePictures::OwnPicture>);
@@ -29,14 +24,19 @@ constexpr std::uint32_t kBandRows = GlyphPanel::kBandRows;
 }  // namespace
 
 PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::string_view cacheFolder,
-                           std::uint32_t levels, std::uint16_t pageWidth) noexcept
+                           std::uint32_t levels, std::uint16_t pageWidth, ReaderWorkspace* workspace) noexcept
     : storage_(storage),
       clock_(clock),
       levels_(levels),
       pageWidth_(pageWidth),
+      workspace_(workspace),
       cache_(storage, cacheFolder),
-      scansPath_(std::string(cacheFolder) + "/scans.tmp"),
       keptSink_(*this) {
+  if (cacheFolder.size() <= draw::PictureCache::kLongestFolder) {
+    const auto suffix = std::copy(cacheFolder.begin(), cacheFolder.end(), scansPathBytes_.begin());
+    std::copy(kScansSuffix.begin(), kScansSuffix.end(), suffix);
+    scansPath_ = {scansPathBytes_.data(), cacheFolder.size() + kScansSuffix.size()};
+  }
   // A panel of one level shows no ink at all.
   const std::uint32_t top = levels_ > 1 ? levels_ - 1 : 0;
   for (std::uint32_t level = 0; level < inkOf_.size() && top != 0; ++level) {
@@ -177,8 +177,9 @@ bool PagePictures::ReadingMemory() noexcept {
   if (gather_) {
     return true;
   }
-  kept_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
-  gather_.reset(new (std::nothrow) std::uint8_t[kGatherBytes]);
+  auto* buffers = workspace_ ? &workspace_->Secondary() : nullptr;
+  kept_ = ArrayIn<std::uint8_t>(buffers, pageWidth_);
+  gather_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kGatherBytes);
   if (!kept_ || !gather_) {
     kept_.reset();
     gather_.reset();
@@ -192,23 +193,24 @@ bool PagePictures::MakingMemory() noexcept {
   if (maker_) {
     return true;
   }
-  // Allocates the largest first, while the heap has the most room in one block.
-  zipWindow_.reset(new (std::nothrow) std::uint8_t[core::Inflater::kWindowBytes]);
-  pictureWindow_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
+  auto* region = workspace_ ? &workspace_->Primary() : nullptr;
+  auto* buffers = workspace_ ? &workspace_->Secondary() : nullptr;
+  zipWindow_ = ArrayIn<std::uint8_t>(region, core::Inflater::kWindowBytes);
+  pictureWindow_ = ArrayIn<std::uint8_t>(region, draw::PngReader::kWindowBytes);
   const std::size_t rowBytes = RowBytesFor(pageWidth_);
-  rows_.reset(new (std::nothrow) std::uint8_t[rowBytes]);
-  block_.reset(new (std::nothrow) std::uint8_t[kBlockBytes]);
+  rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
+  block_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kBlockBytes);
   const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
   const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
-  sums_.reset(new (std::nothrow) std::uint32_t[sums]);
-  scaled_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
-  row_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
-  errors_.reset(new (std::nothrow) std::int16_t[errors]);
+  sums_ = ArrayIn<std::uint32_t>(buffers, sums);
+  scaled_ = ArrayIn<std::uint8_t>(region, pageWidth_);
+  row_ = ArrayIn<std::uint8_t>(region, pageWidth_);
+  errors_ = ArrayIn<std::int16_t>(region, errors);
   if (zipWindow_ && pictureWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
-    epubFile_.reset(new (std::nothrow) core::BlockFile({block_.get(), kBlockBytes}));
-    archive_.reset(new (std::nothrow) epub::ZipArchive());
-    sum_.reset(new (std::nothrow) epub::ZipDirectorySum());
-    entry_.reset(new (std::nothrow) epub::ZipEntryReader({zipWindow_.get(), core::Inflater::kWindowBytes}));
+    epubFile_ = MakeIn<core::BlockFile>(region, std::span{block_.get(), kBlockBytes});
+    archive_ = MakeIn<epub::ZipArchive>(region);
+    sum_ = MakeIn<epub::ZipDirectorySum>(region);
+    entry_ = MakeIn<epub::ZipEntryReader>(region, std::span{zipWindow_.get(), core::Inflater::kWindowBytes});
     const draw::PictureMaker::Memory memory{
         .window = {pictureWindow_.get(), draw::PngReader::kWindowBytes},
         .rows = {rows_.get(), rowBytes},
@@ -217,7 +219,7 @@ bool PagePictures::MakingMemory() noexcept {
         .row = {row_.get(), pageWidth_},
         .errors = {errors_.get(), errors},
     };
-    maker_.reset(new (std::nothrow) draw::PictureMaker(memory, &clock_));
+    maker_ = MakeIn<draw::PictureMaker>(region, memory, &clock_);
   }
   if (!epubFile_ || !archive_ || !sum_ || !entry_ || !maker_) {
     // All of it, or none: frees whatever was allocated.
@@ -532,7 +534,8 @@ void PagePictures::MakeStep() noexcept {
 }
 
 bool PagePictures::BeginCopy() noexcept {
-  if (storage_.Open(scansPath_, core::OpenMode::kCreate, scansFile_) != core::StorageStatus::kOk) {
+  if (scansPath_.empty() ||
+      storage_.Open(scansPath_, core::OpenMode::kCreate, scansFile_) != core::StorageStatus::kOk) {
     scansFile_ = core::kNoFile;
     return false;
   }

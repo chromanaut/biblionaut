@@ -261,6 +261,12 @@ class XmlParser {
   // (its XML_Error); 0 otherwise.
   int ErrorCode() const noexcept { return errorCode_; }
 
+  // After the document finishes or fails, free expat and lend the caller
+  // one piece of the parser's heap until the next Begin() or destruction.
+  // The position and status stay available. Returns null during parsing,
+  // after a previous loan or if the piece does not fit.
+  [[nodiscard]] void* ScratchAfterDocument(std::size_t bytes) noexcept;
+
   // The parser's memory: how much it has used, and whether it ran out.
   const core::RegionHeap& Memory() const noexcept { return heap_; }
 

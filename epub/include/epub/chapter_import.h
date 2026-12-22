@@ -412,6 +412,18 @@ class ChapterImporter final : private XmlHandler {
   [[nodiscard]] bool Step() noexcept;
   ImportStatus Status() const noexcept { return status_; }
 
+  // A caller that passed no sizer can supply one once the document has
+  // ended, before the next Step() would skip its pictures. The sizer can
+  // then use the parser's scratch memory until the next document.
+  bool NeedsPictureSizer() const noexcept {
+    return stage_ == Stage::kSizes && pictures_ != nullptr && sizer_ == nullptr && writer_.Pictures() != 0;
+  }
+  void UsePictureSizer(core::PictureSizer& sizer) noexcept {
+    if (NeedsPictureSizer()) {
+      sizer_ = &sizer;
+    }
+  }
+
   // The chapter's record, for the caller to commit: whole, cut short or
   // refused, with the reason.
   const BundleChapter& Chapter() const noexcept { return chapter_; }

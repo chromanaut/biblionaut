@@ -103,7 +103,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
 ## Its limits
 
 - **Memory**: the finder occupies about 6 KB on the device, as part of the viewer, most of it the 4 KB page that a chapter is read through.
-  It allocates about 24 KB from the heap at `Start()`: the line breaker's nodes, the paragraph setter's records, the pager's entries, and records for 128 lines twice, once for the pager and once for the page found.
+  It allocates about 24 KB in the [reader workspace](import-memory.md) or on the heap at `Start()`: the line breaker's nodes, the paragraph setter's records, the pager's entries, and records for 128 lines twice, once for the pager and once for the page found.
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
   `Stop()` also closes the open chapter and forgets what was laid out ahead, so the viewer keeps what it needs of the page after itself (`AheadPage()`), and of the chapter's end, before it stops the finder for an import ahead.
   `HasOpen()` tells the viewer whether the finder has a chapter open, which is never the case between `Stop()` and the next search.

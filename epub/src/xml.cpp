@@ -298,6 +298,15 @@ XmlStatus XmlParser::Parse(core::ByteSource& source, XmlHandler& handler) noexce
   return status_;
 }
 
+void* XmlParser::ScratchAfterDocument(std::size_t bytes) noexcept {
+  if (parser_ == nullptr || inHandler_ || (!finished_ && status_ == XmlStatus::kOk)) {
+    return nullptr;
+  }
+  End();
+  heap_.Reset();
+  return heap_.Allocate(bytes);
+}
+
 void XmlParser::Stop() noexcept {
   if (parser_ == nullptr || finished_ || status_ != XmlStatus::kOk) {
     return;

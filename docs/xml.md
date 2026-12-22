@@ -22,6 +22,9 @@
   No other caller sets one.
 - **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
   Neither the parser nor expat allocates anything from the general heap.
+  After a document ends or fails, `ScratchAfterDocument()` can free expat and lend the caller one allocation until the next `Begin()` or the parser's destruction.
+  This resets the heap's per-document counters and preserves the parser's status, line and byte offset.
+  The [book importer](book-importer.md) uses this space to read picture sizes when the book's paths fill the usual space.
   That heap checks every piece that expat frees or resizes by walking its own records to that piece.
   So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
   A check walks past 17 pieces on average.

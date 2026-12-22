@@ -1,9 +1,11 @@
 #include "reader/book_importer.h"
 
 #include <algorithm>
-#include <memory>
-#include <new>
+#include <new>  // IWYU pragma: keep (placement new)
 #include <span>
+#include <type_traits>
+
+#include "core/region_heap.h"
 
 namespace bn::reader {
 
@@ -52,31 +54,36 @@ const char* BookImporter::FailureName(Failure failure) noexcept {
   return "unknown";
 }
 
-std::span<std::uint8_t> BookImporter::TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept {
-  const std::size_t count = (bytes + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
-  words.reset(new (std::nothrow) std::uint64_t[count]());
+std::span<std::uint8_t> BookImporter::TakeBytes(WorkspacePtr<std::uint64_t[]>& words, std::size_t bytes,
+                                                WorkspaceRegion* region) noexcept {
+  const std::size_t count = bytes / sizeof(std::uint64_t) + (bytes % sizeof(std::uint64_t) != 0 ? 1U : 0U);
+  words = ArrayIn<std::uint64_t>(region, count);
   if (!words) {
     return {};
   }
+  std::fill_n(words.get(), count, std::uint64_t{});
   return {reinterpret_cast<std::uint8_t*>(words.get()), bytes};
 }
 
-BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& budget) noexcept
+BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& budget,
+                           ReaderWorkspace* workspace) noexcept
     : storage_(storage),
       budget_(budget),
-      window_(Take<core::Inflater::kWindowBytes>()),
-      xmlMemory_(TakeBytes(xmlWords_, budget.xmlBytes)),
-      sharedMemory_(TakeBytes(sharedWords_, std::max(budget.packageBytes, budget.rulesBytes))),
+      window_(Take<core::Inflater::kWindowBytes>(workspace ? &workspace->Secondary() : nullptr)),
+      xmlMemory_(TakeBytes(xmlWords_, budget.xmlBytes, workspace ? &workspace->Primary() : nullptr)),
+      sharedMemory_(TakeBytes(sharedWords_, std::max(budget.packageBytes, budget.rulesBytes),
+                              workspace ? &workspace->Secondary() : nullptr)),
       rulesMemory_(sharedMemory_.first(std::min(budget.rulesBytes, sharedMemory_.size()))),
-      work_(Take<epub::ChapterImporter::kWorkBytes>()),
-      characters_(Take<epub::kCharacterSetBytes>()),
+      pathSpace_(workspace ? &workspace->Paths() : nullptr),
+      work_(Take<epub::ChapterImporter::kWorkBytes>(workspace ? &workspace->Primary() : nullptr)),
+      characters_(Take<epub::kCharacterSetBytes>(workspace ? &workspace->Secondary() : nullptr)),
       directoryFile_(directoryBuffer_),
       entriesFile_(entriesBuffer_),
       entryReader_(BytesOf(window_)),
       files_(archive_, entriesFile_, entryReader_),
       xml_(xmlMemory_),
       package_(sharedMemory_, BytesOf(work_)),
-      sizer_(new (std::nothrow) draw::PictureSizes()),
+      sizer_(workspace ? WorkspacePtr<draw::PictureSizes>{} : MakeIn<draw::PictureSizes>(nullptr)),
       bundler_(page_, records_),
       bundleFile_(bundleBuffer_),
       bundle_(page_),
@@ -183,7 +190,7 @@ bool BookImporter::KeepPaths() noexcept {
   if (pathWords_) {
     return true;  // Kept since another bundle of the book was open for adding.
   }
-  const std::span<std::uint8_t> kept = TakeBytes(pathWords_, epub::BookPaths::BytesFor(package_));
+  const std::span<std::uint8_t> kept = TakeBytes(pathWords_, epub::BookPaths::BytesFor(package_), pathSpace_);
   if (kept.empty() || !paths_.Take(package_, kept)) {
     pathWords_.reset();
     Fail(Failure::kPackage, "no memory to keep its paths");
@@ -194,6 +201,9 @@ bool BookImporter::KeepPaths() noexcept {
   // again whenever it opens a bundle (DocumentSheets::BeginBook()), before
   // any chapter uses it. It also wrote over the chapter importer's memory, of
   // which every chapter begins with nothing (ChapterImporter::Begin()).
+  if (pathSpace_) {
+    sizer_ = MakeIn<draw::PictureSizes>(pathSpace_);
+  }
   package_.ForgetFiles();
   return true;
 }
@@ -366,6 +376,21 @@ std::uint32_t BookImporter::FailedReads() const noexcept {
 }
 
 bool BookImporter::Import() noexcept {
+  if (pathSpace_ && importer_.NeedsPictureSizer()) {
+    // A large table of paths can occupy the usual place of the sizer.
+    // The parser has finished the document and needs only its saved offset.
+    // Beginning another document reclaims the scratch space in one step.
+    static_assert(std::is_trivially_destructible_v<draw::PictureSizes>);
+    static_assert(alignof(draw::PictureSizes) <= core::RegionHeap::kAlignment);
+    static_assert(sizeof(draw::PictureSizes) + core::RegionHeap::kOverhead <= epub::kBudgetWithoutPsram.xmlBytes);
+    void* const scratch = xml_.ScratchAfterDocument(sizeof(draw::PictureSizes));
+    if (!scratch) {
+      Fail(Failure::kNotImported, "no memory to read picture sizes");
+      outOfMemory_ = true;
+      return false;
+    }
+    importer_.UsePictureSizer(*::new (scratch) draw::PictureSizes());
+  }
   const bool more = importer_.Step();
   if (const std::uint32_t failed = FailedReads(); failed != failedReads_) {
     // The card failed a read, so what the chapter importer has made of the
@@ -468,6 +493,9 @@ void BookImporter::Close() noexcept {
   // chapter importer's again, and the paths of this one are freed.
   package_.UseMemory(sharedMemory_, BytesOf(work_));
   paths_.Clear();
+  if (pathSpace_) {
+    sizer_.reset();
+  }
   pathWords_.reset();
   bookOpen_ = false;
   state_ = State::kNothing;

@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,6 +19,7 @@
 #include "epub/bundle.h"
 #include "epub/zip.h"
 #include "reader/glyph_panel.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -91,8 +91,8 @@ namespace bn::reader {
 // 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
 // also holds a GIF's decoding tables), 16 KB or more for the rows of a
 // picture as it is read (RowBytesFor()), the picture maker's 13.6 KB, and the
-// scaler's and the ditherer's rows. PagePictures allocates each from the heap
-// the first time it needs it, and keeps it.
+// scaler's and the ditherer's rows. PagePictures allocates these on demand
+// in the supplied workspace or on the heap.
 //
 // Nothing here waits. The caller begins making the page's pictures
 // (BeginMaking()) and continues a step at a time (Step()). A step is one
@@ -161,7 +161,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // `storage` is the card, `cacheFolder` where the cache keeps pictures,
   // `levels` the panel's. All outlast this.
   PagePictures(core::Storage& storage, core::Clock& clock, std::string_view cacheFolder, std::uint32_t levels,
-               std::uint16_t pageWidth) noexcept;
+               std::uint16_t pageWidth, ReaderWorkspace* workspace = nullptr) noexcept;
+  static constexpr std::size_t kGatherBytes = 4096;
+  static constexpr std::size_t kBlockBytes = 4096;
 
   PagePictures(const PagePictures&) = delete;
   PagePictures& operator=(const PagePictures&) = delete;
@@ -176,7 +178,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   // Clears the page's pictures, and abandons whatever was being made or read.
   void Clear() noexcept;
-  // Frees the heap buffers and closes the EPUB. The next picture that needs
+  // Releases the buffers and closes the EPUB. The next picture that needs
   // them allocates them again and checks the EPUB again. Clears the page
   // unless the caller keeps its own bytes and the page has only completed
   // own pictures, whose records the viewer can still report.
@@ -381,10 +383,14 @@ class PagePictures final : public GlyphPanel::PictureRows {
   core::Clock& clock_;
   std::uint32_t levels_;
   std::uint16_t pageWidth_;
+  ReaderWorkspace* workspace_;
   draw::PictureCache cache_;
   // The file that holds a copy of the progressive JPEG being made, while it
   // is open, and how much of the copy is written and how much waits in memory.
-  std::string scansPath_;
+  // Keep the path in this allocation so a failed startup can retry on the heap.
+  static constexpr std::string_view kScansSuffix = "/scans.tmp";
+  std::array<char, draw::PictureCache::kLongestFolder + kScansSuffix.size()> scansPathBytes_{};
+  std::string_view scansPath_;
   core::FileHandle scansFile_ = core::kNoFile;
   std::optional<core::FileByteStore> scansStore_;
   std::uint32_t copied_ = 0;
@@ -424,22 +430,22 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t nextRow_ = 0;
 
   // For reading: the cache's sectors, and a row as the cache stores it.
-  std::unique_ptr<std::uint8_t[]> gather_;
-  std::unique_ptr<std::uint8_t[]> kept_;
+  WorkspacePtr<std::uint8_t[]> gather_;
+  WorkspacePtr<std::uint8_t[]> kept_;
   // For making.
-  std::unique_ptr<std::uint8_t[]> block_;
-  std::unique_ptr<std::uint8_t[]> zipWindow_;
-  std::unique_ptr<std::uint8_t[]> pictureWindow_;
-  std::unique_ptr<std::uint8_t[]> rows_;
-  std::unique_ptr<std::uint32_t[]> sums_;
-  std::unique_ptr<std::uint8_t[]> scaled_;
-  std::unique_ptr<std::uint8_t[]> row_;
-  std::unique_ptr<std::int16_t[]> errors_;
-  std::unique_ptr<core::BlockFile> epubFile_;
-  std::unique_ptr<epub::ZipArchive> archive_;
-  std::unique_ptr<epub::ZipDirectorySum> sum_;
-  std::unique_ptr<epub::ZipEntryReader> entry_;
-  std::unique_ptr<draw::PictureMaker> maker_;
+  WorkspacePtr<std::uint8_t[]> block_;
+  WorkspacePtr<std::uint8_t[]> zipWindow_;
+  WorkspacePtr<std::uint8_t[]> pictureWindow_;
+  WorkspacePtr<std::uint8_t[]> rows_;
+  WorkspacePtr<std::uint32_t[]> sums_;
+  WorkspacePtr<std::uint8_t[]> scaled_;
+  WorkspacePtr<std::uint8_t[]> row_;
+  WorkspacePtr<std::int16_t[]> errors_;
+  WorkspacePtr<core::BlockFile> epubFile_;
+  WorkspacePtr<epub::ZipArchive> archive_;
+  WorkspacePtr<epub::ZipDirectorySum> sum_;
+  WorkspacePtr<epub::ZipEntryReader> entry_;
+  WorkspacePtr<draw::PictureMaker> maker_;
   Kept keptSink_;
 };
 

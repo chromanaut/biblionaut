@@ -18,17 +18,52 @@ namespace bn::reader {
 
 bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                           std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
-                          std::string_view cacheFolder, std::uint32_t levels) noexcept {
+                          std::string_view cacheFolder, std::uint32_t levels, ReaderWorkspace* workspace) noexcept {
   hyphenators_ = hyphenators;
-  const bool finderStarted = finder.Start(hyphenators_);
-  const bool drawerStarted = drawer.Start();
-  letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-  UseLetters(panel);
-  pictures_.reset(new (std::nothrow) PagePictures(storage, clock, cacheFolder, levels, panel.PageWidth()));
-  if (pictures_) {
-    panel.UsePictureRows(pictures_.get());
+  const auto start = [&]() {
+    auto* layout = workspace_ ? &workspace_->Secondary() : nullptr;
+    if (!finder.Start(hyphenators_, layout) || !drawer.Start(layout)) {
+      return false;
+    }
+#ifdef BN_TEST_PAGE_RESTORE
+    if (workspace_ && startupFailure_ == StartupFailure::kLetters) {
+      return false;
+    }
+#endif
+    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+    if (!letters_) {
+      return false;
+    }
+#ifdef BN_TEST_PAGE_RESTORE
+    if (workspace_ && startupFailure_ == StartupFailure::kPictures) {
+      return false;
+    }
+#endif
+    pictures_.reset(new (std::nothrow)
+                        PagePictures(storage, clock, cacheFolder, levels, panel.PageWidth(), workspace_));
+    return pictures_ != nullptr;
+  };
+
+  if (givesUp_ && workspace && workspace->Reserve(panel.PageWidth())) {
+    workspace_ = workspace;
+    if (!start()) {
+      // The blocks can fit yet leave no room for the letters or page pictures.
+      // Return every borrower before the heap can reuse either block.
+      drawer.Stop();
+      finder.Stop();
+      letters_.reset();
+      if (!workspace_->Unreserve()) {
+        return false;
+      }
+      workspace_ = nullptr;
+    }
   }
-  return finderStarted && drawerStarted && letters_ && pictures_;
+  if (!workspace_ && !start()) {
+    return false;
+  }
+  UseLetters(panel);
+  panel.UsePictureRows(pictures_.get());
+  return true;
 }
 
 void PageMemory::GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept {
@@ -50,6 +85,9 @@ void PageMemory::GiveUpAll(GlyphPanel& panel, PageFinder& finder, PageDrawer& dr
 }
 
 bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept {
+  if (workspace_ && !workspace_->SwitchTo(ReaderWorkspace::Use::kPages)) {
+    return false;
+  }
   out_ = false;
   // The letters and the list first, from the memory that the importer used, as
   // at the viewer's Start(), where the viewer freed them.
@@ -58,7 +96,7 @@ bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
     UseLetters(panel);
   }
   const bool panelBack = panel.TakeMemoryBack();
-  const bool finderStarted = finder.Start(hyphenators_);
+  const bool finderStarted = finder.Start(hyphenators_, workspace_ ? &workspace_->Secondary() : nullptr);
 #ifdef BN_TEST_PAGE_RESTORE
   // Leave the drawer stopped to simulate a partial restoration without
   // exhausting the host heap or changing any other allocation.
@@ -66,7 +104,7 @@ bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
     return false;
   }
 #endif
-  const bool drawerStarted = drawer.Start();
+  const bool drawerStarted = drawer.Start(workspace_ ? &workspace_->Secondary() : nullptr);
   return letters_ && panelBack && finderStarted && drawerStarted;
 }
 

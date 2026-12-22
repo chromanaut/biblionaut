@@ -88,7 +88,8 @@ How much less the board draws from its battery with the rail off has not been me
 
 The panel is 800 by 480 at 235 pixels to the inch, on an SSD1677 controller.
 The X4's panel has the same controller, and one driver drives both (`hw/parts/ssd1677.h`, [The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
-`hw/metalio4/display.cpp` states what the driver needs to know about this panel, and sets up the SPI bus that the panel has to itself, at 10 MHz, as the maker's firmware does.
+`hw/metalio4/display.cpp` states what the driver needs to know about this panel, and sets up the SPI bus that the panel has to itself.
+The bus runs at 20 MHz, the fastest that the controller's datasheet allows for writing and twice the rate of the maker's firmware.
 The maker's list of pins gives data-or-command and reset the other way round from its code.
 The firmware uses the code's, GPIO13 and GPIO18, and with them the controller takes what the driver writes and returns it when read.
 The panel's rows run across the device, turned a quarter-turn counterclockwise from the way a book is read on it, as the X4's do.
@@ -100,12 +101,17 @@ So the driver sends the waveform of every refresh, with the voltages to run it a
 - A full refresh uses the maker's table for a full update.
   It drives every pixel to the opposite of its new value and then to its new value, for 20 frames each at 50 frames a second.
 - A half refresh is the same refresh: the maker's firmware has no shorter one that flashes.
-- A fast refresh uses the maker's table for a partial update, which drives a pixel that changes for 13 frames.
+- A fast refresh uses a table of the port's own.
+  It drives a pixel that changes for 13 frames, as the maker's table for a partial update does, and does not drive a pixel that stays white.
+  It drives a pixel that stays black toward black for the last 3 of those frames, at the full voltage.
+  The planes hold a gray pixel as black, so a pixel that the gray pass of the page before moved toward white counts as one that stays black, and those 3 frames drive it back.
+  The maker's table drives a pixel that stays black for 4 frames after the others, at a lower voltage.
+  Seen on a device, letters had light spots with the maker's table and none with this one.
 - The gray pass uses the X4's table at the X4's voltages, which is also what the maker's firmware uses ([Grays](panel-and-buttons.md#grays)).
 
 As it sets the panel up, the driver also sends the display options that the maker's firmware sends.
 They make the controller swap the roles of its two planes after every fast refresh, which the X4's controller does by itself.
-With them, the [plane check](panel-and-buttons.md#the-panels-two-planes) on a device found both planes as `hw::PlanePanel` expects after every full, half and fast refresh and after every switch-off.
+With them, the [plane check](panel-and-buttons.md#the-panels-two-planes) on a device found both planes as `hw::PlanePanel` expects after every full, half and fast refresh and after every switch-off, also with the bus at 20 MHz.
 Without them, a fast refresh left the old-image plane with the picture before the one shown.
 
 Measured on a device, each starting with the drive voltages off:
@@ -113,14 +119,15 @@ Measured on a device, each starting with the drive voltages off:
 | What | Time |
 |---|---|
 | Starting the panel | 71 ms |
-| Writing one plane, as whole rows | 42 ms |
+| Writing one plane of a page, as 30 writes of 20 rows each | 26 ms |
 | A full or half refresh | 871 ms, or 1,018 ms with the switch-off after it |
-| A fast refresh | 417 ms |
+| A fast refresh | 338 ms |
 | The gray pass, with the switch-off after it | 282 ms, or 202 ms with the voltages already on |
 | Switching the voltages off | 138 ms |
 
 These are the controller's own times, from the trace.
-Nobody has yet judged by eye what the panel shows: whether the maker's tables leave ghosting, and whether the X4's gray table gives four even levels on this panel.
+Seen by eye on a device, pages of text that follow one another by fast refreshes have even letters and a black that is dark enough.
+Nobody has yet judged whether the full refresh leaves ghosting, or whether the X4's gray table gives four even levels on this panel.
 The controller's deep sleep has not been tried.
 
 ## The keys and the touch panel

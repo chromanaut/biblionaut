@@ -153,12 +153,12 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_EQ(device.kind, bn::hw::PanelKind::kPlanes);
   EXPECT_EQ(device.planes, X4().planes);
   // What the device took with its voltages off at the start: 871 ms for a
-  // full or a half refresh, 417 for a fast one, and 282 for a gray pass
+  // full or a half refresh, 338 for a fast one, and 282 for a gray pass
   // with the switch-off after it, or 202 with the voltages already on.
   const bn::hw::PanelTimes& times = device.times;
   EXPECT_EQ(times.powerOnUs + times.fullRefreshUs, 871'000u);
   EXPECT_EQ(times.powerOnUs + times.halfRefreshUs, 871'000u);
-  EXPECT_EQ(times.powerOnUs + times.fastRefreshUs, 417'000u);
+  EXPECT_EQ(times.powerOnUs + times.fastRefreshUs, 338'000u);
   EXPECT_EQ(times.powerOnUs + times.grayRefreshUs + times.powerOffUs, 282'000u);
   EXPECT_EQ(times.grayRefreshUs + times.powerOffUs, 202'000u);
   EXPECT_EQ(times.powerOffUs, 138'000u);

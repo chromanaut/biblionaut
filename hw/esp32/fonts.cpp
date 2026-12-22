@@ -9,6 +9,7 @@
 
 #include "core/byte_map.h"
 #include "core/metrics.h"
+#include "esp32/flash_mapping.h"
 #include "hw/platform.h"
 
 // The fonts image as the firmware stores it: the flash data partition named
@@ -29,7 +30,7 @@ constexpr const char* kLabel = "fonts";
 // The size of a page (CONFIG_MMU_PAGE_SIZE on this chip).
 constexpr std::size_t kPageBytes = 65536;
 // The most stretches mapped at once.
-constexpr std::size_t kMostStretches = 32;
+constexpr std::size_t kMostStretches = FlashMappingPool::kMappings;
 
 // Stretches mapped since start, those rejected for lack of address space or
 // of a free slot in the list, and the most room ever occupied at once.

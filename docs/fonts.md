@@ -497,7 +497,9 @@ The code that reads the image does not trust it, even though the firmware's own 
   `Face::Ligature()` does not form a ligature whose glyph the face cannot return.
   So that a caller need not search the list for every glyph of a text, `Face::LigatureFirsts()` returns a bitmask of the glyphs that begin a ligature (64 bits, one for each remainder of a glyph's number divided by 64), which it computes by reading the list once.
   A glyph whose bit is not set begins no ligature.
-- **RAM**: none beyond the objects themselves: under 300 bytes for an image, most of it the list of faces it holds (below), and about 0.6 KB in the device's hardware layer for the list of what it has mapped.
+- **RAM**: an image uses under 300 bytes, mostly for the list of faces it holds (below).
+  The hardware layer uses about 0.6 KB to track the ranges it has mapped.
+  On the X4 and X3 with the ROM flash driver, the [mapping pool](#fonts-on-a-device), its metrics and the callback code in RAM together use about 1.7 KB more.
   **Flash**: about 5 KB for the code that reads the image, about 6 KB for the measure below, and under 1 KB for mapping the partition, as compiled for the device, besides the image itself.
 
 There are two ways to open an image.
@@ -760,6 +762,18 @@ tools/idf --device x4 -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn
 
 The build rejects a file that is not a fonts image, or one larger than the partition, before it writes anything.
 The hardware layer provides the partition to the rest of the firmware as a `core::ByteMap` (`hw::SystemFonts()`): it reads a range of the partition by mapping it, and the mapping occupies every 64 KB page that the range touches.
+On the X4 and X3 with the ROM flash driver, board startup installs a fixed pool for every ROM flash mapping.
+The pool reserves 1,368 bytes of RAM even when no font is mapped.
+This leaves less space for the heap but keeps short-lived page lists and longer-lived mapping records from fragmenting it.
+Each mapping needs a 20-byte record and a temporary list of four bytes per page.
+The pool has 33 slots of 24 bytes for the 32 live mappings and a temporary request, plus one 512-byte slot for a list of up to 128 pages.
+A request that does not fit fails without using the general heap.
+The release callback accepts only the start of a slot that is in use.
+It ignores null pointers, pointers inside a slot and releases of unused slots.
+It passes pointers outside the pool to ESP-IDF to free records allocated before board startup.
+The heap probe reports the peak number of simultaneous requests as `map_pool_peak`, the largest request as `map_pool_bytes` and the number refused as `map_pool_refused`.
+When upgrading IDF, check the C3 ROM callbacks in `spi_flash_rom_impl_init` and the request sizes again.
+
 The firmwares that lay out text with the image are the text viewer's ([The text viewer](text-viewer.md)), whose document reports what using the image costs on an X4, and the book viewer's ([The book viewer](book-viewer.md)).
 The firmware counts its mappings in `font_maps`, `font_maps_refused` and `font_mapped_kb`, with its peak, and reports them with the other metrics.
 

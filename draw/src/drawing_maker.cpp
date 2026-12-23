@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <memory>
-#include <new>
+#include <new>  // IWYU pragma: keep (placement new)
 #include <type_traits>
 
 #include "core/text.h"

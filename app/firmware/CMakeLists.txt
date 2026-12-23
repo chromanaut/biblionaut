@@ -191,6 +191,11 @@ option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the f
 option(BN_GLYPH_TRIAL "Try drawing Noto Serif from the fonts partition during an X4 book tour" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 option(BN_BOOK_RESPONSIVENESS "Run USB-selected book input scenarios instead of the automatic tour" OFF)
+set(BN_REFRESH_TRIAL "" CACHE STRING "Test refresh policy for BN_BOOK_RESPONSIVENESS: baseline, turns, books or both")
+if(NOT BN_REFRESH_TRIAL STREQUAL "" AND
+   (NOT BN_BOOK_RESPONSIVENESS OR NOT BN_REFRESH_TRIAL MATCHES "^(baseline|turns|books|both)$"))
+  message(FATAL_ERROR "Use BN_REFRESH_TRIAL only with BN_BOOK_RESPONSIVENESS and baseline, turns, books or both.")
+endif()
 if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRACE_LEVEL STREQUAL "3"))
   message(FATAL_ERROR "Use BN_BOOK_RESPONSIVENESS with BN_BOOK_VIEWER=ON, BN_BOOK_TOUR=OFF and BN_TRACE_LEVEL=3.")
 endif()

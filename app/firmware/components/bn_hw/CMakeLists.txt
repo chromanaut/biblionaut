@@ -16,6 +16,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/memory_probe.cpp"
   "${bn_root}/hw/esp32/polled_input.cpp"
   "${bn_root}/hw/esp32/sd_storage.cpp"
+  "${bn_root}/hw/esp32/refresh_policy.cpp"
   "${bn_root}/hw/esp32/serial.cpp"
   "${bn_root}/hw/esp32/start.cpp"
   "${bn_root}/hw/esp32/trace_sync.cpp")
@@ -165,6 +166,10 @@ idf_component_register(
 # hw -> core. The project defines bn_core after it registers the
 # components. CMake resolves the name when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
+
+if(BN_BOOK_RESPONSIVENESS AND NOT "${BN_REFRESH_TRIAL}" STREQUAL "")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_REFRESH_TRIAL="${BN_REFRESH_TRIAL}")
+endif()
 
 # The trace level the portable parts are built with (BN_TRACE_LEVEL), so the
 # device code compiles the same trace points in or out. This copies only that

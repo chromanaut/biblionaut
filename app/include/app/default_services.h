@@ -1,10 +1,9 @@
 #pragma once
 
-#include <string_view>
-
 #include "core/input.h"
 #include "core/start.h"
 #include "hw/platform.h"
+#include "hw/refresh_policy.h"
 #include "reader/app.h"
 
 namespace bn::app {
@@ -41,7 +40,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .startCause = startCause,
                           .startDetail = hw::StartDetail(),
                           .heapPsramBytes = hw::HeapPsramBytes(),
-                          .fastBookSelection = std::string_view(hw::DeviceFound()) == "x4"};
+                          .fastBookSelection = hw::SystemRefreshPolicy().fastBookSelection};
 }
 
 // The services of the hardware layer, with its own buttons and the cause

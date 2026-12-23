@@ -15,6 +15,7 @@
 #include "core/display.h"
 #include "display_fakes.h"
 #include "hw/plane_controller.h"
+#include "hw/refresh_policy.h"
 #include "hw/trace_ids.h"
 #include "trace_fakes.h"
 
@@ -161,13 +162,13 @@ class PlanePanelTest : public ::testing::Test {
 
   test::FakeDisplay fake;
   test::FakeClock clock;
-  PlanePanel panel{fake, clock, PlanePanel::kX4TurnWaitUs};
+  PlanePanel panel{fake, clock, kTurnWaitUs};
 
   // The panel has begun the fast refresh and would ordinarily follow it
   // with grays. A queued turn arrives while the controller is busy.
-  void QueueTurn(Picture& first, Picture& next) {
+  void QueueTurn(Picture& first, Picture& next, PlaneKeeping keeping = PlaneKeeping::kSwapping) {
     UseLevels(4);
-    fake.keeping = PlaneKeeping::kSwapping;
+    fake.keeping = keeping;
     ASSERT_TRUE(panel.Start());
     ASSERT_TRUE(panel.Show(first, core::RefreshMode::kHalf, 0));
     RunOut();
@@ -302,7 +303,7 @@ TEST_F(PlanePanelTest, QueuedTurnUsesTheShownPlaneWithoutSwitchingOffOrRereading
   Picture next(4, Bands);
   ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next));
   const int strips = next.asked;
-  clock.now += PlanePanel::kX4TurnWaitUs - 1;
+  clock.now += kTurnWaitUs - 1;
   panel.Tick(clock.now);
   EXPECT_FALSE(panel.Prepare(first));
   ASSERT_TRUE(panel.Show(first, core::RefreshMode::kFast, 0));
@@ -319,7 +320,7 @@ TEST_F(PlanePanelTest, ExpiredTurnReleasesPowerAndFallsBackToAHalfRefresh) {
   Picture next(4, Bands);
   ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next));
   const int strips = next.asked;
-  clock.now += PlanePanel::kX4TurnWaitUs;
+  clock.now += kTurnWaitUs;
   panel.Tick(clock.now);
   EXPECT_TRUE(panel.Busy());
   RunOut();
@@ -329,6 +330,41 @@ TEST_F(PlanePanelTest, ExpiredTurnReleasesPowerAndFallsBackToAHalfRefresh) {
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
   EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, CopyingControllerStillHasTheShownImageAfterTheWaitExpires) {
+  Picture first(2, Squares);
+  Picture next(4, Bands);
+  ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next, PlaneKeeping::kCopying));
+  clock.now += kTurnWaitUs;
+  panel.Tick(clock.now);
+  RunOut();
+  EXPECT_FALSE(fake.powered);
+  ASSERT_TRUE(panel.Show(first, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
+  EXPECT_EQ(RefreshFor("x4").turnWaitUs, kTurnWaitUs);
+  EXPECT_TRUE(RefreshFor("x4").fastBookSelection);
+  for (const auto* device : {"x3", "metalio4", "eegoreada4", "a4", "a4lite"}) {
+    EXPECT_EQ(RefreshFor(device).turnWaitUs, 0U);
+    EXPECT_FALSE(RefreshFor(device).fastBookSelection);
+    EXPECT_EQ(RefreshFor(device, "turns").turnWaitUs, kTurnWaitUs);
+    EXPECT_FALSE(RefreshFor(device, "turns").fastBookSelection);
+    EXPECT_EQ(RefreshFor(device, "books").turnWaitUs, 0U);
+    EXPECT_TRUE(RefreshFor(device, "books").fastBookSelection);
+    EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, kTurnWaitUs);
+    EXPECT_TRUE(RefreshFor(device, "both").fastBookSelection);
+  }
+  EXPECT_EQ(RefreshFor("x4", "baseline").turnWaitUs, 0U);
+  EXPECT_FALSE(RefreshFor("x4", "baseline").fastBookSelection);
+  for (const auto* device : {"t5", "papers3", "metalio4plus", "unknown"}) {
+    EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
+    EXPECT_FALSE(RefreshFor(device, "both").fastBookSelection);
+  }
 }
 
 TEST_F(PlanePanelTest, SleepEndsTheWaitForAQueuedTurn) {

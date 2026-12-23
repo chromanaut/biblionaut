@@ -2,7 +2,6 @@
 
 #include <cstdlib>
 #include <string>
-#include <string_view>
 
 #include "desktop/device_profile.h"
 #include "desktop/sim_display.h"
@@ -10,6 +9,7 @@
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
 #include "hw/platform.h"
+#include "hw/refresh_policy.h"
 
 namespace bn::hw {
 
@@ -19,8 +19,7 @@ namespace {
 // PlanePanel over a panel of planes, as on the X4 and the X3, or a
 // LevelPanel over a panel of levels, as on the T5.
 PlanePanel& Planes() noexcept {
-  static PlanePanel instance(SystemPlaneController(), SystemClock(),
-                             std::string_view(ChosenDevice().name) == "x4" ? PlanePanel::kX4TurnWaitUs : 0);
+  static PlanePanel instance(SystemPlaneController(), SystemClock(), SystemRefreshPolicy().turnWaitUs);
   return instance;
 }
 
@@ -32,6 +31,15 @@ LevelPanel& Levels() noexcept {
 bool OfLevels() noexcept { return ChosenDevice().kind == PanelKind::kLevels; }
 
 }  // namespace
+
+RefreshPolicy SystemRefreshPolicy() noexcept {
+  static const RefreshPolicy kPolicy = [] {
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once before other threads start.
+    const char* trial = std::getenv("BN_REFRESH_TRIAL");
+    return RefreshFor(ChosenDevice().name, trial != nullptr ? trial : "");
+  }();
+  return kPolicy;
+}
 
 SimDisplay& SystemSimDisplay() noexcept {
   // NOLINTBEGIN(concurrency-mt-unsafe): read once, before any other thread exists.

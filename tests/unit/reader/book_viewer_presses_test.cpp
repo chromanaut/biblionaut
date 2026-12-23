@@ -10,7 +10,7 @@
 
 #include "bundle_builder.h"
 #include "display_fakes.h"
-#include "hw/plane_panel.h"
+#include "hw/refresh_policy.h"
 #include "reader/book_viewer.h"
 #include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
@@ -202,7 +202,7 @@ TEST(BookViewer, HandlesEveryPressMadeDuringARefreshAndShowsOnlyThePageTheyLeadT
 }
 
 TEST(BookViewer, RapidReversalKeepsTheForwardPageInTheOldPlaneUntilTheReturnRefresh) {
-  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  Fixture fixture(bn::hw::kTurnWaitUs);
   auto chapter = Short(60);
   chapter.blocks.at(9) = bn::test::BookParagraph("yy");  // Gray letters on the second page.
   fixture.Book("book", {chapter});
@@ -227,7 +227,7 @@ TEST(BookViewer, RapidReversalKeepsTheForwardPageInTheOldPlaneUntilTheReturnRefr
 }
 
 TEST(BookViewer, QueuedTurnsStillUseAFastRefreshAfter150MsOfLayout) {
-  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  Fixture fixture(bn::hw::kTurnWaitUs);
   auto chapter = Short(90);
   chapter.blocks.at(9) = bn::test::BookParagraph("yy");
   fixture.Book("book", {chapter});
@@ -248,7 +248,7 @@ TEST(BookViewer, QueuedTurnsStillUseAFastRefreshAfter150MsOfLayout) {
 }
 
 TEST(BookViewer, CanceledTurnSwitchesOffEvenWhenTheViewerHasNoNewPageToShow) {
-  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  Fixture fixture(bn::hw::kTurnWaitUs);
   auto chapter = Short(60);
   chapter.blocks.at(9) = bn::test::BookParagraph("yy");
   fixture.Book("book", {chapter});
@@ -261,7 +261,7 @@ TEST(BookViewer, CanceledTurnSwitchesOffEvenWhenTheViewerHasNoNewPageToShow) {
   fixture.TickWhileBusy();
   const auto pressed = fixture.clock.now;
   fixture.Settle();
-  EXPECT_LT(fixture.clock.now - pressed, bn::hw::PlanePanel::kX4TurnWaitUs);
+  EXPECT_LT(fixture.clock.now - pressed, bn::hw::kTurnWaitUs);
   EXPECT_FALSE(fixture.planes.WaitingForTurn());
   EXPECT_FALSE(fixture.display.powered);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);

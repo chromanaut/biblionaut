@@ -577,6 +577,25 @@ It does the same with the page shown where the panel shows something else in its
 The viewer keeps the page as the text viewer keeps one, and shows it the same way (`reader/glyph_panel.h`).
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The text viewer](text-viewer.md) explains more).
 The faces of a page's glyphs stay held until the page is shown.
+The reader and the panel take their refresh settings from `hw::SystemRefreshPolicy()`.
+Only the X4 uses both the queued turn wait and fast book selection by default.
+For the desktop simulator, set `BN_REFRESH_TRIAL` in the environment to compare policies.
+On test firmware, use `-DBN_REFRESH_TRIAL=` with one of the values below when building with `BN_BOOK_RESPONSIVENESS`.
+Clear the cached setting with `-DBN_REFRESH_TRIAL=` before building regular firmware.
+
+| Trial | Queued turn wait | Fast book selection |
+| --- | --- | --- |
+| `baseline` | Off | Off |
+| `turns` | 200 ms | Off |
+| `books` | Off | On |
+| `both` | 200 ms | On |
+
+The trials apply to the X4, X3, Metalio E-Ink 4, A4 and A4 Lite.
+The X3 and A4 controllers copy the displayed image to the old plane and retain it across power-off.
+Their next turn can still use a fast refresh after the wait expires.
+The X4 and Metalio E-Ink 4 swap planes and can need a half refresh after the wait expires.
+Panels driven by `LevelPanel` keep their normal settings in every trial.
+
 The viewer shows a page on the panel with:
 
 - a fast refresh for another page of the chapter, but a half refresh for every fifteenth;

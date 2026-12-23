@@ -502,6 +502,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
+  // Whether a direct book switch can use the menu refresh policy.
+  void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
   // Whether to label the physical buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
   void OfferSleep(bool offer, bool wakeOnPress) noexcept {
@@ -679,7 +681,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void ReclaimDesk() noexcept;
   // Apply this card's settings or the startup defaults.
   void StartCard() noexcept;
-  void OpenBook(std::string_view name) noexcept;
+  void OpenBook(std::string_view name, bool fastSelection = false) noexcept;
   // The bundle is open, or failed to open.
   void BookOpened() noexcept;
   // Saves where the book was left and the settings, and begins showing the
@@ -1033,6 +1035,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::optional<layout::ChapterPlace> aheadEnd_;
   // Do not attempt to remake a bundle twice on the same open.
   bool madeBook_ = false;
+  bool fastBookSelection_ = false;
+  bool fastSelectionPending_ = false;
 };
 
 }  // namespace bn::reader

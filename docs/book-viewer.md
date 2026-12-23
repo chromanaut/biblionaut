@@ -575,7 +575,10 @@ The faces of a page's glyphs stay held until the page is shown.
 The viewer shows a page on the panel with:
 
 - a fast refresh for another page of the chapter, but a half refresh for every fifteenth;
-- a half refresh for the first page of another chapter or another book;
+- a half refresh for the first page of another chapter or another book, with one exception for switching books on the X4.
+  When reading a page, choosing a book from Books can use the same fast refresh as returning from a menu.
+  An intervening preparation notice or a destination that is itself a note keeps the half refresh.
+  The fifteenth refresh and a panel without the correct old image still require a half refresh;
 - a full refresh for the first page of all.
 
 After the gray pass, or, on a panel that swaps its planes as the X4's does, after every switch-off of the drive voltages, the panel requests the page once more and writes it into the old-image plane in black and white before the next page begins, so that the next fast refresh leaves no trace of this one.
@@ -898,7 +901,8 @@ They check:
 - paging forward and back across chapters and over documents with nothing to show;
 - cycling through the chapters, the sizes, the typefaces and the books;
 - that a refused chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
-- that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book with a half refresh;
+- that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book normally with a half refresh;
+- that the X4 can switch books directly from the library with a fast refresh and still clears the screen for a refusal or the next chapter;
 - the times from a press, and none on a tour;
 - a page that the viewer abandons for a request that arrives meanwhile, and shows again when that request leads nowhere;
 - faces released and held again;

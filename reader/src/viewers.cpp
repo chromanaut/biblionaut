@@ -92,6 +92,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
     viewer->UseGivenMargin();
   }
   viewer->PageLines(lines);
+  viewer->UseFastBookSelection(device.fastBookSelection);
   viewer->ShowBattery(&app.Battery());
   shell->Device().UseLight(device.light);
   shell->Device().UseHaptics(device.haptics);

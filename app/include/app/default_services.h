@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include "core/input.h"
 #include "core/start.h"
 #include "hw/platform.h"
@@ -38,7 +40,8 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .buttonRow = hw::HasButtonRow(),
                           .startCause = startCause,
                           .startDetail = hw::StartDetail(),
-                          .heapPsramBytes = hw::HeapPsramBytes()};
+                          .heapPsramBytes = hw::HeapPsramBytes(),
+                          .fastBookSelection = std::string_view(hw::DeviceFound()) == "x4"};
 }
 
 // The services of the hardware layer, with its own buttons and the cause

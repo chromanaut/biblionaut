@@ -29,7 +29,7 @@ No calculation can overflow: a result too large for its type saturates at the la
   It draws an arc so shallow that it stays within the tolerance of a straight line as that line, so a radius of any size is harmless: an arc in a book can have a radius many digits long.
 - **Memory**: on the device the path reader is 176 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
   The path reader and the flattener allocate nothing, and their memory does not grow with the length of the path.
-- **Flash**: 18 KB, as compiled for the device.
+- **Flash**: 19 KB, as compiled for the device.
 - **Speed**: not measured on a device.
 - **Bad input**: the path reader does not trust the data.
   Whatever bytes the data contains, reading ends with a status.
@@ -314,7 +314,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,416 bytes on the device.
+- **Memory**: the renderer is 8,424 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
   - A twelfth is the stroking: the stroker and the flattener it draws through.
@@ -323,7 +323,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 42 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
+- **Flash**: as compiled for the device, the renderer is 43 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
   The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
@@ -497,3 +497,34 @@ Another end-to-end test (`tests/e2e/drawing_viewer.py`) runs the desktop applica
 It compares each picture that the simulated panel shows with `bn-svg`'s rendering of the same file, or with `bn-png`'s or `bn-jpeg`'s decoding of it, at the size it should have on the page and rotated onto the panel.
 The viewer's log line must report that it read the progressive JPEG at its own size, as it does only from every scan.
 The comparison works in blocks of 16 by 16 pixels: each block must be within a fifth of its expected darkness, and all of them together within a hundredth.
+
+## Making a drawing
+
+`DrawingMaker` (`draw/drawing_maker.h`) makes an SVG file at a size and in a panel's levels, as `PictureMaker` makes a PNG, a JPEG or a GIF ([Making a picture](pictures.md#making-a-picture)).
+It renders the drawing, dithers it, and outputs its rows from the top, on white.
+The book viewer makes a page's drawings with it ([Page pictures](page-pictures.md)).
+
+- **It reads the file once**, from start to end, and outputs no row before the end.
+  So a caller whose source checks its bytes, as an EPUB's entry does, learns of a wrong checksum before any row.
+- **A small picture**, of at most about 8,000 pixels, fits in memory whole, and the maker renders it there.
+- **A larger picture** goes through a recording ([The drawing spool](drawing-spool.md)), which the caller supplies a store for.
+  The maker records the drawing as it reads the file, and then draws each band of the picture from the recording.
+  A band is 33 rows high for a picture 480 pixels wide.
+  A recording holds at most 2 MB, and the maker stops at a drawing that needs more.
+- **Strokes** are at least a pixel wide, as in the [drawing viewer](drawing-viewer.md).
+- **A file with an error** comes out as far as the renderer drew it, and a file that is not an SVG comes out with no row.
+- **Memory**: the caller supplies 32 KB for what the drawing defines (24 KB), the band number of each chunk (4 KB) and a batch of lines waiting to be recorded (4 KB), `RowBytesFor()` for each band's chunk in progress, a buffer to read the file into, and the ditherer's rows.
+  It also supplies the memory for a band's cells, which the maker uses only after the file's end, so an inflater's window can serve for it.
+  The maker occupies 12,856 bytes on the device, including the renderer and the state needed to resume an outline.
+  Its own code and constants occupy 3.5 KB of flash.
+- **Work per call** is limited even for a single path command that draws thousands of dashes.
+  A step reads the file once, advances the renderer, replays at most one chunk or dithers and outputs one row.
+  The maker can pause while dividing a curve, between dashes and while recording a line that crosses many bands.
+  It appends at most eight 512-byte chunks per step, including when it writes the last chunks after the file ends.
+
+The unit tests compare the pixels of pictures of many sizes with the same drawing rendered in one strip and dithered, and check what the maker does with a file that is damaged, a source or a store that fails, and a size that it cannot make.
+The fuzz target `drawing_maker` makes the same comparison for any file ([Fuzzing](fuzzing.md)).
+
+```
+./build/host/tests/draw_tests --gtest_filter='DrawingMaker.*'
+```

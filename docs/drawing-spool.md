@@ -33,6 +33,12 @@ A `Filler` is one kind of `Canvas`, and draws into its strip as the lines arrive
   It records the drawings of shapes and strokes in tens of kilobytes.
   That is about 2.8 bytes per line.
   On the X4, where the page is rotated onto the panel, the 3.5 MB engraving's recording occupies 827 KB, which the viewer writes in 1.0 s and reads back in 1.3 s.
+- **Recording in steps** lets the book viewer pause during an outline.
+  The drawing maker stages up to 192 lines and one filling in a `Batch`.
+  `DrainStep()` records part of that batch and remembers the next line and band.
+  `FinishStep()` also writes the last chunk of each band.
+  Both calls stop at the caller's limit on the number of chunks appended to the store.
+  The drawing viewer continues to record directly without a batch.
 - **Cost of a call**: `ReplayStep()` reads at most one chunk, searches the chunks' band bytes for the band's next chunk, and fills at most once; it examines each band byte once while it replays a band.
 - **Bad input**: the memory that the caller provides for the chunks' bands can be too small (`kNoRoom`), the store can fail (`kStoreFailed`), and what the writer reads back can be damaged (`kBadRecord`).
   Each of these is a status, and the writer never reads a damaged chunk past its end.

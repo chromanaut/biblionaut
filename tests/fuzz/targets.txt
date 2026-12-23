@@ -73,3 +73,4 @@ picture_maker       8192  png              bn_draw
 font                4096  -                bn_draw
 glyph_store         4096  -                bn_draw
 outline             4096  -                bn_draw
+drawing_maker       8192  svg              bn_draw

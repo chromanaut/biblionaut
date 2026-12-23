@@ -78,10 +78,10 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   Where those bytes have no room left, the page has 32 such pictures that differ, or the picture is wider or higher than 255 pixels, the drawer adds it as a box, one of the eight.
   A picture whose size the chapter does not record stays a character of the text around it, which the drawer draws as the mark a face has for a character it lacks.
 
-The drawer does not draw:
+The drawer treats an SVG file that an `img` names as any other picture.
+The importer leaves out a drawing written in the document itself ([A document's blocks](document-blocks.md)).
 
-- a drawing (SVG), whose place it leaves empty;
-- a line under or through a drop cap: it draws the capital as its picture alone.
+The drawer does not draw a line under or through a drop cap: it draws the capital as its picture alone.
 
 The drawer draws small capitals where the fonts image has them, as the face setting specifies ([The face setting](face-setting.md)); in a face that has none, it draws the lowercase letters a to z as capitals.
 

@@ -630,8 +630,9 @@ TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {
   EXPECT_EQ(Declared("position: -webkit-sticky"), "X value: position: -webkit-sticky\n");
   EXPECT_EQ(Declared("top: 1px 2px"), "X value: top: 1px 2px\n");
   EXPECT_EQ(Declared("bottom: none"), "X value: bottom: none\n");
-  // Nothing reads where an element is moved across the line.
-  EXPECT_EQ(Declared("left: 1em"), "X property: left\n");
+  EXPECT_EQ(Declared("left: -999em"), "D left: -999em\n");
+  EXPECT_EQ(Declared("left: auto"), "D left: auto\n");
+  EXPECT_EQ(Declared("left: none"), "X value: left: none\n");
 }
 
 TEST(CssReader, KeepsOnlyTheMarkerTypeOfListStyle) {

@@ -1,0 +1,4 @@
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: page 0 start --device x4 --margin 8 --justify ragged --size 30
+page chapter 0 from 0+0 to end lines 1 height 235 down
+0 0 1 72 145 90 sl |\x1A
+image austen-title-page.png: 480x800, x4, margin 8, 4 levels: glyphs 0, pictures 1 of 1, checksum a55b107a

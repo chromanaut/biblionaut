@@ -105,8 +105,8 @@ p[a=b, b { margin: 0 }
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
                   "text-transform", "letter-spacing", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
-                  "border-left", "border-color", "content", "quotes", "white-space", "position", "top", "bottom",
-                  "left"]
+                  "border-left", "border-color", "content", "quotes", "white-space", "position", "top", "bottom", "left",
+                  "right"]
     values = ["0", "1em", "-1.5em", "12pt", "2.54cm", "150%", "1.2", "auto", "inherit", "normal", "bold", "italic",
               "small-caps", "none", "left", "always", "avoid", "center", "underline", "700", "x-large", "1e3px",
               "3 em", "5vh", "calc(1px + 2px)", "Georgia, serif", "\"Gill Sans\"", "+.5in", "10mm", "1q", "2ex",

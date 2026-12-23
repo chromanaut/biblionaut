@@ -263,10 +263,10 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // importer found style sheets it did not find before, and a sheet can hide
 // paragraphs and change their text; 13 when a chapter of a book whose rules
 // are more than the table holds had the rules that it can use
-// (epub/document_names.h), which can do the same; and it is 14 since the
-// parser repairs the mistakes of a chapter's XHTML (epub/xml_repair.h), so
-// that a chapter with one has the paragraphs after it.
-inline constexpr std::uint16_t kImportTextRules = 14;
+// (epub/document_names.h), which can do the same; 14 when the parser began
+// repairing the mistakes of a chapter's XHTML (epub/xml_repair.h). It is 15
+// since the importer began leaving out text positioned far off the page.
+inline constexpr std::uint16_t kImportTextRules = 15;
 inline constexpr std::uint16_t kImportVersion = 15;
 
 // The record of a document of the spine that the importer does not import at

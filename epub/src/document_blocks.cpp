@@ -753,7 +753,6 @@ BlockChange DocumentBlocks::Close() noexcept {
     }
     drawingFrom_ = kNone;
   }
-  CloseTablePart(index);
 
   if (index < levels_) {
     const Level level = Load(index);
@@ -798,6 +797,9 @@ BlockChange DocumentBlocks::Close() noexcept {
     }
   }
 
+  // An empty list item can itself be a cell. Its marker still belongs
+  // in that cell when all of the item's text was hidden.
+  CloseTablePart(index);
   if (floatAt_ == index) {
     change.floatEnds = floatOpen_;
     floatAt_ = kNone;

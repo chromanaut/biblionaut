@@ -8,11 +8,16 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/block_file.h"
+#include "draw/dither.h"
+#include "draw/fill.h"
+#include "draw/fixed.h"
 #include "draw/font.h"
 #include "draw/picture_cache.h"
+#include "draw/svg_render.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
 #include "gif_builder.h"
@@ -321,7 +326,7 @@ TEST(PagePictures, ReadsAJpegNoSmallerThanThePageShowsIt) {
     std::uint16_t width;
     std::size_t room;
   };
-  for (const Page& page : {Page{480, 16384}, Page{528, 16896}, Page{540, 17408}, Page{684, 22016}}) {
+  for (const Page& page : {Page{480, 16384}, Page{528, 16896}, Page{540, 17408}, Page{684, 27136}}) {
     EXPECT_EQ(PagePictures::RowBytesFor(page.width), page.room);
     const auto text = static_cast<std::uint16_t>(page.width - 16);
     const std::uint32_t whole = (2U * text) - 2U;
@@ -842,7 +847,7 @@ TEST(PagePictures, ReportsWhyAPictureIsNotShown) {
   }
   fixture.Make();
   const std::vector<std::string> said = {"not gif",
-                                         "a drawing, which the viewer does not draw in a page yet",
+                                         "not svg",
                                          "not png",
                                          "not a kind of picture that the viewer reads",
                                          "its file is not in the book",
@@ -1197,6 +1202,214 @@ TEST(PagePictures, RejectsAnOwnPictureWiderThanThePageBeforeReservingItsBytes) {
   EXPECT_EQ(room.size(), own.size());
   EXPECT_EQ(fixture.pictures.OwnCount(), 0U);
   EXPECT_EQ(fixture.pictures.AddOwn(0, 10, 10, room, used), 0U);
+}
+
+// A drawing whose shapes cover all of its rows, with a gray that dithers.
+constexpr std::string_view kDrawing =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><rect width='30' height='40' fill='#777'/>"
+    "<path d='M30 0L60 20L30 40z'/><path d='M0 40L60 0' stroke='#fff' stroke-width='2'/></svg>";
+
+Bytes AsBytes(std::string_view text) { return {text.begin(), text.end()}; }
+
+// The ink of each row of the drawing, rendered in one strip and dithered to
+// four levels.
+std::vector<Bytes> InkOfDrawing(std::uint16_t width, std::uint16_t height) {
+  Bytes gray(std::size_t{width} * height, 255);
+  std::vector<std::int16_t> cells(bn::draw::Filler::CellsFor(width, height));
+  std::vector<std::int16_t> errors(bn::draw::Ditherer::ErrorsFor(width));
+  bn::draw::Filler filler;
+  EXPECT_TRUE(filler.Begin(gray, width, 0, cells));
+  bn::draw::SvgRenderer renderer;
+  renderer.Begin(&filler, width * bn::draw::kFixedOne, height * bn::draw::kFixedOne);
+  std::string_view rest = kDrawing;
+  while (!rest.empty()) {
+    rest.remove_prefix(renderer.Step(rest));
+  }
+  EXPECT_EQ(renderer.Finish(), bn::draw::SvgStatus::kOk);
+  bn::draw::Ditherer ditherer;
+  EXPECT_TRUE(ditherer.Begin(width, 4, errors));
+  std::vector<Bytes> rows;
+  for (std::size_t y = 0; y < height; ++y) {
+    const auto row = std::span(gray).subspan(y * width, width);
+    EXPECT_TRUE(ditherer.Row(row));
+    Bytes& ink = rows.emplace_back();
+    for (const std::uint8_t level : row) {
+      ink.push_back(static_cast<std::uint8_t>(3 - (level / 85)));
+    }
+  }
+  return rows;
+}
+
+TEST(PagePictures, MakesADrawingFromItsBooksEpubAndStoresIt) {
+  for (const bool deflate : {true, false}) {
+    Fixture fixture(480);
+    const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(12, 6)},
+                                            {.name = "b.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+    ASSERT_TRUE(
+        bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, deflate));
+    fixture.Open("/pages/book.bundle");
+    // One rendered in memory, one from a recording, and a picture between them.
+    ASSERT_EQ(fixture.pictures.Add(1, 60, 40), 0U);
+    ASSERT_EQ(fixture.pictures.Add(0, 12, 6), 1U);
+    ASSERT_EQ(fixture.pictures.Add(1, 480, 320), 2U);
+    fixture.Make();
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      ASSERT_EQ(fixture.pictures.StateOf(i), State::kKept) << fixture.pictures.Note(i);
+      EXPECT_TRUE(fixture.pictures.Made(i));
+      EXPECT_EQ(fixture.pictures.IsDrawing(i), i != 1);
+    }
+    EXPECT_STREQ(fixture.pictures.FileName(0), "SVG");
+    EXPECT_EQ(fixture.pictures.Drawing(2).shapes, 3U);
+    EXPECT_EQ(fixture.pictures.Drawing(2).strokes, 1U);
+    EXPECT_EQ(fixture.Rows(0, 60, 40), InkOfDrawing(60, 40));
+    EXPECT_EQ(fixture.Rows(1, 12, 6).size(), 6U);
+    EXPECT_EQ(fixture.Rows(2, 480, 320), InkOfDrawing(480, 320));
+    EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+
+    // The cache has it afterward, without the EPUB.
+    fixture.pictures.GiveBackMemory();
+    ASSERT_EQ(fixture.storage.Remove("/pages/book.epub"), bn::core::StorageStatus::kOk);
+    ASSERT_EQ(fixture.pictures.Add(1, 480, 320), 0U);
+    fixture.Make();
+    EXPECT_FALSE(fixture.pictures.Made(0));
+    EXPECT_EQ(fixture.Rows(0, 480, 320), InkOfDrawing(480, 320));
+  }
+}
+
+TEST(PagePictures, WritesAtMostOneBlockOfARecordingPerStepAndCanAbandonIt) {
+  Fixture fixture(480);
+  const std::string_view file =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='480' height='800'>"
+      "<path d='M0 0L480 800' stroke='black' stroke-linecap='round' stroke-dasharray='.1 .1'/></svg>";
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(file), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  constexpr auto kRecording = "/.picture-cache/scans.tmp";
+  for (const bool abandon : {true, false}) {
+    ASSERT_EQ(fixture.pictures.Add(0, 480, 800), 0U);
+    fixture.pictures.BeginMaking();
+    std::size_t blocks = 0;
+    while (true) {
+      const auto before = fixture.storage.written.size();
+      const bool more = fixture.pictures.Step();
+      std::size_t writes = 0;
+      for (auto i = before; i < fixture.storage.written.size(); ++i) {
+        const auto& write = fixture.storage.written[i];
+        if (write.path == kRecording) {
+          EXPECT_LE(write.size, PagePictures::kGatherBytes);
+          ++writes;
+        }
+      }
+      ASSERT_LE(writes, 1U);
+      blocks += writes;
+      if (abandon && blocks == 2) {
+        ASSERT_TRUE(more);
+        fixture.pictures.Clear();
+        break;
+      }
+      if (!more) {
+        ASSERT_FALSE(abandon);
+        EXPECT_GT(blocks, 100U);
+        EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+        EXPECT_TRUE(fixture.pictures.Made(0));
+        break;
+      }
+    }
+    EXPECT_FALSE(OnTheCard(fixture.storage, kRecording));
+  }
+}
+
+TEST(PagePictures, MakesASmallDrawingAmongTheWordsInThePagesOwnBytes) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(1024);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  ASSERT_EQ(fixture.pictures.AddOwn(0, 30, 20, room, used), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.Own(0).state, State::kKept);
+  EXPECT_EQ(fixture.pictures.Own(0).fileKind, bn::core::PictureKind::kSvg);
+  const std::vector<Bytes> expected = InkOfDrawing(30, 20);
+  for (std::size_t i = 0; i < 600; ++i) {
+    EXPECT_EQ((std::uint32_t{own[i / 4]} >> (6 - (2 * (i % 4)))) & 3U, expected[i / 30][i % 30]) << i;
+  }
+}
+
+TEST(PagePictures, StoresNoDrawingWhoseBytesHaveTheWrongChecksum) {
+  for (const std::uint16_t width : {std::uint16_t{60}, std::uint16_t{480}}) {
+    Fixture fixture(480);
+    // The byte changed is after the drawing's last tag.
+    const std::string file = std::string(kDrawing) + "<!-- here -->";
+    const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(file), .kind = MediaType::kSvg}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+    Bytes epub = fixture.storage.Contents("/pages/book.epub");
+    const std::string_view mark = "here";
+    const auto at = std::search(epub.begin(), epub.end(), mark.begin(), mark.end());
+    ASSERT_NE(at, epub.end());
+    *at = 'H';
+    fixture.storage.Put("/pages/book.epub", epub);
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, width, 40), 0U);
+    fixture.Make();
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+    EXPECT_STREQ(fixture.pictures.Note(0), "bad checksum");
+    EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+
+    *at = 'h';
+    fixture.storage.Put("/pages/book.epub", epub);
+    fixture.Open("/pages/book.bundle");
+    ASSERT_EQ(fixture.pictures.Add(0, width, 40), 0U);
+    fixture.Make();
+    EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_TRUE(fixture.pictures.Made(0));
+  }
+}
+
+TEST(PagePictures, RemovesTheRecordingOfADrawingWhoseMakingIsAbandoned) {
+  Fixture fixture(480);
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 480, 320), 0U);
+  fixture.pictures.BeginMaking();
+  while (!OnTheCard(fixture.storage, "/.picture-cache/scans.tmp")) {
+    ASSERT_TRUE(fixture.pictures.Step());
+  }
+  fixture.pictures.Clear();
+  EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  ASSERT_EQ(fixture.pictures.Add(0, 480, 320), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.Rows(0, 480, 320), InkOfDrawing(480, 320));
+}
+
+TEST(PagePictures, ShowsOnlyASmallDrawingWhenItCannotWriteARecording) {
+  Fixture fixture(480);
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  // A folder stands where the recording would be written.
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 480, 320), 0U);
+  ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 1U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_FALSE(HasRow(fixture.pictures, 0, 480));
+  EXPECT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
+  EXPECT_EQ(fixture.Rows(1, 60, 40), InkOfDrawing(60, 40));
+}
+
+TEST(PagePictures, DoesNotFitADrawingToABox) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.AddFitted(0, 60, 40), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Note(0), "a drawing, which the viewer does not fit to a box");
 }
 
 }  // namespace

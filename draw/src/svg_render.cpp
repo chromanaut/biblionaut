@@ -385,7 +385,12 @@ void SvgSize::Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept 
 SvgRenderer::SvgRenderer() noexcept
     : flattener_(nowhere_, Matrix()), reader_(flattener_), strokeOut_(nowhere_, Matrix()) {}
 
-void SvgRenderer::Begin(Canvas* canvas, Fixed width, Fixed height, Fixed tolerance) noexcept {
+void SvgRenderer::Begin(Canvas* canvas, Fixed width, Fixed height, Fixed tolerance, Steps* steps) noexcept {
+  steps_ = steps;
+  if (steps_) {
+    steps_->path.Reset();
+    steps_->fill = false;
+  }
   tags_ = SvgTagReader();
   canvas_ = (canvas != nullptr && canvas->Rows() > 0) ? canvas : nullptr;
   width_ = width;
@@ -2834,7 +2839,7 @@ void SvgRenderer::BeginStroke(const Matrix& matrix, const StrokeStyle& style) no
       }
     }
   }
-  stroker_.Begin(strokeOut_, drawn);
+  stroker_.Begin(strokeOut_, drawn, steps_ ? &steps_->stroke : nullptr);
   // The flattener divides the outline into lines in its own coordinates, as
   // finely as it would in pixels: the tolerance there is the tolerance in
   // pixels divided by the matrix's largest scale. It is at most a 4,096th of
@@ -2846,8 +2851,17 @@ void SvgRenderer::BeginStroke(const Matrix& matrix, const StrokeStyle& style) no
   StartReading();
 }
 
+PathSink& SvgRenderer::OutlineSink() noexcept {
+  // A path command can also move to the start of a new subpath.
+  static_assert(PathFlattener::Steps::kCommands >= std::size_t{2} * kMostCommandsPerStep);
+  if (steps_) {
+    return steps_->path;
+  }
+  return flattener_;
+}
+
 void SvgRenderer::StartReading() noexcept {
-  reader_.Reset();
+  reader_ = SvgPathReader(OutlineSink());
   talliedCommands_ = 0;
   talliedLines_ = 0;
   // The points of a polygon are path data except for the letter that path
@@ -2881,6 +2895,34 @@ void SvgRenderer::Tally() noexcept {
 }
 
 void SvgRenderer::FillOutline(bool shown, const Filling& filling) noexcept {
+  if (steps_) {
+    steps_->filling = filling;
+    steps_->shown = shown;
+    steps_->fill = true;
+    return;
+  }
+  Paint(shown, filling);
+}
+
+bool SvgRenderer::Continue() noexcept {
+  if (!steps_) {
+    return false;
+  }
+  // Finish the current stroke segment before advancing its curve. The
+  // gradient needs the bounds of the entire outline, so paint comes last.
+  if ((stroking_ && stroker_.Continue()) || steps_->path.Step(flattener_)) {
+    Tally();
+    return true;
+  }
+  if (steps_->fill) {
+    steps_->fill = false;
+    Paint(steps_->shown, steps_->filling);
+    return true;
+  }
+  return false;
+}
+
+void SvgRenderer::Paint(bool shown, const Filling& filling) noexcept {
   if (stroking_) {
     stroker_.Finish();
     if (stroker_.Clamped() || strokeOut_.Clamped()) {
@@ -3058,8 +3100,8 @@ void SvgRenderer::Outline() noexcept {
       break;
     case Element::kLine:
       // From (x1, y1) to (x2, y2), in the slots of x, y, width and height.
-      flattener_.MoveTo({.x = LengthAt(kX, 0), .y = LengthAt(kY, 0)});
-      flattener_.LineTo({.x = LengthAt(kWidth, 0), .y = LengthAt(kHeight, 0)});
+      OutlineSink().MoveTo({.x = LengthAt(kX, 0), .y = LengthAt(kY, 0)});
+      OutlineSink().LineTo({.x = LengthAt(kWidth, 0), .y = LengthAt(kHeight, 0)});
       report_.commands += 2;
       break;
     case Element::kIgnored:
@@ -3091,10 +3133,10 @@ void SvgRenderer::OutlineRect() noexcept {
   const Fixed right = Sum(x, width, clamped);
   const Fixed bottom = Sum(y, height, clamped);
   if (radiusX == 0 || radiusY == 0) {
-    flattener_.MoveTo({.x = x, .y = y});
-    flattener_.LineTo({.x = right, .y = y});
-    flattener_.LineTo({.x = right, .y = bottom});
-    flattener_.LineTo({.x = x, .y = bottom});
+    OutlineSink().MoveTo({.x = x, .y = y});
+    OutlineSink().LineTo({.x = right, .y = y});
+    OutlineSink().LineTo({.x = right, .y = bottom});
+    OutlineSink().LineTo({.x = x, .y = bottom});
     report_.commands += 5;
   } else {
     // Where the corners begin and end along each side.
@@ -3103,18 +3145,18 @@ void SvgRenderer::OutlineRect() noexcept {
     const Fixed topIn = Sum(y, radiusY, clamped);
     const Fixed bottomIn = Sum(bottom, -radiusY, clamped);
     // Each side, and then the quarter of an ellipse that turns its corner.
-    flattener_.MoveTo({.x = leftIn, .y = y});
-    flattener_.LineTo({.x = rightIn, .y = y});
-    flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = right, .y = topIn});
-    flattener_.LineTo({.x = right, .y = bottomIn});
-    flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = rightIn, .y = bottom});
-    flattener_.LineTo({.x = leftIn, .y = bottom});
-    flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = x, .y = bottomIn});
-    flattener_.LineTo({.x = x, .y = topIn});
-    flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = leftIn, .y = y});
+    OutlineSink().MoveTo({.x = leftIn, .y = y});
+    OutlineSink().LineTo({.x = rightIn, .y = y});
+    OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = right, .y = topIn});
+    OutlineSink().LineTo({.x = right, .y = bottomIn});
+    OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = rightIn, .y = bottom});
+    OutlineSink().LineTo({.x = leftIn, .y = bottom});
+    OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = x, .y = bottomIn});
+    OutlineSink().LineTo({.x = x, .y = topIn});
+    OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = leftIn, .y = y});
     report_.commands += 10;
   }
-  flattener_.Close();
+  OutlineSink().Close();
   if (clamped) {
     Note(SvgLeftOut::kHeldNumber);
   }
@@ -3127,12 +3169,12 @@ void SvgRenderer::OutlineEllipse(Fixed middleX, Fixed middleY, Fixed radiusX, Fi
   const Fixed top = Sum(middleY, -radiusY, clamped);
   const Fixed bottom = Sum(middleY, radiusY, clamped);
   // Four quarter arcs, from its rightmost point around through the bottom.
-  flattener_.MoveTo({.x = right, .y = middleY});
-  flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = middleX, .y = bottom});
-  flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = left, .y = middleY});
-  flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = middleX, .y = top});
-  flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = right, .y = middleY});
-  flattener_.Close();
+  OutlineSink().MoveTo({.x = right, .y = middleY});
+  OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = middleX, .y = bottom});
+  OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = left, .y = middleY});
+  OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = middleX, .y = top});
+  OutlineSink().ArcTo(radiusX, radiusY, 0, false, true, {.x = right, .y = middleY});
+  OutlineSink().Close();
   report_.commands += 6;
   if (clamped) {
     Note(SvgLeftOut::kHeldNumber);

@@ -25,7 +25,8 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
   The selectors of real books contain fewer.
-- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `position`, `top` and `bottom`.
+- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `position`, `top`, `bottom` and `left`.
+  That last property lets the style stack recognize [text positioned far off the page](element-styles.md).
   It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
   It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
@@ -170,22 +171,22 @@ Every line must agree, on sheets the test generates, on 600 of them damaged at r
 Over `corpus/` its report begins:
 
 ```
-Style sheets: 1406 rules read, with 3947 declarations; 877 items skipped, in 28 books:
-       518  in   28 books  property
+Style sheets: 1430 rules read, with 4112 declarations; 771 items skipped, in 28 books:
+       460  in   28 books  property
        134  in   15 books  pseudo-class
         78  in   26 books  at-rule
-        76  in   17 books  rule
-        33  in    9 books  pseudo-element
+        52  in   16 books  rule
+        25  in   20 books  value
         19  in    9 books  media block
-        17  in   17 books  value
          2  in    1 books  sibling selector
-  property, the 30 of 32 skipped most often:
+         1  in    1 books  pseudo-element
+  property, the 27 of 27 skipped most often:
           75  in   15 books  all
-          57  in   19 books  color
-          39  in   19 books  background-color
+          58  in   19 books  color
+          40  in   19 books  background-color
           35  in   21 books  background
 ```
 
 and continues by naming the pseudo-classes, at-rules and media blocks.
-These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors: `CssReader` drops one rule in twenty for its selectors.
-It drops most of those for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.
+`CssReader` skipped 52 rules in 16 books.
+Of the 134 pseudo-classes it skipped, 108 were `:root` in Standard Ebooks sheets.

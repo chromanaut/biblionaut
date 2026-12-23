@@ -245,7 +245,7 @@ struct SvgSize {
 // style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,352 bytes on the
+// status and a report. Used by one task. The object is 8,424 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
 // group, of which the stroke style is 52. A thirteenth is the stroking, and a
 // fifteenth each is the path data it holds and the reading of a style sheet. A
@@ -309,6 +309,8 @@ class SvgRenderer {
   // each of those and once for the element it refers to.
   static constexpr std::uint32_t kMostLooksPerStep = 3;
 
+  struct Steps;
+
   SvgRenderer() noexcept;
   ~SvgRenderer() = default;
   // It holds pointers into itself, so it cannot be copied.
@@ -358,7 +360,12 @@ class SvgRenderer {
   // With no canvas, the renderer draws nothing and reads no outline. The pass
   // finds the drawing's size, which is known as soon as the renderer has read
   // the first tag, and what a report can contain without drawing.
-  void Begin(Canvas* canvas, Fixed width, Fixed height, Fixed tolerance = kDefaultTolerance) noexcept;
+  // With steps supplied, call Continue() until it returns false after each
+  // Step(), including the one that consumes the last byte. Each Continue()
+  // handles at most one subdivision, line, dash boundary or filling.
+  void Begin(Canvas* canvas, Fixed width, Fixed height, Fixed tolerance = kDefaultTolerance,
+             Steps* steps = nullptr) noexcept;
+  [[nodiscard]] bool Continue() noexcept;
 
   // Consumes bytes from the front of `bytes`, and returns how many it consumed:
   // the rest are for the next call. It may consume none and still have done
@@ -546,6 +553,17 @@ class SvgRenderer {
     std::uint32_t skipping = 0;  // How deep in `defs` it is.
   };
 
+ public:
+  // Extra memory only callers that pause within an outline need.
+  struct Steps {
+    PathFlattener::Steps path;
+    Stroker::Progress stroke;
+    Filling filling;
+    bool fill = false;
+    bool shown = false;
+  };
+
+ private:
   // Where lines go when nothing is being drawn.
   class Nowhere final : public LineSink {
    public:
@@ -650,11 +668,13 @@ class SvgRenderer {
   // An outline goes to the flattener between BeginOutline(), or BeginStroke()
   // for its stroke, and FillOutline(). For an outline that came as path data,
   // EndOutline() ends it first.
+  PathSink& OutlineSink() noexcept;
   void BeginOutline(const Matrix& matrix) noexcept;
   void BeginStroke(const Matrix& matrix, const StrokeStyle& style) noexcept;
   void StartReading() noexcept;
   void EndOutline() noexcept;
   void FillOutline(bool shown, const Filling& filling) noexcept;
+  void Paint(bool shown, const Filling& filling) noexcept;
   void Drain() noexcept;
   // The stroke of the shape whose fill the previous call filled: whether
   // there is one, and drawing it.
@@ -673,6 +693,7 @@ class SvgRenderer {
 
   SvgTagReader tags_;
   Canvas* canvas_ = nullptr;
+  Steps* steps_ = nullptr;
   Nowhere nowhere_;
   PathFlattener flattener_;
   SvgPathReader reader_;

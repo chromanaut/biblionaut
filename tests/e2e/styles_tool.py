@@ -105,6 +105,8 @@ x<sup class="n">2</sup> x<sub class="n">2</sub>
 <sub class="nudge">sub up</sub> <span class="both">down</span> <span class="rel pct">percent</span>
 <span class="static">static</span> <span class="zero">zero</span> <span class="rel pos">own</span>
 <span class="nudge block">a block is not moved</span></p>
+<p style="position: absolute; left: -999em">title <i>and author</i></p>
+<p style="position: absolute; left: -2px">a small offset</p>
 <blockquote class="center"><p>Quoted.</p><p class="end same">End.</p><address>An address</address></blockquote>
 <ul><li>disc<ul><li>circle<ul><li>square<ul><li>square still</li></ul></li></ul></li></ul></li>
 <li type="CIRCLE">typed</li></ul>
@@ -170,6 +172,7 @@ def random_sheet(rng: random.Random) -> bytes:
         "letter-spacing": ["0.12em", "2px", "-0.05em", "0.1rem", "normal", "0", "inherit", "initial", "10%", "-0.5pt"],
         "top": ["-0.5em", "0.3em", "-2px", "0", "auto", "-10%", "inherit", "initial"],
         "bottom": ["-0.25em", "0.4em", "1px", "0", "auto", "50%", "inherit"],
+        "left": ["-999em", "-100rem", "-2048px", "-2px", "0", "auto", "-100%", "inherit"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",

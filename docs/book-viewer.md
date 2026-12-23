@@ -330,6 +330,8 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   The viewer logs a line about what happened to each picture, and one after them with how many pictures the page had and how long they took to be ready.
   The line about a picture among the words says so, and reports how long making it took, without the details of its file.
   For a progressive JPEG made from a copy, a separate line reports how long copying took and how many scans the JPEG reader decoded and left out.
+  For a newly drawn SVG in a picture box, the viewer reports how many shapes the renderer filled and stroked, and what it left out.
+  A long list continues on another line with the same picture number.
   A page has up to 32 distinct small pictures among the words, subject to the [space available](limits.md#pictures).
   Any that do not fit compete with larger pictures for the page's eight boxes.
   The viewer counts a picture with no box available or no known size as not placed in the log after the page's line.

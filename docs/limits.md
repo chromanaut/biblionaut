@@ -17,7 +17,8 @@ These are the limits that change what a reader sees most, the most visible first
 1. **The fonts image has no Chinese, Japanese, Korean, Arabic or Hebrew characters** ([Text and fonts](#text-and-fonts)).
    The reader sees the mark for a missing character in place of each one.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
-2. **The viewer draws no SVG drawing and places at most eight picture boxes on a page** ([Pictures](#pictures)).
+2. **The viewer draws no SVG written in a chapter itself, and places at most eight picture boxes on a page** ([Pictures](#pictures)).
+   It draws an SVG file, without its text.
    It can also place up to 32 distinct small pictures among the words if they fit in the 16 KB shared with drop caps and markers.
    Pictures that do not fit need a box, and the viewer leaves them blank if all eight boxes are in use.
 3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
@@ -192,6 +193,8 @@ If a book's paths leave too little room for the size reader in the [reader works
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | A picture's rows | 65,535 | It is not shown | `PictureMaker::kMostRows` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
+| What an SVG file draws, as recorded | 2 MB; an engraving of 3.5 MB records 0.86 MB | It is not shown | `DrawingMaker::kMostRecorded` |
+| What an SVG file defines for later use | 24,576 bytes | The parts that use the rest are not drawn | `DrawingMaker::kDefinitionBytes` |
 | A progressive JPEG's scans of gray | 16, or as many as fit in 32 KB | The viewer shows the picture from the earlier scans, less exact | `JpegReader::kMostScans` |
 | A progressive JPEG's file | 8 MB | The viewer shows the picture soft, from its first scan | `PagePictures::kMostCopyBytes` |
 
@@ -202,10 +205,12 @@ Each distinct picture and size also takes a place in the cache on the card.
 
 **The viewer does not show these at all**, whatever their size:
 
-- an SVG drawing ([Page pictures](page-pictures.md)); the [drawing viewer](drawing-viewer.md) draws them, and the limits in [Drawings](svg.md) apply only there;
+- a drawing written in a chapter as an `svg` element, or a chapter that is an SVG file; the importer keeps only the pictures inside a drawing ([A document's blocks](document-blocks.md));
+- a cover that is an SVG file, on the sleep screen ([Page pictures](page-pictures.md));
 - an interlaced PNG or GIF;
 - a JPEG in CMYK, with 12 bits a sample, or with arithmetic coding ([Pictures](pictures.md)).
 
+It shows an SVG file that an `img` names, but not the text, the pictures and the effects in it that the renderer leaves out ([A whole file](svg.md#a-whole-file)).
 It shows the first image of an animated GIF.
 It shows a progressive JPEG as sharp as any other, from a copy of the file that it writes to the card and removes again ([Page pictures](page-pictures.md#where-a-picture-comes-from)).
 Where it cannot write the copy, as on a full card, it shows the picture soft, because it then reads the file's first scan alone, at an eighth of the picture's size.

@@ -6,6 +6,7 @@
 # nothing about books, and depends only on core.
 add_library(bn_draw STATIC
   src/dither.cpp
+  src/drawing_maker.cpp
   src/fill.cpp
   src/fixed.cpp
   src/flatten.cpp

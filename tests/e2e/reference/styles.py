@@ -530,7 +530,10 @@ class Styles:
             display = "inline"
         elif asked == "inherit":
             self.left_out["inherits_of_own"] += 1
-        if hidden or "hidden" in attributes:
+        # Books put fallback text far off the page to avoid repeating an illustration.
+        offset, unit = amount(said.get("left", "auto")) or (0, "")
+        far_left = (unit in ("em", "rem") and offset <= -100_000) or (unit == "px" and offset <= -2_048_000)
+        if hidden or "hidden" in attributes or (said.get("position") == "absolute" and far_left):
             display = "none"
         now = Inside()
         if display == "none":
@@ -567,7 +570,8 @@ class Styles:
         if name in MONO:
             text.family, text.family_from_book = "mono", False
         set_text(said, outside.text, in_line, 1000 if depth == 0 else self.root_size, text)
-        self.left_out["inherits_of_own"] += sum(said.get(side) == "inherit" for side in ("position", "top", "bottom"))
+        self.left_out["inherits_of_own"] += sum(said.get(side) == "inherit"
+                                                for side in ("position", "top", "bottom", "left"))
         tag = attributes.get("xml:lang", attributes.get("lang"))
         if tag is not None:
             text.language = self.language(tag, outside.text.language) if tag else 0

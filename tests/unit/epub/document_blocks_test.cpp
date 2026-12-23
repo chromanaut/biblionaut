@@ -535,6 +535,12 @@ TEST(DocumentBlocks, MakesTheFirstBlockInsideACellATableCell) {
             "paragraph: |.\n");
 }
 
+TEST(DocumentBlocks, KeepsTheMarkerInItsCellWhenTheOnlyTextIsOffPage) {
+  EXPECT_EQ(Blocks("cell", "td { display: list-item } span { position: absolute; left: -999em }",
+                   "<table><tr><td><span>title</span></td></tr></table>"),
+            "list-item: cell 0 0 0 1x1 d1 | /.\n");
+}
+
 TEST(DocumentBlocks, RecordsForABlockInACellWhereTheCellIsInItsTable) {
   // A cell's column is the first column of its row that no cell of a row above
   // occupies through its rowspan.

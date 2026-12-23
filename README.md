@@ -22,7 +22,7 @@ You can also run the same C++ reader on your desktop with a simulated e-ink disp
 
 Biblionaut is in development.
 It reads EPUB only and has no wireless features.
-The default fonts lack several scripts, and the book viewer skips SVG illustrations.
+The default fonts lack several scripts, and the book viewer skips SVG illustrations that are written in a chapter itself, and the text in SVG files.
 See [reading limits](docs/limits.md#the-limits-that-show-most) for details.
 
 ## Try it on your desktop

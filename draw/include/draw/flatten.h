@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "draw/fixed.h"
@@ -91,6 +93,63 @@ class PathFlattener final : public PathSink {
   void KeepTo(Point topLeft, Point bottomRight) noexcept;
 
  private:
+  // The remaining halves of a curve, in the order in which they will be
+  // taken off the stack. Quadratics use the first three points.
+  struct Curve {
+    struct Piece {
+      Point p0;
+      Point p1;
+      Point p2;
+      Point p3{};
+      std::uint8_t depth = 0;
+    };
+    std::array<Piece, 11> waiting;
+    std::size_t count = 0;
+    bool cubic = false;
+  };
+
+ public:
+  // One group of commands for a caller that needs to yield between lines.
+  // After passing up to kCommands, call Step until it returns false. A curve
+  // keeps its remaining halves and an arc its remaining cubics between calls.
+  class Steps final : public PathSink {
+   public:
+    static constexpr std::size_t kCommands = 40;
+    void MoveTo(Point to) noexcept override;
+    void LineTo(Point to) noexcept override;
+    void QuadTo(Point control, Point to) noexcept override;
+    void CubicTo(Point control1, Point control2, Point to) noexcept override;
+    void ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept override;
+    void Close() noexcept override;
+    [[nodiscard]] bool Step(PathFlattener& out) noexcept;
+    void Reset() noexcept;
+    bool Overflowed() const noexcept { return overflow_; }
+
+   private:
+    enum class Kind : std::uint8_t { kMove, kLine, kQuad, kCubic, kArc, kClose };
+    struct Command {
+      Kind kind = Kind::kMove;
+      bool large = false;
+      bool sweep = false;
+      Point a{};
+      Point b{};
+      Point to{};
+      Angle turn = 0;
+    };
+    void Push(const Command& command) noexcept;
+    // Room for an arc to expand in front of the commands that follow it.
+    std::array<Command, kCommands + kMostLinesPerArc / kMostLinesPerCurve> commands_;
+    std::size_t count_ = 0;
+    bool reversed_ = false;
+    bool overflow_ = false;
+    Curve curve_;
+  };
+
+ private:
+  void BeginQuad(Curve& curve, Point control, Point to) noexcept;
+  void BeginCubic(Curve& curve, Point control1, Point control2, Point to) noexcept;
+  void CurveStep(Curve& curve) noexcept;
+  void Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept;
   Point InPixels(Point point) noexcept;
   void Bound(Point point) noexcept;
   void Line(Point to) noexcept;

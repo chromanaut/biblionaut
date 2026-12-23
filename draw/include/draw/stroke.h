@@ -96,9 +96,20 @@ class Stroker final : public LineSink {
   static constexpr std::uint32_t kMostLinesPerLine = kMostLinesPerPiece + kMostLinesPerJoin;
   static constexpr std::uint32_t kMostLinesPerEnd = (3 * kMostLinesPerPiece) + (3 * kMostLinesPerCap);
 
+  // Supply this to pause at dash boundaries. Call Continue() until it
+  // returns false before giving the stroker another line or finishing it.
+  struct Progress {
+    Point from;
+    Point to;
+    std::int64_t length = 0;
+    std::int64_t at = 0;
+    bool closing = false;
+  };
+  [[nodiscard]] bool Continue() noexcept;
+
   // Begins a stroke. The stroker passes what it makes to `out`, as closed
   // outlines.
-  void Begin(PathSink& out, const StrokeStyle& style) noexcept;
+  void Begin(PathSink& out, const StrokeStyle& style, Progress* progress = nullptr) noexcept;
   // Ends the current subpath of the outline, if there is one, and caps its
   // ends. Call it once the outline is complete.
   void Finish() noexcept;
@@ -144,6 +155,8 @@ class Stroker final : public LineSink {
 
   void StartPart(Point at) noexcept;
   void Segment(Point to) noexcept;
+  void EndClosedPart() noexcept;
+  void DashStep(Progress& part) noexcept;
   // A dash, or the whole of a subpath if there are no dashes.
   void PieceBegin(Point at) noexcept;
   void PieceLine(Point from, Point to, const Way& way, std::int64_t length) noexcept;
@@ -172,6 +185,7 @@ class Stroker final : public LineSink {
   // equal steps, without the two ends.
   void Arc(Point at, const Way& from, Angle turn, std::uint32_t steps) noexcept;
 
+  Progress* progress_ = nullptr;
   PathSink* out_ = nullptr;
   StrokeStyle style_;
   Fixed half_ = 0;

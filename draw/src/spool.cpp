@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace bn::draw {
@@ -201,6 +202,8 @@ bool SpoolWriter::Begin(std::int32_t width, std::int32_t height, std::int32_t ba
       static_cast<std::size_t>(bandRows) > Filler::kMostRows) {
     return false;
   }
+  batch_ = nullptr;
+  finishing_ = 0;
   store_ = &store;
   buffers_ = buffers.first(BufferBytesFor(bands));
   chunkBands_ = chunkBands.first(std::min(chunkBands.size(), kMostChunks));
@@ -219,13 +222,64 @@ bool SpoolWriter::Begin(std::int32_t width, std::int32_t height, std::int32_t ba
   return true;
 }
 
-SpoolStatus SpoolWriter::Finish() noexcept {
-  if (recording_) {
-    for (std::size_t band = 0; band < bands_; ++band) {
-      Flush(band);
+void SpoolWriter::StageIn(Batch& batch) noexcept {
+  batch_ = &batch;
+  batch.count_ = 0;
+  batch.at_ = 0;
+  batch.band_ = 0;
+  batch.fillSize_ = 0;
+}
+
+bool SpoolWriter::DrainStep(std::uint32_t chunks) noexcept {
+  if (!recording_ || batch_ == nullptr) {
+    return false;
+  }
+  const auto limit = chunks_ + std::min<std::uint32_t>(chunks, kMostChunks);
+  Batch& batch = *batch_;
+  const auto before = lines_;
+  while (batch.at_ < batch.count_ && recording_) {
+    // A single line can cross all the bands. Limit how many band records
+    // one call produces even when none of the chunks fills up.
+    if (lines_ - before >= 128) {
+      return true;
     }
+    const auto& line = batch.lines_[batch.at_];
+    if (WriteLine(line.from, line.to, batch.band_, limit)) {
+      return true;
+    }
+    ++batch.at_;
+    batch.band_ = 0;
+  }
+  if (batch.fillSize_ != 0 && WriteFilling(std::span(batch.fill_).first(batch.fillSize_), limit)) {
+    return true;
+  }
+  batch.at_ = 0;
+  batch.count_ = 0;
+  batch.fillSize_ = 0;
+  return false;
+}
+
+bool SpoolWriter::FinishStep(std::uint32_t chunks) noexcept {
+  const auto limit = chunks_ + std::min<std::uint32_t>(chunks, kMostChunks);
+  if (DrainStep(chunks)) {
+    return true;
+  }
+  while (recording_ && finishing_ < bands_) {
+    if (chunks_ >= limit) {
+      return true;
+    }
+    Flush(finishing_++);
+  }
+  if (recording_) {
     recording_ = false;
     finished_ = true;
+  }
+  batch_ = nullptr;
+  return false;
+}
+
+SpoolStatus SpoolWriter::Finish() noexcept {
+  while (FinishStep(kMostChunks)) {
   }
   return status_;
 }
@@ -264,19 +318,38 @@ void SpoolWriter::Line(Place from, Place to) noexcept {
   if (!recording_ || from.y == to.y) {
     return;
   }
+  if (batch_ != nullptr) {
+    if (batch_->count_ == Batch::kLines) {
+      Fail(SpoolStatus::kNoRoom);
+      return;
+    }
+    batch_->lines_[batch_->count_++] = {.from = from, .to = to};
+    return;
+  }
+  std::size_t first = 0;
+  WriteLine(from, to, first, UINT32_MAX);
+}
+
+bool SpoolWriter::WriteLine(Place from, Place to, std::size_t& nextBand, std::uint32_t limit) noexcept {
   // Which bands it crosses, computed in 32 bits, which hold a place and a
   // band's height: the device divides 32-bit numbers far more quickly than
   // 64-bit ones.
   const std::int32_t low = std::min(from.y, to.y);
   const std::int32_t high = std::max(from.y, to.y);
   if (high <= 0) {
-    return;
+    return false;
   }
   const std::size_t first = low <= 0 ? 0 : static_cast<std::size_t>(low / bandHeight_);
   const std::size_t last = std::min(static_cast<std::size_t>((high - 1) / bandHeight_), bands_ - 1);
   const std::int64_t dx = std::int64_t{to.x} - from.x;
   const std::int64_t dy = std::int64_t{to.y} - from.y;
-  for (std::size_t band = first; band <= last && recording_; ++band) {
+  for (std::size_t band = std::max(first, nextBand); band <= last && recording_; ++band) {
+    // A move and its line together fit in a fresh chunk, so this band can
+    // flush at most once. Resume at the first band that has not seen it.
+    if (chunks_ >= limit) {
+      nextBand = band;
+      return true;
+    }
     Band& kept = band_[band];
     if (!kept.hasEnd || kept.end != from) {
       // It begins somewhere else: record a move to its start, in the shortest
@@ -332,17 +405,32 @@ void SpoolWriter::Line(Place from, Place to) noexcept {
     kept.pending = true;
     ++lines_;
   }
+  return false;
 }
 
 void SpoolWriter::Filling(std::span<const std::uint8_t> record) noexcept {
   CloseOutline();
+  if (batch_ != nullptr) {
+    static_assert(kMostRecord <= std::tuple_size_v<decltype(Batch::fill_)>);
+    std::copy(record.begin(), record.end(), batch_->fill_.begin());
+    batch_->fillSize_ = record.size();
+    return;
+  }
+  WriteFilling(record, UINT32_MAX);
+}
+
+bool SpoolWriter::WriteFilling(std::span<const std::uint8_t> record, std::uint32_t limit) noexcept {
   for (std::size_t band = 0; band < bands_ && recording_; ++band) {
     if (band_[band].pending) {
+      if (chunks_ >= limit) {
+        return true;
+      }
       Record(band, record);
       band_[band].pending = false;
       ++fills_;
     }
   }
+  return false;
 }
 
 void SpoolWriter::Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity) noexcept {

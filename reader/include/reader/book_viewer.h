@@ -395,6 +395,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   static constexpr std::size_t kLetterBytes = PageMemory::kLetterBytes;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
+  // Total time across turns to look up saved counts for the other
+  // documents in a section before drawing the first footer.
+  static constexpr std::uint64_t kSectionRestoreUs = 30'000;
   // How long a turn of laying out the page after the one shown ahead works: a
   // press waits behind it for no longer than this and one step of the pager.
   static constexpr std::uint64_t kAheadSliceUs = 5'000;

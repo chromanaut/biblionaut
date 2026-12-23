@@ -180,7 +180,7 @@ bool PagePreparation::RestoreSectionStep(BookShelf& shelf, std::size_t chapter, 
   if (!trySection_ || indexState_ != IndexState::kRestored || count_.Chapter() != chapter) {
     return false;
   }
-  // Try the remaining files for at most one slice on the first drawing.
+  // All remaining files share one deadline, even across viewer turns.
   // A miss or a gap in a sparse count always waits for idle time.
   if (restoreUntil_ == 0) {
     restoreUntil_ = clock_.NowUs() + budget;

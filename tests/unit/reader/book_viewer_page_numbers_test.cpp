@@ -191,6 +191,40 @@ TEST(BookViewer, NumbersTheSectionAcrossAnAnchorAndADocumentBoundary) {
   EXPECT_EQ(Transfers(fixture.storage.written), 0U);
 }
 
+TEST(BookViewer, GivesSavedSectionCountsThirtyMillisecondsBeforeTheFirstFooter) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(3), OneLineAPage(4, 2)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"},
+                             {.depth = 0, .document = 1, .id = "part", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+
+  // Delay the index directory read. The neighboring document still needs
+  // a record read after that, possibly on a later turn of the viewer.
+  fixture.clock.step = 0;
+  for (const auto delay : {25'000U, 30'000U}) {
+    SCOPED_TRACE(delay);
+    fixture.storage.onRead = [&fixture, delay](const bn::test::FakeStorage::ReadCall& call) {
+      if (call.path.starts_with(bn::reader::kPageIndexFolder) && call.offset == 0) {
+        fixture.clock.now += delay;
+      }
+    };
+    fixture.Start();
+    fixture.TickUntilShown();
+    ASSERT_EQ(fixture.viewer->Shown(), 1U);
+    EXPECT_EQ(reader.Read(fixture), delay < 30'000U ? "1/5" : "") << fixture.AllLines();
+    fixture.Settle();
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    EXPECT_EQ(reader.Read(fixture), "2/5") << fixture.AllLines();
+    fixture.Settle();
+  }
+}
+
 // The number of a page can need the counts of other documents, which the viewer
 // looks up through the file from which it then draws the page. A read that
 // fails there must not cost the reader the page, or leave a wrong number.

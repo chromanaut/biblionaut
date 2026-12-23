@@ -2145,8 +2145,8 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
 PagePreparation::Drawing BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
   using Drawing = PagePreparation::Drawing;
   if (titles_.Step() ||
-      (lineRoom_ != 0 &&
-       (bookProgress_.Step() || preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page.first, kSliceUs))) ||
+      (lineRoom_ != 0 && (bookProgress_.Step() ||
+                          preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page.first, kSectionRestoreUs))) ||
       !drawer_.Step()) {
     return Drawing::kMore;
   }

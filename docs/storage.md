@@ -102,6 +102,7 @@ Where that is cheap, the folder behaves as a card does:
 After a read or a write that failed, the folder goes on accepting calls on the open file, which a card's file system does not.
 The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that tries again without opening the file again.
 After a failed write or sync, unless the card was full, it also fails every other file and directory listing that was open, as a device does ([below](#writes-that-the-card-rejects)).
+A test can use `FakeStorage::onRead` to advance its clock for selected reads, for example the directory of a saved page index.
 
 The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
 A firmware with no build switch does nothing else with storage.

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -226,6 +227,9 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kFailed;
     }
     reads.push_back({.offset = offset, .size = dst.size(), .path = found->path});
+    if (onRead) {
+      onRead(reads.back());
+    }
     if (failReads) {
       found->failed = true;
       return core::StorageStatus::kFailed;
@@ -532,6 +536,8 @@ class FakeStorage final : public core::Storage {
   int refused = 0;  // Reads, writes and syncs refused because an earlier one of the same open file had failed.
   int writes = 0;
   int syncs = 0;
+  // A test can advance its clock for particular reads.
+  std::function<void(const ReadCall&)> onRead;
   std::vector<ReadCall> reads;
   std::vector<ReadCall> written;  // Every write requested: where, and how much.
   std::vector<std::string> log;   // Syncs, removes and renames that were done, in order.

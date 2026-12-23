@@ -14,7 +14,8 @@
 namespace bn::reader {
 
 // A press, or a touch and where it landed (core::InputEvent), as the book
-// viewer keeps one until it can handle it. A page swipe carries kMenu.
+// viewer and the library keep one until they can handle it. A page swipe
+// carries kMenu.
 // A swipe on a paged list carries only its direction.
 struct BookPress {
   Action action = Action::kNone;
@@ -26,15 +27,20 @@ struct BookPress {
   std::uint16_t down = 0;
 };
 
+// The event that `press` was read from. A swipe's event is its landing.
+core::InputEvent EventOf(const BookPress& press) noexcept;
+
 // Logs where a touch landed, `where` (on the page or in the menu), and what
 // it meant there: an action's name, or what it landed on in the menu, with
 // the item's number from 1 if `item` is not zero.
 void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
               std::size_t item = 0) noexcept;
 
-// Input for one reading session. Track a possible swipe before routing
-// events to live controls. Keep taps as coordinates until the page or menu
-// that will receive them is known. See docs/book-input.md.
+// Input for one reading session, or for the library. Track a possible swipe
+// before routing events to live controls. Keep taps as coordinates until the
+// page or menu that will receive them is known. The library has no page, so it
+// neither calls FollowEdge() nor reads an event as one on a page. See
+// docs/book-input.md.
 class BookInput final {
  public:
   static constexpr std::size_t kCapacity = 16;

@@ -47,6 +47,7 @@ using Took = BookMenu::Took;
 class KeepingOwner final : public BookMenu::Owner {
  public:
   BookMenu::Chosen MenuChosen() const noexcept override {
+    ++chosenReads;
     return {.kind = kind,
             .size = size,
             .sizes = sizes,
@@ -106,6 +107,7 @@ class KeepingOwner final : public BookMenu::Owner {
   std::vector<Entry> entries;
   std::size_t entry = 0;
   std::size_t labelsRead = 0;
+  mutable std::size_t chosenReads = 0;
   std::vector<std::string> calls;
 };
 
@@ -814,6 +816,57 @@ TEST(BookMenu, ShowsItsMarkOnATouchScreenOnlyOnceAButtonIsPressed) {
   fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 1U);
+}
+
+TEST(BookMenu, KeepsTheMarkThatAPressShowedWhereATouchWaitedBehindIt) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.Open();
+  page.Draw(fixture.menu);
+  // The finger lands while the press before it still waits for the panel.
+  fixture.menu.NoteTouch();
+  EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(20, 590)), Took::kNothing);
+  page.Draw(fixture.menu);
+  EXPECT_EQ(WideLines(page), 3U);
+  EXPECT_TRUE(fixture.menu.Spots().parts.back);
+}
+
+TEST(BookMenu, TurnsAPageOfTheContentsWithoutVisitingEveryEntry) {
+  Fixture fixture;
+  Page page;
+  fixture.owner.entries.resize(5000, {.label = "Chapter"});
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  ASSERT_EQ(fixture.menu.ShownTitle(), "Contents");
+  page.Draw(fixture.menu);
+  const std::size_t rows = fixture.menu.Spots().parts.count;
+  ASSERT_GT(rows, 1U);
+  for (std::size_t turn = 1; turn <= 3; ++turn) {
+    fixture.owner.chosenReads = 0;
+    EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+    page.Draw(fixture.menu);
+    EXPECT_EQ(fixture.menu.ShownMark(), turn * rows);
+    EXPECT_EQ(fixture.menu.Spots().first, turn * rows);
+    // What each row is and what it says, and a few questions about the list.
+    EXPECT_LE(fixture.owner.chosenReads, (2 * rows) + 20);
+  }
+}
+
+TEST(BookMenu, SaysWhichOfItsListsHaveOneLineToARow) {
+  Fixture fixture;
+  fixture.owner.entries.resize(3, {.label = "Chapter"});
+  fixture.device.UseLight(&fixture.light);
+  fixture.device.UseHaptics(&fixture.haptics);
+  fixture.menu.Open();
+  const bn::reader::MenuSource& lists = fixture.menu.TheMenu().Source();
+  for (const BookMenu::List list : {BookMenu::kTop, BookMenu::kSleep, BookMenu::kVibration, BookMenu::kContents}) {
+    bool single = true;
+    for (std::size_t index = 0; index < lists.MenuCount(list); ++index) {
+      single = single && !lists.MenuItemAt(list, index).second;
+    }
+    EXPECT_EQ(lists.MenuSingleLine(list), single) << lists.MenuTitle(list);
+  }
 }
 
 TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {

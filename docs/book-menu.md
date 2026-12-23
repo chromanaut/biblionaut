@@ -117,6 +117,7 @@ Where the card fails to read the entry, or an entry under a heading, the viewer 
 Each time the menu opens, the viewer builds the index of the entries again, in turns while the panel shows the menu.
 The menu takes no press until the index is complete.
 The menu requests only the labels of the rows that it draws, so drawing a list reads as much from the card however long the contents are.
+Every entry has one line, so the menu also finds a page of the list without visiting the entries before it (`MenuSingleLine()`).
 If the card fails while the viewer builds the index, the list ends where the index does, and the viewer logs how many entries it has.
 Whether the top list has Contents is decided when the menu opens, so the top list keeps its items while the menu is open.
 
@@ -125,6 +126,7 @@ Up and Down move the mark one entry for each press, and Right and Left a page of
 ## Presses and touches
 
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
+On a list, it passes the press to the menu's `MenuSession`, as the library does ([A menu on a screen](menus.md#a-menu-on-a-screen)).
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
 A tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list.
 On a long list such as Contents, swipe up for Next or down for Previous.
@@ -214,10 +216,13 @@ The tests check the following behavior.
 - Choosing Books closes the menu and requests the library.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
 - The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
+- Turning a page of five thousand entries visits only the entries that it shows.
+- The menu declares as single-line lists exactly those whose rows have no second line.
 - Back closes the top list and the menu action closes any list.
 - The menu ignores and logs swipes that started on the reading page.
 - Taps act on the last drawing and the title bar shows Back only after a touch.
 - Touch hides the list or Text mark until the next button press, even if that press changes nothing else.
+- A touch that waited behind a press leaves the mark that the press showed.
 - Devices with a physical button row show the button labels at the foot of the list.
 - The screen draws changes from presses without a separate redraw request from the menu.
 - The light page opens at the current brightness, responds to each press and returns to the list on Back.

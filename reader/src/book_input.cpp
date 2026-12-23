@@ -8,6 +8,17 @@
 
 namespace bn::reader {
 
+core::InputEvent EventOf(const BookPress& press) noexcept {
+  if (press.bezelTap) {
+    return {.timeUs = press.press.atUs, .kind = core::InputEventKind::kBezelTap};
+  }
+  return {.timeUs = press.press.atUs,
+          .button = press.press.button,
+          .kind = press.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
+          .across = press.across,
+          .down = press.down};
+}
+
 void LogTouch(core::TraceStream& stream, const BookPress& touch, std::string_view where, std::string_view what,
               std::size_t item) noexcept {
   LogLine line;
@@ -113,23 +124,15 @@ BookPress BookInput::PopForPage(core::TraceStream& stream) noexcept {
 }
 
 std::optional<core::InputEvent> BookInput::NextInput() noexcept {
-  // A swipe belongs to the previous screen. Never hand it to the
-  // library as a tap on a book.
+  // A swipe belongs to the previous screen. Never hand it to the next
+  // one as a tap, such as on a book in the library.
   while (!Empty() && waiting_[at_].swipe != Swipe::kNone) {
     Pop();
   }
   if (Empty()) {
     return std::nullopt;
   }
-  const BookPress next = Pop();
-  if (next.bezelTap) {
-    return core::InputEvent{.timeUs = next.press.atUs, .kind = core::InputEventKind::kBezelTap};
-  }
-  return core::InputEvent{.timeUs = next.press.atUs,
-                          .button = next.press.button,
-                          .kind = next.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
-                          .across = next.across,
-                          .down = next.down};
+  return EventOf(Pop());
 }
 
 }  // namespace bn::reader

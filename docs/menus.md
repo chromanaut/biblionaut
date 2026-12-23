@@ -81,10 +81,29 @@ On a single-page list, touches outside the left edge still act on contact.
   The drawer measures the room for rows each time it draws the menu, and the menu keeps it (`Menu::UseRoom()`), so that two presses of Right before the panel shows the first turn two pages.
   A screen that reads the text of a list's items a page at a time, as the [library](screens.md#the-library) does, measures that room before it draws (`MenuDrawer::ListRoom()`), finds which page holds the mark (`Menu::PageIn()`), and reads that page's items first.
   `Menu::MarkAt()` moves the mark to an item, for a screen whose list changed under it.
-  For lists whose rows all have one line (`MenuSingleLine()`), the menu calculates page boundaries directly from the row height and the number of items.
+  For lists whose rows all have one line (`MenuSingleLine()`), such as the library's books and a book's contents, the menu calculates page boundaries directly from the row height and the number of items.
   Other lists need a height check for each item.
   Neither calculation reads the labels.
 - **A list that gets shorter** while it is shown keeps its mark within it.
+
+## A menu on a screen
+
+`reader::MenuSession` (`reader/menu_session.h`) holds what a screen needs to show a menu and to act on what the reader does there.
+The [library](screens.md#the-library) and the [book viewer's menu](book-menu.md) each have one.
+It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and where the drawer last drew the parts of the list.
+
+- **`Draw()`** draws the page of the list that holds the mark, and keeps where its parts are and how much room its rows have.
+- **`Take()`** acts on a press, a tap or a swipe that waited for the panel ([Book input](book-input.md)).
+  A tap or a swipe acts on what `Draw()` last drew, and on nothing before the first drawing or after `ForgetDrawn()`, which a screen calls when it shows something else in place of the list.
+  A button's press acts as its action, and shows the mark from then on.
+  Where the press does nothing else, `Take()` still reports that the mark moved, so that the screen draws the list again with it.
+  On a list with no screen to go back to, Back only shows the mark.
+- **`NoteTouch()`** hides the mark and has the page drawn for a touch screen from then on.
+  `Take()` does not call it, because the screens call it at different times: the book viewer when the finger lands, and the library when it acts on the touch.
+- **`PixelAt()`** converts a finger's place, which an event gives in thousandths of the page, to a pixel of the page.
+  The book viewer's menu also uses it for its pages of controls.
+
+The screen keeps the presses that wait, decides when the panel is ready for one, and decides what to do about each result.
 
 ## Drawing a menu
 
@@ -157,6 +176,7 @@ The centered title stays in the room around the panel's middle that comes no nea
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, and a list that gets shorter.
 It divides a list into pages, of rows with one line and with two, and turns the pages around the list in either direction.
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open.
+`tests/unit/reader/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
 `tests/unit/reader/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.

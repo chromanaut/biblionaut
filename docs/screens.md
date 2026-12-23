@@ -64,7 +64,8 @@ If the viewer cannot start with the reservation, it returns both blocks and trie
 ## The library
 
 `reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
-It uses the same [menu](menus.md) and drawer as the book viewer.
+It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Book input](book-input.md)).
+The books are in the [shelf's order](book-shelf.md#what-it-does), which ignores the case of ASCII letters only.
 The library uses the menu margin even when a book has wider reading margins.
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
@@ -73,7 +74,8 @@ The page after the one shown begins after a book whose name the library holds, a
 As it enters, the library lists the 23 books before the open book and the 24 from it on, so that it holds every book of the page that holds the open book, whichever row that book is on.
 The mark starts on the open book or, when there is none or the card no longer holds it, on the first row.
 The shelf prefers an exact match.
-If just one name matches apart from ASCII case, the library marks that book, listing again if the new spelling falls outside the window.
+If just one name matches apart from ASCII case, the library marks that book.
+Its name is next to the old spelling in the order of names, so the listing holds it.
 The shelf supplies the initial mark directly, and the menu calculates the page from the height of a single row.
 Only an open book gives the library somewhere to go back to.
 The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the shell does.
@@ -121,7 +123,8 @@ The desk starts once, and the panel stays awake across the change.
 
 `tests/unit/reader/library_screen_test.cpp` checks selection by button and touch, Back, paging, sleep and releasing the desk.
 It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that the window holds at most 47 names.
-It checks that the library enters with the mark on an open book far down the list in one listing, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
+It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
+It checks that the library enters with the mark on an open book far down the list in one listing, also where the case of the book's name has changed, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.

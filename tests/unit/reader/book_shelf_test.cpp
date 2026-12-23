@@ -9,6 +9,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -240,6 +241,79 @@ TEST(BookShelf, ListsTheEpubsInNameOrderAndSkipsHiddenFilesOtherFilesAndFolders)
   static_cast<void>(fixture.shelf->BeginOpen(fixture.names[2]));
   EXPECT_EQ(fixture.shelf->EpubPath(), "/books/c.Epub");
   EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("c.Epub"));
+}
+
+TEST(BookShelf, OrdersNamesWithoutRegardToCaseAndThoseThatDifferInNothingElseByTheirBytes) {
+  Fixture fixture;
+  // The last begins with a capital E with an acute accent, which stays after
+  // the letters of ASCII.
+  const std::vector<std::string> ordered = {"10.epub",    "_notes.epub",      "Apple 2.epub", "APPLE.epub",
+                                            "Apple.epub", "apple.epub",       "Banana.epub",  "cherry.EPUB",
+                                            "Zen.epub",   "\xC3\x89mile.epub"};
+  for (const std::string& name : ordered) {
+    fixture.storage.Put("/books/" + name, {1});
+  }
+  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.names, ordered);
+}
+
+TEST(BookShelf, KeepsAWindowOfBooksWhoseNamesMixCapitalsAndSmallLetters) {
+  // Short names of few letters, so that many differ only in case.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same books every run, so that a failure can be found again.
+  std::mt19937 random(20261223);
+  static constexpr std::string_view kLetters = "aAbBzZ_2";
+  const auto newName = [&random] {
+    std::string name;
+    const std::size_t length = 1 + Below(random, 4);
+    while (name.size() < length) {
+      name.push_back(kLetters[Below(random, kLetters.size())]);
+    }
+    return name + ".epub";
+  };
+  // The order in another way: each name's small letters, and then the name.
+  const auto keyOf = [](std::string name) {
+    std::string small = name;
+    for (char& ch : small) {
+      ch = ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : ch;
+    }
+    return std::pair(small, std::move(name));
+  };
+  Fixture fixture;
+  std::vector<std::pair<std::string, std::string>> sorted;
+  while (sorted.size() < 300) {
+    const std::string name = newName();
+    if (!fixture.storage.Has("/books/" + name)) {
+      fixture.storage.Put("/books/" + name, {1});
+      sorted.push_back(keyOf(name));
+    }
+  }
+  std::ranges::sort(sorted);
+  using From = BookShelf::Window::From;
+  for (int trial = 0; trial < 400; ++trial) {
+    fixture.storage.listBackwards = trial % 2 == 1;
+    // A book has the name, or none has.
+    const std::string name = newName();
+    const bool past = Below(random, 2) == 1;
+    const std::string open = newName();
+    static_cast<void>(fixture.shelf->BeginOpen(open));
+    ASSERT_EQ(fixture.List({.from = past ? From::kPastName : From::kName, .name = name, .before = 10, .after = 10}),
+              bn::core::StorageStatus::kOk);
+
+    const auto at =
+        past ? std::ranges::upper_bound(sorted, keyOf(name)) : std::ranges::lower_bound(sorted, keyOf(name));
+    const auto start = static_cast<std::size_t>(at - sorted.begin());
+    const std::size_t first = start - std::min<std::size_t>(start, 10);
+    std::vector<std::string> expected;
+    for (std::size_t index = first; index < std::min(sorted.size(), start + 10); ++index) {
+      expected.push_back(sorted[index].second);
+    }
+    EXPECT_EQ(fixture.names, expected) << "trial " << trial << " from " << name;
+    EXPECT_EQ(fixture.shelf->ListedFirst(), first) << "trial " << trial << " from " << name;
+    if (fixture.storage.Has("/books/" + open)) {
+      const auto place = std::ranges::lower_bound(sorted, keyOf(open)) - sorted.begin();
+      EXPECT_EQ(fixture.shelf->OpenPlace(), static_cast<std::size_t>(place)) << open;
+    }
+  }
 }
 
 TEST(BookShelf, KeepsTheWindowOfBooksItIsAskedForWhateverOrderTheFolderListsThemIn) {

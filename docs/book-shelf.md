@@ -6,6 +6,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 ## What it does
 
 - **The books** are the EPUBs at the top of `/books` (files whose names end in `.epub`, in any case), in the order of their names, however many the folder holds.
+  The order takes each capital letter of ASCII as the small one, so `apple.epub` comes before `Banana.epub` and `Zen.epub`.
+  Names that differ in nothing but that case are in the order of their bytes, so that any two names have an order.
+  Every other character is in the order of its UTF-8 bytes, so a name that begins with an accented letter comes after every name that begins with a plain one.
   The shelf keeps no list of them: it keeps the name of the book that is open, and the names that its last listing kept.
   A listing reads the whole folder and keeps a window of the books in the order of their names (`BookShelf::Window`), whatever order the card lists its files in.
   The window starts before the first book, at a book's name, just after a book's name, or after the last book, and holds the last of the books before its start and the first of the books from there on, 48 at most (`kMostListed`).
@@ -82,7 +85,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 - **Memory**: the shelf occupies about 10 KB on the device, as part of the viewer.
   Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
   The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, and frees them when `ForgetListed()` is called.
-  During a listing the shelf can also keep one alternative spelling of the open name to handle a change of case.
+  During a listing the shelf can also keep one other spelling of the open book's name, to find the book after its name has changed only in case.
   The library requests at most 47 names, leaving room for that spelling within 48 names.
   It allocates two names of 255 bytes as it is made, for the open book and for the name where a listing's window starts, so that it never allocates them again.
   Checking a book's EPUB takes about 8 KB in the [reader workspace](import-memory.md) or on the heap when the workspace is unavailable.
@@ -97,6 +100,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 Its unit tests write EPUBs, bundles and other files onto a simulated card, and check:
 
 - that the shelf lists the EPUBs in the order of their names, whatever the case of their `.epub`, and skips hidden files, other files and folders;
+- that the order takes no account of the case of ASCII's letters, that names that differ in nothing else are in the order of their bytes, and that windows of a folder of such names hold the books that a sorted list of them holds there;
 - that in a folder of a thousand books, listed in either order, each of 200 windows, of each kind and of sizes past the most that a listing keeps, holds the books that a sorted list of them holds there, and never more than 48;
 - that each listing finds the open book's place among the books, and none once its EPUB is gone;
 - that names appear only after the last entry, another listing discards them, and destroying the shelf closes an unfinished listing;

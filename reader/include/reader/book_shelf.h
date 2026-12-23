@@ -27,7 +27,9 @@ namespace bn::reader {
 // open, and where each book was left.
 //
 // The books are the EPUBs in the folder (names that end in .epub, in any
-// case), in the order of their names, however many the folder holds. The
+// case), in the order of their names, however many the folder holds. That
+// order takes a capital letter of ASCII as the small one, and orders names
+// that differ in nothing else by their bytes. The
 // shelf keeps none of their names but those of the book that is open and of
 // the books that the last listing kept: a listing reads the whole folder,
 // and keeps at most kMostListed names, those of a window of the books in
@@ -142,10 +144,11 @@ class BookShelf final {
   const std::vector<std::string>& Listed() const noexcept { return listed_; }
   std::size_t ListedFirst() const noexcept { return listedFirst_; }
   std::size_t Books() const noexcept { return books_; }
+  // Where the folder has no book of exactly that name, but one whose name
+  // differs from it only in ASCII case, that is the open book, if the listing
+  // kept its name. A window from the open book's name on, with a book before
+  // it, keeps it: no other name comes between the two.
   std::optional<std::size_t> OpenPlace() const noexcept { return openPlace_; }
-  // A unique spelling that differs only in ASCII case, if the exact name
-  // was absent. It can fall outside the window centered on the old spelling.
-  std::string_view OtherSpelling() const noexcept { return otherSpelling_; }
   // Frees the names that the last listing kept, so that they leave no small
   // blocks in the heap where an import needs large ones.
   void ForgetListed() noexcept;

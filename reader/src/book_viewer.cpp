@@ -938,7 +938,10 @@ void BookViewer::Tick() noexcept {
   // Keep the panel's power-off deadline running even if the queued turn
   // takes us into a long chapter import or picture decode.
   if (display_.WaitingForTurn()) {
-    if (sleep_.Requested()) {
+    // Opposite presses can cancel the pending page. Keep power only if
+    // another press is waiting or we are still preparing the next page.
+    const bool canceled = phase_ == Phase::kIdle && asked_ == Asked::kNothing && input_.Empty();
+    if (sleep_.Requested() || canceled || phase_ == Phase::kImporting) {
       display_.Hurry();
     }
     display_.Tick(now);

@@ -74,6 +74,34 @@ A failed trial stops the run and leaves its evidence on disk.
 Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
 The fixed page offsets are specific to the fixture, fonts, settings and layout.
 
+## Queued page turns
+
+The navigation cases are opt-in so earlier run plans and the default seven scenarios still work.
+Use the same two books, fonts and settings as above.
+
+```sh
+python tools/x4-responsiveness.py run COM9 --case advance retreat rock paced boundary cover --delay-us 120000 --out build/turns
+python tools/x4-responsiveness.py check build/turns
+```
+
+| Case | Presses and expected result |
+| --- | --- |
+| `advance` | Six Down presses reach the last of the seven text pages in chapter 2. |
+| `retreat` | Visit each of those pages first, then press Up six times from rest to return to the first. |
+| `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
+| `paced` | The same presses at 300 ms intervals. The last pair cancels while the first return refresh is running. |
+| `boundary` | Seven Down presses reach chapter 3, which may need a foreground import. |
+| `cover` | Down, Up, Up returns to the illustrated cover and checks that its picture came from the cache. |
+
+Each case checks every dispatch, the intervening pages and the final position.
+Only the last press of `retreat` has its own refresh.
+For `paced`, the sequence ends at the last shown marker and the report leaves the final press time blank.
+The JSON records the actual intervals between inputs.
+The firmware samples the panel wait at the end of each loop turn.
+The report counts a wait as ending in power-off when the hardware starts powering down during that interval.
+A power-off later in the trace can belong to the final page.
+Refreshes include the preparation notice when the reader logs one, and exclude the gray pass.
+
 ## Workspace under pressure
 
 Use `--pressure` with the responsiveness firmware to exercise the [reader workspace](import-memory.md) and the [flash mapping pool](fonts.md#fonts-on-a-device).

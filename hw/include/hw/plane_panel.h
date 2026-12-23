@@ -72,7 +72,9 @@ class PlanePanel final : public core::Display {
   static constexpr std::size_t kChunkBytes = 2048;
 
   // Maximum wait for a queued page after the X4's fast refresh.
-  static constexpr std::uint64_t kX4TurnWaitUs = 100'000;
+  // A run of turns can need several page layouts before drawing the
+  // destination. This is one deadline for the run, never reset by a press.
+  static constexpr std::uint64_t kX4TurnWaitUs = 200'000;
 
   // Both must outlive this object.
   PlanePanel(PlaneController& controller, core::Clock& clock, std::uint64_t turnWaitUs = 0) noexcept

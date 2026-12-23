@@ -4,8 +4,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 
 #include "checks/timed_input.h"
@@ -21,6 +23,7 @@ class Responsiveness {
   bool Prepare() noexcept;
   core::Input& Input() noexcept { return input_; }
   bool Attach(reader::App& app, reader::Shell* shell) noexcept;
+  bool ApplyPressure(reader::App& app) noexcept;
   bool Finished(reader::App& app) noexcept;
 
  private:
@@ -37,6 +40,9 @@ class Responsiveness {
   std::string_view sequence_;
   std::uint32_t delayUs_ = 0;
   bool cold_ = false;
+  bool pressure_ = false;
+  static constexpr std::size_t kHeld = 24;
+  std::array<std::unique_ptr<std::uint8_t[]>, kHeld> held_;
   std::uint64_t started_ = 0;
   std::size_t before_ = 0;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -40,6 +41,8 @@ class Shell final : public Screen {
   Shell(const Shell&) = delete;
   Shell& operator=(const Shell&) = delete;
 
+  // Zero when the viewer uses individual heap allocations.
+  std::size_t WorkspaceBytes() const noexcept { return workspace_.Bytes(); }
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 

@@ -74,6 +74,28 @@ A failed trial stops the run and leaves its evidence on disk.
 Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
 The fixed page offsets are specific to the fixture, fonts, settings and layout.
 
+## Workspace under pressure
+
+Use `--pressure` with the responsiveness firmware to exercise the [reader workspace](import-memory.md) and the [flash mapping pool](fonts.md#fonts-on-a-device).
+
+```sh
+python tools/x4-responsiveness.py run COM3 --pressure --delay-us 120000 --out build/pressure
+python tools/x4-responsiveness.py check build/pressure
+```
+
+The host appends ` pressure` to each request, including the wake request.
+After the reader reserves its workspace and before the first book opens, the workload allocates 48 blocks of 20 bytes and releases every other block.
+It holds the remaining 24 until reset.
+This puts small live allocations on the heap during normal use.
+It does not control the addresses the allocator chooses or simulate a failed reservation.
+
+A pressure trial requires a workspace reservation, a successful EPUB directory check for each fixture and no rejected heap requests or failed importer allocations.
+The runner reads the decoded serial text as well as the timeline because the allocator reports individual failures directly to the console.
+It rejects any reported flash mapping pool refusal.
+Each trial needs a pool sample except the short wake boot, which can finish before the first periodic metrics report.
+The plan preserves pressure mode for replay, and the report lists the reserved bytes, held blocks and checks for each boot.
+Regular runs still report recovered allocation failures so that comparisons with older firmware remain possible.
+
 ## Reading the results
 
 Compare the first measured action after setup across trials.

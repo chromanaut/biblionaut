@@ -16,6 +16,7 @@
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
+#include "reader/workspace.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 
@@ -295,6 +296,36 @@ TEST(BookImporter, ImportsAChapterOfABookThatFillsThePackagesMemory) {
   StepThrough(importer);
   ImportChapter(importer, 7);
   EXPECT_EQ(importer.Record(), first);
+}
+
+TEST(BookImporter, KeepsPathsBeforeOptionalPictureSizesInTheWorkspace) {
+  // The largest package in the preceding test needs 16,091 bytes of paths.
+  // Open it again after a chapter has overwritten the package buffers.
+  Card card(BookOfManyFiles(1000, 1661));
+  bn::reader::ReaderWorkspace workspace;
+  using Use = bn::reader::ReaderWorkspace::Use;
+  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  const auto bytes = workspace.Paths().Available();
+  auto importer = bn::reader::MakeIn<BookImporter>(&workspace.Primary(), card.storage, kBudgetWithoutPsram, &workspace);
+  ASSERT_NE(importer, nullptr);
+  ASSERT_TRUE(importer->HasMemory());
+  for (int pass = 0; pass < 2; ++pass) {
+    MakeBundle(*importer);
+    ASSERT_TRUE(importer->BeginAdding(kBundle));
+    StepThrough(*importer);
+    ASSERT_EQ(importer->CurrentState(), State::kAdding);
+    EXPECT_GE(bytes - workspace.Paths().Available(), 16091U);
+    ImportChapter(*importer, 7);
+    EXPECT_EQ(importer->Importer().LinksWritten(), 1U);
+    EXPECT_EQ(importer->Importer().LinksOutside(), 0U);
+    EXPECT_EQ(importer->Importer().PicturesWritten(), 1U);
+    EXPECT_EQ(importer->Importer().PicturesUnknown(), 0U);
+    importer->Close();
+    EXPECT_EQ(workspace.Paths().Available(), bytes);
+  }
+  importer.reset();
+  EXPECT_TRUE(workspace.SwitchTo(Use::kPages));
 }
 
 TEST(BookImporter, ReportsThatABookOfTooManyFilesNeedsMoreMemory) {

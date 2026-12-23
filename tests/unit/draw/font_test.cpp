@@ -14,6 +14,7 @@
 #include "byte_map_fakes.h"
 #include "core/byte_map.h"
 #include "font_image.h"
+#include "outline_image.h"
 
 namespace {
 
@@ -182,6 +183,32 @@ TEST(FontImage, ReturnsEachFaceWithItsNumbers) {
   EXPECT_EQ(second.Size(), 26);
   EXPECT_EQ(fonts.FaceAt(2).Role(), FaceRole::kFallback);
   EXPECT_FALSE(fonts.FaceAt(3).Valid());
+}
+
+TEST(FontCatalog, MatchesBitmapAndOutlineFamiliesIndependentlyOfRecordOrder) {
+  const bn::test::ImageOutlines first;
+  bn::test::ImageOutlines second;
+  second.capHeight = 650;
+  const auto bytes =
+      bn::test::WithOutlines(FontImageBytes({SmallFace(), SmallFace(), SmallFace(0, kBold)}), {second, first});
+  FontImage image;
+  ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
+  constexpr std::array<std::uint8_t, 5> kFamilies{0, 1, 0, 1, 0};
+  const bn::draw::FontCatalog catalog(image, kFamilies);
+  constexpr bn::draw::FamilyId kOther{FaceRole::kSerif, 1};
+  EXPECT_FALSE(catalog.Find({kOther, kBold}, 20).Valid());
+  const auto regular = catalog.Nearest({kOther, kBold}, 20);
+  ASSERT_TRUE(regular.Valid());
+  EXPECT_EQ(regular.Style(), 0);
+  EXPECT_EQ(catalog.NearestOutlines({kOther, kItalic}).CapHeight(), 650);
+  EXPECT_EQ(catalog.FindOutlines({{FaceRole::kSerif}, 0}).CapHeight(), 700);
+  EXPECT_FALSE(catalog.NearestOutlines({{FaceRole::kSerif, 2}, 0}).Valid());
+
+  const bn::draw::FontCatalog shortTable(image, std::span(kFamilies).first(3));
+  EXPECT_FALSE(shortTable.Find({kOther, 0}, 20).Valid());
+  EXPECT_FALSE(shortTable.FindOutlines({kOther, 0}).Valid());
+  std::array<std::uint16_t, 4> sizes{};
+  EXPECT_EQ(shortTable.Sizes(kOther, sizes), 0U);
 }
 
 TEST(FontImage, FindsAFaceByItsRoleStyleAndSize) {

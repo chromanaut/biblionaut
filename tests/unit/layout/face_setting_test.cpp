@@ -397,7 +397,7 @@ TEST_F(FaceSettingTest, UsesTheReadersRoleWhereTheImageHasNoFaceOfARunsRoleAtASt
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono, bn::epub::kTextBold)), WidthIn(kSerif, kBold, 24));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans), 1250), WidthIn(kSans, kRegular, 30));
   const FaceSetting::Which which = setting_.FaceFor(BlockOfSize(1000), RunOf(CssFamilyClass::kMono));
-  EXPECT_EQ(which, (FaceSetting::Which{.kind = FaceRole::kSerif, .style = kRegular, .size = 24}));
+  EXPECT_EQ(which, (FaceSetting::Which{.face = {{FaceRole::kSerif}, kRegular}, .size = 24}));
 }
 
 // ---- A line of text of no book's ----
@@ -406,9 +406,9 @@ TEST_F(FaceSettingTest, SetsALineInTheFaceItsCallerNamesWhateverTheReaderChoseAn
   for (const BodyClass body : {BodyClass::kUndetermined, BodyClass::kSerif, BodyClass::kSans}) {
     for (const FaceRole kind : {FaceRole::kSerif, FaceRole::kSans}) {
       ASSERT_TRUE(setting_.Choose(Choices(kind, 30, body)));
-      const FaceSetting::FaceLine plain = setting_.LineIn(FaceRole::kSans, kRegular, 20);
-      const FaceSetting::FaceLine bold = setting_.LineIn(FaceRole::kSans, kBold, 29);
-      const FaceSetting::FaceLine mono = setting_.LineIn(FaceRole::kMono, kRegular, 20);
+      const FaceSetting::FaceLine plain = setting_.LineIn({FaceRole::kSans}, kRegular, 20);
+      const FaceSetting::FaceLine bold = setting_.LineIn({FaceRole::kSans}, kBold, 29);
+      const FaceSetting::FaceLine mono = setting_.LineIn({FaceRole::kMono}, kRegular, 20);
       // Each keeps its number while the others are asked for.
       EXPECT_EQ(Measured(plain.style), WidthIn(kSans, kRegular, 20));
       EXPECT_EQ(Measured(bold.style), WidthIn(kSans, kBold, 30));
@@ -421,11 +421,13 @@ TEST_F(FaceSettingTest, SetsALineInTheFaceItsCallerNamesWhateverTheReaderChoseAn
   }
 }
 
-TEST_F(FaceSettingTest, SetsALineInTheReadersRoleWhereTheImageHasNoFaceOfTheRoleNamedAtAStep) {
+TEST_F(FaceSettingTest, ChoosesAScreenSizeWithinItsFamilyAndFallsBackOnlyWhenItIsMissing) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
-  EXPECT_EQ(Measured(setting_.LineIn(FaceRole::kSans, kBold, 24).style), WidthIn(kSerif, kBold, 24));
+  EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans}, kBold, 24).style), WidthIn(kSans, kBold, 20));
+  EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans}, kBold, 25).style), WidthIn(kSans, kBold, 20));
+  EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans, 1}, kBold, 24).style), WidthIn(kSerif, kBold, 24));
   // The monospace face has no bold.
-  EXPECT_EQ(Measured(setting_.LineIn(FaceRole::kMono, kBold, 30).style), WidthIn(kMono, kRegular, 30));
+  EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kMono}, kBold, 30).style), WidthIn(kMono, kRegular, 30));
 }
 
 TEST_F(FaceSettingTest, AssignsALineNoFaceWhereTheImageHasNone) {
@@ -435,9 +437,50 @@ TEST_F(FaceSettingTest, AssignsALineNoFaceWhereTheImageHasNone) {
   ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
   FaceSetting setting(image, measure_);
   EXPECT_FALSE(setting.Choose(Choices(FaceRole::kSerif, 20)));
-  const FaceSetting::FaceLine line = setting.LineIn(FaceRole::kSans, kRegular, 20);
+  const FaceSetting::FaceLine line = setting.LineIn({FaceRole::kSans}, kRegular, 20);
   EXPECT_EQ(line.lineHeight, 1U);
   EXPECT_EQ(line.baseline, 0);
+}
+
+TEST_F(FaceSettingTest, DistinguishesTwoSerifsAtTheSameSizeAndKeepsTheirStylesSeparate) {
+  auto second = MadeFace(kSerif, kRegular, 20);
+  second.glyphs['a'] = bn::test::Block(44, 4, 4);
+  second.lineHeight = 38;
+  const auto bytes = bn::test::FontImageBytes({MadeFace(kSerif, kRegular, 20), MadeFace(kSerif, kBold, 20),
+                                               MadeFace(kSerif, kRegular, 30), second, MadeFace(kSans, kRegular, 20),
+                                               MadeFace(kFallback, kRegular, 20)});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(bytes), FontStatus::kOk);
+  constexpr std::array<std::uint8_t, 6> kFamilies{0, 0, 0, 1, 0, 0};
+  constexpr bn::draw::FamilyId kOther{FaceRole::kSerif, 1};
+  FaceSetting setting(fonts, measure_, kFamilies);
+  const auto choices = Choices(FaceRole::kSerif, 30);
+  ASSERT_TRUE(setting.Choose(choices, kOther));
+  EXPECT_EQ(setting.Family(), kOther);
+  ASSERT_EQ(setting.Steps().size(), 1U);
+  EXPECT_EQ(setting.Size(), 20);
+  const auto block = BlockOfSize(1000);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  EXPECT_EQ(measures.lineHeight, 38);
+  RunMeasures body;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kSerif, bn::epub::kTextBold), body);
+  EXPECT_EQ(Measured(body.style), 11U);
+  EXPECT_EQ(Measured(body.style, kAlpha), FallbackWidth(20));
+  RunMeasures contrast;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kSans), contrast);
+  EXPECT_EQ(Measured(contrast.style), WidthIn(kSans, kRegular, 20));
+  const auto first = setting.LineIn({FaceRole::kSerif}, kRegular, 20);
+  EXPECT_NE(first.style, body.style);
+  EXPECT_EQ(Measured(first.style), WidthIn(kSerif, kRegular, 20));
+  EXPECT_EQ(Measured(body.style), 11U);
+  EXPECT_EQ(setting.LineIn(kOther, kRegular, 20).style, body.style);
+
+  ASSERT_TRUE(setting.Choose(choices));
+  EXPECT_EQ(setting.Size(), 30);
+  EXPECT_EQ(setting.Family(), (bn::draw::FamilyId{FaceRole::kSerif}));
+  EXPECT_FALSE(setting.Choose(choices, {FaceRole::kSerif, 2}));
+  EXPECT_TRUE(setting.Steps().empty());
 }
 
 // ---- Numbers ----
@@ -537,7 +580,7 @@ TEST_F(FaceSettingTest, SetsARunInABlocksNinthFaceInTheBlocksOwnFaceAndCountsIt)
   for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
     EXPECT_EQ(NumberFor(block, runs[i]), numbers[i]);
     const FaceSetting::Which which = setting_.FaceFor(block, runs[i]);
-    EXPECT_EQ(Measured(numbers[i]), WidthIn(std::to_underlying(which.kind), which.style, which.size));
+    EXPECT_EQ(Measured(numbers[i]), WidthIn(std::to_underlying(which.face.family.kind), which.face.style, which.size));
   }
   EXPECT_EQ(setting_.RunsNotHeld(), 0U);
 }
@@ -567,7 +610,7 @@ TEST_F(FaceSettingTest, AssignsANewFaceTheLeastRecentlyUsedNumberNoRunOfTheBlock
   EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces + 2);
   EXPECT_EQ(setting_.RunsGivenUp(), 0U);
   const FaceSetting::Which which = setting_.FaceFor(block, runs[8]);
-  EXPECT_EQ(Measured(numbers[4]), WidthIn(std::to_underlying(which.kind), which.style, which.size));
+  EXPECT_EQ(Measured(numbers[4]), WidthIn(std::to_underlying(which.face.family.kind), which.face.style, which.size));
   // The face that lost its number receives another when a run needs it again:
   // the least recently used of those left, which is 6's.
   const std::uint16_t again = NumberFor(block, runs[4]);
@@ -620,7 +663,8 @@ TEST_F(FaceSettingTest, AcceptsARequestForThePreviousBlocksRecordFirst) {
     for (std::size_t i = 0; i < 12; ++i) {
       const std::uint16_t number = NumberFor(block, runs[i]);
       const FaceSetting::Which which = setting_.FaceFor(block, i < FaceSetting::kMostFaces ? runs[i] : runs[0]);
-      EXPECT_EQ(Measured(number), WidthIn(std::to_underlying(which.kind), which.style, which.size)) << i;
+      EXPECT_EQ(Measured(number), WidthIn(std::to_underlying(which.face.family.kind), which.face.style, which.size))
+          << i;
     }
   }
   EXPECT_EQ(setting_.RunsGivenUp(), 12U);
@@ -828,7 +872,7 @@ std::size_t RoomFor(const std::vector<std::uint8_t>& image, const std::vector<Fa
   FontImage fonts;
   EXPECT_EQ(fonts.Open(map), FontStatus::kOk);
   for (const FaceSetting::Which& which : faces) {
-    bn::draw::Face face = fonts.Find(which.kind, which.style, which.size);
+    bn::draw::Face face = bn::draw::FontCatalog(fonts).Find(which.face, which.size);
     EXPECT_TRUE(fonts.Hold(face));
   }
   return map.MappedBytes();
@@ -836,8 +880,8 @@ std::size_t RoomFor(const std::vector<std::uint8_t>& image, const std::vector<Fa
 
 TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCountsIt) {
   // Room for the serif's regular and its fallback face, and no more.
-  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 20},
-                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 20}});
+  const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 20},
+                                            {.face = {{FaceRole::kFallback}, kRegular}, .size = 20}});
   bn::test::CopyingByteMap map(image_, room);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
@@ -866,17 +910,17 @@ TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCounts
 
 TEST_F(FaceSettingTest, SetsALineWhoseFaceItCannotHoldInTheBooksFaceAtThatFacesHeight) {
   // Room for the serif's regular at 30 and its fallback face, and no more.
-  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 30},
-                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 30}});
+  const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 30},
+                                            {.face = {{FaceRole::kFallback}, kRegular}, .size = 30}});
   bn::test::CopyingByteMap map(image_, room);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
   FaceMeasure measure;
   FaceSetting setting(fonts, measure);
   ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 30)));
-  const FaceSetting::FaceLine held = setting.LineIn(FaceRole::kSerif, kRegular, 30);
+  const FaceSetting::FaceLine held = setting.LineIn({FaceRole::kSerif}, kRegular, 30);
   EXPECT_EQ(setting.RunsNotHeld(), 0U);
-  const FaceSetting::FaceLine line = setting.LineIn(FaceRole::kSans, kBold, 20);
+  const FaceSetting::FaceLine line = setting.LineIn({FaceRole::kSans}, kBold, 20);
   EXPECT_EQ(setting.RunsNotHeld(), 1U);
   EXPECT_EQ(measure.FaceOf(line.style).Size(), 30);
   EXPECT_EQ(line.style, held.style);
@@ -885,7 +929,7 @@ TEST_F(FaceSettingTest, SetsALineWhoseFaceItCannotHoldInTheBooksFaceAtThatFacesH
 }
 
 TEST_F(FaceSettingTest, DoesWithoutAFallbackFaceThatItCannotHold) {
-  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 20}});
+  const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 20}});
   bn::test::CopyingByteMap map(image_, room);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
@@ -906,9 +950,9 @@ TEST_F(FaceSettingTest, DoesWithoutAFallbackFaceThatItCannotHold) {
 TEST_F(FaceSettingTest, UsesTheLastFaceUsedWhereItCannotHoldTheBlocksOwnFace) {
   // Room for the serif at 30 pixels, its italic and their fallback, which the
   // first block uses. The second block's own face, at 20, cannot be held.
-  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 30},
-                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 30},
-                                            {.kind = FaceRole::kSerif, .style = kItalic, .size = 30}});
+  const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 30},
+                                            {.face = {{FaceRole::kFallback}, kRegular}, .size = 30},
+                                            {.face = {{FaceRole::kSerif}, kItalic}, .size = 30}});
   bn::test::CopyingByteMap map(image_, room);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);

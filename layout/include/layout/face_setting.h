@@ -26,7 +26,7 @@
 // a size in pixels, and the width and height of the page's text.
 //
 // Sizes. An image has faces at some sizes and no others. The steps that text is
-// laid out at are the sizes at which the image has a regular face in the role
+// laid out at are the sizes at which the image has a regular face in the family
 // the reader chose: at most kMostSteps of them, the smallest. The reader's size
 // is the step nearest to the size the reader chose. A run's target size is the
 // reader's size, multiplied by the proportion that the block's record states
@@ -36,33 +36,12 @@
 // text whose target is below the lowest step is laid out at the lowest step,
 // and text whose target is above the top step is laid out at the top step.
 //
-// Faces. The setting never draws with a book's own fonts. A book states what
-// kind of face a run is in (its family class: epub::CssFamilyClass), and the
-// setting keeps only the difference between one class and another, not the
-// class itself:
-//
-//   - text in the class that most of the book's text is in, the body class, is
-//     laid out in the role the reader chose, and text that the book sets in the
-//     other class is laid out in the other role;
-//   - text in a monospace face is in the monospace face;
-//   - text in a face drawn to imitate handwriting is in the reader's role, with
-//     italic and upright swapped: italic where the run is upright, and upright
-//     where it is italic;
-//   - text in a face that nothing is known about, and all text while the book's
-//     body class is not known, is in the reader's role.
-//
-//   the book's body    the reader chose    unset or serif    sans
-//   serif              serif               serif             sans
-//   serif              sans                sans              serif
-//   sans               sans                serif             sans
-//   sans               serif               sans              serif
-//
-// A run is bold or italic as its style specifies. For the resulting role, style
-// and step, the setting uses the image's nearest face
-// (draw::FontImage::Nearest()): where the image has no bold italic, the bold.
-// Where the image has no face in that role at that step at all, the setting
-// uses the reader's role. The face's fallback is the image's fallback face at
-// the same step.
+// Faces. ResolveRun (layout/font_resolver.h) maps the book's family class
+// to a family in the catalog. It substitutes the reader's chosen family for
+// the body class and keeps the contrast with the opposite class. ResolveFace
+// selects the nearest style in that family at the run's step. If no style
+// applies, it tries the reader's family. The measure uses the image's
+// fallback face at the same step for characters the selected face lacks.
 //
 // A run that the book sets in small capitals uses its face's small capitals
 // (FaceMeasure::SetSmallCapitals()): its lowercase letters a to z are drawn as
@@ -134,7 +113,7 @@
 // its text is laid out or as a length, held to its limits. Where the block
 // specifies nothing, or specifies `line-height: normal` (SaysLineHeight()), a
 // line is as high as the distance from one baseline to the next in the regular
-// face of the reader's role at that step, so that a paragraph that the book
+// face of the reader's family at that step, so that a paragraph that the book
 // sets in the other class of face has lines as far apart as the rest.
 //
 // The space above a block and the space after it are the lengths that the
@@ -202,7 +181,7 @@
 // aligned right, centered or justified as the block's record specifies; where
 // the record specifies the start side, or nothing, they are aligned left, or
 // right in a block read from right to left. A line's baseline is where the
-// regular face of the reader's role at the block's step would put it in a line
+// regular face of the reader's family at the block's step would put it in a line
 // as high as the block's: the face's ascent below the line's top, plus half of
 // the amount by which the line is taller than the face's ascent and descent
 // together, which may be negative.
@@ -210,11 +189,11 @@
 // A drop cap, which a block's record marks as dropped (Dropped(), and so
 // MeasureDropped()), is as tall as the number of the block's first lines that
 // its size calls for (DroppedLines()). It is drawn from the image's outlines
-// (draw/letter.h), in the outline face of its run's role nearest to its style.
+// (draw/letter.h), in the outline face of its run's family nearest to its style.
 // Its size is the one at which its capitals are as tall as the block's line
 // height times one less than that number of lines, plus the height of the
 // text's capitals: the capitals of the regular outline face of the reader's
-// role, at the block's step. So its top is level with the tops of the first
+// family, at the block's step. So its top is level with the tops of the first
 // line's capitals, and it stands on the baseline of the last of those lines.
 // It stands beside those lines, and beside more where it has a tail, as a Q
 // or a J has. Its ink may reach below its baseline as far as the next line's
@@ -240,7 +219,7 @@
 // proportion to its own size. So its top is level with the tops of the first
 // line's capitals, it stands on the baseline of the last of those lines, and
 // it is the same size beside the text at every size of the text. In an image
-// with no outline face for the reader's role, the ascent of the text's face
+// with no outline face for the reader's family, the ascent of the text's face
 // takes the place of the height of its capitals. The picture stands at the
 // block's start side, and the lines beside it are narrower by its width and
 // the same gap as a letter's. It is not dropped where its size calls for no
@@ -306,9 +285,8 @@
 // most kMostDroppedGlyphs characters, of at most
 // draw::OutlineReader::kMostPoints points each. No other call does much work:
 // measuring a block or a run looks at each step and each number once, and
-// finding a face looks at each of the image's faces once (at most
-// draw::FontImage::kMostFaces). Choose() looks at each face once for each step
-// it keeps. Used by one task.
+// each exact lookup scans at most draw::FontImage::kMostFaces records.
+// Choose() scans the records once per size it looks for. Used by one task.
 
 namespace bn::layout {
 
@@ -418,12 +396,10 @@ class FaceSetting final : public BlockSetting {
   // The height of a picture whose size nothing specifies, in pixels.
   static constexpr std::uint16_t kUnknownPicture = 100;
 
-  // A face of the image, identified by its role, style and size; and how many
-  // pixels above the baseline its text stands, or below it where the number is
-  // negative.
+  // A sized face and the features and spacing that affect its measurement.
+  // A positive rise moves text above the baseline, a negative one below.
   struct Which {
-    draw::FaceRole kind = draw::FaceRole::kSerif;
-    std::uint8_t style = 0;
+    draw::FaceId face;
     std::uint16_t size = 0;
     std::int16_t rise = 0;
     bool smallCapitals = false;    // Its lowercase letters drawn as its small capitals.
@@ -437,12 +413,18 @@ class FaceSetting final : public BlockSetting {
   // `image` is open, and `measure` is the measure that the pager's paragraph
   // setter uses. Both outlast this object, and nothing else sets the measure's
   // faces while this object is in use.
-  FaceSetting(draw::FontImage& image, FaceMeasure& measure) noexcept;
+  // The optional family table follows draw::FontCatalog's order and lifetime.
+  FaceSetting(draw::FontImage& image, FaceMeasure& measure, std::span<const std::uint8_t> families = {}) noexcept;
 
   // Accepts the reader's choices. Returns false if the image has no regular
-  // face in the chosen role at any size, and the setting then answers every
+  // face in the chosen family at any size, and the setting then answers every
   // question as for a page with no faces. Forgets what it knew of faces.
   [[nodiscard]] bool Choose(const ReadingChoices& choices) noexcept;
+  // Select a specific serif or sans family in this catalog instead of the
+  // default for choices.kind. Choices() reports its class.
+  [[nodiscard]] bool Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept;
+  draw::FamilyId Family() const noexcept { return family_; }
+  const draw::FontCatalog& Catalog() const noexcept { return catalog_; }
 
   // The sizes that text is laid out at, smallest first; and the reader's size.
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
@@ -532,12 +514,10 @@ class FaceSetting final : public BlockSetting {
     std::uint16_t lineHeight = 1;
     std::int16_t baseline = 0;
   };
-  // The face of `kind` nearest to `style` (draw::FontImage::Nearest()) at the
-  // step nearest to `size` pixels, whatever the reader chose and the book is
-  // in; where the image has no face of that kind at that step, the face of the
-  // reader's role; and where the image cannot hold that face, the face of a
-  // book's unstyled text. Takes a number as a run of a block does.
-  FaceLine LineIn(draw::FaceRole kind, std::uint8_t style, std::uint16_t size) noexcept;
+  // Use the nearest size available in this family, independently of the
+  // book's steps. Fall back to the reader's family if no style applies,
+  // then to unstyled book text if the image cannot hold the face.
+  FaceLine LineIn(draw::FamilyId family, std::uint8_t style, std::uint16_t size) noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
@@ -614,6 +594,8 @@ class FaceSetting final : public BlockSetting {
   std::uint16_t OwnNumber(const epub::SegmentBlock& block) noexcept;
 
   draw::FontImage& image_;
+  draw::FontCatalog catalog_;
+  draw::FamilyId family_;
   FaceMeasure& measure_;
   ReadingChoices choices_;
   std::array<std::uint16_t, kMostSteps> steps_{};

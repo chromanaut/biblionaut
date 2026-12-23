@@ -120,6 +120,28 @@ struct Fixture {
   Style regular;  // A screen's own, at 20.
 };
 
+TEST(ScreenText, InterfaceAndReadingTextCanUseDifferentSansFamilies) {
+  auto screen = bn::test::EmptyFace(kSans, 0, 20);
+  screen.glyphs['a'] = bn::test::Block(40, 10, 4);
+  auto body = bn::test::EmptyFace(kSans, 0, 30);
+  body.glyphs['a'] = bn::test::Block(64, 16, 4);
+  const auto bytes = bn::test::FontImageBytes({screen, body});
+  bn::draw::FontImage image;
+  ASSERT_EQ(image.Open(bytes), bn::draw::FontStatus::kOk);
+  constexpr std::uint8_t kFamilies[]{0, 1};
+  bn::layout::FaceMeasure measure;
+  bn::layout::FaceSetting setting(image, measure, kFamilies);
+  ScreenText text(setting, measure);
+  const bn::layout::ReadingChoices choices{
+      .kind = bn::draw::FaceRole::kSans, .size = 20, .pageWidth = 400, .spacing = {}};
+  ASSERT_TRUE(setting.Choose(choices, {bn::draw::FaceRole::kSans, 1}));
+  EXPECT_EQ(text.Width("a", text.ReadingStyle()), 16);
+  EXPECT_EQ(text.Width("a", text.StyleAt(20, Weight::kRegular)), 10);
+  ASSERT_TRUE(setting.Choose(choices));
+  EXPECT_EQ(text.Width("a", text.ReadingStyle()), 10);
+  EXPECT_EQ(text.Width("a", text.StyleAt(20, Weight::kRegular)), 10);
+}
+
 TEST(ScreenText, PlacesALineFromEitherEdgeOfItsRoomOrCenteredInIt) {
   Fixture fixture;
   ScreenText& text = fixture.text;

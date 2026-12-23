@@ -13,20 +13,24 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 
 - **The reader chooses** serif or sans, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
   The caller passes the book's body class in with these choices.
-  `Choices()` reports the role, size step and width the setting actually uses along with the other choices.
+  `Choose()` uses the default family of the chosen role unless the caller supplies a specific `draw::FamilyId` from the [font catalog](fonts.md#reading-the-image).
+  `Family()` reports the selected family.
+  `Choices()` reports its role, the size step and width the setting actually uses along with the other choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
   The code that opens a chapter (the book viewer, the pages check or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
   A setting has no hyphenator for any language until that code passes it a chapter's hyphenators, and the setting keeps them when the reader makes new choices.
   `Hyphenators()` exposes this selection to the [pagination key](pagination-key.md).
 - **Sizes come from the image.**
-  The steps that text is laid out at are the sizes at which the image has a regular face in the role the reader chose (serif or sans): the 16 smallest, if there are more.
+  The setting uses the 16 smallest sizes at which the chosen family has a regular face, or all of them if it has fewer.
   The reader's size is the step nearest to the size the reader chose.
   A run's target size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
   The setting chooses for the run's text the step nearest to that target size, and the smaller of two equally near steps.
   So a footnote whose target size is below the lowest step is laid out at the lowest step, and a heading whose target size is above the top step is laid out at the top step.
 - **Every face comes from the fonts image, never from a book's own fonts.**
-  From the face that a book names for a run, the setting keeps only the difference between one family class and another ([Font family classes](css-families.md)):
+  `ResolveRun()` in `layout/font_resolver.h` maps the run's [family class](css-families.md) to the reader's family or a contrasting family.
+  The segment records only the class, so two publisher names in the same class still resolve alike.
+  The table shows the resulting classes.
 
   | The book's body | The reader chose | Text in no face named, or a serif | Text in a sans |
   |---|---|---|---|
@@ -37,15 +41,17 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 
   The body class is the family class that most of the book's text is in (`BodyClassOf()`: sans where more of the text is in a sans face than in a serif face and in no named face together, headings left out).
   `BodyClassOf()` counts the text of the chapters that have been imported.
-  While a chapter has not been imported, the class is undetermined until the imported chapters hold 5,000 characters in those three kinds of face (`kBodyClassCharacters`), and meanwhile all of this text is in the role the reader chose.
+  While a chapter has not been imported, the class is undetermined until the imported chapters hold 5,000 characters in those three kinds of face (`kBodyClassCharacters`), and meanwhile all of this text is in the family the reader chose.
   A book often sets its title page and its contents page in the face of its headings, and that much text keeps those pages from deciding the class.
   A class that the count gives before every chapter is imported can still change: a book whose body is serif can open with a long part in a sans.
   The caller reads the class again as chapters are imported, as the [book viewer](book-viewer.md) does.
   Text in a monospace face is in the monospace face.
-  Text in a face drawn to imitate handwriting is in the role the reader chose, with italic and upright swapped.
-  Text in a face that nothing is known about is in the role the reader chose.
-- **A run is bold or italic as its style specifies**, in the nearest style that the image has for the run's role at that step: where the image has no bold italic, the run is in the bold.
-  Where the image has no face of the run's role at that step at all, the setting uses the role the reader chose.
+  Text in a face drawn to imitate handwriting is in the family the reader chose, with italic and upright swapped.
+  Text in a face that nothing is known about is in the family the reader chose.
+- **A run is bold or italic as its style specifies.**
+  `ResolveFace()` tries the nearest style in the requested family at that step.
+  For bold italic it tries bold before italic, then regular.
+  If none applies, it tries the reader's family at the same step.
   Each number's fallback is the image's fallback face at the same step, where the image has one and the setting can hold it.
 - **A run that the book sets in small capitals uses its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)).
   `FaceMeasure` measures the run's lowercase letters a to z as the face's small capitals and supplies those glyphs for drawing, and leaves its capitals, figures and other letters as they are written.
@@ -56,12 +62,13 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
 - **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
-- **A line of no book's text**, such as a menu's label, can be in any face of the image at any of the steps (`LineIn()`), whatever the reader chose and the book's body is in: the face's role, style and size are the caller's.
-  Where the image has no face of that role at that step, the line is in the role the reader chose.
-  Where the image cannot hold the face, the line is in the face of a book's unstyled text, and as high as that face's lines are.
+- **A line of screen text** such as a menu label names its own family, style and size (`LineIn()`).
+  The catalog selects the nearest size in that family with an applicable style, preferring the smaller size on a tie.
+  Only if the family has no such face does the setting try the reader's family at the nearest reading step.
+  If the image cannot hold the face, the setting uses the face and line height of a book's unstyled text.
   It takes one of the numbers below, as a run does, and reports how high the face's lines are and where the baseline is ([The text of a screen](screen-text.md)).
 - **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
-  A run receives the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
+  A run receives the number of a face that already has one only where everything about the face matches the run: its family, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
   The setting assigns any other run a number that no run of the block holds yet, the least recently used one, so that the faces most of a book uses keep their numbers from block to block.
   A run that would be the block's ninth face is laid out in the block's own face, which is the face of the block's text whose style specifies nothing, and the setting counts it (`RunsGivenUp()`).
 - **The setting holds a face when it first assigns the face a number** (`draw::FontImage::Hold()`), as an image that is read one face at a time requires.
@@ -85,7 +92,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.
   The pager works out the widths of a table's columns from that width and the characters in their cells.
 - **A line's height is what its block specifies**: a multiple of the step at which the block's text is laid out, or a length, limited as described below.
-  Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the role the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
+  Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the family the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
 - **The space above a block and the space after it** are the lengths that the block's record specifies, never negative, and limited as described below.
 - **A block that is a picture** has lines as high as the document declares the picture, or as high as its declared width makes it, in proportion to the picture's own size.
   Where the document declares both, the picture keeps its own shape and fits within both.
@@ -124,7 +131,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   "Justified" justifies a block that is aligned to the start side, whether the book specifies that side or specifies nothing.
   Under all three options, a block that the book centers, or aligns to its end side (the right, or the left in a block read from right to left), keeps that alignment, and the reader's choice never justifies a heading, because a two-line heading justified to both sides shows wide gaps.
   The setting charges hyphens differently in justified lines ([What hyphens cost](#what-hyphens-cost)), so changing the option can change where a block's lines break, and so the pages.
-- **A line's baseline** is where the regular face of the role the reader chose, at the block's step, would put it in a line of that height: the face's ascent below the line's top, plus half of the amount by which the line is taller than the face's ascent and descent together, with any odd pixel below.
+- **A line's baseline** is where the regular face of the family the reader chose, at the block's step, would put it in a line of that height: the face's ascent below the line's top, plus half of the amount by which the line is taller than the face's ascent and descent together, with any odd pixel below.
   Where a line is shorter than the face's ascent and descent together, that half is negative, and letters reach above their line's top by half of the shortfall.
 - **Raised and lowered text**: raised text stands a third of its block's step plus one pixel above the baseline, and lowered text stands a fifth of the step plus one pixel below it, with each third or fifth rounded to the nearest pixel.
   At a step of 30, that is 11 pixels up or 7 down.
@@ -312,13 +319,14 @@ For letters:
 - **How many lines tall it is** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
   Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it is two lines tall; above that, three.
   A book chose that size for its own face and its own line spacing, which the reader's choices replace, so the setting reads the size as a count of lines and not as a size.
-- **How large it is**: its capitals are as tall as (that number of lines, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the role the reader chose, at the block's step.
+- **How large it is**: its capitals are as tall as (that number of lines, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the family the reader chose, at the block's step.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last of those lines, whatever the size and the spacing of the lines.
 - **How many lines it stands beside**: the lines that its size calls for, and more where it has a tail, as a Q or a J has.
   Its ink may reach below its baseline as far as the next line's text leaves room: the line height less the ascent of the text's face, which is where `Baseline()` puts that text, and at least that face's descent, which the text's own descenders reach.
   Where the ink reaches further, one more line stands beside the capital for each line that the ink reaches into.
   So the pager lays out no text over the tail, and the capital itself stays the size and in the place that its size calls for.
-- **Its face** is the outline face in its run's role nearest its style, found as a run's face is: an italic capital is in the italic, and a capital that the book sets in the other family class is in the other role.
+- **Its face** is the outline face in its run's family nearest its style.
+  An italic capital uses the italic outline, and a capital that the book sets in the other family class uses the contrasting family.
 - **How wide it is**: its ink begins at the block's start side, as a book's floated first letter does.
   It has at most three characters, such as an opening quotation mark and a letter, and each begins a whole number of pixels after the one before it, by the previous character's advance.
   The lines beside it, including the block's first line, are as wide as the block's lines after them, minus the width of its ink and a gap of a third of the block's step, in whole pixels.
@@ -333,7 +341,7 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
   A smaller picture, a picture wider than a drop cap is, and a picture whose size the chapter does not record are not dropped.
 - **How large it is**: as tall as a letter's capitals beside those lines, which is (that number of lines, less one) times the block's line height, plus the height of the text's capitals, and as wide as its own shape makes it at that height, to the nearest pixel.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, at whatever size the reader reads.
-  Where the image has no outline face in the role the reader chose, the setting uses the ascent of the text's face for the height of the text's capitals.
+  Where the image has no outline face in the family the reader chose, the setting uses the ascent of the text's face for the height of the text's capitals.
 - **How wide the lines beside it are**: as wide as the block's lines after them, minus the picture's width and the same gap of a third of the block's step.
 - **It is not dropped** where the lines beside it would be narrower than a tenth of the page's text.
   The pager then lays it out as any other picture.
@@ -342,11 +350,16 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
 
 ## Its limits
 
-- **Memory**: about 340 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
+- **Memory** for the setting occupies 352 bytes on the X4, including 64 bytes for the chapter's hyphenators.
+  The setting allocates nothing.
+  If the caller supplies a family table, it also keeps one byte per bitmap and outline record alive.
   The measure whose faces it sets belongs to the caller, and occupies about 0.9 KB on the device.
 - **Flash**: about 16 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
-- **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
-  Accepting the reader's choices looks at each face once for each step that it keeps.
+- **Work per lookup** depends on the number of faces in the image.
+  The catalog examines at most 1,024 records per style it tries and at most four styles per family.
+  Choosing the reader's size steps scans the records once for each size it looks for.
+  Finding the nearest screen size takes one scan.
+  The setting checks each style number once when it looks for a match.
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
 - **The setting relies on the pager's order.**
   The pager requests a block's record before it queries any of the block's runs, queries the run whose style specifies nothing first, and queries no other block until it has laid out the block (it may request the previous block's record first, for the space after that block).
@@ -358,13 +371,14 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
 
 Its unit tests pass it fonts images written for them, with a serif in four styles at three sizes, a sans in two styles, and a monospace face at two of the sizes.
 Each face draws a letter at its own width, so the measured width of text shows which face the setting assigned a run.
+A separate image has two serifs at the same size and tests that the setting keeps their widths, styles and size steps separate.
 The tests check each behavior described above:
 
 - the steps, and choosing the nearest one
 - an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and not so far that its lines are narrower than a tenth of the page
 - the markers of outer items on the item's first line, each a space outside its own item or outside the marker inside it, with an outer item's margin limited as a block's is, from the left and from the right, and the item moved in for the marker that reaches furthest
 - each row of the table of family classes, and the body class from a book's counts
-- the nearest style, and the role the reader chose in place of a role that the image does not have at a step
+- the nearest style, and the family the reader chose in place of a family that the catalog lacks at a step
 - a number kept from block to block, the least recently used number given up, and a ninth face in a block
 - an image read one face at a time, with room for one face, for none, and for a face without its fallback
 - lengths at their largest and below zero

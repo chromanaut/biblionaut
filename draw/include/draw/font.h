@@ -548,4 +548,50 @@ class FontImage {
   bool lines_ = false;
 };
 
+// These identities are local to a catalog. Each role may have several
+// families. Number zero is the one an ordinary image supplies for that role.
+struct FamilyId {
+  FaceRole kind = FaceRole::kSerif;
+  std::uint8_t number = 0;
+  bool operator==(const FamilyId&) const noexcept = default;
+};
+
+struct FaceId {
+  FamilyId family;
+  std::uint8_t style = 0;
+  bool operator==(const FaceId&) const noexcept = default;
+};
+
+// A view of one open image. The caller can label each record with a family
+// number, in image order (bitmap faces, then outlines). An empty table gives
+// every record number zero. A table of the wrong length matches nothing.
+// The image and the table must stay in place and unchanged. Holding and
+// releasing the image's faces does not change their identities.
+class FontCatalog {
+ public:
+  explicit FontCatalog(const FontImage& image, std::span<const std::uint8_t> families = {}) noexcept
+      : image_(image), families_(families) {}
+
+  Face Find(FaceId id, std::uint16_t size) const noexcept;
+  Face Nearest(FaceId id, std::uint16_t size) const noexcept;
+  OutlineFace FindOutlines(FaceId id) const noexcept;
+  OutlineFace NearestOutlines(FaceId id) const noexcept;
+
+  // The nearest size with an applicable style, smaller first on a tie.
+  // Zero if the family has no such face.
+  std::uint16_t NearestSize(FaceId id, std::uint16_t size) const noexcept;
+  // The image's layout checksum cannot identify a separate family table.
+  std::optional<std::uint32_t> LayoutChecksum() const noexcept {
+    return families_.empty() ? image_.LayoutChecksum() : std::nullopt;
+  }
+
+  // The smallest regular sizes in ascending order, up to the room in sizes.
+  std::size_t Sizes(FamilyId family, std::span<std::uint16_t> sizes) const noexcept;
+
+ private:
+  bool Matches(std::size_t index, FamilyId family, FaceRole kind) const noexcept;
+  const FontImage& image_;
+  std::span<const std::uint8_t> families_;
+};
+
 }  // namespace bn::draw

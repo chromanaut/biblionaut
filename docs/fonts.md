@@ -469,6 +469,21 @@ It writes no preset only where the characters it would draw, the books' and the 
 
 `draw::FontImage` (`draw/font.h`) opens an image and returns its faces.
 It finds a face by number, by role, style and size, or as the nearest style that a role has at a size: bold italic falls back to bold, then to italic, and any of them to regular.
+`draw::FontCatalog` groups records of one open image into families without copying their tables or pictures.
+A `FamilyId` pairs the image role with a family number, and a `FaceId` adds the style.
+A bitmap lookup also takes the pixel size.
+The catalog tries the nearest style within the requested family for both bitmaps and outlines.
+
+The presets supply one family per role, numbered zero.
+A caller can distinguish several families of the same role with a table of one byte per record, in image order, first the bitmap faces and then the outlines.
+For example, two regular serifs at 30 pixels can have numbers zero and one, and their outlines carry the same numbers even if the records appear in another order.
+The [face setting](face-setting.md) uses only family zero for monospace text, fallback characters, the serif or sans that contrasts with the reader's choice, and [screen text](screen-text.md).
+So a table must number those faces zero, because the setting ignores them under any other number and reports no error.
+The catalog borrows that table for its lifetime.
+An empty table gives every family number zero, and a nonempty table of the wrong length matches no faces.
+These numbers identify families only within that catalog.
+The image format and `bn-font` store no family numbers.
+
 A `draw::Face` returns the glyph for a code point, with the glyph's bitmap as a span of the image's own bytes; nothing is copied, and nothing is allocated.
 `Face::Kern()` returns how much further along a glyph is placed after another glyph of the same face, in quarters of a pixel.
 A glyph records which face it came from, and a glyph of one face is not kerned with a glyph of another.

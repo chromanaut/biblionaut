@@ -41,6 +41,7 @@ std::size_t OffsetAt(PageIndexEntry entry) noexcept { return kOffsets + (entry.c
 
 void PageIndex::Cancel() noexcept {
   stage_ = Stage::kIdle;
+  summary_ = nullptr;
   destination_ = nullptr;
   source_ = nullptr;
   file_.Close();
@@ -62,6 +63,17 @@ PageIndexStatus PageIndex::Load(std::string_view epubPath, PageIndexEntry entry,
     return Status::kInvalid;
   }
   destination_ = &count;
+  return Open(epubPath, entry);
+}
+
+PageIndexStatus PageIndex::Summarize(std::string_view epubPath, PageIndexEntry entry, layout::ChapterPlace cut,
+                                     PageSummary& summary) noexcept {
+  Cancel();
+  summary = {};
+  summary_ = &summary;
+  cut_ = cut;
+  below_ = 0;
+  exact_ = false;
   return Open(epubPath, entry);
 }
 
@@ -176,12 +188,28 @@ PageIndexStatus PageIndex::Read() noexcept {
   }
   const std::size_t first = part_ * kPerPart;
   const std::size_t words = std::min(kPerPart, kept_ - first);
+  const auto apart = PageCount::ApartFor(pages_);
+  const auto cut = PageCount::PackOrLast(cut_);
   for (std::size_t i = 0; i < words; ++i) {
     const std::uint32_t start = LoadLe32(slot, kStarts + 4 * i);
+    if (source_) {
+      if (source_->kept_[first + i] != start) {
+        return Miss();
+      }
+      continue;
+    }
+    // Carry the last word across sectors. A summary is subject to the
+    // same validation as a load, even after we have passed the heading.
+    if (first + i != 0 && !PageCount::ValidStretch(previous_, PageCount::Unpack(start), apart)) {
+      return Miss();
+    }
+    previous_ = start;
     if (destination_) {
       destination_->kept_[first + i] = start;
-    } else if (source_->kept_[first + i] != start) {
-      return Miss();
+    } else if (start < cut) {
+      ++below_;
+    } else if (start == cut) {
+      exact_ = true;
     }
   }
   ++part_;
@@ -195,10 +223,20 @@ PageIndexStatus PageIndex::Read() noexcept {
     return Status::kMore;
   }
   const layout::ChapterPlace end{.block = entry_.blocks};
-  if (!destination_->ValidStarts(pages_, end)) {
-    return Finish(Status::kMiss);
+  const auto last = pages_ - (kept_ - 1) * apart;
+  if (!PageCount::ValidStretch(previous_, end, last)) {
+    return Miss();
   }
-  destination_->Restore(entry_.chapter, pages_, end);
+  if (destination_) {
+    destination_->Restore(entry_.chapter, pages_, end);
+  } else {
+    summary_->pages = pages_;
+    if (cut_.block >= end.block || (below_ == kept_ && last == 1)) {
+      summary_->before = pages_;
+    } else if (apart == 1 || below_ == 0 || exact_) {
+      summary_->before = below_ * apart;
+    }
+  }
   return Finish(Status::kOk);
 }
 

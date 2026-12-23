@@ -3,11 +3,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "core/block_file.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
+#include "layout/chapter_lines.h"
 #include "reader/page_count.h"
 #include "reader/pagination_key.h"
 
@@ -21,6 +23,13 @@ struct PageIndexEntry {
   std::size_t chapter = 0;
   std::uint32_t blocks = 0;
   PaginationKey key;
+};
+
+// A section uses the whole document, the starts before a heading, or
+// the remaining starts. Only a gap in a sparse record can hide the rank.
+struct PageSummary {
+  std::size_t pages = 0;
+  std::optional<std::size_t> before;
 };
 
 enum class PageIndexStatus : std::uint8_t {
@@ -41,6 +50,10 @@ class PageIndex {
 
   // Load into a reset count. A miss or failure leaves it reset.
   [[nodiscard]] PageIndexStatus Load(std::string_view epubPath, PageIndexEntry entry, PageCount& count) noexcept;
+  // Validate the complete record without restoring its starts. Publish
+  // the result only on kOk. Keep summary alive until completion or Cancel.
+  [[nodiscard]] PageIndexStatus Summarize(std::string_view epubPath, PageIndexEntry entry, layout::ChapterPlace cut,
+                                          PageSummary& summary) noexcept;
   // Save a completed count. An identical record needs no write.
   [[nodiscard]] PageIndexStatus Save(std::string_view epubPath, PageIndexEntry entry, const PageCount& count) noexcept;
   [[nodiscard]] PageIndexStatus Step() noexcept;
@@ -62,6 +75,11 @@ class PageIndex {
   core::StorageStatus status_ = core::StorageStatus::kOk;
   Stage stage_ = Stage::kIdle;
   PageIndexEntry entry_;
+  PageSummary* summary_ = nullptr;
+  layout::ChapterPlace cut_;
+  std::size_t below_ = 0;
+  std::uint32_t previous_ = 0;
+  bool exact_ = false;
   PageCount* destination_ = nullptr;
   const PageCount* source_ = nullptr;
   std::array<std::uint8_t, 2 * core::kSlotBytes> slots_{};

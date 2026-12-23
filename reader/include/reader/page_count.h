@@ -103,6 +103,7 @@ class PageCount {
   friend class PageIndex;
   static std::uint8_t ApartFor(std::size_t pages) noexcept;
   static std::size_t KeptFor(std::size_t pages) noexcept;
+  static bool ValidStretch(std::uint32_t packed, layout::ChapterPlace after, std::size_t length) noexcept;
   bool ValidStarts(std::size_t pages, layout::ChapterPlace end) const noexcept;
   void Restore(std::size_t chapter, std::size_t pages, layout::ChapterPlace end) noexcept;
   void ClearSlots() noexcept;

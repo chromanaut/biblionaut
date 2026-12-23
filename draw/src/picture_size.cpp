@@ -12,7 +12,8 @@
 #include "draw/fixed.h"
 #include "draw/jpeg.h"
 #include "draw/png.h"
-#include "draw/svg_render.h"
+#include "draw/svg_size.h"
+#include "draw/svg_tags.h"
 
 namespace bn::draw {
 
@@ -46,7 +47,8 @@ void PictureSizes::Begin(core::ByteSource& source, core::PictureKind kind) noexc
       jpeg_.Begin(source, nullptr);
       break;
     case core::PictureKind::kSvg:
-      svg_.Begin(nullptr, 0, 0);
+      svgTags_ = SvgTagReader();
+      svgSize_ = SvgSizeReader();
       break;
     case core::PictureKind::kGif:
       break;
@@ -114,13 +116,13 @@ bool PictureSizes::StepGif() noexcept {
 }
 
 bool PictureSizes::StepSvg() noexcept {
-  if (svg_.Size().known) {
+  if (svgSize_.Size().known) {
     Fixed width = 0;
     Fixed height = 0;
-    svg_.Size().Natural(width, height);
+    svgSize_.Size().Natural(width, height);
     return Done(Pixels(width), Pixels(height));
   }
-  if (svg_.Status() != SvgStatus::kOk) {
+  if (svgSize_.NotSvg() || svgTags_.Status() != SvgTagStatus::kOk) {
     return Done(0, 0);
   }
   if (at_ == fill_) {
@@ -137,7 +139,13 @@ bool PictureSizes::StepSvg() noexcept {
     return true;
   }
   const std::string_view text = core::TextOf(std::span(bytes_).subspan(at_, fill_ - at_));
-  at_ += svg_.Step(text);
+  std::size_t taken = 0;
+  for (std::uint32_t tokens = 0; tokens < kSvgTokensPerStep && taken < text.size(); ++tokens) {
+    SvgTagToken token;
+    taken += svgTags_.Next({text.data() + taken, text.size() - taken}, token);
+    svgSize_.Take(token);
+  }
+  at_ += taken;
   return true;
 }
 

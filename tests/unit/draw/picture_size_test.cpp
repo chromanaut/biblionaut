@@ -12,6 +12,8 @@
 
 #include "core/byte_source.h"
 #include "core/picture_size.h"
+#include "draw/jpeg.h"
+#include "draw/png.h"
 #include "jpeg_builder.h"
 #include "png_builder.h"
 
@@ -178,6 +180,13 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
   sized = SizeOf(Text(wrong), PictureKind::kSvg);
   EXPECT_FALSE(sized.sized);
   EXPECT_LT(sized.given, 2 * PictureSizes::kSvgBytes);
+}
+
+TEST(PictureSizes, HoldsNothingThatDrawsAnSvg) {
+  // The importer reserves this memory on a device without PSRAM. What it holds
+  // for an SVG is a piece of the file and the size of its first tag.
+  constexpr std::size_t kDecoders = sizeof(bn::draw::PngReader) + sizeof(bn::draw::JpegReader);
+  EXPECT_LE(sizeof(PictureSizes), kDecoders + PictureSizes::kSvgBytes + 512);
 }
 
 TEST(PictureSizes, ReadsTheSizeOfAJpegItWouldNotDraw) {

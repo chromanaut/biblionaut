@@ -81,6 +81,9 @@ Where the spine lists each chapter once, the package needs 24 bytes per chapter 
 Each repeat in the spine costs another 8 bytes.
 The spine must fit in the package reader's own block, so it can have at most 3,072 entries without PSRAM or 16,384 with it, even if the manifest leaves some of the lent memory free.
 A book whose formulas are each a picture can exceed the limit with a few chapters, at about 3,100 pictures.
+Without PSRAM, the importer has room for 18,968 bytes of the book's paths, which take 6 bytes for each entry of the spine and each picture, and a bit more for each entry ([Importing a book](book-importer.md)).
+A book whose package fits can need more only if its spine lists files again, which EPUB does not allow, or lists pictures, which the viewer does not show as chapters.
+Such a book does not open.
 The largest package in `corpus/` needs 3,672 bytes.
 
 | What | At most | Past it | Set by |

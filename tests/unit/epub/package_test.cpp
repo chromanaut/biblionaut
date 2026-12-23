@@ -864,6 +864,34 @@ TEST(BookPaths, KnowsWhichOfManyChaptersAreNotLinear) {
   EXPECT_EQ(Answers(asked, paths), Answers(asked, *f.package));
 }
 
+TEST(BookPaths, NeedsNoMoreThanItsBoundForAnyBookThatFitsThePackage) {
+  // Every mix of chapters and other files, all of them pictures, that fills a
+  // package's memory.
+  constexpr std::size_t kChapterBytes = Package::kBytesPerFile + sizeof(bn::epub::SpineItem);
+  for (const std::size_t bytes : {std::size_t{0}, std::size_t{23}, std::size_t{24}, std::size_t{39}, std::size_t{40},
+                                  std::size_t{1000}, std::size_t{50576}}) {
+    SCOPED_TRACE(bytes);
+    std::size_t most = 0;
+    for (std::size_t chapters = 1; chapters * kChapterBytes <= bytes; ++chapters) {
+      const std::size_t pictures = (bytes - (chapters * kChapterBytes)) / Package::kBytesPerFile;
+      most = std::max(most, ((chapters + pictures) * Package::kPathHashBytes) + ((chapters + 7) / 8));
+    }
+    EXPECT_EQ(bn::epub::BookPaths::MostBytesFor(bytes), most);
+  }
+  // A book of one chapter and two pictures, whose package needs 56 bytes.
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                    {"content.opf", Opf("",
+                                        "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                                        "<item id=\"p\" href=\"p.png\" media-type=\"image/png\"/>"
+                                        "<item id=\"q\" href=\"q.png\" media-type=\"image/png\"/>",
+                                        "<itemref idref=\"a\"/>")},
+                    {"a.xhtml", "a"}}),
+            PackageStatus::kOk);
+  ASSERT_EQ(f.package->MemoryUsed(), 56U);
+  EXPECT_EQ(bn::epub::BookPaths::BytesFor(*f.package), bn::epub::BookPaths::MostBytesFor(56));
+}
+
 TEST(BookPaths, KnowsNoPathWithoutTheMemoryOrABook) {
   PackageFixture f;
   bn::epub::BookPaths paths;

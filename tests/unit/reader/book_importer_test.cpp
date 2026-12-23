@@ -15,7 +15,9 @@
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
+#include "epub/import_sources.h"
 #include "epub/memory_budget.h"
+#include "epub/package.h"
 #include "reader/workspace.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -326,6 +328,58 @@ TEST(BookImporter, KeepsPathsBeforeOptionalPictureSizesInTheWorkspace) {
   }
   importer.reset();
   EXPECT_TRUE(workspace.SwitchTo(Use::kPages));
+}
+
+TEST(BookImporter, KeepsTheLargestTableOfPathsInTheWorkspace) {
+  // One chapter and as many pictures as the package's memory holds.
+  constexpr std::size_t kPackageBytes = kBudgetWithoutPsram.packageBytes + bn::epub::ChapterImporter::kWorkBytes;
+  constexpr std::size_t kPictures = (kPackageBytes - bn::epub::Package::kBytesPerFile - sizeof(bn::epub::SpineItem)) /
+                                    bn::epub::Package::kBytesPerFile;
+  Card card(BookOfManyFiles(1, kPictures));
+  bn::reader::ReaderWorkspace workspace;
+  using Use = bn::reader::ReaderWorkspace::Use;
+  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  const auto bytes = workspace.Paths().Available();
+  const auto importer =
+      bn::reader::MakeIn<BookImporter>(&workspace.Primary(), card.storage, kBudgetWithoutPsram, &workspace);
+  ASSERT_TRUE(importer && importer->HasMemory());
+  MakeBundle(*importer);
+  ASSERT_TRUE(importer->BeginAdding(kBundle));
+  StepThrough(*importer);
+  ASSERT_EQ(importer->CurrentState(), State::kAdding);
+  EXPECT_GE(bytes - workspace.Paths().Available(), bn::epub::BookPaths::MostBytesFor(kPackageBytes));
+  ImportChapter(*importer, 0);
+  EXPECT_EQ(importer->Importer().PicturesWritten(), 1U);
+  EXPECT_EQ(importer->Importer().PicturesUnknown(), 0U);
+}
+
+TEST(BookImporter, ReportsThatATableOfPathsTooLargeForTheWorkspaceNeedsMoreMemory) {
+  // The spine lists one chapter 3,000 times. The package's memory holds that
+  // and 1,600 pictures, but the table of paths needs 27,975 bytes.
+  auto files = BookOfManyFiles(1, 1600);
+  std::string& package = files.at(1).contents;
+  const std::string_view reference = "<itemref idref=\"c0\"/>";
+  std::string more;
+  for (int i = 1; i < 3000; ++i) {
+    more += reference;
+  }
+  package.insert(package.find(reference), more);
+  Card card(files);
+  bn::reader::ReaderWorkspace workspace;
+  using Use = bn::reader::ReaderWorkspace::Use;
+  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  ASSERT_LT(workspace.Paths().Available(), 27975U);
+  const auto importer =
+      bn::reader::MakeIn<BookImporter>(&workspace.Primary(), card.storage, kBudgetWithoutPsram, &workspace);
+  ASSERT_TRUE(importer && importer->HasMemory());
+  MakeBundle(*importer);
+  ASSERT_TRUE(importer->BeginAdding(kBundle));
+  StepThrough(*importer);
+  EXPECT_EQ(importer->CurrentState(), State::kFailed);
+  EXPECT_EQ(importer->Failed(), Failure::kPackage);
+  EXPECT_TRUE(importer->OutOfMemory());
 }
 
 TEST(BookImporter, ReportsThatABookOfTooManyFilesNeedsMoreMemory) {

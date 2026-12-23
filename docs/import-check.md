@@ -164,7 +164,7 @@ It also allocates a small piece for the paths of each book's chapters and pictur
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
-The code that reads the pictures' sizes (`draw::PictureSizes`) needs 20 KB more, which the importer also allocates separately.
+The code that reads the pictures' sizes (`draw::PictureSizes`) needs 13 KB more, which the importer also allocates separately.
 If that allocation fails, the importer reads no sizes, and the check reports for each book that it read none.
 
 The check does not report what a chapter's pages cost: the [pages check](pages-check.md) reports that for the bundles this check builds.

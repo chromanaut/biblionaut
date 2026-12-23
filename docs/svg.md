@@ -222,6 +222,9 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   It skips a whole rule that has any other selector, as CSS skips a rule with a selector it does not understand, and it skips `@` rules too.
   It handles comments, strings, brackets and the `<!--` that a sheet is written inside as CSS does.
   It holds one rule's selectors and one declaration at a time, and is 288 bytes on the device.
+- **Size** (`draw/svg_size.h`): `SvgSizeReader` reads the `width`, the `height` and the `viewBox` of a file's first tag from the items that `SvgTagReader` reports, and is 256 bytes on the device.
+  The renderer fits a drawing to the size that it reads, and the importer records that size for the drawing ([Pictures](pictures.md#a-pictures-size)).
+  The importer reads the size without the renderer, so the memory that it reserves for reading pictures' sizes does not have to hold one.
 - **Attribute values** (`draw/svg_values.h`): the code parses a length in any SVG unit and a list of lengths, a color, a paint, an opacity, a `viewBox`, and the `preserveAspectRatio` that fits a `viewBox`.
   A color is `#rgb` or `#rrggbb`, `rgb()`, or one of the 147 color keywords of SVG 1.1 or `rebeccapurple`, in letters of either case.
   The code does not parse `hsl()` or CSS's other color functions, nor the names of a system's colors.
@@ -314,7 +317,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,424 bytes on the device.
+- **Memory**: the renderer is 8,624 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
   - A twelfth is the stroking: the stroker and the flattener it draws through.
@@ -515,7 +518,7 @@ The book viewer makes a page's drawings with it ([Page pictures](page-pictures.m
 - **A file with an error** comes out as far as the renderer drew it, and a file that is not an SVG comes out with no row.
 - **Memory**: the caller supplies 32 KB for what the drawing defines (24 KB), the band number of each chunk (4 KB) and a batch of lines waiting to be recorded (4 KB), `RowBytesFor()` for each band's chunk in progress, a buffer to read the file into, and the ditherer's rows.
   It also supplies the memory for a band's cells, which the maker uses only after the file's end, so an inflater's window can serve for it.
-  The maker occupies 12,856 bytes on the device, including the renderer and the state needed to resume an outline.
+  The maker occupies 13,056 bytes on the device, including the renderer and the state needed to resume an outline.
   Its own code and constants occupy 3.5 KB of flash.
 - **Work per call** is limited even for a single path command that draws thousands of dashes.
   A step reads the file once, advances the renderer, replays at most one chunk or dithers and outputs one row.

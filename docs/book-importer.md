@@ -91,8 +91,9 @@ So it copies the paths into a piece of exactly their size (`epub::BookPaths`, [I
 From then on, the importer cannot build the bundle of that book again until the caller opens the book again.
 The paths take 6 bytes for each chapter and each picture, and a bit more for each chapter: 101 bytes at the median of the books in `corpus/`, and 931 at the most (calculated).
 For a book that fills the package reader's memory without PSRAM, they take 13 KB where the book's files are all chapters, and 19 KB where nearly all are pictures.
-In the [reader workspace](import-memory.md), the importer allocates the paths before the picture-size reader.
-Tables up to 1,024 bytes always fit alongside that reader.
+In the [reader workspace](import-memory.md), the paths have a region of 18,975 bytes, which `epub::BookPaths::MostBytesFor()` computes from the memory that the package reader has.
+It holds the table of any book that fits the package reader's memory, except that a book whose spine lists files again or lists pictures can need more ([Limits](limits.md#a-book)).
+The importer allocates the paths there before the picture-size reader, and a table of up to 5,504 bytes leaves room for that reader.
 When a larger table leaves too little space, the importer constructs the reader in the XML parser's 24 KB after it finishes the document.
 The parser keeps the document's final offset and reclaims the memory when it begins the next document.
 If the workspace cannot provide the reader even then, the importer reports the memory failure and leaves the chapter uncommitted.
@@ -100,7 +101,7 @@ The importer keeps the table across bundle changes and returns the space when it
 Outside the workspace the importer allocates its pieces on the heap at construction and allocates the paths when it needs them.
 
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
-Outside the workspace the importer allocates about 21 KB separately for the picture-size reader (`draw::PictureSizes`).
+Outside the workspace the importer allocates 13 KB separately for the picture-size reader (`draw::PictureSizes`).
 If that allocation fails, the importer reads no sizes.
 If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
 If it cannot allocate the piece for the book's paths, opening a bundle for adding chapters fails (`the importer cannot read the book's package: no memory to keep its paths`), and `OutOfMemory()` returns true.
@@ -123,3 +124,4 @@ Each chapter must have the record and the segment that it has when the tests imp
 They check that the package has forgotten the book's files once a bundle is open for adding chapters and keeps the book's language, that the importer then refuses to build the bundle again and leaves it unchanged, and that it builds it again once the book is opened again.
 A chapter of a book of 1,000 chapters and 1,660 pictures, whose package fills the package reader's memory without PSRAM, must have its link and its picture lead where the package had them, and must be the same when the importer opens the book and imports the chapter again.
 A book of two pictures more must fail for memory.
+In the reader workspace, a book of one chapter whose other files are all pictures, as many as the package reader has room for, must import its chapter, and a book whose table of paths is larger than the workspace's region must fail for memory.

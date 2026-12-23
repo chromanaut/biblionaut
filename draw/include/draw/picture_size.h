@@ -8,7 +8,8 @@
 #include "core/picture_size.h"
 #include "draw/jpeg.h"
 #include "draw/png.h"
-#include "draw/svg_render.h"
+#include "draw/svg_size.h"
+#include "draw/svg_tags.h"
 
 // Reads a picture's size in pixels from the start of its file, using draw's
 // readers. The chapter importer requests this size from a core::PictureSizer.
@@ -34,8 +35,9 @@
 // its first tag ends), if its size is zero, or if it is of a kind that the
 // sizer does not read.
 //
-// Its memory is this object: an SVG reader, the PNG and JPEG readers with no
-// room for rows, and 512 bytes for an SVG's text. Used by one task.
+// Its memory is this object: the PNG and JPEG readers with no room for rows, a
+// reader of an SVG's tags, SvgSizeReader, and 512 bytes for an SVG's text. The
+// object is 13,464 bytes on the device. Used by one task.
 namespace bn::draw {
 
 class PictureSizes final : public core::PictureSizer {
@@ -43,6 +45,8 @@ class PictureSizes final : public core::PictureSizer {
   // The most bytes of an SVG, and of a GIF, that one Step() reads.
   static constexpr std::size_t kSvgBytes = 512;
   static constexpr std::size_t kGifBytes = 10;
+  // The most items that one Step() reads from an SVG's tags.
+  static constexpr std::uint32_t kSvgTokensPerStep = 16;
   // The most bytes that one Step() consumes from its source: for a call that
   // reads a JPEG segment (a marker, its length and kSegmentBytes, plus what
   // the JPEG reader buffers), for a call that reads a PNG chunk (the
@@ -69,7 +73,8 @@ class PictureSizes final : public core::PictureSizer {
 
   PngReader png_;
   JpegReader jpeg_;
-  SvgRenderer svg_;
+  SvgTagReader svgTags_;
+  SvgSizeReader svgSize_;
   core::ByteSource* source_ = nullptr;
   core::PictureKind kind_ = core::PictureKind::kOther;
   bool more_ = false;

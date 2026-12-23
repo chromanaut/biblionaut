@@ -584,7 +584,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   - for a PNG or a JPEG, the size in its header, where reading only the header ends successfully;
   - for a GIF, the two numbers after its signature;
-  - for a drawing, its size as the renderer computes it.
+  - for a drawing, its size as the renderer computes it, from its own reading of the file's tags but with the same `SvgSizeReader`.
 
 - `picture_cache` feeds its input to `draw::PictureCache`, which reads a file that the card holds, either as the picture that the file claims to be or as another, with its checksums repaired or not.
 

@@ -369,10 +369,13 @@ It receives a picture's file from its first byte, and the picture's kind, and re
   If the element specifies no size at all, the size is 300 by 150.
   `PictureSizes` rounds the size to the nearest pixel, with a minimum of one.
   `PictureSizes` reads only as much of the file as holds its first tag.
+  It reads the tag with `SvgTagReader` and `SvgSizeReader`, which the renderer uses too, and needs nothing else of the renderer ([Drawings](svg.md)).
 
 A file has no size if its reader does not accept it as a file of its kind, if its size is zero, or if it is of another kind.
 One step consumes at most 1,540 bytes of the file (`kMostBytesPerStep`: a piece of a JPEG segment, plus what `JpegReader` buffers), and makes one call of a reader or one read.
-Its memory is the object itself: the PNG and JPEG readers with no room for rows, an SVG reader, and 512 bytes for a drawing's text.
+Its memory is the object itself, 13,464 bytes on the device.
+The JPEG reader takes 9,508 of them and the PNG reader 3,068, each with no room for rows.
+The rest is what reads a drawing's first tag, with 512 bytes for the drawing's text.
 
 The unit tests read each kind's size from files that the tests build, fed one byte at a time and whole.
 They read past 40 KB of segments before a JPEG's frame header and 100 KB of a drawing after its first tag.

@@ -356,32 +356,6 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
   return "unknown";
 }
 
-void SvgSize::Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept {
-  constexpr Fixed kUsualWidth = 300 * kFixedOne;
-  constexpr Fixed kUsualHeight = 150 * kFixedOne;
-  bool clamped = false;
-  const bool wide = hasWidth && width.unit != SvgUnit::kPercent;
-  const bool high = hasHeight && height.unit != SvgUnit::kPercent;
-  const bool boxed = hasBox && box.width > 0 && box.height > 0;
-  Fixed across = wide ? LengthIn(width, 0, clamped) : 0;
-  Fixed down = high ? LengthIn(height, 0, clamped) : 0;
-  if ((wide && across <= 0) || (high && down <= 0)) {
-    naturalWidth = 0;
-    naturalHeight = 0;
-    return;
-  }
-  if (!wide && !high) {
-    across = boxed ? box.width : kUsualWidth;
-    down = boxed ? box.height : kUsualHeight;
-  } else if (!wide) {
-    across = boxed ? Clamp32((std::int64_t{down} * box.width) / box.height, clamped) : kUsualWidth;
-  } else if (!high) {
-    down = boxed ? Clamp32((std::int64_t{across} * box.height) / box.width, clamped) : kUsualHeight;
-  }
-  naturalWidth = across;
-  naturalHeight = down;
-}
-
 SvgRenderer::SvgRenderer() noexcept
     : flattener_(nowhere_, Matrix()), reader_(flattener_), strokeOut_(nowhere_, Matrix()) {}
 
@@ -398,7 +372,7 @@ void SvgRenderer::Begin(Canvas* canvas, Fixed width, Fixed height, Fixed toleran
   tolerance_ = tolerance;
   status_ = SvgStatus::kOk;
   report_ = SvgReport();
-  size_ = SvgSize();
+  size_ = SvgSizeReader();
   levels_[0] = Level();
   levels_[0].viewWidth = width;
   levels_[0].viewHeight = height;
@@ -498,6 +472,16 @@ std::size_t SvgRenderer::Step(std::string_view bytes) noexcept {
 }
 
 bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::size_t& taken) noexcept {
+  if (!size_.Size().known) {
+    // What the file's first tag specifies about the drawing's size.
+    size_.Take(token);
+    if (size_.BadValue()) {
+      Note(SvgLeftOut::kBadValue);
+    }
+    if (size_.Clamped()) {
+      Note(SvgLeftOut::kHeldNumber);
+    }
+  }
   switch (token.kind) {
     case Kind::kNone:
       break;
@@ -1361,7 +1345,7 @@ void SvgRenderer::Open(std::string_view name) noexcept {
 
   if (!rootSeen_) {
     rootSeen_ = true;
-    if (name != "svg") {
+    if (size_.NotSvg()) {
       status_ = SvgStatus::kNotSvg;
       return;
     }
@@ -1512,6 +1496,9 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
       attribute_ = Attribute::kTransform;
     }
     return;
+  }
+  if (element_ == Element::kSvg && !isInnerSvg_ && SvgSizeReader::Reads(name)) {
+    return;  // The drawing's own size, which `size_` reads.
   }
   if (element_ == Element::kSvg && name == "viewBox") {
     attribute_ = Attribute::kViewBox;
@@ -1735,16 +1722,7 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
     return;
   }
   if (element_ == Element::kSvg && !isInnerSvg_) {
-    // The drawing's own size, which is for the caller: a percentage of it
-    // refers to something only the caller knows.
-    if (slot_ == kWidth) {
-      size_.hasWidth = true;
-      size_.width = length;
-    } else if (slot_ == kHeight) {
-      size_.hasHeight = true;
-      size_.height = length;
-    }
-    return;
+    return;  // The position of the drawing's own `svg`, which moves nothing.
   }
 
   // The reference for a percentage: the width, the height, or, for a radius
@@ -2503,27 +2481,25 @@ Matrix SvgRenderer::ElementMatrix() noexcept {
 }
 
 bool SvgRenderer::OpenRoot() noexcept {
-  size_.known = true;
-  size_.hasBox = hasBox_;
-  size_.box = hasBox_ ? box_ : SvgBox();
+  const SvgSize& size = size_.Size();
   Fixed naturalWidth = 0;
   Fixed naturalHeight = 0;
-  size_.Natural(naturalWidth, naturalHeight);
+  size.Natural(naturalWidth, naturalHeight);
 
   // With nowhere to draw there is nothing to fit the drawing to.
   const bool placed = width_ > 0 && height_ > 0;
   bool clamped = false;
   pending_.matrix = Matrix();
-  if (hasBox_) {
+  if (size.hasBox) {
     // A view box with no width or no height means that nothing is drawn.
-    if (box_.width <= 0 || box_.height <= 0) {
+    if (size.box.width <= 0 || size.box.height <= 0) {
       return false;
     }
     if (placed) {
-      pending_.matrix = FitBox(box_, {.x = 0, .y = 0, .width = width_, .height = height_}, fit_, clamped);
+      pending_.matrix = FitBox(size.box, {.x = 0, .y = 0, .width = width_, .height = height_}, fit_, clamped);
     }
-    pending_.viewWidth = box_.width;
-    pending_.viewHeight = box_.height;
+    pending_.viewWidth = size.box.width;
+    pending_.viewHeight = size.box.height;
   } else {
     if (naturalWidth <= 0 || naturalHeight <= 0) {
       return false;

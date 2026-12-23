@@ -15,6 +15,7 @@
 #include "draw/stroke.h"
 #include "draw/svg_path.h"
 #include "draw/svg_sheet.h"
+#include "draw/svg_size.h"
 #include "draw/svg_tags.h"
 #include "draw/svg_values.h"
 
@@ -92,25 +93,6 @@ struct SvgReport {
   std::uint32_t looked = 0;     // Searches of the kept records, at most three per call.
 
   bool Has(SvgLeftOut what) const noexcept { return (leftOut & std::to_underlying(what)) != 0; }
-};
-
-// The size that a file's first `svg` specifies.
-struct SvgSize {
-  bool known = false;  // That element's attributes have been read.
-  bool hasWidth = false;
-  bool hasHeight = false;
-  bool hasBox = false;
-  SvgLength width;
-  SvgLength height;
-  SvgBox box;
-
-  // The drawing's size in pixels when nothing else determines it: its `width`
-  // and `height` if it has them, in a unit other than a percentage. A missing
-  // one is computed from the other and the view box's aspect ratio, and with
-  // neither, both are the view box's. A drawing that specifies nothing at all
-  // is 300 by 150, as in a browser. Both are zero if a size it specifies is
-  // zero or less.
-  void Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept;
 };
 
 // Draws an SVG file into a strip of a picture.
@@ -245,7 +227,7 @@ struct SvgSize {
 // style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,424 bytes on the
+// status and a report. Used by one task. The object is 8,624 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
 // group, of which the stroke style is 52. A thirteenth is the stroking, and a
 // fifteenth each is the path data it holds and the reading of a style sheet. A
@@ -380,7 +362,7 @@ class SvgRenderer {
   SvgStatus Status() const noexcept { return status_; }
   // How many bytes the tag reader had read when it found an error.
   std::uint32_t ErrorOffset() const noexcept { return tags_.ErrorOffset(); }
-  const SvgSize& Size() const noexcept { return size_; }
+  const SvgSize& Size() const noexcept { return size_.Size(); }
   const SvgReport& Report() const noexcept { return report_; }
 
  private:
@@ -708,7 +690,7 @@ class SvgRenderer {
   Fixed thinnest_ = 0;  // The thinnest stroke, in pixels (SetThinnestStroke()).
   SvgStatus status_ = SvgStatus::kOk;
   SvgReport report_;
-  SvgSize size_;
+  SvgSizeReader size_;
 
   // levels_[0] is the state that a drawing starts from, and each open group
   // has the next. `depth_` is how many groups are open.

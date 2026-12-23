@@ -100,7 +100,15 @@ void GlyphPanel::LetGo() noexcept {
   }
 }
 
+void GlyphPanel::ResolveGlyphs() noexcept {
+  if (source_ != nullptr && !resolved_) {
+    stored_ = source_->Resolve(fonts_, {placed_.get(), placedCount_});
+    resolved_ = true;
+  }
+}
+
 void GlyphPanel::Changing() noexcept {
+  resolved_ = false;
   LetGo();
   if (prepared_) {
     // To the panel, the page written ahead is the picture it wrote, until it
@@ -259,6 +267,7 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
   report_ = {};
   refreshStarted_ = false;
   phase_ = Phase::kAsked;
+  ResolveGlyphs();
   Hand(ahead);
 }
 
@@ -268,6 +277,7 @@ bool GlyphPanel::Prepare() noexcept {
   if (phase_ != Phase::kIdle || firstRefresh_ || sinceHalf_ + 1 >= kHalfEvery) {
     return false;
   }
+  ResolveGlyphs();
   if (!display_.Prepare(CurrentPage())) {
     return false;
   }
@@ -568,11 +578,12 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
     glyph.width = placed.width;
     glyph.height = placed.height;
     const std::size_t pictureBytes = draw::PictureBytes(placed.width, placed.height);
-    if (placed.kind == Placed::Kind::kOwn) {
-      if (placed.picture > own_.size() || pictureBytes > own_.size() - placed.picture) {
-        continue;  // It is not among the owner's pictures.
+    if (placed.kind == Placed::Kind::kOwn || placed.kind == Placed::Kind::kStored) {
+      const auto pictures = placed.kind == Placed::Kind::kOwn ? own_ : stored_;
+      if (placed.picture > pictures.size() || pictureBytes > pictures.size() - placed.picture) {
+        continue;
       }
-      glyph.picture = own_.subspan(placed.picture, pictureBytes);
+      glyph.picture = pictures.subspan(placed.picture, pictureBytes);
     } else {
       glyph.picture = fonts_.Bytes(placed.picture, pictureBytes);
     }

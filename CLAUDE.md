@@ -366,7 +366,8 @@ The firmware reads no font files.
 It downloads the preset's font files only then (`third_party/fonts`); the sizes are in `presets/ladder.preset`.
 On a device the image lives in the `fonts` partition of the firmware's partition table (`app/firmware/partitions.csv`).
 Flashing a firmware leaves that partition unchanged; `tools/idf --device x4 -DBN_FONTS_IMAGE=PATH fonts-flash` writes it.
-Only `bn-font` links FreeType, and the render check, a firmware that draws glyphs from font files to measure what that costs (`-DBN_RENDER_CHECK=ON`, `docs/render-check.md`).
+Only `bn-font` links FreeType, and two firmwares that draw glyphs from font files on a device (`docs/render-check.md`).
+The render check measures what that costs (`-DBN_RENDER_CHECK=ON`), and the X4 glyph trial draws part of a book's text that way in the book viewer (`-DBN_GLYPH_TRIAL=ON`).
 The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
 The `bn-font` tests use Courier Prime, which the build downloads for them (`third_party/courier-prime`), and, for kerning and ligatures, two Noto files that a build with tests downloads.

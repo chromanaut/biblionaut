@@ -2,7 +2,8 @@
 
 `draw::GlyphStore` (`draw/glyph_store.h`) keeps glyphs that a device has drawn in NOR flash, so that the device draws each glyph once and reads it in place from then on.
 It is for a device that draws glyphs from font files ([Drawing glyphs from font files on a device](render-check.md)).
-No firmware uses it yet: the desktop reads books through it (`bn-pages glyphs --store`, below), and its tests and its fuzz target run it over a flash in memory.
+The [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) uses it in the book viewer.
+The desktop reads books through it (`bn-pages glyphs --store`, below), and its tests and its fuzz target run it over a flash in memory.
 
 - [What flash allows](#what-flash-allows)
 - [Keys and values](#keys-and-values)

@@ -327,6 +327,7 @@ The tool names what the glyph is by the face of the image that it belongs to (ro
 
 - `U+` and the number of the character that the face draws the glyph for;
 - `#` and the glyph's number among the face's glyphs, for a glyph that stands for no character of the Basic Multilingual Plane in its face, such as a ligature that some fonts have for letters that no single character represents;
+- `stored`, for a glyph whose picture a separate glyph source supplied, which no desktop tool installs;
 - `own`, for a picture that the drawer made itself, such as a capital or a marker;
 - `ink` and the level, from 1 for light gray to 3 for black, for a rectangle of ink, such as a rule or the line under a link, in pieces of at most 255 by 255 pixels;
 - `inverted`, for a piece of a rectangle that inverts what is under it.

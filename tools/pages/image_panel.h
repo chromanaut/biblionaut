@@ -77,7 +77,8 @@ std::vector<std::uint8_t> PanelPng(const PanelImage& image);
 // followed by the character that the face draws the glyph for, as U+ and the
 // character's number. A glyph that stands for no character of the Basic
 // Multilingual Plane in its face, such as a ligature, gets # and its number
-// among the face's glyphs instead. A picture that the drawer made itself gets
+// among the face's glyphs instead. A glyph whose picture a separate source
+// supplied (reader/glyph_panel.h, GlyphSource) gets `stored`. A picture that the drawer made itself gets
 // `own`, a piece of a rectangle of ink gets `ink` and its level from 1 to 3,
 // and a piece of an inverted rectangle gets `inverted`. A picture that two of the image's glyphs share is named as the
 // first of them, and where a face draws several characters as one glyph,

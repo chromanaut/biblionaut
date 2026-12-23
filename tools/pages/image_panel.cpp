@@ -248,6 +248,9 @@ std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<cons
     switch (placed.kind) {
       case Kind::kGlyph:
         break;
+      case Kind::kStored:
+        names.emplace_back("stored");
+        continue;
       case Kind::kOwn:
         names.emplace_back("own");
         continue;

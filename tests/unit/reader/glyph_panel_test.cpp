@@ -105,6 +105,45 @@ struct Fixture {
   GlyphPanel panel{planes, clock, fonts};
 };
 
+TEST(GlyphPanel, ResolvesStoredPicturesOnceAcrossPreparationAndBothPasses) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::span<const std::uint8_t> bytes;
+    unsigned calls = 0;
+    std::span<const std::uint8_t> Resolve(const bn::draw::FontImage&,
+                                          std::span<GlyphPanel::Placed> page) noexcept override {
+      ++calls;
+      if (!page.empty()) {
+        page.front().kind = GlyphPanel::Placed::Kind::kStored;
+        page.front().picture = 0;
+      }
+      return bytes;
+    }
+  } source;
+  Fixture fixture;
+  source.bytes = fixture.gray.picture;
+  GlyphPanel& panel = fixture.panel;
+  panel.UseGlyphSource(source);
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(source.calls, 1U);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
+  panel.Clear();
+  panel.Place(fixture.letter, 20, 20);
+  panel.Place(fixture.letter, 35, 20);
+  ASSERT_TRUE(panel.Prepare());
+  EXPECT_EQ(source.calls, 2U);
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(source.calls, 2U);
+  EXPECT_EQ(fixture.display.LevelAt(20, 12), 2);
+  EXPECT_EQ(fixture.display.LevelAt(35, 12), 0);
+  source.bytes = {};
+  fixture.ShowAt(5, fixture.letter, Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(source.calls, 3U);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+}
+
 TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {
   Fixture square;
   EXPECT_EQ(square.panel.SafeHorizontalInset(0, 48), 0);

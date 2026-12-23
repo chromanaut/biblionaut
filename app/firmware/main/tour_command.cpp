@@ -12,6 +12,9 @@
 #include "core/start.h"
 #include "core/storage.h"
 #include "hw/platform.h"
+#ifdef BN_GLYPH_TRIAL
+#include "glyph_trial.h"
+#endif
 #include "reader/tour_cache.h"
 
 namespace bn::firmware {
@@ -39,6 +42,12 @@ bool RunTourCommand() noexcept {
     }
     if (line[used] == '\n') {
       const std::string_view request(line.data(), used);
+#ifdef BN_GLYPH_TRIAL
+      if (request == "BN-IMAGE") {
+        UseOriginalImage();
+        return false;
+      }
+#endif
       if (!request.starts_with(kPrefix)) {
         return false;
       }

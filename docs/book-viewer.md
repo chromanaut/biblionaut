@@ -552,7 +552,10 @@ A press that would extend a full route waits until the pending page is shown, ev
 A press that reverses a turn from a page on the panel can still go back along the full route.
 
 The viewer lets a refresh that has begun finish, and skips the page's grays.
-On the X4, if another page turn is waiting during a fast refresh that keeps power on, the panel can release the page and keep its drive voltages up for 100 ms.
+On the X4, if another page turn is waiting during a fast refresh that keeps power on, the panel can release the page and maintain its drive voltages for at most 200 ms.
+The wait allows time to lay out several skipped pages and draw their destination.
+Further presses during layout do not restart the deadline.
+The viewer ends the wait early when the turns cancel with no request left, or a foreground import begins.
 A page ready in that time can use the old plane directly.
 If the wait expires, the panel switches off and the next turn needs a half refresh because the released page can no longer supply its strips.
 A request for sleep ends the wait.

@@ -226,6 +226,27 @@ TEST(BookViewer, RapidReversalKeepsTheForwardPageInTheOldPlaneUntilTheReturnRefr
   EXPECT_EQ(fixture.display.shownLevels, original);
 }
 
+TEST(BookViewer, QueuedTurnsStillUseAFastRefreshAfter150MsOfLayout) {
+  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  auto chapter = Short(90);
+  chapter.blocks.at(9) = bn::test::BookParagraph("yy");
+  fixture.Book("book", {chapter});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  for (int i = 0; i < 5; ++i) {
+    fixture.Press(Button::kDown);
+  }
+  fixture.TickWhileBusy();
+  fixture.TickUntilShown();
+  ASSERT_TRUE(fixture.planes.WaitingForTurn());
+  fixture.clock.now += 150'000;
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 54+0");
+  EXPECT_EQ(fixture.planes.LastShow().mode, RefreshMode::kFast);
+}
+
 TEST(BookViewer, CanceledTurnSwitchesOffEvenWhenTheViewerHasNoNewPageToShow) {
   Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
   auto chapter = Short(60);
@@ -238,11 +259,9 @@ TEST(BookViewer, CanceledTurnSwitchesOffEvenWhenTheViewerHasNoNewPageToShow) {
   fixture.Press(Button::kDown);
   fixture.Press(Button::kUp);
   fixture.TickWhileBusy();
+  const auto pressed = fixture.clock.now;
   fixture.Settle();
-  EXPECT_TRUE(fixture.planes.WaitingForTurn());
-  EXPECT_FALSE(fixture.shell->Resting());
-  fixture.clock.now += bn::hw::PlanePanel::kX4TurnWaitUs;
-  fixture.Settle();
+  EXPECT_LT(fixture.clock.now - pressed, bn::hw::PlanePanel::kX4TurnWaitUs);
   EXPECT_FALSE(fixture.planes.WaitingForTurn());
   EXPECT_FALSE(fixture.display.powered);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);

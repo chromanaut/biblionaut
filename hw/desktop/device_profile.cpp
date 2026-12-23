@@ -82,6 +82,7 @@ constexpr DeviceProfile Eegoread(const char* name, PanelTimes times) noexcept {
           .times = times,
           .buttons = kA4Buttons,
           .touch = true,
+          .light = std::string_view(name) == "a4",
           // The S3 has 512 mapping pages. PSRAM takes 128 and the reader
           // maps 11 pages of instructions and 3 of constants.
           .fontPages = 370,

@@ -1,4 +1,4 @@
-# Measuring responsiveness on the X4
+# Measuring responsiveness on readers with two display planes
 
 Use a dedicated test card.
 The test expects the first two visible EPUBs in `/books` to be `01a.epub` and `01b.epub`, copies of `corpus/gutenberg/pg11-images-3.epub` and `corpus/gutenberg/pg28885-images-3.epub` respectively.
@@ -13,6 +13,43 @@ This command replaces the application on the registered X4.
 ```sh
 tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 build flash
 ```
+
+## Comparing devices
+
+The same runner works on the X4, X3, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
+The command and file names still accept the original X4 workflow.
+The firmware announces the board, queued turn wait and fast book selection setting before it accepts a request.
+The runner checks the banner and device profile before sending any cache command.
+It records the settings in each trial and rejects mixed profiles in one report.
+Old plans without a device identify X4 captures.
+
+| Reader | Firmware build option | Runner option | Down presses to Books |
+| --- | --- | --- | ---: |
+| X4 | Default Xteink build | `--device x4` (default) | 3 |
+| X3 | Default Xteink build | `--device x3` | 3 |
+| Metalio E-Ink 4 | `--board metalio4` | `--device metalio4` | 4 |
+| A4 | `--board eegoreada4` | `--device a4` | 5 |
+| A4 Lite | `--board eegoreada4` | `--device a4lite` | 3 |
+
+The A4 firmware selects its profile by the detected front light.
+The Metalio menu includes Vibration.
+The workload injects logical buttons even on a touch device.
+It measures the reader after input generation, excluding physical touch sampling.
+
+For example, build a control application for the Metalio E-Ink 4 and install it using the [board instructions](building.md#other-boards).
+Then run the cases below with the port for that reader.
+
+```sh
+tools/idf --board metalio4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 -DBN_REFRESH_TRIAL=baseline build
+python tools/x4-responsiveness.py run COM9 --device metalio4 --case burst advance boundary switch --delay-us 120000 --out build/metalio-control
+```
+
+Repeat with `-DBN_REFRESH_TRIAL=both`, a fresh output directory and the same card, fonts and delay.
+The `turns` and `books` settings isolate the two effects.
+With an empty setting, only the X4 enables them by default.
+Clear the cached trial with `-DBN_REFRESH_TRIAL=` when returning to regular firmware.
+Compare the reported refresh sequences, pictures, power-offs and final action times.
+Inspect residual images after returning from the library and check idle power on each physical panel before changing a default.
 
 ## What runs on the device
 
@@ -36,7 +73,7 @@ The firmware reports its largest timer delay separately from [application dispat
 | Scenario | Action and expected result |
 | --- | --- |
 | `idle` | Turn forward from the settled text page. |
-| `forward` | Turn forward while importing, then wait for the importer to return page memory. |
+| `forward` | Turn forward while importing and wait for the importer to finish or resume. |
 | `reverse` | Advance once more before arming, then return to the first text page. |
 | `burst` | Press Down twice and Up twice at 40 ms intervals, ending where the burst began. |
 | `switch` | Open the menu, select Books, then choose the second book. |
@@ -86,16 +123,18 @@ python tools/x4-responsiveness.py check build/turns
 
 | Case | Presses and expected result |
 | --- | --- |
-| `advance` | Six Down presses reach the last of the seven text pages in chapter 2. |
-| `retreat` | Visit each of those pages first, then press Up six times from rest to return to the first. |
+| `advance` | Down reaches the last text page in chapter 2 after five presses on either A4 or six on the other readers. |
+| `retreat` | Visit each page first, then press Up from rest the same number of times to return to the first. |
 | `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
-| `paced` | The same presses at 300 ms intervals. The last pair cancels while the first return refresh is running. |
-| `boundary` | Seven Down presses reach chapter 3, which may need a foreground import. |
+| `paced` | The same presses at 300 ms intervals. On the X4 the last pair cancels while the first return refresh is running. |
+| `boundary` | One more Down than `advance` reaches chapter 3, which may need a foreground import. |
 | `cover` | Down, Up, Up returns to the illustrated cover and checks that its picture came from the cache. |
 
 Each case checks every dispatch, the intervening pages and the final position.
-Only the last press of `retreat` has its own refresh.
-For `paced`, the sequence ends at the last shown marker and the report leaves the final press time blank.
+On the X4 only the last press of `retreat` has its own refresh.
+Faster panels can show more intermediate pages.
+Each shown page must match the position reached by the presses up to that point.
+When the last pair cancels, the sequence ends at the last shown marker and the report leaves the final press time blank.
 The JSON records the actual intervals between inputs.
 The firmware samples the panel wait at the end of each loop turn.
 The report counts a wait as ending in power-off when the hardware starts powering down during that interval.
@@ -104,7 +143,7 @@ Refreshes include the preparation notice when the reader logs one, and exclude t
 
 ## Workspace under pressure
 
-Use `--pressure` with the responsiveness firmware to exercise the [reader workspace](import-memory.md) and the [flash mapping pool](fonts.md#fonts-on-a-device).
+Use `--pressure` on the X4 or X3 with the responsiveness firmware to exercise the [reader workspace](import-memory.md) and the [flash mapping pool](fonts.md#fonts-on-a-device).
 
 ```sh
 python tools/x4-responsiveness.py run COM3 --pressure --delay-us 120000 --out build/pressure
@@ -121,6 +160,11 @@ A pressure trial requires a workspace reservation, a successful EPUB directory c
 The runner reads the decoded serial text as well as the timeline because the allocator reports individual failures directly to the console.
 It rejects any reported flash mapping pool refusal.
 Each trial needs a pool sample except the short wake boot, which can finish before the first periodic metrics report.
+On the Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
+A pause can leave page memory in place, so there may be no restoration time.
+The runner checks the heap and PSRAM summaries separately and rejects any incomplete restoration.
+These devices do not have the C3 mapping pool, so the runner rejects `--pressure` for them.
+
 The plan preserves pressure mode for replay, and the report lists the reserved bytes, held blocks and checks for each boot.
 Regular runs still report recovered allocation failures so that comparisons with older firmware remain possible.
 
@@ -169,7 +213,7 @@ The percentiles describe this sample and are not performance thresholds.
 The sleep trial measures from the generated Power hold, 600 ms after the press.
 The cold trial requires an abandoned import and both trials require a saved position and a completed sleep span.
 The trace ends before a normal completion marker, so this trial has no maximum timer lateness.
-The X4 stays powered over USB.
+Leave USB connected throughout the sleep and restart pair.
 After checking sleep, the runner resets the reader and sends `BN-RESP warm wake 0` without clearing the test settings or position.
 It verifies that the reader read the saved place and displayed the same book and text on its first page.
 The nested `wake` directory contains that boot.

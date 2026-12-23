@@ -11,9 +11,8 @@ namespace bn::hw {
 namespace {
 
 // The light of a simulated device that has one: it keeps the level it is set
-// to, and lights nothing. It has one color, as the T5's has, the only device
-// the desktop simulates with a light. The desktop runs everything on one
-// thread.
+// to, and lights nothing. It models a single channel for the T5 and A4.
+// The desktop runs everything on one thread.
 class SimLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return level_; }

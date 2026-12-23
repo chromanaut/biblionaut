@@ -14,6 +14,7 @@
 #include "core/start.h"
 #include "core/storage.h"
 #include "hw/platform.h"
+#include "hw/refresh_policy.h"
 #include "reader/card_paths.h"
 #include "reader/log_line.h"
 #include "reader/tour_cache.h"
@@ -27,15 +28,28 @@ constexpr std::array<std::string_view, 14> kCases = {"idle",   "forward", "rever
                                                      "reflow", "sleep",   "wake",     "advance", "retreat",
                                                      "rock",   "paced",   "boundary", "cover"};
 
-std::string_view Turns(std::string_view scenario) noexcept {
+// The two A4s share firmware. Only the A4 with a front light has
+// the two extra menu entries before Books.
+const char* Profile() noexcept {
+  const char* const name = hw::DeviceFound();
+  const std::string_view board = name;
+  if (board == "eegoreada4") {
+    return hw::SystemLight() != nullptr ? "a4" : "a4lite";
+  }
+  return board == "x4" || board == "x3" || board == "metalio4" ? name : "";
+}
+
+// With the fixture and default Noto fonts, chapter two has six pages
+// on either A4 and seven on the other panels.
+std::string_view Turns(std::string_view scenario, bool a4) noexcept {
   if (scenario == "advance") {
-    return "DDDDDD";
+    return a4 ? "DDDDD" : "DDDDDD";
   }
   if (scenario == "retreat") {
-    return "UUUUUU";
+    return a4 ? "UUUUU" : "UUUUUU";
   }
   if (scenario == "boundary") {
-    return "DDDDDDD";
+    return a4 ? "DDDDDD" : "DDDDDDD";
   }
   if (scenario == "cover") {
     return "DUU";
@@ -90,13 +104,18 @@ bool PrepareCard(bool cold, bool second, bool wake) noexcept {
 }  // namespace
 
 bool Responsiveness::Prepare() noexcept {
-  if (hw::WhyStarted() != core::StartCause::kHost || std::string_view(hw::PortName()) != "x4") {
+  const char* const name = Profile();
+  const std::string_view profile = name;
+  if (hw::WhyStarted() != core::StartCause::kHost || profile.empty()) {
     return false;
   }
   (void)hw::SystemSerial();
   if (!usb_serial_jtag_is_driver_installed()) {
     return false;
   }
+  const auto policy = hw::SystemRefreshPolicy();
+  esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u\n", name, static_cast<unsigned>(policy.turnWaitUs),
+                 static_cast<unsigned>(policy.fastBookSelection));
   esp_rom_printf("BN-RESP ready\n");
   std::array<char, 64> line{};
   std::size_t used = 0;
@@ -113,6 +132,7 @@ bool Responsiveness::Prepare() noexcept {
   if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
     return false;
   }
+  a4_ = profile == "a4" || profile == "a4lite";
   cold_ = request.starts_with("BN-RESP cold ");
   request.remove_prefix(std::string_view("BN-RESP cold ").size());
   const auto space = request.find(' ');
@@ -125,6 +145,10 @@ bool Responsiveness::Prepare() noexcept {
   constexpr std::string_view kPressure = " pressure";
   pressure_ = request.ends_with(kPressure);
   if (pressure_) {
+    if (profile != "x4" && profile != "x3") {
+      esp_rom_printf("BN-RESP rejected\n");
+      return false;
+    }
     request.remove_suffix(kPressure.size());
   }
   const auto delay = std::from_chars(request.data(), request.data() + request.size(), delayUs_);
@@ -266,9 +290,9 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (scenario_ == "reverse" && book.Shown() < 3) {
         return false;
       }
-      // Visit the six remaining text pages individually to populate the
+      // Visit the remaining text pages individually to populate the
       // history before measuring the trip back.
-      if (scenario_ == "retreat" && book.Shown() < 8) {
+      if (scenario_ == "retreat" && book.Shown() < (a4_ ? 7U : 8U)) {
         if (shell_->Idle() && !Arm("D", 100'000)) {
           return fail();
         }
@@ -283,7 +307,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       app.Stream().SendText(line.View());
       before_ = book.Shown();
       if (scenario_ == "sleep") {
-        // Power takes effect on the hold, not the initial press. The X4
+        // Power takes effect on the hold, not the initial press. The reader
         // stays reachable on USB after the application flushes its trace.
         using Step = checks::TimedInput::Step;
         const std::array power = {Step{delayUs_, core::Button::kPower, core::InputEventKind::kPress},
@@ -293,7 +317,12 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         return input_.Arm(app.Device().clock.NowUs(), power) ? false : fail();
       }
       if (scenario_ == "switch") {
-        sequence_ = "CDDDCDC";
+        // Light and Toggle light add two rows. Vibration adds one.
+        if (app.Device().light != nullptr) {
+          sequence_ = "CDDDDDCDC";
+        } else {
+          sequence_ = app.Device().haptics != nullptr ? "CDDDDCDC" : "CDDDCDC";
+        }
       } else if (scenario_ == "reflow") {
         sequence_ = "CDCDLBB";
       }
@@ -303,7 +332,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         break;
       }
       phase_ = Phase::kResult;
-      return Arm(Turns(scenario_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
+      return Arm(Turns(scenario_, a4_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
     case Phase::kSequence:
       if (!shell_->Idle()) {

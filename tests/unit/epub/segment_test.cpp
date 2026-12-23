@@ -2943,6 +2943,7 @@ TEST(SegmentReader, GoesOnWithAnAnchorPageAfterStorageFailsAndLeavesItForAnother
   f.storage.failReads = true;
   EXPECT_EQ(f.reader.ReadBlock(block), SegmentStatus::kStoreFailed);
   f.storage.failReads = false;
+  ASSERT_EQ(f.file.Reopen(f.storage, kPath), StorageStatus::kOk);
   ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
   EXPECT_EQ(f.lastBlockIndex, 20U);
   ExpectSameBlock(got, want.blocks.at(20), 20);
@@ -3391,10 +3392,12 @@ TEST(SegmentReader, EndsInAStatusWhenStorageFails) {
   ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
   SegmentBlock block;
   EXPECT_EQ(f.reader.ReadBlock(block), SegmentStatus::kStoreFailed);
+  // And once storage works again and the file is opened again, reading
+  // continues from where it was.
   f.storage.failReads = false;
+  ASSERT_EQ(f.file.Reopen(f.storage, kPath), StorageStatus::kOk);
   ASSERT_EQ(f.reader.Seek(last), SegmentStatus::kOk);
   ASSERT_EQ(f.reader.ReadBlock(block), SegmentStatus::kOk);
-  // And once storage works again, reading continues from where it was.
   f.storage.failReads = false;
   ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
   WantBlock got;

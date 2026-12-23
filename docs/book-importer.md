@@ -13,7 +13,7 @@ The importer does its work a piece at a time, as the pieces of code that it driv
 | `OpenBookOf(path, book, check)` | The same, but only if `book`, read from a bundle's header page, records that the bundle was built from this EPUB (below). |
 | `BeginBundle(path, modified, madeBy)` | Builds the book's bundle, with no chapter imported yet, and closes the file once the bundle is built. |
 | `BeginAdding(path)` | Opens a bundle of the book for adding chapters. |
-| `BeginAddingTo(bundle, file)` | Adds chapters to a bundle of the book that the caller has open, with no step (below). |
+| `BeginAddingTo(bundle, file, path)` | Adds chapters to a bundle of the book that the caller has open, with no step (below). |
 | `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is not a document as no document, and one that has no file as refused, without importing either. |
 | `BeginReading(path)` | Opens a bundle for reading only. |
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
@@ -29,10 +29,16 @@ The [shelf importer](shelf-importer.md) uses both after a successful commit.
 The chapter importer treats a document that it cannot read as damaged: it records the chapter as refused or cut short, and it imports a chapter without a style sheet or a picture's size that it could not read.
 That record is wrong when the cause was a read that the card failed, and the bundle would keep it for as long as the bundle exists.
 So the importer watches the reads of the EPUB and of the bundle while it imports a chapter (`core::BlockFile::FailedReads()`, [Storage](storage.md)).
-When storage fails one, the importer begins the chapter again, once, because a card can fail one read and succeed at the next.
+When storage fails one, the importer opens the file that failed again ([Storage](storage.md)) and begins the chapter again, once, because a card can fail one read and succeed at the next.
+It writes the chapter's segment again from its start, after everything that the bundle has committed, so the segment misses nothing that the failure may have lost.
 It first makes the sheet finder forget the book's sheets, because the finder keeps a sheet that the card failed to read as read or as missing.
 If storage fails another read, the importer fails with `the card failed to read the book` and commits nothing, so the chapter stays not imported and a later import can succeed.
 A file that is damaged in the EPUB fails no read of storage, and its chapter is still refused or cut short.
+Before it begins a chapter, the importer opens again each file on which storage has failed a call, so that a failure in one chapter does not fail the next.
+It never tries a commit again: a commit that fails closes the bundle, and opening the bundle again finds the chapter committed or not ([The bundle](bundle.md)).
+
+When the card fails a read of the EPUB while the importer opens the book, reads its package or makes its bundle, or when there is no card, the importer fails with `the card failed to read the book` too, and not as for an EPUB that is missing or damaged.
+It does not try such a read again by itself: the caller can open the book again.
 
 When the card has no room to create the bundle or to write to it, the importer fails as it does for any other storage failure, and `CardFull()` returns true.
 The bundle builder and the bundle report every storage failure as `store failed`, so the importer reads the bundle file's last status (`core::BlockFile::LastStatus()`) to tell a full card from another failure.
@@ -58,6 +64,7 @@ The card cannot have changed since: a card that someone takes out and puts back 
 The book viewer's [shelf importer](shelf-importer.md) gives the importer the EPUB that the [book shelf](book-shelf.md) listed for the book, and the code that makes the [pictures of a book's pages](page-pictures.md) reads the same file.
 
 `BeginAddingTo()` adds chapters to a bundle that the caller has open, through the caller's `epub::Bundle` and the file it reads through, which the caller has opened for update.
+The caller also passes the file's path, with which the importer opens the file again after a failed read.
 The importer then reads nothing of the bundle to begin, where `BeginAdding()` reads its header and the records of its chapters.
 The book viewer's shelf importer adds each chapter to the bundle that the shelf has open this way, so that neither the importer nor the shelf reads those again.
 Once a chapter is committed, the caller's bundle is up to date, and the caller can read it as before.
@@ -114,6 +121,8 @@ They also abandon a chapter after each of its steps in turn, and then import it 
 They import a chapter that has a style sheet and two pictures once for each read of storage that the import makes, from a book whose files lie in separate blocks of the card, with that read failing.
 The chapter must have the record and the segment of an import that no read failed, and the importer must report that it began the chapter again.
 With two reads failing in a row, the importer must fail, the bundle must record the chapter as not imported, and a later import must produce the same record and segment.
+A read that fails through the file that the caller lent, between two chapters or during one, must leave the chapters after it as they are when no read fails.
+With each read of the EPUB failing in turn as the importer opens the book and makes its bundle, the importer must report the card, and must open the book once the card reads again.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
 Told to compare the length alone, the importer must still reject an EPUB of another length, and must read the card less often for the book itself.
 They add two chapters to a bundle that the test has open: the importer must read nothing of the bundle to begin, the test's bundle must have each chapter's record after its commit, and closing the importer must leave the bundle open.

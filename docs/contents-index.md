@@ -30,7 +30,7 @@ The index has no entries until it is complete.
   It allocates nothing.
 - **Flash**: about 1 KB, as compiled for the device.
 - **A table that ends early**: where the card fails a read, or an entry's lengths do not fit in the table, the index has the entries before that one, and `Status()` returns the reason.
-  An entry that the card fails to read later returns the reason, and reading it again may succeed.
+  An entry that the card fails to read later returns the reason, and reading it again may succeed once the caller has opened the file again ([Storage](storage.md)).
 - **The bundle** must stay open, with no other work in progress in it, while the index is in use.
 
 ## Tests

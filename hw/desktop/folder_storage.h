@@ -23,9 +23,10 @@ namespace bn::hw {
 // here works on a device. It rejects the same paths, it allows only as many
 // open files and directory listings at once, a file has one writer or any
 // number of readers, it cannot remove or rename an open file, and a rename
-// does not replace a file. Where it cannot behave the same, it is more
+// does not replace a file. Where it does not behave the same, it is more
 // forgiving: upper and lower case are different names here unless the
-// computer's file system treats them as the same.
+// computer's file system treats them as the same, and an open file goes on
+// working after a call on it that failed (core/storage.h).
 class FolderStorage final : public core::Storage {
  public:
   // As many as a device allows.

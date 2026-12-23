@@ -216,6 +216,7 @@ TEST(ContentsIndex, HasTheEntriesBeforeOneThatTheCardFailsToRead) {
   EXPECT_GE(count, ContentsIndex::kEntriesPerStep);
   EXPECT_LT(count, 1000U);
   fixture.storage.failReads = false;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/b"), bn::core::StorageStatus::kOk);
   EXPECT_EQ(fixture.Label(count - 1), entries[count - 1].label);
 }
 
@@ -230,6 +231,7 @@ TEST(ContentsIndex, ReadsTheEntriesAroundOneThatTheCardFailedToReadAsTheyAre) {
   fixture.storage.failReads = true;
   EXPECT_EQ(fixture.index.Read(kApart), std::unexpected(BundleStatus::kStoreFailed));
   fixture.storage.failReads = false;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/b"), bn::core::StorageStatus::kOk);
   for (const std::size_t which : {kApart - 1, kApart, std::size_t{999}}) {
     EXPECT_EQ(fixture.Label(which), entries[which].label) << which;
   }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/storage.h"
 #include "core/trace_stream.h"
@@ -407,6 +408,69 @@ TEST(ShelfImporter, FailsForAnEpubThatHasGoneAndLeavesTheShelfsBundleAsItWas) {
   // The shelf never lent the file.
   EXPECT_FALSE(fixture.importer.End());
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kNotImported);
+}
+
+TEST(ShelfImporter, FailsForTheCardWhereItFailsAReadOfTheEpubAsTheImporterOpensIt) {
+  int failed = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Fixture fixture;
+    fixture.MakeBundle();
+    ASSERT_TRUE(fixture.Open());
+    fixture.importer.BeginChapter(1, fixture.clock.NowUs());
+    ASSERT_TRUE(fixture.importer.Allocate());
+    fixture.storage.failReadAfter = after;
+    // Until the shelf lends its file, all that the importer reads is the EPUB.
+    const Result result = fixture.Run();
+    fixture.storage.failReadAfter = -1;
+    if (fixture.storage.readsFailed == 0) {
+      ASSERT_EQ(result, Result::kLending);
+      break;  // Opening the EPUB makes no more reads than `after`.
+    }
+    if (result == Result::kFailed) {
+      ++failed;
+      EXPECT_EQ(fixture.importer.Why(), NotImported::kCardFailed) << "read " << after;
+      EXPECT_EQ(
+          fixture.Said("book: chapter 2: the viewer could not import it (the card failed to read the book: failed)"),
+          1U)
+          << "read " << after;
+    }
+    EXPECT_FALSE(fixture.importer.End()) << "read " << after;
+  }
+  EXPECT_GE(failed, 1);
+}
+
+TEST(ShelfImporter, FailsForTheCardWhereThereIsNoneToLookForTheEpubOn) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  fixture.importer.BeginChapter(1, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  fixture.storage.TakeOut();
+  EXPECT_EQ(fixture.Run(), Result::kFailed);
+  EXPECT_EQ(fixture.importer.Why(), NotImported::kCardFailed);
+  EXPECT_EQ(fixture.Said("book: chapter 2: the viewer could not import it (the card failed to read the book)"), 1U);
+}
+
+TEST(ShelfImporter, FailsForTheCardWhereThereIsNoneToMakeTheBundleOn) {
+  Fixture fixture;
+  ASSERT_FALSE(fixture.Open());
+  ASSERT_EQ(fixture.shelf.ToBeMade(), BookShelf::Remake::kNoBundle);
+  fixture.importer.BeginBundle("a test", fixture.clock.NowUs());
+  fixture.storage.TakeOut();
+  EXPECT_EQ(fixture.importer.Step(), Result::kFailed);
+  EXPECT_EQ(fixture.importer.Why(), NotImported::kCardFailed);
+}
+
+TEST(ShelfImporter, FailsForTheEpubWhereTheFileAtItsPathIsAnotherOfTheSameLength) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  const std::size_t bytes = fixture.storage.Contents(std::string(kEpub)).size();
+  fixture.storage.Put(std::string(kEpub), std::vector<std::uint8_t>(bytes, std::uint8_t{0x20}));
+  fixture.importer.BeginChapter(1, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  EXPECT_EQ(fixture.Run(), Result::kFailed);
+  EXPECT_EQ(fixture.importer.Why(), NotImported::kNoEpub);
 }
 
 TEST(ShelfImporter, FailsForTheCallersOwnReason) {

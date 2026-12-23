@@ -120,7 +120,7 @@ TEST(BookViewer, ImportsAChapterIntoTheBundleItHasOpenWithoutCheckingTheEpubAgai
     ASSERT_TRUE(importer.OpenBookOf(epub, opened.Book(), bn::reader::BookImporter::Check::kLengthOnly));
     while (importer.Step()) {
     }
-    ASSERT_TRUE(importer.BeginAddingTo(opened, file));
+    ASSERT_TRUE(importer.BeginAddingTo(opened, file, bundle));
     ASSERT_TRUE(importer.BeginChapter(1));
     while (importer.Step()) {
     }
@@ -407,6 +407,58 @@ TEST(BookViewer, ShowsANoteAndRecordsNothingAboutAChapterWhenTheCardFailsTwoRead
     EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole) << "read " << after;
   });
   EXPECT_GE(notes, 1);
+}
+
+TEST(BookViewer, ShowsTheCardsNoteWhereTheCardFailsAsTheImporterOpensTheEpub) {
+  int notes = 0;
+  FailEachReadOfImportingAChapter(1, [&](Fixture& fixture, int after) {
+    // Neither that the EPUB is missing nor that it is not the book.
+    EXPECT_FALSE(fixture.Said("its EPUB is not on the card")) << "read " << after << "\n" << fixture.AllLines();
+    if (fixture.viewer->PageNote() != BookViewer::Note::kNotImported ||
+        fixture.viewer->WhyNotImported() != BookViewer::NotImported::kCardFailed) {
+      return;
+    }
+    ++notes;
+    // Opening and closing the menu tries again, as the note states.
+    EXPECT_TRUE(fixture.Choose({}));
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "read " << after << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole) << "read " << after;
+  });
+  EXPECT_GE(notes, 1);
+}
+
+TEST(BookViewer, ShowsTheCardsNoteForABookWhoseEpubTheCardFailsToReadAsTheViewerMakesItsBundle) {
+  int notes = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Fixture fixture;
+    fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::SpreadOut(bn::test::BookOfChapters(3, 5))));
+    fixture.storage.failReadAfter = after;
+    fixture.Start();
+    fixture.Settle();
+    fixture.storage.failReadAfter = -1;
+    if (fixture.storage.readsFailed == 0) {
+      break;  // Opening the book makes no more reads than `after`.
+    }
+    if (fixture.viewer->PageNote() != BookViewer::Note::kBookNotImported) {
+      continue;
+    }
+    if (fixture.viewer->WhyNotImported() != BookViewer::NotImported::kCardFailed) {
+      // The bundle's own code reports a read of the bundle being made.
+      EXPECT_TRUE(fixture.Said("the importer cannot make the bundle")) << "read " << after << "\n"
+                                                                       << fixture.AllLines();
+      continue;
+    }
+    ++notes;
+    EXPECT_EQ(fixture.viewer->NoteTitle(), "book cannot be opened");
+    EXPECT_EQ(fixture.viewer->NoteText(),
+              "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
+              "again.");
+    EXPECT_FALSE(fixture.storage.Has(Fixture::BundleOf("book"))) << "read " << after;
+    EXPECT_TRUE(fixture.Choose({}));
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << "read " << after << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << "read " << after;
+  }
+  EXPECT_GE(notes, 2);
 }
 
 TEST(BookViewer, SamplesOnlyAvailableHeapsAroundTheLoanToAnImport) {

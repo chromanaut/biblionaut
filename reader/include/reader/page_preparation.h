@@ -65,10 +65,20 @@ class PagePreparation final {
   bool Written() const noexcept { return drawnAhead_ == DrawnAhead::kDone && ahead_.written; }
   const WorkAhead& Work() const noexcept { return ahead_; }
 
+  // What a step of drawing a page came to.
+  enum class Drawing : std::uint8_t {
+    kMore,     // There is more of the page to draw.
+    kDone,     // The page is drawn whole.
+    kNotRead,  // The drawer could not read the page's chapter again, so the page is not whole.
+  };
+
   bool NeedsDrawing(std::size_t chapter, layout::ChapterPlace first) const noexcept;
   bool DrawReady(const GlyphPanel& panel, const core::Display& display) const noexcept;
-  // Draw one step with the viewer's usual page renderer. Only the first
-  // call starts a drawing. False from DrawStep reports a panel failure.
+  // Draw one step with the viewer's usual page renderer, which returns a
+  // Drawing. Only the first call starts a drawing. False from DrawStep reports
+  // a panel failure. A page that is not whole is never kept: it is discarded,
+  // and the finder closes the chapter, so that nothing else is done ahead until
+  // the next press finds and draws the page from the beginning.
   template <typename Draw>
   [[nodiscard]] bool DrawStep(std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
                               const core::Display& display, Draw draw) noexcept {
@@ -84,12 +94,15 @@ class PagePreparation final {
     if (drawnAhead_ != DrawnAhead::kDrawing) {
       return FinishDrawing(began, until, pictures, panel, display);
     }
-    bool done = draw(begin);
-    while (!done && clock_.NowUs() < until) {
-      done = draw(false);
+    Drawing drawing = draw(begin);
+    while (drawing == Drawing::kMore && clock_.NowUs() < until) {
+      drawing = draw(false);
     }
     ahead_.drawnUs += clock_.NowUs() - began;
-    if (done) {
+    if (drawing == Drawing::kNotRead) {
+      Discard();
+      static_cast<void>(finder_.DrawingFailed());
+    } else if (drawing == Drawing::kDone) {
       if (pictures.Any()) {
         pictures.BeginMaking();
         ahead_.made = true;

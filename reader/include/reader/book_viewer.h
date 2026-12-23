@@ -791,12 +791,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // steps.
   void Go(const Goal& goal, std::string_view id = {}) noexcept;
   void Looked(PageFinder::Found found) noexcept;
+  // The viewer begins to look for another page, which the card may fail once
+  // (CardFailed()), whatever it failed before.
+  void BeginAttempts() noexcept;
   // The finder has found the page: begins drawing it.
   void PageFound() noexcept;
   // There is nothing new to show.
   void Stay() noexcept;
-  // The card failed to read the book during the search. The viewer searches
-  // for the same page once more. If the card fails again, the viewer keeps the
+  // The card failed to read the book as the viewer searched for a page or drew
+  // it. The viewer opens the bundle's file again and searches for the same page
+  // once more. If the card fails again, the viewer keeps the
   // page that is on the panel. Where the panel shows no page to keep (the book
   // is being opened, or the panel shows the menu or a note in place of the
   // page), the viewer shows a note that it could not read the card.
@@ -860,8 +864,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // that page.
   void BeginTitles(layout::ChapterPlace first) noexcept;
   // Find the titles and book position, then draw the text and place the
-  // header and footer. Returns true once all steps are done.
-  bool DrawStep(const layout::ChapterPage& page) noexcept;
+  // header and footer, which a page that is not whole does not get.
+  PagePreparation::Drawing DrawStep(const layout::ChapterPage& page) noexcept;
   // Places the lines above and below the page.
   void PlacePageLines(const layout::ChapterPage& page) noexcept;
   // The viewer has made the page's pictures, or abandoned them: logs what
@@ -1020,7 +1024,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   ShelfImporter importer_;
   ForegroundImport foreground_{shelf_, importer_};
   bool importNoteOn_ = false;
-  bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.
+  bool cardRetried_ = false;  // The page being found or drawn is the second attempt after the card failed.
   // The search under way began where the book was left, and no other search
   // has begun since.
   bool fromWhereLeft_ = false;

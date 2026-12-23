@@ -576,6 +576,32 @@ TEST(BookViewer, ShowsAPlainPageAsItSleepsWhenItCannotDrawThePageAgainForTheBand
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
+TEST(BookViewer, SleepsWhereverTheCardFailsAsItFindsAndDrawsThePageAgainForTheBand) {
+  std::size_t notDrawn = 0;
+  for (int after = 0; after < 200; ++after) {
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), LongChapter()});
+    ChooseSleepScreen(fixture, SleepScreen::kBand);
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    ASSERT_TRUE(fixture.ChooseText("Size", "Small", true));
+    // The card fails every read from one of them on.
+    fixture.storage.failReadAfter = after;
+    fixture.storage.failReadCount = 1000;
+    ASSERT_TRUE(SleepNow(fixture)) << "after " << after << " reads\n" << fixture.AllLines();
+    const bool failed = fixture.storage.readsFailed != 0;
+    EXPECT_EQ(fixture.Said("book: asleep, the screen shows a plain page"), failed) << fixture.AllLines();
+    EXPECT_EQ(fixture.Said("book: asleep, the screen shows a band over the page"), !failed) << fixture.AllLines();
+    notDrawn += fixture.LinesThatBegin("book: the drawer could not read chapter ").size();
+    if (!failed) {
+      EXPECT_GE(notDrawn, 1U);
+      return;
+    }
+  }
+  ADD_FAILURE() << "the viewer never drew the page again";
+}
+
 TEST(BookViewer, ShowsAPlainPageAndNoBandAsItSleepsWithANoteInPlaceOfAPage) {
   Fixture fixture;
   fixture.Book("book", {Short(2), Refused(ImportReason::kNoMemory), Short(2)});

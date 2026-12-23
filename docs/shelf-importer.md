@@ -30,7 +30,10 @@ The viewer decides when to import, frees and allocates its own memory around the
   So after a chapter's import, or an import that failed or was abandoned before its commit, the shelf opens the file for reading again and reads the bundle as before.
   After a commit that failed, which closes the bundle ([The bundle](bundle.md)), or one that the viewer abandoned partway, the bundle may be in the middle of a commit, so the shelf closes it, and `End()` returns true: the viewer has the shelf open the bundle again.
   `End()` also removes a bundle that the importer began to make and did not finish, so that nothing mistakes it for a finished one.
-- **Why it failed** (`Why()`): the EPUB is not on the card, the bundle was made under other import rules, there is no memory for the importer, the card failed to read the book twice during a chapter, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
+- **Why it failed** (`Why()`): the EPUB is not on the card, the bundle was made under other import rules, there is no memory for the importer, the card failed to read the book, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
+  The EPUB is not on the card where the card has no file at its path, or has another file there, which has another length, another directory or no ZIP directory.
+  The card failed to read the book where it failed a read as the importer opened the EPUB, or two reads during a chapter, or where there is no card.
+  The importer keeps the two apart because the viewer imports nothing more ahead from a book whose EPUB is missing ([The chooser of chapters to import ahead](import-ahead-chooser.md)), while a read that failed may succeed the next time.
   The importer finds a full card and a book too large for its memory from what the book importer reports where the import failed.
   The viewer passes its own reason, no memory for the importer, to `Fail()`.
 - **What it logs**, in the viewer's voice: the EPUB that it imports a chapter or makes a bundle from, each chapter imported and how long it took, the bundle made, an unfinished bundle removed, and why it failed.
@@ -40,7 +43,7 @@ The viewer decides when to import, frees and allocates its own memory around the
 
 - **A step** does one step of the book importer, or looks for the EPUB on the card, and makes the calls that begin the book importer's work, which the book importer bounds itself ([Importing a book](book-importer.md)).
   A step that returns `kLending` or `kNeedsImporter` does no more, so that the viewer can act before the next step, which it makes in the same turn of the loop.
-- **Memory**: the shelf importer occupies 160 bytes on the device, as part of the viewer.
+- **Memory**: the shelf importer occupies 192 bytes on the device, as part of the viewer.
   Without PSRAM the [book importer](book-importer.md) needs about 150 KB plus the paths and picture-size reader.
   It uses the [reader workspace](import-memory.md) when the shell has reserved it and individual heap allocations otherwise.
 - **Flash**: about 6 KB, as compiled for the device.
@@ -55,7 +58,8 @@ They check that:
 - it imports a run of chapters with the EPUB opened once, and the shelf reads the bundle through the file it lent between the chapters;
 - the shelf reads the bundle as before where an import is abandoned after the importer wrote part of the chapter and before its commit, and the chapter can then be imported again;
 - nothing can read the bundle while the importer commits a chapter, and the shelf closes the bundle, and opens it again, where a commit is abandoned partway;
-- it fails for an EPUB that is no longer on the card, and for the viewer's own reason, and logs why;
+- it fails for an EPUB that is no longer on the card or whose place another file of the same length has taken, and for the viewer's own reason, and logs why;
+- it fails for the card, and not for a missing EPUB, with the card failing each read of the EPUB in turn as the importer opens it, and where there is no card;
 - it makes the bundle of a book that has none once the importer is allocated, and the shelf then opens the book;
 - it removes a bundle that it began to make and did not finish.
 

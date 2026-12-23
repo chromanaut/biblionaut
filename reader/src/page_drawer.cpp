@@ -67,7 +67,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   lineAt_ = 0;
   lineOpen_ = false;
   readerPlaced_ = false;
-  failed_ = false;
+  readStatus_ = SegmentStatus::kOk;
   text_ = {};
   draw_ = Draw::kGo;
   ownAt_ = 0;
@@ -79,14 +79,14 @@ bool PageDrawer::Failed(SegmentStatus status) noexcept {
       .Number(chapter_ + 1)
       .Text(" again (")
       .Text(epub::SegmentStatusName(status))
-      .Text("); it draws the page as far as it read it");
+      .Text(")");
   stream_.SendText(line.View());
-  failed_ = true;
+  readStatus_ = status;
   return true;
 }
 
 bool PageDrawer::Step() noexcept {
-  if (lineAt_ >= lines_.size() || failed_) {
+  if (lineAt_ >= lines_.size() || readStatus_ != SegmentStatus::kOk) {
     return true;
   }
   const std::uint32_t wanted = lines_[lineAt_].block;
@@ -348,9 +348,14 @@ void PageDrawer::DropCapital(const layout::Capital& capital) noexcept {
 
 layout::DeclaredPicture PageDrawer::Declared(const epub::SegmentItem& item, epub::SegmentPicture& sized) noexcept {
   bool found = false;
-  const bool known = item.picture != epub::kSegmentNoPicture &&
-                     reader_->ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found;
-  return {.width = item.width, .height = item.height, .file = known ? &sized : nullptr};
+  if (item.picture != epub::kSegmentNoPicture) {
+    const SegmentStatus status = reader_->ReadPicture(item.picture, sized, found);
+    if (status == SegmentStatus::kStoreFailed) {
+      Failed(status);
+    }
+    found = found && status == SegmentStatus::kOk;
+  }
+  return {.width = item.width, .height = item.height, .file = found ? &sized : nullptr};
 }
 
 void PageDrawer::GoOn(Draw next) noexcept {

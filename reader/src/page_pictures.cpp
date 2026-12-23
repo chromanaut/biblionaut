@@ -389,7 +389,14 @@ void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t heig
   picture.key.height = picture.height;
 }
 
-bool PagePictures::OpenEntry() noexcept { return entry_->Open(*epubFile_, Current().entry) == epub::ZipStatus::kOk; }
+bool PagePictures::OpenEntry() noexcept {
+  // The EPUB stays open for all the pictures of the book, and after a read that
+  // the card failed it has to be opened again before the next (core/storage.h).
+  if (epubFile_->Failed() && epubFile_->Reopen(storage_, epubPath_) != core::StorageStatus::kOk) {
+    return false;
+  }
+  return entry_->Open(*epubFile_, Current().entry) == epub::ZipStatus::kOk;
+}
 
 bool PagePictures::BeginWrite() noexcept {
   // The panel reads boxes later. Even a cache hit can be the oldest picture

@@ -3638,12 +3638,13 @@ TEST(ChapterPager, EndsInAStatusWhereverStorageFails) {
         status = f.pager.Status();
       }
       f.storage.failReads = false;
+      ASSERT_EQ(f.file.Reopen(f.storage, kPath), StorageStatus::kOk);
       if (status == PagerStatus::kOk) {
         continue;  // What it wanted from there on was in the file's buffer.
       }
       EXPECT_EQ(status, PagerStatus::kReadFailed) << which << " at read " << failAt;
       EXPECT_EQ(f.pager.ReaderStatus(), SegmentStatus::kStoreFailed);
-      // And it works again once storage does.
+      // And it works again once storage does and the file is opened again.
       const PagerFixture::Got again = work(which);
       EXPECT_EQ(again.status, PagerStatus::kOk);
       EXPECT_EQ(again.page.first, whole.page.first);

@@ -196,8 +196,14 @@ class PageFinder final {
   void GoWhereLeft(const epub::SavedPlace& place) noexcept;
   // Begins the last search again, from its chapter's record. Call this when the
   // search returned kNotImported and the chapter has since been imported, when
-  // the book has been opened again, or to try again after kCardFailed.
+  // the book has been opened again, or to try again after kCardFailed, once the
+  // caller has opened the bundle's file again (core/storage.h).
   void Again() noexcept;
+  // The drawer could not read the chapter of the page that the finder found or
+  // laid out ahead. Ends the search as a read that failed during it does:
+  // forgets what is laid out ahead, closes the chapter so that the next search
+  // opens it again, keeps the goal, and returns kCardFailed.
+  Found DrawingFailed() noexcept { return CardFailed(); }
   // The goal of the search, as it stands now: the finder moves it on as it
   // skips chapters that have nothing to show.
   const Goal& Wanted() const noexcept { return goal_; }

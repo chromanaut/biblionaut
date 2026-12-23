@@ -2663,8 +2663,10 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedPartWay) {
     }
     ASSERT_EQ(f.importer.Status(), ImportStatus::kStoreFailed) << failing;
 
-    // The same importer, and storage that works again.
+    // The same importer, and storage that works again once the bundle's file
+    // is opened again.
     f.storage.failWrites = StorageStatus::kOk;
+    ASSERT_EQ(f.file.Reopen(f.storage, kBundle), StorageStatus::kOk);
     ASSERT_EQ(f.Import(second, kCapitals), ImportStatus::kOk) << failing;
     EXPECT_EQ(f.Texts(), clean.Texts()) << failing;
     EXPECT_EQ(f.anchors, clean.anchors) << failing;
@@ -3270,6 +3272,7 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockOpen) {
   // The same importer, storage that works again, and a document that has no
   // blocks, in which anything left over from the failed import would show.
   f.storage.failWrites = StorageStatus::kOk;
+  ASSERT_EQ(f.file.Reopen(f.storage, kBundle), StorageStatus::kOk);
   ASSERT_EQ(f.Import(Page(" <div id='x'> </div> ")), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
   EXPECT_EQ(f.chapter.blocks, 0U);

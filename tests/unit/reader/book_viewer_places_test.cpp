@@ -367,6 +367,47 @@ TEST(BookViewer, KeepsWorkingWhenItCannotSaveAPlace) {
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 18+0");
 }
 
+TEST(BookViewer, SavesAPlaceThatTheCardFailedToStoreBeforeItSleeps) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.storage.failWriteAfter = 0;
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.storage.writesFailed, 1);
+  ASSERT_TRUE(fixture.Said("book: the shelf could not save its place (store failed, ")) << fixture.AllLines();
+  ASSERT_EQ(fixture.viewer->PlacesSaved(), 0U);
+  // Nothing keeps the device awake for it, and nothing writes it again while
+  // the page rests.
+  const int writes = fixture.storage.writes;
+  fixture.Wait(10 * BookViewer::kSaveAfterUs);
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_EQ(fixture.storage.writes, writes);
+  EXPECT_EQ(fixture.LeftAt("book"), "nowhere");
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0") << fixture.AllLines();
+}
+
+TEST(BookViewer, SleepsWhereTheCardStoresNoPlace) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.storage.failWrites = bn::core::StorageStatus::kFailed;
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U);
+  // Once when it was due, and once for sleep.
+  EXPECT_EQ(fixture.LinesThatBegin("book: the shelf could not save its place (store failed, ").size(), 2U)
+      << fixture.AllLines();
+}
+
 // ---- The page before, as it was shown ----
 
 // Where each of the page's glyphs was placed, and what it is.

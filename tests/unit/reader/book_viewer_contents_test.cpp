@@ -448,6 +448,47 @@ TEST(BookViewer, ShowsANoteWhereTheCardFailsOnTheWayToAChosenEntry) {
   EXPECT_EQ(fixture.Where(), where);
 }
 
+TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardFailedARead) {
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  // The card fails the reads for the next chapter, and the viewer keeps the
+  // page shown.
+  fixture.storage.failReads = true;
+  fixture.Go(Button::kRight);
+  ASSERT_TRUE(fixture.Said("it keeps the page shown")) << fixture.AllLines();
+  fixture.storage.failReads = false;
+  ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+}
+
+TEST(BookViewer, GoesToAnEntryOfTheContentsAfterTheCardFailedARead) {
+  // The contents are longer than the file's own buffer, so the viewer reads the
+  // card as the reader moves through them. The card fails one of those reads.
+  Fixture fixture;
+  std::vector<BookContentsEntry> contents;
+  contents.reserve(1000);
+  for (std::size_t i = 0; i < 1000; ++i) {
+    contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry " + std::to_string(i)});
+  }
+  fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  fixture.storage.failReadAfter = 0;
+  for (int moves = 0; moves < 1000 && fixture.storage.readsFailed == 0; ++moves) {
+    fixture.Go(Button::kDown);
+  }
+  ASSERT_EQ(fixture.storage.readsFailed, 1);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kConfirm);
+  EXPECT_FALSE(fixture.viewer->MenuOpen()) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
 TEST(BookViewer, ShowsAChosenEntrysPageOnceThePanelStartsAgain) {
   // The panel fails to show the page of the entry that the reader chose.
   Fixture fixture;

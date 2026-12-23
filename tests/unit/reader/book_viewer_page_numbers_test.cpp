@@ -189,6 +189,69 @@ TEST(BookViewer, NumbersTheSectionAcrossAnAnchorAndADocumentBoundary) {
   EXPECT_EQ(Transfers(fixture.storage.written), 0U);
 }
 
+// The number of a page can need the counts of other documents, which the viewer
+// looks up through the file from which it then draws the page. A read that
+// fails there must not cost the reader the page, or leave a wrong number.
+TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
+  const NumberReader reader(true);
+  const auto text = [](const Fixture& fixture) {
+    return std::ranges::count_if(fixture.viewer->Glyphs(), [](const auto& glyph) { return glyph.y < kFootTop; });
+  };
+  int withoutNumber = 0;
+  int again = 0;
+  int read = 0;
+  for (bool failed = true; failed; ++read) {
+    Fixture fixture;
+    fixture.giveUpMemory = true;
+    EnablePageIndex(fixture);
+    fixture.Book("book", {OneLineAPage(4, 2), OneLineAPage(4)}, 700, {}, {},
+                 {.title = "",
+                  .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"},
+                               {.depth = 0, .document = 0, .id = "part", .label = "two"}}});
+    fixture.Start();
+    fixture.Settle();
+    // Counts both documents, and leaves the book in the second.
+    fixture.Go(Button::kRight);
+    fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 20000);
+    fixture.Start();
+    for (int turn = 0; turn < 100000 && !fixture.viewer->HasPage(); ++turn) {
+      fixture.display.busy = false;
+      fixture.shell->Tick();
+    }
+    ASSERT_TRUE(fixture.viewer->HasPage());
+    ASSERT_EQ(fixture.viewer->Shown(), 0U);
+    // The page is found, and not drawn yet.
+    fixture.storage.readsFailed = 0;
+    fixture.storage.failReadAfter = read;
+    fixture.TickUntilShown();
+    failed = fixture.storage.readsFailed != 0;
+    fixture.storage.failReadAfter = -1;
+    ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0") << "read " << read << "\n" << fixture.AllLines();
+    ASSERT_EQ(fixture.viewer->PageNote(), bn::reader::BookViewer::Note::kNone) << "read " << read;
+    EXPECT_EQ(text(fixture), 2) << "read " << read;
+    const std::string number = reader.Read(fixture);
+    if (!failed) {
+      EXPECT_EQ(number, "3/6") << fixture.AllLines();
+    } else if (number != "3/6") {
+      EXPECT_EQ(number, "") << "read " << read;
+      ++withoutNumber;
+    }
+    again += fixture.Said("it searches for the page once more") ? 1 : 0;
+    // The pages after it have their numbers again.
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 2+0") << "read " << read;
+    EXPECT_EQ(text(fixture), 2) << "read " << read;
+    EXPECT_EQ(reader.Read(fixture), "5/6") << "read " << read << "\n" << fixture.AllLines();
+  }
+  // Some of the reads were those of the section's count, and some of those
+  // failures reached the drawing of the page.
+  EXPECT_GE(withoutNumber, 1);
+  EXPECT_GE(again, 1);
+}
+
 TEST(BookViewer, CountsAnUntitledContinuationAndOnlyThePrefixBeforeTheNextAnchor) {
   const NumberReader reader(true);
   Fixture fixture;

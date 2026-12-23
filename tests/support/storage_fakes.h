@@ -35,6 +35,10 @@ namespace bn::test {
 // `tornSpoilsSectors`): some of its first bytes are written, and the rest of
 // every 512-byte sector that it was writing to is left as garbage. A card
 // writes whole sectors, so nothing in a half-written sector can be relied on.
+//
+// Once a read, a write or a sync of an open file has failed, every later one
+// through the same handle fails too, until the file is closed and opened again:
+// the most that core::Storage allows, and what a card's file system does.
 class FakeStorage final : public core::Storage {
  public:
   using Bytes = std::vector<std::uint8_t>;
@@ -190,7 +194,7 @@ class FakeStorage final : public core::Storage {
       entries[name].data.clear();
       entries[name].modified = ++writeStamp_;
     }
-    *place = OpenFile{.inUse = true, .writable = writing, .path = name};
+    *place = OpenFile{.inUse = true, .writable = writing, .failed = false, .path = name};
     file = static_cast<core::FileHandle>(place - open_.begin());
     ++opens;
     return core::StorageStatus::kOk;
@@ -215,15 +219,17 @@ class FakeStorage final : public core::Storage {
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
                                            std::size_t& read) noexcept override {
     read = 0;
-    const OpenFile* found = Find(file);
-    if (found == nullptr || !powered) {
+    OpenFile* found = Find(file);
+    if (found == nullptr || !powered || Refuses(*found)) {
       return core::StorageStatus::kFailed;
     }
     reads.push_back({.offset = offset, .size = dst.size(), .path = found->path});
     if (failReads) {
+      found->failed = true;
       return core::StorageStatus::kFailed;
     }
     if (failReadAfter == 0) {
+      found->failed = true;
       ++readsFailed;
       --failReadCount;
       if (failReadCount <= 0) {
@@ -249,7 +255,10 @@ class FakeStorage final : public core::Storage {
 
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
                                             std::span<const std::uint8_t> src) noexcept override {
-    const OpenFile* found = Find(file);
+    OpenFile* found = Find(file);
+    if (found != nullptr && Refuses(*found)) {
+      return core::StorageStatus::kFailed;
+    }
     if (found != nullptr && found->writable && powered && changesUntilPowerOff == 0) {
       Tear(entries.at(found->path).data, offset, src);  // The power fails in this write: Tear() writes its first bytes.
     }
@@ -259,9 +268,11 @@ class FakeStorage final : public core::Storage {
     ++writes;
     written.push_back({.offset = offset, .size = src.size(), .path = found->path});
     if (failWrites != core::StorageStatus::kOk) {
+      found->failed = true;
       return failWrites;
     }
     if (failWriteAfter == 0) {
+      found->failed = true;
       ++writesFailed;
       failWriteAfter = -1;
       return core::StorageStatus::kFailed;
@@ -284,12 +295,13 @@ class FakeStorage final : public core::Storage {
   }
 
   [[nodiscard]] core::StorageStatus Sync(core::FileHandle file) noexcept override {
-    const OpenFile* found = Find(file);
-    if (found == nullptr || !Change()) {
+    OpenFile* found = Find(file);
+    if (found == nullptr || Refuses(*found) || !Change()) {
       return core::StorageStatus::kFailed;
     }
     ++syncs;
     if (failSyncs) {
+      found->failed = true;
       return core::StorageStatus::kFailed;
     }
     Entry& entry = entries.at(found->path);
@@ -509,6 +521,7 @@ class FakeStorage final : public core::Storage {
   int closes = 0;
   int directoryOpens = 0;
   int directoryCloses = 0;
+  int refused = 0;  // Reads, writes and syncs refused because an earlier one of the same open file had failed.
   int writes = 0;
   int syncs = 0;
   std::vector<ReadCall> reads;
@@ -520,6 +533,7 @@ class FakeStorage final : public core::Storage {
   struct OpenFile {
     bool inUse = false;
     bool writable = false;
+    bool failed = false;  // A read, a write or a sync of it has failed.
     std::string path;
   };
 
@@ -592,6 +606,12 @@ class FakeStorage final : public core::Storage {
     }
     ++changes;
     return true;
+  }
+
+  // Whether an earlier failure has finished this open file; counts the refusal.
+  bool Refuses(const OpenFile& file) {
+    refused += file.failed ? 1 : 0;
+    return file.failed;
   }
 
   OpenFile* Find(core::FileHandle file) {

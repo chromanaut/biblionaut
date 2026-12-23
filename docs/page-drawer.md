@@ -96,7 +96,9 @@ Each `Step()` does one piece of the drawing:
 - or fills 16 rows of a capital's picture.
 
 The viewer steps the drawer for a turn's worth of time, about 20 ms, or in turns of 5 ms while it draws the next page ahead ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
-If the drawer cannot read the chapter again, it stops drawing and logs a line that reports this, and the viewer shows the page as far as the drawer drew it.
+If the drawer cannot read the chapter again, it stops drawing, logs a line that reports this, and returns why (`ReadStatus()`).
+The viewer does not show that part of a page: it searches for the page and draws it once more, and then keeps the page on the panel or shows a note ([The book viewer](book-viewer.md)).
+A picture's record that storage fails to read stops the drawing too, because the pager laid out the page by that record.
 While it draws the page, the drawer finds where the page's first block began in the chapter's source document, and the viewer saves the page's place with it ([Where a book was left](book-viewer.md#where-a-book-was-left)).
 
 The viewer passes the drawer what to draw into with each page (`PageDrawer::Target`): the list of the page's glyphs, the bytes the page's own pictures are made in, and the page's pictures.
@@ -113,7 +115,6 @@ A read failure clears the result.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
 - **Flash**: about 7.5 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
-  The drawer draws a chapter that it cannot read again as far as it can.
   It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth box.
   It counts each of these for the viewer's log line.
 
@@ -121,4 +122,5 @@ A read failure clears the result.
 
 Its unit tests write bundles, have the pager lay out pages from them, and draw those pages into a glyph panel over a simulated panel.
 They check that every letter of a page's lines is placed and nothing else is, that the drawer passes the line placer no more than 512 bytes of a block's text in a step, and that it reports where the page's first block began in the source.
+They fail each read that drawing a page makes in turn, that of a picture's record included, and check that the drawer reports each one and draws the page whole once the file is open again.
 The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([The book viewer](book-viewer.md#tests)).

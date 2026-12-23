@@ -102,6 +102,36 @@ void BookImporter::Fail(Failure failure, const char* status) noexcept {
   state_ = State::kFailed;
 }
 
+void BookImporter::FailForCard() noexcept {
+  StorageStatus status = StorageStatus::kFailed;
+  for (const core::BlockFile* file : {&entriesFile_, &directoryFile_, bundleFileUsed_}) {
+    if (file->Failed()) {
+      status = file->LastStatus();
+      break;
+    }
+  }
+  Fail(Failure::kCardNotRead, core::StorageStatusName(status));
+}
+
+void BookImporter::FailBook(Failure failure, const char* status) noexcept {
+  if (directoryFile_.Failed() || entriesFile_.Failed()) {
+    FailForCard();
+  } else {
+    Fail(failure, status);
+  }
+}
+
+bool BookImporter::OpenFailedAgain() noexcept {
+  const auto again = [this](core::BlockFile& file, std::string_view path) {
+    return !file.Failed() || file.Reopen(storage_, path) == StorageStatus::kOk;
+  };
+  if (again(directoryFile_, epubPath_) && again(entriesFile_, epubPath_) && again(*bundleFileUsed_, bundlePath_)) {
+    return true;
+  }
+  FailForCard();
+  return false;
+}
+
 // ---- The book ----
 
 bool BookImporter::OpenFiles(std::string_view path) noexcept {
@@ -115,11 +145,13 @@ bool BookImporter::OpenFiles(std::string_view path) noexcept {
     status = entriesFile_.Open(storage_, path, core::OpenMode::kRead);
   }
   if (status != StorageStatus::kOk) {
-    Fail(Failure::kBookNotOpened, core::StorageStatusName(status));
+    const bool card = status == StorageStatus::kAbsent || status == StorageStatus::kFailed;
+    Fail(card ? Failure::kCardNotRead : Failure::kBookNotOpened, core::StorageStatusName(status));
     return false;
   }
+  epubPath_ = path;
   if (const ZipStatus zip = archive_.Open(directoryFile_); zip != ZipStatus::kOk) {
-    Fail(Failure::kNotZip, epub::ZipStatusName(zip));
+    FailBook(Failure::kNotZip, epub::ZipStatusName(zip));
     return false;
   }
   return true;
@@ -128,7 +160,7 @@ bool BookImporter::OpenFiles(std::string_view path) noexcept {
 bool BookImporter::BeginPackage() noexcept {
   if (const PackageStatus began = package_.Begin(archive_, entriesFile_, entryReader_, xml_);
       began != PackageStatus::kOk) {
-    Fail(Failure::kPackage, epub::PackageStatusName(began));
+    FailBook(Failure::kPackage, epub::PackageStatusName(began));
     outOfMemory_ = began == PackageStatus::kNoMemory;
     return false;
   }
@@ -162,7 +194,7 @@ bool BookImporter::SumDirectory() noexcept {
     return true;
   }
   if (sum_.Status() != ZipStatus::kOk) {
-    Fail(Failure::kNotZip, epub::ZipStatusName(sum_.Status()));
+    FailBook(Failure::kNotZip, epub::ZipStatusName(sum_.Status()));
     return false;
   }
   if (sum_.Checksum() != directoryChecksum_) {
@@ -177,7 +209,7 @@ bool BookImporter::ReadPackage() noexcept {
     return true;
   }
   if (package_.Status() != PackageStatus::kOk) {
-    Fail(Failure::kPackage, epub::PackageStatusName(package_.Status()));
+    FailBook(Failure::kPackage, epub::PackageStatusName(package_.Status()));
     outOfMemory_ = package_.Status() == PackageStatus::kNoMemory;
     return false;
   }
@@ -229,7 +261,7 @@ bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified
   if (const BookBundleStatus began =
           bundler_.Begin(package_, archive_, entriesFile_, entryReader_, xml_, bundleFile_, about);
       began != BookBundleStatus::kOk) {
-    Fail(Failure::kBundleNotMade, epub::BookBundleStatusName(began));
+    FailBook(Failure::kBundleNotMade, epub::BookBundleStatusName(began));
     return false;
   }
   state_ = State::kMakingBundle;
@@ -241,7 +273,7 @@ bool BookImporter::MakeBundle() noexcept {
     return true;
   }
   if (bundler_.Status() != BookBundleStatus::kOk) {
-    Fail(Failure::kBundleNotMade, epub::BookBundleStatusName(bundler_.Status()));
+    FailBook(Failure::kBundleNotMade, epub::BookBundleStatusName(bundler_.Status()));
     return false;
   }
   // Building the bundle and adding chapters to it open the file separately,
@@ -263,6 +295,7 @@ bool BookImporter::BeginAdding(std::string_view path) noexcept {
     Fail(Failure::kNotAddedTo, core::StorageStatusName(status));
     return false;
   }
+  bundlePath_ = path;
   if (const BundleStatus status = bundle_.BeginOpen(bundleFile_); status != BundleStatus::kOk) {
     Fail(Failure::kNotAddedTo, epub::BundleStatusName(status));
     return false;
@@ -271,7 +304,7 @@ bool BookImporter::BeginAdding(std::string_view path) noexcept {
   return true;
 }
 
-bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) noexcept {
+bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file, std::string_view path) noexcept {
   if (state_ != State::kBookOpen || !bundle.IsOpen() || !file.IsOpen()) {
     Fail(Failure::kOutOfTurn, "");
     return false;
@@ -281,6 +314,7 @@ bool BookImporter::BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) no
   }
   bundleUsed_ = &bundle;
   bundleFileUsed_ = &file;
+  bundlePath_ = path;
   BeginAddingChapters();
   return true;
 }
@@ -341,8 +375,12 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   hadDocument_ = false;
   chapterSteps_ = 0;
   begunAgain_ = false;
-  failedReads_ = FailedReads();
   document_.reset();
+  // Whatever storage failed before this chapter has nothing to do with it.
+  if (!OpenFailedAgain()) {
+    return false;
+  }
+  failedReads_ = FailedReads();
   epub::BundleFile spine;
   if (const BundleStatus status = bundleUsed_->ReadSpine(chapter, spine); status != BundleStatus::kOk) {
     Fail(Failure::kSpine, epub::BundleStatusName(status));
@@ -397,20 +435,19 @@ bool BookImporter::Import() noexcept {
     // The card failed a read, so what the chapter importer has made of the
     // chapter is not what the book holds, and the importer does not commit it.
     if (begunAgain_) {
-      const core::BlockFile& file = entriesFile_.FailedReads() != 0     ? entriesFile_
-                                    : directoryFile_.FailedReads() != 0 ? directoryFile_
-                                                                        : *bundleFileUsed_;
-      Fail(Failure::kCardNotRead, core::StorageStatusName(file.LastStatus()));
+      FailForCard();
       return false;
     }
-    // The importer begins the chapter again. The sheet finder keeps the
-    // book's sheets from one chapter to the next, and it keeps a sheet that
-    // the card failed to read as read or as missing, so it forgets them all.
+    // The importer begins the chapter again, and writes its segment again from
+    // where it began, since what it has written and not synced may be lost. The
+    // sheet finder keeps the book's sheets from one chapter to the next, and it
+    // keeps a sheet that the card failed to read as read or as missing, so it
+    // forgets them all.
     begunAgain_ = true;
     failedReads_ = failed;
     chapterSteps_ = 0;
     sheets_.BeginBook();
-    return BeginDocument();
+    return OpenFailedAgain() && BeginDocument();
   }
   if (more) {
     ++chapterSteps_;
@@ -478,6 +515,7 @@ void BookImporter::CloseBundle() noexcept {
   bundleFile_.Close();
   bundleUsed_ = &bundle_;
   bundleFileUsed_ = &bundleFile_;
+  bundlePath_ = {};
   pictures_.reset();
   document_.reset();
   if (state_ != State::kFailed) {
@@ -490,6 +528,7 @@ void BookImporter::Close() noexcept {
   archive_.Close();
   directoryFile_.Close();
   entriesFile_.Close();
+  epubPath_ = {};
   // The package reader reads the next book into the shared piece and the
   // chapter importer's again, and the paths of this one are freed.
   package_.UseMemory(sharedMemory_, BytesOf(work_));

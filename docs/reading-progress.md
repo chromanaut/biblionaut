@@ -19,6 +19,7 @@ Until then a pending save keeps the device awake without requiring the viewer to
 When the viewer can save, it checks the same deadline during ordinary reading and while waiting for [panel recovery](panel-recovery.md).
 Changing books, leaving for the library and going to sleep can force a save before the deadline.
 A forced save also checks for changes to the [settings](settings.md) when there is no pending place.
+A save that the card fails clears the deadline, so the device may rest, and the shelf keeps the place for the next forced save, a stated number of times ([The book shelf](book-shelf.md)).
 
 The shelf saves the reading position first.
 Reading progress passes the book path, layout and available sizes to `SettingsSession::SaveBook()`.

@@ -630,6 +630,38 @@ TEST(PagePictures, DiscardsAPictureWhenReadingTheRestOfItsEntryFails) {
   EXPECT_TRUE(fixture.pictures.Made(0));
 }
 
+TEST(PagePictures, MakesAPictureAfterTheCardFailedAReadOfTheEpubForAnother) {
+  Fixture fixture;
+  Bytes first = LevelsPng(30, 30);
+  first.insert(first.end(), 40000, 0x39);
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = first},
+                                          {.name = "b.png", .bytes = LevelsPng(20, 20)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
+  ASSERT_EQ(fixture.pictures.Add(1, 20, 20), 1U);
+  // The card fails one read of the first picture's entry, once the EPUB is
+  // found.
+  const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
+  fixture.pictures.BeginMaking();
+  bool failing = false;
+  while (fixture.pictures.Step()) {
+    const auto& last = fixture.storage.reads.back();
+    if (!failing && last.path == "/pages/book.epub" && last.offset < from + 16384 && last.offset + last.size > from) {
+      failing = true;
+      fixture.storage.failReadAfter = 0;
+    }
+  }
+  ASSERT_EQ(fixture.storage.readsFailed, 1);
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
+  // The next page that shows the first picture has it.
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+}
+
 TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
   Fixture fixture;
   const std::vector<PictureFile> files = {

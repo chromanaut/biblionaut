@@ -288,6 +288,14 @@ core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
   return opened;
 }
 
+void BookShelf::MendFile() noexcept {
+  if (bundle_.IsOpen() && file_.Failed()) {
+    // A file that cannot be opened now stays failed for the next call, and
+    // until then every read of the bundle reports that storage failed.
+    static_cast<void>(file_.Reopen(storage_, BundlePath()));
+  }
+}
+
 std::string_view BookShelf::BeginReopen() noexcept {
   CloseBundle();
   remake_ = Remake::kNo;
@@ -378,6 +386,7 @@ bool BookShelf::TableChecked(epub::BundleStatus status) noexcept {
       .Text(epub::BundleStatusName(status))
       .Text("); the shelf uses the bundle as it is");
   stream_.SendText(line.View());
+  MendFile();
   return true;
 }
 
@@ -491,6 +500,7 @@ bool BookShelf::Opened() noexcept {
   chapters_ = bundle_.Book().documents;
   // Treats a language that cannot be read as none named.
   static_cast<void>(bundle_.ReadString(epub::BundleString::kLanguage, languageRoom_, language_));
+  MendFile();
   return true;
 }
 
@@ -567,15 +577,16 @@ void BookShelf::KeepPlace(std::size_t chapter, layout::ChapterPlace first, std::
     saved_ = pending_;
   }
   kept_ = true;
+  placeTries_ = 0;
 }
 
 void BookShelf::SavePlace() noexcept {
   if (!kept_) {
     return;
   }
-  kept_ = false;
   const epub::SavedPlace& place = pending_;
   if (hasSaved_ && place == saved_) {
+    kept_ = false;
     return;
   }
   const std::string path = PlacePath();
@@ -587,8 +598,10 @@ void BookShelf::SavePlace() noexcept {
   const epub::PlaceStatus status = places_.Write(path, place);
   LogLine line;
   if (status != epub::PlaceStatus::kOk) {
-    // The shelf tries again for the next page shown.
+    // The place stays kept, so that the viewer's next request to save it, the
+    // one before the device sleeps at the latest, tries again.
     placesMade_ = false;
+    kept_ = ++placeTries_ < kMostPlaceTries;
     line.Text("book: the shelf could not save its place (")
         .Text(epub::PlaceStatusName(status))
         .Text(", ")
@@ -597,6 +610,7 @@ void BookShelf::SavePlace() noexcept {
     stream_.SendText(line.View());
     return;
   }
+  kept_ = false;
   hasSaved_ = true;
   saved_ = place;
   ++placesSaved_;

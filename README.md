@@ -192,6 +192,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 
 - [Fonts, presets and the fonts partition](docs/fonts.md)
 - [Drawing glyphs from font files on a device](docs/render-check.md)
+- [The glyph store, drawn glyphs kept in flash](docs/glyph-store.md)
 - [Choosing a typeface for each run of text](docs/face-setting.md)
 - [Hyphenation](docs/hyphenation.md)
 - [Line breaking](docs/line-breaker.md)

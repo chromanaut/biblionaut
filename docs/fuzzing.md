@@ -653,6 +653,20 @@ For each target, the list below names the code that reads its input, and then wh
   A glyph that it returns has an outline as long as its record states, within the face's own outlines.
   Through a map, the face has no glyph until the image holds it, and then it has the glyphs that the whole image has.
 
+- `glyph_store` sends `draw::GlyphStore` requests that the target generates from its input: values to store and keys to find, sectors to erase, losses of power during a write, and restarts.
+  The flash is erased at the start, or every group begins with bytes of the input, with or without the header of the group's shape before them.
+  Thirty-two of the target's keys are pairs that share a tag, a group and a first slot, so that only the key in a record tells the two apart.
+
+  The store reads nothing outside the flash, and a value that it finds lies among the records of one group.
+  It writes only what flash can store without an erase.
+  A search examines at most 32 slots in each of two groups.
+  A value that the store accepted is the key's value, byte for byte, until its group is erased, through any loss of power and any restart.
+  A value whose writing the power cut short is found whole or not at all.
+  In flash that began erased, the store finds nothing for a key that it never accepted a value for.
+  Storing an acceptable value fails only when the power fails, and reports no room only when neither of the key's groups is erased or has both room for the record and an erased slot within reach.
+  Storing writes at most a header, the record in pieces of 256 bytes, and a slot.
+  An erase step erases at most one sector, and reports correctly whether the group is then wholly erased.
+
 - `outline` feeds its input to `draw::OutlineReader` and `draw::LetterPainter`.
   `OutlineReader` reports and measures the input's bytes as an outline, and `LetterPainter` fills them as a letter at a size and an em that the input specifies, with memory for as few rows at once as the input specifies.
 

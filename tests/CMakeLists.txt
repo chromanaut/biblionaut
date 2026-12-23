@@ -89,6 +89,7 @@ bn_add_unit_test(core_tests
     unit/core/input_sampler_test.cpp
     unit/core/light_test.cpp
     unit/core/metrics_test.cpp
+    unit/core/nor_flash_test.cpp
     unit/core/region_heap_test.cpp
     unit/core/slot_file_test.cpp
     unit/core/storage_test.cpp
@@ -113,6 +114,7 @@ bn_add_unit_test(draw_tests
     unit/draw/font_outlines_test.cpp
     unit/draw/font_test.cpp
     unit/draw/gif_test.cpp
+    unit/draw/glyph_store_test.cpp
     unit/draw/jpeg_scans_test.cpp
     unit/draw/jpeg_test.cpp
     unit/draw/letter_test.cpp

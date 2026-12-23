@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -22,14 +23,18 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "core/block_file.h"
 #include "core/checksum.h"
+#include "core/endian.h"
+#include "core/nor_flash.h"
 #include "core/storage.h"
 #include "desktop/device_profile.h"
 #include "draw/font.h"
+#include "draw/glyph_store.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "image_panel.h"
@@ -81,7 +86,7 @@ void PrintUsage(const char* program) {
                "       %s back BUNDLE CHAPTER end [OPTIONS]\n"
                "       %s walk BUNDLE [CHAPTER] [--pages] [OPTIONS]\n"
                "       %s figures BUNDLE [OPTIONS]\n"
-               "       %s glyphs BUNDLE --fonts IMAGE [OPTIONS]\n"
+               "       %s glyphs BUNDLE --fonts IMAGE [--store FILE [--store-kb N]] [OPTIONS]\n"
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
                "       %s screen NAME --fonts IMAGE --image FILE [OPTIONS]\n"
                "\n"
@@ -135,7 +140,12 @@ void PrintUsage(const char* program) {
                "and its number in the chapter, its lines, the glyphs placed on it, how many of\n"
                "them are different glyphs, and each glyph that no earlier page placed, as its\n"
                "face in the image, its number in the face, the bytes of its picture and its\n"
-               "character. It first prints a line for each face of the image.\n"
+               "character. It first prints a line for each face of the image. With --store, it\n"
+               "also looks up every glyph placed in a glyph store, stores each one the store\n"
+               "lacks, and prints what that cost. The store is FILE, which holds a flash's\n"
+               "bytes: the tool makes it, erased, if there is no such file (--store-kb N for\n"
+               "its size in KiB, 2048 unless given), and writes it back at the end, so that the\n"
+               "next book finds this book's glyphs. Existing files must be glyph stores.\n"
                "\n"
                "contents prints the page that entry ENTRY of the table of contents, from 0,\n"
                "leads to.\n"
@@ -262,6 +272,8 @@ struct Options {
   std::string device = "x4";
   std::uint16_t margin = kReaderMargin;
   bool glyphs = false;
+  std::string storePath;         // For glyphs: the file of a glyph store's flash,
+  std::uint32_t storeKb = 2048;  // and its size if the tool makes it.
   bn::tools::ImagePanel panel;
   bool touch = false;              // Whether the device has a touch panel,
   bool light = false;              // whether it has a front light,
@@ -357,6 +369,10 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.margin = static_cast<std::uint16_t>(number);
     } else if (argument == "--glyphs") {
       options.glyphs = true;
+    } else if (argument == "--store" && hasValue) {
+      options.storePath = arguments[++i];
+    } else if (argument == "--store-kb" && hasValue && Number(arguments[++i], 16384, number) && number != 0) {
+      options.storeKb = number;
     } else if (argument == "--table" && hasValue) {
       options.tablePath = arguments[++i];
     } else if (argument == "--default-language" && hasValue) {
@@ -440,10 +456,7 @@ class Setting {
     }
     std::ifstream in(options.fontsPath, std::ios::binary);
     image_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    const std::span<const std::uint8_t> image(
-        reinterpret_cast<const std::uint8_t*>(image_.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-        image_.size());
-    const bn::draw::FontStatus status = in ? fonts_.Open(image) : bn::draw::FontStatus::kBadImage;
+    const bn::draw::FontStatus status = in ? fonts_.Open(ImageBytes()) : bn::draw::FontStatus::kBadImage;
     if (status != bn::draw::FontStatus::kOk) {
       std::fprintf(stderr, "error: %s: %s\n", options.fontsPath.c_str(), bn::draw::FontStatusName(status));
       return;
@@ -484,6 +497,11 @@ class Setting {
   }
   // The image's faces, and what lays out and measures text in them.
   const bn::draw::FontImage& Fonts() const { return fonts_; }
+  std::span<const std::uint8_t> ImageBytes() const {
+    return {
+        reinterpret_cast<const std::uint8_t*>(image_.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        image_.size()};
+  }
   bn::layout::FaceSetting& Faces() { return faces_; }
   bn::layout::FaceMeasure& FaceMeasure() { return measure_; }
 
@@ -1144,6 +1162,156 @@ int ReadContents(Bundle& bundle, std::uint32_t entry, std::uint32_t& chapter, st
   }
 }
 
+// A glyph store in a file that holds a flash's bytes, for glyphs --store:
+// what looking up every glyph that a book places costs, and what storing the
+// ones it lacks does.
+struct StoreTrial {
+  std::vector<std::uint8_t> bytes;
+  bn::core::MemoryNorFlash flash;
+  bn::draw::GlyphStore store;
+  std::uint64_t lookups = 0;
+  std::uint64_t steps = 0;
+  std::uint32_t mostSteps = 0;
+  std::uint64_t stored = 0;
+  std::uint64_t aside = 0;
+  std::uint64_t groupsErased = 0;
+  std::uint64_t differ = 0;
+  bool ok = false;
+
+  StoreTrial(const std::string& path, std::uint32_t kb) {
+    constexpr std::uint8_t kErased = 0xFF;
+    std::error_code error;
+    const bool existing = std::filesystem::exists(path, error);
+    if (existing) {
+      const auto size = std::filesystem::file_size(path, error);
+      if (error || size > std::uintmax_t{16384} * 1024) {
+        std::fprintf(stderr, "error: %s: cannot read glyph store or file exceeds 16 MiB\n", path.c_str());
+        return;
+      }
+      bytes.resize(static_cast<std::size_t>(size));
+      std::ifstream in(path, std::ios::binary);
+      if (!in.read(reinterpret_cast<char*>(bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                   static_cast<std::streamsize>(bytes.size()))) {
+        std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+        return;
+      }
+    } else if (error) {
+      std::fprintf(stderr, "error: cannot inspect %s\n", path.c_str());
+      return;
+    } else {
+      bytes.assign(std::size_t{kb} * 1024, kErased);
+    }
+    flash = bn::core::MemoryNorFlash(bytes);
+    const bn::draw::GlyphStoreStatus status = store.Open(flash);
+    if (status != bn::draw::GlyphStoreStatus::kOk) {
+      std::fprintf(stderr, "error: %s: a glyph store needs at least %zu bytes of flash\n", path.c_str(),
+                   std::size_t{bn::draw::GlyphStoreShape{}.groupSectors} * bn::core::NorFlash::kSectorBytes);
+      return;
+    }
+    if (existing && !Recognized()) {
+      std::fprintf(stderr, "error: %s: not a recognized glyph store, leaving it unchanged\n", path.c_str());
+      return;
+    }
+    ok = true;
+  }
+
+  // The store can reclaim arbitrary flash. A file supplied on the command
+  // line must already contain this layout before the trial may erase it.
+  bool Recognized() const {
+    using State = bn::draw::GlyphStoreGroup::State;
+    bool opened = false;
+    for (std::size_t group = 0; group < store.Groups(); ++group) {
+      const auto state = store.Describe(group).state;
+      if (state == State::kUnusable) {
+        return false;
+      }
+      opened = opened || state == State::kOpen;
+    }
+    const auto unused = std::span(bytes).subspan(store.Groups() * store.GroupBytes());
+    return opened && std::ranges::all_of(unused, [](std::uint8_t byte) { return byte == 0xFF; });
+  }
+
+  // Looks `glyph` of `face` up, as drawing a page would, and stores it if
+  // the store lacks it, after erasing the glyph's group if nothing else
+  // makes room. False if the store fails.
+  bool Place(std::uint32_t font, const bn::draw::Face& face, const bn::draw::Glyph& glyph) {
+    const bn::draw::GlyphKey key{.font = font, .glyph = glyph.index, .size = face.Size(), .rules = 1};
+    ++lookups;
+    std::span<const std::uint8_t> found = store.Find(key);
+    steps += store.LastSteps();
+    mostSteps = std::max(mostSteps, store.LastSteps());
+    const bn::draw::StoredGlyph drawn{.advance = glyph.advance,
+                                      .width = glyph.width,
+                                      .height = glyph.height,
+                                      .left = glyph.left,
+                                      .top = glyph.top,
+                                      .leftMoved = glyph.leftMoved,
+                                      .rightMoved = glyph.rightMoved,
+                                      .picture = glyph.picture};
+    const std::array<std::uint8_t, bn::draw::StoredGlyph::kHeadBytes> head = drawn.Head();
+    if (found.empty()) {
+      bn::draw::GlyphStoreStatus status = store.Put(key, head, glyph.picture);
+      if (status == bn::draw::GlyphStoreStatus::kFull) {
+        ++groupsErased;
+        for (status = bn::draw::GlyphStoreStatus::kMore; status == bn::draw::GlyphStoreStatus::kMore;) {
+          status = store.EraseStep(store.GroupOf(key));
+        }
+        status = status == bn::draw::GlyphStoreStatus::kOk ? store.Put(key, head, glyph.picture) : status;
+      }
+      if (status != bn::draw::GlyphStoreStatus::kOk && status != bn::draw::GlyphStoreStatus::kAside) {
+        std::fprintf(stderr, "error: the glyph store: %s\n", bn::draw::GlyphStoreStatusName(status));
+        return false;
+      }
+      ++stored;
+      aside += status == bn::draw::GlyphStoreStatus::kAside ? 1 : 0;
+      found = store.Find(key);
+    }
+    bn::draw::StoredGlyph read;
+    if (!bn::draw::StoredGlyph::Read(found, read) || read.Head() != head ||
+        !std::ranges::equal(read.picture, glyph.picture)) {
+      ++differ;
+    }
+    return true;
+  }
+
+  // Prints what the trial cost and what the store holds, and writes the
+  // flash's bytes back to `path`.
+  bool Finish(const std::string& path) {
+    const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+    std::uint64_t values = 0;
+    std::uint64_t used = 0;
+    std::size_t open = 0;
+    for (std::size_t group = 0; group < store.Groups(); ++group) {
+      const bn::draw::GlyphStoreGroup described = store.Describe(group);
+      values += described.values;
+      used += described.state == bn::draw::GlyphStoreGroup::State::kOpen ? described.bytesUsed : 0;
+      open += described.state == bn::draw::GlyphStoreGroup::State::kOpen ? 1 : 0;
+    }
+    std::printf("store: lookups %llu, slots examined %llu, at most %u for a lookup\n", count(lookups), count(steps),
+                static_cast<unsigned>(mostSteps));
+    std::printf("store: stored %llu, %llu of them in the group after their own; groups erased %llu, in %zu erases\n",
+                count(stored), count(aside), count(groupsErased), flash.Erases());
+    std::printf("store: wrote %zu bytes in %zu writes; glyphs that differ from the image's %llu\n",
+                flash.BytesWritten(), flash.Writes(), count(differ));
+    // A group's header and its slots come before its records.
+    const std::size_t table = 16 + std::size_t{bn::draw::GlyphStoreShape{}.slots} * 8;
+    std::printf("store: holds %llu glyphs in %zu of %zu groups; their records fill %llu of %zu bytes\n", count(values),
+                open, store.Groups(), count(used - open * table), store.Groups() * (store.GroupBytes() - table));
+    if (differ != 0 || stored == 0) {
+      return differ == 0;
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+              static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if (!out) {
+      std::fprintf(stderr, "error: cannot write %s\n", path.c_str());
+      return false;
+    }
+    return true;
+  }
+};
+
 // glyphs: draws every page of every imported chapter as the book viewer
 // draws it, from the book's first page to its last, and prints for each page
 // how many glyphs it places, how many of them are different glyphs, and each
@@ -1155,22 +1323,37 @@ int CountGlyphs(const Out& out) {
   OpenBundle& opened = out.opened;
   Setting& setting = out.setting;
   const bn::draw::FontImage& fonts = setting.Fonts();
+  // A glyph index belongs to one face of this exact image. The layout
+  // checksum skips bitmap pixels, so include the entire image here.
+  const std::uint32_t imageCrc = options.storePath.empty() ? 0 : bn::core::Crc32(setting.ImageBytes());
   struct Known {
     std::size_t face = 0;
+    std::uint32_t font = 0;
     std::uint32_t index = 0;
     std::size_t bytes = 0;
   };
   std::map<std::uint32_t, Known> byPicture;
   for (std::size_t face = 0; face < fonts.Faces(); ++face) {
     const bn::draw::Face one = fonts.FaceAt(face);
+    std::array<std::uint8_t, 4> number{};
+    bn::core::StoreLe32(number, static_cast<std::uint32_t>(face));
+    const std::uint32_t font = bn::core::Crc32(number, imageCrc);
     std::printf("face %zu: role %u style %u size %u glyphs %u\n", face,
                 static_cast<unsigned>(std::to_underlying(one.Role())), static_cast<unsigned>(one.Style()),
                 static_cast<unsigned>(one.Size()), static_cast<unsigned>(one.Glyphs()));
     for (std::uint32_t index = 0; index < one.Glyphs(); ++index) {
       bn::draw::Glyph glyph;
       if (one.GlyphAt(index, glyph) && !glyph.picture.empty()) {
-        byPicture.try_emplace(glyph.pictureAt, Known{.face = face, .index = index, .bytes = glyph.picture.size()});
+        byPicture.try_emplace(glyph.pictureAt,
+                              Known{.face = face, .font = font, .index = index, .bytes = glyph.picture.size()});
       }
+    }
+  }
+  std::optional<StoreTrial> trial;
+  if (!options.storePath.empty()) {
+    trial.emplace(options.storePath, options.storeKb);
+    if (!trial->ok) {
+      return 1;
     }
   }
   std::set<std::uint32_t> seen;
@@ -1237,6 +1420,13 @@ int CountGlyphs(const Out& out) {
         }
         ++placed;
         onPage.insert(glyph.picture);
+        if (const auto known = byPicture.find(glyph.picture); trial && known != byPicture.end()) {
+          const bn::draw::Face face = fonts.FaceAt(known->second.face);
+          bn::draw::Glyph image;
+          if (!face.GlyphAt(known->second.index, image) || !trial->Place(known->second.font, face, image)) {
+            return 1;
+          }
+        }
         if (seen.insert(glyph.picture).second) {
           const auto found = byPicture.find(glyph.picture);
           fresh += found == byPicture.end()
@@ -1250,7 +1440,7 @@ int CountGlyphs(const Out& out) {
                   page.lines.size(), placed, onPage.size(), own, drawn.image.glyphsLeftOut, fresh.c_str());
     }
   }
-  return 0;
+  return trial && !trial->Finish(options.storePath) ? 1 : 0;
 }
 
 int Run(const std::string& command, const Options& options) {

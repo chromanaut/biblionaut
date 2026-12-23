@@ -66,4 +66,5 @@ scale               4096  -                bn_draw
 picture_cache       4096  -                bn_draw
 picture_maker       8192  png              bn_draw
 font                4096  -                bn_draw
+glyph_store         4096  -                bn_draw
 outline             4096  -                bn_draw

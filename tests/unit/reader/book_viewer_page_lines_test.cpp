@@ -13,6 +13,7 @@
 
 #include "bundle_builder.h"
 #include "core/power.h"
+#include "draw/font.h"
 #include "epub/css.h"
 #include "epub/import_reason.h"
 #include "epub/segment.h"
@@ -79,7 +80,28 @@ bn::reader::BatteryLevel HalfFull() {
   return level;
 }
 
-TEST(BookViewer, ShowsTheBooksTitleAboveThePageAndTheChaptersTitleAndTheBatteryBelowIt) {
+// Decode the actual glyphs at the right margin of the test panel, so
+// these checks also cover pages that the viewer drew before a press.
+std::string RightLabel(const Fixture& fixture, int top) {
+  bn::draw::FontImage fonts;
+  EXPECT_EQ(fonts.Open(fixture.image), bn::draw::FontStatus::kOk);
+  std::string label;
+  for (const auto& placed : fixture.viewer->Glyphs()) {
+    if (placed.y != top || placed.x < 160) {
+      continue;
+    }
+    for (const char letter : std::string_view("0123456789~%")) {
+      bn::draw::Glyph glyph;
+      if (fonts.FaceAt(0).Find(static_cast<std::uint32_t>(letter), glyph) && glyph.pictureAt == placed.picture) {
+        label += letter;
+        break;
+      }
+    }
+  }
+  return label;
+}
+
+TEST(BookViewer, ShowsBatteryAboveBookProgressAndCentersBothTitles) {
   Fixture fixture;
   fixture.pageLines = true;
   fixture.image = ImageWithDigits();
@@ -91,14 +113,16 @@ TEST(BookViewer, ShowsTheBooksTitleAboveThePageAndTheChaptersTitleAndTheBatteryB
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->LineRoom(), kLineRoom);
   // The title is 53 pixels wide, centered on the panel's 240.
-  EXPECT_EQ(fixture.LeftsAt(kHeadTop), (std::vector<int>{93, 108, 118, 128, 138}));
+  EXPECT_EQ(fixture.LeftsAt(kHeadTop), (std::vector<int>{188, 198, 208, 93, 108, 118, 128, 138}));
+  EXPECT_EQ(RightLabel(fixture, kHeadTop), "55%");
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "66%");
   // The page's text begins below the line above it, and has room for 8 lines
   // of 36 in the 288 pixels that the margins and the two lines leave.
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
   EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
-  // Below the page: the battery's 55%, 28 pixels wide, against the right
+  // Below the page, the book's 66%, 28 pixels wide, against the right
   // margin, and the chapter's title, 28 wide, centered in the 88 pixels
-  // around the panel's middle that come no nearer the battery than a line's
+  // around the panel's middle that come no nearer the percentage than a line's
   // height.
   EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{188, 198, 208, 106, 116, 126}));
   // Nothing of the page's text reaches the lines.
@@ -107,6 +131,134 @@ TEST(BookViewer, ShowsTheBooksTitleAboveThePageAndTheChaptersTitleAndTheBatteryB
       EXPECT_GE(placed.y, kMargin + kLineRoom);
       EXPECT_LE(placed.y + placed.height, 400 - kMargin - kLineRoom);
     }
+  }
+}
+
+TEST(BookViewer, DisplaysTheEndOfThePageAsAShareOfTheBooksCharacters) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  fixture.Book("book", {Short(12), Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "33%");
+  for (const auto* expected : {"50%", "83%", "100%"}) {
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(RightLabel(fixture, kFootTop), expected);
+  }
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "83%");
+}
+
+TEST(BookViewer, MarksBookProgressAsEstimatedUntilTheLastForegroundImport) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "~26%");
+  for (const auto* expected : {"~33%", "~60%", "~66%", "93%", "100%"}) {
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(RightLabel(fixture, kFootTop), expected) << fixture.Where();
+  }
+}
+
+TEST(BookViewer, RefreshesThePreparedPercentageWithoutRefreshingTheDisplayedPageAfterImport) {
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = giveUp;
+    fixture.importAhead = BookViewer::ImportReach::kRestOfBook;
+    // Enough text in chapter one to keep the same body class throughout.
+    fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfChapters(3, 600, "xx xx xx xx")));
+    fixture.EpubBook("book", "/books/book.epub", 3, 600, {0});
+    fixture.Start();
+    fixture.TickUntilShown();
+    EXPECT_EQ(RightLabel(fixture, kFootTop), "~0%");
+    fixture.Settle();
+    fixture.Wait(BookViewer::kImportAheadAfterUs);
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 2U) << fixture.AllLines();
+    EXPECT_EQ(fixture.Refreshes().size(), 1U);
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    EXPECT_EQ(RightLabel(fixture, kFootTop), "0%") << fixture.AllLines();
+    EXPECT_TRUE(fixture.Said("(drawn ahead in")) << fixture.AllLines();
+  }
+}
+
+TEST(BookViewer, DropsAPercentageWrittenAheadOnceTheLastChapterIsImported) {
+  // The viewer frees its pages' memory for each import, and Down can show only
+  // the page that the panel holds in its spare plane. A press after the first
+  // of the two imports shows that page, with its estimate. A press after the
+  // last import, before the viewer has its memory back, must not.
+  for (const std::size_t imports : {std::size_t{1}, std::size_t{2}}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.image = ImageWithDigits();
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = true;
+    fixture.importAhead = BookViewer::ImportReach::kRestOfBook;
+    fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfChapters(3, 600, "xx xx xx xx")));
+    fixture.EpubBook("book", "/books/book.epub", 3, 600, {0});
+    fixture.Start();
+    // The next page is ready before the import ahead may begin.
+    fixture.Settle();
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 0U) << fixture.AllLines();
+    fixture.clock.now += BookViewer::kImportAheadAfterUs;
+    for (int turn = 0; turn < 200000 && fixture.viewer->ChaptersImportedAhead() < imports; ++turn) {
+      fixture.display.busy = false;
+      fixture.shell->Tick();
+    }
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), imports) << fixture.AllLines();
+    const std::size_t shown = fixture.viewer->Shown();
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    ASSERT_EQ(fixture.viewer->Shown(), shown + 1) << fixture.AllLines();
+    const bool estimate = imports == 1;
+    EXPECT_EQ(fixture.Said("book: Down shows the page written ahead"), estimate) << fixture.AllLines();
+    EXPECT_EQ(RightLabel(fixture, kFootTop), estimate ? "~0%" : "0%") << fixture.AllLines();
+  }
+}
+
+TEST(BookViewer, CountsTheWholeChapterInThePercentageOfItsLastPage) {
+  // The last paragraph ends with thirty spaces, which are on no line.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = ImageWithDigits();
+  BookChapter chapter = Short(7);
+  chapter.blocks.push_back(BookParagraph("xx" + std::string(30, ' ')));
+  fixture.Book("book", {chapter});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Lines().size(), 8U);
+  EXPECT_LT(fixture.viewer->Lines().back().end, 32U);
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "100%");
+}
+
+TEST(BookViewer, SleepsWithoutTheBatteryAboveThePageUnderTheBand) {
+  // With the next page drawn ahead, the viewer draws the page shown again for
+  // the band. Without it, the band goes over the page's own list.
+  for (const bool drawAhead : {false, true}) {
+    Fixture fixture;
+    fixture.pageLines = true;
+    fixture.drawAhead = drawAhead;
+    fixture.image = ImageWithDigits();
+    const bn::reader::BatteryLevel battery = HalfFull();
+    fixture.battery = &battery;
+    fixture.Book("book", {Short(30)}, 700, {}, {}, {.title = "a book", .contents = {}});
+    ChooseSleepScreen(fixture, bn::reader::SleepScreen::kBand);
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(RightLabel(fixture, kHeadTop), "55%");
+    fixture.viewer->Sleep();
+    fixture.Settle();
+    ASSERT_EQ(fixture.viewer->CurrentState(), BookViewer::State::kAsleep);
+    ASSERT_TRUE(fixture.Said("book: asleep, the screen shows a band over the page")) << fixture.AllLines();
+    // Only the book's title is left above the page.
+    EXPECT_EQ(fixture.LeftsAt(kHeadTop), (std::vector<int>{93, 108, 118, 128, 138})) << drawAhead;
   }
 }
 
@@ -126,7 +278,7 @@ TEST(BookViewer, RoundedCornersMoveThePageNumberWithoutChangingTheTextOrPageBrea
   EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
   // At the foot, 24 pixels up from the bottom, the arc requires 33 pixels.
-  EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{33, 43, 53}));
+  EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{33, 43, 53, 179, 189, 199}));
 }
 
 TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
@@ -140,7 +292,7 @@ TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
   fixture.Start();
   fixture.Settle();
   EXPECT_TRUE(fixture.LeftsAt(kHeadTop).empty());
-  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  EXPECT_EQ(RightLabel(fixture, kFootTop), "66%");
   // The page still leaves room for the lines.
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
 }
@@ -160,7 +312,7 @@ TEST(BookViewer, WritesTheLinesInTheTypefaceTheReaderChoseWhateverTheBooksBodyIs
     // sans's. Text in the sans would have its tops a pixel higher.
     EXPECT_EQ(fixture.LeftsAt(kHeadTop).size(), 5U) << int{std::to_underlying(body)};
     EXPECT_TRUE(fixture.LeftsAt(kHeadTop - 1).empty()) << int{std::to_underlying(body)};
-    EXPECT_FALSE(fixture.LeftsAt(kFootTop).empty()) << int{std::to_underlying(body)};
+    EXPECT_FALSE(fixture.LeftsAt(kFootTop, 150).empty()) << int{std::to_underlying(body)};
   }
 }
 
@@ -186,13 +338,13 @@ TEST(BookViewer, TitlesAPageWithTheLastEntryOfItsChapterPlacedAtOrBeforeIt) {
   const std::vector<std::pair<std::uint32_t, std::size_t>> wanted = {{0, 2}, {8, 2}, {16, 6}};
   for (const auto& [block, glyphs] : wanted) {
     EXPECT_EQ(fixture.viewer->First().block, block);
-    EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << block;
+    EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), glyphs) << block;
     fixture.Go(Button::kDown);
   }
   // The second chapter has no entry of its own: its pages are the first
   // chapter's last entry's.
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
-  EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), 6U);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), 6U);
 }
 
 TEST(BookViewer, PlacesAnEntryWhoseIdItCannotFindAtItsChaptersStart) {
@@ -203,7 +355,7 @@ TEST(BookViewer, PlacesAnEntryWhoseIdItCannotFindAtItsChaptersStart) {
                {.title = "", .contents = {{.depth = 0, .document = 0, .id = "nowhere", .label = "abc"}}});
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), 3U);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), 3U);
 }
 
 TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
@@ -241,7 +393,8 @@ TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
       }
       const std::uint32_t block = firsts[page];
       EXPECT_EQ(fixture.viewer->First().block, block) << (reversed ? "reversed, " : "") << "page " << page;
-      EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), letters(block)) << (reversed ? "reversed, " : "") << "page " << page;
+      EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), letters(block))
+          << (reversed ? "reversed, " : "") << "page " << page;
     }
   }
 }
@@ -266,7 +419,7 @@ TEST(BookViewer, LetsAnEntryPlacedAtTheChaptersStartTitleItBeforeOneItCouldNotPl
     fixture.Book("book", {Short(24)}, 700, {}, {}, {.title = "", .contents = contents});
     fixture.Start();
     fixture.Settle();
-    EXPECT_EQ(fixture.LeftsAt(kFootTop).size(), glyphs) << contents.front().label;
+    EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), glyphs) << contents.front().label;
   }
 }
 
@@ -276,7 +429,7 @@ const std::vector<int> kThreeAtLeft = {kMargin, kMargin + 10, kMargin + 20};
 
 TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   // Chapters of three pages and two, of eight paragraphs a page, with no title
-  // and no contents, so that the line below a page holds only its number. The
+  // and no contents. Read the page number at the left of the footer. The
   // viewer draws the page after ahead into the list, so the test reads the
   // list once a page is shown, before the viewer draws ahead. A glyph's
   // picture tells which character it is.
@@ -289,7 +442,7 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.TickUntilShown();
   // The viewer counts the chapter's pages after it shows the first, which has
   // no number until then.
-  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop, 150).empty());
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 3 pages, counted in").size(), 1U);
   EXPECT_EQ(fixture.viewer->First().block, 0U);
@@ -299,8 +452,8 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, 8U);
-  EXPECT_EQ(fixture.LeftsAt(kFootTop), kThreeAtLeft);
-  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop, 150), kThreeAtLeft);
+  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(second.size(), 3U);
   EXPECT_NE(second[0], second[2]);
   // "3/3".
@@ -308,16 +461,16 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, 16U);
-  EXPECT_EQ(fixture.PicturesAt(kFootTop), (std::vector<std::uint32_t>{second[2], second[1], second[2]}));
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), (std::vector<std::uint32_t>{second[2], second[1], second[2]}));
   fixture.Settle();
   fixture.Press(Button::kUp);
   fixture.TickUntilShown();
-  EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), second);
   // Returning to the first page now shows "1/3".
   fixture.Settle();
   fixture.Press(Button::kUp);
   fixture.TickUntilShown();
-  const auto first = fixture.PicturesAt(kFootTop);
+  const auto first = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(first.size(), 3U);
   EXPECT_NE(second[0], first[0]);
   EXPECT_EQ(second[1], first[1]);
@@ -327,7 +480,7 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.Press(Button::kRight);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
-  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop, 150).empty());
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages, counted in").size(), 1U);
   EXPECT_EQ(fixture.Refreshes().size(), 6U);
@@ -335,7 +488,7 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   fixture.Settle();
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
-  EXPECT_EQ(fixture.PicturesAt(kFootTop), (std::vector<std::uint32_t>{second[0], second[1], second[0]}));
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), (std::vector<std::uint32_t>{second[0], second[1], second[0]}));
   // The viewer counts the pages of a chapter once while it is shown.
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages").size(), 1U);
@@ -354,7 +507,7 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   // "2/3".
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
-  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop);
+  const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(second.size(), 3U);
   // Up from the next chapter's first page fills the chapter's last page up
   // from its end, from paragraph 12, and the page before it from paragraph 4.
@@ -366,13 +519,13 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->Chapter(), 0U);
   EXPECT_EQ(fixture.viewer->First().block, 12U);
-  EXPECT_TRUE(fixture.LeftsAt(kFootTop).empty());
+  EXPECT_TRUE(fixture.LeftsAt(kFootTop, 150).empty());
   fixture.Settle();
   fixture.Press(Button::kUp);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, 4U);
   // Paragraph 4 is on the first page counted: "1/3".
-  const std::vector<std::uint32_t> first = fixture.PicturesAt(kFootTop);
+  const std::vector<std::uint32_t> first = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(first.size(), 3U);
   EXPECT_NE(first[0], second[0]);
   EXPECT_NE(first[0], second[2]);
@@ -383,7 +536,7 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, 12U);
-  EXPECT_EQ(fixture.PicturesAt(kFootTop), second);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), second);
 }
 
 // The serif, the sans and the monospace face in four styles each, at 20 and 30,
@@ -615,10 +768,9 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
   // A title of 24 letters and two spaces reaches 248 pixels, more than the
   // 192 between the margins. Its first 17 letters, with the two spaces
   // between them, put the ellipsis 180 pixels in, and it reaches 190: one
-  // letter more would reach 200. The 190 are centered in the 192. A title of
-  // 170 bytes, more than the line reads, that begins the same way is cut at
-  // the same place. The book's title above the page and the chapter's title
-  // below it, which has the same room, are each cut so.
+  // letter more would reach 200. The footer also reserves 38 pixels for
+  // "100%" and a 24-pixel gap. That leaves 68 pixels around the middle
+  // for five letters and the ellipsis, even for a title over 160 bytes.
   std::string longer = "abcdefgh";
   while (longer.size() < 170) {
     longer += " abcdefgh";
@@ -633,15 +785,20 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
     fixture.Start();
     fixture.Settle();
     for (const int top : {kHeadTop, kFootTop}) {
-      const std::vector<int> lefts = fixture.LeftsAt(top);
-      ASSERT_EQ(lefts.size(), 18U) << title.size() << " bytes, at " << top;
-      EXPECT_EQ(lefts.front(), kMargin + 1);
-      EXPECT_EQ(lefts[8], kMargin + 86);
-      EXPECT_EQ(lefts.back(), kMargin + 181);
+      const bool header = top == kHeadTop;
+      const auto lefts = fixture.LeftsAt(top, header ? 216 : 160);
+      ASSERT_EQ(lefts.size(), header ? 18U : 6U) << title.size() << " bytes, at " << top;
+      EXPECT_EQ(lefts.front(), header ? 25 : 90);
+      EXPECT_EQ(lefts.back(), header ? 205 : 140);
+      if (header) {
+        EXPECT_EQ(lefts[8], kMargin + 86);
+      } else {
+        EXPECT_EQ(RightLabel(fixture, top), "100%");
+      }
       std::size_t ellipses = 0;
       for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
         if (placed.y == top && placed.width == WidthIn(kRegular, 20) + 2) {
-          EXPECT_EQ(placed.x, kMargin + 181);
+          EXPECT_EQ(placed.x, lefts.back());
           ++ellipses;
         }
       }

@@ -81,10 +81,11 @@ class MenuDrawer final {
   // The text of the lines above and below a book's page. Each part may be
   // empty.
   struct PageLines {
-    std::string_view head;     // Centered above the page's text.
-    std::string_view page;     // At the left below it,
-    std::string_view chapter;  // centered,
-    std::string_view battery;  // and at the right.
+    std::string_view head;      // Centered above the page's text.
+    std::string_view page;      // At the bottom left.
+    std::string_view chapter;   // Centered below the text.
+    std::string_view battery;   // At the top right.
+    std::string_view progress;  // At the bottom right.
   };
   // The most levels that the drawer indents an item of a list by.
   static constexpr std::size_t kMostIndent = 5;
@@ -180,9 +181,10 @@ class MenuDrawer final {
 
   // Places `text` in bold in a band across the foot of the page that `panel`
   // holds, its lines placed as DrawCaption() places them. It leaves out of
-  // the page whatever reaches the band, which begins half a line above the
-  // text (GlyphPanel::LeaveOutFrom()), and keeps the rest of the page as it
-  // is.
+  // the page the battery's charge that DrawPageLines() placed
+  // (GlyphPanel::LeaveOutPassing()) and whatever reaches the band, which
+  // begins half a line above the text (GlyphPanel::LeaveOutFrom()), and keeps
+  // the rest of the page as it is.
   void DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
   // The room that a line above or below a book's page takes from the page's
@@ -192,9 +194,9 @@ class MenuDrawer final {
   std::int32_t PageLineRoom() noexcept;
   // Places `lines` on the page that `panel` holds, keeping the rest of the
   // page as it is: the head line's top `margin` below the page's top, and the
-  // foot line's bottom `margin` above its bottom. In the foot, the chapter's
-  // title is centered on the page, and cut short where it would come within
-  // a line's height of the page or the battery.
+  // foot line's bottom `margin` above its bottom. Both titles stay
+  // centered and leave a line's height beside the corner labels. It marks the
+  // battery's charge as passing (GlyphPanel::MarkPassing()).
   void DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
  private:

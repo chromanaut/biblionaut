@@ -563,7 +563,8 @@ def main() -> int:
         shutil.copytree(places, kept_places)
         shutil.rmtree(places, ignore_errors=True)
         done = run_viewer(app, 3000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_DISPLAY_OUT=work / "lines",
-                          BN_SERIAL_OUT=work / "lines.bin", BN_BOOK_LINES="on")
+                          BN_SERIAL_OUT=work / "lines.bin", BN_BOOK_LINES="on",
+                          BN_ON_BATTERY=1, BN_BATTERY_MA=-38)
         shutil.rmtree(places, ignore_errors=True)
         shutil.copytree(kept_places, places)
         expect(done.returncode == 0, f"the run with the lines exited with {done.returncode}: {done.stderr!r}")
@@ -577,6 +578,13 @@ def main() -> int:
                "the line above the page has no ink")
         expect(not any(with_lines[y][x] != 0 for y in range(MARGIN) for x in range(PAGE_WIDTH)),
                "the line above the page reaches into the margin")
+
+        # The last two character widths on the right belong to the corner
+        # labels. Neither of the centered titles can extend into them.
+        for top, label in ((MARGIN, "battery"), (PAGE_HEIGHT - MARGIN - line_height, "book percentage")):
+            expect(any(with_lines[y][x] for y in range(top, top + line_height)
+                       for x in range(PAGE_WIDTH - MARGIN - SIZES[0], PAGE_WIDTH - MARGIN)),
+                   f"no {label} at the right margin")
 
         # The menu, opened where the book was left: choose the other size
         # (Text, the item after Contents; Size, its second row; the size below;

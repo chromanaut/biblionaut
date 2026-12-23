@@ -186,6 +186,8 @@ TEST(PageDrawer, PassesTheLinePlacerAtMostAFeedOfTextAStep) {
         std::count_if(text.begin() + line.begin, text.begin() + line.end, [](char c) { return c != ' '; }));
   }
   EXPECT_EQ(fixture.panel.Glyphs().size(), letters);
+  EXPECT_EQ(fixture.drawer.Through(), fixture.lines.back().end);
+  EXPECT_LT(fixture.drawer.Through(), text.size());
 }
 
 TEST(PageDrawer, ReportsWhereThePagesFirstBlockBeganInTheSource) {
@@ -197,15 +199,49 @@ TEST(PageDrawer, ReportsWhereThePagesFirstBlockBeganInTheSource) {
 
   fixture.Begin();
   EXPECT_FALSE(fixture.drawer.SourceKnown());
+  EXPECT_FALSE(fixture.drawer.Through().has_value());
   while (!fixture.drawer.Step()) {
   }
   // In the test's bundles, the blocks begin 100 bytes apart in the source,
   // starting at 100.
   EXPECT_TRUE(fixture.drawer.SourceKnown());
   EXPECT_EQ(fixture.drawer.Source(), 100U);
+  EXPECT_EQ(fixture.drawer.Through(), 13U);
   EXPECT_EQ(fixture.panel.Glyphs().size(), 12U);
   const PageDrawer::LeftOut& left = fixture.drawer.Left();
   EXPECT_EQ(left.letters + left.markers + left.pictures, 0U);
+}
+
+TEST(PageDrawer, ReachesTheEndOfATableRowWhoseEarlierCellEndsLowerOnThePage) {
+  // A row of two cells side by side: twenty words in the first, which take
+  // several lines, and one in the second, which ends higher on the page and
+  // later in the chapter.
+  const auto cell = [](std::uint16_t column) {
+    bn::epub::BlockStyle style;
+    style.has =
+        static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockTable} | std::uint32_t{bn::epub::kBlockTableStart});
+    style.column = column;
+    style.rowSpan = 1;
+    style.columnSpan = 1;
+    style.tableDepth = 1;
+    style.rowStart = column;
+    style.tableStart = column;
+    return style;
+  };
+  Fixture fixture;
+  BookChapter chapter;
+  chapter.blocks.push_back(BookParagraph(Words(20), cell(0)));
+  chapter.blocks.push_back(BookParagraph("abcd", cell(1)));
+  fixture.Open({chapter}, 700);
+  ASSERT_EQ(fixture.pager.RowsSideBySide(), 1U);
+  ASSERT_FALSE(fixture.lines.empty());
+  const auto lowest = std::ranges::max_element(fixture.lines, {}, &ChapterLine::top);
+  ASSERT_EQ(lowest->block, 0U);
+
+  fixture.Begin();
+  while (!fixture.drawer.Step()) {
+  }
+  EXPECT_EQ(fixture.drawer.Through(), Words(20).size() + 4);
 }
 
 }  // namespace

@@ -396,6 +396,9 @@ void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_
   const std::int32_t bottom = look.height - margin;
   const Room room = look.line.InBand(panel, bottom - look.plain.lineHeight, look.plain.lineHeight);
   const std::int32_t top = bottom - (text_.CountLines(text, look.bold, room) * look.plain.lineHeight);
+  // The band stays on the panel while the device sleeps, and the battery's
+  // charge above the page would soon be wrong.
+  panel.LeaveOutPassing();
   panel.LeaveOutFrom(top - (look.plain.lineHeight / 2));
   text_.PlaceLines(panel, text, look.bold, room, top, bottom, Align::kCenter);
 }
@@ -410,21 +413,24 @@ void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::u
   const std::int32_t width = panel.PageWidth();
   const Room page{.left = margin, .right = width - margin};
 
+  Room head = page.InBand(panel, margin, style.lineHeight);
+  if (!lines.battery.empty()) {
+    const std::size_t first = panel.Glyphs().size();
+    head.right = text_.Place(panel, lines.battery, style, head, margin, Align::kRight).left - style.lineHeight;
+    panel.MarkPassing(first);
+  }
   if (!lines.head.empty()) {
-    const Room head = page.InBand(panel, margin, style.lineHeight);
     text_.PlaceShortened(panel, lines.head, style, Middle(head, width), margin, Align::kCenter);
   }
 
-  // The foot: the page at the left, the battery at the right, and the
-  // chapter's title centered in the room between them.
   const std::int32_t top = panel.PageHeight() - margin - style.lineHeight;
   const Room room = page.InBand(panel, top, style.lineHeight);
   Room between = room;
   if (!lines.page.empty()) {
     between.left = text_.Place(panel, lines.page, style, room, top).right + style.lineHeight;
   }
-  if (!lines.battery.empty()) {
-    between.right = text_.Place(panel, lines.battery, style, room, top, Align::kRight).left - style.lineHeight;
+  if (!lines.progress.empty() && text_.Width(lines.progress, style) <= between.right - between.left) {
+    between.right = text_.Place(panel, lines.progress, style, between, top, Align::kRight).left - style.lineHeight;
   }
   if (!lines.chapter.empty()) {
     text_.PlaceShortened(panel, lines.chapter, style, Middle(between, width), top, Align::kCenter);

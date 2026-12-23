@@ -121,6 +121,8 @@ void GlyphPanel::Changing() noexcept {
 void GlyphPanel::Clear() noexcept {
   Changing();
   placedCount_ = 0;
+  passingFrom_ = 0;
+  passingTo_ = 0;
   leftOut_ = 0;
   pictureCount_ = 0;
 }
@@ -218,6 +220,8 @@ void GlyphPanel::LeaveOutFrom(std::int32_t top) noexcept {
     placed_[glyphs++] = placed;
   }
   placedCount_ = glyphs;
+  passingFrom_ = 0;
+  passingTo_ = 0;
   std::size_t pictures = 0;
   for (std::size_t i = 0; i < pictureCount_; ++i) {
     Box box = boxes_[i];
@@ -230,6 +234,22 @@ void GlyphPanel::LeaveOutFrom(std::int32_t top) noexcept {
     boxes_[pictures++] = box;
   }
   pictureCount_ = pictures;
+}
+
+void GlyphPanel::MarkPassing(std::size_t first) noexcept {
+  passingFrom_ = std::min(first, placedCount_);
+  passingTo_ = placedCount_;
+}
+
+void GlyphPanel::LeaveOutPassing() noexcept {
+  if (passingFrom_ == passingTo_) {
+    return;
+  }
+  Changing();  // It would be a page other than the one shown.
+  std::copy(placed_.get() + passingTo_, placed_.get() + placedCount_, placed_.get() + passingFrom_);
+  placedCount_ -= passingTo_ - passingFrom_;
+  passingFrom_ = 0;
+  passingTo_ = 0;
 }
 
 void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept {

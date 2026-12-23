@@ -6,13 +6,14 @@
 
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "reader/book_progress.h"
 #include "reader/log_line.h"
 
 namespace bn::reader {
 
 ShelfImporter::ShelfImporter(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, BookShelf& shelf,
-                             const epub::MemoryBudget& budget) noexcept
-    : storage_(storage), clock_(clock), stream_(stream), shelf_(shelf), budget_(budget) {}
+                             const epub::MemoryBudget& budget, BookProgress* progress) noexcept
+    : storage_(storage), clock_(clock), stream_(stream), shelf_(shelf), progress_(progress), budget_(budget) {}
 
 const char* ShelfImporter::NotImportedName(NotImported why) noexcept {
   switch (why) {
@@ -182,6 +183,9 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
   }
   ++imported_;
   const epub::BundleChapter& record = importer_->Record();
+  if (progress_ != nullptr) {
+    progress_->Imported(shelf_.Bundle(), chapter_, record, importer_->DocumentBytes());
+  }
   if (importer_->ChapterBegunAgain()) {
     LogLine again;
     again.Text("book: chapter ")

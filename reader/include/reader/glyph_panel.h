@@ -266,6 +266,13 @@ class GlyphPanel {
   // only what is placed after this shows from that row down. A rectangle or a
   // picture that begins at `top` or below it is left out whole.
   void LeaveOutFrom(std::int32_t top) noexcept;
+  // Marks the glyphs from number `first` of the list (Glyphs()) to its end as
+  // passing: they show something that stops being true while the page stays on
+  // the panel, such as the battery's charge. LeaveOutPassing() leaves them out
+  // of the page, and does nothing where none are marked. The list remembers the
+  // last glyphs marked, until Clear() or LeaveOutFrom().
+  void MarkPassing(std::size_t first) noexcept;
+  void LeaveOutPassing() noexcept;
   // The number of glyphs, and of pieces of rectangles, for which the list had
   // no room.
   std::size_t LeftOut() const noexcept { return leftOut_; }
@@ -436,6 +443,9 @@ class GlyphPanel {
   std::unique_ptr<Placed[]> placed_;
   std::span<const std::uint8_t> own_;
   std::size_t placedCount_ = 0;
+  // The glyphs marked as passing, up to but not including passingTo_.
+  std::size_t passingFrom_ = 0;
+  std::size_t passingTo_ = 0;
   std::size_t leftOut_ = 0;
 
   PictureRows* pictureRows_ = nullptr;

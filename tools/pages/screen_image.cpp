@@ -224,7 +224,8 @@ void DrawPageLines(const Drawing& drawing) {
   drawing.drawer.DrawPageLines({.head = "Alice's Adventures in Wonderland",
                                 .page = "12/34",
                                 .chapter = "Chapter VII. A Mad Tea-Party, and who was at the table",
-                                .battery = "55%"},
+                                .battery = "55%",
+                                .progress = "~37%"},
                                drawing.desk.Glyphs(), drawing.source.margin);
 }
 
@@ -234,8 +235,8 @@ void DrawCaption(const Drawing& drawing) {
       drawing.drawer.DrawCaption(reader::SleepDrawer::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin));
 }
 
-// The band over a page, which leaves out the line below the page, and not
-// the one above it.
+// The band over a page, which leaves out the line below the page and the
+// battery's charge above it, and keeps the book's title.
 void DrawBand(const Drawing& drawing) {
   DrawPageLines(drawing);
   drawing.drawer.DrawBand(reader::SleepDrawer::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);

@@ -102,6 +102,10 @@ While it draws the page, the drawer finds where the page's first block began in 
 The viewer passes the drawer what to draw into with each page (`PageDrawer::Target`): the list of the page's glyphs, the bytes the page's own pictures are made in, and the page's pictures.
 Each of them must stay unchanged until the panel has shown the page or released it.
 
+The drawer also tracks the furthest character reached on the page (`Through()`) for the [book percentage](book-progress.md).
+It adds the end of each line to the character count before its block and takes the maximum across the page, since table cells can end in a different order on the panel.
+A read failure clears the result.
+
 ## Its limits
 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.

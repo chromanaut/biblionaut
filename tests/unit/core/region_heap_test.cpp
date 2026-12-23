@@ -581,12 +581,15 @@ struct ThreePieces {
   }
 };
 
+// What two of the pieces take in the heap, as a record holds it.
+constexpr auto kTwoPieces = static_cast<std::uint32_t>(2 * Cost(ThreePieces::kSize));
+
 // Sizes that a piece's record could hold once something has overwritten it,
 // each with the lowest bit clear, as in the record of a free piece: text, too
 // small for a piece, not a whole number of units, larger than the heap, and
 // sizes that a piece could have, but this one has not.
-constexpr std::array<std::uint32_t, 10> kWrongFreeSizes = {
-    0x6262'6262U, 0U, 8U, 12U, 44U, 0x7FFF'FFF8U, 0xFFFF'FFF8U, 16U, 2U * Cost(ThreePieces::kSize), 2048U};
+constexpr std::array<std::uint32_t, 10> kWrongFreeSizes = {0x6262'6262U, 0U,           8U,  12U,        44U,
+                                                           0x7FFF'FFF8U, 0xFFFF'FFF8U, 16U, kTwoPieces, 2048U};
 
 TEST(RegionHeap, DoesNotGrowAPieceIntoOneWhoseRecordWasOverwritten) {
   // The first piece runs four bytes past its end, over the second one's size.

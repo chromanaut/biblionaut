@@ -9,7 +9,7 @@ It keeps no extra copy of the allocation state.
 
 On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
 After the panel starts, `PageMemory` tries to reserve two blocks for the smaller import budget.
-On the X4 and X3 the two blocks take 114,091 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
+On the X4 and X3 the two blocks take 110,476 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
 The device cannot supply their combined size in one block.
 If either reservation fails, the viewer releases any block it acquired and uses individual heap allocations.
 Even if both fit, there must still be room for the letters and the page's picture records.
@@ -31,6 +31,8 @@ Switching back from an import restores the original unsplit region.
 
 Each block fits the larger of its two layouts, including alignment padding.
 The page width determines how much space the decoder and scaler need.
+While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
+On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
 The panel, letters and small pictures already on the page stay outside both blocks.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 

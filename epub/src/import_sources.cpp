@@ -41,7 +41,7 @@ std::size_t FirstOf(std::span<const std::uint8_t> hashes, std::string_view path)
 
 std::size_t BookPaths::BytesFor(const Package& package) noexcept {
   const std::size_t chapters = package.Spine().size();
-  return chapters == 0 ? 0 : ((chapters + package.Pictures()) * kHashBytes) + ((chapters + 7) / 8);
+  return chapters == 0 ? 0 : BytesFor(chapters, package.Pictures());
 }
 
 bool BookPaths::Take(const Package& package, std::span<std::uint8_t> memory) noexcept {

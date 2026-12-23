@@ -8,7 +8,9 @@
 #include <limits>
 #include <string>
 
+#include "draw/picture_size.h"
 #include "epub/memory_budget.h"
+#include "epub/package.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
@@ -183,9 +185,19 @@ auto IllustratedBook(std::size_t chapters, std::size_t pictures) {
   return bn::test::Epub(files);
 }
 
+// The most pictures that a book of one chapter can have while the table of its
+// paths leaves room for the picture-size reader in the workspace.
+std::size_t MostPicturesBesideTheSizer() {
+  ReaderWorkspace workspace;
+  EXPECT_TRUE(workspace.Reserve(480) && workspace.SwitchTo(Use::kImport));
+  const std::size_t room = workspace.Paths().Available() - sizeof(bn::draw::PictureSizes) - 16;
+  return (room / bn::epub::Package::kPathHashBytes) - 1;
+}
+
 TEST(ReaderWorkspace, KeepsPictureSizesAcrossThePathTableBoundaryAndOnReopen) {
-  // With one document the paths take 1,021 bytes, 1,027 bytes or 1,207 bytes.
-  for (const auto pictures : {169U, 170U, 200U}) {
+  // A table that leaves room for the reader of the sizes, and two that do not.
+  const std::size_t most = MostPicturesBesideTheSizer();
+  for (const auto pictures : {most, most + 10, most + 200}) {
     SCOPED_TRACE(pictures);
     bn::test::viewer::Fixture fixture;
     fixture.giveUpMemory = true;
@@ -205,7 +217,7 @@ TEST(ReaderWorkspace, ReusesTheParserForAnotherChapterAfterReadingPictureSizes) 
   using Importer = bn::reader::BookImporter;
   Fixture fixture;
   const auto path = Fixture::EpubOf("book");
-  fixture.storage.Put(path, IllustratedBook(2, 200));
+  fixture.storage.Put(path, IllustratedBook(2, MostPicturesBesideTheSizer() + 200));
   fixture.EpubBook("book", path, 2, 1);
   ReaderWorkspace workspace;
   ASSERT_TRUE(workspace.Reserve(480));
@@ -218,6 +230,7 @@ TEST(ReaderWorkspace, ReusesTheParserForAnotherChapterAfterReadingPictureSizes) 
   ASSERT_TRUE(importer->BeginAdding(Fixture::BundleOf("book")));
   while (importer->Step()) {
   }
+  ASSERT_LT(workspace.Paths().Available(), sizeof(bn::draw::PictureSizes));
   for (std::size_t chapter = 0; chapter < 2; ++chapter) {
     ASSERT_TRUE(importer->BeginChapter(chapter));
     while (importer->Step()) {
@@ -235,11 +248,12 @@ TEST(ReaderWorkspace, LeavesTheChapterUncommittedIfEvenTheParserCannotFitTheSize
   Fixture fixture;
   fixture.giveUpMemory = true;
   fixture.budget = bn::epub::kBudgetWithoutPsram;
-  fixture.budget->xmlBytes = 20000;
-  fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(1, 200));
+  fixture.budget->xmlBytes = sizeof(bn::draw::PictureSizes);
+  fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(1, MostPicturesBesideTheSizer() + 200));
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.StateOf("book", 0), bn::epub::ChapterState::kNotImported) << fixture.AllLines();
+  EXPECT_NE(fixture.AllLines().find("no memory to read picture sizes"), std::string::npos) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
   fixture.budget.reset();
   fixture.StartAgain();

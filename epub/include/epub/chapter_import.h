@@ -55,8 +55,9 @@
 //   - A character written by its HTML name (`&nbsp;`) becomes that
 //     character (html_entities.h). The importer drops a name that names no
 //     character, and counts it.
-//   - Nothing else changes: a soft hyphen stays, and the importer composes no
-//     character with another.
+//   - The importer composes each letter with the marks that follow it, where
+//     Unicode has one character for them (MarkComposer).
+//   - Nothing else changes: a soft hyphen stays.
 //   - The importer continues a paragraph longer than a block may be
 //     (kSegmentMostBlockCharacters) in another block, and that block in
 //     another, for as long as the paragraph lasts. Each block after the first

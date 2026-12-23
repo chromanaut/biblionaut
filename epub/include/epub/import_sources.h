@@ -80,7 +80,7 @@ inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
 // chapters are imported.
 //
 // Memory: the caller's, 6 bytes for each chapter and each picture, and a bit
-// for each chapter. The package needs 40 bytes for a chapter and 16 for a
+// for each chapter. The package needs 24 bytes for a chapter and 16 for a
 // picture. A lookup walks the chapters, or the pictures, once.
 //
 // Used by one task.
@@ -91,6 +91,16 @@ class BookPaths final : public BookChapters {
   // How many bytes Take() needs for the book that `package` has read; 0 if it
   // has read none, or has forgotten the book's files.
   static std::size_t BytesFor(const Package& package) noexcept;
+  // The most that BytesFor() returns for a package whose records fit in
+  // `packageBytes`, where the spine lists no file twice and none of the
+  // pictures. A picture uses the least of the package's memory for each byte
+  // here, so that is the table of a book of one chapter whose other files are
+  // all pictures. A file that is both a chapter and a picture, and a chapter
+  // that the spine lists again, need more here for the memory they use there.
+  static constexpr std::size_t MostBytesFor(std::size_t packageBytes) noexcept {
+    constexpr std::size_t kChapterBytes = Package::kBytesPerFile + sizeof(SpineItem);
+    return packageBytes < kChapterBytes ? 0 : BytesFor(1, (packageBytes - kChapterBytes) / Package::kBytesPerFile);
+  }
   // Copies the paths of the book that `package` has read into `memory`, at any
   // alignment, in place of any book's before. `memory` must stay alive, and
   // nothing else may use it, until the next Take() or Clear(). Returns false,
@@ -106,6 +116,10 @@ class BookPaths final : public BookChapters {
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept;
 
  private:
+  static constexpr std::size_t BytesFor(std::size_t chapters, std::size_t pictures) noexcept {
+    return ((chapters + pictures) * Package::kPathHashBytes) + ((chapters + 7) / 8);
+  }
+
   // The hashes of the paths (Package::CopyPathHashes()), and the chapters that
   // are not linear, a bit each from the lowest bit of the first byte.
   std::span<const std::uint8_t> chapters_;

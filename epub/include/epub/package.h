@@ -131,6 +131,9 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kEntriesPerStep = 16;
   static constexpr std::uint32_t kDirectoryBytesPerStep = 4096;
   static constexpr std::uint32_t kComparesPerStep = 16384;
+  // The memory that each file of the manifest uses. Each document of the spine
+  // uses a SpineItem besides.
+  static constexpr std::size_t kBytesPerFile = 16;
 
   // `memory` must stay alive, and nothing else may use it, for as long as
   // the Package uses it: until UseMemory() gives it other memory,
@@ -288,6 +291,7 @@ class Package final : private XmlHandler {
     // The first document of the spine that is this file, or kNoSpineIndex.
     std::uint16_t spineIndex;
   };
+  static_assert(sizeof(Item) == kBytesPerFile);
   static constexpr std::uint16_t kNoSpineIndex = 0xFFFF;
 
   // A file that the book names for a particular purpose.

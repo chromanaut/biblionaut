@@ -97,7 +97,7 @@ namespace bn::reader {
 // One task uses it. With the smaller budget the importer occupies about
 // 40 KB and needs another 109 KB for its inflater, XML parser, package,
 // rules, chapter and character set. Standalone callers allocate separate
-// pieces on the heap. In the workspace the 21 KB picture-size reader
+// pieces on the heap. In the workspace the 13 KB picture-size reader
 // fits beside small path tables or reuses the finished parser's memory.
 class BookImporter {
  public:

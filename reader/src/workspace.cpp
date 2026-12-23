@@ -47,9 +47,13 @@ constexpr std::size_t kImportFirst =
 constexpr std::size_t kImportSecond = Piece(core::Inflater::kWindowBytes) +
                                       Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes)) +
                                       Piece(epub::kCharacterSetBytes);
+// Holds the table of a book's paths, whatever book fits the package reader's
+// memory (BookPaths::MostBytesFor() names the books that it leaves out).
 // Small tables share this space with the picture-size reader. For larger
 // tables the reader uses the XML parser's memory after each document.
-constexpr std::size_t kPathSpace = Piece(1024) + Room<draw::PictureSizes>();
+constexpr std::size_t kPathSpace =
+    Piece(epub::BookPaths::MostBytesFor(kBudget.packageBytes + epub::ChapterImporter::kWorkBytes));
+static_assert(kPathSpace >= Piece(1024) + Room<draw::PictureSizes>());
 
 }  // namespace
 

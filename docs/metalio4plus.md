@@ -257,7 +257,8 @@ So the firmware puts the line on GPIO39, the processor's UART line to the board'
 While the device sleeps, the port holds it low with the panel's other pins ([Power](#power)).
 
 The panel is 1216 pixels wide and 684 rows tall, and the firmware sends its rows as the maker does: at 20 MHz, with ten clocks that drive nothing after each row's data.
-Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as a frame of the T5's panel, 540 rows at 50 us, and the refresh's phases, tuned on that panel, move a pixel about as far.
+Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as a frame of the T5's panel, 540 rows at 50 us.
+The E-Ink 4 Plus shares the steps of each refresh with the T5 ([The panel](t5.md#the-panel) lists them), but has its own frame counts for the grays ([The grays](#the-grays)).
 
 A refresh:
 
@@ -274,17 +275,42 @@ The caller does not wait for step 7, which takes about 182 ms.
 A refresh that the caller requests before step 7 is over waits for it, and then starts at step 1.
 
 The firmware does not keep the rails up between refreshes.
-With the rails kept up for a second after each refresh, quick page turns waited about 277 ms each, but the picture became grainy.
+With the rails kept up for a second after each refresh, quick page turns waited less, but the picture became grainy.
 The cause has not been established.
 
 Before step 1, it releases any hold on the panel's pins: the maker's firmware and this firmware's sleep hold them low, and a hold outlasts a restart of the processor.
 
-On an E-Ink 4 Plus that showed books, the caller waited 315 ms for a fast refresh, 587 ms for a half refresh and 997 ms for a full refresh, when the rails were down at the start.
-A fast refresh requested while the rails were still going down took 400 to 480 ms, so that quick page turns follow each other about every half second.
+On an E-Ink 4 Plus, the caller waited 929 ms for a full refresh when the rails were down at the start.
+By calculation, from times measured with two more frames in each refresh, the caller waits about 260 ms for a fast refresh and about 530 ms for a half refresh.
+By the same calculation, a fast refresh requested while the rails are still going down takes 340 to 420 ms.
 Up to 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
 
 The panel is wider than it is tall, and the E-Ink 4 Plus is read in portrait.
 The panel lies in the board as in the T5 and the PaperS3, turned a quarter clockwise (`PanelTurn::kClockwise`).
+
+### The grays
+
+On the E-Ink 4 Plus, a gray is a black pixel driven toward white for one frame (dark gray) or two (light gray).
+
+These counts come from photographs of patches that a trial firmware drove from black toward white by different amounts, next to the panel's white.
+The table gives each patch's brightness as a share of the brightness of the white beside it.
+The figures are rough: they come from a phone's photographs, and reflections lighten the darker patches by up to a tenth.
+
+| Frames toward white | Brightness |
+|---|---|
+| 0 (black) | 10 to 18% |
+| 1 | 32 to 36% |
+| 2 | 72 to 88% |
+| 3 | 76 to 94% |
+| 4 | 96% |
+
+The T5's firmware uses two frames and four.
+On the E-Ink 4 Plus, those counts made dark gray nearly a light gray, and light gray looked like paper.
+
+No count of frames makes a gray between black and the first frame's.
+Driving each row for less of its time does not make one either: one frame that drove each row for 4 us made the same gray as one that drove it for 20 us.
+One frame toward black turns a pixel that was driven toward white for two to four frames black again.
+Seen by eye on the device, text and a book's cover look right with these grays.
 
 ### Measuring VCOM
 

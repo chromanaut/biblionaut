@@ -44,15 +44,17 @@ namespace bn::hw {
 // pixels by 684 rows, at 20 MHz, with ten clocks that drive nothing after
 // each row's data (the panel's datasheet, section 6.3.1, as the maker's code
 // cites it). Each row is driven for 40 us, so that a frame of 684 rows lasts
-// about as long as a frame of the ED047TC1's 540 rows at 50 us (27 ms), and
-// the refresh's phases (hw/level_frames.h), tuned on that panel, move a
-// pixel about as far. The gap between rows, the rows before the first, and
-// the order of a byte's pixels are the ED047TC1's, for first light to check.
+// about as long as a frame of the ED047TC1's 540 rows at 50 us (27 ms). One
+// frame toward white makes a black pixel dark gray, and two make it light
+// gray, as measured on the E-Ink 4 Plus (docs/metalio4plus.md, The grays).
+// The gap between rows, the rows before the first, and the order of a byte's
+// pixels are the ED047TC1's.
 inline constexpr S3PanelShape kE0470a14af{.width = 1216,
                                           .rows = 684,
                                           .rowPadding = 10,
                                           .clockHz = 20'000'000,
                                           .timing = {.rowUs = 40, .gapUs = 2, .rowsBeforeFirst = 4},
+                                          .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2},
                                           .order = PixelOrder::kFirstHighest};
 
 // VCOM in millivolts below 0, as the build sets it

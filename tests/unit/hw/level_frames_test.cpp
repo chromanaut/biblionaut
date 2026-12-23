@@ -114,68 +114,96 @@ TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem
   EXPECT_EQ(codes[0], DriveByte(Drive::kNone));
 }
 
-// The T5's panel as first light found it, in eighths of the way from black to
-// white. Four frames move a pixel from white to black, two eighths a frame, and
-// eight frames move it from black to white, an eighth a frame. A pixel driven
-// past either end goes no further. The grays are a black pixel driven two
-// frames toward white, and one driven four.
-constexpr std::array<int, 4> kAt = {0, 2, 4, 8};
+// The frame counts of the panels that the firmware drives: the T5's and the
+// PaperS3's, and one that moves toward white in fewer frames.
+constexpr LevelFrameCounts kSlowToWhite{.toBlack = 4, .darkGray = 2, .lightGray = 4};
+constexpr LevelFrameCounts kFastToWhite{.toBlack = 4, .darkGray = 1, .lightGray = 2};
 
-int Driven(int at, Drive drive) {
-  switch (drive) {
-    case Drive::kBlack:
-      return std::max(0, at - 2);
-    case Drive::kWhite:
-      return std::min(8, at + 1);
-    case Drive::kNone:
-      break;
+constexpr std::array<core::RefreshMode, 3> kModes = {core::RefreshMode::kFast, core::RefreshMode::kHalf,
+                                                     core::RefreshMode::kFull};
+
+// A panel with `counts`. A frame toward white moves a pixel one step, and
+// white is as many steps from black as a fast refresh drives a black pixel
+// toward it. A frame toward black moves a pixel as many steps as take it from
+// white to black in `counts.toBlack` frames. A pixel driven past either end
+// goes no further.
+class ModelPanel {
+ public:
+  explicit ModelPanel(const LevelFrameCounts& counts) : counts_(counts) {}
+
+  // Where a pixel at `level` is, in steps from black.
+  int At(std::uint32_t level) const {
+    const std::array<int, 4> at = {0, counts_.darkGray, counts_.lightGray, White()};
+    return at.at(level);
   }
-  return at;
-}
 
-// Where a pixel that starts at level `from` ends after `mode`'s phases, and how
-// many frames drove it.
-std::pair<int, int> After(core::RefreshMode mode, std::uint32_t from, std::uint32_t to) {
-  int at = kAt.at(from);
-  int driven = 0;
-  for (const LevelPhase& phase : LevelPhasesFor(mode)) {
-    for (std::uint16_t frame = 0; frame < phase.frames; ++frame) {
-      const Drive drive = phase.table.At(from, to);
-      at = Driven(at, drive);
-      driven += drive != Drive::kNone ? 1 : 0;
+  // Where a pixel that starts at level `from` ends after `mode`'s phases, and
+  // how many frames drove it.
+  std::pair<int, int> After(core::RefreshMode mode, std::uint32_t from, std::uint32_t to) const {
+    int at = At(from);
+    int driven = 0;
+    const LevelPhases phases = LevelPhasesFor(mode, counts_);
+    for (const LevelPhase& phase : phases.All()) {
+      for (std::uint16_t frame = 0; frame < phase.frames; ++frame) {
+        const Drive drive = phase.table.At(from, to);
+        at = Driven(at, drive);
+        driven += drive != Drive::kNone ? 1 : 0;
+      }
     }
+    return {at, driven};
   }
-  return {at, driven};
-}
+
+ private:
+  int White() const { return counts_.toBlack + counts_.lightGray; }
+
+  int Driven(int at, Drive drive) const {
+    switch (drive) {
+      case Drive::kBlack:
+        return std::max(0, at - ((White() + counts_.toBlack - 1) / counts_.toBlack));
+      case Drive::kWhite:
+        return std::min(White(), at + 1);
+      case Drive::kNone:
+        break;
+    }
+    return at;
+  }
+
+  LevelFrameCounts counts_;
+};
 
 TEST(LevelFrames, EveryRefreshMovesAPixelFromAnyLevelToAnyOtherAndAFastOneDrivesNoUnchangedPixel) {
-  for (const core::RefreshMode mode : {core::RefreshMode::kFast, core::RefreshMode::kHalf, core::RefreshMode::kFull}) {
-    for (std::uint32_t from = 0; from < 4; ++from) {
-      for (std::uint32_t to = 0; to < 4; ++to) {
-        const auto [at, driven] = After(mode, from, to);
-        EXPECT_EQ(at, kAt.at(to)) << "refresh " << int{std::to_underlying(mode)} << ", " << from << " to " << to;
-        if (mode == core::RefreshMode::kFast && from == to) {
-          EXPECT_EQ(driven, 0) << from;
+  for (const LevelFrameCounts& counts : {kSlowToWhite, kFastToWhite}) {
+    const ModelPanel panel(counts);
+    for (const core::RefreshMode mode : kModes) {
+      for (std::uint32_t from = 0; from < 4; ++from) {
+        for (std::uint32_t to = 0; to < 4; ++to) {
+          const auto [at, driven] = panel.After(mode, from, to);
+          EXPECT_EQ(at, panel.At(to)) << "dark gray in " << counts.darkGray << ", refresh "
+                                      << int{std::to_underlying(mode)} << ", " << from << " to " << to;
+          if (mode == core::RefreshMode::kFast && from == to) {
+            EXPECT_EQ(driven, 0) << from;
+          }
         }
       }
     }
   }
 }
 
-TEST(LevelFrames, AFastRefreshTakesEightFramesAHalfSixteenAndAFullTwentyEight) {
-  const auto frames = [](core::RefreshMode mode) {
+TEST(LevelFrames, ARefreshTakesAsManyFramesAsThePanelsCountsAdd) {
+  const auto frames = [](core::RefreshMode mode, const LevelFrameCounts& counts) {
+    const LevelPhases phases = LevelPhasesFor(mode, counts);
     int count = 0;
-    for (const LevelPhase& phase : LevelPhasesFor(mode)) {
+    for (const LevelPhase& phase : phases.All()) {
       count += phase.frames;
     }
     return count;
   };
-  // The fast refresh and the gray pass were eight frames and four, the half
-  // twelve and four, the full twenty-four and four, each with the voltages
-  // up and down between.
-  EXPECT_EQ(frames(core::RefreshMode::kFast), 8);
-  EXPECT_EQ(frames(core::RefreshMode::kHalf), 16);
-  EXPECT_EQ(frames(core::RefreshMode::kFull), 28);
+  EXPECT_EQ(frames(core::RefreshMode::kFast, kSlowToWhite), 8);
+  EXPECT_EQ(frames(core::RefreshMode::kHalf, kSlowToWhite), 16);
+  EXPECT_EQ(frames(core::RefreshMode::kFull, kSlowToWhite), 28);
+  EXPECT_EQ(frames(core::RefreshMode::kFast, kFastToWhite), 6);
+  EXPECT_EQ(frames(core::RefreshMode::kHalf, kFastToWhite), 14);
+  EXPECT_EQ(frames(core::RefreshMode::kFull, kFastToWhite), 26);
 }
 
 }  // namespace

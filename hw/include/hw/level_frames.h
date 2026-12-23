@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 #include "core/display.h"
@@ -99,25 +100,49 @@ class LevelFrameRows final : public FrameRows {
   std::uint8_t flatByte_ = 0;
 };
 
-// The refreshes of the T5's panel, the ED047TC1, in four levels, with the
-// frame counts that its first light and its gray pass found (docs/t5.md).
-// Four frames of 50 us move a pixel from white to black, and eight move it
-// from black to white. A gray is a black pixel driven toward white for two
-// frames (dark) or four (light). These counts are a first guess at a third
-// and two thirds of the way, and the project has yet to settle them by eye
-// on the panel. Every refresh ends each pixel at its new level from any old
-// one, on the assumption that driving a pixel toward black or white for
-// longer than it needs to get there leaves it there.
+// How many frames take a pixel of a panel to each level. Panels differ in how
+// far a frame moves a pixel, so each panel's shape (s3panel/panel_bus.h) has
+// its own counts, and says where they come from.
+struct LevelFrameCounts {
+  std::uint16_t toBlack = 0;    // From white to black.
+  std::uint16_t darkGray = 0;   // From black toward white, to dark gray.
+  std::uint16_t lightGray = 0;  // From black toward white, to light gray: more than to dark gray.
+};
+
+// The phases of one refresh, in order.
+class LevelPhases {
+ public:
+  constexpr LevelPhases(std::initializer_list<LevelPhase> phases) noexcept {
+    for (const LevelPhase& phase : phases) {
+      if (count_ < phases_.size()) {
+        phases_.at(count_) = phase;
+        ++count_;
+      }
+    }
+  }
+
+  constexpr std::span<const LevelPhase> All() const noexcept { return std::span(phases_).first(count_); }
+
+ private:
+  std::array<LevelPhase, 5> phases_{};
+  std::size_t count_ = 0;
+};
+
+// The refreshes of a panel in four levels, with the panel's own frame counts.
+// Every refresh ends each pixel at its new level from any old one, on the
+// assumption that driving a pixel toward black or white for longer than it
+// needs to get there leaves it there.
 //
-// Fast: drives only the pixels whose level changes. Four frames drive those
-// becoming black or gray toward black, and those becoming white toward
-// white. Two frames drive those becoming white or either gray toward white,
-// and two more drive those becoming white or light gray.
+// Fast: drives only the pixels whose level changes. `toBlack` frames drive
+// those becoming black or gray toward black, and those becoming white toward
+// white. Then `darkGray` frames drive those becoming white or either gray
+// toward white, and the rest of `lightGray` frames drive those becoming
+// white or light gray.
 //
 // Half and full: drive every pixel toward black and then toward white, for
 // four frames each (half) or ten each (full), which leaves no trace of the
-// previous picture. Then four frames drive those becoming black or gray
+// previous picture. Then `toBlack` frames drive those becoming black or gray
 // toward black, and the grays' frames drive the grays toward white.
-std::span<const LevelPhase> LevelPhasesFor(core::RefreshMode mode) noexcept;
+LevelPhases LevelPhasesFor(core::RefreshMode mode, const LevelFrameCounts& counts) noexcept;
 
 }  // namespace bn::hw

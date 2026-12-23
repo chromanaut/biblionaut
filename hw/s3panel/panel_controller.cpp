@@ -173,7 +173,7 @@ S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mo
   // gate clock high past a row's time (docs/t5.md).
   const bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
   if (sent) {
-    result.lateRows = SendPhases(LevelPhasesFor(mode));
+    result.lateRows = SendPhases(LevelPhasesFor(mode, shape_.frames).All());
   }
   supply_.StopDriving();
   bus_.Stop();

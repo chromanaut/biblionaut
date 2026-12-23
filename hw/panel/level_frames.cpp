@@ -29,12 +29,6 @@ constexpr LevelTable TableOf(Rule rule) noexcept {
   return table;
 }
 
-// How many frames of 50 us move a pixel from white to black, and how many
-// from black toward white make each gray.
-constexpr std::uint16_t kToBlackFrames = 4;
-constexpr std::uint16_t kDarkGrayFrames = 2;
-constexpr std::uint16_t kLightGrayFrames = 4;
-
 constexpr bool Gray(std::uint32_t level) noexcept { return level == kDarkGrayLevel || level == kLightGrayLevel; }
 
 // Every pixel toward black, or toward white.
@@ -66,19 +60,10 @@ constexpr LevelTable kChangesToLightUp = TableOf([](std::uint32_t from, std::uin
   return from != to && (to == kLightGrayLevel || to == kWhiteLevel) ? Drive::kWhite : Drive::kNone;
 });
 
-constexpr std::array<LevelPhase, 3> kFastPhases = {{{kChangesTowardBlackOrWhite, kToBlackFrames},
-                                                    {kChangesUp, kDarkGrayFrames},
-                                                    {kChangesToLightUp, kLightGrayFrames - kDarkGrayFrames}}};
-constexpr std::array<LevelPhase, 5> kHalfPhases = {{{kAllBlack, 4},
-                                                    {kAllWhite, 4},
-                                                    {kTowardBlackOrWhite, kToBlackFrames},
-                                                    {kGraysUp, kDarkGrayFrames},
-                                                    {kLightGraysUp, kLightGrayFrames - kDarkGrayFrames}}};
-constexpr std::array<LevelPhase, 5> kFullPhases = {{{kAllBlack, 10},
-                                                    {kAllWhite, 10},
-                                                    {kTowardBlackOrWhite, kToBlackFrames},
-                                                    {kGraysUp, kDarkGrayFrames},
-                                                    {kLightGraysUp, kLightGrayFrames - kDarkGrayFrames}}};
+// How many frames a half refresh and a full one drive every pixel toward
+// black, and then toward white.
+constexpr std::uint16_t kHalfClearFrames = 4;
+constexpr std::uint16_t kFullClearFrames = 10;
 
 }  // namespace
 
@@ -147,16 +132,20 @@ void LevelFrameRows::Row(std::uint16_t row, std::span<std::uint8_t> codes) noexc
   }
 }
 
-std::span<const LevelPhase> LevelPhasesFor(core::RefreshMode mode) noexcept {
-  switch (mode) {
-    case core::RefreshMode::kFast:
-      return kFastPhases;
-    case core::RefreshMode::kHalf:
-      return kHalfPhases;
-    case core::RefreshMode::kFull:
-      break;
+LevelPhases LevelPhasesFor(core::RefreshMode mode, const LevelFrameCounts& counts) noexcept {
+  const auto lightAfterDark =
+      static_cast<std::uint16_t>(counts.lightGray > counts.darkGray ? counts.lightGray - counts.darkGray : 0);
+  if (mode == core::RefreshMode::kFast) {
+    return {{kChangesTowardBlackOrWhite, counts.toBlack},
+            {kChangesUp, counts.darkGray},
+            {kChangesToLightUp, lightAfterDark}};
   }
-  return kFullPhases;
+  const std::uint16_t clear = mode == core::RefreshMode::kHalf ? kHalfClearFrames : kFullClearFrames;
+  return {{kAllBlack, clear},
+          {kAllWhite, clear},
+          {kTowardBlackOrWhite, counts.toBlack},
+          {kGraysUp, counts.darkGray},
+          {kLightGraysUp, lightAfterDark}};
 }
 
 }  // namespace bn::hw

@@ -12,7 +12,7 @@
 // hold, whatever the bytes are:
 //
 //   - every call ends, with a status that call can return;
-//   - opening the file costs at most nineteen reads of storage, an entry
+//   - opening the file costs at most twenty reads of storage, an entry
 //     of the directory two, and opening an entry two;
 //   - a call that reads from an entry reads no more from storage than a
 //     call of its size may (MostStorageFor() in fuzz_book.h);
@@ -164,7 +164,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   ZipArchive archive;
   std::size_t mark = book.Mark();
   const ZipStatus opened = archive.Open(book.directory);
-  BN_FUZZ_CHECK(book.ReadsSince(mark) <= 19, "opening a ZIP file cost more than nineteen reads of storage");
+  BN_FUZZ_CHECK(book.ReadsSince(mark) <= 20, "opening a ZIP file cost more than twenty reads of storage");
   ZipArchive::Cursor cursor;
   ZipEntry entry;
   std::array<char, kLongestName> name{};

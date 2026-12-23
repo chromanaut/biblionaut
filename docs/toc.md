@@ -29,7 +29,12 @@ The package reader finds the file, and `TocReader` reads it.
   The text of any element inside a link (italics, a line break) is part of the label.
   `TocReader` truncates a label longer than 256 bytes at a character boundary and marks it as truncated.
 - **In pieces.**
-  The caller calls `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that the caller can read a long table of contents a little in each turn.
+  The caller calls `Begin()` and then `Step()`, which reads at most 1 KB of the file each time, so that the caller can read a long table of contents a little in each turn.
+  To look a link up, the package compares it with every file that its manifest lists.
+  A step makes at most as many of these comparisons as a step of the package reader makes (`Package::kComparesPerStep`, 16,384), in whatever order the table names the files.
+  `TocReader` therefore limits the tags that the parser reports in a step to 16,384 divided by the number of files in the manifest, and to one tag where the manifest lists more files than that ([XML](xml.md)).
+  A step that reaches the limit ends partway through its kilobyte, and the next step continues there and reads nothing.
+  A kilobyte of the tables in `corpus/` holds at most 55 tags, so a table like those reaches the limit only in a book of about 300 files or more.
   Or the caller calls `Read()` to read all of it at once.
   One `TocReader` can read one table after another, and it reads each as if it were the first: it keeps nothing from one reading for the next.
 - **Speed**: on an X4, reading the table of contents took 4 to 159 ms a book, with a median of 18 ms, for tables of 1 to 385 entries (measured on the device).
@@ -85,4 +90,5 @@ A device's book check reports the same checksum for the same book.
 If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 
 The unit tests check what `TocReader` reports for tables of contents written for them, of both kinds, for one with every bit flipped, and for one truncated at every possible length.
+They also hold each step to its bound on comparisons, for a table that is dense with links in a book whose manifest lists 3,000 files.
 The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser (`tests/e2e/reference/package.py`): every entry must agree.

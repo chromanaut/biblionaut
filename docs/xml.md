@@ -18,7 +18,7 @@
   Pauses therefore change when expat allocates, so when a document needs nearly all of the parser's memory, a limit can change whether and where the parser runs out.
   Up to that place, the handler receives the same calls.
   Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
-  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)).
+  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)), and the table of contents reader sets one that depends on the number of files in the book ([The table of contents](toc.md)).
   No other caller sets one.
 - **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
   Neither the parser nor expat allocates anything from the general heap.
@@ -27,6 +27,8 @@
   The [book importer](book-importer.md) uses this space to read picture sizes when the book's paths fill the usual space.
   That heap checks every piece that expat frees or resizes by walking its own records to that piece.
   So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
+  The heap also keeps each piece's size in two places, in the piece's own record and in the record of the piece after it, and follows a size only where both agree.
+  So if the library writes past the end of a piece and changes one of the two sizes, the heap treats the piece of that size as in use, and never hands it out, until the parser begins the next document.
   A check walks past 17 pieces on average.
   Expat frees or resizes a piece, at a cost of one check, about once in every 12 to 25 things the parser reports.
   On the desktop, the checks cost under 1% of the parser's time.

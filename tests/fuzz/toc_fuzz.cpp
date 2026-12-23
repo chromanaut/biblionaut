@@ -11,6 +11,8 @@
 //                          second, third, tenth or hundredth entry; 0 and
 //                          the rest, never
 //   byte 1   bit 0:        how much memory the XML parser has
+//            bits 1 to 3:  all set, the package lists a thousand files more,
+//                          which the ZIP file lacks
 //
 //   then, for a book with one table: the file, to the end. For a book with
 //   both: 2 bytes, the length of the nav, low byte first; the nav; and the
@@ -22,7 +24,9 @@
 //
 //   - the reading ends with a status it can return, never "unreadable",
 //     since the ZIP file is sound;
-//   - no step reads more from storage than a step may (five blocks);
+//   - no step reads more from storage than a step may (five blocks), or
+//     passes on more links than it may compare with the manifest's files
+//     (Package::kComparesPerStep);
 //   - each entry's label consists of whole characters, is at most kMaxLabel
 //     bytes long, and holds no line end, tab or two spaces in a row and no
 //     space at either end. The entry's fragment is at most kMaxFragment
@@ -70,10 +74,13 @@ constexpr std::string_view kContainer =
     R"(<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>)"
     R"(</container>)";
 
+// How many files more the package of a book of many files lists.
+constexpr int kManyFiles = 1000;
+
 // The package of the book the target makes: four documents, the last of
-// them outside the linear reading order, and whichever tables of contents
-// the book has.
-std::string PackageFile(bool hasNav, bool hasNcx) {
+// them outside the linear reading order, whichever tables of contents the
+// book has, and `more` files that the book lacks.
+std::string PackageFile(bool hasNav, bool hasNcx, int more) {
   std::string text = R"(<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">)"
                      R"(<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A made book</dc:title>)"
                      R"(</metadata><manifest>)";
@@ -86,8 +93,12 @@ std::string PackageFile(bool hasNav, bool hasNcx) {
   text += R"(<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>)"
           R"(<item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>)"
           R"(<item id="c3" href="ch%203.xhtml" media-type="application/xhtml+xml"/>)"
-          R"(<item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>)"
-          R"(</manifest><spine toc="ncx"><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/>)"
+          R"(<item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>)";
+  for (int i = 0; i < more; ++i) {
+    const std::string name = "f" + std::to_string(i);
+    text.append(R"(<item id=")").append(name).append(R"(" href=")").append(name).append(R"("/>)");
+  }
+  text += R"(</manifest><spine toc="ncx"><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/>)"
           R"(<itemref idref="n" linear="no"/></spine></package>)";
   return text;
 }
@@ -112,6 +123,9 @@ class Listener final : public bn::epub::TocHandler {
     BN_FUZZ_CHECK(entry.document != Package::kNotInSpine || entry.fragment.empty(),
                   "an entry points at a place within no document");
     ++entries;
+    if (entry.document != Package::kNotInSpine) {
+      ++linked;
+    }
     // A digest of the entries, to compare one reading with another.
     digest = (digest * 31) + bn::fuzz::Touch(label) + (entry.depth * 7U) + static_cast<std::uint32_t>(entry.document);
     if (entries == stopAfter_) {
@@ -122,6 +136,7 @@ class Listener final : public bn::epub::TocHandler {
   }
 
   std::uint32_t entries = 0;
+  std::uint32_t linked = 0;  // The entries that point at a document.
   std::uint32_t digest = 0;
   bool stopped = false;
 
@@ -131,13 +146,14 @@ class Listener final : public bn::epub::TocHandler {
 };
 
 struct Reading {
-  Reading(std::span<const std::uint8_t> file, std::size_t parserBytes) : book(file), parserMemory(parserBytes, 0xEE) {}
+  Reading(std::span<const std::uint8_t> file, std::size_t parserBytes, std::size_t packageBytes)
+      : book(file), parserMemory(parserBytes, 0xEE), packageMemory(packageBytes, 0xEE) {}
 
   bn::fuzz::Book book;
   bn::epub::ZipArchive archive;
   std::vector<std::uint8_t> parserMemory;
   bn::epub::XmlParser xml{parserMemory};
-  std::vector<std::uint8_t> packageMemory = std::vector<std::uint8_t>(4096, 0xEE);
+  std::vector<std::uint8_t> packageMemory;
   Package package{packageMemory};
   TocReader toc;
 };
@@ -150,8 +166,14 @@ TocStatus ReadToc(Reading& reading, Listener& listener, TocKind kind, std::size_
   std::size_t steps = 0;
   while (more) {
     const std::size_t mark = reading.book.Mark();
+    const std::uint32_t linkedBefore = listener.linked;
     more = reading.toc.Step();
     ++steps;
+    // TocReader compares a link with every file of the manifest. The step
+    // before this one can have looked up the first link that this one passes on.
+    const std::uint32_t linked = listener.linked - linkedBefore;
+    BN_FUZZ_CHECK(linked <= 1 || (linked - 1) * reading.package.ManifestItems() <= Package::kComparesPerStep,
+                  "one step of reading a table of contents looked up more links than a step may");
     BN_FUZZ_CHECK(reading.book.BytesSince(mark) <= bn::fuzz::kMostStorageForAStep,
                   "one step of reading a table of contents read more from storage than a step may");
     BN_FUZZ_CHECK(steps <= 2048 * (bookBytes + 64), "the reading of a table of contents does not end");
@@ -171,11 +193,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool hasNav = tables != 1;
   const bool hasNcx = tables != 0;
   const TocKind kind = kKinds[(choices >> 2U) & 3U];
+  const bool manyFiles = (moreChoices & 0xEU) == 0xEU;
 
   std::vector<bn::fuzz::BookFile> files;
   files.emplace_back("mimetype", bn::fuzz::BytesOfText("application/epub+zip"));
   files.emplace_back("META-INF/container.xml", bn::fuzz::BytesOfText(kContainer));
-  files.emplace_back("OEBPS/content.opf", bn::fuzz::BytesOfText(PackageFile(hasNav, hasNcx)));
+  files.emplace_back("OEBPS/content.opf",
+                     bn::fuzz::BytesOfText(PackageFile(hasNav, hasNcx, manyFiles ? kManyFiles : 0)));
   if (hasNav) {
     const std::span<const std::uint8_t> nav = hasNcx ? input.Take(input.Number16()) : input.Rest();
     files.emplace_back("OEBPS/nav.xhtml", std::vector<std::uint8_t>(nav.begin(), nav.end()));
@@ -190,7 +214,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const std::vector<std::uint8_t> file = bn::fuzz::MakeBook(files, (choices & 0x10U) != 0, false, false);
 
-  Reading reading(file, kParserMemoryBytes[moreChoices & 1U]);
+  Reading reading(file, kParserMemoryBytes[moreChoices & 1U], manyFiles ? 20'480 : 4096);
   const bool opened = reading.archive.Open(reading.book.directory) == bn::epub::ZipStatus::kOk &&
                       reading.package.Read(reading.archive, reading.book.entries, reading.book.reader, reading.xml) ==
                           PackageStatus::kOk &&

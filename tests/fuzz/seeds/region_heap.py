@@ -39,3 +39,15 @@ def make() -> None:
     seed("no-block", 7, 0, some([0, 2, 4], 6))
     seed("everything-taken-back", 0, 0, some([0, 0, 1, 2], 20) + [(6, 0)] + some([0, 3, 4, 5], 20))
     seed("the-largest-block", 4, 0, some([0, 0, 1, 3], 60))
+
+    # Records that something overwrites. In the first, the request with byte
+    # 14 writes text over the size of the second of three pieces, and then the
+    # target makes the first piece larger, frees it, and allocates again. In the
+    # second, the request writes 8 over the third piece's record of the size of
+    # the piece before it, a piece that the target has freed, and then the target
+    # frees the third.
+    seed("a-size-overwritten", 1, 0,
+         [(0, 40), (0, 40), (0, 40), (14, 1 + 3 * (0x61 << 4 | 2 << 2)), (3, 0x0064), (2, 0), (0, 40), (0, 40)])
+    seed("a-size-of-the-piece-before-overwritten", 1, 0,
+         [(0, 40), (0, 40), (0, 40), (2, 1), (14, 1 + 2 * (1 << 4 | 1)), (2, 1), (0, 100), (0, 40)])
+    seed("with-overwritten-records", 0, 0, some([0, 0, 0, 1, 2, 3, 3, 4, 14], 80) + [(6, 0)] + some([0, 2, 3, 14], 40))

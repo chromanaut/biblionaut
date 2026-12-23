@@ -47,10 +47,10 @@ bool MayBeHeader([[maybe_unused]] const std::uint8_t* at) noexcept {
 constexpr std::uint32_t SizeOf(std::uint32_t field) noexcept { return field & ~kInUse; }
 constexpr bool IsInUse(std::uint32_t field) noexcept { return (field & kInUse) != 0; }
 
-// Whether a walk along the pieces may take `size` as the size of a piece with
-// `left` bytes of the region from its start. An overwritten record fails
-// this: a size of zero would keep the walk at the piece forever, a size that
-// is not a whole number of units would lead it to a header that ends past the
+// Whether the heap may take `size` as the size of a piece with `left` bytes of
+// the region from its start. An overwritten record can fail this. A size of
+// zero would keep a walk along the pieces at the piece forever, a size that is
+// not a whole number of units would lead it to a header that ends past the
 // region, and a larger one would lead it out of the region.
 constexpr bool IsPieceSize(std::uint32_t size, std::uint32_t left) noexcept {
   return size >= kSmallestPiece && size % RegionHeap::kAlignment == 0 && size <= left;
@@ -100,6 +100,23 @@ void RegionHeap::Write(std::uint32_t offset, Header header) noexcept {
   std::memcpy(base_ + offset, &header, sizeof(header));
 }
 
+// Inline, as FreeBytesAt() is, so that the checks add a few instructions to a
+// request and no calls.
+inline bool RegionHeap::IsConfirmed(std::uint32_t offset, std::uint32_t size) const noexcept {
+  const std::uint32_t after = offset + size;
+  return after == capacity_ || (MayBeHeader(base_ + after) && Read(after).previous == size);
+}
+
+inline std::uint32_t RegionHeap::FreeBytesAt(std::uint32_t offset) const noexcept {
+  if (offset == capacity_ || !MayBeHeader(base_ + offset)) {
+    return 0;
+  }
+  // The mark of a piece in use is the lowest bit of the field, so a field with
+  // the mark is not a whole number of units.
+  const std::uint32_t size = Read(offset).size;
+  return IsPieceSize(size, capacity_ - offset) && IsConfirmed(offset, size) ? size : 0;
+}
+
 void RegionHeap::NoteUsed(std::size_t used) noexcept {
   used_ = used;
   highWater_ = std::max(highWater_, used_);
@@ -140,7 +157,9 @@ void* RegionHeap::Allocate(std::size_t size) noexcept {
   }
   const std::size_t rounded = std::max<std::size_t>(kAlignment, (size + kAlignment - 1) / kAlignment * kAlignment);
   const auto needed = static_cast<std::uint32_t>(rounded + kOverhead);
-  for (std::uint32_t offset = 0; offset < capacity_;) {
+  std::uint32_t offset = 0;
+  std::uint32_t found = 0;  // The size of the first free piece that is big enough.
+  while (offset < capacity_) {
     if (!MayBeHeader(base_ + offset)) {
       break;  // The region is no longer a valid heap; IsConsistent() reports this.
     }
@@ -150,16 +169,21 @@ void* RegionHeap::Allocate(std::size_t size) noexcept {
       break;  // An overwritten record.
     }
     if (!IsInUse(header.size) && pieceSize >= needed) {
-      Take(offset, needed);
-      NoteUsed(used_ + SizeOf(Read(offset).size));
-      ++livePieces_;
-      Unguard(base_ + offset + kHeaderBytes, size);
-      return base_ + offset + kHeaderBytes;
+      found = pieceSize;
+      break;
     }
     offset += pieceSize;
   }
-  ++failureCount_;
-  return nullptr;
+  // Where the piece's record is overwritten, the piece may be in use.
+  if (found == 0 || !IsConfirmed(offset, found)) {
+    ++failureCount_;
+    return nullptr;
+  }
+  Take(offset, needed);
+  NoteUsed(used_ + SizeOf(Read(offset).size));
+  ++livePieces_;
+  Unguard(base_ + offset + kHeaderBytes, size);
+  return base_ + offset + kHeaderBytes;
 }
 
 std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
@@ -204,7 +228,7 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
   }
   const Header header = Read(offset);
   const std::uint32_t size = SizeOf(header.size);
-  if (!IsInUse(header.size) || size < kSmallestPiece || size % kAlignment != 0 || size > capacity_ - offset) {
+  if (!IsInUse(header.size) || !IsPieceSize(size, capacity_ - offset) || !IsConfirmed(offset, size)) {
     return kNowhere;
   }
   return offset;
@@ -223,18 +247,15 @@ void RegionHeap::Free(void* piece) noexcept {
   std::uint32_t size = SizeOf(header.size);
   used_ -= size;
   --livePieces_;
-  // Join the free space after it, and then the free space before it.
-  if (offset + size < capacity_) {
-    const Header next = Read(offset + size);
-    if (!IsInUse(next.size)) {
-      size += SizeOf(next.size);
-    }
-  }
-  if (header.previous != 0) {
+  // Join the free space after it, and then the free space before it. The first
+  // piece records 0 for the piece before it, which is not a piece's size.
+  size += FreeBytesAt(offset + size);
+  if (IsPieceSize(header.previous, offset) && MayBeHeader(base_ + (offset - header.previous))) {
     const Header before = Read(offset - header.previous);
-    if (!IsInUse(before.size)) {
-      offset -= header.previous;
-      size += SizeOf(before.size);
+    // Both records must hold the same size, without the mark of a piece in use.
+    if (before.size == header.previous) {
+      offset -= before.size;
+      size += before.size;
       header.previous = before.previous;
     }
   }
@@ -264,13 +285,7 @@ void* RegionHeap::Resize(void* piece, std::size_t size) noexcept {
   auto* bytes = static_cast<std::uint8_t*>(piece);
 
   // Room to grow where it is, if the space after it is free.
-  std::uint32_t available = current;
-  if (offset + current < capacity_) {
-    const Header next = Read(offset + current);
-    if (!IsInUse(next.size)) {
-      available += SizeOf(next.size);
-    }
-  }
+  const std::uint32_t available = current + FreeBytesAt(offset + current);
   if (needed <= available) {
     // The piece stays in place. Absorb the free space after it, if there is
     // any, and free whatever is then left over.
@@ -311,7 +326,7 @@ std::size_t RegionHeap::LargestFree() const noexcept {
     if (!IsPieceSize(size, capacity_ - offset)) {
       break;  // An overwritten record.
     }
-    if (!IsInUse(header.size)) {
+    if (!IsInUse(header.size) && IsConfirmed(offset, size)) {
       largest = std::max(largest, size);
     }
     offset += size;

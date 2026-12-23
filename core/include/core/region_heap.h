@@ -41,6 +41,14 @@ namespace bn::core {
 // reset, or pointing into the middle of something) in every build, and the
 // mistake cannot make the heap allocate memory it does not have.
 //
+// Each piece's size is in its own record and in the record of the piece after
+// it. The heap allocates, frees, resizes or merges a piece only where the two
+// agree. So where a library writes past the end of its piece, or before the
+// start of it, and changes one of the two sizes, the heap treats the piece of
+// that size as in use until the next reset, and still writes nothing outside
+// the region. It cannot detect every such write: one that changes only the mark
+// that a piece is in use, for example, leaves both sizes as they were.
+//
 // The counters let the caller check the chosen size: HighWater() reports
 // how close the heap's user came to the limit, and FailureCount() whether
 // the heap ever rejected a request.
@@ -76,13 +84,17 @@ class RegionHeap {
   // Allocates `size` bytes, or returns nullptr if they do not fit anywhere.
   // A request for 0 bytes still returns a piece, of the smallest size.
   // Where something has overwritten a piece's record, it searches no
-  // further than that piece, and returns nullptr if nothing before it fits.
+  // further than the first piece whose size is one that no piece there can
+  // have, or the first free piece that is big enough but whose size the two
+  // records do not agree on, and returns nullptr if nothing before it fits.
   [[nodiscard]] void* Allocate(std::size_t size) noexcept;
 
   // Frees a piece. Does nothing for nullptr, or for anything that is not a
   // piece in use (MisuseCount() counts those). The heap cannot distinguish
   // one mistake from correct use: once a freed piece's place has been
-  // allocated again, the old pointer names a piece in use.
+  // allocated again, the old pointer names a piece in use. A piece whose size
+  // is overwritten, in either of the two records that hold it, counts as a
+  // mistake too, and stays in use.
   void Free(void* piece) noexcept;
 
   // Resizes a piece to `size` bytes, keeping its contents up to the shorter
@@ -124,9 +136,15 @@ class RegionHeap {
 
   Header Read(std::uint32_t offset) const noexcept;
   void Write(std::uint32_t offset, Header header) noexcept;
+  // Whether the piece after the one at `offset` records `size` for it too, or
+  // the region ends there. `size` must be a size that a piece there can have.
+  bool IsConfirmed(std::uint32_t offset, std::uint32_t size) const noexcept;
+  // The size of the free piece at `offset`. 0 if the region ends there, if the
+  // piece there is in use, and if its record has been overwritten.
+  std::uint32_t FreeBytesAt(std::uint32_t offset) const noexcept;
   // The offset of the header of the piece that starts at `piece`, or
-  // kNowhere if no piece in use starts there. Found by walking the pieces
-  // from the first.
+  // kNowhere if no piece in use starts there, or its size is not confirmed.
+  // Found by walking the pieces from the first.
   std::uint32_t OffsetOf(const void* piece) const noexcept;
   // Marks the piece at `offset` in use and leaves it exactly `needed` bytes
   // long, making the remainder a free piece if the remainder is big enough

@@ -80,9 +80,26 @@ class Responsiveness(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite["memory_summary"](HEAP, "a4lite")
 
+    def test_only_t5_sleep_accepts_one_announced_software_restart(self):
+        boot = suite["trial_boot"]
+        first = b"ESP-ROM:esp32s3\nBiblionaut test (t5)\n"
+        message = b"T5: still powered after sleep request, restarting\r\n"
+        restart = b"ESP-ROM:esp32s3\nrst:0xc (RTC_SW_CPU_RST)\nBiblionaut test (t5)\n"
+        raw = first + message + restart
+        self.assertEqual(boot(raw, "sleep", "t5"), first)
+        for data in (first, first + restart, first + first + message + restart, raw + restart,
+                     raw.replace(b"RTC_SW_CPU_RST", b"RTCWDT_RTC_RST")):
+            with self.assertRaises(ValueError):
+                boot(data, "sleep", "t5")
+        with self.assertRaises(ValueError):
+            boot(raw, "idle", "t5")
+        with self.assertRaises(ValueError):
+            boot(raw, "sleep", "x4")
+
     def test_fixture_offsets_and_menu_rows_follow_device(self):
         buttons = suite["buttons"]
-        for device, steps, rows in (("x4", 6, 3), ("x3", 6, 3), ("a4", 5, 5), ("a4lite", 5, 3), ("metalio4", 6, 4)):
+        for device, steps, rows in (("x4", 6, 3), ("x3", 6, 3), ("t5", 5, 5),
+                                    ("a4", 5, 5), ("a4lite", 5, 3), ("metalio4", 6, 4)):
             self.assertEqual(buttons("advance", device), [5] * steps)
             self.assertEqual(buttons("boundary", device), [5] * (steps + 1))
             self.assertEqual(buttons("retreat", device), [4] * steps)
@@ -90,6 +107,7 @@ class Responsiveness(unittest.TestCase):
         turns = suite["validate_turns"]
         shown = {"shown_us": 5}
         turns("boundary", "a4lite", [shown, {}, {}, {}, {}, shown], ["2:1+277", "3:0+0"])
+        turns("advance", "t5", [shown, {}, {}, {}, shown], ["2:1+384", "2:29+0"])
         turns("paced", "x3", [shown] * 4, ["2:1+261", "2:0+0"] * 2)
         turns("retreat", "a4", [shown, {}, {}, {}, shown], ["2:14+0", "2:0+0"])
         with self.assertRaises(ValueError):
@@ -160,6 +178,18 @@ class Responsiveness(unittest.TestCase):
         times = suite["reversal"]([], result["actions"][0], result["actions"][-1])
         self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
         self.assertEqual(sum(times.values()), 120)
+
+    def test_t5_power_down_overlaps_preparation_and_can_delay_the_refresh(self):
+        first = dict(ts=0, shown_us=20)
+        last = dict(ts=10, dispatch_us=2, refresh_us=50, panel_us=100)
+        for duration, wait in ((30, 0), (65, 25)):
+            spans = [span(20, "viewer_page", 12), span(20, "panel_power_off", duration),
+                     span(32, "viewer_draw", 28)]
+            times = suite["reversal"](spans, first, last, "t5")
+            self.assertEqual(times["power_off_us"], wait)
+            self.assertEqual(times["panel_us"], 100 - wait)
+            self.assertEqual(times["layout_us"] + times["draw_us"], 40)
+            self.assertEqual(sum(times.values()), 150)
 
     def test_switch_splits_imports_and_keeps_nested_sd_reads_out_of_total(self):
         last = dict(ts=10, dispatch_us=2, refresh_us=70, shown_us=110, panel_us=40)

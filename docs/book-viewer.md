@@ -597,7 +597,10 @@ The trials apply to the X4, X3, Metalio E-Ink 4, A4 and A4 Lite.
 The X3 and A4 controllers copy the displayed image to the old plane and retain it across power-off.
 Their next turn can still use a fast refresh after the wait expires.
 The X4 and Metalio E-Ink 4 swap planes and can need a half refresh after the wait expires.
-Panels driven by `LevelPanel` keep their normal settings in every trial.
+On the T5, `books` and `both` enable fast book selection alone.
+The [T5 trial](x4-responsiveness.md#t5-baseline) left traces of the library on the page, so the default keeps the half refresh.
+Its refresh task powers down after every refresh, so it never waits for a queued turn.
+PaperS3 and Metalio E-Ink 4 Plus keep their normal settings in every trial.
 
 The viewer shows a page on the panel with:
 

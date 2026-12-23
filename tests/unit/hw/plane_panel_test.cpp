@@ -361,9 +361,20 @@ TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
   }
   EXPECT_EQ(RefreshFor("x4", "baseline").turnWaitUs, 0U);
   EXPECT_FALSE(RefreshFor("x4", "baseline").fastBookSelection);
-  for (const auto* device : {"t5", "papers3", "metalio4plus", "unknown"}) {
+  for (const auto* device : {"papers3", "metalio4plus", "unknown"}) {
     EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
     EXPECT_FALSE(RefreshFor(device, "both").fastBookSelection);
+  }
+}
+
+TEST(RefreshPolicy, T5CanTryFastBookSelectionWithoutWaitingForTurns) {
+  EXPECT_FALSE(RefreshFor("t5").fastBookSelection);
+  EXPECT_FALSE(RefreshFor("t5", "baseline").fastBookSelection);
+  EXPECT_FALSE(RefreshFor("t5", "turns").fastBookSelection);
+  EXPECT_TRUE(RefreshFor("t5", "books").fastBookSelection);
+  EXPECT_TRUE(RefreshFor("t5", "both").fastBookSelection);
+  for (const auto* trial : {"baseline", "turns", "books", "both"}) {
+    EXPECT_EQ(RefreshFor("t5", trial).turnWaitUs, 0U);
   }
 }
 

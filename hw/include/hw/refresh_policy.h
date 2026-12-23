@@ -15,8 +15,11 @@ struct RefreshPolicy {
 inline constexpr std::uint64_t kTurnWaitUs = 200'000;
 
 // DeviceFound() names either A4 "eegoreada4" on hardware. The simulator
-// distinguishes the two models. Only panels with planes join these trials.
+// distinguishes the two models. Only panels with planes wait for a queued turn.
 constexpr RefreshPolicy RefreshFor(std::string_view device, std::string_view trial = {}) noexcept {
+  if (device == "t5") {
+    return {.fastBookSelection = trial == "books" || trial == "both"};
+  }
   if (device != "x4" && device != "x3" && device != "metalio4" && device != "eegoreada4" && device != "a4" &&
       device != "a4lite") {
     return {};

@@ -17,7 +17,7 @@ NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover")
 ROM = b"ESP-ROM:"
 # The hardware banner names the shared A4 firmware. The test prompt
 # distinguishes its two menu layouts before any cache command is sent.
-BOARDS = {"x4": "x4", "x3": "x3", "metalio4": "metalio4", "a4": "eegoreada4", "a4lite": "eegoreada4"}
+BOARDS = {"x4": "x4", "x3": "x3", "t5": "t5", "metalio4": "metalio4", "a4": "eegoreada4", "a4lite": "eegoreada4"}
 C3 = ("x4", "x3")
 PROMPT = b"BN-RESP ready"
 
@@ -42,6 +42,19 @@ def identify(data, device):
     policy = {(False, False): "baseline", (True, False): "turns", (False, True): "books", (True, True): "both"}
     return dict(device=device, policy=policy[int(wait) > 0, fast == b"1"], turn_wait_us=int(wait),
                 fast_book_selection=fast == b"1")
+
+
+def trial_boot(data, case, device):
+    # T5PowerPort::Sleep restarts the T5 when USB keeps it powered.
+    # Keep the complete raw capture, but decode just the measured boot.
+    if device == "t5" and case == "sleep":
+        marker = b"T5: still powered after sleep request, restarting"
+        data, found, restart = data.partition(marker)
+        require(found and restart.lstrip(b"\r\n").startswith(ROM) and restart.count(ROM) == 1
+                and b"rst:0xc (RTC_SW_CPU_RST)" in restart and restart.count(b"Biblionaut ") == 1,
+                "missing T5 sleep restart")
+    require(data.rfind(ROM) <= 0 and data.count(b"Biblionaut ") == 1, "unexpected device restart")
+    return data
 
 
 def capture(port, folder, case, state, delay, pressure=False, device="x4"):
@@ -83,8 +96,8 @@ def capture(port, folder, case, state, delay, pressure=False, device="x4"):
             recent = data[max(start, len(data) - len(chunk) - 200):]
             require(b"BN-RESP rejected" not in recent, "test card or request rejected")
             require(b"response: failed" not in recent, "scenario failed on device")
-            # The power path flushes the trace and parks on USB. Wait for
-            # silence, then verify the final sleep span before resetting.
+            # Wait for silence after the power path flushes the trace,
+            # then verify the final sleep span before resetting.
             if case == "sleep" and (done or b"response: start sleep " in recent):
                 done = True
                 deadline = min(limit, time.monotonic() + 3)
@@ -93,8 +106,7 @@ def capture(port, folder, case, state, delay, pressure=False, device="x4"):
                 deadline = time.monotonic() + 1
         require(sent, "no response firmware prompt")
         require(done, "no completion marker")
-        require(data.rfind(ROM) <= start and data[start:].count(b"Biblionaut ") == 1, "unexpected device restart")
-        (folder / "boot.bin").write_bytes(data[start:])
+        (folder / "boot.bin").write_bytes(trial_boot(data[start:], case, device))
 
 
 def decode(tool, folder):
@@ -118,18 +130,20 @@ COVER, TEXT = "1:0+0", "2:0+0"
 PAGES = {
     "x4": ["2:1+204", "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"],
     "x3": ["2:1+261", "2:5+40", "2:10+0", "2:11+0", "2:14+0", "2:25+0"],
+    "t5": ["2:1+384", "2:9+0", "2:11+0", "2:14+0", "2:29+0"],
     "a4": ["2:1+277", "2:6+0", "2:11+0", "2:14+0", "2:25+0"],
 }
 PAGES["metalio4"] = PAGES["x4"]
 PAGES["a4lite"] = PAGES["a4"]
-COVERS = {"x4": "464x640", "metalio4": "464x640", "x3": "504x696", "a4": "487x672", "a4lite": "487x672"}
+COVERS = {"x4": "464x640", "metalio4": "464x640", "x3": "504x696", "t5": "524x723",
+          "a4": "487x672", "a4lite": "487x672"}
 
 
 def buttons(case, device):
     count = len(PAGES[device])
     if case == "switch":
         # Books follows the optional light controls or vibration setting.
-        return [1] + [5] * {"a4": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]
+        return [1] + [5] * {"a4": 5, "t5": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]
     if case == "advance" or case == "boundary":
         return [5] * (count + int(case == "boundary"))
     if case == "retreat":
@@ -230,7 +244,7 @@ def actions(spans):
     return rows
 
 
-def reversal(spans, first, last):
+def reversal(spans, first, last, device="x4"):
     """Partition the final Up through its shown marker, counting each microsecond once."""
     end = last["ts"] + last["refresh_us"]
     cursor = last["ts"] + last["dispatch_us"]
@@ -240,7 +254,17 @@ def reversal(spans, first, last):
                  power_off_us=0, settle_us=0, layout_us=0, draw_us=0, write_us=0,
                  other_us=0, panel_us=last["panel_us"])
     cursor = max(cursor, shown)
-    fields = {"panel_power_off": "power_off_us", "viewer_page": "layout_us", "viewer_draw": "draw_us"}
+    fields = {"viewer_page": "layout_us", "viewer_draw": "draw_us"}
+    if device == "t5":
+        # Power-down runs on the refresh task alongside layout and drawing.
+        # Only the remainder after the next request delays that refresh.
+        wait = sum(e["ts"] + e["dur"] - end for e in spans
+                   if e["name"] == "panel_power_off" and e["ts"] <= end < e["ts"] + e["dur"])
+        require(wait <= times["panel_us"], "power-down outlasted the return refresh")
+        times["power_off_us"] = wait
+        times["panel_us"] -= wait
+    else:
+        fields["panel_power_off"] = "power_off_us"
 
     def classify(e):
         if e["name"] == "picture_pass":
@@ -291,7 +315,7 @@ def book_switch(events, last):
                  draw_us=0, pictures_us=0, write_us=0, other_us=0, panel_us=last["panel_us"])
     partition(spans, start, end, times, classify)
     # The picture header is checked during preparation. Its rows are read
-    # from the card later, while the panel consumes the first plane.
+    # from the card later, while the panel consumes the picture.
     reads = sum(min(end, e["ts"] + e["dur"], p["ts"] + p["dur"]) - e["ts"]
                 for p in spans if classify(p) == "write_us"
                 for e in spans if e["name"] == "sd_read" and p["ts"] <= e["ts"] < p["ts"] + p["dur"])
@@ -432,7 +456,7 @@ def analyze(events, memory, case, state, delay, device="x4"):
     if case in NAVIGATION:
         detail["navigation"] = navigation(events, start, presses)
     if case == "burst":
-        detail["reversal"] = reversal(spans, presses[0], presses[-1])
+        detail["reversal"] = reversal(spans, presses[0], presses[-1], device)
     if case == "switch":
         detail["book_switch"] = book_switch(events, presses[-1])
     if len(presses) > 1:

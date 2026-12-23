@@ -6,6 +6,7 @@
 
 #include "epub/segment.h"
 #include "reader/book_shelf.h"
+#include "reader/contents_places.h"
 #include "reader/page_finder.h"
 #include "reader/page_index.h"
 
@@ -19,6 +20,7 @@ struct SectionPages::Other {
   Stage stage = Stage::kOpen;
   epub::BundleChapter record;
   ChapterPlace cut;
+  std::uint16_t cutIndex = UINT16_MAX;
   WorkspacePtr<ChapterTitles> titles;
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   epub::SegmentReader reader{page};
@@ -79,20 +81,25 @@ bool SectionPages::Pending(std::size_t document) const noexcept {
 
 std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::size_t document,
                                                       std::optional<ChapterTitles::Section> section,
-                                                      const PageCount& count, ChapterPlace first) noexcept {
+                                                      const PageCount& count, ChapterPlace first,
+                                                      std::optional<PaginationKey> key) noexcept {
   if (!section) {
     Interrupt();
     state_ = State::kIdle;
     return std::nullopt;
   }
-  if (state_ == State::kIdle || state_ == State::kFailed || document_ != document || section_ != *section) {
+  if (state_ == State::kIdle || state_ == State::kFailed || document_ != document || section_ != *section ||
+      key_ != key) {
     Interrupt();
     shelf_ = &shelf;
     auto* space = shelf.Workspace();
     workspace_ = space && space->Reserved() ? space : nullptr;
     document_ = document;
     section_ = *section;
+    key_ = key;
     skip_.reset();
+    end_.reset();
+    checked_ = false;
     state_ = State::kLocal;
   }
   const auto number = count.NumberOf(document, first);
@@ -127,23 +134,68 @@ void SectionPages::Keep(std::size_t document, std::size_t pages) noexcept {
                                         .part = Portion(document)};
 }
 
+std::optional<std::size_t> SectionPages::ReadRank(std::uint16_t index, ChapterPlace cut, PaginationKey key,
+                                                  std::size_t pages) const noexcept {
+  ContentsPlaces hints(storage_, *shelf_, false);
+  if (hints.More(index)) {
+    return std::nullopt;
+  }
+  return hints.Rank(cut, key, pages);
+}
+
+void SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPlace cut, PaginationKey key,
+                            std::size_t pages, std::size_t rank) const noexcept {
+  // Only idle replay takes this path. A missing group can wait until a
+  // later visit rather than extending a large cache in one turn.
+  epub::BundleChapter record;
+  auto& bundle = shelf_->Bundle();
+  if (index >= bundle.Book().contents || bundle.ReadChapter(document, record) != epub::BundleStatus::kOk ||
+      cut.block >= record.blocks) {
+    return;
+  }
+  ContentsPlaces hints(storage_, *shelf_, true);
+  if (!hints.More(index)) {
+    const auto identity = ContentsPlaces::Key(bundle, document, record);
+    if (hints.Place(identity, record.blocks) != cut) {
+      hints.Keep(identity, cut);
+    }
+    hints.KeepRank(cut, key, pages, rank);
+    hints.Flush();
+  }
+}
+
 void SectionPages::Local(const PageCount& count) noexcept {
   // The two boundaries may occupy the same sparse slot. Keep the
   // first rank even when replaying the second evicts its starts.
   if (!skip_) {
     skip_ = count.StartsBefore(section_.from);
   }
-  const auto end = section_.until == ChapterPlace{} ? std::optional(count.Pages()) : count.StartsBefore(section_.until);
-  if (!skip_ || !end) {
+  if (!end_) {
+    end_ = section_.until == ChapterPlace{} ? std::optional(count.Pages()) : count.StartsBefore(section_.until);
+  }
+  if (!checked_ && key_) {
+    checked_ = true;
+    const auto lookup = [&](std::uint16_t index, ChapterPlace cut, std::optional<std::size_t>& value) {
+      if (!value) {
+        const auto rank = ReadRank(index, cut, *key_, count.Pages());
+        if (rank && count.AllowsRank(cut, *rank)) {
+          value = rank;
+        }
+      }
+    };
+    lookup(section_.fromEntry, section_.from, skip_);
+    lookup(section_.untilEntry, section_.until, end_);
+  }
+  if (!skip_ || !end_) {
     return;
   }
   replay_.reset();
-  if (*end < *skip_) {
+  if (*end_ < *skip_) {
     Fail();
     return;
   }
   before_ = 0;
-  total_ = *end - *skip_;
+  total_ = *end_ - *skip_;
   cursor_ = section_.first;
   if (section_.first != section_.last) {
     Keep(document_, total_);
@@ -226,6 +278,9 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
       Fail();
       return;
     }
+    if (const auto rank = replay_->StartsBefore(cut); rank && key_) {
+      SaveRank(document_, skip_ ? section_.untilEntry : section_.fromEntry, cut, *key_, count.Pages(), *rank);
+    }
     Local(*replay_);
     return;
   }
@@ -273,6 +328,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
       }
       const ChapterPlace at = part == Part::kSuffix ? ChapterPlace{.block = record.blocks} : ChapterPlace{};
       other_->titles->Begin(bundle, shelf_->File(), cursor_, record, at, false);
+      other_->titles->UsePlaces(storage_, *shelf_);
       other_->stage = Stage::kEdges;
     } else if (other_->reader.BeginOpen(shelf_->File(), record) != epub::SegmentStatus::kOk) {
       Fail();
@@ -291,7 +347,8 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         Fail();
         return;
       }
-      work.cut = *edge;
+      work.cut = edge->place;
+      work.cutIndex = edge->index;
       work.titles.reset();
       if (part == Part::kPrefix && work.cut == ChapterPlace{}) {
         finish(0);
@@ -338,6 +395,11 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         } else if (summary.before) {
           finish(part == Part::kSuffix ? summary.pages - *summary.before : *summary.before);
         } else {
+          if (const auto rank = ReadRank(work.cutIndex, work.cut, work.entry.key, summary.pages);
+              rank && *rank >= summary.least && *rank <= summary.most) {
+            finish(part == Part::kSuffix ? summary.pages - *rank : *rank);
+            return;
+          }
           // The heading falls inside a sparse stretch. Restore only on
           // this path, then replay the missing starts in idle time.
           work.stage = Stage::kRestore;
@@ -377,6 +439,9 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         return;
       }
       if (const auto before = work.layout->count.StartsBefore(work.cut)) {
+        if (work.entry.documents != 0 && work.layout->count.Pages() > PageCount::kMostKept) {
+          SaveRank(cursor_, work.cutIndex, work.cut, work.entry.key, work.layout->count.Pages(), *before);
+        }
         finish(part == Part::kSuffix ? work.layout->count.Pages() - *before : *before);
         return;
       }

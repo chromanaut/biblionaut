@@ -178,6 +178,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Bundle format and creation](docs/bundle.md)
 - [Chapter segments](docs/segment.md)
 - [Contents index](docs/contents-index.md)
+- [Saved contents locations](docs/contents-places.md)
 - [Book shelf and file lookup](docs/book-shelf.md)
 - [Shelf importer](docs/shelf-importer.md)
 - [Foreground imports](docs/foreground-import.md)

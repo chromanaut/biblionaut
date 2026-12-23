@@ -10,6 +10,7 @@
 
 #include "core/endian.h"
 #include "epub/segment.h"
+#include "reader/contents_places.h"
 
 namespace bn::reader {
 
@@ -69,7 +70,16 @@ void ChapterTitles::Begin(epub::Bundle& bundle, core::BlockFile& file, std::size
   state_ = State::kReading;
 }
 
+void ChapterTitles::UsePlaces(core::Storage& storage, const BookShelf& shelf, bool update) noexcept {
+  storage_ = &storage;
+  shelf_ = &shelf;
+  update_ = update;
+}
+
 void ChapterTitles::Forget() noexcept {
+  storage_ = nullptr;
+  shelf_ = nullptr;
+  places_.reset();
   placer_.reset();
   state_ = State::kNone;
   entry_ = 0;
@@ -91,6 +101,9 @@ bool ChapterTitles::Step() noexcept {
     case State::kReading:
       ReadStep();
       break;
+    case State::kLookup:
+      LookupStep();
+      break;
     case State::kOpening:
       OpenStep();
       break;
@@ -101,7 +114,8 @@ bool ChapterTitles::Step() noexcept {
     case State::kFound:
       break;
   }
-  return state_ == State::kReading || state_ == State::kOpening || state_ == State::kPlacing;
+  return state_ == State::kReading || state_ == State::kLookup || state_ == State::kOpening ||
+         state_ == State::kPlacing;
 }
 
 void ChapterTitles::ReadStep() noexcept {
@@ -144,26 +158,10 @@ void ChapterTitles::ReadStep() noexcept {
         Keep(entry);
         continue;
       }
-      if (placer_ == nullptr) {
-        // The first entry with an id: the reader opens the chapter's segment
-        // first, and OpenStep() then searches for the id.
-        placer_ = MakeIn<Placer>(scratch_);
-        if (placer_ != nullptr && placer_->reader.BeginOpen(*file_, record_) == epub::SegmentStatus::kOk) {
-          state_ = State::kOpening;
-          return;
-        }
-        // This entry and every entry after it stay at the chapter's start.
-        placer_.reset();
-        cannotPlace_ = true;
-        Keep(entry);
-        continue;
-      }
-      if (Search()) {
-        state_ = State::kPlacing;
-        return;
-      }
-      Keep(entry);
-    } else if (document < chapter_ && (!hasPrevious_ || document >= previousDocument_)) {
+      state_ = State::kLookup;
+      return;
+    }
+    if (document < chapter_ && (!hasPrevious_ || document >= previousDocument_)) {
       previousHasSeveral_ = hasPrevious_ && document == previousDocument_;
       if (!previousHasSeveral_) {
         previousHasIds_ = false;
@@ -180,6 +178,44 @@ void ChapterTitles::ReadStep() noexcept {
       nextHasStart_ = nextHasStart_ || idBytes == 0;
     }
   }
+}
+
+void ChapterTitles::LookupStep() noexcept {
+  if (!bundle_ || !bundle_->IsOpen()) {
+    Forget();
+    return;
+  }
+  if (storage_ && !places_) {
+    places_ = MakeIn<ContentsPlaces>(scratch_, *storage_, *shelf_, update_);
+    storage_ = nullptr;
+  }
+  if (places_) {
+    if (places_->More(pending_.index)) {
+      return;
+    }
+    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
+    if (const auto place = places_->Place(key_, record_.blocks)) {
+      pending_.place = *place;
+      pending_.placed = true;
+      Keep(pending_);
+      state_ = State::kReading;
+      return;
+    }
+  }
+  if (!placer_) {
+    placer_ = MakeIn<Placer>(scratch_);
+    if (placer_ && placer_->reader.BeginOpen(*file_, record_) == epub::SegmentStatus::kOk) {
+      state_ = State::kOpening;
+      return;
+    }
+    placer_.reset();
+    cannotPlace_ = true;
+  } else if (Search()) {
+    state_ = State::kPlacing;
+    return;
+  }
+  Keep(pending_);
+  state_ = State::kReading;
 }
 
 void ChapterTitles::OpenStep() noexcept {
@@ -219,6 +255,9 @@ void ChapterTitles::PlaceStep() noexcept {
   } else if (found.found) {
     pending_.place = {.block = found.block, .into = found.into};
     pending_.placed = true;
+    if (places_ && !found.atEnd) {
+      places_->Keep(key_, pending_.place);
+    }
   }
   Keep(pending_);
   state_ = State::kReading;
@@ -275,13 +314,14 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
       latest = &after_[i];
     }
   }
-  layout::ChapterPlace out = entry.place;
+  Entry out = entry;
   if (Earlier(entry, *latest)) {
-    out = latest->place;
+    out = *latest;
     *latest = entry;
   }
-  if (!leftOutAfter_ || AtOrBefore(out, firstLeftOut_)) {
-    firstLeftOut_ = out;
+  if (!leftOutAfter_ || AtOrBefore(out.place, firstLeftOut_)) {
+    firstLeftOut_ = out.place;
+    firstLeftOutIndex_ = out.index;
   }
   leftOutAfter_ = true;
 }
@@ -301,6 +341,10 @@ void ChapterTitles::Finish() noexcept {
       at_ = 0;
       return;
     }
+  }
+  if (places_) {
+    places_->Flush();
+    places_.reset();
   }
   state_ = State::kFound;
 }
@@ -328,6 +372,7 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
     case State::kFound:
       return complete_ && !cannotPlace_ && Covers(place);
     case State::kReading:
+    case State::kLookup:
     case State::kOpening:
     case State::kPlacing:
       return place == target_;
@@ -337,7 +382,7 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
   return false;
 }
 
-std::optional<layout::ChapterPlace> ChapterTitles::Edge(bool last) const noexcept {
+std::optional<ChapterTitles::Boundary> ChapterTitles::Edge(bool last) const noexcept {
   if (state_ != State::kFound || !complete_ || cannotPlace_) {
     return std::nullopt;
   }
@@ -350,7 +395,7 @@ std::optional<layout::ChapterPlace> ChapterTitles::Edge(bool last) const noexcep
   };
   std::ranges::for_each(std::span(atOrBefore_).first(atOrBeforeCount_), consider);
   std::ranges::for_each(std::span(after_).first(afterCount_), consider);
-  return edge ? std::optional(edge->place) : std::nullopt;
+  return edge ? std::optional(Boundary{.place = edge->place, .index = edge->index}) : std::nullopt;
 }
 
 std::optional<ChapterTitles::Section> ChapterTitles::SectionAt(layout::ChapterPlace place) const noexcept {
@@ -364,6 +409,7 @@ std::optional<ChapterTitles::Section> ChapterTitles::SectionAt(layout::ChapterPl
     section.trimFirst = previousHasIds_;
   } else if (title != nullptr) {
     section.from = title->place;
+    section.fromEntry = title->index;
   }
   // Equal anchors identify one boundary. Even when the next entry is
   // outside the retained window, we know its place.
@@ -371,10 +417,12 @@ std::optional<ChapterTitles::Section> ChapterTitles::SectionAt(layout::ChapterPl
     if (!AtOrBefore(entry.place, place) &&
         (section.until == layout::ChapterPlace{} || AtOrBefore(entry.place, section.until))) {
       section.until = entry.place;
+      section.untilEntry = entry.index;
     }
   };
   if (leftOutAfter_) {
     section.until = firstLeftOut_;
+    section.untilEntry = firstLeftOutIndex_;
   }
   std::ranges::for_each(std::span(atOrBefore_).first(atOrBeforeCount_), after);
   std::ranges::for_each(std::span(after_).first(afterCount_), after);

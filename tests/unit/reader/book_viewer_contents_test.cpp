@@ -294,6 +294,7 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
   chapter->contents.replace(at, 3, "<p id=\"part\">");
   Fixture fixture;
   fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.giveUpMemory = true;
   fixture.EpubBook("book", "/books/book.epub", 3, 60, {0});
   fixture.Start();
   fixture.Settle();
@@ -302,6 +303,18 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
   EXPECT_EQ(fixture.Where(), "chapter 2 at 30+0") << fixture.AllLines();
   EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
   EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kNotImported);
+  const auto hints = Fixture::BundleOf("book") + ".toc";
+  ASSERT_EQ(fixture.storage.Contents(hints).size(), 512U);
+  for (const bool damaged : {false, true}) {
+    if (damaged) {
+      fixture.storage.entries.at(hints).data[17] ^= 1U;
+    }
+    fixture.StartAgain();
+    fixture.storage.reads.clear();
+    ASSERT_TRUE(fixture.Choose({"Contents", "a part"}));
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 30+0");
+    EXPECT_TRUE(std::ranges::any_of(fixture.storage.reads, [&](const auto& r) { return r.path == hints; }));
+  }
 }
 
 TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {

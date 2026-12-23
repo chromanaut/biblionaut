@@ -17,8 +17,10 @@
 #include "core/input.h"
 #include "core/storage.h"
 #include "core/trace.h"
+#include "epub/bundle.h"
 #include "epub/segment.h"
 #include "font_image.h"
+#include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/trace_ids.h"
@@ -317,6 +319,39 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
   }
 }
 
+TEST(BookViewer, ALongSectionReleasesTheWorkspaceForAnIllustratedPage) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.giveUpMemory = true;
+  const auto path = Fixture::EpubOf("book");
+  const std::vector<bn::test::PictureFile> files = {
+      {.name = "image.png", .bytes = bn::test::viewer::LevelsPng(40, 30)}};
+  fixture.storage.Put(path, bn::test::PictureEpub(files));
+  bn::epub::BundleBook book;
+  std::vector<bn::epub::BundleFile> records;
+  ASSERT_TRUE(bn::test::DescribeEpub(fixture.storage, path, files, book, records));
+  auto first = OneLineAPage(5);
+  first.blocks[2] = bn::test::BookPictureBlock(0, 40, 30, first.blocks[2].style);
+  ASSERT_TRUE(
+      bn::test::WriteBundle(fixture.storage, Fixture::BundleOf("book"), {first, OneLineAPage(2000)}, 700, book, records,
+                            {}, {.title = "", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}}));
+  fixture.Start();
+  fixture.TickUntilShown();
+  fixture.clock.step = 10'000;
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->WorkspaceBytes(), 0U);
+  fixture.clock.step = 0;
+  fixture.Go(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  fixture.Settle();
+  EXPECT_GE(bn::test::viewer::PictureTop(fixture, kMargin, 40, 30), 0) << fixture.AllLines();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "4/2005") << fixture.AllLines();
+}
+
 TEST(BookViewer, PausesALongContinuationAndResumesAfterTurningThePage) {
   const NumberReader reader(true);
   Fixture fixture;
@@ -375,6 +410,34 @@ TEST(BookViewer, KeepsBothSectionBoundariesWhenSparseStartsUseTheSameSlot) {
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(reader.Read(fixture), "2/1016") << fixture.AllLines();
+}
+
+TEST(BookViewer, SavesSparseHeadingRanksAndRecoversFromDamagedHints) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.giveUpMemory = true;
+  fixture.clock.step = 0;
+  fixture.Book("book", {OneLineAPage(1100, 501)}, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+  const auto path = Fixture::BundleOf("book") + ".toc";
+  ASSERT_EQ(fixture.storage.Contents(path).size(), 512U) << fixture.AllLines();
+  fixture.storage.written.clear();
+  fixture.Start();
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "1/501");
+  fixture.Settle();
+  EXPECT_TRUE(std::ranges::none_of(fixture.storage.written, [&](const auto& r) { return r.path == path; }));
+  fixture.storage.entries.at(path).data[10] ^= 1U;
+  fixture.Start();
+  fixture.TickUntilShown();
+  EXPECT_TRUE(reader.Read(fixture).empty());
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/501");
 }
 
 TEST(BookViewer, PageIndexRestoresTheFirstFooterOnReturnAndRestartWithoutRewriting) {

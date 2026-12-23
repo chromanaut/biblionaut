@@ -932,6 +932,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool nextBookAsked_ = false;  // Asked::kBook has been taken, and the shell has not yet seen it.
   // The chapter that Asked::kEntry goes to, and the id there, if any.
   std::size_t entryChapter_ = 0;
+  std::size_t entryIndex_ = 0;
   std::string entryId_;
   std::uint64_t sleepAfterUs_ = kSleepAfterUs;
   GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.

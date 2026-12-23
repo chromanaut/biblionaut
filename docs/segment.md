@@ -86,6 +86,7 @@ A reader that moves from block to block skips a page by its length, and needs no
   The writer still writes the blocks after those, and `SegmentReader` reaches them by reading on from the last indexed block.
 - **An anchor page** holds the document's ids in the order in which the writer encountered them: each id's name, the block it is in, and how many characters into the block it is.
   An id on an element that makes no block is at the start of the next block, and an id after the last block is at the chapter's end.
+  The writer reports `HasAnchors()` after finishing so the reader can skip [contents location searches](contents-places.md) for a document without anchors.
   A segment has at most 128 anchor pages, of 4,096 bytes each.
 - **A table's columns page** records the measurements of each column of a table, so that the pager can share a page's width among the columns ([The chapter pager](chapter-pager.md)).
   For each column it holds the longest word and the longest block, in characters, in two bytes each, for at most 16 columns.

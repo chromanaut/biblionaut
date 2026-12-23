@@ -22,6 +22,7 @@ Cancellation can leave a save on the card if the directory write already reached
 `Summarize` checks the same sectors and starts using only the index buffers.
 It returns the document total and the number of page starts strictly before the requested place.
 A gap between retained starts can leave that second value unknown.
+In that case the summary gives inclusive bounds for checking a [saved heading rank](contents-places.md).
 The summary stays empty until the entire record passes validation.
 
 A load returns `kOk` only after it checks every sector of the record and all its starts.

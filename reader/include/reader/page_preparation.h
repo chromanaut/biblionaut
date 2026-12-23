@@ -126,7 +126,11 @@ class PagePreparation final {
   }
   std::optional<PageCount::Number> SectionNumber(BookShelf& shelf, std::size_t chapter, const ChapterTitles& titles,
                                                  layout::ChapterPlace first) noexcept {
-    return retired_ ? std::nullopt : section_.Number(shelf, chapter, titles.SectionAt(first), count_, first);
+    return retired_
+               ? std::nullopt
+               : section_.Number(shelf, chapter, titles.SectionAt(first), count_, first,
+                                 location_ && location_->entry.chapter == chapter ? std::optional(location_->entry.key)
+                                                                                  : std::nullopt);
   }
   bool RestoreSectionStep(BookShelf& shelf, std::size_t chapter, const ChapterTitles& titles,
                           layout::ChapterPlace first, std::uint64_t budget) noexcept;

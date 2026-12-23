@@ -7,12 +7,16 @@
 #include <string_view>
 
 #include "core/block_file.h"
+#include "core/storage.h"
 #include "epub/bundle.h"
 #include "layout/chapter_lines.h"
 #include "reader/menu_drawer.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
+
+class BookShelf;
+class ContentsPlaces;
 
 // Finds the title of the part of a book that a page is in, from the entries
 // of the book's table of contents that its bundle keeps
@@ -81,6 +85,8 @@ class ChapterTitles {
   // a neighbouring file without looking up its predecessor's anchors.
   void Begin(epub::Bundle& bundle, core::BlockFile& file, std::size_t chapter, const epub::BundleChapter& record,
              layout::ChapterPlace place, bool inherit = true) noexcept;
+  // Optional cache for this scan. Only import writes positions.
+  void UsePlaces(core::Storage& storage, const BookShelf& shelf, bool update = false) noexcept;
   // Does one step of the work. Returns false once the work is over.
   bool Step() noexcept;
   // Stops the work, frees the segment reader and forgets the titles.
@@ -109,6 +115,8 @@ class ChapterTitles {
     std::size_t last = 0;
     layout::ChapterPlace from;
     layout::ChapterPlace until;
+    std::uint16_t fromEntry = UINT16_MAX;
+    std::uint16_t untilEntry = UINT16_MAX;
     bool trimFirst = false;
     bool trimLast = false;
     bool operator==(const Section&) const noexcept = default;
@@ -116,10 +124,14 @@ class ChapterTitles {
   std::optional<Section> SectionAt(layout::ChapterPlace place) const noexcept;
   // First or last entry in this document, in reading order. Used at
   // either end of a section that crosses documents.
-  std::optional<layout::ChapterPlace> Edge(bool last) const noexcept;
+  struct Boundary {
+    layout::ChapterPlace place;
+    std::uint16_t index = UINT16_MAX;
+  };
+  std::optional<Boundary> Edge(bool last) const noexcept;
 
  private:
-  enum class State : std::uint8_t { kNone, kReading, kOpening, kPlacing, kFound };
+  enum class State : std::uint8_t { kNone, kReading, kLookup, kOpening, kPlacing, kFound };
 
   // An entry of the contents: where its label and its id are in the
   // contents, which it is in the contents' order, where it is placed in the
@@ -140,6 +152,7 @@ class ChapterTitles {
   static bool Earlier(const Entry& one, const Entry& other) noexcept;
 
   void ReadStep() noexcept;
+  void LookupStep() noexcept;
   void OpenStep() noexcept;
   void PlaceStep() noexcept;
   // Begins the search for the id of `pending_`. Returns false if it cannot.
@@ -160,6 +173,11 @@ class ChapterTitles {
   std::size_t chapter_ = 0;
   std::size_t entry_ = 0;  // The next entry of the contents to read,
   WorkspaceRegion* scratch_;
+  core::Storage* storage_ = nullptr;
+  const BookShelf* shelf_ = nullptr;
+  WorkspacePtr<ContentsPlaces> places_;
+  bool update_ = false;
+  std::uint32_t key_ = 0;
   WorkspacePtr<Placer> placer_;  // and the reader that places the entries.
   // How many entries the window keeps at or before the page, and after it.
   std::size_t atOrBeforeCount_ = 0;
@@ -172,6 +190,7 @@ class ChapterTitles {
   // entry after the page that the window left out.
   layout::ChapterPlace target_;
   layout::ChapterPlace firstLeftOut_;
+  std::uint16_t firstLeftOutIndex_ = UINT16_MAX;
   Entry previous_;  // The entry for a page before all of the chapter's,
   Entry pending_;   // and the entry whose id is being searched for.
   epub::BundleChapter record_{};

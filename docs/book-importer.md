@@ -23,6 +23,9 @@ A step is one call into one of those pieces of code: a step of the code that com
 The caller may pause between any two steps, and may abandon all the work between any two steps (`Close()`).
 The bundle then keeps every chapter committed before, and a chapter whose commit was abandoned is either committed or not, as when the power fails.
 
+After a successful commit the caller can borrow the idle ZIP window through `AfterCommit()` for [contents locations](contents-places.md).
+It must return the memory before starting another document or closing the importer.
+
 The importer keeps the document's uncompressed size from the spine alongside its record (`DocumentBytes()`).
 The [shelf importer](shelf-importer.md) uses both after a successful commit.
 

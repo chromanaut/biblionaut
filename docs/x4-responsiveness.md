@@ -1,4 +1,4 @@
-# Measuring responsiveness on readers with two display planes
+# Measuring reader responsiveness
 
 Use a dedicated test card.
 The test expects the first two visible EPUBs in `/books` to be `01a.epub` and `01b.epub`, copies of `corpus/gutenberg/pg11-images-3.epub` and `corpus/gutenberg/pg28885-images-3.epub` respectively.
@@ -16,7 +16,7 @@ tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIV
 
 ## Comparing devices
 
-The same runner works on the X4, X3, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
+The same runner works on the X4, X3, T5, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
 The command and file names still accept the original X4 workflow.
 The firmware announces the board, queued turn wait and fast book selection setting before it accepts a request.
 The runner checks the banner and device profile before sending any cache command.
@@ -27,6 +27,7 @@ Old plans without a device identify X4 captures.
 | --- | --- | --- | ---: |
 | X4 | Default Xteink build | `--device x4` (default) | 3 |
 | X3 | Default Xteink build | `--device x3` | 3 |
+| T5 | `--board t5 -DBN_T5_PANEL=ON` | `--device t5` | 5 |
 | Metalio E-Ink 4 | `--board metalio4` | `--device metalio4` | 4 |
 | A4 | `--board eegoreada4` | `--device a4` | 5 |
 | A4 Lite | `--board eegoreada4` | `--device a4lite` | 3 |
@@ -50,6 +51,29 @@ With an empty setting, only the X4 enables them by default.
 Clear the cached trial with `-DBN_REFRESH_TRIAL=` when returning to regular firmware.
 Compare the reported refresh sequences, pictures, power-offs and final action times.
 Inspect residual images after returning from the library and check idle power on each physical panel before changing a default.
+
+### T5 baseline
+
+Follow the [T5 panel instructions](t5.md#the-panel) and watch the panel while this firmware runs.
+Use the VCOM value for that panel.
+The T5 menu includes two light controls.
+Its four-level panel shows grays in the same refresh.
+To compare book selection, repeat the switch case with `-DBN_REFRESH_TRIAL=books` and a fresh output directory.
+The T5 has no queued turn wait, so `both` reports the same settings as `books`.
+On the test T5, the fast refresh saved about 250 ms but left visible traces of the library on the illustrated page.
+The default keeps the half refresh.
+Inspect the screen as well as the report when repeating this trial.
+
+```sh
+tools/idf --board t5 -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 -DBN_REFRESH_TRIAL=baseline build
+python tools/x4-responsiveness.py run COM6 --device t5 --case idle advance switch burst boundary --delay-us 120000 --out build/t5-control
+```
+
+Install the application before running the second command, and substitute the T5's port for COM6.
+The refresh task reports completion before lowering the panel voltages.
+Preparing another page can overlap power-down.
+If the next refresh request arrives during power-down, its panel time includes the remaining wait.
+Compare the refresh and `panel_power_on` spans in the timeline to see that delay.
 
 ## What runs on the device
 
@@ -109,6 +133,7 @@ Each capture includes the serial bytes, the selected boot, the decoded timeline 
 The check command rebuilds the report from captured boots without opening a port.
 A failed trial stops the run and leaves its evidence on disk.
 Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
+The test firmware samples trace and stream losses at completion, or before arming sleep, so a warm run can finish before the first five-second metrics report.
 The fixed page offsets are specific to the fixture, fonts, settings and layout.
 
 ## Queued page turns
@@ -123,7 +148,7 @@ python tools/x4-responsiveness.py check build/turns
 
 | Case | Presses and expected result |
 | --- | --- |
-| `advance` | Down reaches the last text page in chapter 2 after five presses on either A4 or six on the other readers. |
+| `advance` | Down reaches the last text page in chapter 2 after five presses on the T5 or either A4, or six on the other readers. |
 | `retreat` | Visit each page first, then press Up from rest the same number of times to return to the first. |
 | `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
 | `paced` | The same presses at 300 ms intervals. On the X4 the last pair cancels while the first return refresh is running. |
@@ -160,7 +185,7 @@ A pressure trial requires a workspace reservation, a successful EPUB directory c
 The runner reads the decoded serial text as well as the timeline because the allocator reports individual failures directly to the console.
 It rejects any reported flash mapping pool refusal.
 Each trial needs a pool sample except the short wake boot, which can finish before the first periodic metrics report.
-On the Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
+On the T5, Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
 A pause can leave page memory in place, so there may be no restoration time.
 The runner checks the heap and PSRAM summaries separately and rejects any incomplete restoration.
 These devices do not have the C3 mapping pool, so the runner rejects `--pressure` for them.
@@ -183,7 +208,7 @@ For a switch, the report splits the last book selection through the first page s
 The JSON field `book_switch.times_us` counts each microsecond once.
 Layout includes seeking and loading page counts.
 Pictures includes checking the cache or making the picture.
-Write includes reading cached rows from the card during the first plane pass.
+Write includes reading cached rows from the card during the first picture pass.
 Other covers gaps between the measured operations.
 The second table shows nested JPEG stages (rounded to whole milliseconds by the viewer) and SD reads during Write.
 The report flags a picture that the viewer could not place.
@@ -196,6 +221,8 @@ Forward left measures the remaining wait for the first Down's shown marker.
 From then until the return refresh begins, the report separates panel power-off, restoring the old plane, page layout, drawing and writing the return picture.
 A whole picture pass includes its strip writes.
 If spans overlap, the earlier span gets the shared time.
+On the T5, the Power off column counts only the wait after the return refresh request.
+The Return refresh column excludes that wait, so concurrent power-down leaves layout and drawing visible in the table.
 Other includes gaps and work outside these spans.
 Return refresh ends at the return page's shown marker.
 The columns add up to the final action time before rounding.
@@ -214,6 +241,8 @@ The sleep trial measures from the generated Power hold, 600 ms after the press.
 The cold trial requires an abandoned import and both trials require a saved position and a completed sleep span.
 The trace ends before a normal completion marker, so this trial has no maximum timer lateness.
 Leave USB connected throughout the sleep and restart pair.
+On the T5, the injected hold exercises the reader's sleep path even though the physical key only wakes the board.
+When USB keeps the T5 powered, the runner checks for its announced software restart and decodes only the preceding boot.
 After checking sleep, the runner resets the reader and sends `BN-RESP warm wake 0` without clearing the test settings or position.
 It verifies that the reader read the saved place and displayed the same book and text on its first page.
 The nested `wake` directory contains that boot.

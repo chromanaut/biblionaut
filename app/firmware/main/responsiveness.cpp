@@ -11,8 +11,10 @@
 #include <string>
 #include <system_error>
 
+#include "core/metrics.h"
 #include "core/start.h"
 #include "core/storage.h"
+#include "core/trace.h"
 #include "hw/platform.h"
 #include "hw/refresh_policy.h"
 #include "reader/card_paths.h"
@@ -36,20 +38,20 @@ const char* Profile() noexcept {
   if (board == "eegoreada4") {
     return hw::SystemLight() != nullptr ? "a4" : "a4lite";
   }
-  return board == "x4" || board == "x3" || board == "metalio4" ? name : "";
+  return board == "x4" || board == "x3" || board == "metalio4" || board == "t5" ? name : "";
 }
 
 // With the fixture and default Noto fonts, chapter two has six pages
-// on either A4 and seven on the other panels.
-std::string_view Turns(std::string_view scenario, bool a4) noexcept {
+// on the T5 and both A4s, and seven on the other panels.
+std::string_view Turns(std::string_view scenario, bool sixPages) noexcept {
   if (scenario == "advance") {
-    return a4 ? "DDDDD" : "DDDDDD";
+    return sixPages ? "DDDDD" : "DDDDDD";
   }
   if (scenario == "retreat") {
-    return a4 ? "UUUUU" : "UUUUUU";
+    return sixPages ? "UUUUU" : "UUUUUU";
   }
   if (scenario == "boundary") {
-    return a4 ? "DDDDDD" : "DDDDDDD";
+    return sixPages ? "DDDDDD" : "DDDDDDD";
   }
   if (scenario == "cover") {
     return "DUU";
@@ -58,6 +60,22 @@ std::string_view Turns(std::string_view scenario, bool a4) noexcept {
     return "DUDU";
   }
   return scenario == "burst" ? "DDUU" : scenario == "reverse" ? "U" : "D";
+}
+
+// Warm trials can finish before the first periodic metrics sample.
+// Check loss even on those short runs, without delaying the next reset.
+bool SendLoss(reader::App& app) noexcept {
+  auto* tracer = core::ActiveTracer();
+  if (tracer == nullptr) {
+    return false;
+  }
+  app.Flush();
+  core::MetricRegistry metrics;
+  core::Gauge dropped("trace_dropped", metrics);
+  core::Gauge lost("stream_lost", metrics);
+  dropped.Set(tracer->DroppedCount());
+  lost.Set(app.Stream().LostFrames());
+  return app.Stream().SendMetrics(metrics);
 }
 
 bool RemoveTestFile(core::Storage& card, std::string_view path) noexcept {
@@ -132,7 +150,7 @@ bool Responsiveness::Prepare() noexcept {
   if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
     return false;
   }
-  a4_ = profile == "a4" || profile == "a4lite";
+  sixPages_ = profile == "a4" || profile == "a4lite" || profile == "t5";
   cold_ = request.starts_with("BN-RESP cold ");
   request.remove_prefix(std::string_view("BN-RESP cold ").size());
   const auto space = request.find(' ');
@@ -292,7 +310,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       }
       // Visit the remaining text pages individually to populate the
       // history before measuring the trip back.
-      if (scenario_ == "retreat" && book.Shown() < (a4_ ? 7U : 8U)) {
+      if (scenario_ == "retreat" && book.Shown() < (sixPages_ ? 7U : 8U)) {
         if (shell_->Idle() && !Arm("D", 100'000)) {
           return fail();
         }
@@ -307,8 +325,11 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       app.Stream().SendText(line.View());
       before_ = book.Shown();
       if (scenario_ == "sleep") {
-        // Power takes effect on the hold, not the initial press. The reader
-        // stays reachable on USB after the application flushes its trace.
+        // Sleep never returns to Finished(). Take a sample before arming
+        // the hold, which may put the reader to sleep before five seconds.
+        if (!SendLoss(app)) {
+          return fail();
+        }
         using Step = checks::TimedInput::Step;
         const std::array power = {Step{delayUs_, core::Button::kPower, core::InputEventKind::kPress},
                                   Step{delayUs_ + static_cast<std::uint32_t>(core::kHoldUs), core::Button::kPower,
@@ -332,7 +353,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         break;
       }
       phase_ = Phase::kResult;
-      return Arm(Turns(scenario_, a4_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
+      return Arm(Turns(scenario_, sixPages_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
     case Phase::kSequence:
       if (!shell_->Idle()) {
@@ -347,6 +368,9 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         return false;
       }
       (void)esp_timer_stop(timer_);
+      if (!SendLoss(app)) {
+        return fail();
+      }
       reader::LogLine line;
       line.Text("response: done late_us=")
           .Number(input_.LateUs())

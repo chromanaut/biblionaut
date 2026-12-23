@@ -246,11 +246,26 @@ Restarting preserves it, so the next tour can use the glyphs that the first one 
 The tour uses the card's ordinary reader files and can import chapters.
 To return to the reader, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
-### Comparing two runs
+### Comparing runs
 
-At the [tour's USB prompt](book-viewer.md#clearing-the-cache-for-a-cold-tour) (`BN-CACHE ready`), sending `BN-IMAGE` followed by a newline selects the image alone for that boot.
-Send `BN-STORE` and a newline for the store, or let the one-second wait expire.
-For both runs save the serial stream and decode it with `bn-trace`.
+At the [tour's USB prompt](book-viewer.md#clearing-the-cache-for-a-cold-tour) (`BN-CACHE ready`), send one command followed by a newline.
+The choice lasts for one boot.
+If the one-second wait ends without a command, or the firmware does not recognize the command, the trial runs `BN-STORE`.
+The `glyph trial:` line at the start of the trace names the mode that runs: `image`, `size`, `page`, `region` (also for `BN-STORE`) or `batch`.
+It says `no trial pack` if the fonts partition does not hold the trial's pack, and then every glyph comes from the image.
+Check that line before you compare a run, because a mistyped command gives no error.
+
+| Command | When the trial opens a face | How it frees memory at close | How it draws |
+| --- | --- | --- | --- |
+| `BN-IMAGE` | Never | — | From the original image |
+| `BN-SIZE` | Once per size with misses on the page | One allocation at a time | One glyph at a time |
+| `BN-PAGE` | Once per page with misses | One allocation at a time | One glyph at a time |
+| `BN-REGION` or `BN-STORE` | Once per page with misses | The whole region at once | One glyph at a time |
+| `BN-BATCH` | Once per page with misses | The whole region at once | Up to four glyphs of one size at a time |
+
+All four store modes use the same records.
+Start each cold run with an empty glyph store and restart without clearing it for a warm run.
+Save each serial stream and decode it with `bn-trace`.
 Compare the same book, chapter, position and glyph count with the card's page and picture caches in the same state.
 Compare the tour's request-to-refresh times separately from the panel's refresh duration.
 A page prepared ahead can need work long before the request.
@@ -260,7 +275,10 @@ A run with `workspace 0` has fallen back to separate heap allocations and cannot
 
 The trial resolves a page's pictures before its first strip, including when the panel prepares the page ahead.
 For each held regular serif size it matches placed picture offsets to the face's printable characters.
-It checks each distinct key once and verifies all eight metric bytes and every picture byte against the image.
+It looks up each distinct key, replaces hits and collects misses across the sizes of this one font file.
+The worker sets each size in turn on the open face.
+The trial looks up the missing keys again after the worker finishes.
+It verifies all eight metric bytes and every picture byte against the image before it writes or uses a record.
 The key uses the file checksum, character, pixel size and trial rules version.
 In this one file each character in the trial identifies a glyph.
 On a match the panel reads the stored picture in place on every pass.
@@ -271,8 +289,24 @@ A `glyph trial: placed` line counts eligible placements, distinct hits, new reco
 One line can include several sizes and a page prepared ahead can be abandoned.
 `total` is the time in microseconds for the whole substitution, including validation.
 `put` is the part spent inserting records and `draw` covers the worker and its setup apart from those insertions.
-Within that work, `first` runs from mapping the file through drawing the first glyph of each size with misses, and `close` times closing the face and library.
+Within that work, `first` sums the time from mapping the file through drawing the first glyph of each face opening.
+For a batch this includes hinting and aligning the first group of outlines.
 The first miss after boot includes checking the file's CRC.
 `region` and `stack` are peak bytes used by FreeType's region and the worker stack on that page.
 The worker uses the idle picture decoder's workspace for both, giving it back before the panel reads any strips.
-The shared drawing function still uses the general heap for its temporary vectors.
+The shared drawing functions still use the general heap for their temporary vectors.
+
+A `glyph work` line follows when the worker opened a face.
+It counts face openings and sizes set on that page.
+The times below are in microseconds.
+
+- `hint` sums the time to load and hint the outlines, including copying them into a batch.
+  `first-hint` counts just the first hint of each opening, which also contributes to `first`.
+- `paint` sums stem alignment, rasterization and reduction to four levels.
+- `close` on the preceding line times closing the face and library.
+  Every mode runs FreeType's destructors.
+  In the modes that free the region at once, the allocator ignores the destructors' individual frees, and the reset that follows frees everything.
+- `reset` times resetting the region after the destructors finish.
+
+`batch` gives the peak bytes that the batch held for outlines and grays.
+`heap-low` gives the fewest bytes free on the general heap since boot.

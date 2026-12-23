@@ -1,7 +1,7 @@
 #include "glyph_trial.h"
 
+#include <esp_heap_caps.h>
 #include <esp_partition.h>
-#include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <string_view>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -42,7 +43,24 @@ constexpr std::uint32_t kFont = 0xAEA5212AU;  // The pinned Noto Serif Regular f
 constexpr std::uint32_t kFirst = 33;
 constexpr std::size_t kLetters = 94;
 constexpr std::size_t kStack = 28 * 1024;
-bool original = false;
+constexpr std::size_t kSizes = 5;
+constexpr std::size_t kBatch = 4;
+
+enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch };
+struct Comparison {
+  std::string_view command;
+  const char* name;
+  Mode mode;
+};
+
+constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
+constexpr Comparison kComparisons[] = {kDefault,
+                                       {"BN-IMAGE", "image", Mode::kImage},
+                                       {"BN-SIZE", "size", Mode::kSize},
+                                       {"BN-PAGE", "page", Mode::kPage},
+                                       {"BN-REGION", "region", Mode::kRegion},
+                                       {"BN-BATCH", "batch", Mode::kBatch}};
+const Comparison* selected = &kDefault;
 
 // Only the trial image reserves the last MiB for writes. Never reclaim a
 // group in this experiment: the panel can still be reading a previous page.
@@ -107,7 +125,22 @@ struct Letter {
   bool needed = false;
 };
 
+// Keep just the missed characters across sizes. The picture index for
+// one size fits on the viewer stack, but five copies would not.
+struct Request {
+  draw::Face face;
+  std::array<std::uint8_t, kLetters> characters{};
+  std::size_t count = 0;
+};
+
 struct Counts {
+  unsigned opens = 0;
+  unsigned sizes = 0;
+  unsigned firstHintUs = 0;
+  unsigned hintUs = 0;
+  unsigned paintUs = 0;
+  unsigned resetUs = 0;
+  unsigned batchBytes = 0;
   unsigned placed = 0;
   unsigned hits = 0;
   unsigned drawn = 0;
@@ -124,8 +157,8 @@ struct Counts {
 
 // For this single-font trial the printable characters name the source
 // glyphs unambiguously, independently of the image builder's numbering.
-draw::GlyphKey Key(const Letter& letter, std::uint16_t size) noexcept {
-  return {.font = kFont, .glyph = letter.character, .size = size, .rules = 1};
+draw::GlyphKey Key(std::uint8_t character, std::uint16_t size) noexcept {
+  return {.font = kFont, .glyph = character, .size = size, .rules = 1};
 }
 
 template <class T>
@@ -140,29 +173,35 @@ draw::StoredGlyph Metrics(const T& g) noexcept {
           .picture = {}};
 }
 
-core::RegionHeap& Heap(FT_Memory memory) noexcept { return *static_cast<core::RegionHeap*>(memory->user); }
+struct Allocator {
+  core::RegionHeap region;
+  bool closing = false;
+};
+
+Allocator& Memory(FT_Memory memory) noexcept { return *static_cast<Allocator*>(memory->user); }
+
+std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
 // One temporary task on the C3. Its stack and FreeType's region come from
 // the otherwise idle picture decoder. Only the caller touches the viewer.
 struct Misses {
   Flash& flash;
   draw::GlyphStore& store;
-  const draw::Face& face;
-  std::span<Letter> letters;
+  std::span<const Request> requests;
   Counts& counts;
   std::span<std::uint8_t> memory;
   SemaphoreHandle_t done;
 
-  void Write(Letter& letter, const font_tool::Picture& picture) noexcept {
+  void Write(const draw::Face& face, std::uint8_t character, const font_tool::Picture& picture) noexcept {
     draw::Glyph expected;
     const auto head = Metrics(picture).Head();
-    if (!face.Find(letter.character, expected) || head != Metrics(expected).Head() ||
+    if (!face.Find(character, expected) || head != Metrics(expected).Head() ||
         !std::ranges::equal(picture.bytes, expected.picture)) {
       ++counts.different;
       return;
     }
     const auto start = esp_timer_get_time();
-    const auto key = Key(letter, face.Size());
+    const auto key = Key(character, face.Size());
     const auto status = store.Put(key, head, picture.bytes);
     counts.putUs += static_cast<unsigned>(esp_timer_get_time() - start);
     if (status == draw::GlyphStoreStatus::kOk || status == draw::GlyphStoreStatus::kAside) {
@@ -172,23 +211,69 @@ struct Misses {
     }
   }
 
-  void Draw(FT_Face font, std::int64_t start) noexcept {
+  void Draw(FT_Library library, FT_Face font, std::int64_t start) noexcept {
     bool first = true;
+    const bool batched = selected->mode == Mode::kBatch;
+    const std::size_t limit = batched ? kBatch : 1;
     font_tool::GlyphWork work;
     font_tool::Picture picture;
-    for (auto& letter : letters) {
-      if (!letter.needed || letter.stored != 0) {
+    font_tool::GlyphBatch batch;
+    for (const auto& request : requests) {
+      const auto& face = request.face;
+      if (FT_Set_Pixel_Sizes(font, 0, face.Size()) != 0) {
+        ++counts.failed;
         continue;
       }
-      const auto index = FT_Get_Char_Index(font, letter.character);
-      if (index != 0 && font_tool::DrawGlyph(font, index, true, picture, work) == font_tool::DrawStatus::kDrawn) {
-        if (first) {
-          counts.firstUs += static_cast<unsigned>(esp_timer_get_time() - start);
-          first = false;
+      ++counts.sizes;
+      auto remaining = std::span(request.characters).first(request.count);
+      while (!remaining.empty()) {
+        const auto group = remaining.first(std::min(remaining.size(), limit));
+        remaining = remaining.subspan(group.size());
+        // Glyph zero would draw the missing-glyph picture.
+        std::array<FT_UInt, kBatch> indices{};
+        for (std::size_t i = 0; i < group.size(); ++i) {
+          indices[i] = FT_Get_Char_Index(font, group[i]);
         }
-        Write(letter, picture);
-      } else {
-        ++counts.failed;
+        if (std::ranges::any_of(std::span(indices).first(group.size()), [](FT_UInt i) { return i == 0; })) {
+          counts.failed += static_cast<unsigned>(group.size());
+          continue;
+        }
+        font_tool::DrawTimes times{.now = Now};
+        if (batched) {
+          batch.Clear();
+          for (const auto index : std::span(indices).first(group.size())) {
+            const auto before = Now();
+            batch.Hint(font, index);
+            const auto elapsed = static_cast<unsigned>(Now() - before);
+            if (first && batch.Size() == 1) {
+              counts.firstHintUs += elapsed;
+            }
+            times.hinting += elapsed;
+          }
+          const auto before = Now();
+          batch.LineUpStems(work);
+          times.stems = Now() - before;
+        }
+        for (std::size_t i = 0; i < group.size(); ++i) {
+          const auto character = group[i];
+          const auto status = batched ? batch.Render(library, i, picture, &times)
+                                      : font_tool::DrawGlyph(font, indices[i], true, picture, work, &times);
+          if (first) {
+            if (!batched) {
+              counts.firstHintUs += static_cast<unsigned>(times.hinting);
+            }
+            counts.firstUs += static_cast<unsigned>(esp_timer_get_time() - start);
+            first = false;
+          }
+          if (status == font_tool::DrawStatus::kDrawn) {
+            Write(face, character, picture);
+          } else {
+            ++counts.failed;
+          }
+        }
+        counts.hintUs += static_cast<unsigned>(times.hinting);
+        counts.paintUs += static_cast<unsigned>(times.stems + times.rendering + times.levels);
+        counts.batchBytes = std::max(counts.batchBytes, static_cast<unsigned>(batch.Bytes()));
       }
     }
   }
@@ -205,12 +290,18 @@ struct Misses {
   }
 
   void Render(std::span<const std::uint8_t> file, std::int64_t start) noexcept {
-    core::RegionHeap region(memory);
+    Allocator state{.region = core::RegionHeap(memory)};
     FT_MemoryRec_ allocator{
-        .user = &region,
-        .alloc = [](FT_Memory m, long n) { return Heap(m).Allocate(static_cast<std::size_t>(n)); },
-        .free = [](FT_Memory m, void* p) { Heap(m).Free(p); },
-        .realloc = [](FT_Memory m, long, long n, void* p) { return Heap(m).Resize(p, static_cast<std::size_t>(n)); }};
+        .user = &state,
+        .alloc = [](FT_Memory m, long n) { return Memory(m).region.Allocate(static_cast<std::size_t>(n)); },
+        .free =
+            [](FT_Memory m, void* p) {
+              if (!Memory(m).closing) {
+                Memory(m).region.Free(p);
+              }
+            },
+        .realloc = [](FT_Memory m, long, long n,
+                      void* p) { return Memory(m).region.Resize(p, static_cast<std::size_t>(n)); }};
     FT_Library library = nullptr;
     if (FT_New_Library(&allocator, &library) != 0) {
       ++counts.failed;
@@ -219,22 +310,26 @@ struct Misses {
     FT_Add_Default_Modules(library);
     FT_Set_Default_Properties(library);
     FT_Face font = nullptr;
-    auto closing = esp_timer_get_time();
     if (FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &font) == 0) {
-      if (FT_Set_Pixel_Sizes(font, 0, face.Size()) == 0) {
-        Draw(font, start);
-      } else {
-        ++counts.failed;
-      }
-      closing = esp_timer_get_time();
-      FT_Done_Face(font);
+      ++counts.opens;
+      Draw(library, font, start);
     } else {
       ++counts.failed;
     }
+    // Always run FreeType's destructors. Only its allocations live in
+    // this region, so at shutdown we can reclaim them all together.
+    const auto closing = esp_timer_get_time();
+    state.closing = selected->mode == Mode::kRegion || selected->mode == Mode::kBatch;
+    if (font != nullptr) {
+      FT_Done_Face(font);
+    }
     FT_Done_Library(library);
-    counts.closeUs += static_cast<unsigned>(esp_timer_get_time() - closing);
-    counts.peak = std::max(counts.peak, static_cast<unsigned>(region.HighWater()));
-    counts.failed += region.FailureCount();
+    const auto closed = esp_timer_get_time();
+    counts.closeUs += static_cast<unsigned>(closed - closing);
+    state.region.Reset();
+    counts.resetUs += static_cast<unsigned>(esp_timer_get_time() - closed);
+    counts.peak = std::max(counts.peak, static_cast<unsigned>(state.region.HighWater()));
+    counts.failed += state.region.FailureCount() + state.region.MisuseCount();
   }
 
   static void Task(void* argument) noexcept {
@@ -260,11 +355,35 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
   std::span<const std::uint8_t> Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     const auto start = esp_timer_get_time();
     Counts counts;
+    std::array<Request, kSizes> requests{};
+    std::size_t n = 0;
     for (std::size_t i = 0; i < fonts.Faces(); ++i) {
       const auto face = fonts.FaceAt(i);
       if (face.Held() && face.Role() == draw::FaceRole::kSerif && face.Style() == 0 && face.Size() >= 22 &&
           face.Size() <= 38) {
-        ResolveFace(face, page, counts);
+        if (n == requests.size()) {
+          ++counts.skipped;
+          continue;
+        }
+        Request& request = requests[n];
+        request.face = face;
+        ResolveFace(request, page, counts);
+        if (request.count != 0) {
+          ++n;
+        }
+      }
+    }
+    const auto pending = std::span(requests).first(n);
+    if (!pending.empty()) {
+      if (selected->mode == Mode::kSize) {
+        for (auto& request : pending) {
+          Fill(std::span(&request, 1), counts);
+        }
+      } else {
+        Fill(pending, counts);
+      }
+      for (const auto& request : pending) {
+        Substitute(request, page, counts);
       }
     }
     if (counts.placed != 0) {
@@ -276,14 +395,21 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
                     static_cast<unsigned>(esp_timer_get_time() - start), counts.drawUs, counts.putUs, counts.firstUs,
                     counts.closeUs, counts.peak, counts.stack);
       stream_->SendText(message.data());
+      if (counts.opens != 0) {
+        std::snprintf(message.data(), message.size(),
+                      "glyph work: opens %u sizes %u hint %u first-hint %u paint %u reset %u us batch %u heap-low %u",
+                      counts.opens, counts.sizes, counts.hintUs, counts.firstHintUs, counts.paintUs, counts.resetUs,
+                      counts.batchBytes, static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)));
+        stream_->SendText(message.data());
+      }
     }
     return flash_.Bytes();
   }
 
  private:
-  void Fill(const draw::Face& face, std::span<Letter> active, Counts& counts) noexcept {
+  void Fill(std::span<const Request> requests, Counts& counts) noexcept {
     if (!workspace_->Empty() || workspace_->Available() < kStack + 72 * 1024) {
-      ++counts.skipped;
+      counts.skipped += static_cast<unsigned>(requests.size());
       return;
     }
     const auto stack = reader::ArrayIn<StackType_t, 16>(workspace_, kStack);
@@ -296,7 +422,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     StaticSemaphore_t buffer{};
     const auto done = xSemaphoreCreateBinaryStatic(&buffer);
-    Misses job{flash_, store_, face, active, counts, {memory.get(), bytes}, done};
+    Misses job{flash_, store_, requests, counts, {memory.get(), bytes}, done};
     const auto start = esp_timer_get_time();
     const auto put = counts.putUs;
     TaskHandle_t worker =
@@ -312,7 +438,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
   }
 
   bool Find(const draw::Face& face, Letter& letter, Counts& counts) noexcept {
-    const auto value = store_.Find(Key(letter, face.Size()));
+    const auto value = store_.Find(Key(letter.character, face.Size()));
     if (value.empty()) {
       return false;
     }
@@ -323,11 +449,44 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       ++counts.different;
       return false;
     }
+    letter.picture = expected.pictureAt;
     letter.stored = static_cast<std::uint32_t>(stored.picture.data() - flash_.Bytes().data());
     return true;
   }
 
-  void ResolveFace(const draw::Face& face, std::span<Placed> page, Counts& counts) noexcept {
+  // Only revisit missing characters. The request keeps their picture
+  // order, and the first pass has already replaced every hit.
+  void Substitute(const Request& request, std::span<Placed> page, Counts& counts) noexcept {
+    std::array<Letter, kLetters> letters{};
+    std::size_t n = 0;
+    for (const auto character : std::span(request.characters).first(request.count)) {
+      Letter letter{.character = character};
+      if (Find(request.face, letter, counts)) {
+        letters[n++] = letter;
+      }
+    }
+    Apply(std::span(letters).first(n), page);
+  }
+
+  static Letter* Match(std::span<Letter> active, const Placed& p) noexcept {
+    if (p.kind != Placed::Kind::kGlyph) {
+      return nullptr;
+    }
+    const auto it = std::ranges::lower_bound(active, p.picture, {}, &Letter::picture);
+    return it != active.end() && it->picture == p.picture ? &*it : nullptr;
+  }
+
+  static void Apply(std::span<Letter> active, std::span<Placed> page) noexcept {
+    for (auto& p : page) {
+      if (const auto* letter = Match(active, p); letter && letter->stored != 0) {
+        p.kind = Placed::Kind::kStored;
+        p.picture = letter->stored;
+      }
+    }
+  }
+
+  void ResolveFace(Request& request, std::span<Placed> page, Counts& counts) noexcept {
+    const auto& face = request.face;
     std::array<Letter, kLetters> letters{};
     std::size_t n = 0;
     for (std::uint32_t cp = kFirst; cp < kFirst + kLetters; ++cp) {
@@ -338,41 +497,23 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     const auto active = std::span(letters).first(n);
     std::ranges::sort(active, {}, &Letter::picture);
-    const auto match = [active](const Placed& p) -> Letter* {
-      if (p.kind != Placed::Kind::kGlyph) {
-        return nullptr;
-      }
-      const auto it = std::ranges::lower_bound(active, p.picture, {}, &Letter::picture);
-      return it != active.end() && it->picture == p.picture ? &*it : nullptr;
-    };
-    bool missing = false;
     for (const auto& p : page) {
-      if (auto* letter = match(p)) {
+      if (auto* letter = Match(active, p)) {
         ++counts.placed;
         if (!letter->needed) {
           letter->needed = true;
           if (Find(face, *letter, counts)) {
             ++counts.hits;
-          } else {
-            missing = true;
           }
         }
       }
     }
-    if (missing) {
-      Fill(face, active, counts);
-      for (auto& letter : active) {
-        if (letter.needed && letter.stored == 0) {
-          Find(face, letter, counts);
-        }
+    for (const auto& letter : active) {
+      if (letter.needed && letter.stored == 0) {
+        request.characters[request.count++] = letter.character;
       }
     }
-    for (auto& p : page) {
-      if (const auto* letter = match(p); letter && letter->stored != 0) {
-        p.kind = Placed::Kind::kStored;
-        p.picture = letter->stored;
-      }
-    }
+    Apply(active, page);
   }
 
   Flash flash_;
@@ -383,13 +524,24 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
 
 }  // namespace
 
-void UseOriginalImage() noexcept { original = true; }
+bool SelectGlyphTrial(std::string_view request) noexcept {
+  for (const auto& comparison : kComparisons) {
+    if (request == comparison.command) {
+      selected = &comparison;
+      return true;
+    }
+  }
+  return false;
+}
 
 void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream) noexcept {
   static Trial trial;
-  const char* mode = original ? "image" : trial.Start(shell, stream) ? "store" : "no trial pack";
+  const char* name = selected->name;
+  if (selected->mode != Mode::kImage && !trial.Start(shell, stream)) {
+    name = "no trial pack";
+  }
   std::array<char, 96> line{};
-  std::snprintf(line.data(), line.size(), "glyph trial: %s workspace %u", mode,
+  std::snprintf(line.data(), line.size(), "glyph trial: %s workspace %u", name,
                 static_cast<unsigned>(shell.WorkspaceBytes()));
   stream.SendText(line.data());
 }

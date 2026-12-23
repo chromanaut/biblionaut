@@ -338,9 +338,11 @@ Bytes PixelsByTheWholeProduct(const JpegPicture& picture, std::size_t side) {
       for (std::size_t y = 0; y < side; ++y) {
         std::int64_t sum = 0;
         for (std::size_t v = 0; v < 8; ++v) {
-          sum += std::int64_t{table[v][y]} * block[(v * 8) + u] * steps[(v * 8) + u];
+          const std::size_t i = (v * 8) + u;
+          const std::int64_t coefficient = std::int64_t{block[i]} * steps[i];
+          sum += table[v][y] * std::clamp<std::int64_t>(coefficient, -16383, 16383);
         }
-        between[y][u] = dropped(sum + 256, 512);
+        between[y][u] = std::clamp<std::int64_t>(dropped(sum + 256, 512), -65535, 65535);
       }
     }
     for (std::size_t y = 0; y < side; ++y) {
@@ -363,8 +365,8 @@ Bytes PixelsByTheWholeProduct(const JpegPicture& picture, std::size_t side) {
 
 TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
   // `JpegReader` computes each product once for a pixel and for the pixel at
-  // the same distance from the other end of its row or column, and it stops at
-  // a block's last coefficient. Neither shortcut may change the result: every
+  // the same distance from the other end of its row or column. At full size it
+  // also reuses products across pairs. These shortcuts must be exact. Every
   // pixel equals the full product exactly, not merely within a gray of it, at
   // full size, at a half and at a quarter, for gray and for color, with sides
   // that are not a whole number of blocks.
@@ -438,6 +440,24 @@ TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
     }
   }
   EXPECT_EQ(onTheHalf, 3);
+}
+
+TEST(Jpeg, EachFrequencyAloneMatchesTheWholeProductAfterADenseBlock) {
+  JpegPicture picture;
+  picture.width = 64;
+  picture.height = 64;
+  picture.Make();
+  auto& blocks = picture.blocks[0];
+  // Exercise every column and row, including blocks with only one
+  // horizontal or vertical frequency, after filling the entire workspace.
+  blocks[0].fill(11);
+  for (std::size_t i = 1; i < blocks.size(); ++i) {
+    blocks[i][0] = -7;
+    blocks[i][i] = (i % 2 == 0) ? 91 : -91;
+  }
+  const Reading reading = ReadJpeg(JpegFile(picture));
+  ASSERT_EQ(reading.status, JpegStatus::kOk);
+  EXPECT_EQ(reading.pixels, PixelsByTheWholeProduct(picture, 8));
 }
 
 TEST(Jpeg, ReadsAPictureSmallerAtEachReduction) {
@@ -944,6 +964,9 @@ TEST(Jpeg, KeepsItsSumsInRangeForAnyCoefficients) {
   for (const JpegReduction reduction : kEveryReduction) {
     const Reading reading = ReadJpeg(JpegFile(picture, options), reduction);
     EXPECT_EQ(reading.status, JpegStatus::kOk);
+    if (reduction == JpegReduction::kNone) {
+      EXPECT_EQ(reading.pixels, PixelsByTheWholeProduct(picture, 8));
+    }
   }
 }
 

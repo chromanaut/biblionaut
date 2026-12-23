@@ -240,6 +240,9 @@ class BookImporter {
   // caller can gather a book's characters in it: kCharacterSetBytes.
   std::span<std::uint8_t> SpareCharacters() noexcept { return BytesOf(characters_); }
 
+  // The uncompressed size recorded in the spine, including for a refused document.
+  std::uint32_t DocumentBytes() const noexcept { return documentBytes_; }
+
   // For the chapter imported last, or being imported: its record, once the
   // importer commits it or begins to; whether the chapter importer received
   // a document for it; and how many steps the chapter importer took over it,
@@ -322,6 +325,7 @@ class BookImporter {
 
   std::size_t chapter_ = 0;
   epub::BundleChapter record_;
+  std::uint32_t documentBytes_ = 0;
   bool hadDocument_ = false;
   std::uint32_t chapterSteps_ = 0;
   std::uint32_t failedReads_ = 0;  // FailedReads() when the chapter's import began.

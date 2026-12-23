@@ -70,7 +70,7 @@ class NumberReader {
     for (char digit = '2'; digit <= '9'; ++digit) {
       fixture.Press(Button::kDown);
       fixture.TickUntilShown();
-      const std::vector<std::uint32_t> pictures = fixture.PicturesAt(kFootTop);
+      const std::vector<std::uint32_t> pictures = fixture.PicturesAt(kFootTop, 150);
       if (pictures.size() != 4) {
         ADD_FAILURE() << "page " << digit << " has " << pictures.size() << " glyphs below it";
         return;
@@ -87,7 +87,7 @@ class NumberReader {
   // glyph that no number has, such as a title's letter.
   std::string Read(const Fixture& fixture) const {
     std::string number;
-    for (const std::uint32_t picture : fixture.PicturesAt(kFootTop)) {
+    for (const std::uint32_t picture : fixture.PicturesAt(kFootTop, 150)) {
       const auto found = characters_.find(picture);
       if (found == characters_.end()) {
         break;

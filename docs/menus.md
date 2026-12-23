@@ -140,10 +140,11 @@ The drawer draws a list or a note in one call, with no steps: a list has only as
 
 For a screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md)), the drawer also places a line of text at the foot of a page, broken into lines at its spaces and each line centered, the last line's bottom at the margin.
 `DrawCaption()` clears the page first and returns the top of the text, under which the screen places a picture.
-`DrawBand()` keeps the page that the panel holds, leaves out of it whatever reaches the band, which begins half a line above the text, and places the text in bold.
+`DrawBand()` keeps the page that the panel holds, leaves out of it the battery's charge and whatever reaches the band, which begins half a line above the text, and places the text in bold.
 
 For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the typeface that the reader chose ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
-`DrawPageLines()` keeps the page that the panel holds, centers the line above, and places the line below's three parts: the page at the left, the chapter's title centered, and the battery at the right.
+`DrawPageLines()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
+It centers both titles on the page and reserves a gap of one line height beside each corner label.
 It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.
 A caller reads a part out of a book into 161 bytes (`kLinePartRoom`), so that a part that this room cuts short is still longer than 160 bytes, and the drawer cuts it at a whole character and ends it with an ellipsis.
 The centered title stays in the room around the panel's middle that comes no nearer than a line's height to the parts at either side.

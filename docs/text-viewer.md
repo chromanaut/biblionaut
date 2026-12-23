@@ -60,6 +60,8 @@ The list keeps it in pieces of at most 255 by 255 pixels, each of which takes th
 
 Apart from an inverted rectangle, ink only darkens, so nothing placed on a page shows paper over a glyph.
 To show something else across the foot of a page, the caller first leaves out of the list every glyph that reaches a row and below, and the rows of each rectangle and each picture from there down (`LeaveOutFrom()`), as the book viewer's band does when the device sleeps ([The book viewer](book-viewer.md#going-to-sleep)).
+A caller can also mark glyphs that stop being true while the page stays on the panel (`MarkPassing()`), as the book viewer's battery charge does.
+`LeaveOutPassing()` then leaves them out, wherever on the page they are.
 
 On a panel that shows four levels, as the X4's does, the panel first shows the page with every pixel that has any ink in black.
 The panel then requests the bands again and marks the pixels with one level of ink and those with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) turns them light gray and dark gray; the drive voltages stay on between the two.

@@ -1181,6 +1181,41 @@ TEST(GlyphPanel, LeavesOutWhatReachesARowAndBelowAndCutsAPictureShortThere) {
   EXPECT_FALSE(pictures.asked.empty());
 }
 
+TEST(GlyphPanel, LeavesOutOnlyTheGlyphsLastMarkedAsPassing) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  const auto lefts = [&panel] {
+    std::vector<int> found;
+    for (const GlyphPanel::Placed& placed : panel.Glyphs()) {
+      found.push_back(placed.x);
+    }
+    return found;
+  };
+  const std::vector<std::uint8_t> own(64, 0xFF);
+  panel.UseOwnPictures(own);
+  const auto place = [&panel](std::int32_t left) { panel.PlaceOwn(0, 4, 4, left, 10); };
+  place(0);
+  place(5);
+  place(10);
+  panel.MarkPassing(1);
+  place(15);
+  panel.LeaveOutPassing();
+  EXPECT_EQ(lefts(), (std::vector<int>{0, 15}));
+  // None are marked now.
+  panel.LeaveOutPassing();
+  EXPECT_EQ(lefts(), (std::vector<int>{0, 15}));
+  // The marks do not outlast the page, or a cut that moves the glyphs along.
+  panel.MarkPassing(0);
+  panel.Clear();
+  place(0);
+  panel.LeaveOutPassing();
+  EXPECT_EQ(lefts(), (std::vector<int>{0}));
+  panel.MarkPassing(0);
+  panel.LeaveOutFrom(30);
+  panel.LeaveOutPassing();
+  EXPECT_EQ(lefts(), (std::vector<int>{0}));
+}
+
 TEST(GlyphPanel, CutsARectangleShortWhereItLeavesOutTheRowsFromThereDown) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

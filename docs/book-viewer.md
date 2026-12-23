@@ -147,8 +147,11 @@ The desktop rejects a value that is not a number.
 ## The lines above and below a page
 
 Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the reader chose ([Drawing a menu](menus.md#drawing-a-menu)).
-The line above holds the book's title, centered.
-The line below holds the page's number in its chapter and the chapter's page count at the left, such as "12/34", the title of the part of the book that the page is in, centered, and the battery's charge, such as "55%", at the right.
+The header centers the book's title and shows the battery charge at the right, such as "55%".
+The footer shows the page number and count in this chapter at the left, such as "12/34", centers the chapter title and shows the [book percentage](book-progress.md) at the right.
+A tilde marks an estimate such as "~37%" until the viewer finishes importing the book.
+The next page then shows the exact percentage, even if the viewer had already drawn it ahead with an estimate.
+If both numbers cannot fit in the footer with a gap between them, the viewer keeps the chapter page number.
 The viewer shortens a title that exceeds its available width and ends it with an ellipsis.
 On a display with rounded corners, the drawer moves the ends of each line inward as needed to keep the whole line visible.
 This changes neither the book's text margins nor its page breaks.
@@ -172,7 +175,7 @@ A document can have any number of entries, so the viewer keeps a window of them:
 The window serves every page whose title it decides, so the viewer finds the titles again only for a page outside it: at or past the first entry after the page that it left out, or before the first entry that it kept at or before the page, where it left out earlier ones.
 
 The battery's charge is the level that the application works out on a device whose power port knows its battery ([Power](power.md), How much charge is left).
-The application passes that level to the viewer, and the line shows nothing at the right while there is no level.
+The viewer leaves the top right corner empty when the application has no battery level.
 
 The viewer looks for a [saved count](page-index.md) before drawing the first footer in a chapter.
 Returning to a chapter, restarting the reader or switching back to a previous text size can restore the number on the first page shown.
@@ -372,7 +375,7 @@ The desktop's simulated devices, the X4, the T5, the PaperS3, the Eegoread A4 an
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
-- **A band over the page**: the page that the panel shows, with that line in a band across its foot.
+- **A band over the page**: the page that the panel shows, with that line in a band across its foot, and without the battery's charge above it.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
   The viewer first draws the page shown again where the panel shows something else in its place, or where the viewer has drawn another page or abandoned one since, and the band goes over that page.
   It also draws that page again where more than eight faces are held, since the band's own may not fit beside them, and the page on the panel still needs them.
@@ -863,8 +866,11 @@ They check:
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
 - pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;
 - the lines above and below a page:
-  - the book's title centered above the text, and below it the chapter's title centered and the battery's charge at the right, all in the smaller size, and the room they take from the page's text;
-  - nothing where the book has no title or contents and the battery no level;
+  - the centered titles, battery charge at the top right and book percentage at the bottom right, all in the smaller size, and the space they take from the text;
+  - the book percentage alone when the book lacks titles and the battery level is unknown;
+  - 100% on the last page of a book whose last line ends before the chapter does;
+  - a page written into the panel ahead of the last import: Down after that import shows the exact percentage;
+  - the band for sleep over a page with the battery's charge, which leaves the charge out and keeps the book's title;
   - a title cut short with an ellipsis, and a title longer than the line reads;
   - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
   - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as that page;
@@ -1085,7 +1091,7 @@ The tests of pictures use books whose pictures are PNG files in their EPUBs, and
 `e2e.BookViewer` runs the desktop application on an image that `bn-font` makes of Courier Prime, over a bundle that `bn-bundle` writes, and presses its buttons.
 The pages that the viewer logs as shown are the pages that `bn-pages` prints for the same bundle in the same image, each beginning where the one before ended there and with as many lines.
 Those runs leave out the lines above and below each page (`BN_BOOK_LINES=off`), so that a page's glyphs and ink are its text's alone.
-One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and the line above it has ink, all of it below the margin.
+One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and both right corners show ink within the margins.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, taps on the right and in the middle both turn forward and a tap on the left after each turns back.

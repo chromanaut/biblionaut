@@ -348,6 +348,7 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
     Fail(Failure::kSpine, epub::BundleStatusName(status));
     return false;
   }
+  documentBytes_ = spine.entry.size;
   if (epub::ChapterWithoutDocument(spine, record_)) {
     return BeginCommit();
   }

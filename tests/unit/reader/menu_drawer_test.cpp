@@ -203,10 +203,15 @@ TEST(MenuDrawer, FitsBothPageLinesInsideTheCornersOrTheLargerReadingMargin) {
   const std::string title(60, 'a');
   for (const std::uint16_t margin : {std::uint16_t{8}, std::uint16_t{48}}) {
     fixture.panel.Clear();
-    fixture.drawer.DrawPageLines({.head = title, .page = "12/34", .chapter = title, .battery = "100%"}, fixture.panel,
-                                 margin);
+    fixture.drawer.DrawPageLines(
+        {.head = title, .page = "12/34", .chapter = title, .battery = "100%", .progress = "~37%"}, fixture.panel,
+        margin);
     const int inset = margin == 8 ? 34 : 48;
-    const auto head = fixture.TextBetween(0, 100);
+    auto head = fixture.TextBetween(0, 100);
+    ASSERT_GT(head.size(), 4U);
+    EXPECT_EQ(RightmostOf(head), Fixture::kWidth - inset);
+    // The drawer places the four battery glyphs before the centered title.
+    head.erase(head.begin(), head.begin() + 4);
     ASSERT_FALSE(head.empty());
     EXPECT_EQ(head.back().width, Fixture::kEllipsisWidth);
     EXPECT_GE(LeftmostOf(head), inset);
@@ -217,6 +222,36 @@ TEST(MenuDrawer, FitsBothPageLinesInsideTheCornersOrTheLargerReadingMargin) {
     EXPECT_EQ(RightmostOf(foot), Fixture::kWidth - inset);
     EXPECT_EQ(foot.back().width, Fixture::kEllipsisWidth);
   }
+}
+
+TEST(MenuDrawer, LeavesOutTheBookPercentageThatDoesNotFitBesideThePageNumber) {
+  // The ink of the page's number is 88 pixels wide and the percentage's 38,
+  // with a gap of a line's height, 24, between them: 150 in all. The margins
+  // leave 150 pixels across the page, and then 148.
+  for (const std::uint16_t margin : {std::uint16_t{125}, std::uint16_t{126}}) {
+    Fixture fixture;
+    fixture.drawer.DrawPageLines({.head = {}, .page = "1234/5678", .chapter = {}, .battery = {}, .progress = "~37%"},
+                                 fixture.panel, margin);
+    const auto foot = fixture.TextBetween(400, 600);
+    EXPECT_EQ(foot.size(), margin == 125 ? 13U : 9U) << margin;
+    EXPECT_EQ(LeftmostOf(foot), margin);
+    EXPECT_LE(RightmostOf(foot), Fixture::kWidth - margin);
+  }
+}
+
+TEST(MenuDrawer, LeavesTheBatteryOutOfThePageUnderABandAndKeepsTheBooksTitle) {
+  Fixture fixture;
+  const MenuDrawer::PageLines lines = {
+      .head = "title", .page = "12/34", .chapter = "one", .battery = "55%", .progress = "~37%"};
+  fixture.drawer.DrawPageLines(lines, fixture.panel, Fixture::kMargin);
+  auto title = fixture.TextBetween(0, 100);
+  ASSERT_EQ(title.size(), 8U);
+  // The drawer places the three battery glyphs before the title.
+  title.erase(title.begin(), title.begin() + 3);
+  fixture.drawer.DrawBand("asleep", fixture.panel, Fixture::kMargin);
+  EXPECT_EQ(fixture.TextBetween(0, 100), title);
+  // Of the foot, only the band's six letters remain.
+  EXPECT_EQ(fixture.TextBetween(400, 600).size(), 6U);
 }
 
 TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {

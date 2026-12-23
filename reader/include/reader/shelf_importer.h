@@ -16,6 +16,8 @@
 
 namespace bn::reader {
 
+class BookProgress;
+
 // Brings the book that the shelf has open (reader/book_shelf.h) up to date for
 // the book viewer (reader/book_viewer.h), a step at a time, with
 // reader::BookImporter: it imports a chapter that has not been imported yet
@@ -93,11 +95,11 @@ class ShelfImporter final {
     kFailed,         // It failed: Why() returns why.
   };
 
-  // `storage`, `clock`, `stream` and `shelf` must outlast the importer.
+  // The shelf, services and optional book progress must outlast the importer.
   // `budget` is the memory budget that the importer imports with: the
   // device's (epub/memory_budget.h).
   ShelfImporter(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, BookShelf& shelf,
-                const epub::MemoryBudget& budget) noexcept;
+                const epub::MemoryBudget& budget, BookProgress* progress = nullptr) noexcept;
   ShelfImporter(const ShelfImporter&) = delete;
   ShelfImporter& operator=(const ShelfImporter&) = delete;
   ~ShelfImporter() = default;
@@ -195,6 +197,7 @@ class ShelfImporter final {
   core::Clock& clock_;
   core::TraceStream& stream_;
   BookShelf& shelf_;
+  BookProgress* progress_;
   epub::MemoryBudget budget_;
   WorkspacePtr<BookImporter> importer_;
 

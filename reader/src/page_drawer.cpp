@@ -63,6 +63,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   pictures_->Clear();
   left_ = {};
   sourceKnown_ = false;
+  through_ = 0;
   lineAt_ = 0;
   lineOpen_ = false;
   readerPlaced_ = false;
@@ -550,6 +551,9 @@ void PageDrawer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept 
 }
 
 void PageDrawer::CloseLine(const ChapterLine& line) noexcept {
+  // Table cells can put a line earlier in the chapter below a later one.
+  const std::uint64_t through = std::uint64_t{head_.charactersBefore} + line.end;
+  through_ = std::max(through_, static_cast<std::uint32_t>(std::min<std::uint64_t>(through, UINT32_MAX)));
   placer_.End(line.Is(layout::kLineHyphen));
   EndTextLine(0);
   EndTextLine(1);

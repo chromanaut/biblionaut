@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -180,6 +181,10 @@ class PageDrawer final : private layout::GlyphSink {
   // place with, and where that is; and what the drawer left out.
   bool SourceKnown() const noexcept { return sourceKnown_; }
   std::uint32_t Source() const noexcept { return source_; }
+  // The furthest character reached by a complete drawing, in chapter order.
+  std::optional<std::uint32_t> Through() const noexcept {
+    return failed_ || lineAt_ != lines_.size() ? std::nullopt : std::optional{through_};
+  }
   const LeftOut& Left() const noexcept { return left_; }
 
  private:
@@ -302,6 +307,7 @@ class PageDrawer final : private layout::GlyphSink {
   // Where in the chapter's source document the page's first block began.
   bool sourceKnown_ = false;
   std::uint32_t source_ = 0;
+  std::uint32_t through_ = 0;
   LeftOut left_;
 
   // The capital that the current block begins with, if it is a drop cap.

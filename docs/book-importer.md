@@ -23,6 +23,9 @@ A step is one call into one of those pieces of code: a step of the code that com
 The caller may pause between any two steps, and may abandon all the work between any two steps (`Close()`).
 The bundle then keeps every chapter committed before, and a chapter whose commit was abandoned is either committed or not, as when the power fails.
 
+The importer keeps the document's uncompressed size from the spine alongside its record (`DocumentBytes()`).
+The [shelf importer](shelf-importer.md) uses both after a successful commit.
+
 The chapter importer treats a document that it cannot read as damaged: it records the chapter as refused or cut short, and it imports a chapter without a style sheet or a picture's size that it could not read.
 That record is wrong when the cause was a read that the card failed, and the bundle would keep it for as long as the bundle exists.
 So the importer watches the reads of the EPUB and of the bundle while it imports a chapter (`core::BlockFile::FailedReads()`, [Storage](storage.md)).

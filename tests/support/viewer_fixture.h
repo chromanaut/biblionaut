@@ -154,7 +154,7 @@ inline std::vector<ImageFace> TestFaces() {
 }
 
 // The same faces, where each of the serif's and the sans's also has the
-// digits and a percent sign, as wide as a letter, and an ellipsis two pixels
+// digits, a tilde and a percent sign, as wide as a letter, and an ellipsis two pixels
 // wider, for the lines above and below a page. In the other faces, a list's
 // marker that is a number has nothing to draw.
 inline std::vector<std::uint8_t> ImageWithDigits() {
@@ -169,6 +169,7 @@ inline std::vector<std::uint8_t> ImageWithDigits() {
     for (std::uint32_t digit = '0'; digit <= '9'; ++digit) {
       face.glyphs[digit] = bn::test::Block(advance, width, height, 3);
     }
+    face.glyphs['~'] = bn::test::Block(advance, width, height, 3);
     face.glyphs['%'] = bn::test::Block(advance, width, height, 3);
     face.glyphs['/'] = bn::test::Block(advance, width, height, 3);
     face.glyphs[0x2026] = bn::test::Block(advance, static_cast<std::uint8_t>(width + 2), height, 3);
@@ -678,10 +679,10 @@ struct Fixture {
   }
   // Where in the image the pictures of the glyphs whose tops are at `top`
   // are, from the left: each character has its own.
-  std::vector<std::uint32_t> PicturesAt(int top) const {
+  std::vector<std::uint32_t> PicturesAt(int top, int before = INT32_MAX) const {
     std::vector<std::pair<int, std::uint32_t>> placed;
     for (const BookViewer::Placed& glyph : viewer->Glyphs()) {
-      if (glyph.y == top) {
+      if (glyph.y == top && glyph.x < before) {
         placed.emplace_back(glyph.x, glyph.picture);
       }
     }
@@ -695,10 +696,10 @@ struct Fixture {
   }
   // The left edges of the page's glyphs whose pictures begin `top` pixels
   // down, in the order they were placed.
-  std::vector<int> LeftsAt(int top) const {
+  std::vector<int> LeftsAt(int top, int before = INT32_MAX) const {
     std::vector<int> lefts;
     for (const BookViewer::Placed& placed : viewer->Glyphs()) {
-      if (placed.y == top) {
+      if (placed.y == top && placed.x < before) {
         lefts.push_back(placed.x);
       }
     }

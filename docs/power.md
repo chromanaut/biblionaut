@@ -131,7 +131,7 @@ The level has these limits:
   The level does not learn the capacity again as the battery ages.
 - **The table comes from one run, at one load and at room temperature.**
   A start from the voltage is only as close as the battery's voltage at that moment is to the table's.
-- **Only the book viewer shows the level on the screen**, on the line below each page ([The book viewer](book-viewer.md)).
+- **Only the book viewer shows the level on the screen**, at the top right of each page ([The book viewer](book-viewer.md)).
   The diagnostic stream carries it too.
 
 ## Idle time

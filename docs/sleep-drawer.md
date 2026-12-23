@@ -14,7 +14,8 @@ On the PaperS3, a short press wakes the device, so all three screens say `Press 
   A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.
   A gap of a thirty-second of the room above the line keeps the cover off the line.
 - **A band over the page**: a band across the foot of the page that the panel's list holds, in which the line stands, in bold and centered.
-  Whatever on the page reaches the band is left out of it.
+  The drawer leaves out of the page whatever reaches the band.
+  It also leaves out the battery's charge above the page, which would soon be wrong, and keeps the book's title.
 - **A plain page**: "Asleep" as its title, then the book's title, which chapter is open and how many the book has, and how to wake the device, drawn as a note is ([Drawing a menu](menus.md#drawing-a-menu)).
 
 ## Drawing the cover
@@ -46,5 +47,7 @@ It checks that:
 - it looks for the cover from the first picture again at the next sleep, where another book is open;
 - the plain page is, glyph for glyph, the note that names the book and the chapter that are open, and neither where no book is open;
 - the band adds its line to the page and leaves the page's glyphs above it.
+
+`tests/unit/reader/menu_drawer_test.cpp` checks that the band leaves out the battery's charge and keeps the book's title.
 
 The book viewer's tests check which screen the viewer shows, when, and with which refresh, and the pixels of the cover ([The book viewer](book-viewer.md#tests)).

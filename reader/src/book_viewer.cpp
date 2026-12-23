@@ -32,6 +32,14 @@ namespace {
 
 using layout::ChapterPlace;
 
+// A tilde, up to three digits, a percent sign and the terminator.
+using PercentText = std::array<char, 6>;
+
+std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact) noexcept {
+  std::snprintf(text.data(), text.size(), "%s%u%%", exact ? "" : "~", unsigned{value});
+  return text.data();
+}
+
 // Whether the image has a regular face of `kind` at any size, which laying out
 // text in that kind needs.
 bool HasRegular(const draw::FontImage& fonts, draw::FaceRole kind) noexcept {
@@ -202,7 +210,7 @@ BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsSession& settings, 
       panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
       menuDrawer_(desk.drawer),
-      importer_(storage, clock, stream, shelf_, budget) {
+      importer_(storage, clock, stream, shelf_, budget, &bookProgress_) {
   choices_.justification = layout::Justification::kRagged;
   choices_.pageMargin = margin;
 }
@@ -388,6 +396,8 @@ void BookViewer::BookOpened() noexcept {
   memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
   titles_.Forget();
   background_.BookOpened();
+  bookProgress_.Forget();
+  estimatedAhead_ = false;
   bookTitle_ = {};
   if (shelf_.Bundle().ReadString(epub::BundleString::kTitle, bookTitleRoom_, bookTitle_) != epub::BundleStatus::kOk) {
     bookTitle_ = {};
@@ -822,9 +832,10 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerDrawAhead);
   const auto draw = [this](bool begin) {
     if (begin) {
+      estimatedAhead_ = lineRoom_ != 0 && shelf_.Bundle().Totals().notImported != 0;
       BeginDrawing(page_.next);
     }
-    return DrawStep(page_.next);
+    return DrawStep(finder_.AheadPage());
   };
   if (!preparation_.DrawStep(until, memory_.Pictures(), panel_, display_, draw)) {
     PanelFailed();
@@ -1077,7 +1088,7 @@ void BookViewer::Tick() noexcept {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
       bool done = false;
       do {
-        done = DrawStep(page_.first);
+        done = DrawStep(page_);
       } while (!done && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
       times_.drawnUs += after - now;
@@ -1804,7 +1815,18 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
 void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerImportAhead);
   using Work = reader::ImportAhead::Work;
-  switch (background_.Step(chapter_, keptAhead_ == KeptPage::kShown, until)) {
+  const Work work = background_.Step(chapter_, keptAhead_ == KeptPage::kShown, until);
+  // The final commit can finish before a press ends this run. Neither a
+  // drawing nor a spare plane with a tilde can serve that press.
+  if (estimatedAhead_ && !background_.HoldsBundle() && shelf_.Bundle().IsOpen() &&
+      shelf_.Bundle().Totals().notImported == 0) {
+    estimatedAhead_ = false;
+    preparation_.Discard();
+    if (keptAhead_ == KeptPage::kReady) {
+      keptAhead_ = KeptPage::kNone;
+    }
+  }
+  switch (work) {
     case Work::kMore:
       return;
     case Work::kAllocate:
@@ -2049,6 +2071,9 @@ void BookViewer::BeginDrawing(layout::ChapterPlace first) noexcept {
                 {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, Margin(),
                 static_cast<std::uint16_t>(Margin() + lineRoom_), choices_.pageHeight);
   BeginTitles(first);
+  if (lineRoom_ != 0) {
+    bookProgress_.Begin(shelf_.Bundle(), chapter_);
+  }
 }
 
 void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
@@ -2058,31 +2083,43 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
   titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter_, finder_.OpenRecord(), first);
 }
 
-bool BookViewer::DrawStep(layout::ChapterPlace first) noexcept {
-  if (titles_.Step() || !drawer_.Step()) {
+bool BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
+  if (titles_.Step() || (lineRoom_ != 0 && bookProgress_.Step()) || !drawer_.Step()) {
     return false;
   }
-  PlacePageLines(first);
+  PlacePageLines(page);
   return true;
 }
 
-void BookViewer::PlacePageLines(layout::ChapterPlace first) noexcept {
+void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
+  const auto first = page.first;
   entryDrawn_ = titles_.EntryAt(first);
   if (lineRoom_ == 0) {
     return;
   }
-  std::array<char, 8> battery{};
+  PercentText battery{};
   std::string_view level;
   if (battery_ != nullptr) {
-    if (const std::optional<std::uint8_t> percent = battery_->Percent()) {
-      const int written = std::snprintf(battery.data(), battery.size(), "%u%%", unsigned{*percent});
-      level = {battery.data(),
-               static_cast<std::size_t>(std::clamp<int>(written, 0, static_cast<int>(battery.size()) - 1))};
+    if (const auto percent = battery_->Percent()) {
+      level = FormatPercent(battery, *percent, true);
+    }
+  }
+  PercentText percentText{};
+  std::string_view progress;
+  if (const auto end = drawer_.Through(); end && finder_.HasOpen(chapter_)) {
+    // Even if the last line ends early, the last page covers the whole chapter.
+    const auto characters = finder_.OpenRecord().characters;
+    const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
+    if (const auto share = bookProgress_.ShareAt(through)) {
+      progress = FormatPercent(percentText, share->percent, share->exact);
     }
   }
   std::array<char, 24> number{};
-  const std::string_view page = PageCount::Write(preparation_.NumberOf(chapter_, first), number);
-  menuDrawer_.DrawPageLines({.head = bookTitle_, .page = page, .chapter = titles_.TitleAt(first), .battery = level},
+  menuDrawer_.DrawPageLines({.head = bookTitle_,
+                             .page = PageCount::Write(preparation_.NumberOf(chapter_, first), number),
+                             .chapter = titles_.TitleAt(first),
+                             .battery = level,
+                             .progress = progress},
                             panel_, Margin());
 }
 

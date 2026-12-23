@@ -28,6 +28,7 @@
 #include "reader/book_input.h"
 #include "reader/book_menu.h"
 #include "reader/book_note.h"
+#include "reader/book_progress.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
@@ -493,11 +494,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // import ahead would have done already.
   void ImportAhead(ImportReach reach) noexcept { background_.SetReach(reach); }
   // Whether the viewer draws a line above each page of a book, with the
-  // book's title, and a line below it, with the chapter's title and the
-  // battery's level: it does unless this turns them off. Call before
+  // book's title and battery level, and one below with the chapter's
+  // title, page number and book percentage. Call before
   // Start(). This is for tests that place a page's text from the margin.
   void PageLines(bool on) noexcept { pageLines_ = on; }
-  // The battery's level that the line below each page shows; none without
+  // The battery's level that the line above each page shows; none without
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
@@ -854,12 +855,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // chapter of the page found, unless the titles found, or being found, serve
   // that page.
   void BeginTitles(layout::ChapterPlace first) noexcept;
-  // One step of drawing the page found, which begins at `first`: first of
-  // finding its chapter's titles, then of the drawer, and then placing the
-  // lines above and below the page. Returns true once all are done.
-  bool DrawStep(layout::ChapterPlace first) noexcept;
-  // Places the lines above and below the page that begins at `first`.
-  void PlacePageLines(layout::ChapterPlace first) noexcept;
+  // Find the titles and book position, then draw the text and place the
+  // header and footer. Returns true once all steps are done.
+  bool DrawStep(const layout::ChapterPage& page) noexcept;
+  // Places the lines above and below the page.
+  void PlacePageLines(const layout::ChapterPage& page) noexcept;
   // The viewer has made the page's pictures, or abandoned them: logs what
   // happened to each.
   void SayPictures() noexcept;
@@ -998,6 +998,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
   ChapterTitles titles_;
+  BookProgress bookProgress_;
+  bool estimatedAhead_ = false;
   // The title entry of the last page drawn, which may be a page drawn ahead.
   std::optional<std::size_t> entryDrawn_;
   const BatteryLevel* battery_ = nullptr;

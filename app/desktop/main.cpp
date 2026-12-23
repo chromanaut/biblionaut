@@ -82,7 +82,7 @@ void PrintUsage(const char* program) {
                "off for pages without the book's title above and the chapter's below.\n"
                "BN_BOOK_SLEEP_MS sets how long after the last press the device goes to\n"
                "sleep by itself when BN_ON_BATTERY is set (600000; 0 for never).\n"
-               "The line below shows the battery's charge when BN_ON_BATTERY and\n"
+               "The line above shows the battery's charge when BN_ON_BATTERY and\n"
                "BN_BATTERY_MA are set (below): 86%% at the default 4000 mV.\n"
                "Set BN_POWER_CHECK to awake, light or clock to record in that folder what\n"
                "uses the battery (BN_BATTERY_MV sets the battery's voltage in millivolts,\n"

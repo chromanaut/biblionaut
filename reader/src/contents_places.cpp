@@ -18,7 +18,7 @@ using layout::ChapterPlace;
 }  // namespace
 
 ContentsPlaces::ContentsPlaces(core::Storage& storage, const BookShelf& shelf, bool update) noexcept : update_(update) {
-  const auto path = shelf.BundlePath() + ".toc";
+  const std::string path = shelf.BundlePath() + ".toc";
   const auto status = file_.Open(storage, path, update ? core::OpenMode::kUpdate : core::OpenMode::kRead);
   if (update && status == core::StorageStatus::kNotFound) {
     static_cast<void>(file_.Open(storage, path, core::OpenMode::kCreate));

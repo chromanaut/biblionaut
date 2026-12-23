@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <new>
 #include <span>
 #include <string>
 #include <system_error>
@@ -101,12 +102,42 @@ bool Responsiveness::Prepare() noexcept {
   }
   scenario_ = *found;
   request.remove_prefix(space + 1);
+  constexpr std::string_view kPressure = " pressure";
+  pressure_ = request.ends_with(kPressure);
+  if (pressure_) {
+    request.remove_suffix(kPressure.size());
+  }
   const auto delay = std::from_chars(request.data(), request.data() + request.size(), delayUs_);
   if (delay.ec != std::errc{} || delay.ptr != request.data() + request.size() || delayUs_ > 250'000 ||
       !PrepareCard(cold_, scenario_ == "switch", scenario_ == "wake")) {
     esp_rom_printf("BN-RESP rejected\n");
     return false;
   }
+  return true;
+}
+
+// Start after the viewer has reserved the workspace and before it opens
+// the first book. The odd blocks go away together on return. The others
+// stay live across imports, book changes and sleep until the next reset.
+bool Responsiveness::ApplyPressure(reader::App& app) noexcept {
+  if (!pressure_) {
+    return true;
+  }
+  if (shell_->WorkspaceBytes() == 0) {
+    app.Stream().SendText("response: workspace unavailable");
+    return false;
+  }
+  std::array<std::unique_ptr<std::uint8_t[]>, kHeld> gaps;
+  for (std::size_t i = 0; i < kHeld; ++i) {
+    held_[i].reset(new (std::nothrow) std::uint8_t[20]);
+    gaps[i].reset(new (std::nothrow) std::uint8_t[20]);
+    if (!held_[i] || !gaps[i]) {
+      return false;
+    }
+  }
+  reader::LogLine line;
+  line.Text("response: workspace bytes=").Number(shell_->WorkspaceBytes()).Text(" held=").Number(kHeld);
+  app.Stream().SendText(line.View());
   return true;
 }
 

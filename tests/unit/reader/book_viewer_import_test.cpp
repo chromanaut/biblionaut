@@ -431,6 +431,18 @@ TEST(BookViewer, SamplesOnlyAvailableHeapsAroundTheLoanToAnImport) {
   EXPECT_EQ(probe.heapReads, static_cast<int>(expected.size()));
 }
 
+TEST(BookViewer, KeepsSeparateAllocationsWhenTheImportBudgetExceedsTheWorkspace) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.budget = bn::epub::kBudgetWithPsram;
+  fixture.EpubBook("book", "/books/book.epub", 2, 12);
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.shell->WorkspaceBytes(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+}
+
 TEST(BookViewer, FreesItsPagesMemoryToImportWhenToldToGiveItUpAndShowsNoNoteForAQuickImport) {
   // The test calls GiveUpMemoryToImport(), as the application does on a device
   // where the importer does not fit beside the viewer.
@@ -440,6 +452,7 @@ TEST(BookViewer, FreesItsPagesMemoryToImportWhenToldToGiveItUpAndShowsNoNoteForA
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  EXPECT_GT(fixture.shell->WorkspaceBytes(), 0U);
   // The viewer frees its pages' memory, keeps the panel's, and imports the
   // chapter beside it. The import takes less than a second, so the viewer
   // shows no note before the page.

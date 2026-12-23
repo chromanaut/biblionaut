@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "core/text.h"
+#include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 #include "epub/chapter_import.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
@@ -469,6 +470,9 @@ bool BookShelf::CheckStep() noexcept {
     return false;
   }
   checked_ = true;
+#if BN_TRACE_LEVEL >= 3
+  stream_.SendText("book: verified EPUB directory");
+#endif
   return false;
 }
 

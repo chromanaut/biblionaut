@@ -273,6 +273,13 @@ extern "C" void app_main() {
   }
 #endif
   app.Start();
+#ifdef BN_BOOK_RESPONSIVENESS
+  if (!workload.ApplyPressure(app)) {
+    app.Stream().SendText("response: failed");
+    app.Flush();
+    return;
+  }
+#endif
 
   // From here on, the watchdog watches the loop. Each turn reports to the
   // watchdog. If no turn reports for CONFIG_ESP_TASK_WDT_TIMEOUT_S seconds,

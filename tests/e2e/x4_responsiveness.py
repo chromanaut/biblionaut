@@ -100,6 +100,23 @@ class Responsiveness(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite["check_wake"](wake[1:], HEAP)
 
+    def test_pressure_requires_reservation_and_checks_raw_allocation_failures(self):
+        check = suite["pressure_result"]
+        text = ("response: workspace bytes=175300 held=24\n"
+                "book: verified EPUB directory\nmap_pool_refused=0[0..0]\n")
+        memory = {"allocation_failures": 0}
+        self.assertEqual(check(text, memory, "forward")["workspace_bytes"], 175300)
+        with self.assertRaises(ValueError):
+            check(text, memory, "switch")
+        self.assertEqual(check(text + "book: verified EPUB directory", memory, "switch")["epub_checks"], 2)
+        for bad in (text.replace("held=24", "held=0"), text.replace("verified", "skipped"),
+                    text.replace("refused=0", "refused=1"), text + "heap allocation failed: 26000 bytes",
+                    text + "no memory to check the EPUB"):
+            with self.assertRaises(ValueError):
+                check(bad, memory, "forward")
+        with self.assertRaises(ValueError):
+            check(text, {"allocation_failures": 1}, "forward")
+
     def test_missed_target_is_a_separate_population(self):
         first = analyze(trial())
         second = analyze([e for e in trial() if e["name"] != "viewer_import_ahead"])

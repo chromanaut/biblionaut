@@ -22,7 +22,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def capture(port, folder, case, state, delay):
+def capture(port, folder, case, state, delay, pressure=False):
     """Pulse reset and wait for this boot's prompt before transmitting."""
     with (folder / "raw.bin").open("xb") as raw:
         port.dtr = False
@@ -53,7 +53,8 @@ def capture(port, folder, case, state, delay):
                 if start < 0 or PROMPT not in data[start:]:
                     continue
                 require(b" (x4)" in data[start:], "unexpected board")
-                cmd = f"BN-RESP {state} {case} {delay}\n".encode()
+                suffix = " pressure" if pressure else ""
+                cmd = f"BN-RESP {state} {case} {delay}{suffix}\n".encode()
                 require(port.write(cmd) == len(cmd), "incomplete request")
                 sent = True
                 limit = deadline = time.monotonic() + 85
@@ -274,6 +275,16 @@ def report(folder, trials):
         lines.append(f"| {t['path']} | {t['operation'] or '-'} | {len(t['actions'])} | {shown} | "
                      f"{t['paused']} | {t['abandoned']} | {t.get('abandoned_pieces', '-')} | "
                      f"{mem['min_free']} | {mem['min_largest']} | {mem['allocation_failures']} |")
+    if trials and "pressure" in trials[0]:
+        lines += ["", "## Workspace under pressure", "",
+                  "| Capture | Workspace bytes | Held blocks | Verified EPUBs |", "|---|---:|---:|---:|"]
+        for t in trials:
+            for part in ("", "wake"):
+                if part and part not in t:
+                    continue
+                row = (t[part] if part else t)["pressure"]
+                name = t["path"] + ("/wake" if part else "")
+                lines.append(f"| {name} | {row['workspace_bytes']} | {row['held']} | {row['epub_checks']} |")
     (folder / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (folder / "summary.json").write_text(json.dumps(dict(stats=stats, trials=trials), indent=2) + "\n",
                                          encoding="utf-8")
@@ -285,6 +296,28 @@ def plan(cases, delays, state, repeat):
             for case in cases:
                 for cache in ("cold", "warm") if state == "both" else (state,):
                     yield f"{i + 1}-{delay}-{case}-{cache}", case, cache, delay
+
+
+def pressure_result(text, memory, case):
+    # The allocator prints directly to the serial console. These lines
+    # are absent from the JSON timeline, even after a successful retry.
+    failed = re.findall(r"heap allocation failed: (\d+) bytes", text)
+    require(not failed, f"rejected heap requests in bytes: {failed}")
+    require(memory["allocation_failures"] == 0, "importer allocation failed")
+    require("no memory" not in text, "reader reported insufficient memory")
+    match = re.search(r"response: workspace bytes=([1-9]\d*) held=24\b", text)
+    require(match, "missing workspace reservation or pressure")
+    checks = text.count("book: verified EPUB directory")
+    require(checks >= (2 if case == "switch" else 1), "missing EPUB directory verification")
+    refusals = re.findall(r"map_pool_refused=(\d+)", text)
+    require(not any(map(int, refusals)), "flash mapping pool refused a request")
+    require(refusals or case == "wake", "missing flash mapping pool sample")
+    return dict(workspace_bytes=int(match[1]), epub_checks=checks, held=24)
+
+
+def pressure_check(folder, trial, case):
+    text = (folder / "events.txt").read_text(encoding="utf-8", errors="replace")
+    trial["pressure"] = pressure_result(text, trial["memory"], case)
 
 
 def check(tool, folder, case, state, delay):
@@ -303,6 +336,7 @@ def main():
     run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
     run.add_argument("--delay-us", type=int, nargs="+", default=[50000, 120000, 200000])
     run.add_argument("--repeat", type=int, default=1)
+    run.add_argument("--pressure", action="store_true", help="hold small allocations and check workspace use")
     replay = sub.add_parser("check", help="re-decode a saved run without a reader")
     replay.add_argument("out", type=Path)
     for p in (run, replay):
@@ -317,9 +351,15 @@ def main():
         jobs = list(plan(args.case, args.delay_us, args.state, args.repeat))
         require(len({j[0] for j in jobs}) == len(jobs), "use --repeat for duplicate cases or delays")
         args.out.mkdir(parents=True)
-        manifest.write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
+        pressure = args.pressure
+        saved = dict(pressure=True, jobs=jobs) if pressure else jobs
+        manifest.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     else:
-        jobs = json.loads(manifest.read_text(encoding="utf-8"))
+        saved = json.loads(manifest.read_text(encoding="utf-8"))
+        pressure = isinstance(saved, dict)
+        if pressure:
+            require(saved.get("pressure") is True, "unknown capture plan")
+        jobs = saved["jobs"] if pressure else saved
         require(jobs and len({j[0] for j in jobs}) == len(jobs), "empty or duplicate capture plan")
     trials = []
     for name, case, state, delay in jobs:
@@ -329,15 +369,19 @@ def main():
         if args.mode == "run":
             folder.mkdir()
             with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                capture(port, folder, case, state, delay)
+                capture(port, folder, case, state, delay, pressure)
         trial = dict(path=name, **check(args.decoder, folder, case, state, delay))
+        if pressure:
+            pressure_check(folder, trial, case)
         if case == "sleep":
             wake = folder / "wake"
             if args.mode == "run":
                 wake.mkdir()
                 with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                    capture(port, wake, "wake", "warm", 0)
+                    capture(port, wake, "wake", "warm", 0, pressure)
             trial["wake"] = check_wake(decode(args.decoder, wake), (wake / "memory.txt").read_text(encoding="utf-8"))
+            if pressure:
+                pressure_check(wake, trial["wake"], "wake")
             trial["wake_page_at_us"] = trial["wake"]["page_at_us"]
         trials.append(trial)
     report(args.out, trials)

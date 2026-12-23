@@ -80,19 +80,23 @@ std::size_t PageCount::KeptFor(std::size_t pages) noexcept {
   return (pages + apart - 1) / apart;
 }
 
-bool PageCount::ValidStarts(std::size_t pages, ChapterPlace end) const noexcept {
+bool PageCount::ValidStretch(std::uint32_t packed, ChapterPlace after, std::size_t length) noexcept {
   // Even if every block were full and every page advanced just one
   // character, each stretch must have room for its missing starts.
   const auto limit = [](ChapterPlace place) {
     return std::uint64_t{place.block} * epub::kSegmentMostBlockCharacters + place.into;
   };
+  const ChapterPlace start = Unpack(packed);
+  return start.into < epub::kSegmentMostBlockCharacters && limit(start) + length <= limit(after);
+}
+
+bool PageCount::ValidStarts(std::size_t pages, ChapterPlace end) const noexcept {
   const std::size_t apart = ApartFor(pages);
   const std::size_t kept = KeptFor(pages);
   for (std::size_t i = 0; i < kept; ++i) {
-    const ChapterPlace start = Unpack(kept_[i]);
     const ChapterPlace after = i + 1 < kept ? Unpack(kept_[i + 1]) : end;
     const std::size_t stretch = std::min(apart, pages - i * apart);
-    if (start.into >= epub::kSegmentMostBlockCharacters || limit(start) + stretch > limit(after)) {
+    if (!ValidStretch(kept_[i], after, stretch)) {
       return false;
     }
   }

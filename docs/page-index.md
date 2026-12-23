@@ -17,6 +17,11 @@ Call `Step` once per turn until it finishes, or call `Cancel` to close the file 
 A new operation cancels any previous one.
 Cancellation can leave a save on the card if the directory write already reached it.
 
+`Summarize` checks the same sectors and starts using only the index buffers.
+It returns the document total and the number of page starts strictly before the requested place.
+A gap between retained starts can leave that second value unknown.
+The summary stays empty until the entire record passes validation.
+
 A load returns `kOk` only after it checks every sector of the record and all its starts.
 A missing file, an incomplete record, a different key or a failed format check returns `kMiss`.
 A card error returns `kStoreFailed` and `StoreStatus()` gives the reason.

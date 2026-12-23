@@ -245,6 +245,51 @@ void Reseal(std::span<std::uint8_t> bytes, std::size_t at) {
   core::StoreLe32(bytes, at + 508, core::Crc32(bytes.subspan(at, 508)));
 }
 
+TEST_F(PageIndexTest, SummariesValidateAcrossSectorsAndDoNotGuessInsideAGap) {
+  auto entry = kEntry;
+  entry.blocks = 1026;
+  ASSERT_EQ(Save(entry), Status::kOk);
+  PageSummary summary;
+  const auto read = [&](ChapterPlace cut) { return Complete(index_, index_.Summarize(kPath, entry, cut, summary)); };
+  ASSERT_EQ(read({.block = 240}), Status::kOk);
+  EXPECT_EQ(summary.pages, 1026U);
+  EXPECT_EQ(summary.before, 240U);
+  ASSERT_EQ(read({.block = 241}), Status::kOk);
+  EXPECT_FALSE(summary.before);
+  ASSERT_EQ(read({.block = 1026}), Status::kOk);
+  EXPECT_EQ(summary.before, 1026U);
+  EXPECT_TRUE(count_.Done());
+  ASSERT_EQ(index_.Summarize(kPath, entry, {}, summary), Status::kMore);
+  ASSERT_EQ(index_.Step(), Status::kMore);
+  ASSERT_EQ(index_.Step(), Status::kMore);
+  index_.Cancel();
+  EXPECT_EQ(summary.pages, 0U);
+  EXPECT_FALSE(summary.before);
+  auto& bytes = card_.entries.at(path_).data;
+  constexpr std::size_t kSecond = 1024 + 512;
+  // Only one character remains after the previous start for two pages.
+  core::StoreLe32(bytes, kSecond + 28, (238U << 14U) + 1U);
+  Reseal(bytes, kSecond);
+  EXPECT_EQ(read({}), Status::kMiss);
+  EXPECT_EQ(summary.pages, 0U);
+  EXPECT_FALSE(summary.before);
+  EXPECT_EQ(Load(entry), Status::kMiss);
+}
+
+TEST_F(PageIndexTest, SummariesCountOnlyStartsStrictlyBeforeTheHeading) {
+  ASSERT_EQ(Save(kEntry), Status::kOk);
+  PageSummary summary;
+  ASSERT_EQ(Complete(index_, index_.Summarize(kPath, kEntry, {.block = 1}, summary)), Status::kOk);
+  EXPECT_EQ(summary.before, 1U);
+  ASSERT_EQ(Complete(index_, index_.Summarize(kPath, kEntry, {.block = 1, .into = 1}, summary)), Status::kOk);
+  EXPECT_EQ(summary.before, 2U);
+  auto stale = kEntry;
+  ++stale.key.chapter;
+  EXPECT_EQ(Complete(index_, index_.Summarize(kPath, stale, {}, summary)), Status::kMiss);
+  EXPECT_EQ(summary.pages, 0U);
+  EXPECT_FALSE(summary.before);
+}
+
 TEST_F(PageIndexTest, RejectsBadOffsetsHeadersAndStartsEvenWithGoodChecksums) {
   ASSERT_EQ(Save(kEntry), Status::kOk);
   auto& bytes = card_.entries.at(path_).data;

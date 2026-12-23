@@ -904,7 +904,7 @@ bool BookViewer::Idle() const noexcept {
     return true;  // Nothing will ever be done.
   }
   if (state_ != State::kReady || recovery_.Down() || sleep_.Requested() || needsShow_ || display_.Busy() ||
-      !panel_.Idle() || WorkWaiting()) {
+      display_.WaitingForTurn() || !panel_.Idle() || WorkWaiting()) {
     return false;
   }
   // A page or a note, or the menu once it is shown.
@@ -924,6 +924,14 @@ void BookViewer::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   const std::uint64_t until = now + kSliceUs;
+  // Keep the panel's power-off deadline running even if the queued turn
+  // takes us into a long chapter import or picture decode.
+  if (display_.WaitingForTurn()) {
+    if (sleep_.Requested()) {
+      display_.Hurry();
+    }
+    display_.Tick(now);
+  }
   // Nothing reads the bundle while the import ahead commits a chapter to it,
   // or while the shelf opens it again after a commit that failed: a press waits
   // for either, which takes a few steps.
@@ -1102,8 +1110,12 @@ void BookViewer::Tick() noexcept {
       return;
     }
 
-    case Phase::kShowing:
-      switch (tickPanel(asked_ != Asked::kNothing || sleep_.Requested())) {
+    case Phase::kShowing: {
+      const bool turn = !sleep_.Requested() && (asked_ == Asked::kNextPage || asked_ == Asked::kPreviousPage);
+      if (turn) {
+        display_.HurryForTurn();
+      }
+      switch (tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()))) {
         case GlyphPanel::Turn::kShown:
           Finished();
           return;
@@ -1123,6 +1135,7 @@ void BookViewer::Tick() noexcept {
           return;
       }
       return;
+    }
 
     case Phase::kMenu: {
       menu_.SyncLight();

@@ -6,9 +6,9 @@
 #include <map>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
+#include "bundle_builder.h"
 #include "display_fakes.h"
 #include "hw/plane_panel.h"
 #include "reader/book_viewer.h"
@@ -199,6 +199,54 @@ TEST(BookViewer, HandlesEveryPressMadeDuringARefreshAndShowsOnlyThePageTheyLeadT
   EXPECT_EQ(fixture.PagesSaid(),
             (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 36+0"}));
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 3U);
+}
+
+TEST(BookViewer, RapidReversalKeepsTheForwardPageInTheOldPlaneUntilTheReturnRefresh) {
+  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  auto chapter = Short(60);
+  chapter.blocks.at(9) = bn::test::BookParagraph("yy");  // Gray letters on the second page.
+  fixture.Book("book", {chapter});
+  fixture.Start();
+  fixture.Settle();
+  const auto original = fixture.display.shownLevels;
+  const auto switches = fixture.display.Count(Op::kPowerOff);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.powered);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kUp);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 0+0"}));
+  EXPECT_EQ(fixture.display.Count(Op::kPowerOff), switches);
+  EXPECT_EQ(fixture.planes.LastShow().mode, RefreshMode::kFast);
+  EXPECT_FALSE(fixture.display.powered);
+  EXPECT_EQ(fixture.display.shownLevels, original);
+}
+
+TEST(BookViewer, CanceledTurnSwitchesOffEvenWhenTheViewerHasNoNewPageToShow) {
+  Fixture fixture(bn::hw::PlanePanel::kX4TurnWaitUs);
+  auto chapter = Short(60);
+  chapter.blocks.at(9) = bn::test::BookParagraph("yy");
+  fixture.Book("book", {chapter});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kUp);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.planes.WaitingForTurn());
+  EXPECT_FALSE(fixture.shell->Resting());
+  fixture.clock.now += bn::hw::PlanePanel::kX4TurnWaitUs;
+  fixture.Settle();
+  EXPECT_FALSE(fixture.planes.WaitingForTurn());
+  EXPECT_FALSE(fixture.display.powered);
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
 }
 
 TEST(BookViewer, ShowsNothingNewForDownAndUpPressedDuringARefresh) {

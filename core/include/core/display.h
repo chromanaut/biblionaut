@@ -270,6 +270,12 @@ class Display {
   // drive voltages off as soon as the picture is on the panel.
   virtual void Hurry() noexcept = 0;
 
+  // Another page turn is already queued. A panel may release the picture
+  // and briefly keep the drive voltages up for the next Show(). Keep calling
+  // Tick() during that wait, even while laying out the next page.
+  virtual void HurryForTurn() noexcept { Hurry(); }
+  virtual bool WaitingForTurn() const noexcept { return false; }
+
   // True if the panel rejected an operation or never finished one. The panel
   // shows nothing more until it is started again (Start()).
   virtual bool Failed() const noexcept = 0;

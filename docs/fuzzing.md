@@ -27,7 +27,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `zip` feeds its input to `epub::ZipArchive`, `ZipEntryReader` and `ZipBookFiles`.
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
 
-  Each call reads no more from storage than it is allowed: 19 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
+  Each call reads no more from storage than it is allowed: 20 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
   An entry read again from where its record begins is the entry that the walk read there.
   A search in steps ends as a whole search does, in no more steps than the directory has entries, plus one; a step of it makes at most 3 reads, and a step of opening a book's file by its name at most 5.
   A search finds only an entry that the directory gives the name searched for, in some case of its ASCII letters, and a name that the directory has, with the case of each ASCII letter swapped, is never "not found".
@@ -64,6 +64,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
   No step reads more than five blocks.
+  In some inputs the book's package lists a thousand files more than the ZIP file holds, and no step then looks up more links than `Package::kComparesPerStep` comparisons with the manifest allow.
   Every label consists of whole characters, has its white space collapsed, and is within its length limit.
   Every entry points at a document of the book or at none.
   A reading that the handler stopped reports that it was stopped.
@@ -305,12 +306,14 @@ For each target, the list below names the code that reads its input, and then wh
   - a page of characters that is read has as many rows as the directory records, in order of their numbers, each a valid row with a character in it.
 
 - `region_heap` feeds `core::RegionHeap` a sequence of requests and invalid calls that the target generates from its input.
+  Some inputs also overwrite a size in the record in front of a piece in use, with one that no piece can have.
 
   Allocations lie inside the block and share no byte.
   Each allocation keeps what the target wrote into it.
   The heap writes nothing outside the block.
   Every invalid call is counted and changes nothing.
-  The heap's records are consistent after every request.
+  The heap's records are consistent after every request, until one is overwritten.
+  From then until everything is freed at once, the heap may reject valid calls, and it reports that its records are not consistent, but the rest of this list still holds.
 
 - `hyphenator` feeds its input to `layout::Hyphenator`: either a language's table as the input holds it, or a table that the target builds from patterns that the input writes out, and then words.
 

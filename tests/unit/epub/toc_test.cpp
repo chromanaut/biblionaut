@@ -558,6 +558,44 @@ TEST(TocReader, ReadsATableOfContentsInSteps) {
   EXPECT_EQ(f.collector.lines, expected);
 }
 
+TEST(TocReader, LooksUpAFewLinksInAStepWhereTheManifestListsManyFiles) {
+  // A manifest of 3,000 files, and a nav that is dense with links, which are
+  // not in the manifest's order. The package compares each link with every file
+  // of the manifest, so a step that looked up every link of the kilobyte it
+  // parses would make over a hundred thousand comparisons.
+  constexpr std::size_t kFiles = 3'000;
+  constexpr std::size_t kLinks = 1'000;
+  BookPlan plan;
+  for (std::size_t i = 0; i < kFiles - plan.spine.size() - 1; ++i) {
+    plan.others.push_back("o" + std::to_string(i));
+  }
+  std::string list;
+  Lines expected;
+  for (std::size_t i = 0; i < kLinks; ++i) {
+    const std::size_t document = (i * 7) % 4;  // The last of the four is no document of the spine.
+    list += std::string("<li><a href=\"") + "abcd"[document] + ".xhtml\"/></li>";
+    expected.push_back("0 " + (document == 3 ? "-" : std::to_string(document)) + " - ");
+  }
+  plan.nav = NavDocument(TocNav("<ol>" + list + "</ol>"));
+  TocFixture f;
+  f.memory.assign(65'536, 0xEE);
+  f.package.UseMemory(f.memory);
+  ASSERT_EQ(f.Open(BookOf(plan)), PackageStatus::kOk);
+  const std::size_t files = f.package.ManifestItems();
+  ASSERT_GT(files, kFiles);
+
+  ASSERT_EQ(f.toc.Begin(f.package, f.entries, f.reader, f.xml, f.collector), TocStatus::kOk);
+  std::size_t mostInOneStep = 0;
+  for (bool more = true; more;) {
+    const std::size_t before = f.collector.lines.size();
+    more = f.toc.Step();
+    mostInOneStep = std::max(mostInOneStep, f.collector.lines.size() - before);
+  }
+  EXPECT_EQ(f.toc.Status(), TocStatus::kOk);
+  EXPECT_EQ(f.collector.lines, expected);
+  EXPECT_LE(mostInOneStep * files, Package::kComparesPerStep);
+}
+
 TEST(TocReader, StopsWhenTheHandlerRequestsNoMoreEntries) {
   TocFixture f;
   std::string points;

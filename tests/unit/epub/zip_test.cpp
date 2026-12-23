@@ -558,6 +558,34 @@ TEST(ZipArchive, FindsTheEndRecordWhereverItFalls) {
   }
 }
 
+TEST(ZipArchive, OpensAFileInAtMostTwentyReads) {
+  // Open() reads the last 22 bytes of the file, where the end record is if
+  // nothing follows it, and otherwise searches the last 65,557 bytes, in which
+  // the longest comment leaves room for the record. Where the file ends just
+  // past a block of 4,096 bytes, the 22 bytes lie in two blocks and the 65,557
+  // in eighteen. The test moves the end of the file across that boundary, a
+  // byte at a time, in a file with more in front of those bytes.
+  for (const bool commented : {false, true}) {
+    const Bytes comment(commented ? 65'535 : 0, 'c');
+    ZipBuilder plain;
+    plain.Add("pad", Bytes());
+    const std::size_t shortest = plain.Finish(comment).size();
+    std::size_t most = 0;
+    for (std::size_t past = 0; past < 24; ++past) {
+      const std::size_t pad = 8192 + ((4096 + past - (shortest % 4096)) % 4096);
+      ZipBuilder builder;
+      builder.Add("pad", Bytes(pad, 'p'));
+      const Bytes zip = builder.Finish(comment);
+      ASSERT_EQ(zip.size() % 4096, past);
+      ZipFixture f(zip);
+      const std::size_t before = f.storage.reads.size();
+      ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk) << past;
+      most = std::max(most, f.storage.reads.size() - before);
+    }
+    EXPECT_EQ(most, commented ? 20u : 2u);
+  }
+}
+
 TEST(ZipArchive, ReadsAFileWithNoEntries) {
   const Bytes zip = ZipBuilder().Finish();
   EXPECT_EQ(zip.size(), 22u);

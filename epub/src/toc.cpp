@@ -125,7 +125,12 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   }
   ownPath_.Append(std::string_view(name.data(), length));
 
-  if (xml.Begin(reader, *this) != XmlStatus::kOk) {
+  // SpineIndexOf() compares a link with every file of the manifest, and
+  // TocReader looks up at most one link for a start tag. So the limit on tags
+  // holds a step to as many comparisons as a step of Package makes. The parser
+  // counts a limit of 0 as 1.
+  const std::size_t tagsPerStep = Package::kComparesPerStep / std::max<std::size_t>(package.ManifestItems(), 1);
+  if (xml.Begin(reader, *this, tagsPerStep) != XmlStatus::kOk) {
     return End(TocStatus::kNoMemory);  // The only thing that can stop a parser from beginning.
   }
   running_ = true;

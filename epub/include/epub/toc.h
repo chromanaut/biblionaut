@@ -126,6 +126,12 @@ class TocReader final : private XmlHandler {
   // Reads the next piece of the file and passes the entries in it to the
   // handler. Returns true if there is more to do, and false once the
   // reading is over: Status() reports how it ended.
+  //
+  // A step makes at most Package::kComparesPerStep comparisons with the
+  // manifest's files, or those of one link where the manifest lists more files
+  // than that. So where the manifest lists many files, a step may end partway
+  // through a piece, and the next step then reads nothing and passes on more of
+  // the same piece.
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), then Step() until it returns false.

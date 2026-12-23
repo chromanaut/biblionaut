@@ -17,7 +17,11 @@
 //           before, an address inside a piece, or somewhere else
 //     5     resize such a thing
 //     6     free everything at once (only if the byte is 6 itself, so that
-//           it is rare)
+//           it is rare), or, if the byte is 14, overwrite a size in the
+//           record in front of a piece in use: the piece's own, as a library
+//           would that wrote past the end of the piece before it, or that of
+//           the piece before it, as one would that wrote before the start of
+//           its own. The target writes a size that no piece can have
 //     7     allocate a piece of zero bytes
 //
 // What must hold, whatever the requests are:
@@ -33,6 +37,11 @@
 //   - the heap fails a request only for lack of room, and counts it;
 //   - the heap can allocate the largest piece that it reports it could
 //     allocate, and nothing larger.
+//
+// Once a record is overwritten, the heap may reject what it would have
+// accepted, until everything is freed at once, and it reports that its records
+// do not agree. The first four still hold: a piece that the heap would not free
+// stays in use, and freeing it again is a mistake.
 
 #include <algorithm>
 #include <array>
@@ -56,6 +65,10 @@ constexpr std::uint8_t kMarginFill = 0xC5;
 // The most pieces in use at once: a request for another frees one
 // instead.
 constexpr std::size_t kMostPieces = 48;
+// The record in front of a piece: the piece's size, with the mark that it is in
+// use in the lowest bit, and the size of the piece before it.
+constexpr std::size_t kSizeBytes = 4;
+constexpr std::size_t kRecordBytes = 2 * kSizeBytes;
 
 struct Piece {
   std::uint8_t* at;
@@ -81,7 +94,7 @@ class Run {
     auto* at = static_cast<std::uint8_t*>(heap_.Allocate(size));
     if (at == nullptr) {
       BN_FUZZ_CHECK(heap_.FailureCount() == refusedBefore + 1, "a request that was refused was not counted");
-      BN_FUZZ_CHECK(size > largest || largest == 0, "a request was refused that there was room for");
+      BN_FUZZ_CHECK(damaged_ || size > largest || largest == 0, "a request was refused that there was room for");
       return;
     }
     BN_FUZZ_CHECK(heap_.FailureCount() == refusedBefore, "a request that was met was counted as refused");
@@ -112,8 +125,8 @@ class Run {
     const std::uint32_t refusedBefore = heap_.FailureCount();
     auto* at = static_cast<std::uint8_t*>(heap_.Resize(piece.at, size));
     if (at == nullptr) {
-      BN_FUZZ_CHECK(heap_.FailureCount() == refusedBefore + 1, "a resize that was refused was not counted");
-      BN_FUZZ_CHECK(size > piece.size, "a piece could not be made smaller");
+      BN_FUZZ_CHECK(damaged_ || heap_.FailureCount() == refusedBefore + 1, "a resize that was refused was not counted");
+      BN_FUZZ_CHECK(damaged_ || size > piece.size, "a piece could not be made smaller");
       BN_FUZZ_CHECK(Holds(piece.at, piece.size, piece.fill),
                     "a piece that could not be resized was not left as it was");
       return;
@@ -145,9 +158,45 @@ class Run {
     CheckEveryPiece();
   }
 
+  // Overwrites one of the two sizes in the record in front of a piece in use
+  // with one that no piece can have: too small, not a whole number of units, or
+  // larger than any region.
+  void Damage(std::size_t number) {
+    if (pieces_.empty()) {
+      return;
+    }
+    std::uint8_t* record = pieces_[number % pieces_.size()].at - kRecordBytes;
+    number /= pieces_.size();
+    if ((number & 1U) != 0) {
+      record += kSizeBytes;  // The size of the piece before it.
+    }
+    const auto marked = static_cast<std::uint32_t>((number >> 1U) & 1U);
+    const auto kind = static_cast<unsigned>((number >> 2U) & 3U);
+    const auto rest = static_cast<std::uint32_t>(number >> 4U);
+    std::uint32_t wrong = 0;
+    switch (kind) {
+      case 0:
+        wrong = 8;
+        break;
+      case 1:
+        wrong = (rest * 8) + 4;
+        break;
+      case 2:
+        wrong = (((rest & 0x7FU) + 1) * 0x0101'0101U) & ~7U;  // Text, for example.
+        break;
+      default:
+        wrong = 0xFFFF'FFF8U - (rest * 8);
+        break;
+    }
+    wrong |= marked;
+    std::memcpy(record, &wrong, sizeof(wrong));
+    damaged_ = true;
+  }
+
   void TakeAllBack() {
     CheckEveryPiece();
     heap_.Reset();
+    damaged_ = false;
     for (const Piece& piece : pieces_) {
       givenBack_.push_back(piece.at);
     }
@@ -157,8 +206,10 @@ class Run {
 
   // What must hold after every request.
   void Check() {
-    BN_FUZZ_CHECK(heap_.IsConsistent(), "the heap's records do not agree with one another");
-    BN_FUZZ_CHECK(heap_.LivePieces() == pieces_.size(), "the heap's count of pieces is not the count of pieces");
+    BN_FUZZ_CHECK(heap_.IsConsistent() == !damaged_,
+                  "the heap's records do not agree with one another, or are said to although one is overwritten");
+    BN_FUZZ_CHECK(damaged_ ? heap_.LivePieces() >= pieces_.size() : heap_.LivePieces() == pieces_.size(),
+                  "the heap's count of pieces is not the count of pieces");
     std::size_t held = 0;
     for (const Piece& piece : pieces_) {
       held += piece.size;
@@ -176,8 +227,15 @@ class Run {
 
   // At the end: the heap allocates the largest piece that it reports it
   // could, and none larger; and with everything freed, it is one free piece
-  // again.
+  // again. With an overwritten record, neither holds.
   void Finish() {
+    if (damaged_) {
+      while (!pieces_.empty()) {
+        GiveBack(0);
+        Check();
+      }
+      return;
+    }
     const std::size_t largest = heap_.LargestFree();
     BN_FUZZ_CHECK(heap_.Allocate(largest + 1) == nullptr, "a piece larger than the largest was given");
     if (largest > 0) {
@@ -245,6 +303,8 @@ class Run {
   RegionHeap heap_;
   std::vector<Piece> pieces_;
   std::vector<std::uint8_t*> givenBack_;
+  // A record has been overwritten since the heap last freed everything at once.
+  bool damaged_ = false;
 };
 
 }  // namespace
@@ -289,6 +349,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       case 6:
         if (request[0] == 6) {
           run.TakeAllBack();
+        } else if (request[0] == 14) {
+          run.Damage(number);
         }
         break;
       default:

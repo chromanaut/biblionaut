@@ -95,8 +95,10 @@ class ZipArchive {
   ~ZipArchive() = default;
 
   // Finds the directory of the ZIP file open as `file`. The file must stay
-  // open, and alive, while the ZipArchive is in use. Open() costs one or
-  // two reads of storage, or up to nineteen if the file ends with a comment.
+  // open, and alive, while the ZipArchive is in use. Where the file is read
+  // 4 KB at a time, Open() costs one or two reads of storage, or up to twenty
+  // if the file does not end with the record that ends a directory, as when a
+  // comment follows it.
   [[nodiscard]] ZipStatus Open(core::BlockFile& file) noexcept;
   void Close() noexcept;
   bool IsOpen() const noexcept { return file_ != nullptr; }

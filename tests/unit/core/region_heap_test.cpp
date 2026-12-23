@@ -527,6 +527,169 @@ TEST(RegionHeap, RejectsAPieceItCannotReachPastAnOverwrittenRecord) {
   }
 }
 
+// A heap in the first half of the test's memory, so that anything it writes
+// past its end shows, with three pieces in use from its start and free space
+// after them. Each piece holds bytes of its own.
+struct ThreePieces {
+  static constexpr std::size_t kSize = 40;
+
+  ThreePieces() {
+    std::memset(memory.data() + kHeapBytes, kPast, kHeapBytes);
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+      pieces[i] = static_cast<std::uint8_t*>(heap.Allocate(kSize));
+      std::memset(pieces[i], Fill(i), kSize);
+    }
+  }
+
+  static std::uint8_t Fill(std::size_t piece) { return static_cast<std::uint8_t>(0xA1U + piece); }
+
+  // Overwrites a word of a piece's record: its size, with the mark that it is
+  // in use in the lowest bit, or the size of the piece before it.
+  void OverwriteSize(std::size_t piece, std::uint32_t value) { Overwrite((piece * Cost(kSize)), value); }
+  void OverwritePrevious(std::size_t piece, std::uint32_t value) { Overwrite((piece * Cost(kSize)) + 4, value); }
+
+  // Checks that piece `piece` and the memory past the heap hold what the test
+  // wrote there.
+  void ExpectUntouched(std::size_t piece, std::uint32_t wrong) const {
+    EXPECT_TRUE(Holds(pieces.at(piece), kSize, Fill(piece))) << "piece " << piece << ", " << wrong;
+    EXPECT_TRUE(Holds(memory.data() + kHeapBytes, kHeapBytes, kPast)) << wrong;
+  }
+
+  // Allocates everything that the heap still gives, and checks that none of it
+  // shares a byte with piece `piece` or lies outside the heap.
+  void ExpectNothingGivenTwice(std::size_t piece, std::uint32_t wrong) {
+    for (const std::size_t size : {400U, 40U, 8U}) {
+      while (auto* at = static_cast<std::uint8_t*>(heap.Allocate(size))) {
+        ASSERT_TRUE(at >= memory.data() && at + size <= memory.data() + kHeapBytes) << wrong;
+        ASSERT_TRUE(at + size <= pieces.at(piece) || at >= pieces.at(piece) + kSize)
+            << "piece " << piece << ", " << wrong;
+        std::memset(at, 0x5A, size);
+      }
+    }
+    ExpectUntouched(piece, wrong);
+  }
+
+  static constexpr std::size_t kHeapBytes = 4096;
+  static constexpr std::uint8_t kPast = 0xEE;
+  alignas(8) std::array<std::uint8_t, 2 * kHeapBytes> memory{};
+  RegionHeap heap{std::span<std::uint8_t>(memory).first(kHeapBytes)};
+  std::array<std::uint8_t*, 3> pieces{};
+
+ private:
+  void Overwrite(std::size_t offset, std::uint32_t value) {
+    std::memcpy(memory.data() + offset, &value, sizeof(value));
+  }
+};
+
+// What two of the pieces take in the heap, as a record holds it.
+constexpr auto kTwoPieces = static_cast<std::uint32_t>(2 * Cost(ThreePieces::kSize));
+
+// Sizes that a piece's record could hold once something has overwritten it,
+// each with the lowest bit clear, as in the record of a free piece: text, too
+// small for a piece, not a whole number of units, larger than the heap, and
+// sizes that a piece could have, but this one has not.
+constexpr std::array<std::uint32_t, 10> kWrongFreeSizes = {0x6262'6262U, 0U,           8U,  12U,        44U,
+                                                           0x7FFF'FFF8U, 0xFFFF'FFF8U, 16U, kTwoPieces, 2048U};
+
+TEST(RegionHeap, DoesNotGrowAPieceIntoOneWhoseRecordWasOverwritten) {
+  // The first piece runs four bytes past its end, over the second one's size.
+  for (const std::uint32_t wrong : kWrongFreeSizes) {
+    ThreePieces f;
+    f.OverwriteSize(1, wrong);
+    EXPECT_NE(f.heap.Resize(f.pieces[0], 60), f.pieces[0]) << wrong;
+    f.ExpectUntouched(0, wrong);
+    f.ExpectUntouched(1, wrong);
+    f.ExpectUntouched(2, wrong);
+    // It can still become smaller, where it is.
+    EXPECT_EQ(f.heap.Resize(f.pieces[0], 8), f.pieces[0]) << wrong;
+    f.ExpectNothingGivenTwice(1, wrong);
+    f.ExpectUntouched(2, wrong);
+  }
+}
+
+TEST(RegionHeap, FreesAPieceWithoutThePieceAfterItWhoseRecordWasOverwritten) {
+  for (const std::uint32_t wrong : kWrongFreeSizes) {
+    ThreePieces f;
+    f.OverwriteSize(1, wrong);
+    f.heap.Free(f.pieces[0]);
+    EXPECT_EQ(f.heap.MisuseCount(), 0u) << wrong;
+    EXPECT_EQ(f.heap.Used(), 2 * Cost(ThreePieces::kSize)) << wrong;
+    EXPECT_EQ(f.heap.Allocate(ThreePieces::kSize), f.pieces[0]) << wrong;
+    f.ExpectNothingGivenTwice(1, wrong);
+    f.ExpectUntouched(2, wrong);
+  }
+}
+
+TEST(RegionHeap, DoesNotAllocateAPieceInUseWhoseRecordWasOverwritten) {
+  // The second piece's record says that it is free, with a size that the piece
+  // after it does not confirm.
+  for (const std::uint32_t wrong : kWrongFreeSizes) {
+    ThreePieces f;
+    f.OverwriteSize(1, wrong);
+    EXPECT_EQ(f.heap.Allocate(8), nullptr) << wrong;
+    // Where the wrong size leads to the free space after the third piece, the
+    // heap can still allocate that. LargestFree() counts nothing else.
+    if (const std::size_t largest = f.heap.LargestFree(); largest != 0) {
+      EXPECT_GT(static_cast<std::uint8_t*>(f.heap.Allocate(largest)), f.pieces[2]) << wrong;
+    }
+    f.ExpectNothingGivenTwice(1, wrong);
+    f.ExpectUntouched(0, wrong);
+    f.ExpectUntouched(2, wrong);
+  }
+}
+
+TEST(RegionHeap, FreesAPieceWithoutThePieceBeforeItWhereItsRecordOfThatOneWasOverwritten) {
+  // Something writes just before the third piece, over its record of the size
+  // of the piece before it, while that piece is free. The sizes are those of
+  // the two pieces before it together, ones that begin inside the first piece
+  // or before the heap, and ones that no piece has. The first piece holds what
+  // looks like the records of free pieces.
+  constexpr std::size_t kSize = ThreePieces::kSize;
+  for (const std::uint32_t wrong :
+       {0U, 4U, 8U, 12U, 16U, static_cast<std::uint32_t>(Cost(kSize) + 4), static_cast<std::uint32_t>(Cost(kSize) + 8),
+        static_cast<std::uint32_t>(Cost(kSize) + 16), static_cast<std::uint32_t>(2 * Cost(kSize)),
+        static_cast<std::uint32_t>(3 * Cost(kSize)), 0x6262'6262U, 0x7FFF'FFF8U, 0xFFFF'FFF8U}) {
+    ThreePieces f;
+    const std::array<std::uint32_t, 2> looksFree = {static_cast<std::uint32_t>(Cost(kSize)), 0U};
+    for (std::size_t at = 0; at + sizeof(looksFree) <= kSize; at += sizeof(looksFree)) {
+      std::memcpy(f.pieces[0] + at, looksFree.data(), sizeof(looksFree));
+    }
+    std::array<std::uint8_t, kSize> held{};
+    std::memcpy(held.data(), f.pieces[0], kSize);
+    f.heap.Free(f.pieces[1]);
+    f.OverwritePrevious(2, wrong);
+    f.heap.Free(f.pieces[2]);
+    EXPECT_EQ(f.heap.Used(), Cost(kSize)) << wrong;
+    while (auto* at = static_cast<std::uint8_t*>(f.heap.Allocate(8))) {
+      ASSERT_TRUE(at >= f.pieces[1] && at + 8 <= f.memory.data() + ThreePieces::kHeapBytes) << wrong;
+      std::memset(at, 0x5A, 8);
+    }
+    EXPECT_EQ(std::memcmp(held.data(), f.pieces[0], kSize), 0) << wrong;
+    EXPECT_TRUE(Holds(f.memory.data() + ThreePieces::kHeapBytes, ThreePieces::kHeapBytes, ThreePieces::kPast)) << wrong;
+  }
+}
+
+TEST(RegionHeap, RejectsAPieceWhoseOwnSizeWasOverwritten) {
+  // The first piece runs past its end, over the second one's size, which still
+  // marks it in use. The piece after it records another size for it, so the
+  // heap accepts neither size: it frees nothing, and moves nothing.
+  constexpr std::size_t kSize = ThreePieces::kSize;
+  for (const std::uint32_t wrong :
+       {16U, static_cast<std::uint32_t>(Cost(kSize) - 8), static_cast<std::uint32_t>(Cost(kSize) + 8),
+        static_cast<std::uint32_t>(2 * Cost(kSize)), 2048U}) {
+    ThreePieces f;
+    f.OverwriteSize(1, wrong | 1U);
+    f.heap.Free(f.pieces[1]);
+    EXPECT_EQ(f.heap.Resize(f.pieces[1], 8), nullptr) << wrong;
+    EXPECT_EQ(f.heap.Resize(f.pieces[1], 100), nullptr) << wrong;
+    EXPECT_EQ(f.heap.MisuseCount(), 3u) << wrong;
+    EXPECT_EQ(f.heap.Used(), 3 * Cost(kSize)) << wrong;
+    f.ExpectNothingGivenTwice(1, wrong);
+    f.ExpectUntouched(0, wrong);
+    f.ExpectUntouched(2, wrong);
+  }
+}
+
 TEST(RegionHeap, DetectsRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
   // Three pieces in use, one after another from the start of the region. The
   // damage below leaves every piece's record consistent with its neighbors'

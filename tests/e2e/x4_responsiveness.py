@@ -101,6 +101,40 @@ class Responsiveness(unittest.TestCase):
         self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
         self.assertEqual(sum(times.values()), 120)
 
+    def test_navigation_counts_only_power_off_during_a_turn_wait(self):
+        turns = suite["navigation"]
+        presses = [dict(ts=10, shown_us=30), dict(ts=25), dict(ts=40, shown_us=70)]
+        events = [span(12, "refresh_fast", 28), log(41, "response: waiting for turn"),
+                  log(62, "response: turn wait ended"), span(60, "panel_power_off", 10),
+                  span(72, "refresh_half", 38), span(114, "panel_power_off", 10),
+                  log(130, "response: done late_us=0 abandoned=0 size=30 book=01a.epub")]
+        result = turns(events, 7, presses)
+        self.assertEqual(result, dict(refreshes=["fast", "half"], waits_us=[21], notices=0,
+                                      powered_off=1, gaps_us=[15, 15]))
+        with self.assertRaises(ValueError):
+            turns(events[:2] + events[3:], 7, presses)
+        with self.assertRaises(ValueError):
+            turns(events[1:], 7, presses)
+        events += [log(63, "book: chapter 3: the viewer shows the note before it frees its memory"),
+                   span(65, "refresh_half", 5)]
+        self.assertEqual(turns(events, 7, presses)["notices"], 1)
+
+    def test_paced_reversal_accepts_cancellation_but_requires_every_dispatch(self):
+        events = trial()[:6] + [
+            log(6, "response: start paced cold 5"),
+            span(10, "press_to_dispatch", 1), span(10, "press_to_refresh", 2),
+            span(10, "press_to_shown", 40), span(12, "refresh_fast", 38),
+            span(40, "press_to_dispatch", 1, 4), log(51, "book: chapter 2 at 1+204, 14 lines, 285 glyphs:"),
+            span(40, "press_to_refresh", 24, 4), span(40, "press_to_shown", 66, 4),
+            span(64, "refresh_fast", 42), span(70, "press_to_dispatch", 1), span(100, "press_to_dispatch", 1, 4),
+            log(107, "book: chapter 2 at 0+0, 12 lines, 249 glyphs:"),
+            log(120, "response: done late_us=2 abandoned=1 size=30 book=01a.epub")]
+        result = suite["analyze"](events, HEAP, "paced", "cold", 5)
+        self.assertNotIn("last_shown_us", result)
+        self.assertEqual(result["sequence_us"], 96)
+        with self.assertRaises(ValueError):
+            suite["analyze"]([e for e in events if e.get("ts") != 100], HEAP, "paced", "cold", 5)
+
     def test_cancel_counts_only_current_attempt(self):
         result = suite["interruption"](trial() + [
             span(1, "import_piece", 2), span(6, "import_piece", 3),

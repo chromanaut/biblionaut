@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
+NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover")
 ROM = b"ESP-ROM:esp32c3"
 PROMPT = b"BN-RESP ready"
 
@@ -88,9 +89,43 @@ def decode(tool, folder):
 
 BUTTONS = {
     "idle": [5], "forward": [5], "reverse": [4], "burst": [5, 5, 4, 4],
+    "advance": [5] * 6, "retreat": [4] * 6, "rock": [5, 4] * 2, "paced": [5, 4] * 2,
+    "boundary": [5] * 7, "cover": [5, 4, 4],
     "switch": [1, 5, 5, 5, 1, 5, 1], "reflow": [1, 5, 1, 5, 2, 0, 0],
 }
 COVER, TEXT, NEXT = "1:0+0", "2:0+0", "2:1+204"
+
+
+def navigation(events, start, presses):
+    # The firmware samples waiting after each turn. A power-off can finish
+    # after its end marker, so compare the start of the hardware span.
+    waits = []
+    opened = None
+    for e in events:
+        if e.get("ts", 0) < start:
+            continue
+        if e["name"] == "response: waiting for turn":
+            require(opened is None, "duplicate turn wait")
+            opened = e["ts"]
+        elif e["name"] == "response: turn wait ended":
+            require(opened is not None and e["ts"] >= opened, "unmatched turn wait")
+            waits.append((opened, e["ts"]))
+            opened = None
+    require(opened is None, "unfinished turn wait")
+    finish = next((e["ts"] for e in events if e["name"].startswith("response: done ")), None)
+    require(finish is not None and finish >= presses[-1]["ts"], "missing or early completion")
+    spans = [e for e in events if e["ph"] == "X" and start <= e["ts"] < finish]
+    offs = [e["ts"] for e in spans if e["name"] == "panel_power_off"]
+    refreshes = [e["name"][8:] for e in sorted(spans, key=lambda e: e["ts"])
+                 if e["name"] in ("refresh_fast", "refresh_half", "refresh_full")]
+    # A foreground import can display an untimed preparation notice before
+    # the requested page. Include its panel cost without inventing a press.
+    notices = sum("the viewer shows the note" in e["name"] for e in events
+                  if start <= e.get("ts", 0) < finish)
+    require(len(refreshes) == sum("shown_us" in p for p in presses) + notices, "unmatched navigation refresh")
+    return dict(refreshes=refreshes, notices=notices, waits_us=[end - begin for begin, end in waits],
+                powered_off=sum(any(begin <= ts <= end for ts in offs) for begin, end in waits),
+                gaps_us=[b["ts"] - a["ts"] for a, b in zip(presses, presses[1:])])
 
 
 def memory_summary(text):
@@ -247,25 +282,41 @@ def analyze(events, memory, case, state, delay):
                     **check_sleep(events, start, state))
     before = locations(e for e in events if e.get("ts", 0) < start)
     after = locations(e for e in events if e.get("ts", 0) >= start)
-    require(before == [COVER, TEXT] + ([NEXT] if case == "reverse" else []), f"wrong setup {before}")
+    setup = {"reverse": [NEXT], "retreat": [NEXT, "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"]}
+    require(before == [COVER, TEXT] + setup.get(case, []), f"wrong setup {before}")
     expected = {"idle": [NEXT], "forward": [NEXT], "reverse": [TEXT],
+                "advance": [NEXT, "2:23+0"], "retreat": [TEXT], "rock": [NEXT, TEXT],
+                "paced": [NEXT, TEXT], "cover": [NEXT, COVER], "boundary": [NEXT, "3:0+0"],
                 "burst": [NEXT, TEXT], "switch": [COVER], "reflow": [TEXT]}
     require(after == expected[case], f"unexpected page sequence {after}")
     spans = [e for e in events if e["ph"] == "X" and e["ts"] >= start]
     presses = actions(spans)
     require([p["button"] for p in presses] == BUTTONS[case], "wrong press sequence")
-    require("shown_us" in presses[0] and "shown_us" in presses[-1], "missing opening or final display")
+    # Retreat coalesces the reverse layouts before showing a single page.
+    if case in NAVIGATION:
+        shown = [i for i, press in enumerate(presses) if "shown_us" in press]
+        expected_shown = {"retreat": [5], "paced": [0, 1]}.get(case, [0, len(presses) - 1])
+        require(shown == expected_shown, f"unexpected shown presses {shown}")
+    else:
+        require("shown_us" in presses[0] and "shown_us" in presses[-1], "missing opening or final display")
     final = completion(events, case)
     detail = interruption(events, presses[0]["ts"])
     if state == "cold" and case in ("reverse", "burst", "switch", "reflow"):
         require("cancel_us" in detail and final["abandoned"] > 0, "expected import cancellation")
     if state == "cold" and case == "forward":
         require(detail["paused"] and not final["abandoned"], "expected a paused import")
+    if case == "cover":
+        require(any(e.get("ts", 0) >= start and e["name"].startswith("book: picture 1 of 1, 464x640: from the cache")
+                    for e in events), "missing cached cover")
+    if case in NAVIGATION:
+        detail["navigation"] = navigation(events, start, presses)
     if case == "burst":
         detail["reversal"] = reversal(spans, presses[0], presses[-1])
     if len(presses) > 1:
-        detail["last_shown_us"] = presses[-1]["shown_us"]
-        detail["sequence_us"] = presses[-1]["ts"] + presses[-1]["shown_us"] - presses[0]["ts"]
+        if "shown_us" in presses[-1]:
+            detail["last_shown_us"] = presses[-1]["shown_us"]
+        last = next(p for p in reversed(presses) if "shown_us" in p)
+        detail["sequence_us"] = last["ts"] + last["shown_us"] - presses[0]["ts"]
     return dict(case=case, state=state, delay_us=delay, actions=presses, pages=after,
                 memory=memory_summary(memory), **final, **detail)
 
@@ -280,7 +331,7 @@ def report(folder, trials):
     groups = {}
     for t in trials:
         key = f"{t['case']} {t['state']}"
-        if t["state"] == "cold" and t["case"] != "idle":
+        if t["state"] == "cold" and t["case"] not in ("idle", "retreat"):
             key += " overlap" if t["overlap"] else " gap"
         groups.setdefault(key, []).append(t)
     lines = ["# X4 responsiveness", "", "Opening action and recovery in milliseconds, grouped by actual overlap.",
@@ -306,6 +357,17 @@ def report(folder, trials):
         lines.append(f"| {t['path']} | {t['operation'] or '-'} | {len(t['actions'])} | {shown} | "
                      f"{t['paused']} | {t['abandoned']} | {t.get('abandoned_pieces', '-')} | "
                      f"{mem['min_free']} | {mem['min_largest']} | {mem['allocation_failures']} |")
+    turns = [t for t in trials if "navigation" in t]
+    if turns:
+        lines += ["", "## Queued page turns", "",
+                  "| Capture | Refreshes | Waits (ms) | Waits ending in power-off | Final press to shown (ms) |",
+                  "|---|---|---|---:|---:|"]
+        for t in turns:
+            nav = t["navigation"]
+            waits = ", ".join(f"{v / 1000:.1f}" for v in nav["waits_us"]) or "-"
+            last = f"{t['last_shown_us'] / 1000:.3f}" if "last_shown_us" in t else "-"
+            lines.append(f"| {t['path']} | {', '.join(nav['refreshes'])} | {waits} | {nav['powered_off']} | "
+                         f"{last} |")
     bursts = [t for t in trials if "reversal" in t]
     if bursts:
         lines += ["", "## Final Up to return page (ms)", "",
@@ -371,7 +433,7 @@ def main():
     run = sub.add_parser("run", help="reset the X4 and run scenarios on a dedicated test card")
     run.add_argument("port")
     run.add_argument("--out", type=Path, required=True)
-    run.add_argument("--case", choices=CASES, nargs="+", default=CASES)
+    run.add_argument("--case", choices=CASES + NAVIGATION, nargs="+", default=CASES)
     run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
     run.add_argument("--delay-us", type=int, nargs="+", default=[50000, 120000, 200000])
     run.add_argument("--repeat", type=int, default=1)

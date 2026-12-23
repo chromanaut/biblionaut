@@ -23,8 +23,28 @@ namespace {
 
 using core::StorageStatus;
 
-constexpr std::array<std::string_view, 8> kCases = {"idle",   "forward", "reverse", "burst",
-                                                    "switch", "reflow",  "sleep",   "wake"};
+constexpr std::array<std::string_view, 14> kCases = {"idle",   "forward", "reverse",  "burst",   "switch",
+                                                     "reflow", "sleep",   "wake",     "advance", "retreat",
+                                                     "rock",   "paced",   "boundary", "cover"};
+
+std::string_view Turns(std::string_view scenario) noexcept {
+  if (scenario == "advance") {
+    return "DDDDDD";
+  }
+  if (scenario == "retreat") {
+    return "UUUUUU";
+  }
+  if (scenario == "boundary") {
+    return "DDDDDDD";
+  }
+  if (scenario == "cover") {
+    return "DUU";
+  }
+  if (scenario == "rock" || scenario == "paced") {
+    return "DUDU";
+  }
+  return scenario == "burst" ? "DDUU" : scenario == "reverse" ? "U" : "D";
+}
 
 bool RemoveTestFile(core::Storage& card, std::string_view path) noexcept {
   const auto status = card.Remove(path);
@@ -164,7 +184,7 @@ bool Responsiveness::Attach(reader::App& app, reader::Shell* shell) noexcept {
   return esp_timer_create(&timer, &timer_) == ESP_OK && esp_timer_start_periodic(timer_, 1000) == ESP_OK;
 }
 
-bool Responsiveness::Arm(std::string_view buttons, std::uint32_t delayUs) noexcept {
+bool Responsiveness::Arm(std::string_view buttons, std::uint32_t delayUs, std::uint32_t intervalUs) noexcept {
   std::array<checks::TimedInput::Step, checks::TimedInput::kCapacity> steps{};
   std::size_t n = 0;
   for (const char key : buttons) {
@@ -192,7 +212,7 @@ bool Responsiveness::Arm(std::string_view buttons, std::uint32_t delayUs) noexce
     }
     steps[n++] = {delayUs, button, core::InputEventKind::kPress};
     steps[n++] = {delayUs + 20'000, button, core::InputEventKind::kRelease};
-    delayUs += 40'000;
+    delayUs += intervalUs;
   }
   return input_.Arm(static_cast<std::uint64_t>(esp_timer_get_time()), std::span(steps).first(n));
 }
@@ -207,6 +227,12 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
   };
   if (now - started_ > 65'000'000 || book.CurrentState() == reader::BookViewer::State::kFailed) {
     return fail();
+  }
+  // Sample on every turn, including while the timer still has taps to send.
+  const bool waiting = app.Device().display.WaitingForTurn();
+  if (waiting != waiting_) {
+    waiting_ = waiting;
+    app.Stream().SendText(waiting ? "response: waiting for turn" : "response: turn wait ended");
   }
   if (!input_.Idle()) {
     return false;
@@ -240,7 +266,15 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (scenario_ == "reverse" && book.Shown() < 3) {
         return false;
       }
-      const bool interrupt = cold_ && scenario_ != "idle";
+      // Visit the six remaining text pages individually to populate the
+      // history before measuring the trip back.
+      if (scenario_ == "retreat" && book.Shown() < 8) {
+        if (shell_->Idle() && !Arm("D", 100'000)) {
+          return fail();
+        }
+        return false;
+      }
+      const bool interrupt = cold_ && scenario_ != "idle" && scenario_ != "retreat";
       if (interrupt ? !book.ImportingAhead() : !shell_->Idle()) {
         return false;
       }
@@ -269,7 +303,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         break;
       }
       phase_ = Phase::kResult;
-      return Arm(scenario_ == "burst" ? "DDUU" : scenario_ == "reverse" ? "U" : "D", delayUs_) ? false : fail();
+      return Arm(Turns(scenario_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
     case Phase::kSequence:
       if (!shell_->Idle()) {

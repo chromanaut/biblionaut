@@ -135,6 +135,17 @@ Refresh and shown times are cumulative from the input timestamp.
 For multi-press trials, `last_shown` runs from the final press to its shown marker and `sequence` runs from the opening press to that same marker.
 Shown uses the reader's existing marker and does not measure later grayscale work or optical changes.
 
+For a switch, the report splits the last book selection through the first page shown.
+The JSON field `book_switch.times_us` counts each microsecond once.
+Layout includes seeking and loading page counts.
+Pictures includes checking the cache or making the picture.
+Write includes reading cached rows from the card during the first plane pass.
+Other covers gaps between the measured operations.
+The second table shows nested JPEG stages (rounded to whole milliseconds by the viewer) and SD reads during Write.
+The report flags a picture that the viewer could not place.
+An unreported picture source does not establish a cache hit.
+Compare trials with the same picture source and check the refresh mode.
+
 For a burst, the final Up has its own table in the report and a `reversal` object in the JSON.
 Dispatch ends when the application receives Up.
 Forward left measures the remaining wait for the first Down's shown marker.

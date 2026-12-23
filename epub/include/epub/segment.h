@@ -549,6 +549,7 @@ class SegmentWriter {
   // The chapter's record, for the caller to commit once BeginFinish() and
   // its steps have ended in kOk.
   const BundleChapter& Chapter() const noexcept { return chapter_; }
+  bool HasAnchors() const noexcept { return anchorPages_ != 0; }
 
  private:
   enum class Stage : std::uint8_t {

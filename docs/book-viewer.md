@@ -171,7 +171,8 @@ A page before all of the document's entries, or in a document that has none, inh
 If that document has several entries and any has an id, the viewer makes another pass when it can open the segment to find which heading comes last in the text.
 Before the first entry in the book, the viewer numbers the untitled pages of each document separately.
 This also covers books without a table of contents.
-To find the titles around a page, the viewer reads the contents and finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
+The viewer reads the contents and looks up [saved locations](contents-places.md) for entries with ids.
+For any locations it lacks it searches the anchors with a segment reader that it allocates for the search and frees afterward.
 An entry that the viewer cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
 There, an entry that the viewer did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
 A document can have any number of entries, so the viewer keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
@@ -790,7 +791,7 @@ python tools/clear-tour-cache.py COM3 --all
 
 The first command takes the exact filename of one visible EPUB in `/books`, including its extension and case.
 The second visits every visible EPUB at the top of that folder.
-Each command removes the matching bundles and page counts for every layout and empties the picture slots for those books.
+Each command removes the matching bundles, saved contents locations and page counts for every layout and empties the picture slots for those books.
 Identical copies share pictures, so clearing one copy can make another decode its pictures again.
 The EPUBs, saved reading positions, settings and unrelated files stay in place.
 

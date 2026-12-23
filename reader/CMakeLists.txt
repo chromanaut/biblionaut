@@ -22,6 +22,7 @@ add_library(bn_reader STATIC
   src/book_viewer.cpp
   src/built_in_tables.cpp
   src/chapter_titles.cpp
+  src/contents_places.cpp
   src/controls.cpp
   src/controls_viewer.cpp
   src/desk.cpp

@@ -79,6 +79,14 @@ ShelfImporter::Result ShelfImporter::Step() noexcept {
       return LendStep();
     case State::kChapter:
       return ChapterStep();
+    case State::kPlaces:
+      if (titles_->Step()) {
+        return Result::kWorking;
+      }
+      titles_.reset();
+      window_.reset();
+      state_ = State::kImported;
+      return Result::kDone;
     case State::kFinding:
       return FindStep();
     case State::kReading:
@@ -203,6 +211,17 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
       .Text(", ")
       .Count(record.blocks, " block", " blocks");
   stream_.SendText(line.View());
+  if (book_.contents != 0 && record.blocks != 0 && importer_->Importer().Writer().HasAnchors()) {
+    auto& scratch = window_.emplace(importer_->AfterCommit());
+    titles_ = MakeIn<ChapterTitles>(&scratch, &scratch);
+    if (titles_) {
+      titles_->Begin(shelf_.Bundle(), shelf_.File(), chapter_, record, {}, false);
+      titles_->UsePlaces(storage_, shelf_, true);
+      state_ = State::kPlaces;
+      return Result::kWorking;
+    }
+    window_.reset();
+  }
   state_ = State::kImported;
   return Result::kDone;
 }
@@ -345,7 +364,7 @@ bool ShelfImporter::End() noexcept {
   // read it unless a commit is under way, or a commit failed, which closes the
   // bundle (epub/bundle.h). Then the shelf opens the bundle again.
   const bool intact = !Committing() && shelf_.Bundle().IsOpen();
-  importer_.reset();
+  Discard();
   if (lent_) {
     lent_ = false;
     if (!intact || shelf_.OpenFileAgain(core::OpenMode::kRead) != core::StorageStatus::kOk) {

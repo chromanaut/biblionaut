@@ -334,6 +334,17 @@ std::optional<std::size_t> PageCount::StartsBefore(ChapterPlace boundary) const 
   return first + 1 + static_cast<std::size_t>(at - starts.begin());
 }
 
+bool PageCount::AllowsRank(ChapterPlace cut, std::size_t rank) const noexcept {
+  if (!Done()) {
+    return false;
+  }
+  if (const auto known = StartsBefore(cut)) {
+    return rank == *known;
+  }
+  const auto which = StretchAt(PackOrLast(cut));
+  return rank > which * apart_ + StartsIn(which).size() && rank <= std::min(pages_, (which + 1) * apart_);
+}
+
 std::string_view PageCount::Write(std::optional<Number> number, std::span<char> out) noexcept {
   if (!number || out.empty()) {
     return {};

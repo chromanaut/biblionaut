@@ -38,6 +38,8 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   storage.Put(second, epub);
   storage.Put(Bundle(first), {1});
   storage.Put(Bundle(second), {2});
+  storage.Put(Bundle(first) + ".toc", {4});
+  storage.Put(Bundle(second) + ".toc", {4});
   storage.Put(index, {3});
   storage.Put(otherLayout, {4});
   storage.Put(otherBook, {5});
@@ -47,6 +49,8 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
 
   ASSERT_EQ(ClearTourCache(storage, "BOOK Book One.EPUB"), StorageStatus::kOk);
   EXPECT_FALSE(storage.Has(Bundle(first)));
+  EXPECT_FALSE(storage.Has(Bundle(first) + ".toc"));
+  EXPECT_TRUE(storage.Has(Bundle(second) + ".toc"));
   EXPECT_FALSE(storage.Has(index));
   EXPECT_FALSE(storage.Has(otherLayout));
   EXPECT_TRUE(storage.Has(Bundle(second)));
@@ -54,6 +58,7 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   EXPECT_EQ(ClearTourCache(storage, "BOOK Book One.EPUB"), StorageStatus::kOk);
   ASSERT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kOk);
   EXPECT_FALSE(storage.Has(Bundle(second)));
+  EXPECT_FALSE(storage.Has(Bundle(second) + ".toc"));
   EXPECT_FALSE(storage.Has(otherBook));
   EXPECT_TRUE(storage.Has(index + ".notes"));
   EXPECT_EQ(storage.Contents(first), epub);

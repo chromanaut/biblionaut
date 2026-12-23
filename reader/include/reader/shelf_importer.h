@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -12,6 +13,7 @@
 #include "epub/memory_budget.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
+#include "reader/chapter_titles.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -135,7 +137,11 @@ class ShelfImporter final {
 
   // Terminal storage failure. Free the importer without reopening or
   // trying to remove the interrupted bundle on a blocked card.
-  void Discard() noexcept { importer_.reset(); }
+  void Discard() noexcept {
+    titles_.reset();
+    window_.reset();
+    importer_.reset();
+  }
 
   // Both kinds of import return the file and free the importer before
   // restoring borrowed page buffers. Only then may a reopen allocate.
@@ -174,6 +180,7 @@ class ShelfImporter final {
     kOpening,   // and checks that it is the bundle's EPUB.
     kLending,   // The shelf lends the bundle's file, and the importer begins the chapter.
     kChapter,   // The importer imports the chapter into the shelf's bundle.
+    kPlaces,    // The chapter is committed. Cache headings in the idle ZIP window.
     kImported,  // The chapter is imported.
     kFinding,   // A bundle: the EPUB that the shelf listed is looked for,
     kReading,   // the importer opens it and reads its package,
@@ -200,6 +207,8 @@ class ShelfImporter final {
   BookProgress* progress_;
   epub::MemoryBudget budget_;
   WorkspacePtr<BookImporter> importer_;
+  std::optional<WorkspaceRegion> window_;
+  WorkspacePtr<ChapterTitles> titles_;
 
   // What it is doing: making a bundle, and not importing a chapter; how far
   // it has progressed; the chapter, and what the bundle records of the book,

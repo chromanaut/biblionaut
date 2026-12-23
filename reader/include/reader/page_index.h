@@ -30,6 +30,9 @@ struct PageIndexEntry {
 struct PageSummary {
   std::size_t pages = 0;
   std::optional<std::size_t> before;
+  // Inclusive limits when the cut is between two retained starts.
+  std::size_t least = 0;
+  std::size_t most = 0;
 };
 
 enum class PageIndexStatus : std::uint8_t {

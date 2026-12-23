@@ -96,6 +96,8 @@ class PageCount {
   // Number of page starts strictly before a section boundary. A missing
   // start within a sparse stretch needs a replay from Next(boundary).
   std::optional<std::size_t> StartsBefore(layout::ChapterPlace boundary) const noexcept;
+  // Check a cached rank against the stretch containing the heading.
+  bool AllowsRank(layout::ChapterPlace cut, std::size_t rank) const noexcept;
   // The page number written as "12/34" into `out`. Returns an empty view where there
   // is no number, or `out` is too small.
   static std::string_view Write(std::optional<Number> number, std::span<char> out) noexcept;

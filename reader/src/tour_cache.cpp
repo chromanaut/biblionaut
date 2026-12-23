@@ -97,6 +97,15 @@ StorageStatus ClearOne(core::Storage& storage, Scratch& scratch, const std::stri
   }
   const std::string stored = std::string(kBundleFolder) + "/" + bundle;
   core::FileInfo info;
+  const auto hints = stored + ".toc";
+  const auto cached = storage.Stat(hints, info);
+  if (cached == StorageStatus::kOk) {
+    if (info.isDirectory || storage.Remove(hints) != StorageStatus::kOk) {
+      return StorageStatus::kFailed;
+    }
+  } else if (cached != StorageStatus::kNotFound) {
+    return cached;
+  }
   const StorageStatus found = storage.Stat(stored, info);
   if (found != StorageStatus::kOk) {
     return found == StorageStatus::kNotFound ? StorageStatus::kOk : found;

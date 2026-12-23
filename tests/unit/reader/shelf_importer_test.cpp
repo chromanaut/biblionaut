@@ -11,11 +11,14 @@
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
+#include "layout/chapter_lines.h"
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
+#include "reader/contents_places.h"
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
+#include "reader/pagination_key.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -132,6 +135,51 @@ struct Fixture {
   BookShelf shelf{storage, clock, stream};
   ShelfImporter importer{storage, clock, stream, shelf, bn::epub::kBudgetWithoutPsram};
 };
+
+TEST(ContentsPlaces, SeparatesGroupsDocumentsAndLayoutsAndIgnoresIncompleteWrites) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  using bn::reader::ContentsPlaces;
+  constexpr bn::layout::ChapterPlace kPlace{.block = 3, .into = 5};
+  constexpr bn::reader::PaginationKey kKey{.layout = 11, .chapter = 7};
+  constexpr std::uint32_t kIdentity = 99;
+  {
+    ContentsPlaces write(fixture.storage, fixture.shelf, true);
+    EXPECT_TRUE(write.More(41));
+    EXPECT_TRUE(write.More(41));
+    ASSERT_FALSE(write.More(41));
+    write.Keep(kIdentity, kPlace);
+    write.KeepRank(kPlace, kKey, 1200, 17);
+    EXPECT_TRUE(write.More(0));
+    ASSERT_FALSE(write.More(0));
+    write.Keep(kIdentity, kPlace);
+    // Abandon the last group before its flush.
+  }
+  {
+    ContentsPlaces read(fixture.storage, fixture.shelf, false);
+    ASSERT_FALSE(read.More(0));
+    EXPECT_FALSE(read.Place(kIdentity, 5));
+    ASSERT_FALSE(read.More(41));
+    EXPECT_EQ(read.Place(kIdentity, 5), kPlace);
+    EXPECT_FALSE(read.Place(kIdentity, 3));
+    EXPECT_FALSE(read.Place(kIdentity + 1, 5));
+    EXPECT_EQ(read.Rank(kPlace, kKey, 1200), 17U);
+    EXPECT_FALSE(read.Rank(kPlace, kKey, 1201));
+    EXPECT_FALSE(read.Rank(kPlace, {.layout = 12, .chapter = 7}, 1200));
+    EXPECT_FALSE(read.Rank(kPlace, {.layout = 11, .chapter = 6}, 1200));
+    EXPECT_FALSE(read.Rank({.block = 3, .into = 4}, kKey, 1200));
+    ASSERT_FALSE(read.More(40));
+    EXPECT_FALSE(read.Place(kIdentity, 5));
+  }
+  auto& bytes = fixture.storage.entries.at(fixture.shelf.BundlePath() + ".toc").data;
+  ASSERT_EQ(bytes.size(), 3U * 512);
+  bytes.resize(bytes.size() - 1);
+  ContentsPlaces read(fixture.storage, fixture.shelf, false);
+  ASSERT_FALSE(read.More(41));
+  EXPECT_FALSE(read.Place(kIdentity, 5));
+  EXPECT_FALSE(read.Rank(kPlace, kKey, 1200));
+}
 
 TEST(ForegroundImport, CancelDuringRecoveryStillReopensAfterAFailedCommit) {
   using Step = ForegroundImport::Work;

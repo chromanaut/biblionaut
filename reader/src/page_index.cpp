@@ -235,6 +235,9 @@ PageIndexStatus PageIndex::Read() noexcept {
       summary_->before = pages_;
     } else if (apart == 1 || below_ == 0 || exact_) {
       summary_->before = below_ * apart;
+    } else {
+      summary_->least = (below_ - 1) * apart + 1;
+      summary_->most = std::min<std::size_t>(below_ * apart, pages_);
     }
   }
   return Finish(Status::kOk);

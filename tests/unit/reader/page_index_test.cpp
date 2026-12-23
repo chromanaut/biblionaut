@@ -255,6 +255,11 @@ TEST_F(PageIndexTest, SummariesValidateAcrossSectorsAndDoNotGuessInsideAGap) {
   EXPECT_EQ(summary.pages, 1026U);
   EXPECT_EQ(summary.before, 240U);
   ASSERT_EQ(read({.block = 241}), Status::kOk);
+  EXPECT_EQ(summary.least, 241U);
+  EXPECT_EQ(summary.most, 242U);
+  EXPECT_FALSE(count_.AllowsRank({.block = 241}, 240));
+  EXPECT_FALSE(count_.AllowsRank({.block = 241}, 243));
+  EXPECT_TRUE(count_.AllowsRank({.block = 241}, 241));
   EXPECT_FALSE(summary.before);
   ASSERT_EQ(read({.block = 1026}), Status::kOk);
   EXPECT_EQ(summary.before, 1026U);

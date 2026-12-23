@@ -250,6 +250,10 @@ class BookImporter {
   // whether the importer began the chapter again because the card failed a
   // read.
   const epub::BundleChapter& Record() const noexcept { return record_; }
+  // After a commit, the ZIP window is idle until the next document begins.
+  std::span<std::byte> AfterCommit() noexcept {
+    return state_ == State::kAdding ? std::as_writable_bytes(BytesOf(window_)) : std::span<std::byte>{};
+  }
   bool HadDocument() const noexcept { return hadDocument_; }
   std::uint32_t ChapterSteps() const noexcept { return chapterSteps_; }
   bool ChapterBegunAgain() const noexcept { return begunAgain_; }

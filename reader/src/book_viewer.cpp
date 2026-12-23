@@ -21,6 +21,7 @@
 #include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
+#include "reader/contents_places.h"
 #include "reader/log_line.h"
 #include "reader/page_count.h"
 #include "reader/reader_settings.h"
@@ -618,6 +619,21 @@ void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
     }
     Looked(found);
     return;
+  }
+  if (asked == Asked::kEntry && !entryId_.empty()) {
+    epub::BundleChapter record;
+    auto& bundle = shelf_.Bundle();
+    if (bundle.ReadChapter(goal.chapter, record) == epub::BundleStatus::kOk && record.blocks != 0) {
+      ContentsPlaces hints(storage_, shelf_, false);
+      if (!hints.More(entryIndex_)) {
+        if (const auto place = hints.Place(ContentsPlaces::Key(bundle, goal.chapter, record), record.blocks)) {
+          Goal resolved = goal;
+          resolved.place = *place;
+          Go(resolved, {});
+          return;
+        }
+      }
+    }
   }
   Go(goal, IdOf(asked));
 }
@@ -2103,6 +2119,7 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
     return;
   }
   titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter_, finder_.OpenRecord(), first);
+  titles_.UsePlaces(storage_, shelf_);
 }
 
 bool BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
@@ -2501,6 +2518,7 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
         break;
       }
       if (next->document < shelf_.Chapters()) {
+        index = under;
         entry = next;
         break;
       }
@@ -2521,6 +2539,7 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
   }
   line.Text("chapter ").Number(entry->document + 1).Text(id->empty() ? "" : ", at an id");
   stream_.SendText(line.View());
+  entryIndex_ = index;
   entryChapter_ = entry->document;
   entryId_ = *id;
   asked_ = Asked::kEntry;

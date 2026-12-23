@@ -38,16 +38,18 @@ It leaves the page breaks alone.
 ## When the number is available
 
 [Page preparation](page-preparation.md#sections-that-span-documents) uses the open document's count directly.
-A boundary in a gap between saved starts may need a few pages laid out again.
+A boundary in a gap between saved starts can use a [saved heading rank](contents-places.md).
+If the rank is missing or outside the possible range, the viewer may need to lay out a few pages again.
 The viewer does this on a temporary copy of the count to keep the starts near the displayed page.
 
 For other documents, the viewer tries each document's own [saved count](page-index.md) and [layout key](pagination-key.md).
-It opens one additional document at a time and counts missing pages in idle turns.
+It reads one additional segment directory at a time to verify the languages that choose the hyphenation tables.
+It counts missing pages in idle turns.
 It waits for normal import if the document is unavailable.
 It keeps up to 16 contributions in memory, distinguishing a whole document from its beginning or end.
 Longer sections can use the same space by replacing earlier contributions.
 Changing the book or layout clears these values.
-Only the completed document counts and their retained starts go on the card.
+The page index saves completed document counts and their retained starts.
 
 The [page index](page-index.md) checks every sector in a neighboring document's record while keeping only a summary.
 A whole document needs just its total.

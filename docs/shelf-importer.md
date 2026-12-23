@@ -25,6 +25,8 @@ The viewer decides when to import, frees and allocates its own memory around the
 - **The importer's memory**: the viewer allocates the importer (`Allocate()`), because it may have to free memory of its own first ([The book viewer](book-viewer.md#its-limits)).
   A chapter's import needs the importer from its first step.
   Making a bundle needs it once the EPUB has been found, and a step returns `kNeedsImporter` until the viewer has allocated it.
+- **After a chapter commits**, the importer can [save the locations of contents entries](contents-places.md) in a separate file.
+  An interruption or failure at this point leaves the commit intact.
 - **The end of the work** (`End()`): it frees the importer and gives the shelf its file back.
   The bundle is as the shelf read it unless a commit is under way or failed, since the bundle does not count a segment until the commit.
   So after a chapter's import, or an import that failed or was abandoned before its commit, the shelf opens the file for reading again and reads the bundle as before.

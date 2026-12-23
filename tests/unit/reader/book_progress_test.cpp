@@ -263,9 +263,10 @@ TEST(BookProgress, HasNoShareWhereTheCardFailsARead) {
   fixture.storage.failReads = true;
   fixture.Run(1);
   EXPECT_EQ(fixture.progress.ShareAt(0), std::nullopt);
-  // It is not done, so the next page begins again.
+  // It is not done, so the next page begins again, with the file opened again.
   EXPECT_FALSE(fixture.progress.Serves(fixture.bundle, 1));
   fixture.storage.failReads = false;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, kPath), bn::core::StorageStatus::kOk);
   fixture.Run(1);
   EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 50, .exact = false}));
 }

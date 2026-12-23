@@ -151,8 +151,12 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string_view file, st
     case BookViewer::NotImported::kTooLarge:
       text = "This book is too large for this device to open.";
       return;
-    case BookViewer::NotImported::kFailed:
     case BookViewer::NotImported::kCardFailed:
+      text =
+          "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
+          "again.";
+      return;
+    case BookViewer::NotImported::kFailed:
     case BookViewer::NotImported::kOtherRules:  // Only a chapter's import ends this way.
       break;
   }
@@ -404,6 +408,7 @@ void BookViewer::BookOpened() noexcept {
   if (shelf_.Bundle().ReadString(epub::BundleString::kTitle, bookTitleRoom_, bookTitle_) != epub::BundleStatus::kOk) {
     bookTitle_ = {};
   }
+  BeginAttempts();
   // The kind of face that most of the book's text is in decides which of the
   // image's kinds a run is laid out in, so the viewer chooses the faces again.
   choices_.body = layout::BodyClassOf(shelf_.Bundle().Totals());
@@ -612,6 +617,7 @@ void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
   // The finder may have laid out the page after or the page before ahead; the
   // viewer draws only the page after ahead.
   if ((asked == Asked::kNextPage || asked == Asked::kPreviousPage) && finder_.CanTakeAhead(goal)) {
+    BeginAttempts();
     const PageFinder::Found found = finder_.TakeAhead(goal);
     if (asked == Asked::kNextPage && found == PageFinder::Found::kPage && drawn != DrawnAhead::kNone) {
       TakeDrawnAhead(drawn);
@@ -1114,13 +1120,18 @@ void BookViewer::Tick() noexcept {
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
-      bool done = false;
+      using Drawing = PagePreparation::Drawing;
+      Drawing drawing = Drawing::kMore;
       do {
-        done = DrawStep(page_);
-      } while (!done && clock_.NowUs() < until);
+        drawing = DrawStep(page_);
+      } while (drawing == Drawing::kMore && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
       times_.drawnUs += after - now;
-      if (done) {
+      if (drawing == Drawing::kNotRead) {
+        // As where the finder could not read the chapter: once more, and then
+        // the page on the panel stays, or a note takes its place.
+        Looked(finder_.DrawingFailed());
+      } else if (drawing == Drawing::kDone) {
         Drawn();
       }
       return;
@@ -1343,14 +1354,22 @@ void BookViewer::Go(const Goal& goal, std::string_view id) noexcept {
   background_.CancelSearch();
   finder_.Go(goal, id);
   fromWhereLeft_ = false;
-  cardRetried_ = false;
+  BeginAttempts();
   phase_ = Phase::kSeeking;
+}
+
+void BookViewer::BeginAttempts() noexcept {
+  cardRetried_ = false;
+  shelf_.MendFile();
 }
 
 void BookViewer::Looked(PageFinder::Found found) noexcept {
   if (found != PageFinder::Found::kSeeking && found != PageFinder::Found::kPaging &&
-      found != PageFinder::Found::kCardFailed) {
-    // The search ended, so the next search begins with its first attempt.
+      found != PageFinder::Found::kPage && found != PageFinder::Found::kCardFailed) {
+    // The search ended, so the next search begins with its first attempt. A
+    // page found has still to be drawn, which reads the card again: were its
+    // attempts counted anew, a card that fails only the drawing would keep the
+    // viewer searching without end.
     cardRetried_ = false;
   }
   switch (found) {
@@ -1390,6 +1409,7 @@ void BookViewer::CardFailed() noexcept {
     // A card can fail one read and succeed at the next, so the viewer
     // searches for the same page once more.
     cardRetried_ = true;
+    shelf_.MendFile();
     stream_.SendText("book: the viewer could not read the card: it searches for the page once more");
     finder_.Again();
     phase_ = Phase::kSeeking;
@@ -2122,15 +2142,20 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
   titles_.UsePlaces(storage_, shelf_);
 }
 
-bool BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
+PagePreparation::Drawing BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
+  using Drawing = PagePreparation::Drawing;
   if (titles_.Step() ||
       (lineRoom_ != 0 &&
        (bookProgress_.Step() || preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page.first, kSliceUs))) ||
       !drawer_.Step()) {
-    return false;
+    return Drawing::kMore;
+  }
+  if (drawer_.ReadStatus() != epub::SegmentStatus::kOk) {
+    titles_.Forget();  // They come from the same file, which may have failed them too.
+    return Drawing::kNotRead;
   }
   PlacePageLines(page);
-  return true;
+  return Drawing::kDone;
 }
 
 void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
@@ -2293,6 +2318,9 @@ void BookViewer::ContentsStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::ShowMenu() noexcept {
+  // The menu reads its entries of the contents as it draws them, whatever the
+  // card failed before.
+  shelf_.MendFile();
   // The panel keeps none of the page, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
@@ -2319,6 +2347,7 @@ void BookViewer::TakeMenuPresses() noexcept {
   // press that changed it.
   bool changed = false;
   GlyphPanel::Press last;
+  shelf_.MendFile();  // Choosing an entry of the contents reads it.
   while (!input_.Empty()) {
     // A touch lands on the menu that the panel shows, so it waits while
     // presses before it have changed the menu, until the panel shows it.

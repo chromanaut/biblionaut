@@ -37,6 +37,7 @@ using bn::test::PictureFile;
 using bn::test::viewer::EndsEarly;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::LevelsPng;
+using bn::test::viewer::LongChapter;
 using bn::test::viewer::PictureTop;
 using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
@@ -287,6 +288,87 @@ bool PutWithAPictureAfter(Fixture& fixture, const std::vector<BookChapter>& afte
   chapters.insert(chapters.end(), after.begin(), after.end());
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
   return bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters);
+}
+
+TEST(BookViewer, TriesTwiceAtAPressWhateverTheCardFailedBeforeIt) {
+  std::size_t failed = 0;
+  Fixture reference;
+  reference.drawAhead = true;
+  reference.Book("book", {LongChapter()});
+  reference.Start();
+  reference.Settle();
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  for (int page = 0; page < 60; ++page) {
+    // The card fails a read while the page rests, and then the press's first.
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    fixture.storage.readsFailed = 0;
+    fixture.storage.failReadAfter = 0;
+    fixture.Settle();
+    const bool failedAtRest = fixture.storage.readsFailed != 0;
+    failed += failedAtRest ? 1 : 0;
+    const int refused = fixture.storage.refused;
+    fixture.storage.failReadAfter = failedAtRest ? 0 : -1;
+    fixture.Go(Button::kDown);
+    fixture.storage.failReadAfter = -1;
+    reference.Go(Button::kDown);
+    reference.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), reference.Where()) << "page " << page << "\n" << fixture.AllLines();
+    ASSERT_EQ(fixture.display.shown, reference.display.shown) << "page " << page;
+    EXPECT_EQ(fixture.storage.refused, refused) << "page " << page << ": the press read a file that had failed";
+  }
+  EXPECT_GE(failed, 2U);
+}
+
+TEST(BookViewer, DiscardsThePageAfterWhereTheCardFailsAsItDrawsThePageAheadAndDrawsItAtThePress) {
+  std::size_t discarded = 0;
+  std::size_t failed = 0;
+  Fixture reference;
+  reference.drawAhead = true;
+  reference.Book("book", {LongChapter()});
+  reference.Start();
+  reference.Settle();
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  for (int page = 0; page < 60; ++page) {
+    // The card fails one of the reads that follow the page's refresh: the
+    // first, or one of the next few.
+    reference.Go(Button::kDown);
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    const std::vector<std::uint8_t> image = fixture.display.shown;
+    const std::size_t notDrawn = fixture.LinesThatBegin("book: the drawer could not read chapter ").size();
+    fixture.storage.readsFailed = 0;
+    fixture.storage.failReadAfter = page % 3;
+    fixture.Settle();
+    fixture.storage.failReadAfter = -1;
+    ASSERT_EQ(fixture.Where(), reference.Where()) << "page " << page;
+    ASSERT_EQ(fixture.display.shown, image) << "page " << page;
+    if (fixture.storage.readsFailed == 0) {
+      continue;
+    }
+    ++failed;
+    const bool drawing = fixture.LinesThatBegin("book: the drawer could not read chapter ").size() > notDrawn;
+    // The press shows the page whole, whatever had been drawn of it.
+    reference.Go(Button::kDown);
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), reference.Where()) << "page " << page << "\n" << fixture.AllLines();
+    ASSERT_EQ(fixture.display.shown, reference.display.shown) << "page " << page << "\n" << fixture.AllLines();
+    if (drawing) {
+      ++discarded;
+      EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1 at ").back().find("drawn ahead in "), std::string::npos)
+          << fixture.LinesThatBegin("book: chapter 1 at ").back();
+    }
+  }
+  EXPECT_GE(failed, 2U);
+  EXPECT_GE(discarded, 1U);
 }
 
 TEST(BookViewer, ShowsThePageAfterForADownPressedAtAnyStageOfDrawingItAhead) {

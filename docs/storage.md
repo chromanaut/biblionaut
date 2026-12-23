@@ -22,6 +22,9 @@ Five parts of `core` handle file access.
   On every port a file has either one writer or any number of readers, never both, because FatFS allows nothing else.
   At most eight things can be open at once (`Storage::kMaxOpen`), and a directory that is being listed counts as one of them.
   At most two of the eight can be directories.
+  Once a read, a write or a sync of an open file has failed, the caller closes the file and opens it again before it tries again, because storage may refuse every later call on that open file although the card works again.
+  FatFS does so: it keeps the error with the open file, and only opening the file clears it.
+  What the caller wrote since the last sync that succeeded may be lost, so the caller writes it again.
   `Stat()` and the listing report a file's size and the time it was last written (`FileInfo::modified`: FAT's date and time on a card, seconds on the desktop).
   Code that derives something from a file, such as a picture in the cache, uses them to detect that what it derived is out of date.
   `MakeDirectory()` creates a directory only where its parent exists; `MakeDirectories()` also creates each missing directory above it, and makes one call when the parent exists.
@@ -30,6 +33,8 @@ Five parts of `core` handle file access.
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
   So a caller can distinguish a card that failed a read from a file that is damaged.
+  `Failed()` returns whether storage has failed a call on the file since it was opened, and `Reopen()` closes the file and opens it again for what it was open for, without emptying a file that it created and without resetting that count.
+  `BlockFile` never opens a file again by itself: only the code that tries again knows what it has to read or write once more.
 - `core/byte_store.h` declares `ByteStore`, bytes that a reader reads at any offset, in any order, as often as it needs (`ReadAt()`), where a `ByteSource` yields its bytes once, in order.
   `FileByteStore` is an open file of the storage, read with one call of the storage for each read and no buffer of its own, and it counts its reads; `MemoryByteStore` is a span of bytes.
   `ByteStoreSource` is a `ByteSource` over a store, from its start to its end, for a reader that needs no more than that.
@@ -91,6 +96,9 @@ Where that is cheap, the folder behaves as a card does:
 - a file that is open for writing cannot be opened again, and an open file cannot be opened for writing;
 - an open file cannot be removed or renamed;
 - a rename does not replace an existing file.
+
+After a read or a write that failed, the folder goes on accepting calls on the open file, which a card's file system does not.
+The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that tries again without opening the file again.
 
 The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
 A firmware with no build switch does nothing else with storage.

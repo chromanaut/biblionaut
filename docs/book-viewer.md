@@ -232,7 +232,8 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   Each of these notes names the book in its title, as the Books list names it: "Dune cannot be opened" for `/books/Dune.epub`.
   A book whose file name makes its bundle's path longer than the 255 bytes a path on the card holds (an EPUB's name of more than 246 bytes) shows a note that asks the reader to give the file a shorter name.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
-  When the card fails a read while the finder looks for a page, the viewer searches for the same page once more, because a card can fail one read and succeed at the next.
+  When the card fails a read while the finder looks for a page or the drawer draws it, the viewer opens the bundle's file again ([Storage](storage.md)) and searches for the same page once more, because a card can fail one read and succeed at the next.
+  It never shows a page of which the drawer could not read the whole.
   If the card fails again, the viewer keeps the page that is on the panel and shows no page of another chapter in its place, and the next press searches again.
   Where the panel shows no page of the book to keep, the viewer shows a note that it could not read the book from the card.
   That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
@@ -304,7 +305,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   If the card now finds an EPUB it could not find when the book opened, and the bundle was made under other import rules, the note asks the reader to reopen the book from the library so the viewer can rebuild the bundle.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
   When the card fails a read of the book during a chapter's import, the book importer begins the chapter again, once ([Importing a book](book-importer.md)).
-  If the card fails another read, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
+  If the card fails another read, or a read as the importer opens the EPUB, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
   While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a pending page, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
 - **The viewer imports chapters ahead** while the reader reads the page shown, every chapter that has not been imported, so that the reader seldom waits for an import ([Importing ahead](#importing-ahead)).
@@ -353,6 +354,7 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 [Saving reading progress](reading-progress.md) describes how the viewer schedules a save after a page reaches the panel.
 The shelf keeps where each book was left, in a file on the card for each book ([The book shelf](book-shelf.md)), and does not save a place that is already the saved place.
 The viewer saves its settings at the same moments, if they changed ([The reader's settings](settings.md)).
+If the card fails to store the place, the shelf keeps it, and the viewer tries again before the panel goes to sleep or another book opens, but not while the page rests.
 A page's place is where the page begins, and the viewer saves it:
 
 - **once the page has been shown, including its grays, and half a second has passed** with no other request.
@@ -418,7 +420,7 @@ The bundle records that the book viewer made it, and that the EPUB was last writ
 The viewer handles memory and sleep, and shows the note once the work has lasted a second ("Preparing" and the book's title, or "Preparing the book" before the importer has read the book's package whole), as it does for a chapter (above).
 Any other request waits, as it does while any book's first page is pending, since there is no page of the book to go back to.
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
-A book whose bundle cannot be made shows a note with no page of the book, titled with the book's name ("Dune cannot be opened"), that states the reason: there is not enough free memory now, the card is full, the book is too large for the device, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
+A book whose bundle cannot be made shows a note with no page of the book, titled with the book's name ("Dune cannot be opened"), that states the reason: there is not enough free memory now, the card is full, the card failed to read the EPUB, the book is too large for the device, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle unchanged.
 The book is too large for the device where its package needs more memory than the importer's package reader has (`BookImporter::OutOfMemory()`, [Importing a book](book-importer.md)).
 Trying again with the same memory fails the same way, so that note does not say "now", as the note for memory that is not free does.
@@ -878,7 +880,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.
-  If it cannot read a chapter again for drawing, it shows the chapter as far as it could read it.
+  If it cannot read a chapter again for drawing, it treats the page as one that the card failed to read (above).
   It leaves out the glyphs of a page beyond what the list holds, and the page's log line reports it.
 
 ## Tests
@@ -972,6 +974,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
 - Down from a chapter's last page continues the import at the press, with the importer beside the viewer's memory and without PSRAM, and shows the chapter with a half refresh;
 - a failure ahead shows nothing, the import at the press shows the chapter's note, and without the book's EPUB the viewer tries no other chapter ahead;
+- where the card fails a read as the importer opens the EPUB ahead, the viewer imports the chapter after that one ahead, and that one at the press;
 - where a write to the card fails during a chapter's import ahead, the viewer shows nothing, imports the next chapter ahead, does not try that chapter ahead again, and imports it at the press;
 - where a commit ahead fails, a press waits until the shelf has opened the bundle again, the viewer imports the chapter at that press, and it imports the next chapter ahead at the next rest;
 - after an import ahead fails because the book is too large for the importer's memory, the viewer tries no other chapter ahead;
@@ -1014,6 +1017,7 @@ The tests of pages drawn ahead check that:
 - the panel's first command after Down starts the refresh;
 - after pages turned down and up, chapters changed in either direction, and a size chosen in the menu, the panel shows the same pixels as with nothing drawn ahead;
 - Down shows the same page, pixel for pixel, whether the viewer was laying out the page after, drawing it, making its picture, or writing it, or had finished;
+- with the card failing a read while a page rests, the panel keeps that page, the next Down shows the page after it exactly as on a card that fails nothing, also where the card fails that press's first read, and a page whose drawing ahead failed is not reported as drawn ahead;
 - when a second Down skips a page that the first Down claimed from the work ahead while the viewer was still drawing it, the log line of the page after it does not report `drawn ahead in`;
 - Up while the panel writes the page after ahead stops that writing, and the viewer writes and shows the page before as it would with nothing written ahead;
 - Down while the panel writes the page after ahead continues that writing: the panel writes each band of the page once, shows it with a fast refresh, and the page's log line reports `written ahead in`;
@@ -1056,6 +1060,7 @@ The tests of the menu check that:
 - the presses made before the viewer has read a long table of contents wait for it, and each press made while a chosen entry's page is pending counts;
 - choosing an entry whose chapter has not been imported imports that chapter and no other, and shows the page about its id;
 - where a chosen entry's chapter and every chapter after it have nothing to show, the viewer shows the page shown before the menu again, at the size chosen in the menu, also after presses that cancel each other out on the way, and after one that cancels a chapter's import;
+- after the card failed a read, before the menu opened or as the reader moved through the Contents list, choosing an entry still goes to its page;
 - when the card fails on the way to a chosen entry's page, the viewer shows a note, and closing the menu on it opens the book where it was left;
 - when the panel fails to show a chosen entry's page, the next press shows that page;
 - a tap turns the page, including a tap in the middle, and the menu opened by a swipe has Back;
@@ -1095,6 +1100,7 @@ The tests of books that have no bundle the viewer can use check that:
 - a book whose package needs more memory than the importer has shows the note that the book is too large for the device, both when the viewer makes its bundle and when it imports a chapter of a bundle made elsewhere;
 - a bundle of another version whose EPUB has been removed since the viewer listed the books shows a note and stays unchanged, and the viewer makes it from the EPUB once the EPUB is back;
 - the viewer shows the note that it is preparing a book once making the bundle has lasted a second;
+- with the card failing each read of the EPUB in turn as the viewer makes its bundle, the note states that the device could not read the EPUB, no part of the bundle stays on the card, and closing the menu on the note opens the book;
 - sleep cancels making a bundle, and the viewer leaves no part of the bundle on the card;
 - told to give up its memory to import, the viewer frees its pages' memory to make a bundle, and shows no note where making it takes less than a second.
 
@@ -1103,8 +1109,10 @@ The tests of where a book was left check that:
 - the viewer saves the place half a second after its page is shown and not before, saves none for the pages turned through on the way, and saves it before the panel sleeps and before another book opens, once, and not on a tour;
 - the viewer opens the book at the saved place at the next start, also where the place is part of the way down a block, and finds the place by where its page began in the book's source when the text rules have changed;
 - the viewer opens the book from its start for a place of another EPUB, or of a chapter that the bundle does not have, and at the next chapter where the chapter the book was left in now has nothing;
-- the viewer continues when the card fails to save the place;
+- the viewer continues when the card fails to save the place, does not write it again while the page rests, saves it before it sleeps, and sleeps where the card stores nothing;
 - when the card fails one read on the way to another chapter, the viewer shows that chapter and saves its place, and when the card fails two, the viewer keeps the page shown and its saved place;
+- with the card failing the first read after each press, the panel shows each page exactly as on a card that fails nothing, and with the card failing to draw a page twice, the panel keeps the page before, and the next press shows the page whole;
+- when the card fails to draw the first page of a book, the viewer shows a note;
 - when the card fails while the viewer lays out the page again after a choice in the menu, the viewer shows a note, keeps the saved place, and opens the book there when the reader closes the menu on the note;
 - with the card failing any one read while a book opens, the book opens where it was left or shows a note, and the saved place stays;
 - with the card failing any two reads in a row, the saved place stays, and where the viewer opened the book at its start because it could not read the place, it saves a place only once the reader turns the page.

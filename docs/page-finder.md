@@ -20,7 +20,9 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
   A read that the card fails may succeed the next time, and a page of another chapter would become the place where the book was left.
   So when storage fails to read a chapter's record, its segment or a block of its page, the search stops and reports that, with its goal unchanged, and `Again()` searches for the same page.
+  The caller opens the bundle's file again before it calls `Again()`, because storage may refuse every later read of a file once one has failed ([Storage](storage.md)).
   The viewer searches once more, and then keeps the page on the screen ([The book viewer](book-viewer.md)).
+  Where the drawer could not read the chapter of a page that the finder found, the viewer calls `DrawingFailed()`, which ends the search in the same way.
 - **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([The book viewer](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
   The finder returns a refused chapter as its note, whichever way the goal enters the chapter.
   A chapter that was cut short has its note as the page after its last page.

@@ -82,7 +82,8 @@ struct Fixture {
   // the one it was built from, and `textRules` and `importer` as the import
   // rules that built it, by default the importer's own.
   void Book(const std::string& name, std::string_view language = {}, std::size_t epubChapters = 2,
-            std::uint16_t textRules = bn::epub::kImportTextRules, std::uint16_t importer = bn::epub::kImportVersion) {
+            std::uint16_t textRules = bn::epub::kImportTextRules, std::uint16_t importer = bn::epub::kImportVersion,
+            const bn::test::BookTables& tables = {}) {
     storage.Put("/books/" + name, bn::test::Epub(bn::test::BookOfChapters(epubChapters, 3)));
     bn::epub::BundleBook about;
     std::vector<bn::epub::BundleFile> records;
@@ -91,7 +92,7 @@ struct Fixture {
     about.importer = importer;
     BookChapter chapter;
     chapter.blocks.push_back(BookParagraph("abcd"));
-    ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), {chapter, chapter}, 700, about, {}, language));
+    ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), {chapter, chapter}, 700, about, {}, language, tables));
   }
 
   // Writes the EPUB `name` of the book `files`, by default a book of two
@@ -880,6 +881,141 @@ TEST(BookShelf, SavesNoPlaceForTheFirstPageKeptAfterTheCardFailsToReadTheSavedPl
   fixture.shelf->KeepPlace(0, ChapterPlace{}, 100);
   fixture.shelf->SavePlace();
   EXPECT_EQ(fixture.shelf->PlacesSaved(), 2U);
+}
+
+TEST(BookShelf, SavesAPlaceThatTheCardFailedToStoreAtTheNextRequest) {
+  Fixture fixture;
+  fixture.Book("a.epub");
+  fixture.List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 3, .into = 5}, 300);
+  fixture.storage.failWriteAfter = 0;
+  fixture.shelf->SavePlace();
+  ASSERT_EQ(fixture.storage.writesFailed, 1);
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 0U);
+  EXPECT_TRUE(fixture.shelf->PlaceKept());
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 1U);
+  EXPECT_FALSE(fixture.shelf->PlaceKept());
+  bn::epub::PlaceFile file(fixture.storage);
+  const std::expected<bn::epub::SavedPlace, bn::epub::PlaceStatus> held = file.Read(PlaceOf("a.epub"));
+  ASSERT_TRUE(held.has_value());
+  EXPECT_EQ(held->chapter, 1U);
+  EXPECT_EQ(held->block, 3U);
+}
+
+TEST(BookShelf, GivesAPlaceUpOnceTheCardHasFailedToStoreItAsOftenAsTheShelfTries) {
+  Fixture fixture;
+  fixture.Book("a.epub");
+  fixture.List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 3, .into = 5}, 300);
+  fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  const int before = fixture.storage.writes;
+  for (int tries = 1; tries < BookShelf::kMostPlaceTries; ++tries) {
+    fixture.shelf->SavePlace();
+    EXPECT_TRUE(fixture.shelf->PlaceKept()) << tries;
+  }
+  fixture.shelf->SavePlace();
+  EXPECT_FALSE(fixture.shelf->PlaceKept());
+  EXPECT_EQ(fixture.storage.writes - before, BookShelf::kMostPlaceTries);
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.storage.writes - before, BookShelf::kMostPlaceTries);
+  // The next place that the shelf keeps has as many tries of its own.
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 4, .into = 0}, 400);
+  fixture.shelf->SavePlace();
+  EXPECT_TRUE(fixture.shelf->PlaceKept());
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 1U);
+}
+
+TEST(BookShelf, ReadsTheBundleOfABookThatItOpenedWhicheverReadTheCardFailed) {
+  int unchecked = 0;
+  for (int after = 0; after < 100; ++after) {
+    Fixture fixture;
+    fixture.Book("a.epub", "fr");
+    fixture.List();
+    fixture.storage.failReadAfter = after;
+    const bool opened = fixture.Open(0);
+    fixture.storage.failReadAfter = -1;
+    if (fixture.storage.readsFailed == 0) {
+      break;  // Opening the book makes no more reads than `after`.
+    }
+    if (!opened) {
+      continue;
+    }
+    // The card failed a read of the tables, which the shelf then uses as they
+    // are, or a read of the EPUB.
+    if (fixture.Log().find("the shelf uses the bundle as it is") != std::string::npos) {
+      ++unchecked;
+      EXPECT_EQ(fixture.shelf->Language(), "fr") << "read " << after;
+    }
+    bn::epub::BundleChapter record;
+    EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(1, record), bn::epub::BundleStatus::kOk) << "read " << after;
+  }
+  EXPECT_GE(unchecked, 1);
+}
+
+TEST(BookShelf, HasABookWhoseTitleCanBeReadAfterTheCardFailedToReadItsLanguage) {
+  // Contents that fill more than the file's own buffer, so that the shelf reads
+  // the language from the card once it has checked the tables.
+  bn::test::BookTables tables;
+  tables.title = "A title";
+  for (int i = 0; i < 1000; ++i) {
+    tables.contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry"});
+  }
+  int unnamed = 0;
+  for (int after = 0; after < 100; ++after) {
+    Fixture fixture;
+    fixture.Book("a.epub", "fr", 2, bn::epub::kImportTextRules, bn::epub::kImportVersion, tables);
+    fixture.List();
+    fixture.storage.failReadAfter = after;
+    const bool opened = fixture.Open(0);
+    fixture.storage.failReadAfter = -1;
+    if (fixture.storage.readsFailed == 0) {
+      break;  // Opening the book makes no more reads than `after`.
+    }
+    if (!opened || !fixture.shelf->Language().empty()) {
+      continue;
+    }
+    ++unnamed;
+    std::array<std::uint8_t, 64> room{};
+    std::string_view title;
+    EXPECT_EQ(fixture.shelf->Bundle().ReadString(bn::epub::BundleString::kTitle, room, title),
+              bn::epub::BundleStatus::kOk);
+    EXPECT_EQ(title, "A title");
+  }
+  EXPECT_EQ(unnamed, 1);
+}
+
+TEST(BookShelf, ReadsItsBundleAgainOnceItHasMendedTheFileThatTheCardFailed) {
+  Fixture fixture;
+  fixture.Book("a.epub");
+  fixture.List();
+  ASSERT_TRUE(fixture.Open(0));
+  std::array<std::uint8_t, 4> few{};
+  // The file's own buffer then holds the first page, and not the second.
+  ASSERT_TRUE(fixture.shelf->File().ReadAt(0, few));
+  fixture.storage.failReadAfter = 0;
+  EXPECT_FALSE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
+  ASSERT_EQ(fixture.storage.readsFailed, 1);
+  EXPECT_FALSE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
+  // The card does not open the file: the bundle stays open, and the shelf can
+  // try again.
+  fixture.storage.failSize = true;
+  fixture.shelf->MendFile();
+  EXPECT_TRUE(fixture.shelf->Bundle().IsOpen());
+  EXPECT_FALSE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
+  fixture.storage.failSize = false;
+  fixture.shelf->MendFile();
+  EXPECT_TRUE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
+  bn::epub::BundleChapter record;
+  EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(1, record), bn::epub::BundleStatus::kOk);
+  // A file that the card has not failed stays as it is.
+  const int opens = fixture.storage.opens;
+  fixture.shelf->MendFile();
+  EXPECT_EQ(fixture.storage.opens, opens);
 }
 
 TEST(BookShelf, ForgetsThePlaceKeptWhenAnotherBookIsOpened) {

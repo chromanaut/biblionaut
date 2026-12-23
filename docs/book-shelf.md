@@ -58,6 +58,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 - **The shelf opens its bundle's file again for update, and keeps what it has read of the bundle** (`OpenFileAgain()`), so that the book importer can add a chapter to the bundle through the shelf's objects, and neither of them reads the bundle again.
   Afterward the shelf opens the file for reading again.
   If the file does not open, as when something else has it open, the shelf closes the bundle.
+- **The shelf opens its bundle's file again after the card failed a call on it** (`MendFile()`), and keeps the bundle open and what it has read of it.
+  Storage may refuse every later call on a file once one has failed ([Storage](storage.md)), so whoever reads the bundle again after a failure calls this first: the viewer, when it looks for a page and when it shows the menu, and the shelf itself, after a failed check of the bundle's tables.
+  It does nothing where no call has failed.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
   The viewer does this when an import into the bundle fails or is canceled partway, which can leave the bundle in the middle of a commit.
 - **The shelf keeps where each book was left** on the card, in `/.biblionaut/places`, in a file for each book with its bundle's name ([Where a book was left](place-file.md)).
@@ -69,7 +72,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   If that read fails too, the file may still hold a place, so the shelf does not save the page that the book opens at: it saves a place only once the reader turns to another page.
 - **The shelf keeps the place of the page shown**, and saves it when the viewer requests it ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or from the place the shelf read when it opened the book.
   The shelf logs that it saved the place and how long saving took, or why it could not save it.
-  If saving fails, the shelf recreates the folder before it tries to save the next place it keeps.
+  If saving fails, the shelf keeps the place, and writes it again when the viewer next requests a save, which it does before the device sleeps and before another book opens.
+  The shelf recreates the folder before it tries again.
+  It tries at most three times to save one place (`kMostPlaceTries`), so that a card that stores nothing costs no more than that, and then waits for the next place that it keeps.
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.
 
 ## Its limits
@@ -116,6 +121,8 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 - that the shelf keeps and saves a place once and does not save it again while it stays the same, and that a shelf at the next start reads it back and does not save it again either;
 - that the shelf does not use a saved place in a chapter past the book's last;
 - that the shelf reads a place again when the card fails to read it once, and, when the card keeps failing, saves no place for the first page kept and saves the place of the next;
-- that the shelf discards a kept place when another book is opened.
+- that the shelf saves a place at the next request where the card failed to store it, and gives it up after three tries;
+- that the shelf discards a kept place when another book is opened;
+- that the bundle of a book that the shelf opened can be read, whichever read the card failed as the book opened, and can be read again after a later failure once the shelf has opened the file again.
 
 The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([The book viewer](book-viewer.md#tests)).

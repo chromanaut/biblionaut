@@ -116,8 +116,9 @@ namespace bn::reader {
 // to a block by the chapter's index or reads a piece of the chapter, passes the
 // line placer at most kFeedBytes of a block's text, or fills a strip of a
 // capital's picture. If the drawer cannot read the chapter again, it stops
-// drawing and logs a line that reports this, and the viewer shows the page as
-// far as the drawer drew it.
+// drawing and logs a line that reports this. ReadStatus() then returns why, and
+// the page is not whole: the viewer decides whether to try again
+// (reader/book_viewer.h).
 //
 // Start() allocates the painter's memory, about 12 KB.
 class PageDrawer final : private layout::GlyphSink {
@@ -175,6 +176,9 @@ class PageDrawer final : private layout::GlyphSink {
   // One step of drawing. Returns true when the drawer has placed all the page's
   // glyphs and added its pictures, or could not read the chapter again.
   bool Step() noexcept;
+  // kOk, or why the drawer could not read the chapter again, so that the target
+  // holds only part of the page.
+  epub::SegmentStatus ReadStatus() const noexcept { return readStatus_; }
 
   // Of the page last drawn: whether the drawer found where its first block
   // began in the chapter's source document, which the viewer saves the page's
@@ -183,7 +187,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::uint32_t Source() const noexcept { return source_; }
   // The furthest character reached by a complete drawing, in chapter order.
   std::optional<std::uint32_t> Through() const noexcept {
-    return failed_ || lineAt_ != lines_.size() ? std::nullopt : std::optional{through_};
+    return readStatus_ != epub::SegmentStatus::kOk || lineAt_ != lines_.size() ? std::nullopt : std::optional{through_};
   }
   const LeftOut& Left() const noexcept { return left_; }
 
@@ -221,8 +225,8 @@ class PageDrawer final : private layout::GlyphSink {
   // Text of the current block, from the character that the count has reached:
   // passes each line of the page that holds part of it that part.
   void Feed(std::string_view text) noexcept;
-  // The drawer could not read the chapter again: the viewer shows the page as
-  // far as the drawer drew it.
+  // The drawer could not read the chapter again: ends the drawing, and returns
+  // true.
   bool Failed(epub::SegmentStatus status) noexcept;
   // The current block has ended: closes its lines that have not ended yet.
   void BlockOver() noexcept;
@@ -238,7 +242,8 @@ class PageDrawer final : private layout::GlyphSink {
   // picture, or begins filling its letters.
   void DropCapital(const layout::Capital& capital) noexcept;
   // The picture `item` as the document declares it, with what the chapter
-  // records about its file, which this reads into `sized`.
+  // records about its file, which this reads into `sized`. Ends the drawing if
+  // storage fails that read: the pager laid the page out by that record.
   layout::DeclaredPicture Declared(const epub::SegmentItem& item, epub::SegmentPicture& sized) noexcept;
   // Sets what the drawer does next: after the letter, if it is filling one.
   void GoOn(Draw next) noexcept;
@@ -285,9 +290,10 @@ class PageDrawer final : private layout::GlyphSink {
   Draw draw_ = Draw::kGo;
   std::size_t lineAt_ = 0;
   bool lineOpen_ = false;
-  bool readerPlaced_ = false;     // The drawer knows which block the segment reader reads next:
-  std::uint32_t readerAt_ = 0;    // this one.
-  bool failed_ = false;           // The drawer could not read the chapter again.
+  bool readerPlaced_ = false;   // The drawer knows which block the segment reader reads next:
+  std::uint32_t readerAt_ = 0;  // this one.
+  // kOk, or why the drawer could not read the chapter again.
+  epub::SegmentStatus readStatus_ = epub::SegmentStatus::kOk;
   std::uint32_t block_ = 0;       // The current block,
   epub::SegmentBlock head_;       // its head,
   layout::BlockPlace place_;      // where its lines stand,

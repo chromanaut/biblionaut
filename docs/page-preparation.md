@@ -12,6 +12,10 @@ Later turns finish the text and pictures, then offer the drawing to the panel.
 A panel that declines a write ahead still leaves a complete drawing for the viewer to use.
 Only a completed write can supply the spare page while an import borrows the page memory.
 
+If the drawer cannot read the page's chapter again, preparation discards the drawing, and the finder forgets the page and closes the chapter.
+The viewer then prepares nothing more until the next press, which finds and draws the page from the beginning.
+So neither the list nor the panel's spare plane ever holds part of a page as if it were the whole.
+
 A press takes the drawing at whatever stage it reached.
 If the reader requests that page the viewer finishes it in the foreground, including any pictures or panel write in progress.
 Otherwise the drawing is discarded.

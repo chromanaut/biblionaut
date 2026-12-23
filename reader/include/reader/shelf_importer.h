@@ -80,7 +80,7 @@ class ShelfImporter final {
     kNoEpub,      // The book's EPUB is not on the card.
     kNoMemory,    // There is not enough free memory.
     kFailed,      // Importing it failed.
-    kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
+    kCardFailed,  // The card failed to read the EPUB as the importer opened it, or twice as it imported the chapter.
     kCardFull,    // The card had no room for what the importer wrote.
     kTooLarge,    // The book needs more memory than the importer has (BookImporter::OutOfMemory()).
     kOtherRules,  // The bundle must be rebuilt before the importer can add chapters.
@@ -199,6 +199,9 @@ class ShelfImporter final {
   Result MakeStep() noexcept;
   // Fail(), returning kFailed.
   Result Failed(NotImported why) noexcept;
+  // Why the importer, which has just failed, could not read the EPUB, or
+  // import a chapter from it.
+  NotImported WhyNotRead() const noexcept;
 
   core::Storage& storage_;
   core::Clock& clock_;
@@ -220,6 +223,7 @@ class ShelfImporter final {
   std::size_t chapter_ = 0;
   epub::BundleBook book_;
   std::string epubPath_;
+  std::string bundlePath_;  // The importer's, while the bundle's file is lent.
   std::uint32_t epubModified_ = 0;
   std::string_view madeBy_;
   std::uint64_t beganUs_ = 0;

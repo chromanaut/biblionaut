@@ -535,10 +535,12 @@ std::size_t FailEachReadOfASearch(Go go) {
     }
     ++failed;
     // The finder does not skip the chapter. The search ends with its goal
-    // unchanged, and the same search then finds the page.
+    // unchanged, and the same search then finds the page, once the caller has
+    // opened the file again.
     EXPECT_EQ(found, Found::kCardFailed) << "after " << after << " reads";
     EXPECT_EQ(fixture.finder.Wanted().chapter, goal.chapter) << "after " << after << " reads";
     EXPECT_EQ(fixture.finder.Wanted().entry, goal.entry) << "after " << after << " reads";
+    EXPECT_EQ(fixture.file.Reopen(fixture.storage, "/book.bundle"), bn::core::StorageStatus::kOk);
     fixture.finder.Again();
     EXPECT_EQ(fixture.Look(), Found::kPage) << "after " << after << " reads";
     EXPECT_EQ(fixture.finder.Chapter(), 1U) << "after " << after << " reads";

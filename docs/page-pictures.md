@@ -16,6 +16,7 @@ With a reserved [reader workspace](import-memory.md), finishing or abandoning a 
 The drawing maker can also use the ZIP window until decoding finishes.
 It checks the file once, a step at a time, and lists no folder.
 It does not open the EPUB for a book whose pictures the cache already has.
+After a read of the EPUB that the card failed, it opens the file again before it reads the next picture ([Storage](storage.md)).
 It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.
 When the viewer frees its pages' memory for an import, it keeps the page's own bytes, and asks `GiveBackMemory()` to keep the records of the page's own pictures too (`keepOwn`).
 `GiveBackMemory()` keeps them only where the page has no boxes and every one of its own pictures is made, so that the viewer can still report them when it shows that page; otherwise it clears the page.
@@ -152,6 +153,7 @@ The unit tests build books whose pictures are PNG, GIF, JPEG and SVG files in an
 - that a read error or a bad checksum during the copy leaves no picture in the cache that it can use;
 - that a wrong byte after the last byte that the picture's reader reads keeps the picture out of the cache, for a JPEG, for a progressive JPEG read by its first scan, and for a PNG, and that the picture is made and stored once the card returns the right byte;
 - that a read of the rest of the entry that fails keeps the picture out of the cache too;
+- that it makes the next picture of the page, and the same picture for a later page, after a read of the EPUB that failed;
 - that it reads the rest of an entry 4 KB per step, stored or deflated, and reads none of it for a picture that the cache failed to store;
 - that the viewer can still read every box when the page's own pictures and the boxes compete for the same eight cache files, including a box already in the cache;
 - that it keeps the records of a page's own pictures when it frees its memory, and opens the EPUB again for the next picture that the cache does not have;

@@ -803,6 +803,7 @@ TEST(ZipArchive, ReportsStorageThatFails) {
     // And part of the way through an entry, whether compressed or stored.
     for (const std::string_view name : {"OEBPS/chapter one.xhtml", "OEBPS/images/cover.jpg"}) {
       f.storage.failReads = false;
+      ASSERT_EQ(f.file.Reopen(f.storage, "/book.epub"), StorageStatus::kOk);
       ASSERT_EQ(f.archive.Find(name, entry), ZipStatus::kOk);
       ASSERT_EQ(f.reader.Open(f.file, entry), ZipStatus::kOk);
       Bytes part(100);

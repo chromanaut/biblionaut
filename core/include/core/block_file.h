@@ -32,6 +32,11 @@ namespace bn::core {
 // ended (sd_seeks), because on a card such an access costs more than the
 // others.
 //
+// Once storage has failed a call on the open file, it may refuse every later
+// one until the file is opened again (core/storage.h). BlockFile does not
+// open it again by itself: code that tries again looks at Failed(), and calls
+// Reopen() first.
+//
 // Used by one task at a time.
 class BlockFile final : public ByteSource {
  public:
@@ -44,6 +49,15 @@ class BlockFile final : public ByteSource {
   // Opens `path`, closing whatever was open before. The position is the
   // start of the file.
   [[nodiscard]] StorageStatus Open(Storage& storage, std::string_view path, OpenMode mode) noexcept;
+  // Closes the file and opens it again after storage failed a call on it.
+  // `path` is the path that Open() was given. The file is opened for what it
+  // was open for, and keeps its contents even where Open() created it. The
+  // position is then the start of the file, and the size is the one that
+  // storage reports: anything written since the last successful Sync() may be
+  // lost. FailedReads() keeps its count, so that whatever else reads through
+  // this object still learns that a read failed. If storage cannot open the
+  // file, it stays closed and Failed(), and the caller can try again later.
+  [[nodiscard]] StorageStatus Reopen(Storage& storage, std::string_view path) noexcept;
   void Close() noexcept;
   bool IsOpen() const noexcept { return file_ != kNoFile; }
 
@@ -81,9 +95,13 @@ class BlockFile final : public ByteSource {
   // has failed since the file was opened.
   StorageStatus LastStatus() const noexcept { return lastStatus_; }
 
-  // How many reads storage has failed since the file was opened. A read that
-  // ends early because the file is shorter than the caller expected is not
-  // counted, so a change in this count means that the card failed, and not
+  // Whether storage has failed a read, a write or a sync since the file was
+  // last opened, so that the next try needs Reopen() first.
+  bool Failed() const noexcept { return failed_; }
+
+  // How many reads storage has failed since Open() opened the file. A read
+  // that ends early because the file is shorter than the caller expected is
+  // not counted, so a change in this count means that the card failed, and not
   // that the file is damaged.
   std::uint32_t FailedReads() const noexcept { return failedReads_; }
 
@@ -105,6 +123,7 @@ class BlockFile final : public ByteSource {
   // Where the last read or write of storage ended.
   std::uint32_t storageEnd_ = 0;
   StorageStatus lastStatus_ = StorageStatus::kOk;
+  bool failed_ = false;
   std::uint32_t failedReads_ = 0;
 };
 

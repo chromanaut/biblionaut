@@ -24,6 +24,7 @@ Counter sdSeeks{"sd_seeks"};
 
 StorageStatus BlockFile::Open(Storage& storage, std::string_view path, OpenMode mode) noexcept {
   Close();
+  failed_ = false;
   FileHandle file = kNoFile;
   StorageStatus status = storage.Open(path, mode, file);
   if (status != StorageStatus::kOk) {
@@ -46,6 +47,15 @@ StorageStatus BlockFile::Open(Storage& storage, std::string_view path, OpenMode 
   lastStatus_ = StorageStatus::kOk;
   failedReads_ = 0;
   return StorageStatus::kOk;
+}
+
+StorageStatus BlockFile::Reopen(Storage& storage, std::string_view path) noexcept {
+  const std::uint32_t failedReads = failedReads_;
+  // Creating the file again would empty it.
+  const StorageStatus status = Open(storage, path, mode_ == OpenMode::kRead ? OpenMode::kRead : OpenMode::kUpdate);
+  failed_ = status != StorageStatus::kOk;
+  failedReads_ = failedReads;
+  return status;
 }
 
 void BlockFile::Close() noexcept {
@@ -157,6 +167,7 @@ bool BlockFile::Write(std::span<const std::uint8_t> src) noexcept {
     // How much of it reached the card is not known.
     storageEnd_ = position_;
     bufferLength_ = 0;
+    failed_ = true;
     return Fail(status);
   }
   sdWriteBytes.Add(static_cast<std::uint32_t>(src.size()));
@@ -173,7 +184,11 @@ bool BlockFile::Sync() noexcept {
   }
   sdSyncs.Add();
   const StorageStatus status = storage_->Sync(file_);
-  return status == StorageStatus::kOk || Fail(status);
+  if (status != StorageStatus::kOk) {
+    failed_ = true;
+    return Fail(status);
+  }
+  return true;
 }
 
 bool BlockFile::Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::size_t& read) noexcept {
@@ -185,6 +200,7 @@ bool BlockFile::Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::siz
   sdReads.Add();
   if (status != StorageStatus::kOk) {
     storageEnd_ = offset;
+    failed_ = true;
     ++failedReads_;
     return Fail(status);
   }

@@ -249,8 +249,62 @@ TEST(BlockFile, ReportsAReadThatFailed) {
   Bytes many(8'192);
   EXPECT_EQ(fixture.file.Read(many), bn::core::ByteSource::kError) << "a read straight to the caller fails too";
 
-  // A failed read can be tried again.
+  // The card reads again, but not through the open file until the caller
+  // opens it again.
   fixture.storage.failReads = false;
+  EXPECT_EQ(fixture.file.Read(some), bn::core::ByteSource::kError);
+  EXPECT_TRUE(fixture.file.Failed());
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kOk);
+  EXPECT_FALSE(fixture.file.Failed());
+  fixture.ExpectRead(10, 0);
+  fixture.ExpectRead(6'000, 10);
+}
+
+TEST(BlockFile, HasNotFailedWhereTheFileEndsBeforeTheCallerExpectedOrTheCallerMayNotWrite) {
+  FileFixture fixture;
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
+  Bytes ten(10);
+  EXPECT_FALSE(fixture.file.ReadAt(9'995, ten));
+  EXPECT_FALSE(fixture.file.ReadAt(20'000, ten));
+  EXPECT_FALSE(fixture.file.Write(ten));
+  EXPECT_FALSE(fixture.file.Failed());
+}
+
+TEST(BlockFile, KeepsWhatAFileThatItCreatedHoldsWhenItOpensTheFileAgain) {
+  FileFixture fixture;
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/new", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_TRUE(fixture.file.Write(Numbered(100)));
+  ASSERT_TRUE(fixture.file.Sync());
+  fixture.storage.failWriteAfter = 0;
+  EXPECT_FALSE(fixture.file.Write(Numbered(50, 100)));
+  EXPECT_TRUE(fixture.file.Failed());
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/new"), StorageStatus::kOk);
+  EXPECT_EQ(fixture.file.Size(), 100U);
+  EXPECT_EQ(fixture.file.Position(), 0U);
+  // The caller writes the rest again.
+  ASSERT_TRUE(fixture.file.Seek(100));
+  ASSERT_TRUE(fixture.file.Write(Numbered(50, 100)));
+  EXPECT_TRUE(fixture.file.Sync());
+  EXPECT_EQ(fixture.storage.Contents("/new"), Numbered(150));
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);
+}
+
+TEST(BlockFile, StaysFailedAndCanTryAgainWhereTheCardDoesNotOpenTheFile) {
+  FileFixture fixture;
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
+  Bytes some(10);
+  fixture.storage.failReadAfter = 0;
+  EXPECT_FALSE(fixture.file.ReadAt(0, some));
+  fixture.storage.failSize = true;
+  EXPECT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kFailed);
+  EXPECT_FALSE(fixture.file.IsOpen());
+  EXPECT_TRUE(fixture.file.Failed());
+  EXPECT_FALSE(fixture.file.ReadAt(0, some));
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  fixture.storage.failSize = false;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kOk);
+  EXPECT_FALSE(fixture.file.Failed());
+  EXPECT_FALSE(fixture.file.Write(some)) << "it is open for reading, as before";
   fixture.ExpectRead(10, 0);
 }
 
@@ -271,8 +325,10 @@ TEST(BlockFile, CountsTheReadsThatStorageFailedAndNoOthers) {
   EXPECT_FALSE(fixture.file.ReadAt(0, many)) << "straight to the caller";
   EXPECT_EQ(fixture.file.FailedReads(), 2U);
 
-  // The count stays when a later read succeeds, until the file is opened again.
+  // The count stays when the file is opened again after a failure and a later
+  // read succeeds, until Open() opens a file.
   fixture.storage.failReads = false;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kOk);
   EXPECT_TRUE(fixture.file.ReadAt(0, ten));
   EXPECT_EQ(fixture.file.FailedReads(), 2U);
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
@@ -358,8 +414,10 @@ TEST(BlockFile, ReportsAWriteOrASyncThatFailed) {
   EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kNoSpace);
   EXPECT_EQ(fixture.file.Size(), 0u);
   EXPECT_EQ(fixture.file.Position(), 0u);
+  EXPECT_TRUE(fixture.file.Failed());
 
   fixture.storage.failWrites = StorageStatus::kOk;
+  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/new"), StorageStatus::kOk);
   ASSERT_TRUE(fixture.file.Write(Numbered(10)));
   const std::uint32_t syncs = CounterNow("sd_syncs");
   EXPECT_TRUE(fixture.file.Sync());
@@ -368,6 +426,7 @@ TEST(BlockFile, ReportsAWriteOrASyncThatFailed) {
   fixture.storage.failSyncs = true;
   EXPECT_FALSE(fixture.file.Sync());
   EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kFailed);
+  EXPECT_TRUE(fixture.file.Failed());
 }
 
 TEST(BlockFile, ClosesItsFileWhenDestroyedOrReopened) {

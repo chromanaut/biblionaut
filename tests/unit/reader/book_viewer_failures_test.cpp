@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -188,6 +189,116 @@ TEST(BookViewer, OpensTheBookAgainWhereItWasLeftFromACardTakenOutAndPutBack) {
   fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
+}
+
+// How often the drawer logged that it could not read a chapter again.
+std::size_t NotDrawn(const Fixture& fixture) {
+  return fixture.LinesThatBegin("book: the drawer could not read chapter ").size();
+}
+
+TEST(BookViewer, ShowsEachPageWholeWhereTheCardFailsTheFirstReadAfterEachPress) {
+  // The same book, on a card that fails nothing.
+  Fixture reference;
+  reference.Book("book", {LongChapter(), LongChapter()});
+  reference.Start();
+  reference.Settle();
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  for (int page = 0; page < 60; ++page) {
+    reference.Go(Button::kDown);
+    fixture.storage.failReadAfter = 0;
+    fixture.Go(Button::kDown);
+    fixture.storage.failReadAfter = -1;
+    ASSERT_EQ(fixture.Where(), reference.Where()) << "page " << page << "\n" << fixture.AllLines();
+    ASSERT_EQ(fixture.viewer->Shown(), reference.viewer->Shown()) << "page " << page;
+    ASSERT_EQ(fixture.display.shown, reference.display.shown) << "page " << page << "\n" << fixture.AllLines();
+  }
+  // Some of the reads were the drawer's, after the finder had found the page.
+  EXPECT_GE(NotDrawn(fixture), 2U);
+  EXPECT_FALSE(fixture.Said("it keeps the page shown")) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsThePageShownWhereTheCardFailsToDrawAnotherTwice) {
+  int kept = 0;
+  int drawnTwice = 0;
+  for (int between = 0; between < 100; ++between) {
+    Fixture reference;
+    reference.Book("book", {LongChapter(), LongChapter()});
+    reference.Start();
+    reference.Settle();
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), LongChapter()});
+    fixture.Start();
+    fixture.Settle();
+    // To a page that the card fails to draw.
+    for (int page = 0; page < 60 && NotDrawn(fixture) == 0; ++page) {
+      reference.Go(Button::kDown);
+      fixture.Settle();
+      const std::string where = fixture.Where();
+      const std::vector<std::uint8_t> image = fixture.display.shown;
+      const std::size_t shown = fixture.viewer->Shown();
+      fixture.storage.readsFailed = 0;
+      fixture.storage.failReadAfter = 0;
+      fixture.Press(Button::kDown);
+      for (int turn = 0; turn < 1000 && fixture.storage.readsFailed == 0 && fixture.viewer->Shown() == shown; ++turn) {
+        fixture.display.busy = false;
+        fixture.shell->Tick();
+      }
+      fixture.storage.failReadAfter = NotDrawn(fixture) == 0 ? -1 : between;
+      fixture.Settle();
+      fixture.storage.failReadAfter = -1;
+      if (NotDrawn(fixture) == 0) {
+        continue;
+      }
+      if (fixture.viewer->Shown() != shown) {
+        // The second try read all that it needed.
+        EXPECT_EQ(fixture.Where(), reference.Where());
+        EXPECT_EQ(fixture.display.shown, reference.display.shown);
+        EXPECT_GE(kept, 1);
+        EXPECT_GE(drawnTwice, 1);
+        return;
+      }
+      // The panel shows the page before still, and nothing of the other page.
+      ++kept;
+      drawnTwice += NotDrawn(fixture) == 2 ? 1 : 0;
+      EXPECT_EQ(fixture.storage.readsFailed, 2) << fixture.AllLines();
+      EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it keeps the page shown"))
+          << fixture.AllLines();
+      EXPECT_EQ(fixture.Where(), where);
+      EXPECT_EQ(fixture.display.shown, image);
+      EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+      // The next press shows the page whole.
+      fixture.Go(Button::kDown);
+      EXPECT_EQ(fixture.Where(), reference.Where()) << fixture.AllLines();
+      EXPECT_EQ(fixture.display.shown, reference.display.shown) << "after " << between << " reads";
+    }
+  }
+  ADD_FAILURE() << "the second try never succeeded";
+}
+
+TEST(BookViewer, ShowsANoteWhereTheCardFailsToDrawTheFirstPageOfABook) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  // Until the viewer has found the page, which it then draws.
+  for (int turn = 0; turn < 100000 && !fixture.viewer->HasPage(); ++turn) {
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  ASSERT_EQ(fixture.viewer->Shown(), 0U);
+  fixture.storage.failReads = true;
+  fixture.Settle();
+  ASSERT_GE(NotDrawn(fixture), 1U) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  fixture.storage.failReads = false;
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
 // Opens a book that was left in its second chapter, once for each read that

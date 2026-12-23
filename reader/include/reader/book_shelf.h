@@ -73,7 +73,8 @@ namespace bn::reader {
 // shelf keeps the place of the page shown, and saves it when the viewer
 // requests it, but only if it differs from the place already saved. It logs
 // that it saved the place and how long saving took, or why it could not save
-// it, and tries saving again for the next place it keeps.
+// it. A place that it could not save stays kept, so that the next request
+// writes it again, at most kMostPlaceTries times in all.
 class BookShelf final {
  public:
   // The folder of the books' EPUBs, of their bundles, and of where each book
@@ -83,6 +84,10 @@ class BookShelf final {
   static constexpr std::string_view kPlaces = kPlaceFolder;
   // The most names of books that a listing keeps.
   static constexpr std::size_t kMostListed = 48;
+  // How often the shelf tries to save a place that it keeps. A card can fail
+  // one write and succeed at the next, but a card that fails every write is
+  // not worth a write each time the viewer has something to save.
+  static constexpr std::uint8_t kMostPlaceTries = 3;
 
   // Why the book being opened must be rebuilt from its EPUB, if it must.
   enum class Remake : std::uint8_t {
@@ -201,6 +206,14 @@ class BookShelf final {
   // why the file could not be opened, and then the shelf has closed the
   // bundle.
   [[nodiscard]] core::StorageStatus OpenFileAgain(core::OpenMode mode) noexcept;
+  // Where the card has failed a call on the open bundle's file, opens the file
+  // again for what it was open for, as it has to be before the next read
+  // (core/storage.h). Whoever tries again after such a failure calls it first;
+  // it costs nothing where the card has not failed. If the card fails again,
+  // the bundle stays open and its reads go on failing until a later call. Not
+  // for while the importer commits a chapter (ShelfImporter::Committing()): the
+  // commit must fail, because what it wrote before the failure may be lost.
+  void MendFile() noexcept;
   // Whether the shelf has computed the checksum of the open book's EPUB's
   // directory since the book was last chosen (BeginOpen()), and found it to
   // be the one the bundle records.
@@ -216,7 +229,9 @@ class BookShelf final {
   // KeepPlace() keeps the place of a page shown: in `chapter`, beginning at
   // `first`, with its first block beginning at `source` in the chapter's
   // source document. PlaceKept() returns whether a place is kept and not yet
-  // saved. SavePlace() saves it, if it differs from the place saved already.
+  // saved. SavePlace() saves it, if it differs from the place saved already;
+  // if the card fails to store it, the place stays kept for the next
+  // SavePlace(), until the shelf has tried kMostPlaceTries times.
   void KeepPlace(std::size_t chapter, layout::ChapterPlace first, std::uint32_t source) noexcept;
   bool PlaceKept() const noexcept { return kept_; }
   void SavePlace() noexcept;
@@ -313,7 +328,9 @@ class BookShelf final {
   bool unread_ = false;       // The card failed to read the place saved, so the file may hold one.
   bool kept_ = false;         // The place of the page last shown is to be saved:
   epub::SavedPlace pending_;  // this.
-  bool placesMade_ = false;   // The folder of places exists.
+  // How often the shelf has failed to save it.
+  std::uint8_t placeTries_ = 0;
+  bool placesMade_ = false;  // The folder of places exists.
   std::size_t placesSaved_ = 0;
 };
 

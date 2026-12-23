@@ -70,9 +70,15 @@ namespace bn::reader {
 // the record for as long as the bundle exists. So the importer watches the
 // reads of the EPUB and of the bundle while it imports a chapter
 // (core::BlockFile::FailedReads()). When storage fails one, the importer
-// begins the chapter again, once, because a card can fail one read and
-// succeed at the next. If storage fails another read, the importer fails with
-// kCardNotRead and commits nothing, so the chapter stays not imported.
+// opens the file that failed again, as it has to be before another read
+// (core/storage.h), and begins the chapter again, once, because a card can
+// fail one read and succeed at the next. Beginning again writes the chapter's
+// segment again from its start, after everything committed, so nothing that the
+// failure lost is missing from it. If storage fails another read, the importer
+// fails with kCardNotRead and commits nothing, so the chapter stays not
+// imported. It never begins a commit again: a commit that fails closes the
+// bundle, and whoever opens the bundle next reads what the card holds
+// (epub/bundle.h).
 //
 // The importer passes the parser, the package reader and the table of a
 // book's rules the memory that its budget sets (epub/memory_budget.h). The
@@ -126,7 +132,7 @@ class BookImporter {
     kNotCommitted,      // A chapter's commit.
     kNotRead,           // The bundle, opened for reading.
     kNotTheBook,        // The EPUB, which is not the one the bundle was built from.
-    kCardNotRead,       // A chapter, because the card failed to read the EPUB or the bundle: nothing is committed.
+    kCardNotRead,       // The EPUB, or a chapter, because the card failed to read it: nothing is committed.
   };
 
   // What failed, in the import check's words: "the importer cannot read the
@@ -151,7 +157,10 @@ class BookImporter {
   std::size_t PackageBytes() const noexcept { return sharedMemory_.size() + BytesOf(work_).size(); }
 
   // Closes whatever was open, opens the EPUB at `path`, and begins reading
-  // its package. False if it failed at once.
+  // its package. The importer keeps `path` as a view, to open the EPUB again
+  // after a read that the card failed, so it must stay valid until Close().
+  // False if it failed at once. A card that fails is kCardNotRead, and not
+  // one of the failures that say what is wrong with the EPUB.
   [[nodiscard]] bool OpenBook(std::string_view path) noexcept;
   // How OpenBookOf() checks that an EPUB is the one a bundle was built from:
   // by its length and the checksum of its directory, or by its length alone,
@@ -159,7 +168,8 @@ class BookImporter {
   // started (core::Storage::Start()) and found it to be the one the bundle
   // records.
   enum class Check : std::uint8_t { kDirectory, kLengthOnly };
-  // Opens the EPUB at `path` as OpenBook() does, if it is the EPUB that
+  // Opens the EPUB at `path` as OpenBook() does, and keeps `path` in the same
+  // way, if it is the EPUB that
   // `book` records a bundle was built from. It fails with kNotTheBook if the
   // EPUB's length differs, or, once it has computed the checksum of the
   // EPUB's directory, if that checksum differs. False if it failed at once.
@@ -174,18 +184,21 @@ class BookImporter {
   // turn until the caller opens the book again.
   [[nodiscard]] bool BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept;
   // Begins opening the bundle at `path`, which belongs to the open book,
-  // for adding chapters. False if it failed at once.
+  // for adding chapters. The importer keeps `path` as a view, as OpenBook()
+  // does, until CloseBundle() or Close(). False if it failed at once.
   [[nodiscard]] bool BeginAdding(std::string_view path) noexcept;
   // Adds chapters to `bundle`, which belongs to the open book and which the
   // caller has open through `file`, open for update, in place of opening the
   // bundle itself: the bundle is then open for adding chapters at once, with
   // no step. The importer reads and writes the bundle through the caller's
-  // objects until CloseBundle() or Close(), and closes neither of them. Once a
+  // objects until CloseBundle() or Close(), and closes neither of them. After
+  // a read that the card failed, it opens `file` again at `path`, which it
+  // keeps as a view until then; if that fails, `file` stays closed. Once a
   // chapter is committed, `bundle` is up to date and the caller can read it
   // again. After anything else, a failure or work abandoned, `bundle` may be
   // in the middle of a commit, and the caller must open it again. False if
   // the call is out of turn or either is not open.
-  [[nodiscard]] bool BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file) noexcept;
+  [[nodiscard]] bool BeginAddingTo(epub::Bundle& bundle, core::BlockFile& file, std::string_view path) noexcept;
   // Begins importing document `chapter` of the spine into the bundle that
   // is open for adding chapters, and committing it. It commits a spine item
   // that is no document, or that has no file, as such, without importing
@@ -266,6 +279,14 @@ class BookImporter {
 
  private:
   void Fail(Failure failure, const char* status) noexcept;
+  // Fail() with kCardNotRead, and how storage failed.
+  void FailForCard() noexcept;
+  // Fail() with `failure`, unless the card failed a read of the EPUB: then that
+  // is what failed, whatever the code that was reading made of it.
+  void FailBook(Failure failure, const char* status) noexcept;
+  // Opens again each of the files that storage has failed a call on. Fails
+  // with kCardNotRead, and returns false, if one cannot be opened.
+  bool OpenFailedAgain() noexcept;
   // Begins committing record_ as the chapter being imported.
   bool BeginCommit() noexcept;
   // Begins the chapter importer on the document of the chapter being
@@ -363,6 +384,9 @@ class BookImporter {
   WorkspacePtr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
   WorkspacePtr<Piece<epub::kCharacterSetBytes>> characters_;
 
+  // The paths of the EPUB and of the bundle in use, which the caller keeps.
+  std::string_view epubPath_;
+  std::string_view bundlePath_;
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;
   epub::ZipArchive archive_;

@@ -438,6 +438,33 @@ TEST(BookViewer, ImportsTheOtherChaptersAheadWhereOneFailsAndThatOneWhenTheReade
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 2U);
 }
 
+TEST(BookViewer, ImportsTheOtherChaptersAheadWhereTheCardFailsOnceAsTheImporterOpensTheEpub) {
+  Fixture fixture;
+  fixture.importAhead = ImportReach::kRestOfBook;
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_FALSE(fixture.viewer->ImportingAhead());
+  // The card fails the import's first read, which is of the EPUB.
+  RestUntilImportingAhead(fixture);
+  ASSERT_TRUE(fixture.viewer->ImportingAhead());
+  fixture.storage.failReadAfter = 0;
+  const std::size_t reads = fixture.storage.reads.size();
+  fixture.Settle();
+  ASSERT_EQ(fixture.storage.readsFailed, 1);
+  ASSERT_EQ(fixture.storage.reads.at(reads).path, "/books/book.epub");
+  EXPECT_TRUE(
+      fixture.Said("book: chapter 2: the viewer could not import it (the card failed to read the book: failed)"))
+      << fixture.AllLines();
+  // The book is not given up: the viewer imports the next chapter, and
+  // chapter 2 once the reader reaches it.
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole) << fixture.AllLines();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+}
+
 TEST(BookViewer, HoldsAPressUntilTheShelfHasOpenedTheBundleAgainAfterACommitAheadFails) {
   for (const bool giveUp : {false, true}) {
     Fixture fixture;

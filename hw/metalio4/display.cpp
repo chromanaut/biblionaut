@@ -28,11 +28,10 @@
 // device, a refresh that loads the controller's own waveform ends in 84 ms
 // and drives nothing, and the options the controller reads from its own
 // storage are all zero. So the driver sends the waveform of every refresh,
-// as the maker's firmware does. A full refresh uses the maker's table, and
-// the gray pass uses the same table as the X4, at the same voltages, as the
-// maker's firmware does. The maker's firmware has no shorter refresh that
-// flashes, so a half refresh is a full refresh. A fast refresh uses a table
-// of this file's own (kFastTable).
+// as the maker's firmware does. A full refresh uses the maker's table. The
+// maker's firmware has no shorter refresh that flashes, so a half refresh is
+// a full refresh. A fast refresh and the gray pass use tables of this file's
+// own (kFastTable and kGrayTable), the gray pass at the maker's voltages.
 
 namespace bn::hw {
 
@@ -199,11 +198,11 @@ constexpr std::array<std::uint8_t, 105> kFullTable = {
 constexpr std::uint8_t kFastFrames = 13;
 // For how many of them, the last, it drives a pixel that stays black, toward
 // black at the full voltage. Such a pixel may be one that the gray pass
-// after the last picture moved toward white, for 48 ms at the most at the
-// same voltage: the planes hold a gray pixel as black
+// after the last picture moved toward white, for 70 ms at the most at the
+// same voltage (kLightGrayFrames): the planes hold a gray pixel as black
 // (hw/include/hw/plane_panel.h), and a pixel that is not driven back stays
-// gray inside a letter of the next page. Three frames are 60 ms.
-constexpr std::uint8_t kFastBlackFrames = 3;
+// gray inside a letter of the next page. Four frames are 80 ms.
+constexpr std::uint8_t kFastBlackFrames = 4;
 
 // The waveform of a fast refresh. A pixel that changes is driven toward its
 // new value for kFastFrames frames, in two phases. A pixel that stays black
@@ -325,6 +324,131 @@ constexpr std::array<std::uint8_t, 105> kFastTable = {
     0x22,  //
 };
 
+// How many frames of 5 ms the gray pass drives a black pixel toward white, to
+// make it dark gray and to make it light gray. They were chosen from a
+// photograph of patches driven for 9 to 62 such frames, to match the grays of
+// the E-Ink 4 Plus (docs/metalio4.md, The grays).
+constexpr std::uint8_t kDarkGrayFrames = 8;
+constexpr std::uint8_t kLightGrayFrames = 14;
+
+// The waveform of the gray pass (PlaneController::StartGrayRefresh()), in two
+// phases at 200 frames a second. Both grays are driven toward white in the
+// first, and light gray alone in the second. A pixel that neither plane
+// marks is not driven.
+constexpr std::array<std::uint8_t, 105> kGrayTable = {
+    // The voltage for each phase: neither plane marked; the new plane alone
+    // (not used by the gray pass); the old plane alone, for light gray; both,
+    // for dark gray; and the common electrode.
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0xA0,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x80,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    // How long each phase lasts, ten groups of four phases and a repeat
+    // count.
+    kDarkGrayFrames,
+    kLightGrayFrames - kDarkGrayFrames,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,  //
+    // The frame rate, for each pair of groups.
+    0x88,
+    0x88,
+    0x88,
+    0x88,
+    0x88,  //
+};
+
 // The border follows the common electrode (80h) during a refresh with a
 // waveform that the driver sends, as the maker's firmware sets it for a
 // partial update: following the waveform would drive it like a pixel of one
@@ -372,7 +496,7 @@ constexpr Ssd1677Panel kPanel = {
     .deepSleepMode = 0x01,
     .full = &kFull,
     .fast = &kFast,
-    .gray = {.table = kSsd1677GrayTable,
+    .gray = {.table = kGrayTable,
              .gateVoltage = 0x17,
              .sourceVoltages = {0x41, 0xA8, 0x32},
              .vcom = 0x30,

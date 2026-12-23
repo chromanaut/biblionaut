@@ -395,7 +395,7 @@ The gray pass drives the marked pixels from black toward white: a little for a d
 The gray pass leaves pixels that are not marked as they are.
 For the pass, the driver loads the controller with a waveform (LUT) in place of the panel's own, together with the drive voltages to run it at: the OpenX4 SDK's own gray table (`THIRD_PARTY.md`).
 The next full or half refresh loads the panel's own waveform again, shows black and white, and leaves no trace of the grays.
-The Metalio E-Ink 4's panel has the same controller, and its gray pass runs the same table at the same voltages.
+The Metalio E-Ink 4's panel has the same controller, and its gray pass runs a table of its own at the same voltages ([The grays](metalio4.md#the-grays)).
 A panel that shows no grays rejects the gray pass.
 The desktop's X4 handles the pass as the X4 does, moving the marked pixels one or two levels toward white.
 The T5 has no gray pass: each of its refreshes drives every pixel from the level it showed to its new level, grays included ([The panel](t5.md#the-panel)).

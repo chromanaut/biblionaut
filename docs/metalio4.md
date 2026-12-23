@@ -103,11 +103,11 @@ So the driver sends the waveform of every refresh, with the voltages to run it a
 - A half refresh is the same refresh: the maker's firmware has no shorter one that flashes.
 - A fast refresh uses a table of the port's own.
   It drives a pixel that changes for 13 frames, as the maker's table for a partial update does, and does not drive a pixel that stays white.
-  It drives a pixel that stays black toward black for the last 3 of those frames, at the full voltage.
-  The planes hold a gray pixel as black, so a pixel that the gray pass of the page before moved toward white counts as one that stays black, and those 3 frames drive it back.
+  It drives a pixel that stays black toward black for the last 4 of those frames, at the full voltage.
+  The planes hold a gray pixel as black, so a pixel that the gray pass of the page before moved toward white counts as one that stays black, and those 4 frames drive it back.
   The maker's table drives a pixel that stays black for 4 frames after the others, at a lower voltage.
   Seen on a device, letters had light spots with the maker's table and none with this one.
-- The gray pass uses the X4's table at the X4's voltages, which is also what the maker's firmware uses ([Grays](panel-and-buttons.md#grays)).
+- The gray pass uses a table of the port's own, at the voltages that the maker's firmware and the X4's use ([The grays](#the-grays)).
 
 As it sets the panel up, the driver also sends the display options that the maker's firmware sends.
 They make the controller swap the roles of its two planes after every fast refresh, which the X4's controller does by itself.
@@ -122,13 +122,37 @@ Measured on a device, each starting with the drive voltages off:
 | Writing one plane of a page, as 30 writes of 20 rows each | 26 ms |
 | A full or half refresh | 871 ms, or 1,018 ms with the switch-off after it |
 | A fast refresh | 338 ms |
-| The gray pass, with the switch-off after it | 282 ms, or 202 ms with the voltages already on |
+| The gray pass, with the switch-off after it | 208 ms with the voltages already on; 288 ms with them off, by calculation |
 | Switching the voltages off | 138 ms |
 
 These are the controller's own times, from the trace.
 Seen by eye on a device, pages of text that follow one another by fast refreshes have even letters and a black that is dark enough.
-Nobody has yet judged whether the full refresh leaves ghosting, or whether the X4's gray table gives four even levels on this panel.
+Nobody has yet judged whether the full refresh leaves ghosting.
 The controller's deep sleep has not been tried.
+
+### The grays
+
+The gray pass drives a black pixel toward white for 8 frames of 5 ms (dark gray) or 14 (light gray).
+The maker's table, which is also the X4's, drives them for 6 and 9 frames with pauses between.
+On this panel, that table made both grays so dark that a book's cover lost most of its detail.
+
+The frame counts come from a photograph of patches that a trial firmware drove for different numbers of frames without a pause, next to an E-Ink 4 Plus that showed a cover.
+The table gives each patch's brightness as a share of the brightness of the white beside it.
+The figures are rough, because they come from a phone's photograph.
+
+| Frames toward white | Brightness |
+|---|---|
+| 0 (black) | 7% |
+| The maker's dark gray | 16% |
+| The maker's light gray | 26% |
+| 9 | 34% |
+| 12 | 53 to 63% |
+| 15 to 26 | 84 to 97% |
+| 31 or more | 94% or more |
+
+In the same photograph, the E-Ink 4 Plus's dark gray was at about 25% and its light gray at about 80%.
+The counts were chosen between the measured ones to come close to those.
+A few frames make a large difference between 9 and 15, and patches in that range look slightly grainy.
 
 ## The keys and the touch panel
 

@@ -203,17 +203,18 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .planes = hw::PlaneKeeping::kSwapping,
      // From the controller's BUSY periods on an E-Ink 4. With the voltages
      // off at the start, a full refresh took 871 ms and a fast refresh 338.
-     // The gray pass with the switch-off after it took 282 ms from voltages
-     // off and 202 ms from voltages on, and a switch-off alone 138. So the
-     // voltages take 80 ms to come on and the gray pass itself 64 ms. The
-     // refresh times here are the measured ones minus those 80 ms, on the
+     // The gray pass with the switch-off after it took 208 ms from voltages
+     // on, and a switch-off alone 138, so the gray pass itself takes 70 ms.
+     // The same pass with a shorter waveform took 80 ms longer from voltages
+     // off than from voltages on, the time they take to come on. The refresh
+     // times here are the measured ones minus those 80 ms, on the
      // assumption that the voltages take as long to come on before any
      // refresh. The panel has no shorter refresh that flashes: a half
      // refresh is a full one (hw/metalio4/display.cpp).
      .times = {.fullRefreshUs = 791'000,
                .halfRefreshUs = 791'000,
                .fastRefreshUs = 258'000,
-               .grayRefreshUs = 64'000,
+               .grayRefreshUs = 70'000,
                .powerOffUs = 138'000,
                .powerOnUs = 80'000},
      .buttons = kMetalio4Buttons,

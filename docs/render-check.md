@@ -264,6 +264,7 @@ Check that line before you compare a run, because a mistyped command gives no er
 | `BN-REGION` or `BN-STORE` | Once per page with misses | The whole region at once | One glyph at a time |
 | `BN-BATCH` | Once per page with misses | The whole region at once | Up to four glyphs of one size at a time |
 | `BN-DEFER` | Once per page with misses | The whole region at once | One glyph at a time, with writes during refresh |
+| `BN-CARRY` | As for `BN-DEFER` | The whole region at once | As for `BN-DEFER`, reusing pending pictures on the next page |
 | `BN-CUT` | As for `BN-DEFER` | The whole region at once | As for `BN-DEFER`, with at most eight write attempts per page |
 
 All store modes use the same records.
@@ -325,7 +326,7 @@ Hits in flash need no copy.
 The panel starts the refresh before it gives the source time to write.
 Each turn that has time left while the display waits can insert one record.
 The panel keeps reading the same bytes from RAM through the gray pass, even if a write fails.
-Clearing the page releases the buffer and discards outstanding work.
+In `BN-DEFER` and `BN-CUT`, clearing the page releases the buffer and discards outstanding work.
 Preparing a page ahead does not start any writes.
 An abandoned page can therefore leave misses for a later request.
 
@@ -336,13 +337,29 @@ An abandoned page can therefore leave misses for a later request.
    Wait for the first page, then restart with `BN-DEFER RESUME`.
    The records that the trial saved should hit and the worker should redraw the rest.
    This simulates stopping between records, without interrupting a flash operation.
+3. Compare `BN-DEFER` and `BN-CARRY` on automatic tours, starting each with an empty store.
+   Compare the same sequence of displayed pages and pages prepared ahead.
+   Count the glyphs drawn and face openings, and compare time to refresh, time to the page and minimum free heap.
 
-In these two modes `drew` counts pictures added to RAM and the page's `put` stays zero.
-A tour's `drew` and face openings add up to more than with `BN-STORE`, because the trial draws a discarded page's unsaved glyphs again.
-This happens, for example, when the viewer finishes counting a chapter's pages and composes the prepared page again to show the count.
-Compare the two modes by their request-to-refresh times, not by those totals.
+`BN-CARRY` keeps the same 4 KiB allocation across a page change if the old page has pending records.
+Once the viewer clears the glyph list, the panel no longer uses its handles.
+Before assigning handles to the next list, the trial packs just the unattempted records that match visible glyphs of the same face and size into the front of the buffer.
+The usual checks against the image still apply.
+Repeated clears between lists do not trigger writes.
+The trial frees the buffer when no records match or the viewer gives back the panel's memory for import.
+
+A `glyph carry:` line reports how many records were pending, how many the next page kept, the bytes they occupy and the time to filter them in microseconds.
+The hits for that page include the records it reused from RAM.
+A retained record can appear in more than one page's queue before the trial writes it.
+Count successful saves with `saved`.
+
+In these three modes `drew` counts pictures added to RAM and the page's `put` stays zero.
+A tour can draw more glyphs and open more faces than with `BN-STORE` if it has to draw a discarded page's unsaved glyphs again.
+In `BN-DEFER` and `BN-CUT` this happens, for example, when the viewer finishes counting a chapter's pages and composes the prepared page again to show the count.
+In `BN-CARRY` it happens only to glyphs that the next page does not need.
+Use the request-to-refresh times to compare how long the reader waits in each mode.
 A separate `glyph writes:` line reports queued records, verified saves, failures, unattempted records and bytes used in RAM.
-The trial sends it after the last attempt or when it discards unfinished work.
+The trial sends it after the last attempt or when the viewer clears a list with pending writes.
 `put` and `longest` give the total and longest insertion times in microseconds.
 The trial checks each successful insertion against the staged value.
 

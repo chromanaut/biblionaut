@@ -185,6 +185,8 @@ class GlyphPanel {
     virtual bool WorkWaiting() const noexcept { return false; }
     virtual void Step() noexcept {}
     virtual void Clear() noexcept {}
+    // Called after Clear when the viewer needs the page memory back for import.
+    virtual void GiveBackMemory() noexcept {}
 
    protected:
     ~GlyphSource() = default;

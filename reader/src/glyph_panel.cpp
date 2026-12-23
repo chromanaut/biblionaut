@@ -132,6 +132,9 @@ void GlyphPanel::Clear() noexcept {
 
 void GlyphPanel::GiveBackMemory() noexcept {
   Clear();
+  if (source_ != nullptr) {
+    source_->GiveBackMemory();
+  }
   own_ = {};
   placed_.reset();
   ink_.reset();

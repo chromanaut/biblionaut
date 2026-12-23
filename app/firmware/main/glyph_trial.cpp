@@ -16,10 +16,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -48,7 +50,7 @@ constexpr std::size_t kStack = 28 * 1024;
 constexpr std::size_t kSizes = 5;
 constexpr std::size_t kBatch = 4;
 
-enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch, kDefer, kCut };
+enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch, kDefer, kCut, kCarry };
 enum class Seed : std::uint8_t { kNone, kAscii, kPage };
 struct Comparison {
   std::string_view command;
@@ -65,6 +67,7 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-REGION", "region", Mode::kRegion},
                                        {"BN-BATCH", "batch", Mode::kBatch},
                                        {"BN-DEFER", "defer", Mode::kDefer},
+                                       {"BN-CARRY", "carry", Mode::kCarry},
                                        {"BN-CUT", "cut", Mode::kCut},
                                        {"BN-SEED-ASCII", "seed-ascii", Mode::kRegion, Seed::kAscii},
                                        {"BN-SEED-PAGE", "seed-page", Mode::kRegion, Seed::kPage}};
@@ -242,6 +245,30 @@ class Deferred {
     return {};
   }
 
+  // Clear has invalidated every handle. Pack the records the next page
+  // needs into the same allocation before assigning any new handles.
+  template <class Needed>
+  void Retain(Needed needed) noexcept {
+    Deferred kept;
+    for (std::size_t at = next_; at < used_;) {
+      const auto record = At(at);
+      const auto length = kPrefix + record.value.size();
+      if (needed(record.key)) {
+        if (kept.used_ != at) {
+          std::memmove(bytes_.get() + kept.used_, bytes_.get() + at, length);
+        }
+        kept.used_ += length;
+        ++kept.queued_;
+      }
+      at += length;
+    }
+    if (kept.used_ != 0) {
+      kept.bytes_ = std::move(bytes_);
+    }
+    *this = std::move(kept);
+  }
+
+  unsigned Pending() const noexcept { return queued_ - attempted_; }
   bool Waiting() const noexcept { return next_ < used_ && (selected->mode != Mode::kCut || attempted_ < 8); }
 
   void Step(draw::GlyphStore& store, core::TraceStream& stream) noexcept {
@@ -480,13 +507,15 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       return;
     }
     prepared_ = selected->seed != Seed::kNone;
+    if (carry_) {
+      CarryOver(fonts, page);
+    }
     Counts counts;
     std::array<Request, kSizes> requests{};
     std::size_t n = 0;
     for (std::size_t i = 0; i < fonts.Faces(); ++i) {
       const auto face = fonts.FaceAt(i);
-      if (face.Held() && face.Role() == draw::FaceRole::kSerif && face.Style() == 0 && face.Size() >= 22 &&
-          face.Size() <= 38 && (selected->seed != Seed::kAscii || face.Size() == 30)) {
+      if (Eligible(face) && (selected->seed != Seed::kAscii || face.Size() == 30)) {
         if (n == requests.size()) {
           ++counts.skipped;
           continue;
@@ -555,17 +584,56 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     return at < bytes.size() ? bytes.subspan(at) : std::span<const std::uint8_t>{};
   }
 
-  bool WorkWaiting() const noexcept override { return deferred_.Waiting(); }
+  bool WorkWaiting() const noexcept override { return !carry_ && deferred_.Waiting(); }
   void Step() noexcept override { deferred_.Step(store_, *stream_); }
 
   void Clear() noexcept override {
+    if (carry_) {
+      return;  // The viewer can clear the list several times between resolutions.
+    }
     if (deferred_.Waiting()) {
       deferred_.Report(*stream_);
+      if (selected->mode == Mode::kCarry) {
+        carry_ = true;
+        return;
+      }
     }
     deferred_ = {};
   }
 
+  void GiveBackMemory() noexcept override {
+    carry_ = false;
+    deferred_ = {};
+  }
+
  private:
+  static bool Eligible(const draw::Face& face) noexcept {
+    return face.Held() && face.Role() == draw::FaceRole::kSerif && face.Style() == 0 && face.Size() >= 22 &&
+           face.Size() <= 38;
+  }
+
+  void CarryOver(const draw::FontImage& fonts, std::span<const Placed> page) noexcept {
+    const auto start = Now();
+    const auto pending = deferred_.Pending();
+    deferred_.Retain([&](const draw::GlyphKey& key) {
+      for (std::size_t i = 0; i < fonts.Faces(); ++i) {
+        const auto face = fonts.FaceAt(i);
+        draw::Glyph glyph;
+        if (Eligible(face) && face.Size() == key.size && face.Find(key.glyph, glyph) && !glyph.picture.empty()) {
+          return std::ranges::any_of(
+              page, [&](const Placed& p) { return p.kind == Placed::Kind::kGlyph && p.picture == glyph.pictureAt; });
+        }
+      }
+      return false;
+    });
+    carry_ = false;
+    std::array<char, 104> line{};
+    std::snprintf(line.data(), line.size(), "glyph carry: pending %u kept %u bytes %u filter %u us", pending,
+                  deferred_.Pending(), static_cast<unsigned>(deferred_.Bytes().size()),
+                  static_cast<unsigned>(Now() - start));
+    stream_->SendText(line.data());
+  }
+
   void Fill(std::span<const Request> requests, Counts& counts) noexcept {
     if (!workspace_->Empty() || workspace_->Available() < kStack + 72 * 1024) {
       counts.skipped += static_cast<unsigned>(requests.size());
@@ -581,7 +649,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     StaticSemaphore_t buffer{};
     const auto done = xSemaphoreCreateBinaryStatic(&buffer);
-    const bool defer = selected->mode == Mode::kDefer || selected->mode == Mode::kCut;
+    const bool defer = selected->mode == Mode::kDefer || selected->mode == Mode::kCut || selected->mode == Mode::kCarry;
     if (defer) {
       deferred_.Begin();
     }
@@ -695,6 +763,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
   }
 
+  bool carry_ = false;
   Deferred deferred_;
   bool prepared_ = false;
   Flash flash_;

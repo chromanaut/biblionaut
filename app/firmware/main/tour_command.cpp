@@ -43,8 +43,7 @@ bool RunTourCommand() noexcept {
     if (line[used] == '\n') {
       const std::string_view request(line.data(), used);
 #ifdef BN_GLYPH_TRIAL
-      if (request == "BN-IMAGE") {
-        UseOriginalImage();
+      if (SelectGlyphTrial(request)) {
         return false;
       }
 #endif

@@ -9,6 +9,11 @@
 #     seeds, in this order: a target whose seeds are made from another's
 #     comes after it.
 #
+# A new target goes at the end. The fuzz workflow fuzzes the targets in
+# groups of four, in this order, and keeps each group's inputs under the
+# group's number (tools/fuzz.py --groups): a line added higher up would move
+# every later target into another group, away from the inputs kept for it.
+#
 # A line holds, with spaces between them:
 #
 #   name        the target's name, in lower case, with _ between its words

@@ -20,6 +20,10 @@ and that end only when the test lets them, and checks what it promises:
     correctly from the machine's own counts; and the witness records it
     even when the machine gave the witness no processor time until the
     turn was over and its file had been deleted;
+  - a log that a turn's line leaves longer than the queue allows is
+    replaced by its newest whole lines, no more of them than the queue
+    keeps, with that turn's line last, and a log within what the queue
+    allows only gains a line;
   - a command that has been short starts ahead of the waiting commands
     while something that is not short is running, and at no other time;
   - a turn is over once its command and everything the command started
@@ -31,7 +35,9 @@ and that end only when the test lets them, and checks what it promises:
     running; nothing that the queue started for it remains once its turn
     is over; and a command that takes no turn has no limit;
   - `--list` prints what is running and what is waiting, and `--watch`
-    prints it again each time it changes;
+    prints it again each time it changes; under the queues `--watch` counts
+    the turns of today that the log holds, as the log gains lines and after
+    the queue has shortened it;
   - a job that is killed gives up its turn, and a job that is killed while
     it waits holds nobody up;
   - a turn lasts as long as anything the command started;
@@ -346,6 +352,50 @@ def watching_says_each_change(queued: Path, work: Path) -> None:
         bench.finish()
 
 
+def watching_counts_the_turns_of_today_as_the_log_changes(queued: Path, work: Path) -> None:
+    script = the_script(queued)
+    bench = Bench(queued, work, "watch-log")
+    log = bench.queue / "turns.log"
+    day = time.strftime("%Y-%m-%d")
+
+    def of_today() -> int:
+        return sum(1 for line in log.read_text().splitlines() if line.startswith(day))
+
+    try:
+        # Turns of today, one line short of the most the queue allows.
+        log_lines = fill_the_log(bench, day, script.LOG_MOST_BYTES)[:-1]
+        log.write_text("".join(log_lines))
+        watched = bench.folder / "watched"
+        with open(watched, "w") as out:
+            watcher = subprocess.Popen(bench.command("--watch"), env=bench.environment, stdout=out, stderr=subprocess.PIPE, text=True)
+        bench.started.append(watcher)
+
+        def says() -> str:
+            today = [line for line in watched.read_text().splitlines() if line.startswith("today, heavy: ")]
+            return today[-1].partition(" over")[0] if today else ""
+
+        wait_for(lambda: says() == f"today, heavy: {len(log_lines)} turns", f"it to count the {len(log_lines)} turns in the log (it says {says()!r})")
+        # This turn's line takes the log over what the queue allows, and the
+        # queue replaces the log with its newest lines.
+        process = bench.start("A")
+        bench.let_end("A")
+        check(process.wait(timeout=60) == 0, "the job exits with 0")
+        wait_for(lambda: log.stat().st_size <= script.LOG_KEPT_BYTES and " A " in log.read_text().splitlines()[-1], "the log to be shortened, with the turn's line at its end")
+        kept = of_today()
+        check(kept < len(log_lines), f"the shortened log holds fewer turns ({kept} of {len(log_lines)})")
+        wait_for(lambda: says() == f"today, heavy: {kept} turns", f"it to count the {kept} turns that the shortened log holds (it says {says()!r})")
+        (bench.folder / "go-A").unlink()
+        # A line added to the log counts once.
+        bench.run_through("B")
+        wait_for(lambda: says() == f"today, heavy: {kept + 1} turns", f"it to count one turn more, {kept + 1} (it says {says()!r})")
+        time.sleep(1.5)
+        check(says() == f"today, heavy: {kept + 1} turns", f"it counts no turn twice while the log stays as it is (it says {says()!r})")
+        watcher.send_signal(signal.SIGINT)
+        check(watcher.wait(timeout=60) == 0, "--watch exits with 0 when Ctrl-C stops it")
+    finally:
+        bench.finish()
+
+
 def those_that_say_how_many_processors_share_the_machine(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "cores")
     try:
@@ -504,6 +554,64 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
         off = subprocess.run(bench.command("true"), env={**bench.environment, "BN_QUEUE_OFF": "1"}, capture_output=True, text=True, timeout=60)
         check(off.returncode == 0, "a command that takes no turn exits with 0")
         check(len(bench.turns()) == 3, "queued records no turn for a command that takes none")
+    finally:
+        bench.finish()
+
+
+def the_script(queued: Path):
+    """tools/queued as a module, for what it states as constants."""
+    wrote = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True  # Leaves no bytecode beside the script.
+    try:
+        loader = importlib.machinery.SourceFileLoader("queued_read", str(queued))
+        script = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(script)
+    finally:
+        sys.dont_write_bytecode = wrote
+    return script
+
+
+def fill_the_log(bench: Bench, day: str, at_least: int) -> list[str]:
+    """Writes numbered turns of `day` into the bench's log, the fewest that
+    make it longer than `at_least` bytes, and returns the lines."""
+    lines, size, number = [], 0, 0
+    while size <= at_least:
+        line = f"{day} 00:00:00\theavy\t4\t{number % 7}\t1\t~/somewhere\tturn {number} {'x' * 200}\t\n"
+        lines.append(line)
+        size += len(line)
+        number += 1
+    bench.queue.mkdir(parents=True, exist_ok=True)
+    (bench.queue / "turns.log").write_text("".join(lines))
+    return lines
+
+
+def a_long_log_is_shortened_to_its_newest_lines(queued: Path, work: Path) -> None:
+    script = the_script(queued)
+    most, kept = script.LOG_MOST_BYTES, script.LOG_KEPT_BYTES
+    bench = Bench(queued, work, "long-log")
+    log = bench.queue / "turns.log"
+    try:
+        # One line short of the most the queue allows: the turn's own line
+        # takes the log over it.
+        old = fill_the_log(bench, "2001-02-03", most)[:-1]
+        log.write_text("".join(old))
+        check(log.stat().st_size <= most < log.stat().st_size + len(old[-1]), "the test's log is within a line of the most the queue allows")
+        process = bench.start("A")
+        bench.let_end("A")
+        check(process.wait(timeout=60) == 0, "the job exits with 0")
+        wait_for(lambda: log.read_text().endswith("\t\n") and " A " in log.read_text().splitlines()[-1], "the turn to be written down at the end of the log")
+        wait_for(lambda: log.stat().st_size <= kept, "the log to be shortened")
+        lines = log.read_text().splitlines(keepends=True)
+        size = log.stat().st_size
+        check(kept - len(old[-1]) - len(lines[-1]) < size <= kept, f"the log keeps as many whole lines as fit in what the queue keeps ({size} bytes of {kept})")
+        check(lines[:-1] == old[-(len(lines) - 1):], f"the lines kept are the newest, whole and in their order (the first is {lines[0][:40]!r})")
+        check(not (bench.queue / "turns.log.shorter").exists(), "the queue leaves no unfinished copy beside the log")
+        check(bench.listed() == ["heavy: nothing running."], f"--list takes no file that the queue keeps for the log as a queue ({bench.listed()})")
+        (bench.folder / "go-A").unlink()
+
+        bench.run_through("B")
+        after = log.read_text().splitlines(keepends=True)
+        check(after[:-1] == lines and " B " in after[-1], "a log within what the queue allows only gains the next turn's line")
     finally:
         bench.finish()
 
@@ -1158,12 +1266,14 @@ def main() -> int:
         the_order_holds_for_those_that_share,
         works_beside_one_that_knows_only_whole_turns,
         writes_each_turn_down,
+        a_long_log_is_shortened_to_its_newest_lines,
         works_out_the_processors_at_work,
         what_has_been_short_goes_ahead_while_something_long_runs,
         a_turn_is_over_while_it_is_written_down,
         a_witness_late_to_begin_still_writes_the_turn_down,
         a_command_is_held_to_the_limit_it_gives,
         watching_says_each_change,
+        watching_counts_the_turns_of_today_as_the_log_changes,
         a_killed_job_gives_up_its_turn,
         a_killed_waiter_holds_nobody_up,
         a_turn_lasts_as_long_as_what_the_command_started,

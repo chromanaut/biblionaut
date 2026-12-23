@@ -490,6 +490,27 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/queued.py
       ${PROJECT_SOURCE_DIR}/tools/queued ${CMAKE_CURRENT_BINARY_DIR}/queued)
 
+  # What tools/fuzz.py decides before it fuzzes: the groups that the fuzz
+  # workflow fuzzes the targets in, which the workflow's own plan step
+  # prints, and how many processors a build uses inside a turn of
+  # tools/queued. The test gives it stand-ins for cmake and clang, and
+  # builds and fuzzes nothing.
+  add_test(
+    NAME e2e.FuzzTool
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_tool.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tool)
+
+  # tools/setup-idf.sh, which installs the pinned ESP-IDF, given a repository
+  # that the test makes in place of ESP-IDF's: the test downloads nothing.
+  # It needs git, which a machine that builds the firmware has.
+  find_program(BN_GIT git)
+  if(BN_GIT)
+    add_test(
+      NAME e2e.SetupIdf
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/setup_idf.py
+        ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/setup_idf)
+  endif()
+
   # tools/device-port, which finds a device's serial port by its name, and
   # the checks in tools/idf that use it to reject a command, given a registry
   # of devices that the test writes, in macOS's form and Linux's. The test

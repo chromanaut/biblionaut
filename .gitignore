@@ -28,6 +28,11 @@
 # well as the folder.
 /.downloads
 
+# Font files that someone keeps on their own computer to build a fonts image
+# from (docs/fonts.md). The repository contains no fonts, and a commit that
+# added one would publish it.
+/fonts/
+
 # Captures of the diagnostic stream (bn-trace | tee books.log). One from a
 # device can name the books on its card.
 *.log

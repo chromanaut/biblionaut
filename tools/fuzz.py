@@ -12,6 +12,7 @@ reached before, and continues from those for as long as it is allowed.
     tools/fuzz.py --time 3600      an hour each
     tools/fuzz.py xml zip          only those two
     tools/fuzz.py --list           the names of the targets
+    tools/fuzz.py --groups         the groups the workflow fuzzes them in
 
 The script runs each target in two builds, side by side:
 
@@ -35,7 +36,8 @@ would with a processor to itself, about a ninth as many on a busy Mac, and
 a pass over many targets takes a long time. To get further, give a pass
 more time, which costs nobody anything, or start it in an ordinary turn,
 where it does all of its work at the ordinary priority and holds up what
-such a turn holds up:
+such a turn holds up. It then builds with as many processors as that turn
+has, and makes no more runs at once:
 
     tools/queued --cores 4 tools/fuzz.py --time 600 svg
 
@@ -74,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import json
 import os
 import re
 import shutil
@@ -114,6 +117,11 @@ BUILDS = ("fuzz", "fuzz-noasan")
 # seconds, as one that does not end.
 INPUT_TIMEOUT = 10
 
+# How many targets one job of the workflow fuzzes (.github/workflows/fuzz.yml).
+# Four targets are eight runs, which a runner's four processors do four at a
+# time: a job fuzzes for twice the seconds requested.
+GROUP = 4
+
 
 def find_clang() -> Path:
     """The clang of the pinned LLVM version, which is not Apple's."""
@@ -141,8 +149,38 @@ def find_clang() -> Path:
     sys.exit(f"error: LLVM's clang {major} is required (tools/llvm-version).{found}")
 
 
+def turn_cores() -> int | None:
+    """How many processors this script's turn has (tools/queued), or None
+    when it takes no turn, as in the workflow."""
+    turn = os.environ.get("BN_QUEUE_TURN_CORES", "")
+    return int(turn) if turn.isdigit() and int(turn) > 0 else None
+
+
+def groups(asked: list[str]) -> list[dict]:
+    """The jobs of the workflow that fuzz the targets `asked`, or every
+    target if there are none.
+
+    The whole list of targets divides into groups of GROUP, in its own
+    order, and each group has a number. A job fuzzes the targets asked for
+    in one group, and has that group's number, whichever targets were asked
+    for. The workflow keeps the inputs the engine has kept for a group under
+    its number, all its targets' together, so a run of a few named targets
+    brings back the inputs of the groups they belong to and saves them
+    again with the rest of each group's."""
+    everything = list(TARGETS)
+    jobs = []
+    for at in range(0, len(everything), GROUP):
+        chosen = [target for target in everything[at : at + GROUP] if not asked or target in asked]
+        if chosen:
+            jobs.append({"number": at // GROUP + 1, "targets": " ".join(chosen)})
+    return jobs
+
+
 def build(clang: Path) -> None:
-    """Configures and builds the fuzz targets, in both builds."""
+    """Configures and builds the fuzz targets, in both builds, with no more
+    processors than this script's turn has."""
+    cores = turn_cores()
+    parallel = ["--parallel", str(cores)] if cores else []
     for preset in BUILDS:
         # The C++ compiler is in the same folder as the C compiler, with ++
         # added to its name.
@@ -151,7 +189,7 @@ def build(clang: Path) -> None:
             f"-DCMAKE_C_COMPILER={clang}",
             f"-DCMAKE_CXX_COMPILER={clang.with_name(clang.name.replace('clang', 'clang++', 1))}",
         ]
-        for command in (configure, ["cmake", "--build", "--preset", preset]):
+        for command in (configure, ["cmake", "--build", "--preset", preset, *parallel]):
             done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
             if done.returncode != 0:
                 sys.stderr.write(done.stdout + done.stderr)
@@ -252,6 +290,9 @@ def main() -> int:
                         help="how many runs to make at once (default: all but two of the processors, "
                              "and no more than the queue's turn has)")
     parser.add_argument("--list", action="store_true", help="print the names of the targets and exit")
+    parser.add_argument("--groups", action="store_true",
+                        help="print, as JSON, the jobs in which the workflow fuzzes the TARGETs, each with the number "
+                             "of its group of the whole list, and exit")
     parser.add_argument("--shrink", metavar="FILE", type=Path,
                         help="reduce FILE, an input that makes the one named TARGET fail, to a smaller input in "
                              "FILE.small, in the build where it fails")
@@ -267,13 +308,15 @@ def main() -> int:
     unknown = [target for target in arguments.targets if target not in TARGETS]
     if unknown:
         sys.exit(f"error: no such target: {', '.join(unknown)}. The targets are: {', '.join(TARGETS)}.")
+    if arguments.groups:
+        print(json.dumps(groups(arguments.targets)))
+        return 0
     if arguments.shrink and len(arguments.targets) != 1:
         sys.exit("error: --shrink requires exactly one TARGET, the one that the input is for.")
     targets = arguments.targets or list(TARGETS)
     runs = [(preset, target) for target in targets for preset in BUILDS]
     # Run no more at once than this script's turn has processors.
-    turn = os.environ.get("BN_QUEUE_TURN_CORES", "")
-    jobs = min(arguments.jobs, int(turn)) if turn.isdigit() and int(turn) > 0 else arguments.jobs
+    jobs = min(arguments.jobs, turn_cores() or arguments.jobs)
     at_once = max(1, min(jobs, len(runs)))
 
     # One heavy check runs at a time on a machine: this script waits for its

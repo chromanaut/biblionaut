@@ -741,6 +741,7 @@ Each target is built in two ways.
   In the background a run has the lowest priority the machine has, and as many runs proceed at once as the background has processors: two on a Mac with two efficiency cores.
   So a run tries far fewer inputs in its minute than it would with a processor to itself, about a ninth as many on a busy Mac, and a pass over many targets takes a long time.
   To get further, give a run more time, or start it in an ordinary turn (`tools/queued --cores 4 tools/fuzz.py --time 600 svg`), where it does all of its work at the ordinary priority.
+  In such a turn it builds with as many processors as the turn has, and makes no more runs at once.
 
   It runs each target in two builds at once: one with AddressSanitizer, and one without.
   It does so because the heap inside a block is laid out one way with AddressSanitizer and another way without it, and the firmware uses the layout without it.
@@ -758,6 +759,11 @@ So fuzzing has its own workflow, `.github/workflows/fuzz.yml`, which runs `tools
 - when someone starts it by hand, for as long as requested, on the named targets, for example an hour per target before anyone considers a set of readers finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 
 A run for main keeps the inputs that the engine has kept, and the next run, including a pull request's run, continues from them.
+The whole list of targets divides into groups of four, in its own order, and each group has a number (`tools/fuzz.py --groups` prints them).
+A job fuzzes the targets of one group and keeps the inputs of all the group's targets together, under the group's number.
+A run of a few named targets has a job for each group that holds one of them, with that group's number: the job brings back the whole group's inputs, fuzzes the named targets, and keeps the whole group's inputs again.
+A new target belongs at the end of the list (`tests/fuzz/targets.txt`): one added in the middle moves every later target into another group, away from the inputs kept for it.
+CTest's `e2e.FuzzTool` checks the groups, and that the workflow's plan step prints them.
 A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.

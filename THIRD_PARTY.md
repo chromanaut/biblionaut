@@ -7,7 +7,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 ### ESP-IDF
 
-[ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 (`IDF_VERSION` in `tools/setup-idf.sh`).
+[ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 (`IDF_VERSION` in `tools/setup-idf.sh`, with the commit of that release in `IDF_COMMIT`).
 
 - **Used for**: Device SDK: RTOS, drivers, boot, flashing tools.
 - **License**: Apache-2.0.

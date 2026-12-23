@@ -102,7 +102,7 @@ void GlyphPanel::LetGo() noexcept {
 
 void GlyphPanel::ResolveGlyphs() noexcept {
   if (source_ != nullptr && !resolved_) {
-    stored_ = source_->Resolve(fonts_, {placed_.get(), placedCount_});
+    source_->Resolve(fonts_, {placed_.get(), placedCount_});
     resolved_ = true;
   }
 }
@@ -120,6 +120,9 @@ void GlyphPanel::Changing() noexcept {
 
 void GlyphPanel::Clear() noexcept {
   Changing();
+  if (source_ != nullptr) {
+    source_->Clear();
+  }
   placedCount_ = 0;
   passingFrom_ = 0;
   passingTo_ = 0;
@@ -331,6 +334,7 @@ bool GlyphPanel::WorkWaiting() const noexcept {
     case Phase::kAsked:
       return !display_.Busy() || display_.WorkWaiting();
     case Phase::kShowing:
+      return display_.WorkWaiting() || (refreshStarted_ && source_ != nullptr && source_->WorkWaiting());
     case Phase::kPreparing:
       return display_.WorkWaiting();
     case Phase::kIdle:
@@ -391,7 +395,14 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t until, bool hurried) noexcept {
     return Turn::kFailed;
   }
   if (display_.Holding()) {
-    return display_.WorkWaiting() ? Turn::kWorking : Turn::kWaiting;
+    if (display_.WorkWaiting()) {
+      return Turn::kWorking;
+    }
+    if (refreshStarted_ && source_ != nullptr && source_->WorkWaiting() && clock_.NowUs() < until) {
+      source_->Step();
+      return Turn::kWorking;
+    }
+    return Turn::kWaiting;
   }
   return Shown();
 }
@@ -598,12 +609,20 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
     glyph.width = placed.width;
     glyph.height = placed.height;
     const std::size_t pictureBytes = draw::PictureBytes(placed.width, placed.height);
-    if (placed.kind == Placed::Kind::kOwn || placed.kind == Placed::Kind::kStored) {
-      const auto pictures = placed.kind == Placed::Kind::kOwn ? own_ : stored_;
-      if (placed.picture > pictures.size() || pictureBytes > pictures.size() - placed.picture) {
+    if (placed.kind == Placed::Kind::kStored) {
+      if (source_ == nullptr) {
         continue;
       }
-      glyph.picture = pictures.subspan(placed.picture, pictureBytes);
+      const auto pictures = source_->Picture(placed.picture);
+      if (pictures.size() < pictureBytes) {
+        continue;
+      }
+      glyph.picture = pictures.first(pictureBytes);
+    } else if (placed.kind == Placed::Kind::kOwn) {
+      if (placed.picture > own_.size() || pictureBytes > own_.size() - placed.picture) {
+        continue;
+      }
+      glyph.picture = own_.subspan(placed.picture, pictureBytes);
     } else {
       glyph.picture = fonts_.Bytes(placed.picture, pictureBytes);
     }

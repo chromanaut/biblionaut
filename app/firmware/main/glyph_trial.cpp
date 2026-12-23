@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
+#include <new>
 #include <span>
 #include <string_view>
 
@@ -46,7 +48,7 @@ constexpr std::size_t kStack = 28 * 1024;
 constexpr std::size_t kSizes = 5;
 constexpr std::size_t kBatch = 4;
 
-enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch };
+enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch, kDefer, kCut };
 enum class Seed : std::uint8_t { kNone, kAscii, kPage };
 struct Comparison {
   std::string_view command;
@@ -62,6 +64,8 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-PAGE", "page", Mode::kPage},
                                        {"BN-REGION", "region", Mode::kRegion},
                                        {"BN-BATCH", "batch", Mode::kBatch},
+                                       {"BN-DEFER", "defer", Mode::kDefer},
+                                       {"BN-CUT", "cut", Mode::kCut},
                                        {"BN-SEED-ASCII", "seed-ascii", Mode::kRegion, Seed::kAscii},
                                        {"BN-SEED-PAGE", "seed-page", Mode::kRegion, Seed::kPage}};
 const Comparison* selected = &kDefault;
@@ -152,6 +156,7 @@ struct Counts {
   unsigned paintUs = 0;
   unsigned resetUs = 0;
   unsigned batchBytes = 0;
+  unsigned fallback = 0;
   unsigned keys = 0;
   unsigned placed = 0;
   unsigned hits = 0;
@@ -194,6 +199,100 @@ Allocator& Memory(FT_Memory memory) noexcept { return *static_cast<Allocator*>(m
 
 std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
+// One page owns its staged pictures until Clear, even after a successful
+// write. Handles below kMiB address flash. The rest address this buffer.
+// Keep the decoder workspace free for pictures after the worker finishes.
+class Deferred {
+ public:
+  static constexpr std::size_t kBytes = 4096;
+
+  void Begin() noexcept {
+    if (!bytes_ && heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) >= kBytes) {
+      bytes_.reset(new (std::nothrow) std::uint8_t[kBytes]);
+    }
+  }
+
+  bool Add(std::uint8_t character, std::uint16_t size, std::span<const std::uint8_t> head,
+           std::span<const std::uint8_t> picture) noexcept {
+    const auto length = head.size() + picture.size();
+    if (!bytes_ || kPrefix + length > kBytes - used_) {
+      return false;
+    }
+    const auto record = std::span(bytes_.get(), kBytes).subspan(used_, kPrefix + length);
+    record[0] = character;
+    record[1] = static_cast<std::uint8_t>(size);
+    core::StoreLe16(record, 2, static_cast<std::uint16_t>(length));
+    std::ranges::copy(head, record.subspan(kPrefix).begin());
+    std::ranges::copy(picture, record.last(picture.size()).begin());
+    used_ += record.size();
+    ++queued_;
+    return true;
+  }
+
+  std::span<const std::uint8_t> Bytes() const noexcept { return {bytes_.get(), used_}; }
+
+  std::span<const std::uint8_t> Find(const draw::GlyphKey& key) const noexcept {
+    for (std::size_t at = 0; at < used_;) {
+      const auto record = At(at);
+      if (record.key == key) {
+        return record.value;
+      }
+      at += kPrefix + record.value.size();
+    }
+    return {};
+  }
+
+  bool Waiting() const noexcept { return next_ < used_ && (selected->mode != Mode::kCut || attempted_ < 8); }
+
+  void Step(draw::GlyphStore& store, core::TraceStream& stream) noexcept {
+    const auto record = At(next_);
+    const auto start = Now();
+    const auto status = store.Put(record.key, record.value);
+    const auto elapsed = static_cast<unsigned>(Now() - start);
+    putUs_ += elapsed;
+    longestUs_ = std::max(longestUs_, elapsed);
+    ++attempted_;
+    if ((status == draw::GlyphStoreStatus::kOk || status == draw::GlyphStoreStatus::kAside) &&
+        std::ranges::equal(store.Find(record.key), record.value)) {
+      ++saved_;
+    }
+    next_ += kPrefix + record.value.size();
+    if (!Waiting()) {
+      Report(stream);
+    }
+  }
+
+  void Report(core::TraceStream& stream) const noexcept {
+    std::array<char, 160> line{};
+    std::snprintf(line.data(), line.size(),
+                  "glyph writes: queued %u saved %u failed %u left %u bytes %u put %u longest %u us", queued_, saved_,
+                  attempted_ - saved_, queued_ - attempted_, static_cast<unsigned>(used_), putUs_, longestUs_);
+    stream.SendText(line.data());
+  }
+
+ private:
+  // The trial has one file and one rules version. Prefix each stored value
+  // with the character, the pixel size and the two-byte value length.
+  static constexpr std::size_t kPrefix = 4;
+  struct Record {
+    draw::GlyphKey key;
+    std::span<const std::uint8_t> value;
+  };
+  Record At(std::size_t at) const noexcept {
+    const auto rest = Bytes().subspan(at);
+    return {Key(rest[0], rest[1]), rest.subspan(kPrefix, core::LoadLe16(rest, 2))};
+  }
+
+  std::unique_ptr<std::uint8_t[]> bytes_;
+  std::size_t used_ = 0;
+  std::size_t next_ = 0;
+  unsigned queued_ = 0;
+  unsigned attempted_ = 0;
+  unsigned saved_ = 0;
+  unsigned putUs_ = 0;
+  unsigned longestUs_ = 0;
+};
+
 // One temporary task on the C3. Its stack and FreeType's region come from
 // the otherwise idle picture decoder. Only the caller touches the viewer.
 struct Misses {
@@ -203,6 +302,7 @@ struct Misses {
   Counts& counts;
   std::span<std::uint8_t> memory;
   SemaphoreHandle_t done;
+  Deferred* deferred;
 
   void Write(const draw::Face& face, std::uint8_t character, const font_tool::Picture& picture) noexcept {
     draw::Glyph expected;
@@ -210,6 +310,14 @@ struct Misses {
     if (!face.Find(character, expected) || head != Metrics(expected).Head() ||
         !std::ranges::equal(picture.bytes, expected.picture)) {
       ++counts.different;
+      return;
+    }
+    if (deferred != nullptr) {
+      if (deferred->Add(character, face.Size(), head, picture.bytes)) {
+        ++counts.drawn;
+      } else {
+        ++counts.fallback;
+      }
       return;
     }
     const auto start = esp_timer_get_time();
@@ -331,7 +439,7 @@ struct Misses {
     // Always run FreeType's destructors. Only its allocations live in
     // this region, so at shutdown we can reclaim them all together.
     const auto closing = esp_timer_get_time();
-    state.closing = selected->mode == Mode::kRegion || selected->mode == Mode::kBatch;
+    state.closing = selected->mode == Mode::kRegion || selected->mode == Mode::kBatch || deferred != nullptr;
     if (font != nullptr) {
       FT_Done_Face(font);
     }
@@ -364,12 +472,12 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     return true;
   }
 
-  std::span<const std::uint8_t> Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
+  void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     const auto start = esp_timer_get_time();
     // A preparation boot gets one resolution, even if the page has no
     // eligible glyphs. Never let a page prepared ahead add to its seed.
     if (prepared_) {
-      return {};
+      return;
     }
     prepared_ = selected->seed != Seed::kNone;
     Counts counts;
@@ -414,7 +522,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
           selected->name, counts.keys, counts.hits, counts.drawn, counts.different, counts.failed, counts.skipped,
           static_cast<unsigned>(flash_.Written()), static_cast<unsigned>(esp_timer_get_time() - start), counts.putUs);
       stream_->SendText(message.data());
-      return {};
+      return;
     }
     if (counts.placed != 0) {
       std::array<char, 192> message{};
@@ -433,7 +541,28 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
         stream_->SendText(message.data());
       }
     }
-    return flash_.Bytes();
+    if (counts.fallback != 0) {
+      std::array<char, 64> line{};
+      std::snprintf(line.data(), line.size(), "glyph buffer: %u fell back to image", counts.fallback);
+      stream_->SendText(line.data());
+    }
+  }
+
+  std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override {
+    const bool staged = handle >= kMiB;
+    const auto bytes = staged ? deferred_.Bytes() : flash_.Bytes();
+    const auto at = staged ? handle - kMiB : handle;
+    return at < bytes.size() ? bytes.subspan(at) : std::span<const std::uint8_t>{};
+  }
+
+  bool WorkWaiting() const noexcept override { return deferred_.Waiting(); }
+  void Step() noexcept override { deferred_.Step(store_, *stream_); }
+
+  void Clear() noexcept override {
+    if (deferred_.Waiting()) {
+      deferred_.Report(*stream_);
+    }
+    deferred_ = {};
   }
 
  private:
@@ -452,7 +581,11 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     StaticSemaphore_t buffer{};
     const auto done = xSemaphoreCreateBinaryStatic(&buffer);
-    Misses job{flash_, store_, requests, counts, {memory.get(), bytes}, done};
+    const bool defer = selected->mode == Mode::kDefer || selected->mode == Mode::kCut;
+    if (defer) {
+      deferred_.Begin();
+    }
+    Misses job{flash_, store_, requests, counts, {memory.get(), bytes}, done, defer ? &deferred_ : nullptr};
     const auto start = esp_timer_get_time();
     const auto put = counts.putUs;
     TaskHandle_t worker =
@@ -468,7 +601,9 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
   }
 
   bool Find(const draw::Face& face, Letter& letter, Counts& counts) noexcept {
-    const auto value = store_.Find(Key(letter.character, face.Size()));
+    const auto key = Key(letter.character, face.Size());
+    const auto pending = deferred_.Find(key);
+    const auto value = pending.empty() ? store_.Find(key) : pending;
     if (value.empty()) {
       return false;
     }
@@ -480,7 +615,12 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       return false;
     }
     letter.picture = expected.pictureAt;
-    letter.stored = static_cast<std::uint32_t>(stored.picture.data() - flash_.Bytes().data());
+    if (pending.empty()) {
+      letter.stored = static_cast<std::uint32_t>(stored.picture.data() - flash_.Bytes().data());
+    } else {
+      const auto at = static_cast<std::size_t>(stored.picture.data() - deferred_.Bytes().data());
+      letter.stored = static_cast<std::uint32_t>(kMiB + at);
+    }
     return true;
   }
 
@@ -555,6 +695,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
   }
 
+  Deferred deferred_;
   bool prepared_ = false;
   Flash flash_;
   draw::GlyphStore store_;

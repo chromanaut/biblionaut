@@ -109,15 +109,14 @@ TEST(GlyphPanel, ResolvesStoredPicturesOnceAcrossPreparationAndBothPasses) {
   struct Source final : GlyphPanel::GlyphSource {
     std::span<const std::uint8_t> bytes;
     unsigned calls = 0;
-    std::span<const std::uint8_t> Resolve(const bn::draw::FontImage&,
-                                          std::span<GlyphPanel::Placed> page) noexcept override {
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed> page) noexcept override {
       ++calls;
       if (!page.empty()) {
         page.front().kind = GlyphPanel::Placed::Kind::kStored;
         page.front().picture = 0;
       }
-      return bytes;
     }
+    std::span<const std::uint8_t> Picture(std::uint32_t) const noexcept override { return bytes; }
   } source;
   Fixture fixture;
   source.bytes = fixture.gray.picture;
@@ -142,6 +141,61 @@ TEST(GlyphPanel, ResolvesStoredPicturesOnceAcrossPreparationAndBothPasses) {
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(source.calls, 3U);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+}
+
+TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::span<const std::uint8_t> bytes;
+    unsigned steps = 0;
+    unsigned left = 0;
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed> page) noexcept override {
+      left = 2;
+      for (auto& glyph : page) {
+        glyph.kind = GlyphPanel::Placed::Kind::kStored;
+        glyph.picture = 1;
+      }
+    }
+    std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override {
+      return handle == 1 ? bytes : std::span<const std::uint8_t>{};
+    }
+    bool WorkWaiting() const noexcept override { return left != 0; }
+    void Step() noexcept override {
+      ++steps;
+      --left;
+    }
+    void Clear() noexcept override { left = 0; }
+  } source;
+  Fixture fixture;
+  source.bytes = fixture.gray.picture;
+  auto& panel = fixture.panel;
+  panel.UseGlyphSource(source);
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  // Stop as soon as the display starts refreshing. An expired slice
+  // cannot start a write, but pending work must keep the loop awake.
+  for (int i = 0; i < 20 && !fixture.display.busy; ++i) {
+    fixture.OneBand();
+  }
+  ASSERT_TRUE(fixture.display.busy);
+  ASSERT_EQ(source.steps, 0U);
+  EXPECT_TRUE(panel.WorkWaiting());
+  EXPECT_EQ(panel.Tick(fixture.clock.NowUs() + 1000, false), Turn::kWorking);
+  EXPECT_EQ(source.steps, 1U);
+  EXPECT_TRUE(panel.WorkWaiting());
+  EXPECT_EQ(panel.Tick(fixture.clock.NowUs() + 1000, false), Turn::kWorking);
+  EXPECT_EQ(source.steps, 2U);
+  EXPECT_FALSE(panel.WorkWaiting());
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
+
+  panel.Clear();
+  panel.Place(fixture.letter, 20, 20);
+  ASSERT_TRUE(panel.Prepare());
+  ASSERT_EQ(fixture.Finish(), Turn::kIdle);
+  EXPECT_FALSE(panel.WorkWaiting());
+  EXPECT_EQ(source.left, 2U);
+  panel.Clear();
+  EXPECT_EQ(source.left, 0U);
+  EXPECT_EQ(source.steps, 2U);
 }
 
 TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {

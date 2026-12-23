@@ -171,12 +171,20 @@ class GlyphPanel {
   static_assert(sizeof(Placed) == 12);
 
   // Before the first strip of a new page, a source may replace kGlyph
-  // pictures by kStored offsets into the returned bytes. Leave a glyph
-  // alone for the image to supply it. All offsets must stay valid until
-  // Clear(), including through a prepared turn and the panel's gray pass.
+  // pictures by kStored handles. Leave a glyph alone for the image to
+  // supply it. The source must keep every handle readable until Clear(),
+  // including through preparation, changes to the list and the gray pass.
   class GlyphSource {
    public:
-    virtual std::span<const std::uint8_t> Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
+    virtual void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
+    // The bytes beginning at this picture, or an empty span if unavailable.
+    virtual std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept = 0;
+
+    // The panel allows one step per turn while it waits for a refresh.
+    // A prepared page may never be shown. Clear can discard unfinished work.
+    virtual bool WorkWaiting() const noexcept { return false; }
+    virtual void Step() noexcept {}
+    virtual void Clear() noexcept {}
 
    protected:
     ~GlyphSource() = default;
@@ -187,7 +195,7 @@ class GlyphPanel {
   // The result of a turn.
   enum class Turn : std::uint8_t {
     kIdle,     // No page is being shown.
-    kWorking,  // The panel has strips of the page to write now.
+    kWorking,  // The panel has strips to write or the glyph source has done work.
     kWaiting,  // The panel is busy with a refresh, or with what came before.
     kShown,    // The page is on the panel: returned once, and then kIdle.
     kFailed,   // The panel failed, and this class does nothing more until StartAgain().
@@ -311,8 +319,7 @@ class GlyphPanel {
   // The panel is writing a page ahead of showing it, and doing nothing else: it
   // shows nothing meanwhile, and a change to the list stops the writing.
   bool WritingAhead() const noexcept { return phase_ == Phase::kPreparing; }
-  // The panel has strips of the page to write now, without waiting for
-  // anything.
+  // The panel or glyph source has work it can do without waiting.
   bool WorkWaiting() const noexcept;
   // Runs the panel's work until `until`, at least one step, for the work it
   // has in progress, such as switching off after an abandoned page, and returns
@@ -422,7 +429,6 @@ class GlyphPanel {
   void ResolveGlyphs() noexcept;
   const draw::FontImage& fonts_;
   GlyphSource* source_ = nullptr;
-  std::span<const std::uint8_t> stored_;
   bool resolved_ = false;
   // The page as one picture or the other. This class switches to the other once
   // the list changes after the page was written ahead, since the panel

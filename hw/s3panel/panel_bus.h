@@ -11,6 +11,7 @@
 
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
+#include "hw/level_frames.h"
 
 // The lines of a panel with no controller (hw/frame_clock.h), driven by the
 // LCD unit of an ESP32-S3 or an ESP32-S31. The T5 and the PaperS3 both have
@@ -58,7 +59,8 @@ struct S3PanelShape {
   std::uint16_t rowPadding;  // Bytes that drive nothing, sent after each row's codes.
   std::uint32_t clockHz;     // The source driver's clock.
   FrameTiming timing;
-  PixelOrder order;  // Where a byte holds the first of its four pixels.
+  LevelFrameCounts frames;  // How many of its frames take a pixel to each level.
+  PixelOrder order;         // Where a byte holds the first of its four pixels.
 
   // The bytes of codes a row occupies, four pixels to a byte, and the bytes
   // sent for it.
@@ -75,11 +77,16 @@ struct S3PanelShape {
 // for 50 us per frame, and the gate clock is low for 2 us between rows. At
 // the start of a frame, the gate driver skips the four outputs before the
 // panel's first row, as M5GFX starts a frame on this panel (THIRD_PARTY.md).
+// Four frames move a pixel from white to black, and eight from black to
+// white, as the T5's first light found (docs/t5.md). The grays' two and four
+// frames are a first guess at a third and two thirds of the way to white,
+// which nobody has measured on the T5 or the PaperS3.
 inline constexpr S3PanelShape kEd047tc1{.width = 960,
                                         .rows = 540,
                                         .rowPadding = 8,
                                         .clockHz = 16'000'000,
                                         .timing = {.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4},
+                                        .frames = {.toBlack = 4, .darkGray = 2, .lightGray = 4},
                                         .order = PixelOrder::kFirstHighest};
 
 class S3PanelBus final : public PanelLines {

@@ -551,20 +551,74 @@ OutlineFace FontImage::OutlinesAt(std::size_t index) const noexcept {
 }
 
 OutlineFace FontImage::FindOutlines(FaceRole role, std::uint8_t style) const noexcept {
-  for (std::size_t i = 0; i < outlineFaces_; ++i) {
-    const OutlineFace face = OutlinesAt(i);
-    if (face.Role() == role && face.Style() == style) {
+  return FontCatalog(*this).FindOutlines({{role}, style});
+}
+
+OutlineFace FontImage::NearestOutlines(FaceRole role, std::uint8_t style) const noexcept {
+  return FontCatalog(*this).NearestOutlines({{role}, style});
+}
+
+Face FontImage::Find(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept {
+  return FontCatalog(*this).Find({{role}, style}, size);
+}
+
+Face FontImage::Nearest(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept {
+  return FontCatalog(*this).Nearest({{role}, style}, size);
+}
+
+bool FontCatalog::Matches(std::size_t index, FamilyId family, FaceRole kind) const noexcept {
+  if (kind != family.kind) {
+    return false;
+  }
+  if (families_.empty()) {
+    return family.number == 0;
+  }
+  return families_.size() == image_.Faces() + image_.OutlineFaces() && families_[index] == family.number;
+}
+
+std::size_t FontCatalog::Sizes(FamilyId family, std::span<std::uint16_t> sizes) const noexcept {
+  std::size_t count = 0;
+  std::uint16_t above = 0;
+  while (count < sizes.size()) {
+    std::uint16_t next = 0;
+    for (std::size_t i = 0; i < image_.Faces(); ++i) {
+      const Face face = image_.FaceAt(i);
+      if (Matches(i, family, face.Role()) && face.Style() == 0 && face.Size() > above &&
+          (next == 0 || face.Size() < next)) {
+        next = face.Size();
+      }
+    }
+    if (next == 0) {
+      break;
+    }
+    sizes[count++] = next;
+    above = next;
+  }
+  return count;
+}
+
+OutlineFace FontCatalog::FindOutlines(FaceId id) const noexcept {
+  for (std::size_t i = 0; i < image_.OutlineFaces(); ++i) {
+    const OutlineFace face = image_.OutlinesAt(i);
+    if (Matches(image_.Faces() + i, id.family, face.Role()) && face.Style() == id.style) {
       return face;
     }
   }
   return {};
 }
 
-OutlineFace FontImage::NearestOutlines(FaceRole role, std::uint8_t style) const noexcept {
-  // Bold italic, then bold, then italic; any of them, then regular.
-  for (const std::uint8_t tried :
-       {style, static_cast<std::uint8_t>(style & kBold), static_cast<std::uint8_t>(style & kItalic), std::uint8_t{0}}) {
-    const OutlineFace face = FindOutlines(role, tried);
+namespace {
+
+// Bold italic, then bold, then italic. Any style can fall back to regular.
+constexpr std::array<std::uint8_t, 4> Styles(std::uint8_t style) noexcept {
+  return {style, static_cast<std::uint8_t>(style & kBold), static_cast<std::uint8_t>(style & kItalic), 0};
+}
+
+}  // namespace
+
+OutlineFace FontCatalog::NearestOutlines(FaceId id) const noexcept {
+  for (const auto tried : Styles(id.style)) {
+    const OutlineFace face = FindOutlines({id.family, tried});
     if (face.Valid()) {
       return face;
     }
@@ -572,21 +626,38 @@ OutlineFace FontImage::NearestOutlines(FaceRole role, std::uint8_t style) const 
   return {};
 }
 
-Face FontImage::Find(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept {
-  for (std::size_t i = 0; i < faces_; ++i) {
-    const Face face = FaceAt(i);
-    if (face.Role() == role && face.Style() == style && face.Size() == size) {
+std::uint16_t FontCatalog::NearestSize(FaceId id, std::uint16_t size) const noexcept {
+  const auto styles = Styles(id.style);
+  std::uint16_t nearest = 0;
+  std::uint32_t least = UINT32_MAX;
+  for (std::size_t i = 0; i < image_.Faces(); ++i) {
+    const Face face = image_.FaceAt(i);
+    if (!Matches(i, id.family, face.Role()) || !std::ranges::contains(styles, face.Style())) {
+      continue;
+    }
+    const auto step = face.Size();
+    const auto apart = static_cast<std::uint32_t>(step > size ? step - size : size - step);
+    if (step != 0 && (apart < least || (apart == least && step < nearest))) {
+      nearest = step;
+      least = apart;
+    }
+  }
+  return nearest;
+}
+
+Face FontCatalog::Find(FaceId id, std::uint16_t size) const noexcept {
+  for (std::size_t i = 0; i < image_.Faces(); ++i) {
+    const Face face = image_.FaceAt(i);
+    if (Matches(i, id.family, face.Role()) && face.Style() == id.style && face.Size() == size) {
       return face;
     }
   }
   return {};
 }
 
-Face FontImage::Nearest(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept {
-  // Bold italic, then bold, then italic; any of them, then regular.
-  for (const std::uint8_t tried :
-       {style, static_cast<std::uint8_t>(style & kBold), static_cast<std::uint8_t>(style & kItalic), std::uint8_t{0}}) {
-    const Face face = Find(role, tried, size);
+Face FontCatalog::Nearest(FaceId id, std::uint16_t size) const noexcept {
+  for (const auto tried : Styles(id.style)) {
+    const Face face = Find({id.family, tried}, size);
     if (face.Valid()) {
       return face;
     }

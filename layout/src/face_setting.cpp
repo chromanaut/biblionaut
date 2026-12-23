@@ -9,8 +9,8 @@
 
 #include "core/utf8.h"
 #include "draw/letter.h"
-#include "epub/css.h"
 #include "epub/style_values.h"
+#include "layout/font_resolver.h"
 #include "layout/picture_shape.h"
 
 namespace bn::layout {
@@ -18,11 +18,6 @@ namespace bn::layout {
 namespace {
 
 using draw::FaceRole;
-using epub::CssFamilyClass;
-
-// A bundle counts a book's text by the family classes of its style sheets' font
-// families.
-static_assert(epub::kBundleClasses == epub::kCssFamilyClasses);
 
 // The setting adds up a length in parts of a pixel this small, so that each of
 // its three amounts is a whole number of parts.
@@ -36,15 +31,9 @@ constexpr std::uint8_t kAlignJustified = epub::AlignNumber(epub::StyleAlign::kJu
 constexpr std::uint8_t kAlignStart = epub::AlignNumber(epub::StyleAlign::kStart);
 constexpr std::uint8_t kAlignEnd = epub::AlignNumber(epub::StyleAlign::kEnd);
 
-constexpr FaceRole Other(FaceRole kind) noexcept {
-  return kind == FaceRole::kSans ? FaceRole::kSerif : FaceRole::kSans;
-}
-
 std::uint16_t Held(std::int64_t value, std::int64_t least, std::int64_t most) noexcept {
   return static_cast<std::uint16_t>(std::clamp<std::int64_t>(value, least, most));
 }
-
-std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return std::size_t{std::to_underlying(familyClass)}; }
 
 // Reads the UTF-8 character at the front of `text` and removes it from `text`.
 // Returns false for a character that is truncated or invalid.
@@ -65,38 +54,23 @@ std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept {
   return static_cast<std::uint32_t>(std::min<std::uint64_t>(gap * gap, std::numeric_limits<std::uint32_t>::max()));
 }
 
-FaceSetting::FaceSetting(draw::FontImage& image, FaceMeasure& measure) noexcept : image_(image), measure_(measure) {}
+FaceSetting::FaceSetting(draw::FontImage& image, FaceMeasure& measure, std::span<const std::uint8_t> families) noexcept
+    : image_(image), catalog_(image, families), measure_(measure) {}
 
 bool FaceSetting::Choose(const ReadingChoices& choices) noexcept {
+  return Choose(choices, {choices.kind == FaceRole::kSans ? FaceRole::kSans : FaceRole::kSerif});
+}
+
+bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept {
   choices_ = choices;
-  if (choices_.kind != FaceRole::kSans) {
-    choices_.kind = FaceRole::kSerif;
-  }
+  family_ = family;
+  choices_.kind = family_.kind;
   choices_.pageWidth = std::min<std::uint16_t>(choices_.pageWidth, FaceMeasure::kMostPixels);
   itemIn_ = 0;
   Forget();
 
-  // The smallest sizes at which the image has a regular face in the role: each
-  // pass finds the smallest size that is larger than the last one kept.
-  stepCount_ = 0;
+  stepCount_ = family.kind == FaceRole::kSerif || family.kind == FaceRole::kSans ? catalog_.Sizes(family, steps_) : 0;
   size_ = 0;
-  std::uint16_t above = 0;
-  while (stepCount_ < kMostSteps) {
-    std::uint16_t next = 0;
-    for (std::size_t i = 0; i < image_.Faces(); ++i) {
-      const draw::Face face = image_.FaceAt(i);
-      if (face.Valid() && face.Role() == choices_.kind && face.Style() == 0 && face.Size() > above &&
-          (next == 0 || face.Size() < next)) {
-        next = face.Size();
-      }
-    }
-    if (next == 0) {
-      break;
-    }
-    steps_[stepCount_] = next;
-    ++stepCount_;
-    above = next;
-  }
   if (stepCount_ == 0) {
     return false;
   }
@@ -139,36 +113,17 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   if (stepCount_ == 0) {
     return Which{};
   }
-  const FaceRole reader = choices_.kind;
-  bool italic = (run.bits & epub::kTextItalic) != 0;
-  FaceRole kind = reader;
-  if (run.familyClass == ClassNumber(CssFamilyClass::kMono)) {
-    kind = FaceRole::kMono;
-  } else if (run.familyClass == ClassNumber(CssFamilyClass::kScript)) {
-    italic = !italic;
-  } else if (choices_.body != BodyClass::kUndetermined && run.familyClass <= ClassNumber(CssFamilyClass::kSans)) {
-    // Unset, serif or sans: text that names no face is treated as serif.
-    const FaceRole named = run.familyClass == ClassNumber(CssFamilyClass::kSans) ? FaceRole::kSans : FaceRole::kSerif;
-    const FaceRole body = choices_.body == BodyClass::kSans ? FaceRole::kSans : FaceRole::kSerif;
-    kind = body == reader ? named : Other(named);
+  const auto size = StepFor(block.style.size, run.size);
+  const auto face = ResolveRun(catalog_, family_, choices_.body, run, size);
+  if (!face) {
+    return {};
   }
-  const std::uint8_t style =
-      static_cast<std::uint8_t>(((run.bits & epub::kTextBold) != 0 ? draw::kBold : 0U) | (italic ? draw::kItalic : 0U));
-  const std::uint16_t size = StepFor(block.style.size, run.size);
-  draw::Face face = image_.Nearest(kind, style, size);
-  if (!face.Valid()) {
-    face = image_.Nearest(reader, style, size);
-  }
-  if (!face.Valid()) {
-    return Which{};
-  }
-  return {.kind = face.Role(),
-          .style = face.Style(),
-          .size = face.Size(),
+  return {.face = *face,
+          .size = size,
           .rise = RiseOf(block, run),
           .smallCapitals = (run.bits & epub::kTextSmallCaps) != 0,
           .oldstyleFigures = (run.bits & epub::kTextOldstyleFigures) != 0,
-          .letterSpacing = LetterSpacingOf(block, run, face.Size())};
+          .letterSpacing = LetterSpacingOf(block, run, size)};
 }
 
 std::int16_t FaceSetting::LetterSpacingOf(const epub::SegmentBlock& block, const epub::RunStyle& run,
@@ -318,7 +273,7 @@ LineAlign FaceSetting::AlignOf(const epub::SegmentBlock& block) const noexcept {
 }
 
 std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept {
-  const draw::Face face = image_.Nearest(choices_.kind, 0, StepFor(block.style.size, 1000));
+  const draw::Face face = catalog_.Find({family_, 0}, StepFor(block.style.size, 1000));
   if (!face.Valid()) {
     return 0;
   }
@@ -389,11 +344,11 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
     full = true;
     return kMostFaces;
   }
-  draw::Face face = image_.Find(which.kind, which.style, which.size);
+  draw::Face face = catalog_.Find(which.face, which.size);
   if (!face.Valid() || !image_.Hold(face)) {
     return kMostFaces;
   }
-  draw::Face fallback = image_.Find(FaceRole::kFallback, 0, which.size);
+  draw::Face fallback = catalog_.Find({{FaceRole::kFallback}, 0}, which.size);
   if (fallback.Valid() && !image_.Hold(fallback)) {
     fallback = draw::Face{};
   }
@@ -408,19 +363,23 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   return pick;
 }
 
-FaceSetting::FaceLine FaceSetting::LineIn(draw::FaceRole kind, std::uint8_t style, std::uint16_t size) noexcept {
+FaceSetting::FaceLine FaceSetting::LineIn(draw::FamilyId family, std::uint8_t style, std::uint16_t size) noexcept {
   for (Number& number : numbers_) {
     number.taken = false;
   }
-  const std::uint16_t step = NearestStep(std::uint64_t{size} * 1000);
-  draw::Face face = image_.Nearest(kind, style, step);
-  if (!face.Valid()) {
-    face = image_.Nearest(choices_.kind, style, step);
-  }
-  if (!face.Valid()) {
+  if (stepCount_ == 0) {
     return {};
   }
-  const Which which{.kind = face.Role(), .style = face.Style(), .size = face.Size()};
+  auto step = catalog_.NearestSize({family, style}, size);
+  if (step == 0) {
+    family = family_;
+    step = NearestStep(std::uint64_t{size} * 1000);
+  }
+  const auto resolved = ResolveFace(catalog_, family_, {family, style}, step);
+  if (!resolved) {
+    return {};
+  }
+  const Which which{.face = *resolved, .size = step};
   std::size_t number = NumberOf(which);
   if (number == kMostFaces) {
     bool full = false;
@@ -431,10 +390,10 @@ FaceSetting::FaceLine FaceSetting::LineIn(draw::FaceRole kind, std::uint8_t styl
     // unstyled text, and as high as that face's lines are.
     ++runsNotHeld_;
     number = OwnNumber(epub::SegmentBlock{});
-    face = measure_.FaceOf(static_cast<std::uint16_t>(number));
-    if (!face.Valid()) {
-      return {};
-    }
+  }
+  const auto face = measure_.FaceOf(static_cast<std::uint16_t>(number));
+  if (!face.Valid()) {
+    return {};
   }
   const std::int32_t over = std::int32_t{face.LineHeight()} - (std::int32_t{face.Ascent()} + face.Descent());
   return {.style = Take(number),
@@ -501,7 +460,7 @@ std::uint16_t FaceSetting::CharacterWidth(const epub::BlockStyle& said) const no
   // face; half the step where the face has none of them.
   constexpr std::string_view kLetters = "etaoinshrdlu";
   const std::uint16_t step = StepFor(said.size, 1000);
-  const draw::Face face = image_.Nearest(choices_.kind, 0, step);
+  const draw::Face face = catalog_.Find({family_, 0}, step);
   std::uint32_t advances = 0;
   std::uint32_t found = 0;
   draw::Glyph glyph;
@@ -519,7 +478,7 @@ std::uint16_t FaceSetting::CharacterWidth(const epub::BlockStyle& said) const no
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {
   const std::uint16_t step = StepFor(said.size, 1000);
   if (!SaysLineHeight(said)) {
-    return Held(image_.Nearest(choices_.kind, 0, step).LineHeight(), 1, 65535);
+    return Held(catalog_.Find({family_, 0}, step).LineHeight(), 1, 65535);
   }
   // A number of thousandths of the step, rounded to the nearest pixel.
   const auto ofStep = [step](std::int64_t thousandths) { return ((std::int64_t{step} * thousandths) + 500) / 1000; };
@@ -556,7 +515,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const Capital& capita
 std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Capital& capital, std::uint16_t step,
                                       std::uint16_t lineHeight, DroppedCapital& dropped) noexcept {
   const Which which = FaceFor(block, capital.run);
-  draw::OutlineFace face = image_.NearestOutlines(which.kind, which.style);
+  draw::OutlineFace face = catalog_.NearestOutlines(which.face);
   if (!face.Valid() || !image_.Hold(face)) {
     return 0;
   }
@@ -573,9 +532,9 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   }
 
   // As tall as all but one of the lines it stands beside, plus the text's
-  // capitals: those of the regular outline face of the reader's role at the
+  // capitals: those of the regular outline face of the reader's family at the
   // block's step, or of the letter's own face where there is none.
-  draw::OutlineFace text = image_.NearestOutlines(choices_.kind, 0);
+  draw::OutlineFace text = catalog_.FindOutlines({family_, 0});
   if (!text.Valid() || !image_.Hold(text)) {
     text = face;
   }
@@ -615,7 +574,7 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   // a J, reaches further. One more line then stands beside the capital for
   // each line that the ink reaches into, so that no text is laid out over
   // the tail.
-  const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
+  const draw::Face ofText = catalog_.Find({family_, 0}, step);
   const std::int64_t room =
       ofText.Valid() ? std::max<std::int64_t>({std::int64_t{lineHeight} - ofText.Ascent(), ofText.Descent(), 0})
                      : std::int64_t{lineHeight};
@@ -633,15 +592,15 @@ std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint1
   // which DroppedLines() requires; the check keeps WidthAt() from dividing by
   // 0 for any other.
   const PictureShape shape = PictureShape::Of(picture.file);
-  const draw::Face ofText = image_.Nearest(choices_.kind, 0, step);
+  const draw::Face ofText = catalog_.Find({family_, 0}, step);
   if (!shape.Known() || !ofText.Valid()) {
     return 0;
   }
   // As tall as all but one of the lines it stands beside, plus the text's
   // capitals, as letters are: those of the regular outline face of the
-  // reader's role at the block's step, or the ascent of the text's face where
+  // reader's family at the block's step, or the ascent of the text's face where
   // the image has no such outline face.
-  const draw::OutlineFace outlines = image_.NearestOutlines(choices_.kind, 0);
+  const draw::OutlineFace outlines = catalog_.FindOutlines({family_, 0});
   std::int64_t capitals =
       outlines.Valid()
           ? (std::int64_t{draw::LetterPainter::CapitalsAt(outlines, static_cast<draw::Fixed>(step) * draw::kFixedOne)} +

@@ -10,6 +10,8 @@ namespace bn::layout {
 
 using epub::CssFamilyClass;
 
+static_assert(epub::kBundleClasses == epub::kCssFamilyClasses);
+
 const char* JustificationName(Justification justification) noexcept {
   switch (justification) {
     case Justification::kRagged:

@@ -52,7 +52,7 @@ class SteppingClock final : public bn::core::Clock {
 // high. The fixture writes a book onto a card, opens it, and runs the finder
 // over it.
 struct Fixture {
-  Fixture() {
+  explicit Fixture(std::span<const std::uint8_t> families = {}) : setting(fonts, measure, families) {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
     face.ascent = 16;
     face.descent = 5;
@@ -99,7 +99,7 @@ struct Fixture {
   std::vector<std::uint8_t> image;
   bn::draw::FontImage fonts;
   bn::layout::FaceMeasure measure;
-  bn::layout::FaceSetting setting{fonts, measure};
+  bn::layout::FaceSetting setting;
   bn::layout::ReadingChoices choices;
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
@@ -159,6 +159,20 @@ void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<Chap
     EXPECT_EQ(got[i].top, want[i].top) << "line " << i;
     EXPECT_EQ(got[i].width, want[i].width) << "line " << i;
   }
+}
+
+TEST(PageFinder, DoesNotReuseTheImagesCountWithASeparateFamilyTable) {
+  constexpr std::array<std::uint8_t, 1> kFamilies{0};
+  Fixture fixture(kFamilies);
+  fixture.fonts.Close();
+  fixture.image = bn::test::WithLines(fixture.image, {}, 0);
+  ASSERT_EQ(fixture.fonts.Open(fixture.image), bn::draw::FontStatus::kOk);
+  ASSERT_TRUE(fixture.fonts.LayoutChecksum());
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  fixture.Open({Paragraphs(3)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_FALSE(fixture.finder.CountKey(0));
 }
 
 TEST(PageFinder, CountKeyNeedsAFontChecksumAndTheOpenChapter) {

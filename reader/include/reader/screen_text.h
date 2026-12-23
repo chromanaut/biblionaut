@@ -86,7 +86,7 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   };
 
   // The typeface of a screen's own text.
-  static constexpr draw::FaceRole kTypeface = draw::FaceRole::kSans;
+  static constexpr draw::FamilyId kTypeface{draw::FaceRole::kSans};
   // The most bytes of a text that PlaceShortened() reads; it shortens a
   // longer text whether or not it fits.
   static constexpr std::size_t kMostShortenedBytes = 160;

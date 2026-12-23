@@ -766,7 +766,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a number's fallback is not the image's fallback face at its size");
     const FaceSetting::Which said = setting.FaceFor(block, run);
     const Made rule = plain.FaceFor(block.style.size, run);
-    BN_FUZZ_CHECK(std::to_underlying(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size &&
+    BN_FUZZ_CHECK(std::to_underlying(said.face.family.kind) == rule.kind && said.face.family.number == 0 &&
+                      said.face.style == rule.style && said.size == rule.size &&
                       said.rise == plain.RiseFor(block.style.size, run) &&
                       said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0) &&
                       said.oldstyleFigures == ((run.bits & bn::epub::kTextOldstyleFigures) != 0) &&

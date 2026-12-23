@@ -101,6 +101,31 @@ class Responsiveness(unittest.TestCase):
         self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
         self.assertEqual(sum(times.values()), 120)
 
+    def test_switch_splits_imports_and_keeps_nested_sd_reads_out_of_total(self):
+        last = dict(ts=10, dispatch_us=2, refresh_us=70, shown_us=110, panel_us=40)
+        events = [log(9, "book: picture 1: from the cache"), span(12, "viewer_import", 8),
+                  span(20, "viewer_open", 5), span(25, "viewer_seek", 3),
+                  log(26, "book: chapter 1 has not been imported"), span(28, "viewer_import", 8),
+                  span(38, "viewer_draw", 4), span(42, "viewer_pictures", 15),
+                  log(55, "book: picture 2: made from a JPEG, reading 3 ms, caching 5 ms"),
+                  span(62, "sd_read", 7), dict(span(58, "picture_pass", 21), args={"pass": 0}),
+                  span(79, "refresh_half", 40)]
+        info = suite["book_switch"](events, last)
+        self.assertEqual(info["times_us"], dict(dispatch_us=2, bundle_us=8, open_us=5, chapter_us=8,
+                                               layout_us=3, draw_us=4, pictures_us=15, write_us=21,
+                                               other_us=4, panel_us=40))
+        self.assertEqual(sum(info["times_us"].values()), last["shown_us"])
+        self.assertEqual(info["write_sd_read_us"], 7)
+        self.assertEqual(info["refresh"], "half")
+        self.assertEqual(info["jpeg_ms"], dict(reading=3, caching=5))
+        self.assertEqual(info["source"], "jpeg")
+        self.assertEqual(suite["book_switch"](events[:1], last)["source"], "unreported")
+        cached = suite["book_switch"]([log(30, "book: picture 2: from the cache")], last)
+        self.assertEqual(cached["source"], "cache")
+        self.assertEqual(cached["times_us"]["bundle_us"], 0)
+        skipped = suite["book_switch"]([log(130, "book: of that page, 1 picture not placed")], last)
+        self.assertEqual(skipped["source"], "not placed")
+
     def test_navigation_counts_only_power_off_during_a_turn_wait(self):
         turns = suite["navigation"]
         presses = [dict(ts=10, shown_us=30), dict(ts=25), dict(ts=40, shown_us=70)]

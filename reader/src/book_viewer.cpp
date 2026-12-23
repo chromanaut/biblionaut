@@ -343,7 +343,7 @@ bool BookViewer::RetrySettings() noexcept {
   return true;
 }
 
-void BookViewer::OpenBook(std::string_view name) noexcept {
+void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   if (background_.InChapter()) {
     stream_.SendText("book: another book abandons the import ahead");
   }
@@ -357,6 +357,7 @@ void BookViewer::OpenBook(std::string_view name) noexcept {
   route_.ForgetHistory();
   contents_.Forget();
   displayed_.OpeningBook();
+  fastSelectionPending_ = fastSelection;
   route_.Clear();
   preparation_.Discard();
   preparation_.LeaveCount();
@@ -1744,6 +1745,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   // soon, it uses a fast refresh where the panel can, as for a page turn.
   // The viewer shows the page after the import anew in any case.
   panel_.Show(atOnce ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
+  fastSelectionPending_ = false;
   importNoteOn_ = true;
   foreground_.NoteDrawn();
   displayed_.Cover();
@@ -2155,9 +2157,11 @@ void BookViewer::ShowDrawn() noexcept {
     return;
   }
   preparation_.ListReady();
-  // The viewer turns to a page of the chapter on the panel, and shows a page of
-  // another chapter or book anew.
-  const bool turned = displayed_.SameChapter(shelf_.Book(), chapter_);
+  // Leaving the library can use the same fast refresh as leaving a menu.
+  // An intervening import notice consumes that opportunity.
+  const bool turned =
+      displayed_.SameChapter(shelf_.Book(), chapter_) || (fastSelectionPending_ && hasPage_ && note_ == Note::kNone);
+  fastSelectionPending_ = false;
   panel_.Show(turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
@@ -2448,7 +2452,7 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
     asked_ = Asked::kNothing;
     pressAsked_ = {};
     press_ = press;
-    OpenBook(*chosen);
+    OpenBook(*chosen, fastBookSelection_ && displayed_.HasText());
   } else {
     // Back leaves the request that CloseMenu made for the page shown.
     pressAsked_ = press;

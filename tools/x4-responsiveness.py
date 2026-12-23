@@ -193,14 +193,23 @@ def reversal(spans, first, last):
                  other_us=0, panel_us=last["panel_us"])
     cursor = max(cursor, shown)
     fields = {"panel_power_off": "power_off_us", "viewer_page": "layout_us", "viewer_draw": "draw_us"}
+
+    def classify(e):
+        if e["name"] == "picture_pass":
+            return {0: "write_us", 2: "settle_us"}.get(e["args"]["pass"])
+        return fields.get(e["name"])
+
+    partition(spans, cursor, end, times, classify)
+    return times
+
+
+def partition(spans, cursor, end, times, classify):
     # Use whole passes, not the SPI writes nested inside them. Spans arrive
     # in completion order. Clip concurrent work to time still unaccounted for.
     for e in sorted(spans, key=lambda e: e["ts"]):
         if e["ts"] >= end:
             break
-        field = fields.get(e["name"])
-        if e["name"] == "picture_pass":
-            field = {0: "write_us", 2: "settle_us"}.get(e["args"]["pass"])
+        field = classify(e)
         stop = min(end, e["ts"] + e["dur"])
         if field and stop > cursor:
             start = max(cursor, e["ts"])
@@ -208,7 +217,53 @@ def reversal(spans, first, last):
             times[field] += stop - start
             cursor = stop
     times["other_us"] += end - cursor
-    return times
+
+
+def book_switch(events, last):
+    """Follow the final selection through the new book's first refresh."""
+    start = last["ts"] + last["dispatch_us"]
+    end = last["ts"] + last["refresh_us"]
+    window = [e for e in events if start <= e.get("ts", -1) < end]
+    spans = [e for e in window if e["ph"] == "X"]
+    # Both foreground imports use viewer_import. The viewer seeks chapter
+    # one only after making the bundle and opening the book.
+    chapter = min((e["ts"] for e in window if e["name"].startswith("book: chapter 1 has not been imported")),
+                  default=end)
+    fields = {"viewer_open": "open_us", "viewer_seek": "layout_us", "viewer_page": "layout_us",
+              "viewer_load_count": "layout_us", "viewer_draw": "draw_us", "viewer_pictures": "pictures_us"}
+
+    def classify(e):
+        if e["name"] == "viewer_import":
+            return "bundle_us" if e["ts"] < chapter else "chapter_us"
+        if e["name"] == "picture_pass" and e["args"]["pass"] == 0:
+            return "write_us"
+        return fields.get(e["name"])
+
+    times = dict(dispatch_us=last["dispatch_us"], bundle_us=0, open_us=0, chapter_us=0, layout_us=0,
+                 draw_us=0, pictures_us=0, write_us=0, other_us=0, panel_us=last["panel_us"])
+    partition(spans, start, end, times, classify)
+    # The picture header is checked during preparation. Its rows are read
+    # from the card later, while the panel consumes the first plane.
+    reads = sum(min(end, e["ts"] + e["dur"], p["ts"] + p["dur"]) - e["ts"]
+                for p in spans if classify(p) == "write_us"
+                for e in spans if e["name"] == "sd_read" and p["ts"] <= e["ts"] < p["ts"] + p["dur"])
+    refresh = next((e["name"].removeprefix("refresh_") for e in spans
+                    if e["name"].startswith("refresh_") and e["ts"] + e["dur"] >= end), "unknown")
+    # The viewer reports an omitted picture after the completed refresh.
+    omitted = any(e.get("ts", 0) >= end and e["name"] == "book: of that page, 1 picture not placed"
+                  for e in events)
+    result = dict(times_us=times, refresh=refresh, write_sd_read_us=reads,
+                  source="not placed" if omitted else "unreported")
+    for e in window:
+        if not e["name"].startswith("book: picture "):
+            continue
+        if ": from the cache" in e["name"]:
+            result["source"] = "cache"
+        if ": made from a JPEG" in e["name"]:
+            result["source"] = "jpeg"
+            result["jpeg_ms"] = {k: int(v) for k, v in re.findall(
+                r"(reading|scaling|dithering|caching) ([0-9]+) ms", e["name"])}
+    return result
 
 
 def interruption(events, ts):
@@ -312,6 +367,8 @@ def analyze(events, memory, case, state, delay):
         detail["navigation"] = navigation(events, start, presses)
     if case == "burst":
         detail["reversal"] = reversal(spans, presses[0], presses[-1])
+    if case == "switch":
+        detail["book_switch"] = book_switch(events, presses[-1])
     if len(presses) > 1:
         if "shown_us" in presses[-1]:
             detail["last_shown_us"] = presses[-1]["shown_us"]
@@ -368,6 +425,23 @@ def report(folder, trials):
             last = f"{t['last_shown_us'] / 1000:.3f}" if "last_shown_us" in t else "-"
             lines.append(f"| {t['path']} | {', '.join(nav['refreshes'])} | {waits} | {nav['powered_off']} | "
                          f"{last} |")
+    switches = [t for t in trials if "book_switch" in t]
+    if switches:
+        lines += ["", "## Final book selection to first page (ms)", "",
+                  "| Capture | Dispatch | Bundle | Open | Chapter | Layout | Draw | Pictures | Write | Other | "
+                  "Panel | Total |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for t in switches:
+            values = " | ".join(f"{us / 1000:.3f}" for us in t["book_switch"]["times_us"].values())
+            lines.append(f"| {t['path']} | {values} | {t['last_shown_us'] / 1000:.3f} |")
+        lines += ["", "JPEG stages are part of Pictures. SD reads are part of Write.", "",
+                  "| Capture | Source | Reading | Scaling | Dithering | Caching | SD reads | Refresh |",
+                  "|---|---|---:|---:|---:|---:|---:|---|"]
+        for t in switches:
+            info = t["book_switch"]
+            stages = " | ".join(str(info.get("jpeg_ms", {}).get(k, "-"))
+                                for k in ("reading", "scaling", "dithering", "caching"))
+            lines.append(f"| {t['path']} | {info['source']} | {stages} | "
+                         f"{info['write_sd_read_us'] / 1000:.3f} | {info['refresh']} |")
     bursts = [t for t in trials if "reversal" in t]
     if bursts:
         lines += ["", "## Final Up to return page (ms)", "",

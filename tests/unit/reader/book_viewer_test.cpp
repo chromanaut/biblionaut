@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -263,6 +262,50 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
   // word too long for a line.
   EXPECT_GE(tops.size(), 5U);
   EXPECT_TRUE(std::is_sorted(tops.begin(), tops.end()));
+}
+
+TEST(BookViewer, FastBookSelectionAppliesOnlyToTheFirstPageAfterTheLibrary) {
+  Fixture fixture;
+  fixture.Book("a", {Short(2)});
+  fixture.Book("b", {Short(2), Short(2)});
+  fixture.Start();
+  fixture.viewer->UseFastBookSelection(true);
+  fixture.Settle();
+  ASSERT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_EQ(fixture.BookPlace(), 1U);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+}
+
+TEST(BookViewer, AnImportNoticeEndsFastBookSelection) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.Book("a", {Short(2)});
+  fixture.EpubBook("b", "/books/b.epub", 2, 12);
+  fixture.Start();
+  fixture.viewer->UseFastBookSelection(true);
+  fixture.Settle();
+  // Advance each clock read so importing the first chapter shows a notice.
+  fixture.clock.step = 100'000;
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 1 of 2");
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+}
+
+TEST(BookViewer, FastBookSelectionStillClearsTheLibraryForARefusalNote) {
+  Fixture fixture;
+  fixture.Book("a", {Short(2)});
+  fixture.Book("b", {Refused(ImportReason::kNoMemory)});
+  fixture.Start();
+  fixture.viewer->UseFastBookSelection(true);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
 }
 
 TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {

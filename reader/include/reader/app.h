@@ -63,6 +63,8 @@ struct Services {
   // (hw::HeapPsramBytes()). It sets how much memory an import gets
   // (epub/memory_budget.h).
   std::size_t heapPsramBytes = 0;
+  // Allow the usual fast menu refresh when switching books from the library.
+  bool fastBookSelection = false;
 };
 
 // Trace records the application's ring holds: 4 KB.

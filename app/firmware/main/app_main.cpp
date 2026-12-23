@@ -248,8 +248,14 @@ extern "C" void app_main() {
   constexpr std::optional<std::uint32_t> kMargin;
 #endif
 #ifdef BN_BOOK_TOUR
-  esp_rom_printf("Book tour: the viewer shows some pages of each book, with no button presses, and times them.\n");
+#ifdef BN_GLYPH_TRIAL
+  const bool kBookTour = !bn::firmware::GlyphTrialResumes();
+#else
   constexpr bool kBookTour = true;
+#endif
+  if (kBookTour) {
+    esp_rom_printf("Book tour: the viewer shows some pages of each book, with no button presses, and times them.\n");
+  }
 #else
   constexpr bool kBookTour = false;
 #endif

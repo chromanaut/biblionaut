@@ -47,10 +47,12 @@ constexpr std::size_t kSizes = 5;
 constexpr std::size_t kBatch = 4;
 
 enum class Mode : std::uint8_t { kImage, kSize, kPage, kRegion, kBatch };
+enum class Seed : std::uint8_t { kNone, kAscii, kPage };
 struct Comparison {
   std::string_view command;
   const char* name;
   Mode mode;
+  Seed seed = Seed::kNone;
 };
 
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
@@ -59,8 +61,11 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-SIZE", "size", Mode::kSize},
                                        {"BN-PAGE", "page", Mode::kPage},
                                        {"BN-REGION", "region", Mode::kRegion},
-                                       {"BN-BATCH", "batch", Mode::kBatch}};
+                                       {"BN-BATCH", "batch", Mode::kBatch},
+                                       {"BN-SEED-ASCII", "seed-ascii", Mode::kRegion, Seed::kAscii},
+                                       {"BN-SEED-PAGE", "seed-page", Mode::kRegion, Seed::kPage}};
 const Comparison* selected = &kDefault;
+bool resume = false;
 
 // Only the trial image reserves the last MiB for writes. Never reclaim a
 // group in this experiment: the panel can still be reading a previous page.
@@ -105,9 +110,14 @@ class Flash final : public core::NorFlash {
   void UnmapFont() const noexcept { esp_partition_munmap(fontHandle_); }
   std::span<const std::uint8_t> Bytes() const noexcept override { return store_; }
   bool Write(std::size_t at, std::span<const std::uint8_t> bytes) noexcept override {
-    return verified_ && at <= kMiB && bytes.size() <= kMiB - at &&
-           esp_partition_write(partition_, kStoreAt + at, bytes.data(), bytes.size()) == ESP_OK;
+    if (!verified_ || at > kMiB || bytes.size() > kMiB - at ||
+        esp_partition_write(partition_, kStoreAt + at, bytes.data(), bytes.size()) != ESP_OK) {
+      return false;
+    }
+    written_ += bytes.size();
+    return true;
   }
+  std::size_t Written() const noexcept { return written_; }
   bool Erase(std::size_t) noexcept override { return false; }
 
  private:
@@ -115,6 +125,7 @@ class Flash final : public core::NorFlash {
   esp_partition_mmap_handle_t handle_ = 0;
   esp_partition_mmap_handle_t fontHandle_ = 0;
   std::span<const std::uint8_t> store_;
+  std::size_t written_ = 0;
   bool verified_ = false;
 };
 
@@ -141,6 +152,7 @@ struct Counts {
   unsigned paintUs = 0;
   unsigned resetUs = 0;
   unsigned batchBytes = 0;
+  unsigned keys = 0;
   unsigned placed = 0;
   unsigned hits = 0;
   unsigned drawn = 0;
@@ -354,13 +366,19 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
 
   std::span<const std::uint8_t> Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     const auto start = esp_timer_get_time();
+    // A preparation boot gets one resolution, even if the page has no
+    // eligible glyphs. Never let a page prepared ahead add to its seed.
+    if (prepared_) {
+      return {};
+    }
+    prepared_ = selected->seed != Seed::kNone;
     Counts counts;
     std::array<Request, kSizes> requests{};
     std::size_t n = 0;
     for (std::size_t i = 0; i < fonts.Faces(); ++i) {
       const auto face = fonts.FaceAt(i);
       if (face.Held() && face.Role() == draw::FaceRole::kSerif && face.Style() == 0 && face.Size() >= 22 &&
-          face.Size() <= 38) {
+          face.Size() <= 38 && (selected->seed != Seed::kAscii || face.Size() == 30)) {
         if (n == requests.size()) {
           ++counts.skipped;
           continue;
@@ -382,9 +400,21 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       } else {
         Fill(pending, counts);
       }
-      for (const auto& request : pending) {
-        Substitute(request, page, counts);
+      if (!prepared_) {
+        for (const auto& request : pending) {
+          Substitute(request, page, counts);
+        }
       }
+    }
+    if (prepared_) {
+      std::array<char, 192> message{};
+      std::snprintf(
+          message.data(), message.size(),
+          "glyph seed: %s keys %u hit %u drew %u differ %u failed %u skipped %u wrote %u bytes total %u put %u us",
+          selected->name, counts.keys, counts.hits, counts.drawn, counts.different, counts.failed, counts.skipped,
+          static_cast<unsigned>(flash_.Written()), static_cast<unsigned>(esp_timer_get_time() - start), counts.putUs);
+      stream_->SendText(message.data());
+      return {};
     }
     if (counts.placed != 0) {
       std::array<char, 192> message{};
@@ -497,25 +527,35 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     const auto active = std::span(letters).first(n);
     std::ranges::sort(active, {}, &Letter::picture);
-    for (const auto& p : page) {
-      if (auto* letter = Match(active, p)) {
-        ++counts.placed;
-        if (!letter->needed) {
+    if (selected->seed == Seed::kAscii) {
+      for (auto& letter : active) {
+        letter.needed = true;
+      }
+    } else {
+      for (const auto& p : page) {
+        if (auto* letter = Match(active, p)) {
+          ++counts.placed;
           letter->needed = true;
-          if (Find(face, *letter, counts)) {
-            ++counts.hits;
-          }
         }
       }
     }
-    for (const auto& letter : active) {
-      if (letter.needed && letter.stored == 0) {
+    for (auto& letter : active) {
+      if (!letter.needed) {
+        continue;
+      }
+      ++counts.keys;
+      if (Find(face, letter, counts)) {
+        ++counts.hits;
+      } else {
         request.characters[request.count++] = letter.character;
       }
     }
-    Apply(active, page);
+    if (!prepared_) {
+      Apply(active, page);
+    }
   }
 
+  bool prepared_ = false;
   Flash flash_;
   draw::GlyphStore store_;
   reader::WorkspaceRegion* workspace_ = nullptr;
@@ -525,24 +565,34 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
 }  // namespace
 
 bool SelectGlyphTrial(std::string_view request) noexcept {
+  constexpr std::string_view kResume = " RESUME";
+  const bool saved = request.ends_with(kResume);
+  if (saved) {
+    request.remove_suffix(kResume.size());
+  }
   for (const auto& comparison : kComparisons) {
     if (request == comparison.command) {
       selected = &comparison;
+      resume = saved;
       return true;
     }
   }
   return false;
 }
 
+bool GlyphTrialResumes() noexcept { return resume; }
+
 void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream) noexcept {
   static Trial trial;
   const char* name = selected->name;
-  if (selected->mode != Mode::kImage && !trial.Start(shell, stream)) {
+  if (resume && shell.Library() != nullptr) {
+    name = "no saved book";
+  } else if (selected->mode != Mode::kImage && !trial.Start(shell, stream)) {
     name = "no trial pack";
   }
   std::array<char, 96> line{};
-  std::snprintf(line.data(), line.size(), "glyph trial: %s workspace %u", name,
-                static_cast<unsigned>(shell.WorkspaceBytes()));
+  std::snprintf(line.data(), line.size(), "glyph trial: %s workspace %u%s", name,
+                static_cast<unsigned>(shell.WorkspaceBytes()), resume ? " resume" : "");
   stream.SendText(line.data());
 }
 

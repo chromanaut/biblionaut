@@ -251,7 +251,8 @@ To return to the reader, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select
 At the [tour's USB prompt](book-viewer.md#clearing-the-cache-for-a-cold-tour) (`BN-CACHE ready`), send one command followed by a newline.
 The choice lasts for one boot.
 If the one-second wait ends without a command, or the firmware does not recognize the command, the trial runs `BN-STORE`.
-The `glyph trial:` line at the start of the trace names the mode that runs: `image`, `size`, `page`, `region` (also for `BN-STORE`) or `batch`.
+The `glyph trial:` line at the start of the trace names the mode that runs.
+Both `BN-STORE` and `BN-REGION` report `region`.
 It says `no trial pack` if the fonts partition does not hold the trial's pack, and then every glyph comes from the image.
 Check that line before you compare a run, because a mistyped command gives no error.
 
@@ -270,6 +271,44 @@ Compare the same book, chapter, position and glyph count with the card's page an
 Compare the tour's request-to-refresh times separately from the panel's refresh duration.
 A page prepared ahead can need work long before the request.
 A run with `workspace 0` has fallen back to separate heap allocations and cannot measure drawing misses.
+
+### Preparing glyphs before a restart
+
+Use separate boots to measure the work of preparing glyphs and the time the preparation saves.
+Two commands write a seed to the same store that `BN-STORE` reads.
+The trial uses the worker and bulk cleanup of `BN-REGION` to draw and check the missing keys.
+Only the first call to resolve a page can add records, even if it finds no eligible glyphs.
+The image supplies every picture during that boot, and pages prepared ahead add nothing to the seed.
+
+| Command | What the trial prepares |
+| --- | --- |
+| `BN-SEED-ASCII` | All 94 visible ASCII characters, including punctuation, in the regular serif at 30 px |
+| `BN-SEED-PAGE` | The distinct eligible characters and sizes that the viewer placed on the first page |
+
+The fixed seed needs the 30 px face held on that page.
+Check for `keys 94` before using its result.
+The page seed follows the same picture offsets as the viewer, so it excludes glyphs that the trial leaves to the image.
+The `glyph seed:` line reports how many keys the trial requested, how many it found, how many it added and any differences, failures or skipped sizes.
+`wrote` counts bytes successfully programmed, including group headers and slots.
+`total` measures the preparation in microseconds, including `put` for inserting records.
+
+Append ` RESUME` to a command to start the ordinary reader with the card's settings and saved place for that boot.
+The start line ends in `resume`.
+The reader can update its usual files on the card.
+If it starts in the library, the trace reports `no saved book` and the trial leaves the store alone.
+Check the saved place and the chapter, position, line count and glyph count of the page shown.
+
+1. Record `BN-IMAGE RESUME` as the image control and `BN-STORE RESUME` with an empty glyph store as the cold run.
+2. Start with an empty store again and send `BN-SEED-ASCII RESUME`.
+   Wait for the seed line and the first page.
+   Restart with `BN-STORE RESUME` without clearing the store.
+3. Repeat the pair from an empty store with `BN-SEED-PAGE RESUME` followed by `BN-STORE RESUME`.
+   With an unchanged page and a complete seed, the first resolution should draw no glyphs.
+
+Omit the suffix throughout to compare automatic tours.
+For the first page compare the time from `reader/app_start` to the start and end of `hw/refresh_full` and to the viewer's page log.
+For later requests use the viewer's times to refresh and to the page.
+Count face openings on the same sequence of resolutions, since a tour can prepare a page it never shows.
 
 ### Reading the trace
 

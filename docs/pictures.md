@@ -131,6 +131,12 @@ It can also read the picture from a `core::ByteStore` (`core/byte_store.h`, [Sto
   Each row of the table has the same values read from either end, apart from their sign, so a pixel and its mirror pixel in the same row or column are computed from the same products.
   This halves the multiplications and changes no result.
   With it, the X4 decodes each of 11 JPEGs 4 to 13% faster than with a transform that multiplies out the whole table, and the small pictures, which the JPEG reader decodes at full size, gain the most: 12.1 s for all of them, against 12.7 s.
+  At full size, `WholeLine()` also reuses products across pairs of pixels.
+  Frequencies 0 and 4 have the same weight up to sign, so the reader adds or subtracts their coefficients before multiplying.
+  Frequencies 2 and 6 supply two more sums that the reader can reuse with either sign.
+  This takes 22 multiplications per complete row or column, down from 32, with the same rounding and limits after each pass.
+  The reader still fills a block from its average alone when all the other coefficients are zero.
+  In three cold book switches per build on the X4, median reading time for the 350 by 500 JPEG fell from 280 to 218 ms.
   `ReductionFor()` returns the largest reduction at which the decoded picture is still at least as large as its displayed size, and the scaler does the rest.
   At the size of the X4's page, 480 by 800, the rows of a book's JPEGs normally fit in 16 KB.
   At full size, the rows of the widest JPEG in `corpus/` need 40,960 bytes ([Real books](real-books.md)).

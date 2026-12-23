@@ -128,6 +128,44 @@ constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_
 static_assert(ReadsTheSameFromEitherEnd(kWhole) && ReadsTheSameFromEitherEnd(kHalf) &&
               ReadsTheSameFromEitherEnd(kQuarter));
 
+// At full size, compute a whole row or column together. In the first
+// four positions, frequencies 0 and 4 combine as a sum or a difference.
+// The products for frequencies 2 and 6 repeat with opposite signs.
+// This leaves six multiplications for the even part instead of sixteen.
+// The second pass has the larger inputs, bounded by kMostBetween. Even
+// the sum of eight products of that size and 2009 fits in 32 bits.
+template <std::size_t Step, class Store>
+void WholeLine(const std::int32_t* line, Store store) noexcept {
+  const std::int32_t outer = kWhole[0][0] * (line[0] + line[4 * Step]);
+  const std::int32_t inner = kWhole[0][0] * (line[0] - line[4 * Step]);
+  const std::int32_t edge = (kWhole[2][0] * line[2 * Step]) + (kWhole[6][0] * line[6 * Step]);
+  const std::int32_t middle = (kWhole[2][1] * line[2 * Step]) + (kWhole[6][1] * line[6 * Step]);
+
+  const auto pair = [&](std::size_t x, std::int32_t even) {
+    const std::int32_t odd = (kWhole[1][x] * line[Step]) + (kWhole[3][x] * line[3 * Step]) +
+                             (kWhole[5][x] * line[5 * Step]) + (kWhole[7][x] * line[7 * Step]);
+    store(x, even + odd);
+    store(7 - x, even - odd);
+  };
+  pair(0, outer + edge);
+  pair(1, inner + middle);
+  pair(2, inner - middle);
+  pair(3, outer - edge);
+}
+
+void WholeBlock(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work, std::uint8_t* out,
+                std::size_t stride) noexcept {
+  for (std::size_t u = 0; u < 8; ++u) {
+    WholeLine<8>(&block[u], [&](std::size_t y, std::int32_t sum) {
+      work[(y * 8) + u] = std::clamp<std::int32_t>(ShiftDown(sum + 256, 9), -kMostBetween, kMostBetween);
+    });
+  }
+  for (std::size_t y = 0; y < 8; ++y) {
+    std::uint8_t* row = out + (y * stride);
+    WholeLine<1>(&work[y * 8], [&](std::size_t x, std::int32_t sum) { row[x] = ToPixel(ShiftDown(sum + 16384, 15)); });
+  }
+}
+
 // Converts the block's coefficients into N by N pixels, first down each
 // column of frequencies and then across each row, and writes the rows of
 // pixels `stride` apart. Every coefficient right of `lastAcross` or below
@@ -1165,7 +1203,7 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
     return;
   }
   if (side == 8) {
-    Transform<8>(block_, work_, kWhole, lastAcross_, lastDown_, out, bufferWidth_);
+    WholeBlock(block_, work_, out, bufferWidth_);
   } else if (side == 4) {
     Transform<4>(block_, work_, kHalf, lastAcross_, lastDown_, out, bufferWidth_);
   } else {

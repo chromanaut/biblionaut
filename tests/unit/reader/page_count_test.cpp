@@ -60,6 +60,17 @@ TEST(PageCount, CountsPagesUntilOneEndsAtTheChaptersEnd) {
   EXPECT_EQ(count.Pages(), 3U);
 }
 
+TEST(PageCount, CountsOnlyStartsStrictlyBeforeAHeading) {
+  PageCount count;
+  EXPECT_FALSE(count.StartsBefore({}));
+  CountThree(count);
+  EXPECT_EQ(count.StartsBefore({}), 0U);
+  EXPECT_EQ(count.StartsBefore({.block = 12, .into = 9}), 1U);
+  EXPECT_EQ(count.StartsBefore({.block = 12, .into = 10}), 1U);
+  EXPECT_EQ(count.StartsBefore({.block = 12, .into = 11}), 2U);
+  EXPECT_EQ(count.StartsBefore(kEnd), 3U);
+}
+
 TEST(PageCount, NumbersAPageThatBeginsWhereACountedPageBegins) {
   PageCount count;
   CountThree(count);

@@ -266,6 +266,8 @@ namespace bn::reader {
 // changes how pages are laid out: the viewer draws into the list again, and the
 // panel writes the page that the viewer then shows as it writes any other.
 //
+// The footer uses the section that supplies the title. SectionPages
+// combines document counts and trims them at the entries of the contents.
 // Before drawing a chapter's first footer the viewer looks for a saved
 // PageCount for this layout. On a miss it counts after preparing the next
 // page and saves the completed count in idle turns. Each turn can transfer

@@ -63,6 +63,18 @@ If the pager successfully lays out a page but contradicts a known boundary, the 
 It also discards a prepared drawing that carries a number from that count.
 If the count came from the card, preparation starts again from the chapter's first line.
 
+## Sections that span documents
+
+`SectionPages` [combines the page starts](section-pages.md) after preparation has a count for the open document.
+On a hit, `RestoreSectionStep` tries saved counts for the rest of the section before drawing the first footer.
+It checks the clock before each step and stops after one viewer slice, or sooner if it needs to lay out a page.
+Idle turns use the remaining count budget for the displayed page to finish this work.
+When the total becomes available, preparation can discard a drawing made ahead without a number.
+
+A page turn can interrupt a count of another document and keep its completed pages.
+An import or sleep releases the temporary reader and any index operation it holds.
+A change of book or layout or a recount also discards the remembered contributions to section totals.
+
 ## Tests
 
 The `PagePreparation` test in `tests/unit/reader/page_finder_test.cpp` checks the count budget and reuse of a layout.

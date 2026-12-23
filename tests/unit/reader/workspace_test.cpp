@@ -80,6 +80,37 @@ TEST(ReaderWorkspace, WaitsForEveryOwnerAndRewindsAfterDestruction) {
   EXPECT_TRUE(workspace.Reserve(528));
 }
 
+TEST(ReaderWorkspace, CountsAndPicturesTakeTurnsWithoutGrowingTheReservation) {
+  ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(480));
+  const auto bytes = workspace.Bytes();
+  const auto primary = workspace.Primary().Available();
+  EXPECT_GE(primary, 100U * 1024);
+  auto lookup = ArrayIn<std::byte>(&workspace.Scratch(), 18000);
+  ASSERT_NE(lookup, nullptr);
+  EXPECT_FALSE(workspace.PrepareDecoder());
+  EXPECT_FALSE(workspace.SwitchTo(Use::kImport));
+  lookup.reset();
+  ASSERT_TRUE(workspace.PrepareDecoder());
+  auto decoder = ArrayIn<std::byte>(&workspace.Primary(), workspace.Primary().Available());
+  auto window = ArrayIn<std::byte>(&workspace.Scratch(), workspace.Scratch().Available());
+  ASSERT_NE(decoder, nullptr);
+  ASSERT_NE(window, nullptr);
+  EXPECT_FALSE(ArrayIn<std::byte>(&workspace.Scratch(), 1));
+  window.reset();
+  lookup = ArrayIn<std::byte>(&workspace.Scratch(), 18000);
+  ASSERT_NE(lookup, nullptr);
+  EXPECT_FALSE(workspace.PrepareDecoder());
+  lookup.reset();
+  EXPECT_TRUE(workspace.PrepareDecoder());
+  decoder.reset();
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  EXPECT_FALSE(workspace.PrepareDecoder());
+  ASSERT_TRUE(workspace.SwitchTo(Use::kPages));
+  EXPECT_EQ(workspace.Primary().Available(), primary);
+  EXPECT_EQ(workspace.Bytes(), bytes);
+}
+
 TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
   bn::test::FakeStorage storage;
   for (const auto width : std::array<std::uint16_t, 4>{480, 528, 792, 800}) {

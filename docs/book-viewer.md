@@ -148,7 +148,7 @@ The desktop rejects a value that is not a number.
 
 Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the reader chose ([Drawing a menu](menus.md#drawing-a-menu)).
 The header centers the book's title and shows the battery charge at the right, such as "55%".
-The footer shows the page number and count in this chapter at the left, such as "12/34", centers the chapter title and shows the [book percentage](book-progress.md) at the right.
+The footer shows the [section's page number and count](section-pages.md) at the left, such as "12/34", centers the section title and shows the [book percentage](book-progress.md) at the right.
 A tilde marks an estimate such as "~37%" until the viewer finishes importing the book.
 The next page then shows the exact percentage, even if the viewer had already drawn it ahead with an estimate.
 If both numbers cannot fit in the footer with a gap between them, the viewer keeps the chapter page number.
@@ -167,7 +167,10 @@ The book's title is the one that the bundle records.
 The title of a page's part comes from the book's table of contents, as the bundle records it (`reader/chapter_titles.h`).
 A page's title is the label of the entry of the chapter's document that is placed latest at or before the page's first line.
 Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
-A page before all of the chapter's entries, or in a chapter that has none, has the title of the last entry that points into the latest earlier document.
+A page before all of the document's entries, or in a document that has none, inherits the last heading in the nearest earlier document with entries.
+If that document has several entries and any has an id, the viewer makes another pass when it can open the segment to find which heading comes last in the text.
+Before the first entry in the book, the viewer numbers the untitled pages of each document separately.
+This also covers books without a table of contents.
 To find the titles around a page, the viewer reads the contents and finds where in the chapter each entry's id is, with a segment reader of its own that it allocates for that and frees afterward.
 An entry that the viewer cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
 There, an entry that the viewer did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
@@ -177,14 +180,16 @@ The window serves every page whose title it decides, so the viewer finds the tit
 The battery's charge is the level that the application works out on a device whose power port knows its battery ([Power](power.md), How much charge is left).
 The viewer leaves the top right corner empty when the application has no battery level.
 
-The viewer looks for a [saved count](page-index.md) before drawing the first footer in a chapter.
+The viewer looks for a [saved count](page-index.md) before drawing the first footer in a spine document.
+Each count covers one document, the same unit as the chapter buttons.
+The footer uses the starts from as many documents as the section spans.
 Returning to a chapter, restarting the reader or switching back to a previous text size can restore the number on the first page shown.
 The count applies only to the matching [chapter and layout](pagination-key.md).
 On a miss the viewer first shows the requested page and prepares the next one.
 It then counts from the chapter's first line, page by page as Down shows them, and records each page start (`reader/page_count.h`).
 It borrows the finder's pager for this, a turn at a time ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
 It releases no face as it counts, where the finder releases the faces held when it begins a page with more than eight, so the count holds every face that the chapter uses ([Reading the image](fonts.md#reading-the-image)).
-A page's number is how many of the counted pages begin at or before its first line.
+A page's number within the document is how many of the counted pages begin at or before its first line.
 So a page that begins inside a counted page, such as the page where a book was left in another size, or a page that Up filled anew from its end, has that page's number.
 The viewer saves the completed count and its retained starts in the background.
 A tour skips the index, as does a font image without a layout checksum.
@@ -791,7 +796,9 @@ The clearing work runs in a separate boot and does not enter the measured trace.
 - **The lines above and below a page**:
   - A first visit, a jump between retained starts or a quick turn during a save can leave the first footer blank.
     The number appears the next time the viewer draws that page with a known number.
-  - The viewer holds one count in memory and can restore other completed counts from the card.
+  - The viewer keeps the current document's count and can restore other completed counts from the card.
+    It uses one temporary count at a time for a [section spanning several documents](section-pages.md), or for a gap at a section boundary.
+    A section that needs a document still to be imported has no number until the viewer can count it.
     A failed save leaves the current count usable in memory.
   - Counting costs as much of the processor as laying out every page of the chapter going down ([Timing pages on a device](pages-check.md)).
     On the desktop, in a build with the sanitizers, counting a chapter of 393 pages, of a book in `corpus/` in the image of the `noto` preset, took 622 ms.
@@ -813,6 +820,8 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.4 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The index of the contents](contents-index.md)).
+  `SectionPages` keeps the contributions of up to 16 documents.
+  Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
   On the X4 and X3, the shell reserves 175,712 bytes of heap for the [reader workspace](import-memory.md#reader-workspace) at startup.
   It keeps both blocks while reading text, showing pictures and browsing the library.
   While reading, the [finder](page-finder.md) uses about 24 KB for layout and the [drawer](page-drawer.md) uses 12 KB for its painter.
@@ -845,7 +854,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   - about 6 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  A firmware built with the viewer is about 936 KB.
+  The X4 firmware built with the viewer is about 1,030 KiB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.
@@ -886,6 +895,7 @@ They check:
   - a title cut short with an ellipsis, and a title longer than the line reads;
   - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
   - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as that page;
+  - numbering through a section that crosses document boundaries, including partial documents at both ends, headings within a page and a continuation awaiting import;
   - the correct numbers on forward and backward turns, and either the correct number or a blank after rapid presses;
   - no extra layouts for numbering while turning forward through long paragraphs after the count;
   - recovery of page numbers without recounting a long chapter after a card read fails while the viewer fills a gap;

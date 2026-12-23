@@ -11,11 +11,13 @@
 #include "core/trace_stream.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
+#include "reader/chapter_titles.h"
 #include "reader/glyph_panel.h"
 #include "reader/page_count.h"
 #include "reader/page_finder.h"
 #include "reader/page_index.h"
 #include "reader/page_pictures.h"
+#include "reader/section_pages.h"
 
 namespace bn::reader {
 
@@ -28,7 +30,7 @@ class PagePreparation final {
  public:
   PagePreparation(PageFinder& finder, const layout::FaceSetting& setting, core::Clock& clock, core::TraceStream& stream,
                   core::Storage& storage) noexcept
-      : finder_(finder), setting_(setting), clock_(clock), stream_(stream), index_(storage) {}
+      : finder_(finder), setting_(setting), clock_(clock), stream_(stream), index_(storage), section_(storage) {}
 
   // How far the viewer has drawn the page after the one shown ahead.
   enum class DrawnAhead : std::uint8_t {
@@ -103,7 +105,7 @@ class PagePreparation final {
   // so a press during a save can defer the lookup until the next idle turn.
   bool NeedsLoad(std::size_t chapter) const noexcept { return !Saving() && count_.Chapter() != chapter; }
   void LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept;
-  void CancelLoad() noexcept;
+  void CancelLoad(bool turning = false) noexcept;
   bool Saving() const noexcept { return indexState_ == IndexState::kPending || indexState_ == IndexState::kSaving; }
   void SaveStep() noexcept;
   // A new book or layout must not see the old count, even for the same
@@ -122,6 +124,14 @@ class PagePreparation final {
   std::optional<PageCount::Number> NumberOf(std::size_t chapter, layout::ChapterPlace first) const noexcept {
     return retired_ ? std::nullopt : count_.NumberOf(chapter, first);
   }
+  std::optional<PageCount::Number> SectionNumber(BookShelf& shelf, std::size_t chapter, const ChapterTitles& titles,
+                                                 layout::ChapterPlace first) noexcept {
+    return retired_ ? std::nullopt : section_.Number(shelf, chapter, titles.SectionAt(first), count_, first);
+  }
+  bool RestoreSectionStep(BookShelf& shelf, std::size_t chapter, const ChapterTitles& titles,
+                          layout::ChapterPlace first, std::uint64_t budget) noexcept;
+  void InterruptSection() noexcept { section_.Interrupt(); }
+  void Imported() noexcept { section_.Imported(); }
   bool CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept;
   void CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept;
 
@@ -139,12 +149,16 @@ class PagePreparation final {
   bool listStale_ = false;
   PageCount count_;
   PageIndex index_;
+  SectionPages section_;
+  void ClearDocument() noexcept;
   struct CountLocation {
     std::string epubPath;
     PageIndexEntry entry;
   };
   std::optional<CountLocation> location_;
   bool retired_ = false;
+  bool trySection_ = false;
+  std::uint64_t restoreUntil_ = 0;
   enum class IndexState : std::uint8_t { kNone, kLoading, kRestored, kPending, kSaving };
   IndexState indexState_ = IndexState::kNone;
   // Time spent on the initial count or the current search for missing

@@ -550,7 +550,7 @@ bool BookViewer::TakeAsked() noexcept {
   pressAsked_ = {};
   // What the viewer drew ahead is the page after the one shown. The viewer
   // uses it if that is what the press requested, and discards it otherwise.
-  preparation_.CancelLoad();
+  preparation_.CancelLoad(asked == Asked::kNextPage || asked == Asked::kPreviousPage);
   const DrawnAhead drawn = preparation_.Take();
   // The viewer abandons a page whose pictures it is making, or whose rows the
   // panel is writing, for a book.
@@ -1505,6 +1505,7 @@ void BookViewer::DrawAndShowNote() noexcept {
 // ---- Importing a chapter that has not been imported yet ----
 
 void BookViewer::BeginImport() noexcept {
+  preparation_.InterruptSection();
   const std::size_t chapter = finder_.Wanted().chapter;
   if (background_.InChapter() && importer_.Chapter() == chapter) {
     // The search reached the chapter that the viewer is importing ahead: the
@@ -1633,6 +1634,7 @@ void BookViewer::HandleImport(ForegroundImport::Work work) noexcept {
 }
 
 void BookViewer::AfterImport() noexcept {
+  preparation_.Imported();
   titles_.Forget();
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // The panel abandons the note that the chapter was being imported, if it is
@@ -1866,6 +1868,7 @@ void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::BeginImportAhead() noexcept {
+  preparation_.InterruptSection();
   // A cut-short chapter still has a note after its last page. Only the end
   // of a whole chapter lets Down go straight to the next chapter.
   aheadEnd_.reset();
@@ -2006,6 +2009,7 @@ void BookViewer::EndImportAhead(bool abandon) noexcept {
 }
 
 void BookViewer::AfterImportAhead() noexcept {
+  preparation_.Imported();
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // Without PSRAM, the finder closed the chapter shown to free its memory. It
   // opens the chapter again, and lays out the page shown again, so that it can
@@ -2102,7 +2106,10 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
 }
 
 bool BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
-  if (titles_.Step() || (lineRoom_ != 0 && bookProgress_.Step()) || !drawer_.Step()) {
+  if (titles_.Step() ||
+      (lineRoom_ != 0 &&
+       (bookProgress_.Step() || preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page.first, kSliceUs))) ||
+      !drawer_.Step()) {
     return false;
   }
   PlacePageLines(page);
@@ -2133,16 +2140,18 @@ void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
     }
   }
   std::array<char, 24> number{};
-  menuDrawer_.DrawPageLines({.head = bookTitle_,
-                             .page = PageCount::Write(preparation_.NumberOf(chapter_, first), number),
-                             .chapter = titles_.TitleAt(first),
-                             .battery = level,
-                             .progress = progress},
-                            panel_, Margin());
+  menuDrawer_.DrawPageLines(
+      {.head = bookTitle_,
+       .page = PageCount::Write(preparation_.SectionNumber(shelf_, chapter_, titles_, first), number),
+       .chapter = titles_.TitleAt(first),
+       .battery = level,
+       .progress = progress},
+      panel_, Margin());
 }
 
 void BookViewer::Drawn() noexcept {
   if (memory_.Pictures().Any()) {
+    preparation_.InterruptSection();
     memory_.Pictures().BeginMaking();
     phase_ = Phase::kPicturing;
     return;

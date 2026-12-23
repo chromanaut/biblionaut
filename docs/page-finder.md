@@ -91,6 +91,10 @@ So a count holds every face that the chapter uses, and the viewer gives it up wh
 Counting discards the page before, if the finder laid it out ahead, so the viewer counts first and lays out the page before afterward.
 A search, a page laid out ahead and `Forget()` each abandon the page being counted, and the next call begins it again.
 
+To count another document in the [same section](section-pages.md), `OtherStep()` uses a separate segment reader and pager.
+It shares the setter, measures and scratch space with `CountStep()` while the finder is free to count.
+Each turn selects the other document's hyphenation tables for layout and restores the open document's tables before returning.
+
 ## A step at a time
 
 Nothing in the finder waits.

@@ -70,11 +70,23 @@ void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_v
 }
 
 std::optional<PaginationKey> PageFinder::CountKey(std::size_t chapter) const noexcept {
-  const auto fonts = fonts_.LayoutChecksum();
-  if (!HasOpen(chapter) || !fonts || setting_.Size() == 0) {
+  if (!HasOpen(chapter)) {
     return std::nullopt;
   }
-  return MakePaginationKey(*fonts, setting_.Choices(), setting_.Hyphenators(), bundle_->Book(), chapter, openRecord_);
+  return CountKey(chapter, openRecord_, setting_.Hyphenators());
+}
+
+layout::ChapterHyphenators PageFinder::TablesFor(const epub::SegmentReader& reader) const noexcept {
+  return {hyphenators_, defaultLanguage_, bookLanguage_, reader};
+}
+
+std::optional<PaginationKey> PageFinder::CountKey(std::size_t chapter, const epub::BundleChapter& record,
+                                                  const layout::ChapterHyphenators& tables) const noexcept {
+  const auto fonts = fonts_.LayoutChecksum();
+  if (!fonts || setting_.Size() == 0) {
+    return std::nullopt;
+  }
+  return MakePaginationKey(*fonts, setting_.Choices(), tables, bundle_->Book(), chapter, record);
 }
 
 void PageFinder::Close() noexcept {
@@ -225,7 +237,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       chapterOpen_ = true;
       openChapter_ = goal_.chapter;
       openRecord_ = record_;
-      setting_.HyphenateIn(layout::ChapterHyphenators(hyphenators_, defaultLanguage_, bookLanguage_, reader_));
+      setting_.HyphenateIn(TablesFor(reader_));
       Forget();
       seek_ = Seek::kBegin;
       return Found::kSeeking;
@@ -598,25 +610,52 @@ bool PageFinder::CanCount(std::size_t chapter) const noexcept {
 }
 
 PageFinder::Counted PageFinder::CountStep(ChapterPlace from, std::uint64_t until) noexcept {
-  if (!counting_ || countFrom_ != from) {
-    // The pager has the page before no longer.
+  const bool begin = !counting_ || countFrom_ != from;
+  if (begin) {
     before_ = Before::kNone;
     pager_->GiveUp();
-    if (pager_->BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
-      return Counted::kFailed;
-    }
-    counting_ = true;
     countFrom_ = from;
+  }
+  const auto result = LayOutCount(*pager_, from, begin, until);
+  counting_ = result == Counted::kMore;
+  return result;
+}
+
+PageFinder::Counted PageFinder::LayOutCount(layout::ChapterPager& pager, ChapterPlace from, bool begin,
+                                            std::uint64_t until) noexcept {
+  const auto held = setting_.RunsNotHeld();
+  if (begin && pager.BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
+    return Counted::kFailed;
   }
   bool more = true;
   do {
-    more = pager_->Step();
+    more = pager.Step();
   } while (more && clock_.NowUs() < until);
+  if (setting_.RunsNotHeld() != held) {
+    return Counted::kFailed;
+  }
   if (more) {
     return Counted::kMore;
   }
-  counting_ = false;
-  return pager_->Status() == PagerStatus::kOk ? Counted::kPage : Counted::kFailed;
+  return pager.Status() == PagerStatus::kOk ? Counted::kPage : Counted::kFailed;
+}
+
+PageFinder::Counted PageFinder::OtherStep(epub::SegmentReader& reader, const layout::ChapterHyphenators& tables,
+                                          std::optional<layout::ChapterPager>& pager, ChapterPlace from, bool begin,
+                                          std::uint64_t until) noexcept {
+  if (!pager) {
+    before_ = Before::kNone;
+    counting_ = false;
+    pager_->GiveUp();
+    pager.emplace(reader, *setter_, measure_, setting_,
+                  std::span{entries_.get(), layout::PageFromBottom::kUsualEntries},
+                  std::span{pagerLines_.get(), kMostLines});
+  }
+  const auto original = setting_.Hyphenators();
+  setting_.HyphenateIn(tables);
+  const auto result = LayOutCount(*pager, from, begin, until);
+  setting_.HyphenateIn(original);
+  return result;
 }
 
 }  // namespace bn::reader

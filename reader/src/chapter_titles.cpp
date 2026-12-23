@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -48,17 +47,25 @@ struct ChapterTitles::Placer {
   epub::SegmentReader reader{page};
 };
 
-ChapterTitles::ChapterTitles() noexcept = default;
+ChapterTitles::ChapterTitles(WorkspaceRegion* scratch) noexcept : scratch_(scratch) {}
 ChapterTitles::~ChapterTitles() = default;
 
 void ChapterTitles::Begin(epub::Bundle& bundle, core::BlockFile& file, std::size_t chapter,
-                          const epub::BundleChapter& record, layout::ChapterPlace place) noexcept {
+                          const epub::BundleChapter& record, layout::ChapterPlace place, bool inherit) noexcept {
   Forget();
   bundle_ = &bundle;
   file_ = &file;
   chapter_ = chapter;
   record_ = record;
   target_ = place;
+  nextDocument_ = bundle.Book().documents;
+  nextHasStart_ = false;
+  previousHasIds_ = false;
+  previousHasSeveral_ = false;
+  inherit_ = inherit;
+  readingPrevious_ = false;
+  hasStart_ = false;
+  complete_ = true;
   state_ = State::kReading;
 }
 
@@ -111,6 +118,7 @@ void ChapterTitles::ReadStep() noexcept {
     std::array<std::uint8_t, kEntryHead> head{};
     if (bundle_->ReadTable(epub::BundleTable::kContents, at_, head) != epub::BundleStatus::kOk) {
       // The entries read so far are all there are.
+      complete_ = false;
       entry_ = entries;
       continue;
     }
@@ -127,7 +135,10 @@ void ChapterTitles::ReadStep() noexcept {
                       .place = {}};
     at_ = entry.labelAt + labelBytes;
     ++entry_;
-    if (document == chapter_) {
+    if (readingPrevious_ && document != previousDocument_) {
+      continue;
+    }
+    if (readingPrevious_ || document == chapter_) {
       pending_ = entry;
       if (idBytes == 0 || cannotPlace_) {
         Keep(entry);
@@ -136,7 +147,7 @@ void ChapterTitles::ReadStep() noexcept {
       if (placer_ == nullptr) {
         // The first entry with an id: the reader opens the chapter's segment
         // first, and OpenStep() then searches for the id.
-        placer_.reset(new (std::nothrow) Placer);
+        placer_ = MakeIn<Placer>(scratch_);
         if (placer_ != nullptr && placer_->reader.BeginOpen(*file_, record_) == epub::SegmentStatus::kOk) {
           state_ = State::kOpening;
           return;
@@ -153,9 +164,20 @@ void ChapterTitles::ReadStep() noexcept {
       }
       Keep(entry);
     } else if (document < chapter_ && (!hasPrevious_ || document >= previousDocument_)) {
+      previousHasSeveral_ = hasPrevious_ && document == previousDocument_;
+      if (!previousHasSeveral_) {
+        previousHasIds_ = false;
+      }
+      previousHasIds_ = previousHasIds_ || idBytes != 0;
       hasPrevious_ = true;
       previous_ = entry;
       previousDocument_ = document;
+    } else if (document > chapter_ && document <= nextDocument_) {
+      if (document < nextDocument_) {
+        nextDocument_ = document;
+        nextHasStart_ = false;
+      }
+      nextHasStart_ = nextHasStart_ || idBytes == 0;
     }
   }
 }
@@ -192,7 +214,9 @@ void ChapterTitles::PlaceStep() noexcept {
     return;
   }
   const epub::SegmentPlace& found = placer_->reader.Place();
-  if (placer_->reader.Status() == epub::SegmentStatus::kOk && found.found) {
+  if (placer_->reader.Status() != epub::SegmentStatus::kOk) {
+    complete_ = false;
+  } else if (found.found) {
     pending_.place = {.block = found.block, .into = found.into};
     pending_.placed = true;
   }
@@ -202,12 +226,24 @@ void ChapterTitles::PlaceStep() noexcept {
 
 bool ChapterTitles::Search() noexcept {
   const std::span<std::uint8_t> id(reinterpret_cast<std::uint8_t*>(id_.data()), pending_.idBytes);
-  return bundle_->ReadTable(epub::BundleTable::kContents, pending_.labelAt - pending_.idBytes, id) ==
-             epub::BundleStatus::kOk &&
-         placer_->reader.BeginFindAnchor({id_.data(), pending_.idBytes}) == epub::SegmentStatus::kOk;
+  if (bundle_->ReadTable(epub::BundleTable::kContents, pending_.labelAt - pending_.idBytes, id) !=
+          epub::BundleStatus::kOk ||
+      placer_->reader.BeginFindAnchor({id_.data(), pending_.idBytes}) != epub::SegmentStatus::kOk) {
+    complete_ = false;
+    return false;
+  }
+  return true;
 }
 
 void ChapterTitles::Keep(const Entry& entry) noexcept {
+  if (readingPrevious_) {
+    if (!hasPrevious_ || Earlier(previous_, entry)) {
+      previous_ = entry;
+      hasPrevious_ = true;
+    }
+    return;
+  }
+  hasStart_ = hasStart_ || entry.place == layout::ChapterPlace{};
   if (AtOrBefore(entry.place, target_)) {
     if (atOrBeforeCount_ < kEntriesBefore) {
       atOrBefore_[atOrBeforeCount_++] = entry;
@@ -252,6 +288,20 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
 
 void ChapterTitles::Finish() noexcept {
   placer_.reset();
+  // The last TOC entry in the previous file need not be its last
+  // heading. Resolve that tie only when this window can inherit it.
+  if (inherit_ && !readingPrevious_ && !hasStart_ && !leftOutBefore_ && previousHasSeveral_ && previousHasIds_ &&
+      complete_ && !cannotPlace_) {
+    if (bundle_->ReadChapter(previousDocument_, record_) != epub::BundleStatus::kOk) {
+      complete_ = false;
+    } else if (record_.blocks != 0 && record_.segmentBytes != 0) {
+      readingPrevious_ = true;
+      hasPrevious_ = false;
+      entry_ = 0;
+      at_ = 0;
+      return;
+    }
+  }
   state_ = State::kFound;
 }
 
@@ -276,7 +326,7 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
   }
   switch (state_) {
     case State::kFound:
-      return Covers(place);
+      return complete_ && !cannotPlace_ && Covers(place);
     case State::kReading:
     case State::kOpening:
     case State::kPlacing:
@@ -285,6 +335,54 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
       break;
   }
   return false;
+}
+
+std::optional<layout::ChapterPlace> ChapterTitles::Edge(bool last) const noexcept {
+  if (state_ != State::kFound || !complete_ || cannotPlace_) {
+    return std::nullopt;
+  }
+  // The caller searched around the corresponding end of the document.
+  const Entry* edge = nullptr;
+  const auto consider = [&](const Entry& entry) {
+    if (edge == nullptr || (last ? Earlier(*edge, entry) : Earlier(entry, *edge))) {
+      edge = &entry;
+    }
+  };
+  std::ranges::for_each(std::span(atOrBefore_).first(atOrBeforeCount_), consider);
+  std::ranges::for_each(std::span(after_).first(afterCount_), consider);
+  return edge ? std::optional(edge->place) : std::nullopt;
+}
+
+std::optional<ChapterTitles::Section> ChapterTitles::SectionAt(layout::ChapterPlace place) const noexcept {
+  if (state_ != State::kFound || !complete_ || cannotPlace_ || !Covers(place)) {
+    return std::nullopt;
+  }
+  Section section{.first = chapter_, .last = chapter_, .from = {}, .until = {}};
+  const Entry* title = TitleEntry(place);
+  if (title == &previous_) {
+    section.first = previousDocument_;
+    section.trimFirst = previousHasIds_;
+  } else if (title != nullptr) {
+    section.from = title->place;
+  }
+  // Equal anchors identify one boundary. Even when the next entry is
+  // outside the retained window, we know its place.
+  const auto after = [&](const Entry& entry) {
+    if (!AtOrBefore(entry.place, place) &&
+        (section.until == layout::ChapterPlace{} || AtOrBefore(entry.place, section.until))) {
+      section.until = entry.place;
+    }
+  };
+  if (leftOutAfter_) {
+    section.until = firstLeftOut_;
+  }
+  std::ranges::for_each(std::span(atOrBefore_).first(atOrBeforeCount_), after);
+  std::ranges::for_each(std::span(after_).first(afterCount_), after);
+  if (section.until == layout::ChapterPlace{} && title != nullptr) {
+    section.trimLast = nextDocument_ < bundle_->Book().documents && !nextHasStart_;
+    section.last = section.trimLast ? nextDocument_ : nextDocument_ - 1;
+  }
+  return section;
 }
 
 std::string_view ChapterTitles::TitleAt(layout::ChapterPlace place) noexcept { return Label(TitleEntry(place)); }

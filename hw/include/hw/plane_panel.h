@@ -71,8 +71,12 @@ class PlanePanel final : public core::Display {
   // writes at a time.
   static constexpr std::size_t kChunkBytes = 2048;
 
+  // Maximum wait for a queued page after the X4's fast refresh.
+  static constexpr std::uint64_t kX4TurnWaitUs = 100'000;
+
   // Both must outlive this object.
-  PlanePanel(PlaneController& controller, core::Clock& clock) noexcept : controller_(controller), clock_(clock) {}
+  PlanePanel(PlaneController& controller, core::Clock& clock, std::uint64_t turnWaitUs = 0) noexcept
+      : controller_(controller), clock_(clock), turnWaitUs_(turnWaitUs) {}
 
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
@@ -90,6 +94,8 @@ class PlanePanel final : public core::Display {
   bool Holding() const noexcept override { return showing_ != nullptr; }
   bool Abandon() noexcept override;
   void Hurry() noexcept override;
+  void HurryForTurn() noexcept override;
+  bool WaitingForTurn() const noexcept override { return phase_ == Phase::kResting && showing_ == nullptr; }
   bool Failed() const noexcept override { return phase_ == Phase::kFailed; }
   const core::ShowReport& LastShow() const noexcept override { return report_; }
   [[nodiscard]] bool Sleep() noexcept override;
@@ -223,6 +229,7 @@ class PlanePanel final : public core::Display {
 
   PlaneController& controller_;
   core::Clock& clock_;
+  const std::uint64_t turnWaitUs_;
 
   Phase phase_ = Phase::kIdle;
   bool started_ = false;
@@ -246,6 +253,7 @@ class PlanePanel final : public core::Display {
   std::uint64_t restAfterUs_ = 0;
   std::uint64_t restUntilUs_ = 0;
   bool hurried_ = false;
+  bool turnQueued_ = false;
   bool graysSeen_ = false;
   bool offAfterRefresh_ = false;  // The refresh under way switches the voltages off at its end.
   Phase afterPrepare_ = Phase::kIdle;

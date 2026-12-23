@@ -72,6 +72,35 @@ class Responsiveness(unittest.TestCase):
                                  span(1, "press_to_shown", 10), span(1, "press_to_refresh", 5)])
         self.assertEqual(rows[1], dict(ts=3, button=5, dispatch_us=1))
 
+    def test_burst_partitions_the_final_press_without_counting_overlapping_work_twice(self):
+        setup = trial()[:6]
+        setup[2] = log(1, "book: 01a.epub: opens its bundle")
+        events = setup + [
+            log(6, "response: start burst warm 5"),
+            span(10, "press_to_dispatch", 1), span(20, "press_to_dispatch", 1),
+            span(30, "press_to_dispatch", 1, 4), span(40, "press_to_dispatch", 2, 4),
+            span(10, "press_to_refresh", 2), span(10, "press_to_shown", 60),
+            span(70, "panel_power_off", 12), span(60, "viewer_page", 15),
+            dict(span(82, "picture_pass", 8), args={"pass": 2}),
+            log(91, "book: chapter 2 at 1+204, 14 lines, 285 glyphs:"),
+            span(92, "viewer_page", 4), span(96, "viewer_draw", 4),
+            span(102, "panel_write", 4), dict(span(100, "picture_pass", 12), args={"pass": 0}),
+            span(40, "press_to_refresh", 70, 4), span(40, "press_to_shown", 120, 4),
+            log(161, "book: chapter 2 at 0+0, 12 lines, 249 glyphs:"), trial()[-1],
+        ]
+        result = suite["analyze"](events, HEAP, "burst", "warm", 5)
+        self.assertEqual(result["reversal"], dict(dispatch_us=2, forward_us=28, power_off_us=7,
+                                                  settle_us=8, layout_us=9, draw_us=4, write_us=10,
+                                                  other_us=2, panel_us=50))
+        self.assertEqual(sum(result["reversal"].values()), result["last_shown_us"])
+        with tempfile.TemporaryDirectory() as tmp:
+            suite["report"](Path(tmp), [dict(path="burst", **result)])
+            self.assertIn("Final Up", (Path(tmp) / "report.md").read_text())
+        # The old plane already holds the forward page on a continued turn.
+        times = suite["reversal"]([], result["actions"][0], result["actions"][-1])
+        self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
+        self.assertEqual(sum(times.values()), 120)
+
     def test_cancel_counts_only_current_attempt(self):
         result = suite["interruption"](trial() + [
             span(1, "import_piece", 2), span(6, "import_piece", 3),

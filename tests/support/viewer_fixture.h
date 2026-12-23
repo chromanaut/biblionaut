@@ -263,7 +263,7 @@ inline BookChapter CutShort(std::size_t count, ImportReason reason) {
 }
 
 struct Fixture {
-  Fixture() {
+  explicit Fixture(std::uint64_t turnWaitUs = 0) : planes(display, clock, turnWaitUs) {
     image = bn::test::FontImageBytes(TestFaces());
     display.present = true;
     display.levels = 4;
@@ -732,7 +732,7 @@ struct Fixture {
   bn::test::FakeStorage storage;
   SteppingClock clock;
   FakeDisplay display;
-  bn::hw::PlanePanel planes{display, clock};
+  bn::hw::PlanePanel planes;
   std::unique_ptr<bn::reader::Shell> shell;
   BookViewer* viewer = nullptr;
 };

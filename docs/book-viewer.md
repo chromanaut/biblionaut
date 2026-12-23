@@ -552,6 +552,10 @@ A press that would extend a full route waits until the pending page is shown, ev
 A press that reverses a turn from a page on the panel can still go back along the full route.
 
 The viewer lets a refresh that has begun finish, and skips the page's grays.
+On the X4, if another page turn is waiting during a fast refresh that keeps power on, the panel can release the page and keep its drive voltages up for 100 ms.
+A page ready in that time can use the old plane directly.
+If the wait expires, the panel switches off and the next turn needs a half refresh because the released page can no longer supply its strips.
+A request for sleep ends the wait.
 While a book's first page is pending, there is no page of the book to return to, so the viewer waits until that page is drawn, and then handles the press from it.
 While the menu is open, the menu handles each press in order once the panel is at rest, and the viewer then draws and shows the menu once.
 Until the panel is at rest, the presses that wait give the viewer nothing to do, so the loop pauses between its turns (`Screen::WorkWaiting()`), and the end of the refresh ends the pause.

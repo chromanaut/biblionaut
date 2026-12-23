@@ -147,6 +147,35 @@ def actions(spans):
     return rows
 
 
+def reversal(spans, first, last):
+    """Partition the final Up through its shown marker, counting each microsecond once."""
+    end = last["ts"] + last["refresh_us"]
+    cursor = last["ts"] + last["dispatch_us"]
+    shown = first["ts"] + first["shown_us"]
+    require(shown <= end, "return refresh before forward page shown")
+    times = dict(dispatch_us=last["dispatch_us"], forward_us=max(0, shown - cursor),
+                 power_off_us=0, settle_us=0, layout_us=0, draw_us=0, write_us=0,
+                 other_us=0, panel_us=last["panel_us"])
+    cursor = max(cursor, shown)
+    fields = {"panel_power_off": "power_off_us", "viewer_page": "layout_us", "viewer_draw": "draw_us"}
+    # Use whole passes, not the SPI writes nested inside them. Spans arrive
+    # in completion order. Clip concurrent work to time still unaccounted for.
+    for e in sorted(spans, key=lambda e: e["ts"]):
+        if e["ts"] >= end:
+            break
+        field = fields.get(e["name"])
+        if e["name"] == "picture_pass":
+            field = {0: "write_us", 2: "settle_us"}.get(e["args"]["pass"])
+        stop = min(end, e["ts"] + e["dur"])
+        if field and stop > cursor:
+            start = max(cursor, e["ts"])
+            times["other_us"] += start - cursor
+            times[field] += stop - start
+            cursor = stop
+    times["other_us"] += end - cursor
+    return times
+
+
 def interruption(events, ts):
     active = [e for e in events if e["ph"] == "X" and e["ts"] <= ts < e["ts"] + e["dur"]
               and e["name"] != "app_turn" and not e["name"].startswith(("press_to_", "hold_to_"))]
@@ -232,6 +261,8 @@ def analyze(events, memory, case, state, delay):
         require("cancel_us" in detail and final["abandoned"] > 0, "expected import cancellation")
     if state == "cold" and case == "forward":
         require(detail["paused"] and not final["abandoned"], "expected a paused import")
+    if case == "burst":
+        detail["reversal"] = reversal(spans, presses[0], presses[-1])
     if len(presses) > 1:
         detail["last_shown_us"] = presses[-1]["shown_us"]
         detail["sequence_us"] = presses[-1]["ts"] + presses[-1]["shown_us"] - presses[0]["ts"]
@@ -275,6 +306,14 @@ def report(folder, trials):
         lines.append(f"| {t['path']} | {t['operation'] or '-'} | {len(t['actions'])} | {shown} | "
                      f"{t['paused']} | {t['abandoned']} | {t.get('abandoned_pieces', '-')} | "
                      f"{mem['min_free']} | {mem['min_largest']} | {mem['allocation_failures']} |")
+    bursts = [t for t in trials if "reversal" in t]
+    if bursts:
+        lines += ["", "## Final Up to return page (ms)", "",
+                  "| Capture | Dispatch | Forward left | Power off | Old plane | Layout | Draw | Write | Other | "
+                  "Return refresh | Total |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for t in bursts:
+            values = " | ".join(f"{us / 1000:.3f}" for us in t["reversal"].values())
+            lines.append(f"| {t['path']} | {values} | {t['last_shown_us'] / 1000:.3f} |")
     if trials and "pressure" in trials[0]:
         lines += ["", "## Workspace under pressure", "",
                   "| Capture | Workspace bytes | Held blocks | Verified EPUBs |", "|---|---:|---:|---:|"]

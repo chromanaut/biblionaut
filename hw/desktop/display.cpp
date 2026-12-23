@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 #include "desktop/device_profile.h"
 #include "desktop/sim_display.h"
@@ -18,7 +19,8 @@ namespace {
 // PlanePanel over a panel of planes, as on the X4 and the X3, or a
 // LevelPanel over a panel of levels, as on the T5.
 PlanePanel& Planes() noexcept {
-  static PlanePanel instance(SystemPlaneController(), SystemClock());
+  static PlanePanel instance(SystemPlaneController(), SystemClock(),
+                             std::string_view(ChosenDevice().name) == "x4" ? PlanePanel::kX4TurnWaitUs : 0);
   return instance;
 }
 

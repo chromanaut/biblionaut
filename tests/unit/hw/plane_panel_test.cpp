@@ -161,7 +161,27 @@ class PlanePanelTest : public ::testing::Test {
 
   test::FakeDisplay fake;
   test::FakeClock clock;
-  PlanePanel panel{fake, clock};
+  PlanePanel panel{fake, clock, PlanePanel::kX4TurnWaitUs};
+
+  // The panel has begun the fast refresh and would ordinarily follow it
+  // with grays. A queued turn arrives while the controller is busy.
+  void QueueTurn(Picture& first, Picture& next) {
+    UseLevels(4);
+    fake.keeping = PlaneKeeping::kSwapping;
+    ASSERT_TRUE(panel.Start());
+    ASSERT_TRUE(panel.Show(first, core::RefreshMode::kHalf, 0));
+    RunOut();
+    ASSERT_TRUE(panel.Show(next, core::RefreshMode::kFast, 0));
+    StepWhile([&next] { return next.refreshes == 0; });
+    ASSERT_EQ(next.refreshes, 1);
+    panel.HurryForTurn();
+    StepWhile([this] { return panel.Busy(); });
+    ASSERT_TRUE(panel.WaitingForTurn());
+    EXPECT_TRUE(fake.powered);
+    EXPECT_FALSE(panel.Holding());
+    EXPECT_TRUE(panel.LastShow().graysLeftOut);
+    EXPECT_FALSE(panel.LastShow().settled);
+  }
 };
 
 TEST_F(PlanePanelTest, ShowsAPictureWithTheRequestedRefreshAndReleasesIt) {
@@ -275,6 +295,52 @@ TEST_F(PlanePanelTest, KeepsTheVoltagesUpForTheRequestedTimeAndShowsTheNextPictu
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
   EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, QueuedTurnUsesTheShownPlaneWithoutSwitchingOffOrRereadingThePage) {
+  Picture first(2, Squares);
+  Picture next(4, Bands);
+  ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next));
+  const int strips = next.asked;
+  clock.now += PlanePanel::kX4TurnWaitUs - 1;
+  panel.Tick(clock.now);
+  EXPECT_FALSE(panel.Prepare(first));
+  ASSERT_TRUE(panel.Show(first, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(next.asked, strips);
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_FALSE(panel.WaitingForTurn());
+  EXPECT_FALSE(fake.powered);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, ExpiredTurnReleasesPowerAndFallsBackToAHalfRefresh) {
+  Picture first(2, Squares);
+  Picture next(4, Bands);
+  ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next));
+  const int strips = next.asked;
+  clock.now += PlanePanel::kX4TurnWaitUs;
+  panel.Tick(clock.now);
+  EXPECT_TRUE(panel.Busy());
+  RunOut();
+  EXPECT_FALSE(fake.powered);
+  EXPECT_EQ(next.asked, strips);
+  ASSERT_TRUE(panel.Show(first, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, SleepEndsTheWaitForAQueuedTurn) {
+  Picture first(2, Squares);
+  Picture next(4, Bands);
+  ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next));
+  panel.Hurry();
+  panel.Tick(clock.now);
+  EXPECT_FALSE(panel.WaitingForTurn());
+  RunOut();
+  EXPECT_FALSE(fake.powered);
+  EXPECT_TRUE(panel.Sleep());
 }
 
 TEST_F(PlanePanelTest, SwitchesTheVoltagesOffWhenTheTimeIsUp) {

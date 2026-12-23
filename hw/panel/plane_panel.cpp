@@ -100,6 +100,7 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   showing_ = &picture;
   restAfterUs_ = restAfterUs;
   hurried_ = false;
+  turnQueued_ = false;
   if (mode == core::RefreshMode::kFast && !FastRight()) {
     mode = core::RefreshMode::kHalf;
   }
@@ -139,7 +140,7 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
 }
 
 bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {
-  if (!started_ || Busy() || !FastRight() || core::BitsPerPixel(picture.Levels()) == 0) {
+  if (!started_ || Busy() || WaitingForTurn() || !FastRight() || core::BitsPerPixel(picture.Levels()) == 0) {
     return false;
   }
   if (prepared_ == &picture && memory_.at(newIs_) == preparedContent_) {
@@ -224,9 +225,15 @@ bool PlanePanel::NextStripReady() const noexcept {
 }
 
 void PlanePanel::Hurry() noexcept {
-  if (showing_ != nullptr) {
+  turnQueued_ = false;
+  if (showing_ != nullptr || WaitingForTurn()) {
     hurried_ = true;
   }
+}
+
+void PlanePanel::HurryForTurn() noexcept {
+  Hurry();
+  turnQueued_ = phase_ == Phase::kRefreshing && mode_ == core::RefreshMode::kFast && !offAfterRefresh_;
 }
 
 bool PlanePanel::Sleep() noexcept {
@@ -655,6 +662,15 @@ void PlanePanel::AfterShown(std::uint64_t now) noexcept {
   if (!powered_) {
     AtRest(now);
     return;
+  }
+  // Only a completed black-and-white fast refresh leaves the shown page
+  // in the old plane here. Release its strips immediately. If no page
+  // follows, PoweredOff() invalidates the planes and the next turn uses
+  // a half refresh instead of asking the released picture for its strips.
+  if (turnQueued_ && turnWaitUs_ != 0 && showing_ != nullptr && FastRight()) {
+    showing_ = nullptr;
+    hurried_ = false;
+    restAfterUs_ = turnWaitUs_;
   }
   if (restAfterUs_ > 0 && !hurried_) {
     restUntilUs_ = now + restAfterUs_;

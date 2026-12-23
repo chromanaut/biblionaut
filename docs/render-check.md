@@ -3,7 +3,8 @@
 The firmware draws text from a fonts image, which `bn-font` makes on the build computer ([Fonts](fonts.md)).
 The render check finds out what a device would pay to draw the same glyphs itself, from font files in flash.
 It draws glyphs exactly as `bn-font build` draws them, on a device and on a desktop, and reports what each glyph costs and a checksum of each picture.
-It is a measuring tool: no reading firmware draws glyphs this way, and no normal firmware contains any of this code.
+The X4 glyph trial below also draws a subset of a book's glyphs this way.
+Both experiments are off in normal firmware.
 
 - [What it draws](#what-it-draws)
 - [On a desktop](#on-a-desktop)
@@ -12,6 +13,7 @@ It is a measuring tool: no reading firmware draws glyphs this way, and no normal
 - [A face kept open in one block](#a-face-kept-open-in-one-block)
 - [FreeType on a device](#freetype-on-a-device)
 - [The glyphs a book needs](#the-glyphs-a-book-needs)
+- [The X4 viewer through the glyph store](#the-x4-viewer-through-the-glyph-store)
 
 ## What it draws
 
@@ -191,7 +193,7 @@ For a glyph that needs more, the rasterizer allocates its working memory from Fr
 
 ## FreeType on a device
 
-The check is the only firmware that links FreeType.
+The render check and the X4 glyph trial link FreeType.
 `third_party/freetype/device.cmake` compiles FreeType's own sources for the device from the download that the host build uses, with a list of modules of its own: the TrueType and CFF drivers, the auto-hinter, the smooth rasterizer, and the modules those need.
 It switches off what a firmware has no use for, such as compressed streams, the bytecode interpreter, and the formats of bitmap fonts.
 
@@ -206,3 +208,71 @@ A firmware that contains FreeType must credit the FreeType Project if it is dist
 `bn-pages glyphs BUNDLE --fonts IMAGE` counts the glyphs that reading a book asks for, page by page ([Pages](pages.md#counting-a-books-glyphs)).
 It shows how many glyphs a device that draws its own would draw at a book's first page, at each later page, and for the whole book.
 With `--store FILE` it reads the book through a [glyph store](glyph-store.md), which keeps drawn glyphs in flash.
+
+## The X4 viewer through the glyph store
+
+The trial draws printable ASCII (U+0021 through U+007E) in Noto Serif Regular at the preset's five sizes (22 through 38 px).
+It keeps the ordinary image for measurement, comparison, fallback and an image-only control run in the same firmware.
+This measures the price of replacing pictures while keeping the existing line breaks, kerning and ligatures.
+It saves no flash yet.
+Other glyphs, including ligatures with their own pictures and accented letters, come from the image.
+FreeType's memory for a wider set of glyphs can exceed the reader's first workspace block.
+
+### Preparing the trial
+
+Use the X4 with its books on the card and the default serif selected.
+The following makes a separate file for the trial, leaving the original image alone.
+The packer refuses to overwrite an existing output.
+
+```sh
+cmake --preset host-release -DBN_FONTS=noto
+cmake --build --preset host-release --target fonts
+python3 app/firmware/glyph_trial_fonts.py build/host-release/fonts/fonts.bnfn \
+    build/host-release/_deps/fonts/noto/NotoSerif-Regular.ttf build/trial.bin
+tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_FONTS_IMAGE="$PWD/build/trial.bin" build
+```
+
+Flashing replaces the firmware, bootloader and fonts partition and starts an automatic book tour.
+Use the attached reader's registered name in place of `x4` if different.
+
+```sh
+tools/idf --device x4 flash fonts-flash
+```
+
+The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinned font file in the next MiB and an erased [glyph store](glyph-store.md) in the last MiB.
+Flashing the pack again clears the glyph store.
+Restarting preserves it, so the next tour can use the glyphs that the first one drew.
+The tour uses the card's ordinary reader files and can import chapters.
+To return to the reader, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+
+### Comparing two runs
+
+At the [tour's USB prompt](book-viewer.md#clearing-the-cache-for-a-cold-tour) (`BN-CACHE ready`), sending `BN-IMAGE` followed by a newline selects the image alone for that boot.
+Send `BN-STORE` and a newline for the store, or let the one-second wait expire.
+For both runs save the serial stream and decode it with `bn-trace`.
+Compare the same book, chapter, position and glyph count with the card's page and picture caches in the same state.
+Compare the tour's request-to-refresh times separately from the panel's refresh duration.
+A page prepared ahead can need work long before the request.
+A run with `workspace 0` has fallen back to separate heap allocations and cannot measure drawing misses.
+
+### Reading the trace
+
+The trial resolves a page's pictures before its first strip, including when the panel prepares the page ahead.
+For each held regular serif size it matches placed picture offsets to the face's printable characters.
+It checks each distinct key once and verifies all eight metric bytes and every picture byte against the image.
+The key uses the file checksum, character, pixel size and trial rules version.
+In this one file each character in the trial identifies a glyph.
+On a match the panel reads the stored picture in place on every pass.
+No group is erased while the trial runs.
+A mismatch, unavailable workspace or store failure leaves the original picture in use.
+
+A `glyph trial: placed` line counts eligible placements, distinct hits, new records, differences, failures and sizes skipped for lack of workspace.
+One line can include several sizes and a page prepared ahead can be abandoned.
+`total` is the time in microseconds for the whole substitution, including validation.
+`put` is the part spent inserting records and `draw` covers the worker and its setup apart from those insertions.
+Within that work, `first` runs from mapping the file through drawing the first glyph of each size with misses, and `close` times closing the face and library.
+The first miss after boot includes checking the file's CRC.
+`region` and `stack` are peak bytes used by FreeType's region and the worker stack on that page.
+The worker uses the idle picture decoder's workspace for both, giving it back before the panel reads any strips.
+The shared drawing function still uses the general heap for its temporary vectors.

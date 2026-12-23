@@ -46,6 +46,13 @@ class Shell final : public Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
+  // Install before the first page. A glyph source can borrow the decoder's
+  // workspace while resolving a page, if the decoder is not using it.
+  WorkspaceRegion& UseGlyphSource(GlyphPanel::GlyphSource& source) noexcept {
+    desk_.panel.UseGlyphSource(source);
+    return workspace_.Primary();
+  }
+
   DeviceSettings& Device() noexcept { return settings_.Device(); }
 
   // Automated page tests start with a book even on a fresh card.

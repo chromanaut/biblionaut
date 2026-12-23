@@ -188,6 +188,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
+option(BN_GLYPH_TRIAL "Try drawing Noto Serif from the fonts partition during an X4 book tour" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 option(BN_BOOK_RESPONSIVENESS "Run USB-selected book input scenarios instead of the automatic tour" OFF)
 if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRACE_LEVEL STREQUAL "3"))
@@ -493,8 +494,13 @@ set(BN_HYPHEN_DEPENDS bn_host_tools)
 bn_add_portable_parts("${CMAKE_BINARY_DIR}/bn")
 
 # The render check draws with FreeType, compiled for the device.
-if(BN_RENDER_CHECK)
+if(BN_GLYPH_TRIAL AND (NOT BN_BOARD STREQUAL "xteink" OR NOT BN_BOOK_TOUR OR NOT BN_BOOK_VIEWER
+                        OR BN_RENDER_CHECK OR BN_PARTITION_CHECK))
+  message(FATAL_ERROR "BN_GLYPH_TRIAL needs the X4 book viewer and tour, without another partition check.")
+endif()
+if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
+  target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
 endif()
 
 include(ExternalProject)

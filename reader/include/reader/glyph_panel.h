@@ -152,6 +152,7 @@ class GlyphPanel {
   struct Placed {
     enum class Kind : std::uint8_t {
       kGlyph,   // A glyph of the fonts image.
+      kStored,  // A glyph supplied by a separate source.
       kOwn,     // A picture that its owner keeps.
       kInk,     // A piece of a rectangle of ink.
       kInvert,  // A piece of an inverted rectangle.
@@ -168,6 +169,20 @@ class GlyphPanel {
   };
   // The list is most of the panel's memory.
   static_assert(sizeof(Placed) == 12);
+
+  // Before the first strip of a new page, a source may replace kGlyph
+  // pictures by kStored offsets into the returned bytes. Leave a glyph
+  // alone for the image to supply it. All offsets must stay valid until
+  // Clear(), including through a prepared turn and the panel's gray pass.
+  class GlyphSource {
+   public:
+    virtual std::span<const std::uint8_t> Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
+
+   protected:
+    ~GlyphSource() = default;
+  };
+  // Set once before the first page. The source outlives the panel.
+  void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }
 
   // The result of a turn.
   enum class Turn : std::uint8_t {
@@ -397,7 +412,11 @@ class GlyphPanel {
 
   core::Display& display_;
   core::Clock& clock_;
+  void ResolveGlyphs() noexcept;
   const draw::FontImage& fonts_;
+  GlyphSource* source_ = nullptr;
+  std::span<const std::uint8_t> stored_;
+  bool resolved_ = false;
   // The page as one picture or the other. This class switches to the other once
   // the list changes after the page was written ahead, since the panel
   // identifies a page by its picture.

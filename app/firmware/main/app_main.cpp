@@ -20,6 +20,9 @@
 #include "core/heap.h"
 #include "crash_test.h"
 #include "gray_check.h"
+#ifdef BN_GLYPH_TRIAL
+#include "glyph_trial.h"
+#endif
 #include "hw/platform.h"
 #include "partition_check.h"
 #include "reader/app.h"
@@ -254,6 +257,12 @@ extern "C" void app_main() {
   if (!workload.Attach(app, bn::reader::ViewBookShell(app, kBookTour, "", kMargin, true, 0))) {
     return;
   }
+#elif defined(BN_GLYPH_TRIAL)
+  auto* shell = bn::reader::ViewBookShell(app, kBookTour, "", kMargin, true, {});
+  if (shell == nullptr) {
+    esp_rom_printf("glyph trial: no room for the viewer.\n");
+    return;
+  }
 #else
   if (bn::reader::ViewBook(app, kBookTour, "", kMargin) == nullptr) {
     esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
@@ -273,6 +282,10 @@ extern "C" void app_main() {
   }
 #endif
   app.Start();
+#ifdef BN_GLYPH_TRIAL
+  // Give the reader first choice of the heap's large blocks.
+  bn::firmware::StartGlyphTrial(*shell, app.Stream());
+#endif
 #ifdef BN_BOOK_RESPONSIVENESS
   if (!workload.ApplyPressure(app)) {
     app.Stream().SendText("response: failed");

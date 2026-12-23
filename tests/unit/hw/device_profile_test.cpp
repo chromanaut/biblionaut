@@ -153,14 +153,14 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_EQ(device.kind, bn::hw::PanelKind::kPlanes);
   EXPECT_EQ(device.planes, X4().planes);
   // What the device took with its voltages off at the start: 871 ms for a
-  // full or a half refresh, 338 for a fast one, and 282 for a gray pass
-  // with the switch-off after it, or 202 with the voltages already on.
+  // full or a half refresh and 338 for a fast one. With the voltages already
+  // on, a gray pass with the switch-off after it took 208.
   const bn::hw::PanelTimes& times = device.times;
   EXPECT_EQ(times.powerOnUs + times.fullRefreshUs, 871'000u);
   EXPECT_EQ(times.powerOnUs + times.halfRefreshUs, 871'000u);
   EXPECT_EQ(times.powerOnUs + times.fastRefreshUs, 338'000u);
-  EXPECT_EQ(times.powerOnUs + times.grayRefreshUs + times.powerOffUs, 282'000u);
-  EXPECT_EQ(times.grayRefreshUs + times.powerOffUs, 202'000u);
+  EXPECT_EQ(times.powerOnUs, 80'000u);
+  EXPECT_EQ(times.grayRefreshUs + times.powerOffUs, 208'000u);
   EXPECT_EQ(times.powerOffUs, 138'000u);
   // The keys on the case first, then the keys drawn below the page from the
   // left: Home, Previous and Next, which are Back, Up and Down.

@@ -405,7 +405,7 @@ Only the packed controller program ships in the Eegoread application.
   How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages and VCOM; and the border setting of a partial update.
   The waveform table of a full refresh, and the voltages that a full and a fast refresh run at (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
   How long a fast refresh drives a pixel that changes, 13 frames at 50 frames a second (`epd_lut_partial.h`).
-  That the gray pass uses the table and the voltages that the X4's uses (`main/display/LUT/epd_lut_4gray.h`).
+  The gray pass's voltages, which are also the X4's (`main/display/LUT/epd_lut_4gray.h`); its table is our own.
 - **License**: MIT, as the repository's license file states.
   Copyright (c) 2026 CloudZao.
   The headers of the panel driver's files and of the two tables' files mark them Apache-2.0, and name no copyright holder.

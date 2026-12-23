@@ -28,6 +28,9 @@ constexpr std::size_t LayoutBytes() noexcept {
          draw::LetterPainter::GrayFor(PageDrawer::kWidestLetter, kRows) + Room<draw::LetterPainter>();
 }
 
+constexpr std::size_t kScratch =
+    core::Inflater::kWindowBytes + Room<epub::ZipEntryReader>() + Room<PagePictures::Maker>();
+
 std::size_t DecoderBytes(std::uint16_t width) noexcept {
   return core::Inflater::kWindowBytes + draw::PngReader::kWindowBytes + PagePictures::RowBytesFor(width) +
          2 * std::size_t{width} + Room<std::int16_t>(draw::Ditherer::ErrorsFor(width)) + Room<core::BlockFile>() +
@@ -78,6 +81,8 @@ bool ReaderWorkspace::Unreserve() noexcept {
   if (!Empty()) {
     return false;
   }
+  split_ = false;
+  scratch_.memory_ = {};
   first_.memory_ = {};
   second_.memory_ = {};
   check_.memory_ = {};
@@ -97,10 +102,25 @@ bool ReaderWorkspace::SwitchTo(Use use) noexcept {
   const std::span<std::byte> secondary(secondary_.get(), secondaryBytes_);
   const auto split = use == Use::kPages ? primaryBytes_ : kImportFirst;
   const auto tail = use == Use::kPages ? BookShelf::CheckBytes() : 0;
+  split_ = false;
+  scratch_.memory_ = {};
   first_.memory_ = primary.first(split);
   paths_.memory_ = primary.subspan(split);
   second_.memory_ = secondary.first(secondaryBytes_ - tail);
   check_.memory_ = secondary.last(tail);
+  return true;
+}
+
+bool ReaderWorkspace::PrepareDecoder() noexcept {
+  // Before the first picture the glyph source may need all of Primary.
+  if (!Scratch().Empty() || first_.memory_.empty() || !paths_.memory_.empty()) {
+    return false;
+  }
+  if (!split_) {
+    scratch_.memory_ = first_.memory_.first(kScratch);
+    first_.memory_ = first_.memory_.subspan(kScratch);
+    split_ = true;
+  }
   return true;
 }
 

@@ -90,14 +90,22 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
 }
 
 void PagePreparation::LeaveCount() noexcept {
+  section_.Forget();
   if (Saving()) {
     retired_ = true;
   } else {
-    ResetCount();
+    ClearDocument();
   }
 }
 
 void PagePreparation::ResetCount() noexcept {
+  section_.Forget();
+  ClearDocument();
+}
+
+void PagePreparation::ClearDocument() noexcept {
+  section_.Interrupt();
+  trySection_ = false;
   index_.Cancel();
   indexState_ = IndexState::kNone;
   location_.reset();
@@ -106,7 +114,12 @@ void PagePreparation::ResetCount() noexcept {
   countUs_ = 0;
 }
 
-void PagePreparation::CancelLoad() noexcept {
+void PagePreparation::CancelLoad(bool turning) noexcept {
+  if (turning) {
+    section_.Pause();
+  } else {
+    section_.Interrupt();
+  }
   if (indexState_ == IndexState::kLoading) {
     ResetCount();
   }
@@ -117,7 +130,7 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   if (indexState_ == IndexState::kLoading && location_ && location_->entry.chapter == chapter) {
     status = index_.Step();
   } else {
-    ResetCount();
+    ClearDocument();
     const auto key = finder_.CountKey(chapter);
     if (!key) {
       count_.Begin(chapter);
@@ -149,6 +162,8 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   if (indexState_ != IndexState::kRestored) {
     return;
   }
+  trySection_ = true;
+  restoreUntil_ = 0;
   Remember(chapter, page);
   // A lookup deferred behind the previous chapter's save may finish
   // after we already drew the next page without its number.
@@ -158,6 +173,24 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   LogLine line;
   line.Text("book: chapter ").Number(chapter + 1).Text(": restored ").Count(count_.Pages(), " page", " pages");
   stream_.SendText(line.View());
+}
+
+bool PagePreparation::RestoreSectionStep(BookShelf& shelf, std::size_t chapter, const ChapterTitles& titles,
+                                         layout::ChapterPlace first, std::uint64_t budget) noexcept {
+  if (!trySection_ || indexState_ != IndexState::kRestored || count_.Chapter() != chapter) {
+    return false;
+  }
+  // Try the remaining files for at most one slice on the first drawing.
+  // A miss or a gap in a sparse count always waits for idle time.
+  if (restoreUntil_ == 0) {
+    restoreUntil_ = clock_.NowUs() + budget;
+    static_cast<void>(SectionNumber(shelf, chapter, titles, first));
+  }
+  if (clock_.NowUs() < restoreUntil_ && section_.RestoreStep(finder_)) {
+    return true;
+  }
+  trySection_ = false;
+  return false;
 }
 
 void PagePreparation::SaveStep() noexcept {
@@ -184,6 +217,7 @@ void PagePreparation::SaveStep() noexcept {
 }
 
 void PagePreparation::Recount(std::size_t chapter) noexcept {
+  section_.Forget();
   // Keep the key for the replacement. Never reload the same bad record
   // while working on this chapter.
   indexState_ = IndexState::kNone;
@@ -209,7 +243,9 @@ void PagePreparation::Remember(std::size_t chapter, const layout::ChapterPage& p
 }
 
 bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace first, std::uint64_t budget) const noexcept {
-  return !Saving() && countOnPageUs_ < budget && (count_.Chapter() != chapter || count_.Next(first)) &&
+  return !Saving() && countOnPageUs_ < budget &&
+         (count_.Chapter() != chapter || count_.Next(first) ||
+          (count_.Done() && !count_.Paused() && section_.Pending(chapter))) &&
          finder_.CanCount(chapter);
 }
 
@@ -221,6 +257,13 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
   }
   const std::optional<PageCount::Page> next = count_.Next(page.next);
   if (!next) {
+    if (count_.Done() && section_.Pending(chapter)) {
+      section_.Step(finder_, count_, until);
+      countOnPageUs_ += clock_.NowUs() - began;
+      if (section_.Ready() && drawnAhead_ != DrawnAhead::kNone && count_.NumberOf(chapter, page.next)) {
+        Discard();
+      }
+    }
     return;
   }
   const bool counting = !count_.Done();

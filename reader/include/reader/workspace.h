@@ -16,6 +16,7 @@ namespace bn::reader {
 class WorkspaceRegion final {
  public:
   WorkspaceRegion() = default;
+  explicit WorkspaceRegion(std::span<std::byte> memory) noexcept : memory_(memory) {}
   ~WorkspaceRegion() = default;
   WorkspaceRegion(const WorkspaceRegion&) = delete;
   WorkspaceRegion& operator=(const WorkspaceRegion&) = delete;
@@ -108,18 +109,25 @@ class ReaderWorkspace final {
   bool Reserved() const noexcept { return primary_ != nullptr; }
   std::size_t Bytes() const noexcept { return primaryBytes_ + secondaryBytes_; }
 
+  // Either ZIP / image decoding or a section lookup, never both.
+  WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
+  [[nodiscard]] bool PrepareDecoder() noexcept;
   WorkspaceRegion& Primary() noexcept { return first_; }
   WorkspaceRegion& Secondary() noexcept { return second_; }
   WorkspaceRegion& Check() noexcept { return check_; }
   WorkspaceRegion& Paths() noexcept { return paths_; }
 
  private:
-  bool Empty() const noexcept { return first_.Empty() && second_.Empty() && check_.Empty() && paths_.Empty(); }
+  bool Empty() const noexcept {
+    return scratch_.Empty() && first_.Empty() && second_.Empty() && check_.Empty() && paths_.Empty();
+  }
 
   std::unique_ptr<std::byte[]> primary_;
   std::unique_ptr<std::byte[]> secondary_;
   std::size_t primaryBytes_ = 0;
   std::size_t secondaryBytes_ = 0;
+  bool split_ = false;
+  WorkspaceRegion scratch_;
   WorkspaceRegion first_;
   WorkspaceRegion second_;
   WorkspaceRegion check_;

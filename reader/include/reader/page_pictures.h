@@ -388,6 +388,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // Allocates the memory for reading from the cache, and for making a
   // picture: true if the memory is allocated.
   bool ReadingMemory() noexcept;
+  void ReleaseDecoder() noexcept;
   bool MakingMemory() noexcept;
   // The maker of PNGs, JPEGs and GIFs, and the maker of drawings: each takes
   // the other's place.

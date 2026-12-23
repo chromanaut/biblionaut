@@ -1,6 +1,8 @@
 # Saved chapter counts
 
 `reader::PageIndex` stores a completed [chapter count](book-viewer.md) and the page starts that `PageCount` keeps for the whole chapter.
+Here a chapter is one spine document.
+The viewer combines these records to [number pages by section](section-pages.md) without saving a second set of counts.
 [Page preparation](page-preparation.md#saved-counts) schedules the lookup and save with the book viewer.
 It saves no unfinished counts, temporary starts within a stretch or reading positions.
 

@@ -12,6 +12,8 @@ So `PagePictures` reads a picture that the cache does not have from the EPUB.
 The viewer gives it the path of the book's EPUB, which the [book shelf](book-shelf.md) listed.
 `PagePictures` uses the file at that path as the EPUB if its length is the EPUB length that the bundle records, and its ZIP directory has the checksum that the bundle records; otherwise it does not show the pictures that the cache does not have.
 `PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size and checksum of every file in the EPUB.
+With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader and maker for use by the section counter.
+The drawing maker can also use the ZIP window until decoding finishes.
 It checks the file once, a step at a time, and lists no folder.
 It does not open the EPUB for a book whose pictures the cache already has.
 It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.

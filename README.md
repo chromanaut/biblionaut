@@ -214,6 +214,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Text viewer](docs/text-viewer.md)
 - [Finding a page](docs/page-finder.md)
 - [Preparing the next page](docs/page-preparation.md)
+- [Numbering pages by section](docs/section-pages.md)
 - [When a chapter's page count still applies](docs/pagination-key.md)
 - [Saving and recovering chapter counts](docs/page-index.md)
 - [Pending destinations and reversing a turn](docs/page-route.md)

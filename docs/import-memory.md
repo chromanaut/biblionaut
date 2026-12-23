@@ -23,6 +23,12 @@ A device with PSRAM keeps its separate page and import allocations.
 | Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check |
 | Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules, character set |
 
+Until the first picture, the glyph source can borrow the entire first block when it is free.
+For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader and picture or drawing maker as a scratch region.
+[Section numbering](section-pages.md) borrows this space between decodes.
+Neither the decoder nor the importer can take the space while a borrower is live.
+Switching back from an import restores the original unsplit region.
+
 Each block fits the larger of its two layouts, including alignment padding.
 The page width determines how much space the decoder and scaler need.
 The panel, letters and small pictures already on the page stay outside both blocks.

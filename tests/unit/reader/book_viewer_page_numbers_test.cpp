@@ -8,6 +8,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -22,6 +23,7 @@
 #include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
+#include "test_books.h"
 #include "trace_fakes.h"
 #include "viewer_fixture.h"
 
@@ -137,6 +139,242 @@ std::vector<std::string> IndexFiles(const Fixture& fixture) {
 std::size_t Transfers(const std::vector<bn::test::FakeStorage::ReadCall>& calls) {
   return static_cast<std::size_t>(std::ranges::count_if(
       calls, [](const auto& call) { return call.path.starts_with(bn::reader::kPageIndexFolder); }));
+}
+
+// A TOC chapter spans the tail of one document and the whole of
+// the next. The named entries also split the first document in two.
+TEST(BookViewer, NumbersTheSectionAcrossAnAnchorAndADocumentBoundary) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(4, 2), OneLineAPage(3)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"},
+                             {.depth = 0, .document = 0, .id = "part", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+  const auto turn = [&](Button button, std::string_view number) {
+    const auto shown = fixture.viewer->Shown();
+    fixture.Press(button);
+    fixture.TickUntilShown();
+    ASSERT_EQ(fixture.viewer->Shown(), shown + 1);
+    EXPECT_EQ(reader.Read(fixture), number) << fixture.Where() << fixture.AllLines();
+    fixture.Settle();
+  };
+  turn(Button::kDown, "2/2");
+  turn(Button::kDown, "1/5");
+  turn(Button::kDown, "2/5");
+  turn(Button::kDown, "3/5");
+  EXPECT_TRUE(fixture.Said("chapter 2: restored 3 pages"));
+  turn(Button::kDown, "4/5");
+  turn(Button::kDown, "5/5");
+  turn(Button::kUp, "4/5");
+  turn(Button::kUp, "3/5");
+  turn(Button::kUp, "2/5");
+  turn(Button::kUp, "1/5");
+  turn(Button::kUp, "2/2");
+  turn(Button::kUp, "1/2");
+  // The same index still describes each document in full. A fresh
+  // viewer can recover the starting offset from the preceding file.
+  fixture.Go(Button::kRight);
+  fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 20000);
+  fixture.storage.written.clear();
+  fixture.Start();
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(reader.Read(fixture), "3/5") << fixture.AllLines();
+  fixture.Settle();
+  turn(Button::kDown, "4/5");
+  EXPECT_EQ(Transfers(fixture.storage.written), 0U);
+}
+
+TEST(BookViewer, CountsAnUntitledContinuationAndOnlyThePrefixBeforeTheNextAnchor) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(3), OneLineAPage(2), OneLineAPage(4, 2)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 2, .id = "part", .label = "two"},
+                             {.depth = 0, .document = 0, .id = "", .label = "one"}}});
+  fixture.Start();
+  fixture.Settle();
+  for (const auto* expected : {"2/7", "3/7", "4/7", "5/7", "6/7", "7/7", "1/2", "2/2"}) {
+    const auto shown = fixture.viewer->Shown();
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    ASSERT_EQ(fixture.viewer->Shown(), shown + 1);
+    EXPECT_EQ(reader.Read(fixture), expected) << fixture.Where() << fixture.AllLines();
+    fixture.Settle();
+  }
+}
+
+TEST(BookViewer, CountsThroughNestedAndCoincidentHeadingsByTheFirstLineOfEachPage) {
+  const NumberReader reader;
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.image = ImageWithDigits();
+  auto text = bn::test::viewer::Short(32);
+  text.blocks[12].pieces.insert(text.blocks[12].pieces.begin(), bn::test::BookAnchor("part"));
+  fixture.Book("book", {text}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"},
+                             {.depth = 0, .document = 0, .id = "part", .label = "two"},
+                             {.depth = 1, .document = 0, .id = "part", .label = "sub"}}});
+  fixture.Start();
+  fixture.Settle();
+  // The second page begins at block 8. The new entry at 12 first
+  // titles the third page, which begins at 16.
+  for (const auto* expected : {"2/2", "1/2", "2/2"}) {
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    EXPECT_EQ(reader.Read(fixture), expected) << fixture.Where();
+    fixture.Settle();
+  }
+}
+
+TEST(BookViewer, UsesTheLastHeadingInReadingOrderAcrossAnUntitledFile) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  // The TOC lists the later anchor first. A missing anchor cannot
+  // displace a placed entry at the start of the document.
+  fixture.Book("book", {OneLineAPage(4, 2), OneLineAPage(2)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "part", .label = "two"},
+                             {.depth = 0, .document = 0, .id = "", .label = "first"},
+                             {.depth = 0, .document = 0, .id = "missing", .label = "missing"}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(reader.Read(fixture), "3/4");
+  // The three glyphs of "3/4" followed by "two".
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150).size(), 6U);
+}
+
+TEST(BookViewer, CountsOnlyReadablePagesAcrossEmptyFilesAndARefusedDocument) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  BookChapter refused;
+  refused.state = bn::epub::ChapterState::kRefused;
+  fixture.Book("book", {OneLineAPage(3), BookChapter{}, refused, OneLineAPage(2), OneLineAPage(4)}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"},
+                             {.depth = 0, .document = 4, .id = "", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/5") << fixture.AllLines();
+}
+
+TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
+  const NumberReader reader(true);
+  for (const bool settled : {false, true}) {
+    for (const bool lend : {false, true}) {
+      Fixture fixture;
+      EnablePageIndex(fixture);
+      fixture.giveUpMemory = lend;
+      fixture.importAhead = bn::reader::BookViewer::ImportReach::kRestOfBook;
+      // Four paragraphs per page. 600 of the longer paragraphs also
+      // settle the body class before the remaining document arrives.
+      const std::size_t paragraphs = settled ? 600 : 24;
+      auto files = bn::test::BookOfChapters(2, paragraphs, settled ? "xx xx xx xx" : "xx");
+      bn::test::AddContents(files, {{.label = "one", .target = "text/c0.xhtml"}});
+      fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+      fixture.EpubBook("book", "/books/book.epub", 2, paragraphs, {0});
+      fixture.Start();
+      fixture.Settle();
+      ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 0U);
+      fixture.Press(Button::kDown);
+      fixture.TickUntilShown();
+      EXPECT_TRUE(reader.Read(fixture).empty()) << fixture.AllLines();
+      fixture.Settle();
+      fixture.Wait(bn::reader::BookViewer::kImportAheadAfterUs);
+      ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+      EXPECT_EQ(fixture.Refreshes().size(), 2U);
+      fixture.Press(Button::kDown);
+      fixture.TickUntilShown();
+      if (settled) {
+        EXPECT_EQ(reader.Read(fixture), "3/300") << fixture.AllLines();
+      } else {
+        // Changing from an undetermined body class to serif invalidates
+        // both counts. Neither number may come from the old layout.
+        EXPECT_TRUE(reader.Read(fixture).empty());
+        fixture.Settle();
+        fixture.Press(Button::kDown);
+        fixture.TickUntilShown();
+        EXPECT_EQ(reader.Read(fixture), "4/12") << fixture.AllLines();
+      }
+    }
+  }
+}
+
+TEST(BookViewer, PausesALongContinuationAndResumesAfterTurningThePage) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  EnablePageIndex(fixture);
+  fixture.Book("book", {OneLineAPage(4), OneLineAPage(2000)}, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}});
+  fixture.Start();
+  fixture.TickUntilShown();
+  fixture.clock.step = 10'000;
+  fixture.Settle();
+  EXPECT_TRUE(fixture.viewer->Idle());
+  EXPECT_EQ(fixture.Refreshes().size(), 1U);
+  fixture.clock.step = 0;
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_TRUE(reader.Read(fixture).empty());
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "3/2004") << fixture.AllLines();
+}
+
+TEST(BookViewer, CountsASectionLongerThanTheCacheOfDocumentTotals) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  EnablePageIndex(fixture);
+  std::vector<BookChapter> documents(21, OneLineAPage(1));
+  documents.front() = OneLineAPage(3);
+  fixture.Book("book", documents, 700, {}, {},
+               {.title = "", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/23") << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsBothSectionBoundariesWhenSparseStartsUseTheSameSlot) {
+  const NumberReader reader;
+  Fixture fixture;
+  fixture.image = ImageWithDigits();
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.clock.step = 0;
+  auto chapter = OneLineAPage(1100, 5);
+  chapter.blocks[1021].pieces.insert(chapter.blocks[1021].pieces.begin(), bn::test::BookAnchor("end"));
+  fixture.Book("book", {chapter}, 700, {}, {},
+               {.title = "",
+                .contents = {{.depth = 0, .document = 0, .id = "part", .label = "one"},
+                             {.depth = 0, .document = 0, .id = "end", .label = "two"}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents", "one"})) << fixture.AllLines();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "2/1016") << fixture.AllLines();
 }
 
 TEST(BookViewer, PageIndexRestoresTheFirstFooterOnReturnAndRestartWithoutRewriting) {
@@ -559,14 +797,14 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
     ASSERT_EQ(fixture.viewer->First().block, page);
-    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1) + "/2000");
+    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1) + "/1501");
     fixture.Settle();
   }
   for (std::uint32_t page = 28; page > 10; --page) {
     fixture.Press(Button::kUp);
     fixture.TickUntilShown();
     ASSERT_EQ(fixture.viewer->First().block, page);
-    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1) + "/2000");
+    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1) + "/1501");
     fixture.Settle();
   }
   EXPECT_EQ(fixture.Refreshes().size(), 48U);
@@ -582,7 +820,7 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
     ASSERT_EQ(fixture.viewer->First().block, page);
-    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1) + "/2000");
+    ASSERT_EQ(reader.Read(fixture), std::to_string(page + 1 - 1501) + "/499");
     fixture.Settle();
   }
   EXPECT_EQ(fixture.Refreshes().size(), before + 6);
@@ -608,7 +846,7 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
     fixture.Book("book", {OneLineAPage(pages, pages - 12)}, 700, {}, {},
                  {.title = "", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "part"}}});
     fixture.Start();
-    const std::string of = "/" + std::to_string(pages);
+    const auto split = pages - 12;
     std::string number = reader.Settle(fixture, "none");
     ASSERT_TRUE(number.empty());
     int numbered = 0;
@@ -636,7 +874,10 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
       number = reader.Settle(fixture, number);
       if (!number.empty()) {
         ++numbered;
-        ASSERT_EQ(number, std::to_string(fixture.viewer->First().block + 1) + of) << "round " << round;
+        const auto block = fixture.viewer->First().block;
+        const auto expected = block < split ? std::to_string(block + 1) + "/" + std::to_string(split)
+                                            : std::to_string(block + 1 - split) + "/12";
+        ASSERT_EQ(number, expected) << "round " << round;
       }
     }
     EXPECT_GT(numbered, 0);
@@ -687,7 +928,9 @@ void CheckRecoveryAfterReadFailure(bool restore) {
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.viewer->First().block, block + 2);
-  EXPECT_EQ(reader.Read(fixture), std::to_string(block + 3) + "/15360");
+  const auto expected =
+      block + 2 < 12015 ? std::to_string(block + 3) + "/12015" : std::to_string(block + 3 - 12015) + "/3345";
+  EXPECT_EQ(reader.Read(fixture), expected);
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 15360 pages, counted in").size(), 1U);
   EXPECT_EQ(fixture.LinesThatBegin(failed).size(), 1U);

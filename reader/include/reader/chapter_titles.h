@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -11,6 +10,7 @@
 #include "epub/bundle.h"
 #include "layout/chapter_lines.h"
 #include "reader/menu_drawer.h"
+#include "reader/workspace.h"
 
 namespace bn::reader {
 
@@ -23,8 +23,8 @@ namespace bn::reader {
 // the same line, it is the last in the contents' order, because a nested
 // entry that begins where its parent does is the more specific. Where none of
 // the chapter's entries is placed at or before the page, the title is the
-// label of the last entry, in the contents' order, of those that point into
-// the latest earlier document; and otherwise there is none.
+// label of the last entry in reading order in the latest earlier
+// document with entries, where there is one.
 //
 // To find the titles around a page, it reads the contents once, and finds
 // where in the chapter the id that each entry of the chapter's document
@@ -68,7 +68,7 @@ class ChapterTitles {
   // short at a whole character.
   static constexpr std::size_t kMostTitleBytes = MenuDrawer::kLinePartRoom;
 
-  ChapterTitles() noexcept;
+  explicit ChapterTitles(WorkspaceRegion* scratch = nullptr) noexcept;
   ~ChapterTitles();
   ChapterTitles(const ChapterTitles&) = delete;
   ChapterTitles& operator=(const ChapterTitles&) = delete;
@@ -77,9 +77,10 @@ class ChapterTitles {
   // `chapter`, whose record is `record`, in the open `bundle`, whose file is
   // `file`; then Step(). The bundle must stay open, with nothing else in
   // progress in it, until the work is over or Forget(). Forgets the titles
-  // found before.
+  // found before. With inherit off, find just the local boundaries for
+  // a neighbouring file without looking up its predecessor's anchors.
   void Begin(epub::Bundle& bundle, core::BlockFile& file, std::size_t chapter, const epub::BundleChapter& record,
-             layout::ChapterPlace place) noexcept;
+             layout::ChapterPlace place, bool inherit = true) noexcept;
   // Does one step of the work. Returns false once the work is over.
   bool Step() noexcept;
   // Stops the work, frees the segment reader and forgets the titles.
@@ -98,6 +99,24 @@ class ChapterTitles {
   // The entry that gives that page its title, by its number in the contents'
   // order, or none where the page has no title.
   std::optional<std::size_t> EntryAt(layout::ChapterPlace place) const noexcept;
+
+  // The documents whose page starts belong to the entry at the first
+  // line. Both document indices are inclusive. A cut in this document is
+  // a place, with {} for an open end. Cuts in another document need its
+  // anchors, which the counter resolves in the background.
+  struct Section {
+    std::size_t first = 0;
+    std::size_t last = 0;
+    layout::ChapterPlace from;
+    layout::ChapterPlace until;
+    bool trimFirst = false;
+    bool trimLast = false;
+    bool operator==(const Section&) const noexcept = default;
+  };
+  std::optional<Section> SectionAt(layout::ChapterPlace place) const noexcept;
+  // First or last entry in this document, in reading order. Used at
+  // either end of a section that crosses documents.
+  std::optional<layout::ChapterPlace> Edge(bool last) const noexcept;
 
  private:
   enum class State : std::uint8_t { kNone, kReading, kOpening, kPlacing, kFound };
@@ -139,8 +158,9 @@ class ChapterTitles {
   epub::Bundle* bundle_ = nullptr;
   core::BlockFile* file_ = nullptr;
   std::size_t chapter_ = 0;
-  std::size_t entry_ = 0;           // The next entry of the contents to read,
-  std::unique_ptr<Placer> placer_;  // and the reader that places the entries.
+  std::size_t entry_ = 0;  // The next entry of the contents to read,
+  WorkspaceRegion* scratch_;
+  WorkspacePtr<Placer> placer_;  // and the reader that places the entries.
   // How many entries the window keeps at or before the page, and after it.
   std::size_t atOrBeforeCount_ = 0;
   std::size_t afterCount_ = 0;
@@ -159,6 +179,14 @@ class ChapterTitles {
   std::array<Entry, kEntriesBefore> atOrBefore_{};
   std::array<Entry, kEntriesAfter> after_{};
   std::uint16_t previousDocument_ = 0;  // The document that previous_ points into.
+  std::size_t nextDocument_ = 0;
+  bool nextHasStart_ = false;
+  bool previousHasIds_ = false;
+  bool previousHasSeveral_ = false;
+  bool inherit_ = false;
+  bool readingPrevious_ = false;
+  bool hasStart_ = false;
+  bool complete_ = false;
   State state_ = State::kNone;
   bool hasPrevious_ = false;
   bool cannotPlace_ = false;  // The reader could not be allocated or opened.

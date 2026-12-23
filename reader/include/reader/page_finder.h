@@ -15,6 +15,7 @@
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -297,6 +298,16 @@ class PageFinder final {
   // ahead and Forget() each abandon the page partway, and the next call
   // begins it again.
   Counted CountStep(layout::ChapterPlace from, std::uint64_t until) noexcept;
+  // For another document of the same section. Only while CanCount():
+  // the other pager borrows the setter and scratch arrays until the page
+  // finishes or the caller drops the pager before resuming normal work.
+  layout::ChapterHyphenators TablesFor(const epub::SegmentReader& reader) const noexcept;
+  std::optional<PaginationKey> CountKey(std::size_t chapter, const epub::BundleChapter& record,
+                                        const layout::ChapterHyphenators& tables) const noexcept;
+  Counted OtherStep(epub::SegmentReader& reader, const layout::ChapterHyphenators& tables,
+                    std::optional<layout::ChapterPager>& pager, layout::ChapterPlace from, bool begin,
+                    std::uint64_t until) noexcept;
+
   // The page counted, once CountStep() returns kPage, until the pager begins
   // other work.
   const layout::ChapterPage& CountedPage() const noexcept { return pager_->Page(); }
@@ -362,6 +373,7 @@ class PageFinder final {
   // the page after it. A page that the finder is looking for stops partway when
   // the viewer requests something else while the pager lays it out.
   void GiveUpWork() noexcept;
+  Counted LayOutCount(layout::ChapterPager& pager, layout::ChapterPlace from, bool begin, std::uint64_t until) noexcept;
   // When a page begins with more faces held than kKeptFaces, releases them all.
   void KeepFewFaces() noexcept;
 

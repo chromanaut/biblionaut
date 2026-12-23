@@ -11,9 +11,9 @@
 
 namespace bn::reader {
 
-// Counts the pages of one chapter, for the page's number and the chapter's
-// page count on the line below a page ("12/34"). The book viewer lays the
-// chapter out page by page from its first line, each page down from where the
+// Counts the pages of one spine document. SectionPages combines these
+// counts for the section named in the footer. The book viewer lays the
+// document out page by page from its first line, each page down from where the
 // page before it ended, as Down shows them, and passes each page to Add().
 // Once the pages reach the chapter's end, the count is done.
 //
@@ -93,7 +93,10 @@ class PageCount {
   // chapter is the one counted, the count is done, and the count keeps where
   // the pages around `first` begin.
   std::optional<Number> NumberOf(std::size_t chapter, layout::ChapterPlace first) const noexcept;
-  // The same, written as "12/34" into `out`. Returns an empty view where there
+  // Number of page starts strictly before a section boundary. A missing
+  // start within a sparse stretch needs a replay from Next(boundary).
+  std::optional<std::size_t> StartsBefore(layout::ChapterPlace boundary) const noexcept;
+  // The page number written as "12/34" into `out`. Returns an empty view where there
   // is no number, or `out` is too small.
   static std::string_view Write(std::optional<Number> number, std::span<char> out) noexcept;
 

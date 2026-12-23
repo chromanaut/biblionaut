@@ -310,6 +310,30 @@ std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, Chapte
   return Number{.page = number + after, .pages = pages_};
 }
 
+std::optional<std::size_t> PageCount::StartsBefore(ChapterPlace boundary) const noexcept {
+  if (!Done()) {
+    return std::nullopt;
+  }
+  if (!Before(boundary, next_)) {
+    return pages_;
+  }
+  const auto packed = PackOrLast(boundary);
+  if (packed <= kept_[0]) {
+    return 0;
+  }
+  const auto which = StretchAt(packed);
+  const auto first = which * apart_;
+  if (packed == kept_[which]) {
+    return first;
+  }
+  const auto starts = StartsIn(which);
+  const auto at = std::ranges::lower_bound(starts, packed);
+  if (at == starts.end() && starts.size() < PagesAfterFirst(which)) {
+    return std::nullopt;
+  }
+  return first + 1 + static_cast<std::size_t>(at - starts.begin());
+}
+
 std::string_view PageCount::Write(std::optional<Number> number, std::span<char> out) noexcept {
   if (!number || out.empty()) {
     return {};

@@ -80,6 +80,7 @@ void PagePictures::Clear() noexcept {
   ownBytes_ = {};
   at_ = 0;
   makingOn_ = false;
+  ReleaseDecoder();
 }
 
 void PagePictures::GiveBackMemory(bool keepOwn) noexcept {
@@ -190,29 +191,46 @@ bool PagePictures::ReadingMemory() noexcept {
   return true;
 }
 
+void PagePictures::ReleaseDecoder() noexcept {
+  if (workspace_) {
+    // The SVG maker also holds the ZIP window after reading its source.
+    maker_.reset();
+    entry_.reset();
+    zipWindow_.reset();
+  }
+}
+
 bool PagePictures::MakingMemory() noexcept {
   if (maker_) {
     return true;
   }
   auto* region = workspace_ ? &workspace_->Primary() : nullptr;
   auto* buffers = workspace_ ? &workspace_->Secondary() : nullptr;
-  zipWindow_ = ArrayIn<std::uint8_t>(region, core::Inflater::kWindowBytes);
-  pictureWindow_ = ArrayIn<std::uint8_t>(region, draw::PngReader::kWindowBytes);
-  const std::size_t rowBytes = RowBytesFor(pageWidth_);
-  rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
-  block_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kBlockBytes);
-  const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
-  const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
-  sums_ = ArrayIn<std::uint32_t>(buffers, sums);
-  scaled_ = ArrayIn<std::uint8_t>(region, pageWidth_);
-  row_ = ArrayIn<std::uint8_t>(region, pageWidth_);
-  errors_ = ArrayIn<std::int16_t>(region, errors);
-  if (zipWindow_ && pictureWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
-    epubFile_ = MakeIn<core::BlockFile>(region, std::span{block_.get(), kBlockBytes});
-    archive_ = MakeIn<epub::ZipArchive>(region);
-    sum_ = MakeIn<epub::ZipDirectorySum>(region);
-    entry_ = MakeIn<epub::ZipEntryReader>(region, std::span{zipWindow_.get(), core::Inflater::kWindowBytes});
-    maker_ = MakeIn<Maker>(region, std::in_place_type<draw::PictureMaker>, PictureMemory(), &clock_);
+  if (workspace_ && !workspace_->PrepareDecoder()) {
+    return false;
+  }
+  auto* scratch = workspace_ ? &workspace_->Scratch() : nullptr;
+  zipWindow_ = ArrayIn<std::uint8_t>(scratch, core::Inflater::kWindowBytes);
+  if (!epubFile_) {
+    pictureWindow_ = ArrayIn<std::uint8_t>(region, draw::PngReader::kWindowBytes);
+    const std::size_t rowBytes = RowBytesFor(pageWidth_);
+    rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
+    block_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kBlockBytes);
+    const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
+    const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
+    sums_ = ArrayIn<std::uint32_t>(buffers, sums);
+    scaled_ = ArrayIn<std::uint8_t>(region, pageWidth_);
+    row_ = ArrayIn<std::uint8_t>(region, pageWidth_);
+    errors_ = ArrayIn<std::int16_t>(region, errors);
+    if (zipWindow_ && pictureWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
+      epubFile_ = MakeIn<core::BlockFile>(region, std::span{block_.get(), kBlockBytes});
+      archive_ = MakeIn<epub::ZipArchive>(region);
+      sum_ = MakeIn<epub::ZipDirectorySum>(region);
+    }
+  }
+  if (sum_ && zipWindow_) {
+    entry_ = MakeIn<epub::ZipEntryReader>(scratch, std::span{zipWindow_.get(), core::Inflater::kWindowBytes});
+    maker_ = MakeIn<Maker>(scratch, std::in_place_type<draw::PictureMaker>, PictureMemory(), &clock_);
   }
   if (!epubFile_ || !archive_ || !sum_ || !entry_ || !maker_) {
     // All of it, or none: frees whatever was allocated.
@@ -283,6 +301,7 @@ bool PagePictures::Step() noexcept {
   }
   if (at_ >= count_ + ownCount_) {
     makingOn_ = false;
+    ReleaseDecoder();
     return false;
   }
   MakeStep();

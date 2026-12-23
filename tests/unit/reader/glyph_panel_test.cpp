@@ -164,6 +164,10 @@ TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {
       --left;
     }
     void Clear() noexcept override { left = 0; }
+    void GiveBackMemory() noexcept override {
+      EXPECT_EQ(left, 0U);
+      bytes = {};
+    }
   } source;
   Fixture fixture;
   source.bytes = fixture.gray.picture;
@@ -195,6 +199,14 @@ TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {
   EXPECT_EQ(source.left, 2U);
   panel.Clear();
   EXPECT_EQ(source.left, 0U);
+  EXPECT_EQ(source.steps, 2U);
+  EXPECT_FALSE(source.bytes.empty());
+
+  panel.Place(fixture.letter, 20, 20);
+  ASSERT_TRUE(panel.Prepare());
+  ASSERT_EQ(source.left, 2U);
+  panel.GiveBackMemory();
+  EXPECT_TRUE(source.bytes.empty());
   EXPECT_EQ(source.steps, 2U);
 }
 

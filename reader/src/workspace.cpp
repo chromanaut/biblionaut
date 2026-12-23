@@ -32,7 +32,7 @@ std::size_t DecoderBytes(std::uint16_t width) noexcept {
   return core::Inflater::kWindowBytes + draw::PngReader::kWindowBytes + PagePictures::RowBytesFor(width) +
          2 * std::size_t{width} + Room<std::int16_t>(draw::Ditherer::ErrorsFor(width)) + Room<core::BlockFile>() +
          Room<epub::ZipArchive>() + Room<epub::ZipDirectorySum>() + Room<epub::ZipEntryReader>() +
-         Room<draw::PictureMaker>();
+         Room<PagePictures::Maker>();
 }
 
 constexpr auto kBudget = epub::kBudgetWithoutPsram;

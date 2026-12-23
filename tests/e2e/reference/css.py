@@ -582,7 +582,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words("white-space", WHITE_SPACES)
     elif prop == "position":
         understood = words("position", POSITIONS)
-    elif prop in ("top", "bottom"):
+    elif prop in ("top", "bottom", "left"):
         understood = words(prop, AUTO, any_length)
     elif prop == "text-transform":
         understood = words("text-transform", TRANSFORMS)

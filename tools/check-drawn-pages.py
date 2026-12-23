@@ -87,6 +87,9 @@ PAGES = (
     # Cyrillic in a heading, and a line under a link, on the X3's panel with
     # a wider margin, in justified lines.
     Page("pushkin-x3", "gutenberg/pg5316-images-3.epub", 1, ("page", "start"), "x3", 24, "justified", 30),
+    # A drawing: an SVG file, larger than the drawing maker renders in memory.
+    Page("austen-title-page", "standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub", 0, ("page", "start"),
+         "x4", 8, "ragged", 30),
     # A chapter's last page, filled up from its end, at the smallest size.
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
 )

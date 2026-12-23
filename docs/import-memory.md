@@ -9,7 +9,7 @@ It keeps no extra copy of the allocation state.
 
 On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
 After the panel starts, `PageMemory` tries to reserve two blocks for the smaller import budget.
-On the X4 and X3 the two blocks take 114,011 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
+On the X4 and X3 the two blocks take 114,091 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
 The device cannot supply their combined size in one block.
 If either reservation fails, the viewer releases any block it acquired and uses individual heap allocations.
 Even if both fit, there must still be room for the letters and the page's picture records.

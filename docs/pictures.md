@@ -472,7 +472,7 @@ Make(file, width, height, levels, sink); while (Step()) {}   // or from a ByteSt
 - **Memory**: supplied by the caller (`PictureMaker::Memory`).
   It holds PNG's 32 KB window, which also holds a GIF's 16 KB of LZW tables or what the JPEG reader records of a progressive picture's scans, and the room for a picture's rows as they are decoded.
   For the widest picture to be made, it also holds the scaler's nine bytes per pixel, a row of a byte per pixel, and the ditherer's two rows of 16-bit values.
-  The object holds the three decoders, the scaler and the ditherer: 13,888 bytes on the device.
+  The object holds the three decoders, the scaler and the ditherer: 13,896 bytes on the device.
 - **Work per call**: `Step()` outputs one row of the picture at its new size, scaled and dithered, if one is ready.
   Otherwise it steps the decoder once.
   That step consumes at most `MostInputPerStep()` from the decoder's source, or reads at most `MostFilePerStep()` from a file, and produces at most one row, which the scaler accepts as it comes.

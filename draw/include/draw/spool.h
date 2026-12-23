@@ -84,6 +84,35 @@ class SpoolWriter final : public Canvas {
   [[nodiscard]] bool Begin(std::int32_t width, std::int32_t height, std::int32_t bandRows,
                            std::span<std::uint8_t> buffers, std::span<std::uint8_t> chunkBands,
                            SpoolStore& store) noexcept;
+  // Optional staging for a caller that can stop between small groups of
+  // lines. A group holds up to kLines lines followed by at most one filling.
+  // Drain it before passing the next group. A caller that does not stage
+  // writes directly to the store as before.
+  class Batch {
+   public:
+    static constexpr std::size_t kLines = 192;
+    std::size_t Lines() const noexcept { return count_; }
+    bool Empty() const noexcept { return count_ == 0 && fillSize_ == 0; }
+
+   private:
+    friend class SpoolWriter;
+    struct Line {
+      Filler::Place from;
+      Filler::Place to;
+    };
+    std::array<Line, kLines> lines_{};
+    std::size_t count_ = 0;
+    std::size_t at_ = 0;
+    std::size_t band_ = 0;
+    std::array<std::uint8_t, 96> fill_{};
+    std::size_t fillSize_ = 0;
+  };
+
+  void StageIn(Batch& batch) noexcept;
+  // Append up to the given number of chunks. True if more remain.
+  [[nodiscard]] bool DrainStep(std::uint32_t chunks) noexcept;
+  [[nodiscard]] bool FinishStep(std::uint32_t chunks) noexcept;
+
   // Appends each band's chunk in progress to the store. The caller can then
   // replay the recording.
   SpoolStatus Finish() noexcept;
@@ -134,12 +163,16 @@ class SpoolWriter final : public Canvas {
 
   void CloseOutline() noexcept;
   void Line(Place from, Place to) noexcept;
+  bool WriteLine(Place from, Place to, std::size_t& nextBand, std::uint32_t limit) noexcept;
+  bool WriteFilling(std::span<const std::uint8_t> record, std::uint32_t limit) noexcept;
   void Record(std::size_t band, std::span<const std::uint8_t> record) noexcept;
   void Flush(std::size_t band) noexcept;
   // Records a filling for each band with lines that the filling consumes.
   void Filling(std::span<const std::uint8_t> record) noexcept;
   void Fail(SpoolStatus status) noexcept;
 
+  Batch* batch_ = nullptr;
+  std::size_t finishing_ = 0;
   SpoolStore* store_ = nullptr;
   std::span<std::uint8_t> buffers_;
   std::span<std::uint8_t> chunkBands_;

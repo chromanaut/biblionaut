@@ -1,5 +1,9 @@
 #include "reader/viewer_diagnostics.h"
 
+#include <string_view>
+
+#include "core/trace_stream.h"
+#include "draw/svg_render.h"
 #include "reader/log_line.h"
 
 #if BN_TRACE_LEVEL >= 3
@@ -59,6 +63,36 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
       case PagePictures::State::kKept:
         if (!pictures.Made(i)) {
           line.Text("from the cache");
+          break;
+        }
+        if (pictures.IsDrawing(i)) {
+          const PagePictures::Drawn& drawn = pictures.Drawing(i);
+          const draw::PictureMaker::Times& times = pictures.Timing(i);
+          line.Text("made from an SVG, ").Text(pictures.KindName(i)).Text(", in ");
+          line.Number(pictures.MakingUs(i) / 1000).Text(" ms: reading ").Number(times.reading / 1000);
+          line.Text(" ms, drawing ").Number(times.scaling / 1000);
+          line.Text(" ms, dithering ").Number(times.dithering / 1000);
+          line.Text(" ms, caching ").Number(pictures.KeepingUs(i) / 1000).Text(" ms");
+          stream_.SendText(line.View());
+          // Keep each feature name whole, even when the list takes several lines.
+          line.Clear();
+          line.Text("book: SVG ").Number(pictures.Number(i) + 1U).Text(", ");
+          line.Count(drawn.shapes, " shape", " shapes").Text(", ").Count(drawn.strokes, " stroke", " strokes");
+          if (drawn.leftOut != 0) {
+            line.Text("; left out, or not drawn as written:");
+            for (std::uint32_t rest = drawn.leftOut; rest != 0; rest &= rest - 1) {
+              const std::uint32_t bit = rest & (~rest + 1U);
+              const std::string_view name = draw::SvgLeftOutName(static_cast<draw::SvgLeftOut>(bit));
+              if (line.View().size() + 2 + name.size() > core::kMaxTextLength) {
+                stream_.SendText(line.View());
+                line.Clear();
+                line.Text("book: SVG ").Number(pictures.Number(i) + 1U).Text(", continued:");
+              } else if (rest != drawn.leftOut) {
+                line.Text(",");
+              }
+              line.Text(" ").Text(name);
+            }
+          }
           break;
         }
         {
@@ -122,7 +156,7 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
     switch (own.state) {
       case PagePictures::State::kKept:
         if (own.made) {
-          line.Text("made from a ")
+          line.Text(own.fileKind == core::PictureKind::kSvg ? "made from an " : "made from a ")
               .Text(PagePictures::FileNameOf(own.fileKind))
               .Text(" in ")
               .Number(own.makingUs / 1000)

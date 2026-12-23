@@ -213,7 +213,8 @@ class Listener final : public bn::epub::CssHandler {
         } else {
           BN_FUZZ_CHECK(!placed, "a word for a position, for another property");
         }
-        if (declaration.property == CssProperty::kTop || declaration.property == CssProperty::kBottom) {
+        if (declaration.property == CssProperty::kTop || declaration.property == CssProperty::kBottom ||
+            declaration.property == CssProperty::kLeft) {
           BN_FUZZ_CHECK(value.keyword == CssKeyword::kAuto || everywhere, "an offset that is a word other than `auto`");
         }
         const bool cased = value.keyword >= CssKeyword::kCapitalize && value.keyword <= CssKeyword::kLowercase;
@@ -239,7 +240,7 @@ class Listener final : public bn::epub::CssHandler {
         const CssProperty property = declaration.property;
         const bool mayBeBelow = property == CssProperty::kTextIndent || property == CssProperty::kVerticalAlign ||
                                 property == CssProperty::kTop || property == CssProperty::kBottom ||
-                                property == CssProperty::kLetterSpacing ||
+                                property == CssProperty::kLeft || property == CssProperty::kLetterSpacing ||
                                 (property >= CssProperty::kMarginTop && property <= CssProperty::kMarginLeft);
         BN_FUZZ_CHECK(mayBeBelow || value.number >= 0, "a number below zero for a property that cannot be");
         if (property == CssProperty::kBorderTopWidth || property == CssProperty::kBorderBottomWidth) {

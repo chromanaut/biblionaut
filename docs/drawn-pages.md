@@ -32,6 +32,7 @@ The pages:
 | `hamlet-persons` | *Hamlet*: the dramatis personae, its first page | X4, margin 8, ragged, size 30 | Centered lines in italic |
 | `hamlet-table` | *Hamlet*: act I, a page of its first scene | X4, margin 8, ragged, size 30 | A table's rows, with their cells laid out side by side |
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the book's first page | X3, margin 24, justified, size 30 | Cyrillic in a heading, and a line under a link, on the X3's panel with a wider margin |
+| `austen-title-page` | *Pride and Prejudice*: the title page | X4, margin 8, ragged, size 30 | The title and author in an SVG file, drawn once, with the off-page text hidden |
 | `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
 
 The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:

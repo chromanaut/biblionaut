@@ -11,6 +11,7 @@
 #include "bundle_builder.h"
 #include "draw/font.h"
 #include "draw/letter.h"
+#include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
@@ -306,6 +307,49 @@ TEST(BookViewer, KeepsATableRowSideBySideWhenTheDrawnWidthRoundsToTheCellWidth) 
     EXPECT_EQ(lines[1].top, lines[0].top);
     EXPECT_TRUE(fixture.Said("book: picture 1 of 1, 88x352:")) << fixture.AllLines();
   }
+}
+
+TEST(BookViewer, DrawsAnSvgFileInItsLineAndLogsWhatItLeftOut) {
+  Fixture fixture;
+  const std::string_view svg =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'><rect width='60' height='40'/>"
+      "<text x='5' y='20'>Words</text><image width='9' height='9'/></svg>";
+  const std::vector<PictureFile> files = {
+      {.name = "a.svg", .bytes = {svg.begin(), svg.end()}, .kind = bn::epub::MediaType::kSvg}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 60, 40)}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 60x40: made from an SVG, ok, in ", 0), 0U) << said[0];
+  EXPECT_EQ(
+      fixture.LinesThatBegin("book: SVG "),
+      (std::vector<std::string>{"book: SVG 1, 1 shape, 0 strokes; left out, or not drawn as written: text, a picture"}))
+      << fixture.AllLines();
+  EXPECT_FALSE(WhiteBetween(fixture, kMargin, kMargin + 60, kMargin, kMargin + 40));
+}
+
+TEST(BookViewer, ContinuesALongListOfOmissionsWithoutCuttingAName) {
+  Fixture fixture;
+  const std::string_view svg =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'>"
+      "<rect width='60' height='40' fill='url(#paint)' filter='url(#filter)' mask='url(#mask)' clip-path='url(#clip)'/>"
+      "<text>Words</text><image width='9' height='9'/><use href='#missing'/><foreignObject/><animate/><unknown/></svg>";
+  const std::vector<PictureFile> files = {
+      {.name = "a.svg", .bytes = {svg.begin(), svg.end()}, .kind = bn::epub::MediaType::kSvg}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 60, 40)}}};
+  ASSERT_TRUE(
+      bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: SVG "),
+            (std::vector<std::string>{
+                "book: SVG 1, 0 shapes, 0 strokes; left out, or not drawn as written: text, a picture, a use of an "
+                "undefined element, a paint other than an earlier linear gradient, a clip path, a mask",
+                "book: SVG 1, continued: a filter, a foreign object, animation or a script, an unknown element"}))
+      << fixture.AllLines();
 }
 
 TEST(BookViewer, StacksATableRowForAWidePictureEvenWhenItIsOnlyOnePixelHigh) {

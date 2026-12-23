@@ -417,6 +417,24 @@ TEST(StyleStack, UsesTheBooksDisplayWhenItIsOneOfFourValues) {
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 1U);
 }
 
+TEST(StyleStack, HidesOffPageAlternativesAndKeepsOrdinaryOffsets) {
+  EXPECT_EQ(Styles("display",
+                   ".abs {position:absolute} .far {left:-999em} .near {left:-2em} .rel {position:relative} "
+                   ".px {left:-9999px} .rem {left:-100rem} .reset {left:auto !important}",
+                   "<d><p class='abs far'><b/></p><img/><p class='abs near'/><p class='far'/>"
+                   "<p class='rel far'/><p class='abs px'/><p class='abs rem'/><p class='abs far reset'/></d>"),
+            "d\n"
+            " p: display none\n"
+            "  b: display none\n"
+            " img\n"
+            " p: display block\n"
+            " p: display block\n"
+            " p: display block\n"
+            " p: display none\n"
+            " p: display none\n"
+            " p: display block\n");
+}
+
 TEST(StyleStack, HidesAllInsideAHiddenElement) {
   EXPECT_EQ(Styles("", ".n { display: none } b { display: block; font-size: 2em }",
                    "<d><p class='n'><b>x<i/></b></p><p hidden=''><b/></p><p hidden='hidden'/><i><b/></i></d>"),

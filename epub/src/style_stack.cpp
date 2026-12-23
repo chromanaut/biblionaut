@@ -316,6 +316,19 @@ bool IsLength(const CssStyle& style, CssProperty property) noexcept {
   return style.Has(property) && style[property].kind == CssValue::Kind::kLength;
 }
 
+// Books sometimes put a text alternative far to the left of its illustration.
+// Only absolute positioning with an unmistakably off-page offset counts.
+// A negative indent, a relative nudge or a percentage can still be visible.
+bool OffPage(const CssStyle& style) noexcept {
+  if (!Is(style, CssProperty::kPosition, CssKeyword::kAbsolute) || !IsLength(style, CssProperty::kLeft)) {
+    return false;
+  }
+  const CssValue& left = style[CssProperty::kLeft];
+  // CSS lengths are in thousandths of their unit.
+  return ((left.unit == CssUnit::kEm || left.unit == CssUnit::kRem) && left.number <= -100'000) ||
+         (left.unit == CssUnit::kPx && left.number <= -2'048'000);
+}
+
 StyleAlign AsAlign(CssKeyword keyword) noexcept {
   switch (keyword) {
     case CssKeyword::kLeft:
@@ -1029,8 +1042,9 @@ void StyleStack::SetTextOf(const Opening& opening, TextStyle& text) noexcept {
     text.familyFromBook = false;
   }
   SetText(style, before, inLine, depth_ == 0 ? std::uint16_t{1000} : rootSize_, text);
-  for (const CssProperty placing : {CssProperty::kPosition, CssProperty::kTop, CssProperty::kBottom}) {
-    CountInherit(style, placing);  // OffsetOf() reads it as the initial value.
+  for (const CssProperty placing :
+       {CssProperty::kPosition, CssProperty::kTop, CssProperty::kBottom, CssProperty::kLeft}) {
+    CountInherit(style, placing);  // OffPage() and OffsetOf() use the initial value.
   }
   if (asked.Has(kAskXmlLang) || asked.Has(kAskLang)) {
     const std::string_view tag = asked.values[asked.Has(kAskXmlLang) ? kAskXmlLang : kAskLang];
@@ -1337,7 +1351,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     opening.asked = AskedOf(attributes);
     work_ += static_cast<std::uint32_t>(attributes.Count());
   }
-  if (insideNothing || opening.asked.Has(kAskHidden)) {
+  if (insideNothing || opening.asked.Has(kAskHidden) || OffPage(style)) {
     said.display = StyleDisplay::kNone;
   }
   if (said.display == StyleDisplay::kNone) {

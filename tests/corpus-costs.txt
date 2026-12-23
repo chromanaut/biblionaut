@@ -1104,7 +1104,7 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 50: whole
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapters: 51 whole, 0 cut short, 0 refused, 0 no document; 6381 blocks, 2522477 characters, 0 left out; segments of 3288847 bytes.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: 0 blocks begin with a drop cap; the importer took 6332 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: imported: 478 reads of 1910 KB, 985 writes of 3633 KB, 102 syncs.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: memory: the table of rules 4576 (0 rules left out), the names of its sheets 50.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: memory: the table of rules 4582 (0 rules left out), the names of its sheets 50.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 3331072 bytes; records ec7b6124, bundle ce45f99e.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 930 reads of 3714 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: characters: 160 in 7 rows.
@@ -1143,7 +1143,7 @@ standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 10
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapters: 11 whole, 0 cut short, 0 refused, 0 no document; 1656 blocks, 127202 characters, 0 left out; segments of 298208 bytes.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: 0 blocks begin with a drop cap; the importer took 1046 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: imported: 72 reads of 288 KB, 101 writes of 338 KB, 22 syncs.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: memory: the table of rules 3952 (0 rules left out), the names of its sheets 50.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: memory: the table of rules 3958 (0 rules left out), the names of its sheets 50.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 317440 bytes; records 8ee980b6, bundle a897327a.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 108 reads of 428 KB.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: characters: 88 in 4 rows.
@@ -1204,7 +1204,7 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 32: whole, 7 block
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapters: 33 whole, 0 cut short, 0 refused, 0 no document; 513 blocks, 200371 characters, 0 left out; segments of 257227 bytes.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: 0 blocks begin with a drop cap; the importer took 1440 steps; 13 pictures, 0 of them none of the book's, 13 standing by themselves; 13 sizes read.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: imported: 203 reads of 810 KB, 147 writes of 391 KB, 66 syncs.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: memory: the table of rules 3376 (0 rules left out), the names of its sheets 50.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: memory: the table of rules 3382 (0 rules left out), the names of its sheets 50.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 281600 bytes; records 9c057a31, bundle 727fa712.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 143 reads of 570 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: characters: 84 in 4 rows.
@@ -1377,7 +1377,7 @@ standard-ebooks/herman-melville_moby-dick.epub: import: chapter 144: whole, 7 bl
 standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1525933 bytes.
 standard-ebooks/herman-melville_moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 6339 steps; 4 pictures, 0 of them none of the book's, 3 standing by themselves; 4 sizes read.
 standard-ebooks/herman-melville_moby-dick.epub: import: imported: 972 reads of 3886 KB, 979 writes of 3083 KB, 290 syncs.
-standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4933 (0 rules left out), the names of its sheets 50.
+standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4939 (0 rules left out), the names of its sheets 50.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1609216 bytes; records 47929c4e, bundle ce897869.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 709 reads of 2834 KB.
 standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 rows.
@@ -1470,7 +1470,7 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 64: whole,
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapters: 65 whole, 0 cut short, 0 refused, 0 no document; 2131 blocks, 696070 characters, 0 left out; segments of 892383 bytes.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: 0 blocks begin with a drop cap; the importer took 3066 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: imported: 396 reads of 1580 KB, 443 writes of 1408 KB, 130 syncs.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: memory: the table of rules 3349 (0 rules left out), the names of its sheets 50.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: memory: the table of rules 3355 (0 rules left out), the names of its sheets 50.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 933888 bytes; records ecc542d6, bundle d02d7ecd.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 369 reads of 1476 KB.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: characters: 83 in 3 rows.
@@ -1495,8 +1495,8 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1192724 st
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: bundle: 65 documents, 3 pictures, 65 entries of the contents; package dc54e854, directory 9d680eae.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: opened: 4 reads of 16 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: made: 7 reads of 28 KB, 7 writes of 28 KB, 1 sync; 3 of its pictures in the book, found in 1 pass.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 0: whole, 3 blocks, 35 characters, 439 bytes, 0 left out, directory b4418ac1; 0 dropped, 48 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 1: whole, 6 blocks, 1198 characters, 1980 bytes, 0 left out, directory b6798783; 0 dropped, 41 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 0: whole, 1 block, 1 character, 162 bytes, 0 left out, directory e7291348; 0 dropped, 44 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 1: whole, 5 blocks, 1191 characters, 1888 bytes, 0 left out, directory d2067560; 0 dropped, 41 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 2: whole, 35 blocks, 4544 characters, 7641 bytes, 0 left out, directory a8cb3d33; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 3: whole, 29 blocks, 4392 characters, 7057 bytes, 0 left out, directory 2b59cddc; 0 dropped, 44 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 4: whole, 21 blocks, 9637 characters, 11614 bytes, 0 left out, directory e4471efc; 0 dropped, 44 steps.
@@ -1558,32 +1558,32 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 5
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 60: whole, 51 blocks, 13727 characters, 18183 bytes, 0 left out, directory 4282454c; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 61: whole, 31 blocks, 8772 characters, 11790 bytes, 0 left out, directory 6d91cc0d; 0 dropped, 45 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 62: whole, 16 blocks, 7081 characters, 8672 bytes, 0 left out, directory c8f1f5e3; 0 dropped, 41 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 63: whole, 7 blocks, 1100 characters, 2632 bytes, 0 left out, directory 0b350eb8; 0 dropped, 48 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 63: whole, 6 blocks, 1092 characters, 2539 bytes, 0 left out, directory 64232c0b; 0 dropped, 48 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 64: whole, 7 blocks, 2075 characters, 2832 bytes, 0 left out, directory 8dbafab6; 0 dropped, 36 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapters: 65 whole, 0 cut short, 0 refused, 0 no document; 2135 blocks, 695975 characters, 0 left out; segments of 891067 bytes.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: 0 blocks begin with a drop cap; the importer took 3065 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapters: 65 whole, 0 cut short, 0 refused, 0 no document; 2131 blocks, 695926 characters, 0 left out; segments of 890605 bytes.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: 0 blocks begin with a drop cap; the importer took 3061 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: imported: 418 reads of 1672 KB, 444 writes of 1405 KB, 130 syncs.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: memory: the table of rules 2418 (0 rules left out), the names of its sheets 50.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 931328 bytes; records 343afc2f, bundle 9755537f.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 365 reads of 1455 KB.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: memory: the table of rules 2424 (0 rules left out), the names of its sheets 50.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 930816 bytes; records f0424a0e, bundle ed30d0c6.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 365 reads of 1454 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: characters: 85 in 3 rows.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: 65 chapters of 65 documents, 2135 blocks, 695975 characters.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: 65 chapters of 65 documents, 2131 blocks, 695926 characters.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: opened: 6 reads; its chapters: 131 reads.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 401 pages, 13421 lines, 0 cut short, 38 lines at the most; checksum 666b4c54.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 405 reads of 1615 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 2471 blocks set, 0 heads read, 65 found by the index, 336 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 942892 characters set for 687427 shown, 781130 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 943933 steps, 12737 calls of the reader and 931196 of the setter, 17647 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 401 pages, 14401 lines, 0 cut short, 38 lines at the most; checksum 29c198bc.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1717 reads of 6860 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 5017 blocks set, 2227 heads read, 70 found by the index, 4941 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1937135 characters set for 737634 shown, 1604694 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1941386 steps, 28136 calls of the reader and 1913246 of the setter, 36271 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 401 pages, 13421 lines, 0 cut short, 38 lines at the most; checksum 666b4c54.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1184 reads of 4728 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 2872 blocks set, 336 heads read, 401 found by the index, 737 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1190755 characters set for 687427 shown, 986112 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1193229 steps, 15981 calls of the reader and 1177248 of the setter, 21973 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 400 pages, 13417 lines, 0 cut short, 38 lines at the most; checksum 25de28fd.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 405 reads of 1614 KB.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 2466 blocks set, 0 heads read, 65 found by the index, 335 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 942636 characters set for 687378 shown, 780914 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 943628 steps, 12699 calls of the reader and 930929 of the setter, 17637 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 400 pages, 14382 lines, 0 cut short, 38 lines at the most; checksum 43b891ee.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1717 reads of 6859 KB.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 5003 blocks set, 2223 heads read, 70 found by the index, 4929 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1936003 characters set for 736960 shown, 1603741 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1940165 steps, 28055 calls of the reader and 1912107 of the setter, 36235 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 400 pages, 13417 lines, 0 cut short, 38 lines at the most; checksum 25de28fd.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1182 reads of 4719 KB.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 2866 blocks set, 335 heads read, 400 found by the index, 735 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1190261 characters set for 687378 shown, 985696 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1192668 steps, 15919 calls of the reader and 1176746 of the setter, 21957 lines taken in.
 
 standard-ebooks/william-shakespeare_hamlet.epub: import: bundle: 12 documents, 5 pictures, 32 entries of the contents; package 955081d6, directory b89e3bcf.
 standard-ebooks/william-shakespeare_hamlet.epub: import: opened: 2 reads of 7 KB.
@@ -1603,7 +1603,7 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 11: whole, 7 bl
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 4735 blocks, 176945 characters, 0 left out; segments of 610092 bytes.
 standard-ebooks/william-shakespeare_hamlet.epub: import: 0 blocks begin with a drop cap; the importer took 1962 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/william-shakespeare_hamlet.epub: import: imported: 82 reads of 327 KB, 180 writes of 647 KB, 24 syncs.
-standard-ebooks/william-shakespeare_hamlet.epub: import: memory: the table of rules 4266 (0 rules left out), the names of its sheets 50.
+standard-ebooks/william-shakespeare_hamlet.epub: import: memory: the table of rules 4272 (0 rules left out), the names of its sheets 50.
 standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 629760 bytes; records 0a67b3a2, bundle beb26049.
 standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 184 reads of 734 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: import: characters: 79 in 4 rows.

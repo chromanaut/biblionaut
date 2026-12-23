@@ -8,14 +8,17 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include "core/block_file.h"
 #include "core/byte_store.h"
 #include "core/clock.h"
 #include "core/picture_size.h"
 #include "core/storage.h"
+#include "draw/drawing_maker.h"
 #include "draw/picture_cache.h"
 #include "draw/picture_maker.h"
+#include "draw/spool.h"
 #include "epub/bundle.h"
 #include "epub/zip.h"
 #include "reader/glyph_panel.h"
@@ -79,6 +82,15 @@ namespace bn::reader {
 // cache knows the picture by that checksum, so a picture stored from damaged
 // bytes would otherwise serve a sound copy of the same EPUB as well.
 //
+// An SVG drawing is made by draw::DrawingMaker, which works in the picture
+// maker's memory and place: PagePictures holds one of the two at a time. It
+// renders a small drawing in memory. It records a larger one in the file for
+// a progressive JPEG's copy, reading the drawing's entry once, and draws the
+// picture from the recording. It reads the entry to its end before it makes
+// a row. PagePictures does not make a drawing fitted to a box (AddFitted()):
+// a cover that is a drawing usually holds its picture as an `image`, which the
+// renderer leaves out.
+//
 // PagePictures reads a picture's rows from the cache in order. Where the
 // glyph panel moves from one picture to another and back, as it does for
 // pictures that stand side by side, PagePictures continues the picture's
@@ -89,9 +101,9 @@ namespace bn::reader {
 // Memory. Reading a page's pictures from the cache uses about 4.5 KB, and
 // making one that the cache does not have about 106 KB more: the EPUB's
 // 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
-// also holds a GIF's decoding tables), 16 KB or more for the rows of a
-// picture as it is read (RowBytesFor()), the picture maker's 13.6 KB, and the
-// scaler's and the ditherer's rows. PagePictures allocates these on demand
+// also holds a GIF's decoding tables, or what a drawing defines), 16 KB or
+// more for the rows of a picture as it is read (RowBytesFor()), the picture
+// maker's 13.6 KB, and the scaler's and the ditherer's rows. PagePictures allocates these on demand
 // in the supplied workspace or on the heap.
 //
 // Nothing here waits. The caller begins making the page's pictures
@@ -99,8 +111,8 @@ namespace bn::reader {
 // look for the EPUB (a file's size, opening it as a ZIP file, or one read
 // of its directory), a record read from the bundle, a look in the cache,
 // one read of up to 4 KB of a progressive JPEG from the EPUB with at most
-// one write of 4 KB to its copy, a step of the picture maker together with
-// storing the rows it makes, or the read of one row of an own picture from
+// one write of 4 KB to its copy, a step of the picture maker or the drawing
+// maker together with storing the rows it makes, or the read of one row of an own picture from
 // the cache into its bytes.
 //
 // One task uses it.
@@ -117,10 +129,11 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // It is enough for a 4:2:0 JPEG twice as wide as the page. A wider one is
   // at least as wide as the page at half its size, so the maker reads no
   // 4:2:0 JPEG smaller than the page shows it. Such a JPEG is read in rows of
-  // units of 16 by 16 pixels.
+  // units of 16 by 16 pixels. It is also enough for a drawing as large as the
+  // page (draw::DrawingMaker::RowBytesFor()).
   static constexpr std::size_t RowBytesFor(std::uint16_t pageWidth) noexcept {
     const std::size_t units = ((std::size_t{pageWidth} * 2) + 15) / 16;
-    return std::max<std::size_t>(units * 256, kLeastRowBytes);
+    return std::max({units * 256, kLeastRowBytes, draw::DrawingMaker::RowBytesFor(pageWidth)});
   }
   // The largest progressive JPEG, as a file, that PagePictures copies out of
   // the EPUB to read by every scan.
@@ -140,6 +153,19 @@ class PagePictures final : public GlyphPanel::PictureRows {
     kKept,      // The cache has it: found there, or made just now.
     kNotShown,  // It cannot be shown: Note() returns why.
   };
+
+  // What the renderer did with a drawing: how many shapes it filled and
+  // stroked, and a bit of draw::SvgLeftOut for each kind of content that it did
+  // not draw as written.
+  struct Drawn {
+    std::uint32_t shapes = 0;
+    std::uint32_t strokes = 0;
+    std::uint32_t leftOut = 0;
+  };
+
+  // The object that makes the current picture: one for a PNG, a JPEG or a GIF,
+  // and one for a drawing. They work in the same memory.
+  using Maker = std::variant<draw::PictureMaker, draw::DrawingMaker>;
 
   // One of the page's own pictures: its number in the book, its size, where
   // its bytes begin among the page's own bytes, what happened to it, why it is
@@ -163,6 +189,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   PagePictures(core::Storage& storage, core::Clock& clock, std::string_view cacheFolder, std::uint32_t levels,
                std::uint16_t pageWidth, ReaderWorkspace* workspace = nullptr) noexcept;
   static constexpr std::size_t kGatherBytes = 4096;
+  // Recording a drawing can fill at most one gather buffer per step.
+  static_assert(kGatherBytes % draw::SpoolWriter::kChunkBytes == 0);
+  static_assert(draw::DrawingMaker::kChunksPerStep * draw::SpoolWriter::kChunkBytes <= kGatherBytes);
   static constexpr std::size_t kBlockBytes = 4096;
 
   PagePictures(const PagePictures&) = delete;
@@ -193,7 +222,8 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // or enlarged until it is as wide or as tall as the box. PagePictures reads
   // the picture's size from its file in the EPUB, so it opens the EPUB even
   // where the cache has the picture at that size; Width() and Height() return
-  // the size once the picture is made. Returns kNone as Add() does.
+  // the size once the picture is made. It does not show a drawing. Returns
+  // kNone as Add() does.
   std::uint32_t AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   // Adds picture `number` of the book to the page as one of its own pictures,
   // `width` by `height`, which PagePictures makes in `own`, the page's own
@@ -228,8 +258,8 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // For picture `index`: its number in the book, what happened to it, why
   // it is not shown if it is not, whether it was made just now (and not
   // found in the cache), the size at which it was read, its kind of file
-  // ("JPEG", "PNG" or "GIF") and of picture ("4:2:0", "palette", "89a"),
-  // and how long making it took and on what. For a progressive JPEG that
+  // ("JPEG", "PNG", "GIF" or "SVG") and of picture ("4:2:0", "palette",
+  // "89a"), and how long making it took and on what. For a progressive JPEG that
   // PagePictures copied out of the EPUB: that it did, how long the copy
   // took, how many scans the picture maker decoded, and how many scans that
   // hold Y it left out for lack of room.
@@ -249,6 +279,8 @@ class PagePictures final : public GlyphPanel::PictureRows {
         return "JPEG";
       case core::PictureKind::kGif:
         return "GIF";
+      case core::PictureKind::kSvg:
+        return "SVG";
       default:
         return "PNG";
     }
@@ -261,6 +293,11 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint64_t CopyingUs(std::uint32_t index) const noexcept { return pictures_[index].copyingUs; }
   std::uint32_t Scans(std::uint32_t index) const noexcept { return pictures_[index].scans; }
   std::uint32_t ScansLeftOut(std::uint32_t index) const noexcept { return pictures_[index].scansLeftOut; }
+  // Whether it is a drawing, and what the renderer did with one made just now.
+  // Timing() returns the time spent drawing as the time spent scaling, since a
+  // drawing is not scaled.
+  bool IsDrawing(std::uint32_t index) const noexcept { return pictures_[index].fileKind == core::PictureKind::kSvg; }
+  const Drawn& Drawing(std::uint32_t index) const noexcept { return pictures_[index].drawn; }
 
   // Whether the book's EPUB has been found, and its path; or why it was
   // not, once it has been looked for.
@@ -289,6 +326,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
     kHeader,   // Reading its header.
     kCopy,     // Copying a progressive JPEG out of the EPUB into a file of its own.
     kRows,     // Making its rows and storing them.
+    kDrawing,  // Making a drawing, and storing its rows.
     kCheck,    // Reading the rest of its entry in the EPUB, whose checksum the picture is stored on.
     kOwnRows,  // Reading one of the page's own pictures from the cache into its bytes.
   };
@@ -316,6 +354,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint64_t copyingUs = 0;
     std::uint32_t scans = 0;
     std::uint32_t scansLeftOut = 0;
+    Drawn drawn;
     // Where the read of its rows stood when the glyph panel moved on to
     // another picture, if it did.
     std::optional<draw::PictureCache::Mark> mark;
@@ -331,10 +370,30 @@ class PagePictures final : public GlyphPanel::PictureRows {
     PagePictures& owner_;
   };
 
+  // Keeps a drawing's recording in the file for scans. It gathers what it
+  // writes in the memory where the cache gathers sectors, which the cache
+  // needs only once the drawing's first row arrives.
+  class Recording final : public draw::SpoolStore {
+   public:
+    explicit Recording(PagePictures& owner) noexcept : owner_(owner) {}
+    [[nodiscard]] bool Append(std::span<const std::uint8_t> bytes) noexcept override;
+    [[nodiscard]] bool ReadAt(std::uint32_t offset, std::span<std::uint8_t> bytes) noexcept override;
+    // Writes what is gathered.
+    [[nodiscard]] bool Flush() noexcept;
+
+   private:
+    PagePictures& owner_;
+  };
+
   // Allocates the memory for reading from the cache, and for making a
   // picture: true if the memory is allocated.
   bool ReadingMemory() noexcept;
   bool MakingMemory() noexcept;
+  // The maker of PNGs, JPEGs and GIFs, and the maker of drawings: each takes
+  // the other's place.
+  draw::PictureMaker::Memory PictureMemory() const noexcept;
+  draw::PictureMaker& Pictures() noexcept;
+  draw::DrawingMaker& Drawings() noexcept;
   // One step of looking for the EPUB.
   void LookStep() noexcept;
   // Finishes the current picture: stored, or not shown for `why`.
@@ -345,9 +404,12 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // Sets a fitted picture's size, and its key's, from its own size `width`
   // by `height`, within the box that its size holds until then.
   static void Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept;
-  // Begins copying the current picture's entry into the file for scans.
-  // False if it cannot.
-  bool BeginCopy() noexcept;
+  // Opens the file for scans, empty. False if it cannot.
+  bool OpenScans() noexcept;
+  // Begins making the current picture, a drawing whose entry is open; and
+  // records how making it ended, and stores it if it is finished.
+  void BeginDrawing() noexcept;
+  void DrawingMade() noexcept;
   // One step of that copy, which begins the picture's rows when the copy is
   // finished or the file could not be written.
   void CopyStep() noexcept;
@@ -385,8 +447,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint16_t pageWidth_;
   ReaderWorkspace* workspace_;
   draw::PictureCache cache_;
-  // The file that holds a copy of the progressive JPEG being made, while it
-  // is open, and how much of the copy is written and how much waits in memory.
+  // The file that holds a copy of the progressive JPEG being made, or the
+  // recording of the drawing being made, while it is open, and how much of it
+  // is written and how much waits in memory.
   // Keep the path in this allocation so a failed startup can retry on the heap.
   static constexpr std::string_view kScansSuffix = "/scans.tmp";
   std::array<char, draw::PictureCache::kLongestFolder + kScansSuffix.size()> scansPathBytes_{};
@@ -445,8 +508,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   WorkspacePtr<epub::ZipArchive> archive_;
   WorkspacePtr<epub::ZipDirectorySum> sum_;
   WorkspacePtr<epub::ZipEntryReader> entry_;
-  WorkspacePtr<draw::PictureMaker> maker_;
+  WorkspacePtr<Maker> maker_;
   Kept keptSink_;
+  Recording recording_;
 };
 
 }  // namespace bn::reader

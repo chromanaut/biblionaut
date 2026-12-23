@@ -43,8 +43,12 @@ Between Measure(Point from, Point to) noexcept {
 
 }  // namespace
 
-void Stroker::Begin(PathSink& out, const StrokeStyle& style) noexcept {
+void Stroker::Begin(PathSink& out, const StrokeStyle& style, Progress* progress) noexcept {
   *this = Stroker();
+  progress_ = progress;
+  if (progress_) {
+    *progress_ = {};
+  }
   out_ = &out;
   style_ = style;
   style_.miterLimit = std::clamp<Fixed>(style.miterLimit, kFixedOne, kLongestMiter);
@@ -93,7 +97,15 @@ void Stroker::Close() noexcept {
   partHasSegment_ = true;
   if (current_ != partStart_) {
     Segment(partStart_);
+    if (progress_ && progress_->length != 0) {
+      progress_->closing = true;
+      return;
+    }
   }
+  EndClosedPart();
+}
+
+void Stroker::EndClosedPart() noexcept {
   if (inPiece_ && pieceFromStart_) {
     // A subpath drawn whole from its start, or a dash that covers all of it,
     // has a corner there, not ends.
@@ -160,13 +172,36 @@ void Stroker::Segment(Point to) noexcept {
     return;
   }
   segmentWay_ = way;
-  // Along the line, the pattern's dashes and gaps begin and end.
+  Progress local;
+  Progress& part = progress_ ? *progress_ : local;
+  part = {.from = current_, .to = to, .length = between.length};
+  do {
+    DashStep(part);
+  } while (!progress_ && part.length != 0);
+}
+
+bool Stroker::Continue() noexcept {
+  if (!progress_ || progress_->length == 0) {
+    return false;
+  }
+  DashStep(*progress_);
+  if (progress_->length == 0 && progress_->closing) {
+    EndClosedPart();
+  }
+  return true;
+}
+
+void Stroker::DashStep(Progress& part) noexcept {
+  // Keep the original start and direction across pauses. Recomputing them
+  // from a rounded dash end would move later dashes.
+  const Way& way = segmentWay_;
   const auto along = [this, &way](std::int64_t distance) noexcept {
     return Point{.x = Clamp32(current_.x + ShiftDown(way.x * distance, kWayBits), clamped_),
                  .y = Clamp32(current_.y + ShiftDown(way.y * distance, kWayBits), clamped_)};
   };
-  std::int64_t at = 0;
-  Point from = current_;
+  auto& at = part.at;
+  Point& from = part.from;
+  const Point to = part.to;
   while (true) {
     if (dashLeft_ == 0) {
       // A dash or a gap ends here, and the next begins.
@@ -183,29 +218,31 @@ void Stroker::Segment(Point to) noexcept {
           dashed_ = false;
           PieceBegin(from);
           if (from != to) {
-            PieceLine(from, to, way, between.length - at);
+            PieceLine(from, to, way, part.length - at);
           }
           current_ = to;
+          part.length = 0;
           return;
         }
         ++dashesBegun_;
         PieceBegin(from);
       }
-      continue;
+      return;
     }
-    if (at == between.length) {
+    if (at == part.length) {
       break;
     }
-    const std::int64_t take = std::min(dashLeft_, between.length - at);
+    const std::int64_t take = std::min(dashLeft_, part.length - at);
     at += take;
     dashLeft_ -= take;
-    const Point here = at == between.length ? to : along(at);
+    const Point here = at == part.length ? to : along(at);
     if (dashOn_ && here != from) {
       PieceLine(from, here, way, take);
     }
     from = here;
   }
   current_ = to;
+  part.length = 0;
 }
 
 void Stroker::PieceBegin(Point at) noexcept {

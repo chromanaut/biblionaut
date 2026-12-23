@@ -8,7 +8,7 @@ So do these other pieces:
 - the pager, which receives a chapter's bytes from the card;
 - `epub::PlaceFile`, which reads the file that stores a book's place, since the card can hold anything in that file;
 - `reader::SettingsFile`, which reads the file that keeps the reader's settings, for the same reason;
-- each reader of a drawing;
+- each reader of a drawing, and the drawing maker, which combines them with the drawing spool and the ditherer;
 - the readers of PNG and JPEG pictures, the scaler, and the picture maker, which combines them with the ditherer;
 - `draw::FontImage`, which reads the fonts image, since the partition can hold anything in its place.
 
@@ -625,6 +625,19 @@ For each target, the list below names the code that reads its input, and then wh
   The limit is there because a GIF of a few hundred bytes can claim a screen thousands of pixels wide and tens of thousands high, and its reader produces every row of it.
   A GIF's image can also be far wider than its screen, and decoding a pixel costs far more than producing a white one.
   So for an image of more than 500,000 pixels to decode, the target takes no more steps than the GIF reader needs to decode that many, at 1,024 pixels a step.
+
+- `drawing_maker` feeds its input to `draw::DrawingMaker`, which makes the drawing at a size from 0 to 160 pixels in each direction.
+  The input chooses the number of gray levels, how much of the file the maker reads at a time, how much memory a band has, and whether the store of the recording fails.
+
+  The maker rejects a picture that it cannot make, and reads nothing for it.
+  No step reads the source more than once, produces more than one row or appends more than eight chunks to the recording.
+  No row comes before the source's end.
+  If the store refuses a chunk, the maker reports a store failure.
+  The maker never runs out of room for a picture that it began, and it stops at a drawing as too large only once the recording holds 2 MB.
+  The rows arrive in order, each as wide as the picture, and every pixel is the gray of one of the levels.
+  A finished picture has every row, and an unfinished one reports why.
+  The pixels are those of the same drawing rendered in one strip and dithered, whether the maker rendered the drawing whole or recorded it.
+  The target abandons a picture once the renderer has drawn 100,000 lines of it.
 
 - `font` feeds its input to `draw::FontImage` and `draw::Face`.
   The target opens an image twice and examines its first twelve faces and its last.

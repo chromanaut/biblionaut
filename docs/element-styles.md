@@ -19,6 +19,9 @@ It decides which elements' text goes into which paragraph, and the space between
   The book's `display` decides when its value is `block`, `inline`, `list-item` or `none`.
   Otherwise the element type decides, as HTML's user-agent style sheet lists it.
   `inline-block` changes nothing, and `initial` means inline, which is the property's initial value.
+  The stack also hides an absolutely positioned element whose `left` offset is at or beyond 100 em, 100 rem or 2,048 CSS pixels to the left.
+  Some books put fallback text there so it does not repeat the title and author in an illustration.
+  Smaller offsets, percentages and relative positioning do not trigger this rule.
   An element with the `hidden` attribute is `display: none`, and so is everything inside an element that is `display: none`.
   `head`, `script`, `style` and similar elements that HTML does not display are `display: none` too.
   Mathematics (`math`) and ruby annotations (`rt`) are `display: none` as well, because a page of text cannot show them, and the stack counts each one.
@@ -90,7 +93,7 @@ It decides which elements' text goes into which paragraph, and the space between
   A `::before` or an `::after` generates only quotation marks, never text, a counter or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
   So a `q` for which a book declares its own marks as a string (`q::before { content: "\00AB" }`) shows the marks of its language instead.
 - **`inherit`** uses the parent's value for the properties that are inherited.
-  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top` and `bottom`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
+  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top`, `bottom` and `left`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**

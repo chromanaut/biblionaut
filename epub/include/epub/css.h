@@ -111,6 +111,7 @@ enum class CssProperty : std::uint8_t {
   kPosition,
   kTop,
   kBottom,
+  kLeft,  // A large negative offset can place fallback text off the page.
   // How the element's letters are cased: none, capitalize, uppercase or
   // lowercase. CssReader drops full-width, full-size-kana and math-auto,
   // which change the width of characters, not their case, and drops a value

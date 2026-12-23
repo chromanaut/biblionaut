@@ -1,8 +1,9 @@
 #include "draw/flatten.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
+#include <span>
+#include <tuple>
 
 namespace bn::draw {
 
@@ -25,21 +26,6 @@ Point Middle(Point a, Point b) noexcept {
   return {.x = static_cast<Fixed>(ShiftDown(std::int64_t{a.x} + b.x, 1)),
           .y = static_cast<Fixed>(ShiftDown(std::int64_t{a.y} + b.y, 1))};
 }
-
-struct Cubic {
-  Point p0;
-  Point p1;
-  Point p2;
-  Point p3;
-  std::uint8_t depth = 0;
-};
-
-struct Quad {
-  Point p0;
-  Point p1;
-  Point p2;
-  std::uint8_t depth = 0;
-};
 
 // Whether a curve stays within the tolerance of the straight line between its
 // ends. A curve is never further from that line than a quarter of how far its
@@ -239,26 +225,65 @@ bool PathFlattener::Outside(Point a, Point b, Point c, Point d) const noexcept {
 // flattener always examines the first half of a piece before the second.
 
 void PathFlattener::QuadTo(Point control, Point to) noexcept {
+  Curve curve;
+  BeginQuad(curve, control, to);
+  while (curve.count > 0) {
+    CurveStep(curve);
+  }
+}
+
+void PathFlattener::CubicTo(Point control1, Point control2, Point to) noexcept {
+  Curve curve;
+  BeginCubic(curve, control1, control2, to);
+  while (curve.count > 0) {
+    CurveStep(curve);
+  }
+}
+
+void PathFlattener::BeginQuad(Curve& curve, Point control, Point to) noexcept {
   Bound(control);
   Bound(to);
   const Point pull = InPixels(control);
   const Point end = InPixels(to);
+  current_ = to;
   if (Outside(currentPixels_, pull, end, end)) {
     Line(end);
-    current_ = to;
     return;
   }
-  std::array<Quad, kDeepest + 1> waiting;
-  std::size_t count = 1;
-  waiting[0] = {.p0 = currentPixels_, .p1 = pull, .p2 = end, .depth = 0};
-  while (count > 0) {
-    --count;
-    const Quad piece = waiting[count];
+  curve.cubic = false;
+  curve.count = 1;
+  curve.waiting[0] = {.p0 = currentPixels_, .p1 = pull, .p2 = end};
+}
+
+void PathFlattener::BeginCubic(Curve& curve, Point control1, Point control2, Point to) noexcept {
+  Bound(control1);
+  Bound(control2);
+  Bound(to);
+  const Point pull1 = InPixels(control1);
+  const Point pull2 = InPixels(control2);
+  const Point end = InPixels(to);
+  current_ = to;
+  if (Outside(currentPixels_, pull1, pull2, end)) {
+    Line(end);
+    return;
+  }
+  curve.cubic = true;
+  curve.count = 1;
+  curve.waiting[0] = {.p0 = currentPixels_, .p1 = pull1, .p2 = pull2, .p3 = end};
+}
+
+void PathFlattener::CurveStep(Curve& curve) noexcept {
+  // Each halving leaves one more half waiting.
+  static_assert(std::tuple_size_v<decltype(Curve::waiting)> == std::size_t{kDeepest} + 1);
+  auto& waiting = curve.waiting;
+  auto& count = curve.count;
+  const Curve::Piece piece = waiting[--count];
+  if (!curve.cubic) {
     const std::int64_t x = std::int64_t{piece.p0.x} - (2 * std::int64_t{piece.p1.x}) + piece.p2.x;
     const std::int64_t y = std::int64_t{piece.p0.y} - (2 * std::int64_t{piece.p1.y}) + piece.p2.y;
     if (piece.depth >= kDeepest || Within(x, y, 0, 0, flatness_)) {
       Line(piece.p2);
-      continue;
+      return;
     }
     const Point a = Middle(piece.p0, piece.p1);
     const Point b = Middle(piece.p1, piece.p2);
@@ -267,35 +292,14 @@ void PathFlattener::QuadTo(Point control, Point to) noexcept {
     waiting[count] = {.p0 = middle, .p1 = b, .p2 = piece.p2, .depth = depth};
     waiting[count + 1] = {.p0 = piece.p0, .p1 = a, .p2 = middle, .depth = depth};
     count += 2;
-  }
-  current_ = to;
-}
-
-void PathFlattener::CubicTo(Point control1, Point control2, Point to) noexcept {
-  Bound(control1);
-  Bound(control2);
-  Bound(to);
-  const Point pull1 = InPixels(control1);
-  const Point pull2 = InPixels(control2);
-  const Point end = InPixels(to);
-  if (Outside(currentPixels_, pull1, pull2, end)) {
-    Line(end);
-    current_ = to;
-    return;
-  }
-  std::array<Cubic, kDeepest + 1> waiting;
-  std::size_t count = 1;
-  waiting[0] = {.p0 = currentPixels_, .p1 = pull1, .p2 = pull2, .p3 = end, .depth = 0};
-  while (count > 0) {
-    --count;
-    const Cubic piece = waiting[count];
+  } else {
     const std::int64_t x1 = (3 * std::int64_t{piece.p1.x}) - (2 * std::int64_t{piece.p0.x}) - piece.p3.x;
     const std::int64_t y1 = (3 * std::int64_t{piece.p1.y}) - (2 * std::int64_t{piece.p0.y}) - piece.p3.y;
     const std::int64_t x2 = (3 * std::int64_t{piece.p2.x}) - (2 * std::int64_t{piece.p3.x}) - piece.p0.x;
     const std::int64_t y2 = (3 * std::int64_t{piece.p2.y}) - (2 * std::int64_t{piece.p3.y}) - piece.p0.y;
     if (piece.depth >= kDeepest || Within(x1, y1, x2, y2, flatness_)) {
       Line(piece.p3);
-      continue;
+      return;
     }
     const Point a = Middle(piece.p0, piece.p1);
     const Point b = Middle(piece.p1, piece.p2);
@@ -308,7 +312,87 @@ void PathFlattener::CubicTo(Point control1, Point control2, Point to) noexcept {
     waiting[count + 1] = {.p0 = piece.p0, .p1 = a, .p2 = d, .p3 = middle, .depth = depth};
     count += 2;
   }
-  current_ = to;
+}
+
+void PathFlattener::Steps::Reset() noexcept {
+  count_ = 0;
+  reversed_ = false;
+  overflow_ = false;
+  curve_.count = 0;
+}
+
+void PathFlattener::Steps::Push(const Command& command) noexcept {
+  if (count_ < commands_.size()) {
+    commands_[count_++] = command;
+  } else {
+    overflow_ = true;
+  }
+}
+
+void PathFlattener::Steps::MoveTo(Point to) noexcept { Push({.kind = Kind::kMove, .to = to}); }
+void PathFlattener::Steps::LineTo(Point to) noexcept { Push({.kind = Kind::kLine, .to = to}); }
+void PathFlattener::Steps::Close() noexcept { Push({.kind = Kind::kClose}); }
+
+void PathFlattener::Steps::QuadTo(Point control, Point to) noexcept {
+  Push({.kind = Kind::kQuad, .a = control, .to = to});
+}
+
+void PathFlattener::Steps::CubicTo(Point control1, Point control2, Point to) noexcept {
+  Push({.kind = Kind::kCubic, .a = control1, .b = control2, .to = to});
+}
+
+void PathFlattener::Steps::ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep,
+                                 Point to) noexcept {
+  Push({.kind = Kind::kArc,
+        .large = largeArc,
+        .sweep = sweep,
+        .a = {.x = radiusX, .y = radiusY},
+        .to = to,
+        .turn = turn});
+}
+
+bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
+  if (curve_.count != 0) {
+    out.CurveStep(curve_);
+    return true;
+  }
+  if (count_ == 0) {
+    reversed_ = false;
+    return false;
+  }
+  // Consume commands off the back so an arc can put its cubics there.
+  const auto commands = std::span(commands_).first(count_);
+  if (!reversed_) {
+    std::reverse(commands.begin(), commands.end());
+    reversed_ = true;
+  }
+  const Command command = commands.back();
+  --count_;
+  switch (command.kind) {
+    case Kind::kMove:
+      out.MoveTo(command.to);
+      break;
+    case Kind::kLine:
+      out.LineTo(command.to);
+      break;
+    case Kind::kClose:
+      out.Close();
+      break;
+    case Kind::kQuad:
+      out.BeginQuad(curve_, command.a, command.to);
+      break;
+    case Kind::kCubic:
+      out.BeginCubic(curve_, command.a, command.b, command.to);
+      break;
+    case Kind::kArc: {
+      const auto before = count_;
+      out.Arc(*this, command.a.x, command.a.y, command.turn, command.large, command.sweep, command.to);
+      const auto added = std::span(commands_).subspan(before, count_ - before);
+      std::reverse(added.begin(), added.end());
+      break;
+    }
+  }
+  return true;
 }
 
 // `halfX` and `halfY` are half the vector between an arc's two ends, along the
@@ -340,6 +424,11 @@ bool PathFlattener::NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixe
 // handles radii too short to reach, by the method in the SVG specification's
 // notes on implementing arcs, carried out here in integers.
 void PathFlattener::ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept {
+  Arc(*this, radiusX, radiusY, turn, largeArc, sweep, to);
+}
+
+void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep,
+                        Point to) noexcept {
   // Only the arc's ends count toward the bounds, so the bounds fall short of an
   // arc that bulges past them. The renderer draws its ellipses as quarter arcs,
   // whose ends are their furthest points.
@@ -459,7 +548,7 @@ void PathFlattener::ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeAr
     const Point control1 = ellipse.At(at.cos - InUnits(handle * at.sin), at.sin + InUnits(handle * at.cos), clamped_);
     const Point control2 =
         ellipse.At(next.cos + InUnits(handle * next.sin), next.sin - InUnits(handle * next.cos), clamped_);
-    CubicTo(control1, control2, piece == pieces ? to : ellipse.At(next.cos, next.sin, clamped_));
+    curves.CubicTo(control1, control2, piece == pieces ? to : ellipse.At(next.cos, next.sin, clamped_));
     at = next;
   }
 }

@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "core/checksum.h"
@@ -102,6 +103,7 @@ constexpr std::uint32_t kLentGlyph = 0x10000;
 // One face, rasterized: its glyphs in order, and the code points they
 // belong to. Glyph 0 belongs to no code point.
 struct DrawnFace {
+  std::uint8_t family = 0;
   BuiltFace built;
   std::vector<Picture> glyphs;
   std::vector<std::uint32_t> codePoints;  // For glyphs 1 on.
@@ -119,6 +121,7 @@ struct OutlinedGlyph {
 
 // One face of outlines: its glyphs in the order of their code points.
 struct OutlinedFace {
+  std::uint8_t family = 0;
   BuiltOutlines built;
   std::vector<OutlinedGlyph> glyphs;
   std::vector<std::uint32_t> codePoints;
@@ -600,8 +603,8 @@ std::uint32_t LayoutChecksum(std::span<const std::uint8_t> image, std::size_t fa
 }
 
 // Writes the faces into an image, followed by the faces of outlines.
-bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image,
-           std::string& error) {
+bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& faces,
+           std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image, std::string& error) {
   if (faces.size() > draw::FontImage::kMostFaces) {
     error = "there are " + std::to_string(faces.size()) + " faces, and an image holds " +
             std::to_string(draw::FontImage::kMostFaces);
@@ -623,6 +626,22 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
   image[3] = 'N';
   image[4] = kVersion;
   image[5] = draw::kFontLayoutChecksum;
+  if (!families.empty()) {
+    image[5] |= static_cast<std::uint8_t>(draw::kFontFamilies | (families.size() << 2U));
+    for (const auto& face : faces) {
+      image.push_back(face.family);
+    }
+    for (const auto& outline : outlines) {
+      image.push_back(outline.family);
+    }
+    for (const auto& family : families) {
+      const auto at = image.size();
+      image.push_back(std::to_underlying(family.id.kind));
+      image.push_back(static_cast<std::uint8_t>(family.name.size()));
+      image.insert(image.end(), family.name.begin(), family.name.end());
+      image.resize(at + draw::kFamilyRecordBytes, 0);
+    }
+  }
   Put16(image, 6, static_cast<std::uint32_t>(faces.size()));
   Put16(image, 12, static_cast<std::uint32_t>(outlines.size()));
   Put16(image, 14, static_cast<std::uint32_t>(faces.size()));
@@ -761,7 +780,7 @@ Built BuildImage(const Preset& preset) {
     }
     for (std::uint8_t style = 1; style <= (draw::kBold | draw::kItalic); ++style) {
       const bool given = std::any_of(preset.faces.begin(), preset.faces.end(), [&](const FaceFile& face) {
-        return face.role == named.role && face.style == style;
+        return face.role == named.role && face.family == named.family && face.style == style;
       });
       if (!given) {
         built.warnings.push_back(std::string(RoleName(named.role)) + " " + std::string(StyleName(style)) +
@@ -773,14 +792,16 @@ Built BuildImage(const Preset& preset) {
     built.warnings.push_back("no role has a regular face");
   }
 
-  // Sorted by role and style, with the files of one face kept in the order
+  // Sorted by role, family and style, with the files of one face kept in the order
   // the preset names them. The first is the face's font, and the files after
   // it supply the glyphs it lacks.
   std::vector<FaceFile> files = preset.faces;
   std::stable_sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
-    return std::pair(a.role, a.style) < std::pair(b.role, b.style);
+    return std::tie(a.role, a.family, a.style) < std::tie(b.role, b.family, b.style);
   });
-  const auto sameFace = [](const FaceFile& a, const FaceFile& b) { return a.role == b.role && a.style == b.style; };
+  const auto sameFace = [](const FaceFile& a, const FaceFile& b) {
+    return a.role == b.role && a.family == b.family && a.style == b.style;
+  };
   const std::vector<CodePoints> outlineCharacters = InOrder(preset.outlines);
   std::vector<DrawnFace> faces;
   std::vector<OutlinedFace> outlines;
@@ -808,6 +829,7 @@ Built BuildImage(const Preset& preset) {
     // one.
     if (!outlineCharacters.empty() && file.role != draw::FaceRole::kMono) {
       OutlinedFace outlined;
+      outlined.family = file.family;
       if (OutlinesOf(font.Get(), file, outlineCharacters, outlined)) {
         outlines.push_back(std::move(outlined));
       } else {
@@ -864,6 +886,7 @@ Built BuildImage(const Preset& preset) {
     }
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
+      drawn.family = file.family;
       if (!DrawFace(font.Get(), file, lenders, size, characters, forms, others, drawn, built.error)) {
         return built;
       }
@@ -891,7 +914,7 @@ Built BuildImage(const Preset& preset) {
       faces.push_back(std::move(drawn));
     }
   }
-  if (!Write(faces, outlines, built.image, built.error)) {
+  if (!Write(preset.families, faces, outlines, built.image, built.error)) {
     return built;
   }
   for (const OutlinedFace& outlined : outlines) {

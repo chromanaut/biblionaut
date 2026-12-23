@@ -343,3 +343,27 @@ def make() -> None:
     seed("with-lines-and-outlines", with_lines(outlined, [(-2, 1, 9, 2)]))
     seed("with-lines-for-fewer-faces", with_lines(two_sizes, [(-3, 2, 8, 2)]))
     seed("with-lines-cut-short", lined[:16 + 2 * 48 + 4], mended=True)
+
+    # The layout checksum and the family table: after the records of lines,
+    # with everything after them moved along. `numbers` has the family number
+    # of each face and then of each face of outlines, and `names` the role and
+    # name of each family.
+    def with_families(image: bytes, numbers: list[int], names: list[tuple[int, bytes]]) -> bytes:
+        count, outlines, lines = (struct.unpack_from("<H", image, at)[0] for at in (6, 12, 14))
+        records = 16 + count * 48 + outlines * 36 + lines * 8
+        table = struct.pack("<I", 0x5EEDF00D) + bytes(numbers)
+        table += b"".join(struct.pack("<BB46s", role, len(name), name) for role, name in names)
+        out = bytearray(image[:records] + table + image[records:])
+        fields = [16 + face * 48 + field for face in range(count) for field in (16, 24, 28, 36, 44)]
+        fields += [16 + count * 48 + face * 36 + field for face in range(outlines) for field in (16, 24, 28)]
+        for at in fields:
+            struct.pack_into("<I", out, at, struct.unpack_from("<I", out, at)[0] + len(table))
+        out[5] = 3 | len(names) << 2
+        struct.pack_into("<I", out, 8, len(out))
+        return bytes(out)
+
+    voices = font_image([{"role": role, "style": 0, "size": 20, "glyphs": letters} for role in (0, 0, 1)])
+    voices = with_outlines(voices, [{"role": 0, "style": 0, "glyphs": capitals}])
+    voices = with_lines(voices, [(-3, 2, 8, 2)] * 3)
+    names = [(0, b"One Serif"), (1, b"Sans"), (0, b"Autre s\xc3\xa9rif")]
+    seed("with-named-families", with_families(voices, [0, 1, 0, 1], names))

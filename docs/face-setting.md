@@ -11,9 +11,9 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 
 ## What it does
 
-- **The reader chooses** serif or sans, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
+- **The reader chooses** a serif or sans family, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
   The caller passes the book's body class in with these choices.
-  `Choose()` uses the default family of the chosen role unless the caller supplies a specific `draw::FamilyId` from the [font catalog](fonts.md#reading-the-image).
+  `Choose()` uses the family number in the reading choices, zero by default, within the chosen role in the [font catalog](fonts.md#reading-the-image).
   `Family()` reports the selected family.
   `Choices()` reports its role, the size step and width the setting actually uses along with the other choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.

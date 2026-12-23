@@ -98,6 +98,28 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(fixture.file.Read(kPath), settings);
 }
 
+TEST(SettingsFile, KeepsTheFamilyByNameAndIgnoresInvalidNames) {
+  SettingsFixture fixture;
+  auto settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/a.epub");
+  EXPECT_FALSE(settings.SetFamily(std::string(47, 'a')));
+  ASSERT_TRUE(settings.SetFamily("Deuxième"));
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  Bytes bytes = fixture.OnCard();
+  EXPECT_EQ(bytes[279], 9U);
+  EXPECT_EQ(bytes[280], 'D');
+  ASSERT_TRUE(settings.SetFamily(""));
+  bytes[280] = 0xff;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+  bytes[280] = 'D';
+  bytes[279] = 47;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+}
+
 TEST(SettingsFile, ReadsBackEachTypefaceAlignmentAndAPathOfTheMostBytes) {
   SettingsFixture fixture;
   const std::string longest = "/books/" + std::string(ReaderSettings::kMostPathBytes - 12, 'n') + ".epub";

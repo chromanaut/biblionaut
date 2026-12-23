@@ -16,7 +16,7 @@
 //   - opening the same bytes twice produces the same result, and an image that
 //     Open() rejects has no faces;
 //   - a face has one of the four roles and one of the four styles, and
-//     Find() finds it by its own role, style and size;
+//     Find() finds it by its own family, style and size;
 //   - an image has records of lines for none of its faces or for all of
 //     them; a face's lines are what its record's bytes encode, as this target
 //     decodes them independently, or all zero if the image has no records;
@@ -58,7 +58,7 @@
 //     the image is destroyed;
 //   - a face of outlines has one of the four roles and one of the four
 //     styles, has a nonzero number of units to the em, reports what its
-//     record holds, and FindOutlines() finds it by its role and style. A
+//     record holds, and FindOutlines() finds it by its family and style. A
 //     glyph that it returns has a number that the face has, the advance that
 //     its record holds, and an outline of the length that its record states,
 //     which lies among the face's own outlines. Whatever the outline's bytes
@@ -331,6 +331,15 @@ void CheckLigatures(const Bytes& image, const Face& face, std::size_t number, co
   BN_FUZZ_CHECK(face.Ligature(one, none) == 0, "one glyph is joined");
 }
 
+std::uint8_t FamilyOf(const Bytes& image, const FontImage& fonts, std::size_t index) {
+  if ((image[5] & 2U) == 0) {
+    return 0;
+  }
+  const auto at = kHeaderBytes + fonts.Faces() * kFaceBytes + fonts.OutlineFaces() * kOutlineFaceBytes +
+                  (fonts.HasLines() ? fonts.Faces() * kLinesBytes : 0) + 4;
+  return image[at + index];
+}
+
 void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, std::span<const std::uint32_t> asked) {
   const Face face = fonts.FaceAt(number);
   BN_FUZZ_CHECK(face.Valid(), "a face the image has is not one");
@@ -360,13 +369,13 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
         "a face of an image with no lines has some");
   }
 
-  // Find() finds a face by its role, style and size: the first such face,
-  // which matches it in all three.
-  const Face found = fonts.Find(face.Role(), face.Style(), face.Size());
+  const bn::draw::FontCatalog catalog(fonts);
+  const bn::draw::FamilyId family{face.Role(), FamilyOf(image, fonts, number)};
+  const Face found = catalog.Find({family, face.Style()}, face.Size());
   BN_FUZZ_CHECK(
       found.Valid() && found.Role() == face.Role() && found.Style() == face.Style() && found.Size() == face.Size(),
       "a face is not found by its role, style and size");
-  BN_FUZZ_CHECK(fonts.Nearest(face.Role(), face.Style(), face.Size()).Valid(), "a face is not the nearest to itself");
+  BN_FUZZ_CHECK(catalog.Nearest({family, face.Style()}, face.Size()).Valid(), "a face is not the nearest to itself");
   // The nearest face to each style, found by walking the faces.
   for (std::uint8_t style = 0; style <= 3; ++style) {
     const std::array<std::uint8_t, 4> order = {style, static_cast<std::uint8_t>(style & 1U),
@@ -376,12 +385,12 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
       for (std::size_t other = 0; other < fonts.Faces() && wanted < 0; ++other) {
         const std::size_t at = kHeaderBytes + (other * kFaceBytes);
         if (image[at] == std::to_underlying(face.Role()) && image[at + 1] == tried &&
-            Get16(image, at + 2) == face.Size()) {
+            FamilyOf(image, fonts, other) == family.number && Get16(image, at + 2) == face.Size()) {
           wanted = tried;
         }
       }
     }
-    const Face nearest = fonts.Nearest(face.Role(), style, face.Size());
+    const Face nearest = catalog.Nearest({family, style}, face.Size());
     BN_FUZZ_CHECK(nearest.Valid() == (wanted >= 0), "a nearest face is given, or is not, against what the faces are");
     BN_FUZZ_CHECK(!nearest.Valid() ||
                       (nearest.Style() == wanted && nearest.Role() == face.Role() && nearest.Size() == face.Size()),
@@ -480,12 +489,12 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
                     face.Units() == Get16(image, record + 2) && face.CapHeight() == Get16(image, record + 8) &&
                     face.XHeight() == Get16(image, record + 10) && face.Glyphs() == Get32(image, record + 20),
                 "a face of outlines says other than its record");
-  // FindOutlines() finds a face of its role and style: itself, or an earlier
-  // face with that role and style.
-  const OutlineFace found = fonts.FindOutlines(face.Role(), face.Style());
+  const bn::draw::FontCatalog catalog(fonts);
+  const bn::draw::FaceId id{{face.Role(), FamilyOf(image, fonts, fonts.Faces() + number)}, face.Style()};
+  const OutlineFace found = catalog.FindOutlines(id);
   BN_FUZZ_CHECK(found.Valid() && found.Role() == face.Role() && found.Style() == face.Style(),
                 "a face of outlines is not found by its own role and style");
-  BN_FUZZ_CHECK(fonts.NearestOutlines(face.Role(), face.Style()).Valid(), "nothing is nearest to a face that is there");
+  BN_FUZZ_CHECK(catalog.NearestOutlines(id).Valid(), "nothing is nearest to a face that is there");
   const std::uint32_t outlinesAt = Get32(image, record + 28);
   const std::uint32_t outlineBytes = Get32(image, record + 32);
   const auto check = [&](const OutlineGlyph& glyph) {
@@ -575,7 +584,9 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
                                (whole.OutlineFaces() * kOutlineFaceBytes) +
                                (whole.HasLines() ? whole.Faces() * kLinesBytes : 0);
     const bool checksum = (image[5] & 1U) != 0;
-    const std::size_t head = tables + (checksum ? 4U : 0U);
+    const auto families =
+        (image[5] & 2U) == 0 ? 0 : whole.Faces() + whole.OutlineFaces() + (std::size_t{48} * (image[5] >> 2U));
+    const std::size_t head = tables + (checksum ? 4U : 0U) + families;
     BN_FUZZ_CHECK(head <= Get32(image, 8), "the head runs past the image");
     BN_FUZZ_CHECK(whole.LayoutChecksum().has_value() == checksum, "the layout checksum flag disagrees");
     if (checksum) {

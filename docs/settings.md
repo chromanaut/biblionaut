@@ -24,7 +24,7 @@ Only the session combines those choices with a book path and text settings for a
 - **The size**, as its position in the fonts image's list of sizes, not in pixels.
   An image made for a denser panel can scale the same list of sizes, so the same position is about the same size on the page, and a card moved between two devices keeps it.
   If the image has fewer sizes, the viewer uses the largest available size and keeps the saved position until the reader chooses a size.
-- **The typeface**, the serif or the sans.
+- **The typeface**, the serif or sans role and an optional family name.
 - **The margin** in pixels on all four sides of a book page, once the reader changes [Text → Margins](book-menu.md#the-text-page).
   When a card moves to a smaller screen, the viewer limits the margin to a quarter of the shorter side and keeps the saved value until the reader adjusts it.
 - **The alignment**: left, as in the book, or justified ([The book viewer](book-viewer.md#the-menu)).
@@ -49,7 +49,11 @@ The viewer asks the session to read the card at startup and again on a retry.
 At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
 A retry from the library follows the same steps, even if the previous card's settings were readable.
 
-The viewer selects the saved typeface or the other face if the fonts image lacks that typeface.
+The viewer looks up the saved family by its exact name within its role.
+If the family is absent, it tries the first family of that role, then the first of the other role.
+Saving a book or changing another setting on that device preserves the missing preference until the reader chooses another typeface.
+The viewer saves a family name only once the reader has chosen a typeface.
+Until then, as with an older card without a name, the viewer uses the first family of the saved role in whatever fonts image the device has.
 The session resolves the saved size against that face's available sizes.
 An alignment supplied by the application (`BN_BOOK_JUSTIFY` on the desktop) takes precedence for this run until the reader chooses an alignment.
 
@@ -106,7 +110,9 @@ A slot holds:
 | 275 | 1 | the light's warmth plus one, 1 to 101; 0 for none kept |
 | 276 | 2 | the page margin in pixels plus one, or 0 for the application default |
 | 278 | 1 | the light's switch: 1 off, 2 on; 0 for none kept |
-| 279 | 229 | zeros |
+| 279 | 1 | length of the family name in bytes, zero for no name |
+| 280 | 46 | UTF-8 family name padded with zeros |
+| 326 | 182 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
@@ -117,6 +123,8 @@ The viewer ignores a margin above 16,383 pixels, the maximum for a panel with 16
 So the bytes need no new version, and no reader loses the settings on their card to them.
 `SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,542 bytes of flash (both measured with the firmware compiler).
 Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
+The reader ignores the family name if the role is unknown or the name is invalid or too long.
+Older readers ignore the new fields and clear them when saving.
 A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, a light's byte above 101 as no light, a vibration's byte above 2 as none kept, a warmth's byte above 101 as no warmth, and a switch's byte above 2 as none kept.
 
 ## Tests

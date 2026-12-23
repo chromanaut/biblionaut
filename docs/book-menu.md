@@ -30,7 +30,7 @@ Choosing Text opens four [controls](controls.md) with a sample paragraph below t
 
 | Row | What it chooses |
 |---|---|
-| Typeface | Serif or Sans |
+| Typeface | Named serif families followed by named sans families, with Serif or Sans for an unnamed family |
 | Size | A slider over the sizes that the fonts image has, by name ([Sizes](#sizes)) |
 | Alignment | Left, As in the book, or Justified |
 | Margins | A slider that sets the same margin on all four sides of a page, in pixels |

@@ -1,8 +1,11 @@
 #include "draw/font.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "core/endian.h"
+#include "core/text.h"
+#include "core/utf8.h"
 
 namespace bn::draw {
 
@@ -47,6 +50,10 @@ constexpr std::size_t HeadBytes(std::size_t faces, std::size_t outlines, std::si
   return kHeaderBytes + (faces * kFaceBytes) + (outlines * kOutlineFaceBytes) + (lines * kLinesBytes);
 }
 
+std::size_t FamilyBytes(std::uint8_t flags, std::size_t faces, std::size_t outlines) noexcept {
+  return (flags & kFontFamilies) == 0 ? 0 : faces + outlines + ((flags >> 2U) * kFamilyRecordBytes);
+}
+
 // Returns the number of bytes to keep mapped, including any layout checksum,
 // or zero if the header is invalid or those bytes would not fit in the image.
 std::size_t ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::size_t& outlines,
@@ -63,7 +70,12 @@ std::size_t ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces,
     return 0;
   }
   const std::size_t head = HeadBytes(faces, outlines, lines) + ((header[5] & kFontLayoutChecksum) != 0 ? 4U : 0U);
-  return head <= bytes ? head : 0;
+  if ((header[5] & kFontFamilies) != 0 &&
+      ((header[5] & kFontLayoutChecksum) == 0 || (header[5] >> 2U) == 0 || (header[5] >> 2U) > kMostFontFamilies)) {
+    return 0;
+  }
+  const auto keep = head + FamilyBytes(header[5], faces, outlines);
+  return keep <= bytes ? keep : 0;
 }
 
 // Finds the number of the glyph that the `count` ranges at the start of
@@ -90,6 +102,56 @@ bool GlyphNumber(std::span<const std::uint8_t> ranges, std::uint32_t count, std:
     }
   }
   return false;
+}
+
+std::string_view NameOf(std::span<const std::uint8_t> record) noexcept {
+  return record[1] <= kMostFamilyBytes ? core::TextOf(record.subspan(2, record[1])) : std::string_view{};
+}
+
+// Check names and all references before exposing any of them to layout.
+bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::size_t outlines) noexcept {
+  if ((head[5] & kFontFamilies) == 0) {
+    return true;
+  }
+  const auto table = head.last(FamilyBytes(head[5], faces, outlines));
+  const auto names = table.subspan(faces + outlines);
+  std::array<std::size_t, 2> counts{};
+  for (std::size_t at = 0; at < names.size(); at += kFamilyRecordBytes) {
+    const auto record = names.subspan(at, kFamilyRecordBytes);
+    const auto name = NameOf(record);
+    if (record[0] >= counts.size() || !ValidFamilyName(name)) {
+      return false;
+    }
+    for (std::size_t prev = 0; prev < at; prev += kFamilyRecordBytes) {
+      if (NameOf(names.subspan(prev, kFamilyRecordBytes)) == name) {
+        return false;
+      }
+    }
+    ++counts[record[0]];
+  }
+  std::array<std::array<bool, kMostFontFamilies>, 2> regular{};
+  for (std::size_t i = 0; i < faces + outlines; ++i) {
+    const auto at = i < faces ? kHeaderBytes + i * kFaceBytes : HeadBytes(faces, i - faces);
+    const auto kind = head[at];
+    const auto number = table[i];
+    if (kind >= counts.size() || counts[kind] == 0) {
+      if (number != 0) {
+        return false;
+      }
+    } else if (number >= counts[kind]) {
+      return false;
+    } else if (i < faces && head[at + 1] == 0 && Read16(head, at + 2) != 0) {
+      regular[kind][number] = true;
+    }
+  }
+  for (std::size_t kind = 0; kind < counts.size(); ++kind) {
+    for (std::size_t i = 0; i < counts[kind]; ++i) {
+      if (!regular[kind][i]) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 // Whether each of the `faces` records in `head`, and each of the `outlines`
@@ -119,10 +181,24 @@ bool RecordsGood(std::span<const std::uint8_t> head, std::size_t faces, std::siz
       return false;
     }
   }
-  return true;
+  return FamiliesGood(head, faces, outlines);
 }
 
 }  // namespace
+
+bool ValidFamilyName(std::string_view name) noexcept {
+  if (name.empty() || name.size() > kMostFamilyBytes || name.front() == ' ' || name.back() == ' ') {
+    return false;
+  }
+  for (std::size_t i = 0; i < name.size();) {
+    const auto ch = core::CharacterAt(name, i);
+    if (!ch.good || ch.codePoint < 32 || (ch.codePoint >= 127 && ch.codePoint <= 159)) {
+      return false;
+    }
+    i += ch.bytes;
+  }
+  return true;
+}
 
 const char* FontStatusName(FontStatus status) noexcept {
   switch (status) {
@@ -301,10 +377,11 @@ FontStatus FontImage::Open(std::span<const std::uint8_t> image) noexcept {
   std::size_t outlines = 0;
   std::size_t lines = 0;
   std::uint32_t bytes = 0;
-  if (ReadHeader(image, faces, outlines, lines, bytes) == 0 || bytes > image.size() ||
-      !RecordsGood(image, faces, outlines, bytes)) {
+  const auto keep = ReadHeader(image, faces, outlines, lines, bytes);
+  if (keep == 0 || bytes > image.size() || !RecordsGood(image.first(keep), faces, outlines, bytes)) {
     return status_;
   }
+  familyTable_ = image.first(keep).last(FamilyBytes(image[5], faces, outlines));
   head_ = image.first(bytes);
   faces_ = faces;
   outlineFaces_ = outlines;
@@ -340,11 +417,14 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
     status_ = FontStatus::kNoRoom;
     return status_;
   }
-  if (!RecordsGood(head, faces, outlines, bytes)) {
+  // Read the mapped header again before using any length-dependent offsets.
+  if (ReadHeader(head, faces, outlines, lines, bytes) != keep || bytes > size ||
+      !RecordsGood(head, faces, outlines, bytes)) {
     map.Unmap(head);
     return status_;
   }
   map_ = &map;
+  familyTable_ = head.last(FamilyBytes(head[5], faces, outlines));
   head_ = head;
   faces_ = faces;
   outlineFaces_ = outlines;
@@ -366,6 +446,7 @@ void FontImage::Close() noexcept {
     map_->Unmap(head_);
   }
   map_ = nullptr;
+  familyTable_ = {};
   head_ = {};
   faces_ = 0;
   outlineFaces_ = 0;
@@ -566,12 +647,59 @@ Face FontImage::Nearest(FaceRole role, std::uint8_t style, std::uint16_t size) c
   return FontCatalog(*this).Nearest({{role}, style}, size);
 }
 
+std::uint8_t FontCatalog::Count(FaceRole kind) const noexcept {
+  if (kind != FaceRole::kSerif && kind != FaceRole::kSans) {
+    return 0;
+  }
+  std::uint8_t count = 0;
+  if (families_.empty() && !image_.familyTable_.empty()) {
+    for (std::size_t at = image_.Faces() + image_.OutlineFaces(); at < image_.familyTable_.size();
+         at += kFamilyRecordBytes) {
+      if (image_.familyTable_[at] == std::to_underlying(kind)) {
+        ++count;
+      }
+    }
+  }
+  if (count == 0 && NearestSize({{kind}, 0}, 1) != 0) {
+    return 1;
+  }
+  return count;
+}
+
+std::string_view FontCatalog::Name(FamilyId family) const noexcept {
+  if (families_.empty()) {
+    for (std::size_t at = image_.Faces() + image_.OutlineFaces(); at < image_.familyTable_.size();
+         at += kFamilyRecordBytes) {
+      const auto record = image_.familyTable_.subspan(at, kFamilyRecordBytes);
+      if (record[0] == std::to_underlying(family.kind)) {
+        if (family.number == 0) {
+          return NameOf(record);
+        }
+        --family.number;
+      }
+    }
+  }
+  return {};
+}
+
+FamilyId FontCatalog::Preferred(FaceRole kind, std::string_view name) const noexcept {
+  if (!name.empty()) {
+    const auto count = Count(kind);
+    for (std::uint8_t i = 0; i < count; ++i) {
+      if (Name({kind, i}) == name) {
+        return {kind, i};
+      }
+    }
+  }
+  return {kind};
+}
+
 bool FontCatalog::Matches(std::size_t index, FamilyId family, FaceRole kind) const noexcept {
   if (kind != family.kind) {
     return false;
   }
   if (families_.empty()) {
-    return family.number == 0;
+    return image_.familyTable_.empty() ? family.number == 0 : image_.familyTable_[index] == family.number;
   }
   return families_.size() == image_.Faces() + image_.OutlineFaces() && families_[index] == family.number;
 }

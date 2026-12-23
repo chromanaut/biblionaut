@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -309,7 +310,8 @@ struct ImageLines {
 // that point there. A test may also supply the layout checksum that follows
 // the lines.
 inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, const std::vector<ImageLines>& lines,
-                                           std::optional<std::uint32_t> checksum = std::nullopt) {
+                                           std::optional<std::uint32_t> checksum = std::nullopt,
+                                           std::span<const std::uint8_t> families = {}) {
   constexpr std::size_t kHeader = 16;
   constexpr std::size_t kFace = 48;
   constexpr std::size_t kOutlineFace = 36;
@@ -317,7 +319,7 @@ inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, cons
   const std::size_t faces = image[6] | (std::size_t{image[7]} << 8U);
   const std::size_t outlines = image[12] | (std::size_t{image[13]} << 8U);
   const std::size_t records = kHeader + (faces * kFace) + (outlines * kOutlineFace);
-  const std::size_t moved = lines.size() * kLines + (checksum ? 4U : 0U);
+  const std::size_t moved = lines.size() * kLines + (checksum ? 4U + families.size() : 0U);
   image.insert(image.begin() + static_cast<std::ptrdiff_t>(records), moved, 0);
   const auto get32 = [&image](std::size_t at) {
     return std::uint32_t{image[at]} | (std::uint32_t{image[at + 1]} << 8U) | (std::uint32_t{image[at + 2]} << 16U) |
@@ -343,7 +345,13 @@ inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, cons
   }
   if (checksum) {
     image[5] = 1;
-    PutLe32(image, records + lines.size() * kLines, *checksum);
+    const auto at = records + lines.size() * kLines;
+    PutLe32(image, at, *checksum);
+    if (!families.empty()) {
+      const auto count = (families.size() - faces - outlines) / 48;
+      image[5] = static_cast<std::uint8_t>(3U | (count << 2U));
+      std::ranges::copy(families, image.begin() + static_cast<std::ptrdiff_t>(at + 4));
+    }
   }
   PutLe16(image, 14, static_cast<std::uint32_t>(lines.size()));
   PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));

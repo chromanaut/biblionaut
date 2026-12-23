@@ -55,6 +55,7 @@ TEST(PaginationKey, SeparatesLayoutsOfTheSameChapter) {
     EXPECT_EQ(key->chapter, original->chapter);
   };
   change([](Inputs& i) { ++i.fonts; });
+  change([](Inputs& i) { i.choices.family = 1; });
   change([](Inputs& i) { i.choices.kind = draw::FaceRole::kSans; });
   change([](Inputs& i) { ++i.choices.size; });
   change([](Inputs& i) { i.choices.body = layout::BodyClass::kSans; });

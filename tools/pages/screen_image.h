@@ -23,7 +23,7 @@
 namespace bn::tools {
 
 // What a screen is drawn with. `fonts` holds the faces that `setting` and
-// `measure` lay out its text in, in the typeface `kind`, the reader has chosen
+// `measure` use to lay out its text. The reader has chosen
 // `justification` for a book's lines, `hyphenator` breaks the words of a sample of
 // text, if it is not null, and the screen's edges are `margin` in from the
 // panel's. With `touch`, the screen is drawn
@@ -34,7 +34,6 @@ struct ScreenSource {
   const draw::FontImage& fonts;
   layout::FaceSetting& setting;
   layout::FaceMeasure& measure;
-  draw::FaceRole kind = draw::FaceRole::kSerif;
   layout::Justification justification = layout::Justification::kAsTheBook;
   layout::Hyphenator* hyphenator = nullptr;
   std::uint16_t margin = 0;

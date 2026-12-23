@@ -13,6 +13,7 @@
 namespace bn::reader {
 
 void SettingsSession::ForgetCard() noexcept {
+  familyChosen_ = false;
   keeper_.ForgetCard();
   device_.ForgetCard();
   limitedSize_.reset();
@@ -24,6 +25,7 @@ bool SettingsSession::Read() noexcept {
   const ReaderSettings* kept = keeper_.Read();
   if (kept) {
     limitedSize_.reset();
+    familyChosen_ = false;
     margin_ = kept->margin;
     device_.Restore(*kept);
   }
@@ -54,11 +56,23 @@ std::optional<std::uint16_t> SettingsSession::SavedSize(std::span<const std::uin
 }
 
 void SettingsSession::SaveBook(std::string_view path, const layout::ReadingChoices& choices,
-                               std::span<const std::uint16_t> steps, std::uint16_t size) noexcept {
+                               std::span<const std::uint16_t> steps, std::uint16_t size,
+                               std::string_view family) noexcept {
   ReaderSettings now;
   const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), size) - steps.begin());
   now.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
+  // Until the reader chooses a typeface, the settings keep the saved role and
+  // name, or no name. Opening a book or changing another setting must neither
+  // replace a missing family with this image's fallback nor save the image's
+  // default as the reader's choice.
   now.kind = choices.kind;
+  if (familyChosen_) {
+    (void)now.SetFamily(family);
+  } else if (const auto& latest = keeper_.Latest(); latest) {
+    now.kind = latest->kind;
+    (void)now.SetFamily(latest->Family());
+  }
+  familyChosen_ = false;
   now.justification = choices.justification;
   (void)now.SetBook(path);
   Save(now);

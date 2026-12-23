@@ -14,6 +14,7 @@
 // the parser ignores everything from a `#` to the end of a line:
 //
 //   sizes 26 30 34
+//   family serif My Serif
 //   serif regular      Fonts/Serif-Regular.ttf
 //   serif bold-italic  /Library/Fonts/Serif-BoldItalic.ttf
 //   mono bold          Mono-Bold.ttf
@@ -22,6 +23,10 @@
 //   outlines capitals U+0061-U+007A
 //   small-capitals
 //   oldstyle-figures
+//
+// A family line names the following faces of that role in this file. Every
+// named family needs a regular face. The first family of a role supplies
+// the default, and the default sans also supplies screen text.
 //
 // A face's line holds its role (serif, sans, mono or fallback), its style
 // (regular, italic, bold or bold-italic) and the file, which is the rest of
@@ -58,16 +63,23 @@ struct FaceFile {
   draw::FaceRole role = draw::FaceRole::kSerif;
   std::uint8_t style = 0;  // draw::kBold, draw::kItalic.
   std::string path;
+  std::uint8_t family = 0;
   std::size_t line = 0;  // The preset's line that names it.
 };
 
 // Code points from the first to the last, inclusive.
 using CodePoints = std::pair<std::uint32_t, std::uint32_t>;
 
+struct NamedFamily {
+  draw::FamilyId id;
+  std::string name;
+};
+
 struct Preset {
   bool ok = false;
   std::string error;  // If not: what is wrong, with the line it is on.
   std::vector<std::uint16_t> sizes;
+  std::vector<NamedFamily> families;
   std::vector<FaceFile> faces;
   std::vector<CodePoints> characters;
   std::vector<CodePoints> outlines;

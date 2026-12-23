@@ -45,6 +45,62 @@ using bn::font_tool::ReadPreset;
 
 // ---- Presets ----
 
+TEST(FontPreset, RejectsAmbiguousOrUnusableFamilies) {
+  for (const auto* lines :
+       {"family mono Code\nmono regular A.ttf\n",
+        "family serif First\nserif regular A.ttf\nfamily serif First\nserif regular B.ttf\n",
+        "serif regular A.ttf\nfamily serif Second\nserif regular B.ttf\n", "family sans Missing\nsans bold B.ttf\n",
+        "family serif Bad\x01name\nserif regular A.ttf\n"}) {
+    EXPECT_FALSE(ReadPreset(std::string("sizes 18\n") + lines, "").ok) << lines;
+  }
+}
+
+TEST(FontBuild, NamesAndStylesStayWithTheirBitmapAndOutlineFamilies) {
+  const auto build = [](const std::string& name) {
+    return BuildImage(
+        ReadPreset("sizes 18\ncharacters U+0041 U+0061\noutlines U+0041\n"
+                   "family serif First Face\nserif regular CourierPrime-Regular.ttf\nserif bold CourierPrime-Bold.ttf\n"
+                   "family sans Other\nsans regular CourierPrime-Regular.ttf\nfamily serif " +
+                       name + "\nserif regular CourierPrime-Bold.ttf\n",
+                   BN_COURIER_PRIME_DIR));
+  };
+  const Built built = build("Deuxième");
+  ASSERT_TRUE(built.ok) << built.error;
+  bn::core::MemoryByteMap map(built.image);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  const bn::draw::FontCatalog catalog(fonts);
+  EXPECT_EQ(catalog.Count(FaceRole::kSerif), 2U);
+  EXPECT_EQ(catalog.Count(FaceRole::kSans), 1U);
+  EXPECT_EQ(catalog.Name({FaceRole::kSans, 0}), "Other");
+  EXPECT_EQ(catalog.Name(catalog.Preferred(FaceRole::kSerif, "Unknown")), "First Face");
+  const auto second = catalog.Preferred(FaceRole::kSerif, "Deuxième");
+  ASSERT_EQ(second.number, 1U);
+  EXPECT_TRUE(catalog.Find({second, 0}, 18).Valid());
+  EXPECT_TRUE(catalog.FindOutlines({second, 0}).Valid());
+  EXPECT_FALSE(catalog.Find({second, kBold}, 18).Valid());
+  EXPECT_FALSE(catalog.FindOutlines({second, kBold}).Valid());
+  EXPECT_TRUE(fonts.Find(FaceRole::kSerif, kBold, 18).Valid());
+  const Built renamed = build("Second");
+  ASSERT_TRUE(renamed.ok) << renamed.error;
+  FontImage other;
+  ASSERT_EQ(other.Open(renamed.image), FontStatus::kOk);
+  EXPECT_NE(other.LayoutChecksum(), catalog.LayoutChecksum());
+
+  const auto table = 16 + 48 * fonts.Faces() + 36 * fonts.OutlineFaces() + 8 * fonts.Faces() + 4;
+  const auto names = table + fonts.Faces() + fonts.OutlineFaces();
+  auto broken = built.image;
+  broken[table] = 2;
+  EXPECT_NE(other.Open(broken), FontStatus::kOk);
+  broken = built.image;
+  broken[names + 2] = 0xff;
+  EXPECT_NE(other.Open(broken), FontStatus::kOk);
+  broken = built.image;
+  std::copy_n(broken.begin() + static_cast<std::ptrdiff_t>(names), 48,
+              broken.begin() + static_cast<std::ptrdiff_t>(names + 96));
+  EXPECT_NE(other.Open(broken), FontStatus::kOk);
+}
+
 TEST(FontPreset, ReadsTheSizesTheFacesAndTheCharacters) {
   const Preset preset = ReadPreset(
       "sizes 26 30 34\n"
@@ -137,7 +193,7 @@ TEST(FontPreset, ReportsWhatIsWrongAndOnWhichLine) {
       {"sizes 20px\n", "line 1: a size"},
       {"sizes -20\n", "line 1: a size"},
       {"sizes 20\nserif regular a.ttf\nSerif regular b.ttf\n",
-       "line 3: a line begins with sizes, characters, outlines, small-capitals, oldstyle-figures, or a role"},
+       "line 3: a line begins with sizes, characters, family, outlines, small-capitals, oldstyle-figures, or a role"},
       {"sizes 20\nserif oblique a.ttf\n", "line 2: a style is regular, italic, bold or bold-italic, not 'oblique'"},
       {"sizes 20\nserif\n", "line 2: a style"},
       {"sizes 20\nserif bold\n", "line 2: no font file is named"},

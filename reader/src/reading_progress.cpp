@@ -18,7 +18,8 @@ void ReadingProgress::Save(const layout::FaceSetting& setting, const layout::Rea
   if (shelf_.Name().empty()) {
     return;
   }
-  settings_.SaveBook(shelf_.EpubPath(), choices, setting.Steps(), setting.Size());
+  settings_.SaveBook(shelf_.EpubPath(), choices, setting.Steps(), setting.Size(),
+                     setting.Catalog().Name(setting.Family()));
 }
 
 }  // namespace bn::reader

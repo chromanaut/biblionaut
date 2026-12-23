@@ -28,7 +28,7 @@
 //
 //   Contents            for a book that has a table of contents: its entries
 //   Text                a page of controls:
-//     Typeface          serif, sans
+//     Typeface          reading families, serifs first
 //     Size              the sizes the fonts image has, by name: smallest,
 //                       small, medium, large, largest
 //     Alignment         left, as in the book, justified
@@ -88,8 +88,8 @@ class BookMenu final : private MenuSource {
 
   // What the reader has chosen, as the menu shows it.
   struct Chosen {
-    // Serif or sans, and the size that text is laid out at, in pixels.
-    draw::FaceRole kind = draw::FaceRole::kSerif;
+    // The reading family and the size that text is laid out at, in pixels.
+    draw::FamilyId family;
     std::uint16_t size = 0;
     // The sizes that the fonts image has, in pixels, smallest first.
     std::span<const std::uint16_t> sizes;
@@ -110,13 +110,13 @@ class BookMenu final : private MenuSource {
   class Owner {
    public:
     virtual Chosen MenuChosen() const noexcept = 0;
-    // Whether the fonts image has a face to lay out text of `kind` in.
-    virtual bool MenuHasKind(draw::FaceRole kind) const noexcept = 0;
+    virtual std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept = 0;
+    virtual std::string_view MenuFamilyName(draw::FamilyId family) const noexcept = 0;
     virtual void MenuChooseSize(std::uint16_t size) noexcept = 0;
     virtual void MenuChooseMargin(std::uint16_t margin) noexcept = 0;
-    // Returns false if the screen could not lay out text in `kind`, and
+    // Returns false if the screen could not lay out text in `family`, and
     // left the choice as it was.
-    virtual bool MenuChooseKind(draw::FaceRole kind) noexcept = 0;
+    virtual bool MenuChooseFamily(draw::FamilyId family) noexcept = 0;
     virtual void MenuChooseJustification(layout::Justification justification) noexcept = 0;
     // Closes the menu to open the library.
     virtual void MenuBooks() noexcept = 0;
@@ -275,6 +275,8 @@ class BookMenu final : private MenuSource {
   void ReadText() noexcept;
   void ReadLight() noexcept;
   // The names of what the Text page's controls are set to.
+  draw::FamilyId FamilyAt(std::uint16_t index) const noexcept;
+  std::string FamilyLabel(draw::FamilyId family) const;
   std::string TypefaceName() const;
   std::string SizeName() const;
   std::string AlignmentName() const;

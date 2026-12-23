@@ -41,18 +41,6 @@ std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact
   return text.data();
 }
 
-// Whether the image has a regular face of `kind` at any size, which laying out
-// text in that kind needs.
-bool HasRegular(const draw::FontImage& fonts, draw::FaceRole kind) noexcept {
-  for (std::size_t i = 0; i < fonts.Faces(); ++i) {
-    const draw::Face face = fonts.FaceAt(i);
-    if (face.Valid() && face.Role() == kind && face.Style() == 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
 // The reason that a chapter's record states, as the importer defines it: kNone
 // for a number that names no reason.
 epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
@@ -295,7 +283,9 @@ void BookViewer::RetryCard() noexcept {
 
 bool BookViewer::ChooseKept() noexcept {
   settings_.ApplyText(choices_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
+  choices_.family = setting_.Catalog().Preferred(choices_.kind, settings_.SavedFamily()).number;
   if (!Choose()) {
+    choices_.family = 0;
     choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
     if (!Choose()) {
       return false;
@@ -2389,7 +2379,7 @@ void BookViewer::CloseMenu() noexcept {
 
 BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
   const auto entry = displayed_.Entry();
-  return {.kind = choices_.kind,
+  return {.family = setting_.Family(),
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
           .justification = choices_.justification,
@@ -2399,7 +2389,11 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .entry = entry ? *entry : contents_.Nearest()};
 }
 
-bool BookViewer::MenuHasKind(draw::FaceRole kind) const noexcept { return HasRegular(fonts_, kind); }
+std::uint8_t BookViewer::MenuFamilies(draw::FaceRole kind) const noexcept { return setting_.Catalog().Count(kind); }
+
+std::string_view BookViewer::MenuFamilyName(draw::FamilyId family) const noexcept {
+  return setting_.Catalog().Name(family);
+}
 
 void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
   if (size != setting_.Size()) {
@@ -2417,21 +2411,18 @@ void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {
   }
 }
 
-bool BookViewer::MenuChooseKind(draw::FaceRole kind) noexcept {
-  const draw::FaceRole was = choices_.kind;
-  choices_.kind = kind;
-  if (choices_.kind != was && !ChooseSetting()) {
-    // The image has no face of that kind to lay out text in: the viewer
-    // restores the face setting as it was, and the Text page shows the
-    // typeface in force again (BookMenu::Apply()).
-    choices_.kind = was;
+bool BookViewer::MenuChooseFamily(draw::FamilyId family) noexcept {
+  const auto was = setting_.Family();
+  choices_.kind = family.kind;
+  choices_.family = family.number;
+  if (family != was && !ChooseSetting()) {
+    choices_.kind = was.kind;
+    choices_.family = was.number;
     static_cast<void>(Choose());
-    LogLine line;
-    line.Text("book: the fonts image has no ").Text(FaceKindName(kind));
-    stream_.SendText(line.View());
+    stream_.SendText("book: the fonts image lacks the selected family");
     return false;
   }
-  settings_.Chosen();
+  settings_.ChooseFamily();
   return true;
 }
 

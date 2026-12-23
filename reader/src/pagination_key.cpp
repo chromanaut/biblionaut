@@ -36,11 +36,13 @@ void AddGaps(KeySum& sum, const layout::HyphenGaps& gaps) noexcept {
 }
 
 std::uint32_t LayoutKey(std::uint32_t fonts, const layout::ReadingChoices& choices) noexcept {
-  const auto& [kind, size, body, pageWidth, pageHeight, pageMargin, justification, spacing, raggedHyphens,
+  const auto& [kind, family, size, body, pageWidth, pageHeight, pageMargin, justification, spacing, raggedHyphens,
                justifiedHyphens] = choices;
   KeySum sum;
   sum.Add(kPaginationRules).Add(fonts);
-  sum.Add(std::to_underlying(kind)).Add(size).Add(std::to_underlying(body));
+  // The image checksum covers the family table. Keep the original
+  // encoding for family zero, including images without names.
+  sum.Add(std::to_underlying(kind) | (std::uint32_t{family} << 8U)).Add(size).Add(std::to_underlying(body));
   sum.Add(pageWidth).Add(pageHeight).Add(pageMargin).Add(std::to_underlying(justification));
   const auto& [mostMargin, mostIndent, mostSpace, leastLineHeight, mostLineHeight, mostLetterSpacing,
                mostLetterTightening] = spacing;

@@ -103,6 +103,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   slot.sequence = U32(bytes, at + 8);
   slot.settings.sizeStep = bytes[at + 12];
   slot.settings.kind = bytes[at + 13] == 1 ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
+  if (bytes[at + 13] <= 1 && bytes[at + 279] <= 46) {
+    const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(at + 280);
+    (void)slot.settings.SetFamily(std::string(start, start + bytes[at + 279]));
+  }
   switch (bytes[at + 14]) {
     case 1:
       slot.settings.justification = bn::layout::Justification::kAsTheBook;

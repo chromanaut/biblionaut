@@ -910,10 +910,11 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
   BookMenu::Chosen MenuChosen() const noexcept override;
-  bool MenuHasKind(draw::FaceRole kind) const noexcept override;
+  std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept override;
+  std::string_view MenuFamilyName(draw::FamilyId family) const noexcept override;
   void MenuChooseSize(std::uint16_t size) noexcept override;
   void MenuChooseMargin(std::uint16_t margin) noexcept override;
-  bool MenuChooseKind(draw::FaceRole kind) noexcept override;
+  bool MenuChooseFamily(draw::FamilyId family) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
   void MenuBooks() noexcept override;
   std::string MenuEntryLabel(std::size_t index) noexcept override;

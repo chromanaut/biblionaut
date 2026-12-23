@@ -23,6 +23,16 @@ const char* SleepScreenName(SleepScreen screen) noexcept {
   return "?";
 }
 
+bool ReaderSettings::SetFamily(std::string_view name) noexcept {
+  familyLength = 0;
+  if (!name.empty() && !draw::ValidFamilyName(name)) {
+    return false;
+  }
+  std::copy(name.begin(), name.end(), familyBytes.begin());
+  familyLength = static_cast<std::uint8_t>(name.size());
+  return true;
+}
+
 bool ReaderSettings::SetBook(std::string_view path) noexcept {
   if (path.size() > kMostPathBytes) {
     bookLength = 0;
@@ -35,9 +45,10 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 }
 
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
-  return sizeStep == other.sizeStep && kind == other.kind && justification == other.justification &&
-         sleepScreen == other.sleepScreen && Book() == other.Book() && light == other.light &&
-         lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth && margin == other.margin;
+  return sizeStep == other.sizeStep && kind == other.kind && Family() == other.Family() &&
+         justification == other.justification && sleepScreen == other.sleepScreen && Book() == other.Book() &&
+         light == other.light && lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth &&
+         margin == other.margin;
 }
 
 }  // namespace bn::reader

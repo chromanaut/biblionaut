@@ -274,7 +274,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
-  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, alignment, sleep screen or vibration, too long a path, or a light, warmth or margin above its limit, reads.
+  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, an invalid family name, alignment, sleep screen or vibration, too long a path, or a light, warmth or margin above its limit, reads.
   The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
@@ -647,7 +647,7 @@ For each target, the list below names the code that reads its input, and then wh
   It looks up in each face the code points at the edges of its ranges and four code points that the input names.
 
   Opening ends the same way both times, and a rejected image has no faces.
-  A search by a face's own role, style and size finds that face.
+  A search by a face's own family, style and size finds a matching face, using the family numbers read from the image bytes.
   An image has records of underline and strike-through lines for all its faces or for none.
   A face's lines match a simple reading of its record's bytes, or the face has none.
   Finding a glyph takes no more steps than a binary search of the face's ranges.
@@ -659,7 +659,7 @@ For each target, the list below names the code that reads its input, and then wh
   No glyph of another face forms a ligature, and the face marks the glyphs that begin a ligature as a simple reading of the image's bytes does.
 
   The target then opens the image a third time, through a map with as much room as the input specifies, where each mapped stretch is a copy of exactly its size.
-  At first the image maps only the header, the tables of faces and of their lines, and the optional layout checksum.
+  At first the image maps only the header, the tables of faces and of their lines, and the optional layout checksum and family table.
   The checksum and each face's lines agree with those of the image opened as a span.
   The image holds a face exactly when the map has room for the face's stretch of the image, and maps only that stretch for it.
   While the image holds a face, the face returns the same glyphs as the image opened as a span returns, and kerns them and forms ligatures from them in the same way.

@@ -24,8 +24,10 @@ A forced save also checks for changes to the [settings](settings.md) when there 
 A save that the card fails clears the deadline, so the device may rest, and the shelf keeps the place for the next forced save, a stated number of times ([The book shelf](book-shelf.md)).
 
 The shelf saves the reading position first.
-Reading progress passes the book path, layout and available sizes to `SettingsSession::SaveBook()`.
+Reading progress passes the book path, layout, family name and available sizes to `SettingsSession::SaveBook()`.
 The session maps the displayed size to a step, preserves any temporary overrides separately and collects the device choices.
+The session saves the family name only after the reader has chosen a typeface, and otherwise keeps the saved role and name.
+So it preserves a preference for a family that the fonts image lacks, and does not save the image's default family as a choice.
 The shelf and settings keeper each decide whether to write.
 When the reader retries the card, the viewer discards the old deadline along with the old card state in the shelf and settings session.
 

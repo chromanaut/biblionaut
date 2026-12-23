@@ -95,7 +95,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   reader::BookMenu::Chosen MenuChosen() const noexcept override {
-    return {.kind = source_.kind,
+    return {.family = source_.setting.Family(),
             .size = source_.setting.Size(),
             .sizes = source_.setting.Steps(),
             .justification = source_.justification,
@@ -104,12 +104,15 @@ class MenuOwner final : public reader::BookMenu::Owner {
             .entries = kEntries.size(),
             .entry = kOpenEntry};
   }
-  bool MenuHasKind(draw::FaceRole kind) const noexcept override {
-    return source_.fonts.Nearest(kind, 0, source_.setting.Size()).Valid();
+  std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept override {
+    return source_.setting.Catalog().Count(kind);
+  }
+  std::string_view MenuFamilyName(draw::FamilyId family) const noexcept override {
+    return source_.setting.Catalog().Name(family);
   }
   void MenuChooseSize(std::uint16_t size) noexcept override { static_cast<void>(size); }
   void MenuChooseMargin(std::uint16_t margin) noexcept override { static_cast<void>(margin); }
-  bool MenuChooseKind(draw::FaceRole kind) noexcept override { return kind == source_.kind; }
+  bool MenuChooseFamily(draw::FamilyId family) noexcept override { return family == source_.setting.Family(); }
   void MenuChooseJustification(layout::Justification justification) noexcept override {
     static_cast<void>(justification);
   }

@@ -91,6 +91,8 @@ inline constexpr std::uint16_t kAnyMargin = 65535;
 struct ReadingChoices {
   // Serif or sans. FaceSetting::Choose() treats anything else as serif.
   draw::FaceRole kind = draw::FaceRole::kSerif;
+  // Local to this image. Settings store the family name, never this number.
+  std::uint8_t family = 0;
   // The size that text is read at, in pixels. FaceSetting::Choose() uses the
   // nearest step.
   std::uint16_t size = 30;

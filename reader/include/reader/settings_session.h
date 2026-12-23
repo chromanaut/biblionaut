@@ -33,6 +33,11 @@ class SettingsSession {
     return latest ? latest->Book() : std::string_view{};
   }
 
+  std::string_view SavedFamily() const noexcept {
+    const auto& latest = keeper_.Latest();
+    return latest ? latest->Family() : std::string_view{};
+  }
+
   // Load the face before resolving the saved step against its available sizes.
   void ApplyText(layout::ReadingChoices& choices, std::uint16_t mostMargin) const noexcept;
   std::optional<std::uint16_t> SavedSize(std::span<const std::uint16_t> steps) noexcept;
@@ -45,6 +50,10 @@ class SettingsSession {
     alignment_.reset();
     Chosen();
   }
+  void ChooseFamily() noexcept {
+    familyChosen_ = true;
+    Chosen();
+  }
   void ChooseSize() noexcept {
     limitedSize_.reset();
     Chosen();
@@ -55,8 +64,10 @@ class SettingsSession {
     Chosen();
   }
 
+  // Saves the role of `choices` and `family` as the reader's typeface only
+  // after ChooseFamily(); until then the saved ones stay.
   void SaveBook(std::string_view path, const layout::ReadingChoices& choices, std::span<const std::uint16_t> steps,
-                std::uint16_t size) noexcept;
+                std::uint16_t size, std::string_view family = {}) noexcept;
   // Library sleep can retry a failed write or save a shortcut without a viewer.
   void SavePending() noexcept;
 
@@ -68,6 +79,7 @@ class SettingsSession {
   std::optional<std::uint8_t> limitedSize_;
   std::optional<std::uint16_t> margin_;
   std::optional<layout::Justification> alignment_;
+  bool familyChosen_ = false;
   bool marginGiven_ = false;
 };
 

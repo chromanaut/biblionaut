@@ -107,6 +107,16 @@ Refresh and shown times are cumulative from the input timestamp.
 For multi-press trials, `last_shown` runs from the final press to its shown marker and `sequence` runs from the opening press to that same marker.
 Shown uses the reader's existing marker and does not measure later grayscale work or optical changes.
 
+For a burst, the final Up has its own table in the report and a `reversal` object in the JSON.
+Dispatch ends when the application receives Up.
+Forward left measures the remaining wait for the first Down's shown marker.
+From then until the return refresh begins, the report separates panel power-off, restoring the old plane, page layout, drawing and writing the return picture.
+A whole picture pass includes its strip writes.
+If spans overlap, the earlier span gets the shared time.
+Other includes gaps and work outside these spans.
+Return refresh ends at the return page's shown marker.
+The columns add up to the final action time before rounding.
+
 The JSON retains each dispatch, including menu actions and burst inputs without a separate timed refresh.
 A missing display timing for a middle input does not by itself show that the input was lost.
 Cancellation and memory restoration times start at the opening action, including any later actions in a burst.

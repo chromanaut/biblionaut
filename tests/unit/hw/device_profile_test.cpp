@@ -199,7 +199,7 @@ TEST(DeviceProfile, DescribesTouchPanelKindAndMotorIndependently) {
                                 &device == &bn::hw::Metalio4())
         << device.name;
     EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
-    EXPECT_EQ(device.light, &device == &T5()) << device.name;
+    EXPECT_EQ(device.light, &device == &T5() || &device == &bn::hw::A4()) << device.name;
     EXPECT_EQ(device.haptics, &device == &bn::hw::Metalio4()) << device.name;
   }
 }

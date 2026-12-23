@@ -39,6 +39,7 @@ class Responsiveness {
   std::string_view scenario_;
   std::string_view sequence_;
   std::uint32_t delayUs_ = 0;
+  bool a4_ = false;
   bool waiting_ = false;
   bool cold_ = false;
   bool pressure_ = false;

@@ -46,6 +46,66 @@ def analyze(events):
 
 
 class Responsiveness(unittest.TestCase):
+    def test_device_and_policy_are_checked_before_sending_commands(self):
+        identify = suite["identify"]
+        old = b"Biblionaut test (x4)\r\nBN-RESP ready\n"
+        self.assertEqual(identify(old, "x4")["policy"], "legacy")
+        for device, board in suite["BOARDS"].items():
+            header = (f"ESP-ROM:esp32s3\nBiblionaut test ({board})\r\n"
+                      f"BN-RESP device={device} wait_us=200000 fast_books=1\r\nBN-RESP ready\n").encode()
+            self.assertEqual(identify(header, device), dict(device=device, policy="both", turn_wait_us=200000,
+                                                            fast_book_selection=True))
+            with self.assertRaises(ValueError):
+                identify(header, "a4" if device != "a4" else "a4lite")
+        with self.assertRaises(ValueError):
+            identify(old.replace(b"x4", b"x3"), "x3")
+        with self.assertRaises(ValueError):
+            identify(old.replace(b"BN-RESP ready", b"BN-RESP device=x4 bad\nBN-RESP ready"), "x4")
+
+    def test_psram_import_can_pause_without_returning_page_memory(self):
+        events = [e for e in trial() if not e["name"].startswith("book: memory")]
+        for e in events:
+            if "the import ahead waits" in e["name"]:
+                e["name"] = "book: chapter 3: a press pauses its import ahead"
+            e["name"] = e["name"].replace("1+204", "1+277")
+        memory = HEAP + "\n" + HEAP.replace("heap", "psram").replace("restored=1", "restored=0")
+        result = suite["analyze"](events, memory, "forward", "cold", 5, "a4")
+        self.assertTrue(result["paused"] and result["overlap"])
+        self.assertNotIn("restore_us", result)
+        self.assertEqual(result["memory"]["psram"]["restored"], 0)
+        with self.assertRaises(ValueError):
+            suite["analyze"](events, memory, "forward", "cold", 5, "x3")
+        with self.assertRaises(ValueError):
+            suite["memory_summary"](memory.replace("unpaired=0", "unpaired=1"), "metalio4")
+        with self.assertRaises(ValueError):
+            suite["memory_summary"](HEAP, "a4lite")
+
+    def test_fixture_offsets_and_menu_rows_follow_device(self):
+        buttons = suite["buttons"]
+        for device, steps, rows in (("x4", 6, 3), ("x3", 6, 3), ("a4", 5, 5), ("a4lite", 5, 3), ("metalio4", 6, 4)):
+            self.assertEqual(buttons("advance", device), [5] * steps)
+            self.assertEqual(buttons("boundary", device), [5] * (steps + 1))
+            self.assertEqual(buttons("retreat", device), [4] * steps)
+            self.assertEqual(buttons("switch", device), [1] + [5] * rows + [1, 5, 1])
+        turns = suite["validate_turns"]
+        shown = {"shown_us": 5}
+        turns("boundary", "a4lite", [shown, {}, {}, {}, {}, shown], ["2:1+277", "3:0+0"])
+        turns("paced", "x3", [shown] * 4, ["2:1+261", "2:0+0"] * 2)
+        turns("retreat", "a4", [shown, {}, {}, {}, shown], ["2:14+0", "2:0+0"])
+        with self.assertRaises(ValueError):
+            turns("boundary", "a4", [shown, {}, {}, {}, {}, shown], ["2:1+204", "3:0+0"])
+
+    def test_replay_keeps_old_x4_plans_and_rejects_mixed_trials(self):
+        plan = suite["read_plan"]
+        self.assertEqual(plan([]), ("x4", False, []))
+        self.assertEqual(plan(dict(pressure=True, jobs=[])), ("x4", True, []))
+        self.assertEqual(plan(dict(device="a4", pressure=False, jobs=[])), ("a4", False, []))
+        with self.assertRaises(ValueError):
+            plan(dict(device="a4", pressure=True, jobs=[]))
+        rows = [dict(analyze(trial()), profile=dict(device="x4", policy=p)) for p in ("baseline", "both")]
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            suite["report"](Path(tmp), rows)
+
     def test_distinguishes_dispatch_from_drawing_and_panel(self):
         result = analyze(trial())
         self.assertTrue(result["paused"] and result["overlap"])
@@ -96,7 +156,7 @@ class Responsiveness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             suite["report"](Path(tmp), [dict(path="burst", **result)])
             self.assertIn("Final Up", (Path(tmp) / "report.md").read_text())
-        # The old plane already holds the forward page on a continued turn.
+#The old plane already holds the forward page on a continued turn.
         times = suite["reversal"]([], result["actions"][0], result["actions"][-1])
         self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
         self.assertEqual(sum(times.values()), 120)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run and analyze input scenarios on the X4 test card."""
+"""Run and analyze input scenarios on a dedicated reader test card."""
 
 import argparse
 import json
@@ -14,7 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
 NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover")
-ROM = b"ESP-ROM:esp32c3"
+ROM = b"ESP-ROM:"
+# The hardware banner names the shared A4 firmware. The test prompt
+# distinguishes its two menu layouts before any cache command is sent.
+BOARDS = {"x4": "x4", "x3": "x3", "metalio4": "metalio4", "a4": "eegoreada4", "a4lite": "eegoreada4"}
+C3 = ("x4", "x3")
 PROMPT = b"BN-RESP ready"
 
 
@@ -23,7 +27,24 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def capture(port, folder, case, state, delay, pressure=False):
+def identify(data, device):
+    """Check the actual board and test profile before changing test files."""
+    require(PROMPT in data, "missing response firmware prompt")
+    header = data.split(PROMPT, 1)[0]
+    boards = re.findall(rb"Biblionaut [^\r\n]+ \(([^)]+)\)", header)
+    require(boards == [BOARDS[device].encode()], "unexpected board")
+    if b"BN-RESP device=" not in header:
+        require(device == "x4", "missing device profile")
+        return dict(device="x4", policy="legacy")
+    profiles = re.findall(rb"BN-RESP device=(\w+) wait_us=(\d+) fast_books=([01])\r?\n", header)
+    require(len(profiles) == 1 and profiles[0][0] == device.encode(), "unexpected device profile")
+    _, wait, fast = profiles[0]
+    policy = {(False, False): "baseline", (True, False): "turns", (False, True): "books", (True, True): "both"}
+    return dict(device=device, policy=policy[int(wait) > 0, fast == b"1"], turn_wait_us=int(wait),
+                fast_book_selection=fast == b"1")
+
+
+def capture(port, folder, case, state, delay, pressure=False, device="x4"):
     """Pulse reset and wait for this boot's prompt before transmitting."""
     with (folder / "raw.bin").open("xb") as raw:
         port.dtr = False
@@ -53,7 +74,7 @@ def capture(port, folder, case, state, delay, pressure=False):
                         start = banner
                 if start < 0 or PROMPT not in data[start:]:
                     continue
-                require(b" (x4)" in data[start:], "unexpected board")
+                identify(bytes(data[start:]), device)
                 suffix = " pressure" if pressure else ""
                 cmd = f"BN-RESP {state} {case} {delay}{suffix}\n".encode()
                 require(port.write(cmd) == len(cmd), "incomplete request")
@@ -89,11 +110,31 @@ def decode(tool, folder):
 
 BUTTONS = {
     "idle": [5], "forward": [5], "reverse": [4], "burst": [5, 5, 4, 4],
-    "advance": [5] * 6, "retreat": [4] * 6, "rock": [5, 4] * 2, "paced": [5, 4] * 2,
-    "boundary": [5] * 7, "cover": [5, 4, 4],
-    "switch": [1, 5, 5, 5, 1, 5, 1], "reflow": [1, 5, 1, 5, 2, 0, 0],
+    "rock": [5, 4] * 2, "paced": [5, 4] * 2, "cover": [5, 4, 4],
+    "reflow": [1, 5, 1, 5, 2, 0, 0],
 }
-COVER, TEXT, NEXT = "1:0+0", "2:0+0", "2:1+204"
+COVER, TEXT = "1:0+0", "2:0+0"
+# Page starts after the first text page, with Noto at 30 px and 8 px margins.
+PAGES = {
+    "x4": ["2:1+204", "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"],
+    "x3": ["2:1+261", "2:5+40", "2:10+0", "2:11+0", "2:14+0", "2:25+0"],
+    "a4": ["2:1+277", "2:6+0", "2:11+0", "2:14+0", "2:25+0"],
+}
+PAGES["metalio4"] = PAGES["x4"]
+PAGES["a4lite"] = PAGES["a4"]
+COVERS = {"x4": "464x640", "metalio4": "464x640", "x3": "504x696", "a4": "487x672", "a4lite": "487x672"}
+
+
+def buttons(case, device):
+    count = len(PAGES[device])
+    if case == "switch":
+        # Books follows the optional light controls or vibration setting.
+        return [1] + [5] * {"a4": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]
+    if case == "advance" or case == "boundary":
+        return [5] * (count + int(case == "boundary"))
+    if case == "retreat":
+        return [4] * count
+    return BUTTONS[case]
 
 
 def navigation(events, start, presses):
@@ -128,9 +169,16 @@ def navigation(events, start, presses):
                 gaps_us=[b["ts"] - a["ts"] for a, b in zip(presses, presses[1:])])
 
 
-def memory_summary(text):
-    lines = [line for line in text.splitlines() if " heap samples=" in line]
-    require(len(lines) == 1 and lines[0].startswith("boot=1 "), "expected one heap summary")
+def memory_summary(text, device="x4"):
+    stats = heap_summary(text, "heap")
+    if device not in C3:
+        stats["psram"] = heap_summary(text, "psram")
+    return stats
+
+
+def heap_summary(text, name):
+    lines = [line for line in text.splitlines() if f" {name} samples=" in line]
+    require(len(lines) == 1 and lines[0].startswith("boot=1 "), f"expected one {name} summary")
     stats = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", lines[0])}
     require(stats["samples"] > 0 and stats["restore_failures"] == stats["unpaired"] == 0,
             "missing samples or incomplete memory recovery")
@@ -266,15 +314,15 @@ def book_switch(events, last):
     return result
 
 
-def interruption(events, ts):
+def interruption(events, ts, device="x4"):
     active = [e for e in events if e["ph"] == "X" and e["ts"] <= ts < e["ts"] + e["dur"]
               and e["name"] != "app_turn" and not e["name"].startswith(("press_to_", "hold_to_"))]
     hit = any(e["name"] == "viewer_import_ahead" for e in active)
     operation = min(active, key=lambda e: e["dur"])["name"] if active else None
     later = sorted((e for e in events if e.get("ts", -1) >= ts), key=lambda e: e["ts"])
-    paused = any("the import ahead waits" in e["name"] for e in later)
+    paused = any("the import ahead waits" in e["name"] or "pauses its import ahead" in e["name"] for e in later)
     cancel = next((e["ts"] for e in later if "abandons its import ahead" in e["name"]
-                   or e["name"] == "book: sleep abandons the import ahead"), None)
+                   or "abandons the import ahead" in e["name"]), None)
     result = dict(overlap=hit, operation=operation, paused=paused)
     if cancel is not None:
         start = max((e["ts"] for e in events if "imports it ahead" in e["name"] and e["ts"] <= cancel),
@@ -286,13 +334,16 @@ def interruption(events, ts):
                       abandoned_piece_us=sum(e["dur"] for e in pieces))
     restored = next((e["ts"] for e in later if e["name"].startswith("book: memory restored ")
                      and (cancel is None or e["ts"] >= cancel)), None)
-    if hit or paused or cancel is not None:
+    # With PSRAM the importer works beside the pages. Only a release
+    # creates a restoration obligation. memory_summary checks each pair.
+    if device in C3 and (hit or paused or cancel is not None):
         require(restored is not None, "no memory restoration after interruption")
+    if restored is not None and (hit or paused or cancel is not None):
         result["restore_us"] = restored - ts
     return result
 
 
-def check_sleep(events, start, state):
+def check_sleep(events, start, state, device="x4"):
     require(locations(events) == [COVER, TEXT], "wrong page at sleep")
     require(any(e["name"].startswith("book: its place is saved, chapter 2 at 0+0,") for e in events),
             "position was not saved")
@@ -305,13 +356,13 @@ def check_sleep(events, start, state):
     hold, sleep = holds[0], sleeps[0]
     ts = hold["ts"]
     require(power[0]["ts"] < ts == sleep["ts"] and 0 <= hold["dur"] <= sleep["dur"], "wrong sleep timing")
-    detail = interruption(events, ts)
+    detail = interruption(events, ts, device)
     require(state != "cold" or "cancel_us" in detail, "sleep did not abandon background import")
     return dict(actions=[dict(ts=ts, button=6, dispatch_us=hold["dur"], sleep_us=sleep["dur"])],
                 power_press=power[0], pages=[TEXT], abandoned=int("cancel_us" in detail), **detail)
 
 
-def check_wake(events, memory):
+def check_wake(events, memory, device="x4"):
     # A warm restart can complete before the first periodic counter sample.
     validate_trace(events, short=True)
     require(locations(events) == [TEXT] and sum(e["name"] == "response: wake" for e in events) == 1,
@@ -319,10 +370,25 @@ def check_wake(events, memory):
     require(any(e["name"] == "book: where it was left: chapter 2 at 0+0" for e in events),
             "did not read the saved position")
     page = next(e for e in events if e["name"].startswith("book: chapter 2 at 0+0,"))
-    return dict(page_at_us=page["ts"], memory=memory_summary(memory), **completion(events, "wake"))
+    return dict(page_at_us=page["ts"], memory=memory_summary(memory, device), **completion(events, "wake"))
 
 
-def analyze(events, memory, case, state, delay):
+def validate_turns(case, device, presses, after):
+    pages = PAGES[device]
+    # Faster panels can show a different subset of a burst. Check every
+    # shown marker against the position reached by that prefix of inputs.
+    paths = {"advance": pages, "boundary": pages + ["3:0+0"], "retreat": pages[-2::-1] + [TEXT],
+             "rock": [pages[0], TEXT] * 2, "paced": [pages[0], TEXT] * 2, "cover": [pages[0], TEXT, COVER]}
+    route = paths[case]
+    shown = [i for i, press in enumerate(presses) if "shown_us" in press]
+    require(len(presses) == len(route) and shown and after == [route[i] for i in shown] and after[-1] == route[-1],
+            f"unexpected page sequence {after} for shown presses {shown}")
+    if device == "x4":
+        expected = {"retreat": [5], "paced": [0, 1]}.get(case, [0, len(presses) - 1])
+        require(shown == expected, f"unexpected shown presses {shown}")
+
+
+def analyze(events, memory, case, state, delay, device="x4"):
     validate_trace(events)
     starts = [e for e in events if e["name"].startswith("response: start ")]
     require(len(starts) == 1 and starts[0]["name"] == f"response: start {case} {state} {delay}",
@@ -333,35 +399,35 @@ def analyze(events, memory, case, state, delay):
         require(logs and any("no bundle yet" in name for name in logs) == (state == "cold"),
                 f"unexpected {book} bundle state")
     if case == "sleep":
-        return dict(case=case, state=state, delay_us=delay, memory=memory_summary(memory),
-                    **check_sleep(events, start, state))
+        return dict(case=case, state=state, delay_us=delay, memory=memory_summary(memory, device),
+                    **check_sleep(events, start, state, device))
     before = locations(e for e in events if e.get("ts", 0) < start)
     after = locations(e for e in events if e.get("ts", 0) >= start)
-    setup = {"reverse": [NEXT], "retreat": [NEXT, "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"]}
+    pages = PAGES[device]
+    first = pages[0]
+    setup = {"reverse": [first], "retreat": pages}
     require(before == [COVER, TEXT] + setup.get(case, []), f"wrong setup {before}")
-    expected = {"idle": [NEXT], "forward": [NEXT], "reverse": [TEXT],
-                "advance": [NEXT, "2:23+0"], "retreat": [TEXT], "rock": [NEXT, TEXT],
-                "paced": [NEXT, TEXT], "cover": [NEXT, COVER], "boundary": [NEXT, "3:0+0"],
-                "burst": [NEXT, TEXT], "switch": [COVER], "reflow": [TEXT]}
-    require(after == expected[case], f"unexpected page sequence {after}")
     spans = [e for e in events if e["ph"] == "X" and e["ts"] >= start]
     presses = actions(spans)
-    require([p["button"] for p in presses] == BUTTONS[case], "wrong press sequence")
-    # Retreat coalesces the reverse layouts before showing a single page.
+    require([p["button"] for p in presses] == buttons(case, device), "wrong press sequence")
     if case in NAVIGATION:
-        shown = [i for i, press in enumerate(presses) if "shown_us" in press]
-        expected_shown = {"retreat": [5], "paced": [0, 1]}.get(case, [0, len(presses) - 1])
-        require(shown == expected_shown, f"unexpected shown presses {shown}")
+        validate_turns(case, device, presses, after)
     else:
+        expected = {"idle": [first], "forward": [first], "reverse": [TEXT],
+                    "burst": [first, TEXT], "switch": [COVER], "reflow": [TEXT]}
+        require(after == expected[case], f"unexpected page sequence {after}")
         require("shown_us" in presses[0] and "shown_us" in presses[-1], "missing opening or final display")
     final = completion(events, case)
-    detail = interruption(events, presses[0]["ts"])
-    if state == "cold" and case in ("reverse", "burst", "switch", "reflow"):
+    detail = interruption(events, presses[0]["ts"], device)
+    if device in C3 and state == "cold" and case in ("reverse", "burst", "switch", "reflow"):
         require("cancel_us" in detail and final["abandoned"] > 0, "expected import cancellation")
-    if state == "cold" and case == "forward":
+    if device not in C3 and state == "cold" and detail["overlap"]:
+        require(detail["paused"] or "cancel_us" in detail, "missing importer response to a press")
+    if state == "cold" and case == "forward" and (device in C3 or detail["overlap"]):
         require(detail["paused"] and not final["abandoned"], "expected a paused import")
     if case == "cover":
-        require(any(e.get("ts", 0) >= start and e["name"].startswith("book: picture 1 of 1, 464x640: from the cache")
+        cover = f"book: picture 1 of 1, {COVERS[device]}: from the cache"
+        require(any(e.get("ts", 0) >= start and e["name"].startswith(cover)
                     for e in events), "missing cached cover")
     if case in NAVIGATION:
         detail["navigation"] = navigation(events, start, presses)
@@ -375,7 +441,7 @@ def analyze(events, memory, case, state, delay):
         last = next(p for p in reversed(presses) if "shown_us" in p)
         detail["sequence_us"] = last["ts"] + last["shown_us"] - presses[0]["ts"]
     return dict(case=case, state=state, delay_us=delay, actions=presses, pages=after,
-                memory=memory_summary(memory), **final, **detail)
+                memory=memory_summary(memory, device), **final, **detail)
 
 
 def distribution(values):
@@ -391,7 +457,13 @@ def report(folder, trials):
         if t["state"] == "cold" and t["case"] not in ("idle", "retreat"):
             key += " overlap" if t["overlap"] else " gap"
         groups.setdefault(key, []).append(t)
-    lines = ["# X4 responsiveness", "", "Opening action and recovery in milliseconds, grouped by actual overlap.",
+    profile = trials[0].get("profile", {"device": "x4", "policy": "legacy"})
+    require(all(t.get("profile", profile) == profile for t in trials), "mixed device profiles or refresh policies")
+    policy = profile["policy"]
+    if "turn_wait_us" in profile:
+        policy += f" (queued turn wait {profile['turn_wait_us']} us)"
+    lines = [f"# {profile['device'].upper()} responsiveness", "", f"Refresh policy: {policy}", "",
+             "Opening action and recovery in milliseconds, grouped by actual overlap.",
              "Percentiles use nearest rank. Small samples can put p95 and p99 at the maximum.", "",
              "| Trial | Metric | n | p50 | p95 | p99 | Max |", "|---|---|---:|---:|---:|---:|---:|"]
     stats = {}
@@ -495,17 +567,29 @@ def pressure_check(folder, trial, case):
     trial["pressure"] = pressure_result(text, trial["memory"], case)
 
 
-def check(tool, folder, case, state, delay):
+def check(tool, folder, case, state, delay, device="x4"):
+    profile = identify((folder / "boot.bin").read_bytes(), device)
     events = decode(tool, folder)
     memory = (folder / "memory.txt").read_text(encoding="utf-8")
-    return analyze(events, memory, case, state, delay)
+    return dict(profile=profile, **analyze(events, memory, case, state, delay, device))
+
+
+def read_plan(saved):
+    if isinstance(saved, list):
+        return "x4", False, saved
+    require(isinstance(saved, dict) and isinstance(saved.get("pressure"), bool), "unknown capture plan")
+    device = saved.get("device", "x4")
+    require(device in BOARDS and ("device" in saved or saved["pressure"]), "unknown device profile")
+    require(not saved["pressure"] or device in C3, "pressure requires a C3 reader")
+    return device, saved["pressure"], saved["jobs"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
-    run = sub.add_parser("run", help="reset the X4 and run scenarios on a dedicated test card")
+    run = sub.add_parser("run", help="reset the reader and run scenarios on a dedicated test card")
     run.add_argument("port")
+    run.add_argument("--device", choices=BOARDS, default="x4")
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--case", choices=CASES + NAVIGATION, nargs="+", default=CASES)
     run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
@@ -521,20 +605,21 @@ def main():
     require(args.decoder.is_file(), f"build bn-trace first or specify --decoder ({args.decoder})")
     manifest = args.out / "plan.json"
     if args.mode == "run":
+        device = args.device
+        require(not args.pressure or device in C3, "pressure requires a C3 reader")
         import serial
         require(args.repeat > 0 and all(0 <= d <= 250000 for d in args.delay_us), "invalid repeat or delay")
         jobs = list(plan(args.case, args.delay_us, args.state, args.repeat))
         require(len({j[0] for j in jobs}) == len(jobs), "use --repeat for duplicate cases or delays")
         args.out.mkdir(parents=True)
         pressure = args.pressure
-        saved = dict(pressure=True, jobs=jobs) if pressure else jobs
+        saved = dict(device=device, pressure=pressure, jobs=jobs)
         manifest.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     else:
         saved = json.loads(manifest.read_text(encoding="utf-8"))
-        pressure = isinstance(saved, dict)
-        if pressure:
-            require(saved.get("pressure") is True, "unknown capture plan")
-        jobs = saved["jobs"] if pressure else saved
+        # A list, or an object containing only pressure and jobs, predates
+        # device profiles and was always recorded on an X4.
+        device, pressure, jobs = read_plan(saved)
         require(jobs and len({j[0] for j in jobs}) == len(jobs), "empty or duplicate capture plan")
     trials = []
     for name, case, state, delay in jobs:
@@ -544,8 +629,8 @@ def main():
         if args.mode == "run":
             folder.mkdir()
             with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                capture(port, folder, case, state, delay, pressure)
-        trial = dict(path=name, **check(args.decoder, folder, case, state, delay))
+                capture(port, folder, case, state, delay, pressure, device)
+        trial = dict(path=name, **check(args.decoder, folder, case, state, delay, device))
         if pressure:
             pressure_check(folder, trial, case)
         if case == "sleep":
@@ -553,8 +638,10 @@ def main():
             if args.mode == "run":
                 wake.mkdir()
                 with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                    capture(port, wake, "wake", "warm", 0, pressure)
-            trial["wake"] = check_wake(decode(args.decoder, wake), (wake / "memory.txt").read_text(encoding="utf-8"))
+                    capture(port, wake, "wake", "warm", 0, pressure, device)
+            require(identify((wake / "boot.bin").read_bytes(), device) == trial["profile"], "wake profile changed")
+            trial["wake"] = check_wake(decode(args.decoder, wake), (wake / "memory.txt").read_text(encoding="utf-8"),
+                                       device)
             if pressure:
                 pressure_check(wake, trial["wake"], "wake")
             trial["wake_page_at_us"] = trial["wake"]["page_at_us"]

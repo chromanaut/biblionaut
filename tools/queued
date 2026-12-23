@@ -158,6 +158,18 @@ number of processors.) This program forks another process, the witness,
 which writes the line. The witness holds none of the locks, and waits
 until everything else has released them.
 
+The log does not grow without end. A witness that leaves it longer than
+4 MiB replaces it with its newest lines, 2 MiB of them, which is some
+thousands of turns. The witness writes those lines to a new file and
+renames that file to turns.log, so whatever reads the log finds either
+all of the old file or all of the new one. A witness holds the lock on
+turns.log.writing while it adds its line and while it shortens the log,
+so no line written by this version is lost. (The file's name does not end
+in .lock: every such file in the folder is a queue's.) A tools/queued
+from before the log was shortened, in a checkout that has not been
+updated, does not take that lock, and can lose the line of a turn that
+ends during those few milliseconds.
+
 When BN_QUEUE_OFF is set to any value, this program runs the command at
 once and unchanged. It also runs the command at once if it cannot use
 the folder.
@@ -166,9 +178,10 @@ the folder.
 processors and for how long, and each command that is waiting, with the
 checkout's folder and the command, where it shortens a long path to its
 last component. Under the queues it shows how long the turns that began
-today and have ended waited. When its output goes to a file or a pipe
-rather than a terminal, it prints the same once each time something
-changes.
+today and have ended waited. It reads the log once, and after that only
+what has been added to it, until the day changes or a witness shortens
+the log. When its output goes to a file or a pipe rather than a
+terminal, it prints the same once each time something changes.
 """
 
 from __future__ import annotations
@@ -182,6 +195,7 @@ import select
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -196,6 +210,9 @@ TASKPOLICY = "/usr/sbin/taskpolicy"
 POLL_SECONDS = 0.5
 LOOK_AGAIN_SECONDS = 0.05
 LOG = "turns.log"
+LOG_MOST_BYTES = 4194304  # A witness that leaves the log longer than this shortens it,
+LOG_KEPT_BYTES = 2097152  # to its newest lines, this many bytes of them at the most.
+LOG_WRITING = LOG + ".writing"  # The file whose lock a witness holds while it changes the log.
 BRIEF_SECONDS = 30  # A turn that ran less than this was short.
 BRIEF_TURNS = 3  # How many of a command's last turns must have been short; at least two must be recorded.
 GRACE_SECONDS = 5  # Between requesting that a command that has outrun its limit end, and forcing it to.
@@ -593,6 +610,50 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
     return Turn([lock, *mine, mark_descriptor], mark, time.time(), waited, cores or machine_cores(name))
 
 
+def write_down(folder: Path, line: str) -> None:
+    """Adds a turn's line to the log, and shortens a log that has grown
+    past LOG_MOST_BYTES to its newest lines. It holds the lock on the log's
+    lock file for both, so that no witness adds a line to a log that
+    another is replacing. Without the lock file it still adds the line."""
+    path = folder / LOG
+    try:
+        lock = os.open(folder / LOG_WRITING, os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError:
+        lock = None
+    try:
+        if lock is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(path, "a") as log:
+            log.write(line)
+        if lock is not None:
+            try:
+                shorten(path)
+            except OSError:
+                pass  # The log stays as long as it is, and the next witness tries again.
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
+def shorten(path: Path) -> None:
+    """Replaces a log longer than LOG_MOST_BYTES with its newest whole
+    lines, LOG_KEPT_BYTES of them at the most. The caller holds the lock on
+    the log's lock file. It leaves anything but an ordinary file as it is,
+    without opening it: opening a pipe would wait for whatever writes to
+    it."""
+    found = os.stat(path)
+    if not stat.S_ISREG(found.st_mode) or found.st_size <= LOG_MOST_BYTES:
+        return
+    with open(path, "rb") as log:
+        log.seek(found.st_size - LOG_KEPT_BYTES)
+        # The bytes read begin partway through a line, which is left out.
+        newest = log.read().partition(b"\n")[2]
+    shorter = path.with_name(path.name + ".shorter")
+    with open(shorter, "wb") as out:
+        out.write(newest)
+    os.replace(shorter, path)
+
+
 def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> None:
     """Leaves a process behind, the witness, that records the turn when it
     ends. This program becomes the command, so none of this program remains
@@ -650,8 +711,7 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         fcntl.flock(mark, fcntl.LOCK_SH)
         ran = time.time() - turn.began
         in_use = processors_in_use(at_its_start, processor_ticks())
-        with open(folder / LOG, "a") as log:
-            log.write(f"{before}\t{ran:.0f}\t{after}\t{in_use}\n")
+        write_down(folder, f"{before}\t{ran:.0f}\t{after}\t{in_use}\n")
         turn.mark.unlink()
     except BaseException:  # noqa: BLE001 - nothing here can report what goes wrong.
         pass
@@ -777,25 +837,46 @@ def drawn(rows: list[Row], now: float, width: int | None) -> list[str]:
     return lines
 
 
-def today(folder: Path) -> list[str]:
-    """How long the turns that began today and have ended waited, in one
-    line for each queue that had any."""
-    day = datetime.date.today().isoformat()
-    waits: dict[str, list[float]] = {}
-    try:
-        with open(folder / LOG, errors="replace") as log:
-            for line in log:
-                fields = line.split("\t")
-                if len(fields) >= 7 and fields[0].startswith(day) and fields[3].isdigit():
-                    waits.setdefault(fields[1], []).append(float(fields[3]))
-    except OSError:
-        return []
-    lines = []
-    for name in sorted(waits):
-        each = waits[name]
-        turns = f"{len(each)} turn{'' if len(each) == 1 else 's'}"
-        lines.append(f"today, {name}: {turns} over, which waited {duration(sum(each) / len(each))} on average and {duration(max(each))} at the most")
-    return lines
+class Today:
+    """How long the turns that began today and have ended waited. It reads
+    the log once, and after that only what has been added to it. It starts
+    again when the day changes, and when the log is another file or a
+    shorter one, as it is once a witness has shortened it (shorten())."""
+
+    def __init__(self, folder: Path) -> None:
+        self.path = folder / LOG
+        self.day = ""
+        self.file: tuple[int, int] | None = None
+        self.read = 0  # How many of the log's bytes this has read.
+        self.partial = b""  # The beginning of a line whose end has not been written yet.
+        self.waits: dict[str, list[float]] = {}
+
+    def lines(self) -> list[str]:
+        """One line for each queue that had any such turn."""
+        day = datetime.date.today().isoformat()
+        try:
+            with open(self.path, "rb") as log:
+                found = os.fstat(log.fileno())
+                file = (found.st_dev, found.st_ino)
+                if day != self.day or file != self.file or found.st_size < self.read:
+                    self.day, self.file, self.read, self.partial, self.waits = day, file, 0, b"", {}
+                log.seek(self.read)
+                added = log.read()
+        except OSError:
+            self.file, self.read, self.partial, self.waits = None, 0, b"", {}
+            return []
+        self.read += len(added)
+        whole, newline, self.partial = (self.partial + added).rpartition(b"\n")
+        for line in (whole + newline).decode(errors="replace").splitlines():
+            fields = line.split("\t")
+            if len(fields) >= 7 and fields[0].startswith(day) and fields[3].isdigit():
+                self.waits.setdefault(fields[1], []).append(float(fields[3]))
+        lines = []
+        for name in sorted(self.waits):
+            each = self.waits[name]
+            turns = f"{len(each)} turn{'' if len(each) == 1 else 's'}"
+            lines.append(f"today, {name}: {turns} over, which waited {duration(sum(each) / len(each))} on average and {duration(max(each))} at the most")
+        return lines
 
 
 def watch(folder: Path) -> int:
@@ -804,12 +885,13 @@ def watch(folder: Path) -> int:
     time something other than a time changes."""
     terminal = sys.stdout.isatty()
     last = None
+    today = Today(folder)
     try:
         if terminal:
             sys.stdout.write("\x1b[2J")
         while True:
             rows = picture(folder)
-            over = today(folder)
+            over = today.lines()
             now = time.time()
             clock = datetime.datetime.now().strftime("%H:%M:%S")
             nothing = [f"Nothing has been queued in {folder}."] if not rows else []

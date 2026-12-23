@@ -135,6 +135,7 @@ fallback regular     30 px: 1458 glyphs (1848 lacking, 537 from the files after 
 ```
 
 Whoever builds the image chooses which fonts a preset names: the repository contains no fonts, and a preset that names fonts on the builder's own computer need not be in the repository either.
+Git ignores a folder named `fonts` at the top of the repository, so font files kept there cannot be committed by accident.
 The bitmaps are not compressed; `bn-font sizes` (below) reports how many bytes they would occupy if they were.
 
 A face has the kerning its font has.

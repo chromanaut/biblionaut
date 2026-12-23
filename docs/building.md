@@ -293,6 +293,7 @@ Repeat the fonts step when you change the fonts image.
 
 For a firmware development build, install ESP-IDF once with `tools/setup-idf.sh`.
 The script installs the pinned version and compilers locally in `.esp/`, which Git ignores.
+The pin is a release and a commit: the script fails, and installs nothing, if the release's tag no longer names that commit ([Dependencies](checks.md#dependencies)).
 A fresh build shows the test pattern by default.
 CMake remembers viewer and check options in the build directory.
 To switch back from reading books, run `tools/idf -DBN_BOOK_VIEWER=OFF build`.

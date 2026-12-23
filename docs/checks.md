@@ -40,6 +40,8 @@ A pull request needs one check to pass before it can be merged: `CI passed`.
 That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
 So a change can add, rename or skip a job without changing the rules for `main`.
 A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
+Every job of every workflow has a limit (`timeout-minutes`), several times as long as the job takes, so a job that hangs ends at its limit and not at GitHub's six hours.
+A new job states its own limit.
 A new run of a pull request cancels the pull request's run that is still in progress.
 Closing or merging a pull request starts a run in which GitHub skips every job, so that run only cancels the run in progress.
 So the project's Mac ([CI's Macs](#cis-macs)) does not run jobs for a pull request that has already merged.
@@ -242,9 +244,16 @@ The command locks that file exclusively, and the process that writes the line lo
 So for every other command, the turn is over as soon as its own command and whatever that command started have ended.
 While that process writes the line, nothing counts the turn as running, and nothing goes ahead of waiting commands because of it.
 
+The log does not grow without end.
+The process that leaves it longer than 4 MiB replaces it with its newest lines, 2 MiB of them, which is some thousands of turns.
+It writes those lines to a new file and renames that file to `turns.log`, so whatever reads the log finds all of the old file or all of the new one, and a program that follows the log starts again when the file is another one or shorter.
+`--watch` reads the log once and after that only what has been added to it, until the day changes or the log is replaced.
+A process holds the lock on `turns.log.writing` while it adds its line and while it shortens the log, so no line is lost.
+An older `tools/queued`, in a checkout that has not been updated, does not take that lock, and can lose the line of a turn that ends in the milliseconds the replacement takes.
+
 `tools/queued COMMAND` gives any other command a turn in the same queue, and `--name` chooses another queue, which a run on a device with one cable can use (`tools/queued --help`).
 Setting `BN_QUEUE_OFF` runs a command immediately and unchanged, and `BN_QUEUE_CORES` sets how many processors there are to share out, where that is fewer than the machine has.
-The queue passes a command the number of processors its turn has, in `BN_QUEUE_TURN_CORES`, and the command can run that many things at once, as `tools/fuzz.py` does.
+The queue passes a command the number of processors its turn has, in `BN_QUEUE_TURN_CORES`, and the command can run that many things at once, as `tools/fuzz.py` does: it builds with that many processors and makes no more runs at once.
 None of this changes CI: each CI job has a machine to itself, with nothing to wait for.
 
 ## Tests in parallel
@@ -472,6 +481,9 @@ The folder only grows, since a file whose version has been superseded stays in i
 ## Dependencies
 
 Each library a build downloads is pinned in the file that fetches it, by its version and by the SHA-256 of the download, and has an entry in `THIRD_PARTY.md`.
+ESP-IDF, which `tools/setup-idf.sh` clones, is pinned by its release and by the commit that the release's tag named when the pin was made.
+A tag can be moved to another commit, so the script checks the commit of what it cloned before it fetches the submodules or runs anything from the clone, and installs nothing from any other commit.
+CTest's `e2e.SetupIdf` runs the script against a repository that the test makes in place of ESP-IDF's.
 FreeType's pin is in `third_party/freetype/version.cmake`, which the host build and the render check's firmware build both read.
 No tool that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` compares each pin with the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF and the GSLX680 touch program.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
@@ -494,6 +506,7 @@ check-deps: 4 dependencies have a newer release; update each pin's version and h
 A failed run appears in the Actions tab, and GitHub notifies whoever last changed the workflow's schedule.
 So the project learns of a release the day after it comes out, and a pin left behind fails every day until it is moved.
 Move a pin by hand, the version and its hash together, and update the dependency's entry in `THIRD_PARTY.md`; the pull request's checks show that the new version builds and passes.
+For ESP-IDF, the hash is the commit (`IDF_COMMIT`), and the script's own comment gives the command that prints it for a release.
 For [Eegoread touch](eegoreada4.md#touch), check both the source archive and the packed program against the release hashes in `app/firmware/gslx680.cmake`.
 
 The workflows pin each action they use to a commit, with its version in a comment after it, so that a tag moved by whoever controls it changes nothing that runs here, including on the project's own Mac.

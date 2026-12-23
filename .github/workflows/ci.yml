@@ -32,6 +32,10 @@ concurrency:
 permissions:
   contents: read
 
+# Every job has a limit (timeout-minutes), several times as long as the job
+# takes: a job that hangs ends at its limit, where GitHub's own limit is six
+# hours, and on the project's Mac, which runs one job at a time, a hung job
+# would hold up every job behind it.
 jobs:
   # Builds and tests do not read Markdown files or PNGs under docs/images/.
   # A pull request limited to those files runs just the documentation checks.
@@ -42,6 +46,7 @@ jobs:
     name: What changed
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       pull-requests: read
     outputs:
@@ -97,6 +102,7 @@ jobs:
     name: Documents
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -110,6 +116,9 @@ jobs:
     # macOS so the tools and standard library match what developers run
     # locally: clang-tidy's findings depend on both.
     runs-on: ${{ needs.changes.outputs.mac }}
+    # The job takes five minutes when the Mac has an earlier build to continue
+    # from, and far longer when clang-tidy examines every file.
+    timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -172,6 +181,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.mac || matrix.os }}
+    # The slowest of the five, Linux with sanitizers, takes 20 to 40 minutes.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -347,6 +358,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ needs.changes.outputs.mac }}
+    timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -414,6 +426,9 @@ jobs:
             options: ""
             board: metalio4
     runs-on: ubuntu-24.04
+    # A build takes 6 to 20 minutes, and longer when no run has saved ESP-IDF
+    # for it.
+    timeout-minutes: 60
     env:
       BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}
       BUILD: ${{ matrix.board && format('app/firmware/build-{0}', matrix.board) || 'app/firmware/build' }}
@@ -540,6 +555,7 @@ jobs:
     if: always() && github.event.action != 'closed'
     needs: [changes, docs, lint, host, threads, firmware]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Every job passed, or was skipped for documents alone
         env:

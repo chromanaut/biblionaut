@@ -150,6 +150,7 @@ A change that needs more flash or RAM than `app/firmware/size-limits` allows rai
 For pull requests limited to Markdown files and PNGs under `docs/images/`, CI runs only the [documentation checks](docs/checks.md#how-ci-runs-the-checks).
 The only check required to merge a pull request is `CI passed`, the last job, which waits for all the others.
 A new job in `ci.yml` must go in that job's `needs`, or nothing waits for it (`docs/checks.md`).
+Every job of every workflow states a limit (`timeout-minutes`), several times as long as the job takes, and a new job states its own.
 
 ### Heavy checks take turns
 
@@ -381,7 +382,8 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Comments and documents** follow Writing (above).
 - **Name tests as sentences about behavior** (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
   End-to-end tests compare a tool with an implementation that shares none of its code (Python's `zipfile`, its expat, ElementTree) on books the test generates, and `e2e.Corpus` does the same on the real books in `corpus/`.
-- **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs, an entry in `docs/fuzzing.md`, and a line in `tests/fuzz/targets.txt` with the longest input that the engine may make for it.
+- **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs, an entry in `docs/fuzzing.md`, and a line at the end of `tests/fuzz/targets.txt` with the longest input that the engine may make for it.
+  The fuzz workflow keeps its inputs by the targets' groups of four in that list's order, so a line added higher up separates every later target from the inputs kept for it.
   The build and the tools read their targets from that one list.
   A module named after the target in `tests/fuzz/seeds/` generates its seeds from text written for the purpose, and `tests/fuzz/make_seeds.py` runs that module.
   `e2e.FuzzSeeds` fails while the kept seeds are not what the script generates, while an input kept for a target is longer than its line in the list allows, and while the list leaves out a target.

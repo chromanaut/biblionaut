@@ -263,8 +263,10 @@ Check that line before you compare a run, because a mistyped command gives no er
 | `BN-PAGE` | Once per page with misses | One allocation at a time | One glyph at a time |
 | `BN-REGION` or `BN-STORE` | Once per page with misses | The whole region at once | One glyph at a time |
 | `BN-BATCH` | Once per page with misses | The whole region at once | Up to four glyphs of one size at a time |
+| `BN-DEFER` | Once per page with misses | The whole region at once | One glyph at a time, with writes during refresh |
+| `BN-CUT` | As for `BN-DEFER` | The whole region at once | As for `BN-DEFER`, with at most eight write attempts per page |
 
-All four store modes use the same records.
+All store modes use the same records.
 Start each cold run with an empty glyph store and restart without clearing it for a warm run.
 Save each serial stream and decode it with `bn-trace`.
 Compare the same book, chapter, position and glyph count with the card's page and picture caches in the same state.
@@ -306,9 +308,43 @@ Check the saved place and the chapter, position, line count and glyph count of t
    With an unchanged page and a complete seed, the first resolution should draw no glyphs.
 
 Omit the suffix throughout to compare automatic tours.
-For the first page compare the time from `reader/app_start` to the start and end of `hw/refresh_full` and to the viewer's page log.
+For the first page compare the time from `reader/app_start` to the start of `hw/refresh_full`.
+Compare the times to its end and to the viewer's page log only between runs whose full refreshes took the same time.
+The same full refresh has taken 3.65 s in some runs and 4.45 s in others on one X4, whatever the trial did.
 For later requests use the viewer's times to refresh and to the page.
 Count face openings on the same sequence of resolutions, since a tour can prepare a page it never shows.
+
+### Writing during refresh
+
+`BN-DEFER` keeps newly drawn glyphs in up to 4 KiB of general heap memory for one page.
+The buffer holds each picture with its metrics, character, pixel size and length.
+The trial requests it only on a miss.
+If the buffer is unavailable or full, the image supplies the remaining pictures and `glyph buffer:` reports the count.
+Hits in flash need no copy.
+
+The panel starts the refresh before it gives the source time to write.
+Each turn that has time left while the display waits can insert one record.
+The panel keeps reading the same bytes from RAM through the gray pass, even if a write fails.
+Clearing the page releases the buffer and discards outstanding work.
+Preparing a page ahead does not start any writes.
+An abandoned page can therefore leave misses for a later request.
+
+1. Compare `BN-STORE RESUME` and `BN-DEFER RESUME`, each from an empty store, on the same saved page.
+   Compare refresh start, completion and the number of face openings.
+   Restart without clearing the store to check that the saved glyphs now hit.
+2. Start with an empty store and send `BN-CUT RESUME` on a page with more than eight misses.
+   Wait for the first page, then restart with `BN-DEFER RESUME`.
+   The records that the trial saved should hit and the worker should redraw the rest.
+   This simulates stopping between records, without interrupting a flash operation.
+
+In these two modes `drew` counts pictures added to RAM and the page's `put` stays zero.
+A tour's `drew` and face openings add up to more than with `BN-STORE`, because the trial draws a discarded page's unsaved glyphs again.
+This happens, for example, when the viewer finishes counting a chapter's pages and composes the prepared page again to show the count.
+Compare the two modes by their request-to-refresh times, not by those totals.
+A separate `glyph writes:` line reports queued records, verified saves, failures, unattempted records and bytes used in RAM.
+The trial sends it after the last attempt or when it discards unfinished work.
+`put` and `longest` give the total and longest insertion times in microseconds.
+The trial checks each successful insertion against the staged value.
 
 ### Reading the trace
 
@@ -316,11 +352,11 @@ The trial resolves a page's pictures before its first strip, including when the 
 For each held regular serif size it matches placed picture offsets to the face's printable characters.
 It looks up each distinct key, replaces hits and collects misses across the sizes of this one font file.
 The worker sets each size in turn on the open face.
-The trial looks up the missing keys again after the worker finishes.
+After the worker finishes, the trial looks up the missing keys in flash or the page buffer.
 It verifies all eight metric bytes and every picture byte against the image before it writes or uses a record.
 The key uses the file checksum, character, pixel size and trial rules version.
 In this one file each character in the trial identifies a glyph.
-On a match the panel reads the stored picture in place on every pass.
+On a match the panel reads the picture in place on every pass.
 No group is erased while the trial runs.
 A mismatch, unavailable workspace or store failure leaves the original picture in use.
 

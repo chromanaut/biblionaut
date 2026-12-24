@@ -27,7 +27,10 @@ So `PagePictures` first copies a progressive JPEG out of the EPUB into a file of
 It copies a JPEG of at most 8 MB (`kMostCopyBytes`).
 It opens the cache file first so that the cache gets the last available file handle if there is only one left.
 If the JPEG is larger or the copy cannot be opened or written, the picture maker reads the first scan from the EPUB and enlarges it from an eighth of the picture's size.
-When a write of the copy fails, `PagePictures` first begins the cache's file again, because a card that rejects a write finishes every open file with anything unsynced ([Storage](storage.md#writes-that-the-card-rejects)).
+A picture made that way because its copy failed is for one page only: `PagePictures` stores it unlisted ([The picture cache](picture-cache.md)), so the page can show it, and the next page that needs the picture tries the copy again.
+So while a card cannot take the copy, each visit to the picture's page costs a try at the copy and a making of the picture from its first scan.
+A JPEG too large to copy is made the same way every time, so the cache lists its picture as it does any other.
+When a write of the copy fails, `PagePictures` begins the cache's file again before it reads the first scan, because a card that rejects a write finishes every open file with anything unsynced ([Storage](storage.md#writes-that-the-card-rejects)).
 If reading the entry fails during the copy or its checksum is wrong, the viewer leaves the picture blank and tries again the next time it needs it.
 So a JPEG whose entry fails its checksum every time costs a whole copy on each visit to its page.
 
@@ -55,7 +58,7 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
   It then prepares the boxes, which the panel will read from the cache.
   For each box it stores, it asks the cache to keep the earlier boxes on this page, including any it found in the cache.
   Each picture has eight possible places, so even the last box has at least one place available.
-  For each picture, `PagePictures` reads its record from the bundle and looks in the cache.
+  For each picture, `PagePictures` reads its record from the bundle and looks in the cache, once.
   On a miss it finds the EPUB, reads the picture's header, copies the picture out of the EPUB if it is a progressive JPEG, then makes the picture and stores it a row at a time.
   For a drawing it reads no header, because the renderer fits the drawing to whatever size it is shown at.
   It shows a drawing without what the renderer leaves out, such as text, and shows one with an error in its tags as far as the error.
@@ -78,11 +81,20 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
   The size it is shown at is not known until `PagePictures` has read the picture's header, so for such a picture it finds the EPUB and reads the header first, then looks in the cache at that size, and makes the picture only if the cache does not have it.
   So it opens the EPUB, and allocates the memory for making a picture, even where the cache has the picture.
 - **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel requests them, in the order of the page's rows, each time the panel requests the page's strips (once for black and white, and on a panel of four levels once more for the grays), and returns each pixel's level as ink, with black, level 0, as the most ink.
+  It keeps a mark for each box, from when it finds the picture in the cache or stores it there, and begins each pass from that mark.
+  So the first read of a box in each pass opens one file and reads one header, wherever among its 8 places the picture is.
   The panel's own rules turn the ink into a light or dark gray ([The text viewer](text-viewer.md)).
   The glyph panel makes a page 16 rows at a time, so where pictures stand side by side it requests 16 rows of one, then 16 of the next, and so on down the page.
   When the panel moves from one picture to another, `PagePictures` records where the first picture's read stands, and when the panel returns to that picture, the cache resumes the read from there (`PictureCache::Resume()`).
   The resumed read reads only the whole sectors that hold the band's 16 rows, since the panel moves on after them.
   So each return to a picture costs an open of its file, a read of its header and a read of the sectors that hold its rows, and no row is read again from the picture's top.
+- **Damaged pictures**: the cache finds out that its copy of a picture is damaged only when it reads the picture's last row, and then no longer finds that copy for the picture's key ([The picture cache](picture-cache.md)).
+  `PagePictures` reads the rows of the page's own pictures before the page is shown, so it makes such a picture again at once.
+  It does that once a visit: if a picture that it has just made reads back damaged, it leaves the picture's bytes paper and tries again on the next visit.
+  The panel reads a box's rows as it shows the page, so by the time `PagePictures` finds the damage, the panel already has the other rows.
+  The panel needs the same strips in each of its passes, or it would write planes that do not match what it shows.
+  So for the rest of that visit `PagePictures` returns every row but the last in each pass, damaged as they are, and it makes the picture again the next time a page needs it.
+  `Note()` then states that the cache's copy is damaged.
 - **What it does not show**:
   - a drawing that `AddFitted()` adds: a book's cover that is a drawing usually holds its picture as an `image` element, which the renderer leaves out;
   - a drawing whose recording would be larger than 2 MB;
@@ -125,7 +137,7 @@ A step does one of these:
 - reading one record from the bundle and looking for its picture in the cache;
 - one read of a progressive JPEG's entry into the 4 KB in which the cache gathers its sectors, and, once that is full or the entry has ended, one write of it to the copy;
 - one step of the picture maker or of the drawing maker, together with storing the row that step produces, or with the recording's reads and writes in `scans.tmp`, with at most one write of up to 4 KB per step;
-- one row of one of the page's own pictures, read from the cache into its bytes;
+- one row of one of the page's own pictures, read from the cache into its bytes, and, where the cache finds at the last row that the rows are damaged, one write of a sector;
 - one read of up to 4 KB of what the picture's reader left of its entry, into the room for the picture's rows, which the picture maker has finished with.
 
 The copy uses memory that `PagePictures` already has, and costs a read of the whole entry and a write of the whole file before the picture maker begins.
@@ -133,7 +145,7 @@ For a picture made from a copy, the viewer reports on a separate line how long t
 The step that finishes reading a picture's header also begins storing the picture, for which the cache reads the headers of up to 8 of its files.
 For the first picture stored after a start, the cache reads the header of every one of its files in that step, which takes about 0.22 s on the X4 (calculated: 64 files at the 3.4 ms measured for one; [The picture cache](picture-cache.md)).
 
-The object occupies 2,408 bytes on the device, 176 of them the record that the page's own pictures share while it makes each one, and its code 14.6 KB.
+The object occupies 2,408 bytes on the device, 176 of them the record that the page's own pictures share while it makes each one, and its code 15.2 KB.
 The record of each of the page's own pictures takes 20 bytes at the end of the page's own bytes.
 
 ## Tests
@@ -160,10 +172,14 @@ The unit tests build books whose pictures are PNG, GIF, JPEG and SVG files in an
 - that it keeps the records of a page's own pictures when it frees its memory, and opens the EPUB again for the next picture that the cache does not have;
 - that it makes the page's own pictures in their bytes as the glyph panel reads a glyph's picture, with the same ink as a box's rows, whether it makes them or finds them in the cache, from the cache a row a step;
 - that it adds a picture that the page has at the same size again without taking more bytes, and adds none that is too large, past 32 that differ, or that the bytes have no room for;
-- that it leaves the bytes of an own picture that it cannot show as paper, as it does when the cache's copy turns out to be damaged at its last row;
+- that it leaves the bytes of an own picture that it cannot show as paper;
+- that it makes an own picture again at once where the cache's copy is damaged, only once a visit even if the card damages every read, and leaves it as paper where the EPUB is gone;
+- that it returns the same rows in every pass for a box whose rows are damaged, and makes the box again on the next visit;
+- that it searches the cache once for a picture in the last of its places, and reads one header for it in each pass;
 - that it makes a drawing, in memory or from a recording, with the ink of the drawing rendered in one strip, stores it, and makes a small one among the words in the page's own bytes;
 - that it removes a drawing's recording when the drawing is made or its caller abandons the page, and stores no drawing whose entry has the wrong checksum;
-- that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle or the JPEG is too large to copy.
+- that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle or the JPEG is too large to copy;
+- that a box or an own picture whose copy failed is made again on the next visit, from every scan once the card takes the copy, and that the cache keeps a JPEG too large to copy.
 
 ```
 ./build/host/tests/reader_tests --gtest_filter='PagePictures.*'

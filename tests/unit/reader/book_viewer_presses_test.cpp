@@ -6,14 +6,17 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/storage.h"
 #include "display_fakes.h"
 #include "hw/refresh_policy.h"
 #include "reader/book_viewer.h"
 #include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 // The presses and touches that the book viewer handles while it works, and its
@@ -881,6 +884,161 @@ TEST(BookViewer, ShowsTheSkippedPageWhenAPressTheOtherWayCancelsTheImportOfTheCh
   EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import"));
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+// Requests the chapter after the one shown, whose import takes seconds, so that
+// the panel shows the note that the chapter is being prepared, and runs turns
+// of the loop until the viewer has drawn the note that the chapter ends in
+// (`drawn`) and the panel is writing it.
+template <typename Drawn>
+void PressDownAndWaitUntilANoteIsWritten(Fixture& fixture, Drawn drawn) {
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kDown);
+  std::size_t written = SIZE_MAX;
+  for (int turn = 0; turn < 100'000 && fixture.display.Count(Op::kWrite) <= written; ++turn) {
+    if (written == SIZE_MAX && drawn()) {
+      written = fixture.display.Count(Op::kWrite);
+    }
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_GT(fixture.display.Count(Op::kWrite), written) << fixture.AllLines();
+  ASSERT_FALSE(fixture.viewer->ImportTitle().empty()) << fixture.AllLines();
+  fixture.clock.step = SteppingClock{}.step;
+}
+
+TEST(BookViewer, ShowsTheNoteOfARefusedChapterAgainWhenAPressTheOtherWayAbandonsTheNextChaptersNote) {
+  // The importer refuses the second chapter because it is not XML, and the
+  // third because the EPUB does not have its file.
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(3, 5);
+  for (bn::test::BookFile& file : files) {
+    if (file.name == "OPS/text/c1.xhtml") {
+      file.contents = "not XML";
+    }
+  }
+  std::erase_if(files, [](const bn::test::BookFile& file) { return file.name == "OPS/text/c2.xhtml"; });
+  Fixture fixture;
+  fixture.image = bn::test::viewer::ImageWithDigits();
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0, 1});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  const std::string_view text = fixture.viewer->NoteText();
+  ASSERT_EQ(text, "This chapter is not formatted correctly in the book, so it cannot be shown.");
+
+  PressDownAndWaitUntilANoteIsWritten(fixture, [&fixture] { return fixture.viewer->Chapter() == 2; });
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  ASSERT_NE(fixture.viewer->NoteText(), text);
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be shown");
+  EXPECT_EQ(fixture.viewer->NoteText(), text);
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
+  const std::vector<std::string> notes = fixture.LinesThatBegin("book: chapter 2: the note that it is ");
+  ASSERT_EQ(notes.size(), 2U) << fixture.AllLines();
+  EXPECT_TRUE(notes[1].starts_with("book: chapter 2: the note that it is refused (not XML)")) << notes[1];
+}
+
+TEST(BookViewer, ShowsWhyItCouldNotImportAChapterAgainWhenAPressTheOtherWayAbandonsTheNextChaptersNote) {
+  Fixture fixture;
+  fixture.image = bn::test::viewer::ImageWithDigits();
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0});
+  const std::vector<std::uint8_t> epub = fixture.storage.Contents("/books/book.epub");
+  const std::uint32_t modified = fixture.storage.entries.at("/books/book.epub").modified;
+  fixture.Start();
+  fixture.Settle();
+  // The second chapter's EPUB is not on the card.
+  ASSERT_EQ(fixture.storage.Remove("/books/book.epub"), bn::core::StorageStatus::kOk);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  ASSERT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub);
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  const std::string_view text = fixture.viewer->NoteText();
+
+  // The EPUB is back for the third, and something else has the bundle open.
+  fixture.storage.Put("/books/book.epub", epub);
+  fixture.storage.entries.at("/books/book.epub").modified = modified;
+  bn::core::FileHandle other = bn::core::kNoFile;
+  ASSERT_EQ(fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead, other),
+            bn::core::StorageStatus::kOk);
+  PressDownAndWaitUntilANoteIsWritten(fixture, [&fixture] { return fixture.viewer->Chapter() == 2; });
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  ASSERT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);
+  ASSERT_NE(fixture.viewer->NoteText(), text);
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(), text);
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
+  // The log gives the reason that the note states, and not the last failure's.
+  const std::vector<std::string> notes = fixture.LinesThatBegin("book: chapter 2: the note that it is ");
+  ASSERT_EQ(notes.size(), 2U) << fixture.AllLines();
+  EXPECT_TRUE(notes[1].starts_with("book: chapter 2: the note that it is not imported (its EPUB is not on the card)"))
+      << notes[1];
+}
+
+TEST(BookViewer, ShowsAChaptersNoteAgainWithTheBooksChapterCountWhereItCouldNotReadTheBundleAgain) {
+  // The write to the bundle that commits the third chapter is the last of those
+  // that importing it makes.
+  int commit = 0;
+  const auto open = [](Fixture& fixture) {
+    std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(3, 5);
+    for (bn::test::BookFile& file : files) {
+      if (file.name == "OPS/text/c1.xhtml") {
+        file.contents = "not XML";
+      }
+    }
+    fixture.image = bn::test::viewer::ImageWithDigits();
+    fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+    fixture.EpubBook("book", "/books/book.epub", 3, 5, {0, 1});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    ASSERT_EQ(fixture.viewer->Chapter(), 1U);
+    ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  };
+  {
+    Fixture fixture;
+    open(fixture);
+    const std::size_t before = fixture.storage.written.size();
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 3 at 0+0");
+    for (std::size_t write = before; write < fixture.storage.written.size(); ++write) {
+      if (fixture.storage.written[write].path == Fixture::BundleOf("book")) {
+        commit = static_cast<int>(write - before);
+      }
+    }
+  }
+  ASSERT_GT(commit, 0);
+
+  // The card fails the commit, and then every read as the viewer opens the
+  // bundle again.
+  Fixture fixture;
+  open(fixture);
+  const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
+  fixture.storage.failWriteAfter = commit;
+  PressDownAndWaitUntilANoteIsWritten(fixture, [&fixture] {
+    fixture.storage.failReads = fixture.storage.writesFailed != 0;
+    return !fixture.viewer->HasPage();
+  });
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be shown");
+  EXPECT_TRUE(fixture.display.shownLevels == levels);
 }
 
 TEST(BookViewer, OpensTheMenuRequestedWhileABooksFirstPageIsPendingOnceThatPageIsShown) {

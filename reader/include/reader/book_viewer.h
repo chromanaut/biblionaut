@@ -28,6 +28,7 @@
 #include "reader/book_input.h"
 #include "reader/book_menu.h"
 #include "reader/book_note.h"
+#include "reader/book_notes.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
@@ -360,17 +361,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   using Note = BookNote;
 
-  // Why the viewer cannot open a book, or show the page where the book was,
-  // other than for lack of a bundle (NotImported).
-  enum class NotOpened : std::uint8_t {
-    kNotABook,       // Its file, named as an EPUB, is not a ZIP file.
-    kNameTooLong,    // Its file's name makes a path longer than the card's file system accepts.
-    kUnreadable,     // The viewer could not read its file, or open its bundle.
-    kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
-    kNothingToShow,  // No chapter of it has anything to show.
-    kPageNotSet,     // The finder could not lay out again the page where the book was.
-    kPageNotRead,    // The card failed to read the page where the book was, which the finder was laying out again.
-  };
+  // Why the viewer cannot open a book, or show its page.
+  using NotOpened = reader::NotOpened;
 
   // Why the viewer could not import a chapter, or a book's bundle, now.
   using NotImported = ShelfImporter::NotImported;
@@ -560,8 +552,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Whether that page is a note, and the title and text of the last note
   // drawn.
   Note PageNote() const noexcept { return note_; }
-  const std::string& NoteTitle() const noexcept { return noteTitle_; }
-  const std::string& NoteText() const noexcept { return noteText_; }
+  const std::string& NoteTitle() const noexcept { return noteWords_.title; }
+  std::string_view NoteText() const noexcept { return noteWords_.text; }
   // Whether the viewer is importing a chapter or a book's bundle; how many
   // chapters it has imported, how many bundles it has made, and how many times
   // it freed the memory of the pages for an import; the title of the note that
@@ -586,8 +578,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     Goal before;
     return NextPageWork(before) == RestWork::kCount;
   }
-  // Why the last book that the viewer could not open failed to open.
-  NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
+  // Why the viewer cannot open the book, or show its page, where that page is
+  // the note that states it (Note::kBookNotOpened).
+  NotOpened WhyNotOpened() const noexcept { return noteReason_.notOpened; }
   // How many pages the panel has fully shown, and how many places the shelf has
   // saved.
   std::size_t Shown() const noexcept { return shown_; }
@@ -828,7 +821,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Shows the note `note` of the chapter that the finder looked for, whose
   // record is `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
-  // Draws the note `title` and `text` into the panel and shows it.
+  // Makes the words of the note that the page is, draws them into the panel,
+  // and shows it.
   void DrawAndShowNote() noexcept;
 
   // ForegroundImport coordinates an import at a press or a new bundle.
@@ -988,11 +982,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool hasPage_ = false;
   bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
   std::size_t chapter_ = 0;
-  Note note_ = Note::kNone;      // It is a note,
-  std::uint8_t noteReason_ = 0;  // for the reason its chapter's record states,
-  std::string noteTitle_;        // and the last note drawn has this title
-  std::string noteText_;         // and this text.
-  GlyphPanel::Press press_;      // The press that requested it, if any.
+  Note note_ = Note::kNone;  // It is a note,
+  NoteReason noteReason_;    // for this reason.
+  NoteWords noteWords_;      // The words of the last note drawn.
+  GlyphPanel::Press press_;  // The press that requested it, if any.
   DisplayedPage displayed_;
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
@@ -1044,8 +1037,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // The search under way began where the book was left, and no other search
   // has begun since.
   bool fromWhereLeft_ = false;
-  NotOpened whyNotOpened_ = NotOpened::kUnreadable;
-  std::string notOpenedWhy_;  // What the log states about it.
+  std::string notOpenedWhy_;  // What the log states about a book that the viewer cannot open.
   std::string importTitle_;
   reader::ImportAhead background_{shelf_, importer_, clock_, stream_, kImportAheadReach};
   std::uint64_t restSinceUs_ = 0;  // When the viewer last received a press or showed a page.

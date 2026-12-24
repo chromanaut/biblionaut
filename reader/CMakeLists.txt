@@ -17,6 +17,7 @@ add_library(bn_reader STATIC
   src/book_importer.cpp
   src/book_input.cpp
   src/book_menu.cpp
+  src/book_notes.cpp
   src/book_progress.cpp
   src/book_shelf.cpp
   src/book_viewer.cpp

@@ -177,8 +177,8 @@ class BookShelf final {
   bool OpenStep() noexcept;
   // CloseBundle() closes the open book's bundle so that something else can
   // write to it. Once that is done, BeginReopen() begins opening it again,
-  // and leaves the place kept or read as it is. Then call OpenStep() and
-  // Opened() as for BeginOpen().
+  // and leaves the place kept or read, and the chapter count, as they are. Then
+  // call OpenStep() and Opened() as for BeginOpen().
   void CloseBundle() noexcept;
   // Before restarting storage, discard the open book and its place on the old card.
   void ForgetCard() noexcept;

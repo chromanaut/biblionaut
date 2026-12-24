@@ -10,7 +10,7 @@ void DisplayedPage::OpeningBook() noexcept {
 }
 
 void DisplayedPage::Record(std::size_t book, std::size_t chapter, const layout::ChapterPage* page, BookNote note,
-                           std::optional<std::size_t> entry) noexcept {
+                           const NoteReason& reason, std::optional<std::size_t> entry) noexcept {
   state_ = page != nullptr ? State::kCurrent : State::kNone;
   covered_ = false;
   book_ = book;
@@ -19,6 +19,7 @@ void DisplayedPage::Record(std::size_t book, std::size_t chapter, const layout::
     page_ = *page;
   }
   note_ = note;
+  reason_ = reason;
   entry_ = HasText() ? entry : std::nullopt;
 }
 

@@ -1,7 +1,7 @@
 # The displayed page
 
 The [book viewer](book-viewer.md) can be finding one page while another remains on the panel.
-`reader::DisplayedPage` records the book, chapter, page boundaries, note and contents entry when the panel finishes showing a page.
+`reader::DisplayedPage` records the book, chapter, page boundaries, note, the reason for the note and contents entry when the panel finishes showing a page.
 Work on another page leaves the record alone, even when that work has written the next page to the panel's spare plane.
 
 ## Returning to a page
@@ -9,6 +9,7 @@ Work on another page leaves the record alone, even when that work has written th
 A menu or an import notice covers the page as soon as the viewer starts showing it.
 A reversal can still return to the recorded page.
 If it was covered, the viewer must show it again.
+For a note, the viewer makes [its words](book-notes.md) from the chapter, note and reason recorded here.
 The [page route](page-route.md) keeps the requests made since the last completed page.
 
 Opening a book starts a fresh route even if the reader chose the same book again.

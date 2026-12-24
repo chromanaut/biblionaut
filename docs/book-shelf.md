@@ -65,6 +65,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Storage may refuse every later call on a file once a write to it has failed ([Storage](storage.md)), so whoever reads the bundle again after a failure calls this first: the viewer, when it looks for a page and when it shows the menu, and the shelf itself, after a failed check of the bundle's tables.
   It does nothing where no call has failed.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
+  It keeps the number of chapters too, also where it cannot open the bundle again, because the viewer's [note](book-notes.md) of a chapter states it.
   The viewer does this when an import into the bundle fails or is canceled partway, which can leave the bundle in the middle of a commit.
 - **The shelf keeps where each book was left** on the card, in `/.biblionaut/places`, in a file for each book with its bundle's name ([Where a book was left](place-file.md)).
   It creates the folder, and the folders above it, when it first saves a place.
@@ -119,6 +120,7 @@ Its unit tests write EPUBs, bundles and other files onto a simulated card, and c
 - that the shelf checks the bundle's tables and the EPUB once each time the book is chosen, and not when it opens the bundle again, and reports whether it has checked the EPUB, which it has not where the card failed a read of that check;
 - that the shelf checks every table of a book chosen while it checks the tables of another, from the first;
 - that the shelf opens its bundle's file again for update and for reading without reading the bundle again, and closes the bundle where the file does not open;
+- that the shelf keeps the number of chapters where it cannot open the same book's bundle again, and has none for another book that it cannot open;
 - that a book opens, the shelf reads its chapters and language, and another book opens after it, and that the book's number changes only then;
 - that a file that is not a bundle does not open;
 - that the shelf creates the folder of places, and the folder above it, to save a place;

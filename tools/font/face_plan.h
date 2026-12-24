@@ -3,11 +3,12 @@
 #include <ft2build.h>  // IWYU pragma: keep (defines FT_FREETYPE_H)
 #include FT_FREETYPE_H
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
-#include <utility>
 #include <vector>
 
+#include "draw/font.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
 #include "font/preset.h"
@@ -16,28 +17,32 @@
 // experiment that measures a new size without rasterizing its characters.
 namespace bn::font_tool {
 
-struct FacePlan {
-  FontLigatures ligatures;
-  std::vector<std::uint16_t> extra;  // Ligature glyphs with no character in the set.
-  FontKerning kerning;               // Font units, including the extra glyphs.
+// The same glyph order and ligature limit as an offline face. Index zero
+// is the missing glyph. Encoded characters begin at one and unencoded
+// ligatures follow them. These tables are independent of size.
+struct MeasurementPlan {
+  std::vector<std::uint32_t> characters;
+  std::vector<std::uint32_t> fontGlyphs;
+  FaceLigatures ligatures;
+  FontKerning kerning;
+  bool kerningFitsAtEverySize = false;  // From KerningFitsAtEverySize(kerning).
 };
 
-// A character that the image draws with a glyph that no character maps to
-// in the font, and that glyph.
-using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
+MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges);
 
-// Read the font's tables once for all sizes. The builder may include
-// small capitals and old-style figures in the set of font glyphs.
-FacePlan PlanFor(FT_Face face, const std::vector<CodePoints>& characters, std::span<const GlyphOf> forms = {});
-
-// One regular or italic face, with one shared blank picture. The parallel list maps
-// indices in the layout tables back to the font's own glyph numbers.
 struct MeasuredFace {
   std::vector<std::uint8_t> tables;
-  std::vector<std::uint32_t> fontGlyphs;
+  std::size_t measured = 0;
+  bool kerningFits = true;
 };
 
-bool MeasureFace(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters, const FacePlan& plan,
-                 std::uint16_t size, MeasuredFace& result);
+// The selected indices are in the order of the new face. Its prefix is
+// the previous face at this size, whose metrics can be copied verbatim.
+// Keep kerningFits across extensions of that size: a font whose kerning may
+// not fit at every size needs a count of the full set's classes, and this
+// avoids counting them more than once.
+bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan,
+                 std::span<const std::uint32_t> selected, const draw::Face& previous, std::uint16_t size,
+                 MeasuredFace& result);
 
 }  // namespace bn::font_tool

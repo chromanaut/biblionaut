@@ -184,6 +184,7 @@ The viewer leaves the top right corner empty when the application has no battery
 The viewer looks for a [saved count](page-index.md) before drawing the first footer in a spine document.
 Each count covers one document, the same unit as the chapter buttons.
 The footer uses the starts from as many documents as the section spans.
+On a hit the viewer allows [30 ms in total](page-preparation.md#sections-that-span-documents) to look up saved counts in the other documents before drawing the footer.
 Returning to a chapter, restarting the reader or switching back to a previous text size can restore the number on the first page shown.
 The count applies only to the matching [chapter and layout](pagination-key.md).
 On a miss the viewer first shows the requested page and prepares the next one.

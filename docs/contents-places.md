@@ -8,14 +8,17 @@ The reader can still use either without this file.
 ## Writing and reading
 
 After a chapter with anchors commits, the [shelf importer](shelf-importer.md) lends its idle ZIP window to `ChapterTitles`.
-It walks the contents for that document and saves successfully resolved ids.
+It walks the contents for that document, finds the ids of up to 48 entries in one reading of the document's anchor pages, and saves the locations it finds.
 An entry pointing to the start of a document needs no search.
 A missing id and an id beyond the text use the usual lookup rules.
+A page that waits for the chapter's import waits for this scan too.
+For the longest document of *Ulysses*, with 64 entries, the scan reads the card 8 times and writes 4 sectors.
 The reader can abandon the scan at any step without losing the imported chapter.
+The locations that the scan has not written by then stay unsaved.
 The scan ends before another import can use the ZIP window.
 
 The viewer consults the same locations when choosing a contents entry, finding a title or trimming a neighboring document for [section numbering](section-pages.md).
-A miss falls back to the segment's anchors.
+A miss falls back to the segment's anchors, which the viewer reads the same way.
 An existing bundle needs no conversion.
 A document imported before this cache was available can still require anchor searches.
 
@@ -54,5 +57,6 @@ A missing file, failed read or damaged sector never invalidates the bundle or it
 
 ## Tests
 
-Run `build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:BookViewer.*Heading*:BookViewer.ImportsTheChapterOfAChosenEntry*:TourCache.*'`.
+Run `build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:ChapterTitles.*:BookViewer.*Heading*:BookViewer.ImportsTheChapterOfAChosenEntry*:TourCache.*'`.
 The tests cover group boundaries, interrupted writes, damaged or stale entries, sparse ranks on restart and clearing a book's cache.
+They also compare the saved locations with a separate search for each id, and check that the viewer reads no anchor page where every location is saved.

@@ -42,10 +42,31 @@ bool ChapterTitles::Earlier(const Entry& one, const Entry& other) noexcept {
   return one.placed ? one.index < other.index : one.index > other.index;
 }
 
-// The segment reader that places the entries, and its page.
+// The segment reader that places the entries, its page, and the entries
+// gathered for it to place.
 struct ChapterTitles::Placer {
+  static_assert(kMostGatheredIdBytes >= epub::kSegmentMostName);
+
+  // Forgets the entries gathered.
+  void Clear() noexcept {
+    count = 0;
+    idBytes = 0;
+    placed = 0;
+    next = 0;
+  }
+
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   epub::SegmentReader reader{page};
+  // The entries gathered, in the contents' order, and their ids, one after
+  // another.
+  std::array<Entry, kMostGathered> entries{};
+  std::array<char, kMostGatheredIdBytes> ids{};
+  std::size_t count = 0;
+  std::size_t idBytes = 0;
+  std::size_t placed = 0;  // How many of them are placed.
+  // The next anchor page to read; or, while it saves the places, the entry
+  // whose place is next.
+  std::size_t next = 0;
 };
 
 ChapterTitles::ChapterTitles(WorkspaceRegion* scratch) noexcept : scratch_(scratch) {}
@@ -110,12 +131,14 @@ bool ChapterTitles::Step() noexcept {
     case State::kPlacing:
       PlaceStep();
       break;
+    case State::kSaving:
+      SaveStep();
+      break;
     case State::kNone:
     case State::kFound:
       break;
   }
-  return state_ == State::kReading || state_ == State::kLookup || state_ == State::kOpening ||
-         state_ == State::kPlacing;
+  return state_ != State::kNone && state_ != State::kFound;
 }
 
 void ChapterTitles::ReadStep() noexcept {
@@ -126,7 +149,11 @@ void ChapterTitles::ReadStep() noexcept {
   const std::size_t entries = bundle_->Book().contents;
   for (std::size_t read = 0; read < kEntriesPerStep; ++read) {
     if (entry_ >= entries) {
-      Finish();
+      if (placer_ && placer_->count != 0) {
+        BeginPlacing();
+      } else {
+        Finish();
+      }
       return;
     }
     std::array<std::uint8_t, kEntryHead> head{};
@@ -190,10 +217,14 @@ void ChapterTitles::LookupStep() noexcept {
     storage_ = nullptr;
   }
   if (places_) {
+    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
+  }
+  // The importer saves the places of a chapter that it has just written, so
+  // it finds each of them in the segment.
+  if (places_ && !update_) {
     if (places_->More(pending_.index)) {
       return;
     }
-    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
     if (const auto place = places_->Place(key_, record_.blocks)) {
       pending_.place = *place;
       pending_.placed = true;
@@ -202,20 +233,59 @@ void ChapterTitles::LookupStep() noexcept {
       return;
     }
   }
-  if (!placer_) {
-    placer_ = MakeIn<Placer>(scratch_);
-    if (placer_ && placer_->reader.BeginOpen(*file_, record_) == epub::SegmentStatus::kOk) {
-      state_ = State::kOpening;
-      return;
-    }
-    placer_.reset();
-    cannotPlace_ = true;
-  } else if (Search()) {
-    state_ = State::kPlacing;
+  if (!Gather()) {
+    // Once the entries gathered are placed, ReadStep() reads this one again.
+    entry_ = pending_.index;
+    at_ = static_cast<std::uint32_t>(pending_.labelAt - pending_.idBytes - kEntryHead);
+    BeginPlacing();
     return;
   }
-  Keep(pending_);
   state_ = State::kReading;
+}
+
+bool ChapterTitles::Gather() noexcept {
+  if (!placer_) {
+    placer_ = MakeIn<Placer>(scratch_);
+    if (!placer_) {
+      // This entry and every entry after it stay at the chapter's start.
+      cannotPlace_ = true;
+      Keep(pending_);
+      return true;
+    }
+  }
+  Placer& placer = *placer_;
+  if (placer.count == placer.entries.size() || placer.ids.size() - placer.idBytes < pending_.idBytes) {
+    return false;
+  }
+  const std::span<std::uint8_t> id(reinterpret_cast<std::uint8_t*>(placer.ids.data()) + placer.idBytes,
+                                   pending_.idBytes);
+  if (bundle_->ReadTable(epub::BundleTable::kContents, pending_.labelAt - pending_.idBytes, id) !=
+      epub::BundleStatus::kOk) {
+    complete_ = false;
+    Keep(pending_);
+    return true;
+  }
+  placer.entries[placer.count++] = pending_;
+  placer.idBytes += pending_.idBytes;
+  return true;
+}
+
+void ChapterTitles::BeginPlacing() noexcept {
+  if (placer_->reader.IsOpen()) {
+    NextPage();
+    return;
+  }
+  if (placer_->reader.BeginOpen(*file_, record_) != epub::SegmentStatus::kOk) {
+    CannotPlace();
+    return;
+  }
+  state_ = State::kOpening;
+}
+
+void ChapterTitles::CannotPlace() noexcept {
+  KeepGathered();
+  placer_.reset();
+  cannotPlace_ = true;
 }
 
 void ChapterTitles::OpenStep() noexcept {
@@ -226,19 +296,26 @@ void ChapterTitles::OpenStep() noexcept {
   if (placer_->reader.Step()) {
     return;
   }
-  state_ = State::kReading;
   if (placer_->reader.Status() != epub::SegmentStatus::kOk) {
-    // Every entry from this one on stays at the chapter's start.
-    placer_.reset();
-    cannotPlace_ = true;
-    Keep(pending_);
+    CannotPlace();
     return;
   }
-  if (Search()) {
-    state_ = State::kPlacing;
+  NextPage();
+}
+
+void ChapterTitles::NextPage() noexcept {
+  Placer& placer = *placer_;
+  if (placer.placed == placer.count || placer.next == placer.reader.AnchorPages()) {
+    EndPlacing();
     return;
   }
-  Keep(pending_);
+  if (placer.reader.BeginReadAnchors(placer.next) != epub::SegmentStatus::kOk) {
+    complete_ = false;
+    EndPlacing();
+    return;
+  }
+  ++placer.next;
+  state_ = State::kPlacing;
 }
 
 void ChapterTitles::PlaceStep() noexcept {
@@ -249,29 +326,76 @@ void ChapterTitles::PlaceStep() noexcept {
   if (placer_->reader.Step()) {
     return;
   }
-  const epub::SegmentPlace& found = placer_->reader.Place();
   if (placer_->reader.Status() != epub::SegmentStatus::kOk) {
     complete_ = false;
-  } else if (found.found) {
-    pending_.place = {.block = found.block, .into = found.into};
-    pending_.placed = true;
-    if (places_ && !found.atEnd) {
-      places_->Keep(key_, pending_.place);
-    }
+    EndPlacing();
+    return;
   }
-  Keep(pending_);
-  state_ = State::kReading;
+  PlaceFromPage();
+  NextPage();
 }
 
-bool ChapterTitles::Search() noexcept {
-  const std::span<std::uint8_t> id(reinterpret_cast<std::uint8_t*>(id_.data()), pending_.idBytes);
-  if (bundle_->ReadTable(epub::BundleTable::kContents, pending_.labelAt - pending_.idBytes, id) !=
-          epub::BundleStatus::kOk ||
-      placer_->reader.BeginFindAnchor({id_.data(), pending_.idBytes}) != epub::SegmentStatus::kOk) {
-    complete_ = false;
-    return false;
+void ChapterTitles::PlaceFromPage() noexcept {
+  Placer& placer = *placer_;
+  epub::SegmentAnchor anchor;
+  while (placer.placed < placer.count && placer.reader.NextAnchor(anchor)) {
+    std::size_t at = 0;
+    for (Entry& entry : std::span(placer.entries).first(placer.count)) {
+      // Entries may share an id. An entry stays where the chapter has its id
+      // first.
+      if (!entry.placed && anchor.name == std::string_view(placer.ids.data() + at, entry.idBytes)) {
+        entry.place = {.block = anchor.block, .into = anchor.into};
+        entry.placed = true;
+        ++placer.placed;
+      }
+      at += entry.idBytes;
+    }
   }
-  return true;
+}
+
+void ChapterTitles::EndPlacing() noexcept {
+  if (places_ && update_) {
+    placer_->next = 0;
+    state_ = State::kSaving;
+    return;
+  }
+  KeepGathered();
+}
+
+void ChapterTitles::SaveStep() noexcept {
+  if (bundle_ == nullptr || !bundle_->IsOpen() || placer_ == nullptr || places_ == nullptr) {
+    Forget();
+    return;
+  }
+  Placer& placer = *placer_;
+  // An entry that is not placed has no place to save, nor has one whose id is
+  // after the chapter's last block.
+  while (placer.next < placer.count &&
+         (!placer.entries[placer.next].placed || placer.entries[placer.next].place.block >= placer.reader.Blocks())) {
+    ++placer.next;
+  }
+  if (placer.next == placer.count) {
+    KeepGathered();
+    return;
+  }
+  const Entry& entry = placer.entries[placer.next];
+  if (places_->More(entry.index)) {
+    return;
+  }
+  // Keep() forgets the page count saved for the entry, so a place that is
+  // saved already stays as it is.
+  if (places_->Place(key_, record_.blocks) != entry.place) {
+    places_->Keep(key_, entry.place);
+  }
+  ++placer.next;
+}
+
+void ChapterTitles::KeepGathered() noexcept {
+  for (const Entry& entry : std::span(placer_->entries).first(placer_->count)) {
+    Keep(entry);
+  }
+  placer_->Clear();
+  state_ = State::kReading;
 }
 
 void ChapterTitles::Keep(const Entry& entry) noexcept {
@@ -375,6 +499,7 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
     case State::kLookup:
     case State::kOpening:
     case State::kPlacing:
+    case State::kSaving:
       return place == target_;
     case State::kNone:
       break;

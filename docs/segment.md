@@ -191,6 +191,8 @@ bundle.Commit(chapter, writer.Chapter())
 BeginOpen(file, record), then Step() until it says there is no more
 to find a place: BeginFindBlock(), BeginFindCharacters(),
   BeginFindSource() or BeginFindAnchor(), then Step(); then Place()
+for the ids of a page: BeginReadAnchors(page), then Step(); then
+  NextAnchor()
 for a table's columns: BeginReadColumns(), then Step(); then Columns()
 for the characters: BeginReadCharacters(), then Step(); then CharacterRowAt()
 to read: Seek(place) or SeekStart(); then, for each block,
@@ -217,11 +219,13 @@ to read: Seek(place) or SeekStart(); then, for each block,
   | The block that a count of characters falls in | 2: the directory's entries, and the index page |
   | The last block that began at or before a place in the source | 2 for each index page examined, which is at most 9 of the 256 pages |
   | An id | 2 for each anchor page up to the one that holds it, and 2 for its block |
+  | The ids of one anchor page, with their places | 2: the page's entry in the directory, and the anchor page |
   | A table's columns, by its first block | 1: the table's page, whose entry `SegmentReader` kept when it opened the segment; none for a table that has no page |
   | The characters the chapter's text uses | 1: the page of characters, whose place the directory recorded when the segment was opened; none for a chapter with no text |
 
   A place past the chapter's last character, and an id after its last block, are at the chapter's end.
   Where a document has the same id twice, `SegmentReader` finds the first.
+  Code that looks for many ids of a chapter reads the anchor pages in order and compares the ids itself, as `reader::ChapterTitles` does, because a search for each id reads the pages again from the first.
 - **The index page in which `SegmentReader` found a block provides the places of its other blocks at no cost.**
   After a search that found a block, and until the next request that reads, `PlaceInHand()` returns the place of any block on that index page, as a search for it would, without reading anything.
   This serves a caller that will want the blocks around the one it searched for.

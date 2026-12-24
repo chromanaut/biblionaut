@@ -170,6 +170,7 @@ python tools/x4-responsiveness.py check build/turns
 | `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
 | `paced` | The same presses at 300 ms intervals. On the X4 the last pair cancels while the first return refresh is running. |
 | `boundary` | One more Down than `advance` reaches chapter 3, which may need a foreground import. |
+| `follow` | Down, Up, then Down 30 ms after the return page is shown. Checks the cost of preparing the next page after a reversal. |
 | `cover` | Down, Up, Up returns to the illustrated cover and checks that its picture came from the cache. |
 
 Each case checks every dispatch, the intervening pages and the final position.
@@ -182,6 +183,25 @@ The firmware samples the panel wait at the end of each loop turn.
 The report counts a wait as ending in power-off when the hardware starts powering down during that interval.
 A power-off later in the trace can belong to the final page.
 Refreshes include the preparation notice when the reader logs one, and exclude the gray pass.
+
+## Layout during refresh
+
+On the T5 and PaperS3, compare the same firmware with and without `--defer-layout`.
+Use a warm book after the baseline and keep watching the screen during the test.
+The option delays layout of the next page until the reader finishes showing the current page.
+Idle preparation and panel drive timings stay the same.
+
+```sh
+python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --out build/layout-control
+python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --defer-layout --out build/layout-deferred
+```
+
+Repeat in reverse order to check for effects of run order.
+The report pairs each refresh after the start marker with its late-row count and the time spent laying out the next page during that refresh.
+A late row stayed driven longer than scheduled.
+In `burst` and `follow`, compare the second refresh to see how often that happened while turning back.
+In `follow`, compare the last press to shown time to see the cost of delaying layout.
+Check the screen separately for uneven shading or residual text.
 
 ## Workspace under pressure
 

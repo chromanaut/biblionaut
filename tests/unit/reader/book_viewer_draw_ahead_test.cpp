@@ -55,6 +55,29 @@ std::vector<std::array<std::int64_t, 5>> PlacedOf(const BookViewer& viewer) {
   return placed;
 }
 
+TEST(BookViewer, CanDeferLayoutUntilTheRefreshEndsAndStillPrepareTheNextPage) {
+  for (const bool during : {true, false}) {
+    Fixture fixture;
+    fixture.layoutDuringRefresh = during;
+    // Leave layout unfinished in the tick that starts the refresh.
+    fixture.clock.step = 30'000;
+    fixture.drawAhead = true;
+    fixture.Book("book", {Short(30)});
+    fixture.Start();
+    fixture.TickUntilRefreshing();
+    ASSERT_TRUE(fixture.display.busy);
+    EXPECT_EQ(fixture.viewer->WorkWaiting(), during);
+    fixture.clock.step = 10;
+    fixture.TickWhileBusy();
+    fixture.Settle();
+    const std::size_t from = fixture.display.calls.size();
+    fixture.Go(Button::kDown);
+    ASSERT_LT(from, fixture.display.calls.size());
+    EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  }
+}
+
 TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
   // Two paragraphs of long words, inside which lines end, over many pages.
   constexpr std::array<std::string_view, 5> kWords = {"considerable", "understanding", "of", "extraordinary",

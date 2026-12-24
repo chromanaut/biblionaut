@@ -440,6 +440,7 @@ struct Fixture {
     // The viewer draws the page after ahead into the list only where a test
     // requests it. The other tests read the list as it holds the page shown.
     viewer->DrawAhead(drawAhead);
+    viewer->LayoutDuringRefresh(layoutDuringRefresh);
     // The viewer imports chapters ahead only where a test requests it. The
     // other tests count what an import at the press does.
     viewer->ImportAhead(importAhead);
@@ -715,6 +716,7 @@ struct Fixture {
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
   bool openFirst = true;                         // Viewer tests supply the first book as their selection.
   bool drawAhead = false;
+  bool layoutDuringRefresh = true;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
   bool pageLines = false;
   const bn::reader::BatteryLevel* battery = nullptr;       // The level the line below a page shows, if any.

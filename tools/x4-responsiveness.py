@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
-NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover")
+NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover", "follow")
 ROM = b"ESP-ROM:"
 # The hardware banner names the shared A4 firmware. The test prompt
 # distinguishes its two menu layouts before any cache command is sent.
@@ -60,7 +60,7 @@ def trial_boot(data, case, device):
     return data
 
 
-def capture(port, folder, case, state, delay, pressure=False, device="x4"):
+def capture(port, folder, case, state, delay, pressure=False, device="x4", defer_layout=False):
     """Pulse reset and wait for this boot's prompt before transmitting."""
     with (folder / "raw.bin").open("xb") as raw:
         port.dtr = False
@@ -91,7 +91,7 @@ def capture(port, folder, case, state, delay, pressure=False, device="x4"):
                 if start < 0 or PROMPT not in data[start:]:
                     continue
                 identify(bytes(data[start:]), device)
-                suffix = " pressure" if pressure else ""
+                suffix = " pressure" if pressure else " defer-layout" if defer_layout else ""
                 cmd = f"BN-RESP {state} {case} {delay}{suffix}\n".encode()
                 require(port.write(cmd) == len(cmd), "incomplete request")
                 sent = True
@@ -125,7 +125,7 @@ def decode(tool, folder):
 
 BUTTONS = {
     "idle": [5], "forward": [5], "reverse": [4], "burst": [5, 5, 4, 4],
-    "rock": [5, 4] * 2, "paced": [5, 4] * 2, "cover": [5, 4, 4],
+    "rock": [5, 4] * 2, "paced": [5, 4] * 2, "cover": [5, 4, 4], "follow": [5, 4, 5],
     "reflow": [1, 5, 1, 5, 2, 0, 0],
 }
 COVER, TEXT = "1:0+0", "2:0+0"
@@ -406,12 +406,16 @@ def validate_turns(case, device, presses, after):
     # Faster panels can show a different subset of a burst. Check every
     # shown marker against the position reached by that prefix of inputs.
     paths = {"advance": pages, "boundary": pages + ["3:0+0"], "retreat": pages[-2::-1] + [TEXT],
-             "rock": [pages[0], TEXT] * 2, "paced": [pages[0], TEXT] * 2, "cover": [pages[0], TEXT, COVER]}
+             "rock": [pages[0], TEXT] * 2, "paced": [pages[0], TEXT] * 2, "cover": [pages[0], TEXT, COVER],
+             "follow": [pages[0], TEXT, pages[0]]}
     route = paths[case]
     shown = [i for i, press in enumerate(presses) if "shown_us" in press]
     require(len(presses) == len(route) and shown and after == [route[i] for i in shown] and after[-1] == route[-1],
             f"unexpected page sequence {after} for shown presses {shown}")
-    if device == "x4":
+    if case == "follow":
+        require(shown == [0, 1, 2] and presses[2]["ts"] >= presses[1]["ts"] + presses[1]["shown_us"],
+                "missing reversal before follow-up press")
+    elif device == "x4":
         expected = {"retreat": [5], "paced": [0, 1]}.get(case, [0, len(presses) - 1])
         require(shown == expected, f"unexpected shown presses {shown}")
 
@@ -487,7 +491,11 @@ def report(folder, trials):
         groups.setdefault(key, []).append(t)
     profile = trials[0].get("profile", {"device": "x4", "policy": "legacy"})
     require(all(t.get("profile", profile) == profile for t in trials), "mixed device profiles or refresh policies")
+    deferred = trials[0].get("defer_layout", False)
+    require(all(t.get("defer_layout", False) == deferred for t in trials), "mixed layout policies")
     policy = profile["policy"]
+    if deferred:
+        policy += ", deferred layout"
     if "turn_wait_us" in profile:
         policy += f" (queued turn wait {profile['turn_wait_us']} us)"
     lines = [f"# {profile['device'].upper()} responsiveness", "", f"Refresh policy: {policy}", "",
@@ -525,6 +533,14 @@ def report(folder, trials):
             last = f"{t['last_shown_us'] / 1000:.3f}" if "last_shown_us" in t else "-"
             lines.append(f"| {t['path']} | {', '.join(nav['refreshes'])} | {waits} | {nav['powered_off']} | "
                          f"{last} |")
+    if any("refreshes" in t for t in trials):
+        lines += ["", "## Layout during refresh", "",
+                  "| Capture | Refresh | Mode | Duration (ms) | Concurrent layout (ms) | Late rows |",
+                  "|---|---:|---|---:|---:|---:|"]
+        for t in trials:
+            for i, r in enumerate(t.get("refreshes", []), 1):
+                lines.append(f"| {t['path']} | {i} | {r['mode']} | {r['refresh_us'] / 1000:.3f} | "
+                             f"{r['layout_us'] / 1000:.3f} | {r['late_rows']} |")
     switches = [t for t in trials if "book_switch" in t]
     if switches:
         lines += ["", "## Final book selection to first page (ms)", "",
@@ -595,11 +611,41 @@ def pressure_check(folder, trial, case):
     trial["pressure"] = pressure_result(text, trial["memory"], case)
 
 
+def refresh_samples(events, start):
+    """Match each level-panel refresh with its late rows and concurrent layout."""
+    measured = sorted((e for e in events if e.get("ts", -1) >= start), key=lambda e: e["ts"])
+    layout = [e for e in events if e["name"] == "viewer_layout_ahead" and e["ph"] == "X"]
+    samples = []
+    pending = None
+    for e in measured:
+        if e["name"] in ("refresh_fast", "refresh_half", "refresh_full") and e["ph"] == "X":
+            require(pending is None, "missing late-row count")
+            pending = e
+        elif e["name"] == "panel_late_rows":
+            require(pending is not None, "unmatched late-row count")
+            begin = pending["ts"]
+            end = begin + pending["dur"]
+            require(e["ts"] >= end, "late-row count before refresh finished")
+            overlap = sum(max(0, min(end, step["ts"] + step["dur"]) - max(begin, step["ts"])) for step in layout)
+            samples.append(dict(mode=pending["name"][8:], refresh_us=pending["dur"],
+                                layout_us=overlap, late_rows=e["args"]["rows"]))
+            pending = None
+    require(pending is None and samples, "missing refresh or late-row count")
+    return samples
+
+
 def check(tool, folder, case, state, delay, device="x4"):
     profile = identify((folder / "boot.bin").read_bytes(), device)
     events = decode(tool, folder)
     memory = (folder / "memory.txt").read_text(encoding="utf-8")
-    return dict(profile=profile, **analyze(events, memory, case, state, delay, device))
+    deferred = any(e["name"] == "response: layout deferred" for e in events)
+    trial = dict(profile=profile, defer_layout=deferred, **analyze(events, memory, case, state, delay, device))
+    if device in LEVEL_PANELS:
+        start = next(e["ts"] for e in events if e["name"].startswith("response: start "))
+        trial["refreshes"] = refresh_samples(events, start)
+        if deferred:
+            require(not any(r["layout_us"] for r in trial["refreshes"]), "layout ran during a deferred refresh")
+    return trial
 
 
 def read_plan(saved):
@@ -623,6 +669,7 @@ def main():
     run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
     run.add_argument("--delay-us", type=int, nargs="+", default=[50000, 120000, 200000])
     run.add_argument("--repeat", type=int, default=1)
+    run.add_argument("--defer-layout", action="store_true", help="defer speculative layout until refresh ends")
     run.add_argument("--pressure", action="store_true", help="hold small allocations and check workspace use")
     replay = sub.add_parser("check", help="re-decode a saved run without a reader")
     replay.add_argument("out", type=Path)
@@ -635,13 +682,14 @@ def main():
     if args.mode == "run":
         device = args.device
         require(not args.pressure or device in C3, "pressure requires a C3 reader")
+        require(not args.defer_layout or device in LEVEL_PANELS, "deferred layout requires a level panel")
         import serial
         require(args.repeat > 0 and all(0 <= d <= 250000 for d in args.delay_us), "invalid repeat or delay")
         jobs = list(plan(args.case, args.delay_us, args.state, args.repeat))
         require(len({j[0] for j in jobs}) == len(jobs), "use --repeat for duplicate cases or delays")
         args.out.mkdir(parents=True)
         pressure = args.pressure
-        saved = dict(device=device, pressure=pressure, jobs=jobs)
+        saved = dict(device=device, pressure=pressure, jobs=jobs, defer_layout=args.defer_layout)
         manifest.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     else:
         saved = json.loads(manifest.read_text(encoding="utf-8"))
@@ -649,6 +697,7 @@ def main():
         # device profiles and was always recorded on an X4.
         device, pressure, jobs = read_plan(saved)
         require(jobs and len({j[0] for j in jobs}) == len(jobs), "empty or duplicate capture plan")
+    defer_layout = isinstance(saved, dict) and saved.get("defer_layout", False)
     trials = []
     for name, case, state, delay in jobs:
         require(re.fullmatch(r"[\w-]+", name), "invalid capture name")
@@ -657,8 +706,9 @@ def main():
         if args.mode == "run":
             folder.mkdir()
             with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                capture(port, folder, case, state, delay, pressure, device)
+                capture(port, folder, case, state, delay, pressure, device, defer_layout)
         trial = dict(path=name, **check(args.decoder, folder, case, state, delay, device))
+        require(trial["defer_layout"] == defer_layout, "unexpected layout policy")
         if pressure:
             pressure_check(folder, trial, case)
         if case == "sleep":
@@ -666,10 +716,12 @@ def main():
             if args.mode == "run":
                 wake.mkdir()
                 with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                    capture(port, wake, "wake", "warm", 0, pressure, device)
+                    capture(port, wake, "wake", "warm", 0, pressure, device, defer_layout)
             require(identify((wake / "boot.bin").read_bytes(), device) == trial["profile"], "wake profile changed")
-            trial["wake"] = check_wake(decode(args.decoder, wake), (wake / "memory.txt").read_text(encoding="utf-8"),
-                                       device)
+            events = decode(args.decoder, wake)
+            require(any(e["name"] == "response: layout deferred" for e in events) == defer_layout,
+                    "wake layout policy changed")
+            trial["wake"] = check_wake(events, (wake / "memory.txt").read_text(encoding="utf-8"), device)
             if pressure:
                 pressure_check(wake, trial["wake"], "wake")
             trial["wake_page_at_us"] = trial["wake"]["page_at_us"]

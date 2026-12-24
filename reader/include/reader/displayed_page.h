@@ -6,6 +6,7 @@
 
 #include "layout/chapter_lines.h"
 #include "reader/book_note.h"
+#include "reader/book_progress.h"
 
 namespace bn::reader {
 
@@ -14,7 +15,8 @@ namespace bn::reader {
 class DisplayedPage final {
  public:
   void Record(std::size_t book, std::size_t chapter, const layout::ChapterPage* page, BookNote note,
-              const NoteReason& reason, std::optional<std::size_t> entry) noexcept;
+              const NoteReason& reason, std::optional<std::size_t> entry,
+              std::optional<BookProgress::Share> share = std::nullopt) noexcept;
   // Opening even the same book starts a new route. The old chapter can
   // still tell the panel which kind of refresh to use.
   void OpeningBook() noexcept;
@@ -36,6 +38,8 @@ class DisplayedPage final {
   BookNote Note() const noexcept { return note_; }
   const NoteReason& Reason() const noexcept { return reason_; }
   std::optional<std::size_t> Entry() const noexcept { return entry_; }
+  // How much of the book ends with the page, if the viewer knew as it drew it.
+  std::optional<BookProgress::Share> Share() const noexcept { return share_; }
 
  private:
   enum class State : std::uint8_t { kNone, kCurrent, kPreviousBook };
@@ -47,6 +51,7 @@ class DisplayedPage final {
   std::size_t chapter_ = 0;
   layout::ChapterPage page_;
   std::optional<std::size_t> entry_;
+  std::optional<BookProgress::Share> share_;
 };
 
 }  // namespace bn::reader

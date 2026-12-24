@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "core/byte_map.h"
 #include "core/input.h"
@@ -23,6 +24,7 @@ using bn::reader::Shell;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::kMargin;
 using bn::test::viewer::LongChapter;
+using bn::test::viewer::Short;
 using Op = bn::test::FakeDisplay::Op;
 
 // Runs turns of the loop until `shell` has nothing more to do. Through each
@@ -164,6 +166,56 @@ TEST(Shell, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
   EXPECT_EQ(fixture.Where(), shown);
   fixture.Go(Button::kDown);
   EXPECT_NE(fixture.Where(), shown);
+}
+
+TEST(Shell, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;  // So that the viewer has also worked out the next page's share.
+  fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  std::vector<std::string> shares;
+  for (int visit = 0; visit < 2; ++visit) {
+    fixture.Go(Button::kDown);
+    const auto share = fixture.viewer->ShownShare();
+    if (!share) {
+      FAIL() << "the viewer worked out no percentage";
+    }
+    fixture.Go(Button::kConfirm);
+    fixture.Go(Button::kUp);
+    fixture.Go(Button::kConfirm);
+    ASSERT_NE(fixture.shell->Library(), nullptr);
+    shares.push_back(fixture.shell->Library()->List().Source().MenuTextAt(0, 0).value);
+    EXPECT_EQ(shares.back(), (share->exact ? "" : "~") + std::to_string(share->percent) + "%");
+    EXPECT_TRUE(fixture.Said("library: the open book's row is saved"));
+    fixture.Go(Button::kBack);
+  }
+  EXPECT_NE(shares.front(), shares.back());
+}
+
+TEST(Shell, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWrite) {
+  // The card rejects the write of the place as the reader leaves the book. The
+  // row's title and author come from the bundle, whose file is open then.
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const auto share = fixture.viewer->ShownShare();
+  if (!share) {
+    FAIL() << "the viewer worked out no percentage";
+  }
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kUp);
+  fixture.storage.failWriteAfter = 0;
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_TRUE(fixture.Said("the shelf could not save its place")) << fixture.AllLines();
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 0).value,
+            (share->exact ? "" : "~") + std::to_string(share->percent) + "%");
+  EXPECT_TRUE(fixture.Said("library: the open book's row is saved")) << fixture.AllLines();
 }
 
 TEST(Shell, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {

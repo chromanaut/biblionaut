@@ -48,7 +48,7 @@ Where to start:
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |
-| The book shelf and imports | `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |
+| The library, the book shelf and imports | `docs/library-index.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |
 | Finding, preparing and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/section-pages.md`, `docs/page-history.md`, `docs/page-route.md`, `docs/page-drawer.md`, `docs/viewer-sleep.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md`, `docs/turn-timing.md`, `docs/viewer-work-timing.md`, `docs/trace-summary.md`, `docs/memory-transitions.md`, `docs/trace-memory.md`, `docs/slow-turns.md`, `docs/x4-responsiveness.md` |
@@ -306,8 +306,9 @@ Any change to the bundle must keep three rules:
 A change to what the importer writes for a book that keeps the bundle's format raises `kImportTextRules` or `kImportVersion` (`epub/chapter_import.h`).
 The book viewer rebuilds every bundle that records another value of either, so each such change has every book imported again (`docs/chapter-import.md`, The versions).
 
-The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`reader/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book.
+The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`reader/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book, apart from the library's index (`reader/library_index.h`, `docs/library-index.md`).
 The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place, and settings with a different `kSettingsFormat`, so a change to their format loses them.
+A change to `kLibraryFormat` loses less: the library shows each book as new until it is opened again.
 
 ### One loop, in slices
 

@@ -272,6 +272,12 @@ For each target, the list below names the code that reads its input, and then wh
   Saving a count just loaded must write nothing.
   A fresh count must survive a power cycle even when the old file was damaged.
 
+- `library_index` feeds a file to `reader::LibraryIndex`, optionally repairing each record's magic, version and checksum.
+  The target reads the rows of a page, with or without an open book, saves the open book's record and reads the rows again.
+  Each step makes at most one read, of at most eight records, and reading writes nothing and leaves no file open.
+  A row is known if and only if its book is the open one or a whole record names it, and then it shows what the first such record holds, which the target works out itself, with zlib's CRC-32.
+  Saving changes one record or adds one, and afterward nothing is left to save.
+
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
   It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, an invalid family name, alignment, sleep screen or vibration, too long a path, or a light, warmth or margin above its limit, reads.

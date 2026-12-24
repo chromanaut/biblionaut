@@ -67,6 +67,17 @@ If the viewer cannot start with the reservation, it returns both blocks and trie
 It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Book input](book-input.md)).
 The books are in the [shelf's order](book-shelf.md#what-it-does), which ignores the case of ASCII letters only.
 The library uses the menu margin even when a book has wider reading margins.
+
+Each row shows a book.
+For a book that has been opened, it shows the title, the author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
+A `~` marks a percentage that is an estimate, because some chapters are not yet imported ([Progress through a book](book-progress.md)).
+For any other book, the row shows the name of the file without its `.epub`, and "New" at the right.
+A book that has been opened has no percentage where the viewer has never known one.
+Where the card fails to read the index, a row without a record shows only the file name.
+The library reads all of this from [its index](library-index.md), one pass for each page of rows, before it draws the page.
+As it enters, it records there how far the open book has been read, once its first page is on the way to the panel.
+A sleep request waits for that record.
+
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
 A listing keeps as many books as a page can have rows, 24 (`RowSpots::kMostRows`), so where a page has fewer rows, the library lists the folder only every few pages.
@@ -76,7 +87,7 @@ The mark starts on the open book or, when there is none or the card no longer ho
 The shelf prefers an exact match.
 If just one name matches apart from ASCII case, the library marks that book.
 Its name is next to the old spelling in the order of names, so the listing holds it.
-The shelf supplies the initial mark directly, and the menu calculates the page from the height of a single row.
+The shelf supplies the initial mark directly, and the menu calculates the page from the height of a row, which is the same for every book.
 Only an open book gives the library somewhere to go back to.
 The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the shell does.
 It logs each listing: which books it kept, of how many, and how long the listing took.
@@ -91,7 +102,7 @@ When the library has no Back button, the same swipe does nothing.
 The library queues up to sixteen presses, taps or swipes while the panel refreshes.
 Each vertical swipe turns one page without opening a book or wrapping around the list.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
-The library frees the names it listed and releases the desk before it reports either result.
+The library frees the names it listed, returns the index's memory and releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.
 The library waits for any refresh in progress, draws the book viewer's sleep message at the foot of the list and waits for that refresh to finish before putting the panel to sleep.
 
@@ -125,9 +136,11 @@ The desk starts once, and the panel stays awake across the change.
 It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that the window holds at most 47 names.
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
 It checks that the library enters with the mark on an open book far down the list in one listing, also where the case of the book's name has changed, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
+It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
 It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library enters with the mark on it.
+It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
 The viewer fixture (`tests/support/viewer_fixture.h`) asks the shell to open the first book automatically for tests of page behavior.
 They destroy the shell to close the shelf's files before replacing a book on the simulated card.

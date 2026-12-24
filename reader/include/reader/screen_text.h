@@ -23,8 +23,8 @@ namespace bn::reader {
 //
 // The text is in the image's sans (kTypeface), whatever the reader reads in, so
 // that it does not look like a book's, and in the reader's typeface where the
-// image has no sans. It is regular or bold, at any of the sizes that the fonts
-// image has. A sample of a book's text and the lines around a book's page are
+// image has no sans. It is regular or bold, upright or italic, at any of the
+// sizes that the fonts image has. A sample of a book's text and the lines around a book's page are
 // in the reader's typeface instead (ReadingStyle(), SmallestReadingStyle()).
 //
 // A line of text goes in a room, from the room's left edge, from its right
@@ -54,6 +54,7 @@ namespace bn::reader {
 class ScreenText final : private layout::GlyphSink, private layout::TextLineSink {
  public:
   enum class Weight : std::uint8_t { kRegular, kBold };
+  enum class Slant : std::uint8_t { kUpright, kItalic };
   enum class Align : std::uint8_t { kLeft, kCenter, kRight };
 
   // How text looks: the measure's number for its face (layout/face_setting.h),
@@ -96,8 +97,8 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
   // The style of a screen's own text at the size nearest `size` pixels that the
-  // fonts image has.
-  Style StyleAt(std::uint16_t size, Weight weight) noexcept;
+  // fonts image has. It is upright where the image has no italic.
+  Style StyleAt(std::uint16_t size, Weight weight, Slant slant = Slant::kUpright) noexcept;
   // The style of text in the serif or the sans as the reader chose, whatever
   // typeface the open book's body is in, at the size that the reader chose and
   // in the image's smallest size.

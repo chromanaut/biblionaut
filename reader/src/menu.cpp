@@ -168,9 +168,11 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   const std::uint16_t list = List();
   const std::size_t count = source_.MenuCount(list);
   const std::size_t mark = Mark();
-  if (count != 0 && room.row > 0 && source_.MenuSingleLine(list)) {
-    const auto rows = [&room](std::int32_t height) {
-      return std::min(room.most, static_cast<std::size_t>(std::max<std::int32_t>(height, 0) / room.row));
+  const bool allSecond = source_.MenuAllSecond(list);
+  if (count != 0 && room.row > 0 && (allSecond || source_.MenuSingleLine(list))) {
+    const std::int32_t row = room.row + (allSecond ? room.second : 0);
+    const auto rows = [&room, row](std::int32_t height) {
+      return std::min(room.most, static_cast<std::size_t>(std::max<std::int32_t>(height, 0) / row));
     };
     if (count <= rows(room.whole)) {
       shown.count = count;

@@ -35,6 +35,7 @@ While importing, the paths and the picture-size reader share 18,975 bytes of the
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
 The panel, letters and small pictures already on the page stay outside both blocks.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
+While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
 
 Each owner destroys its objects before it returns their storage.
 A region rewinds when its last owner releases it.

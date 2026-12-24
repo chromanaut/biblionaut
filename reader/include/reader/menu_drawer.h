@@ -127,6 +127,10 @@ class MenuDrawer final {
     std::size_t indent = 0;
     bool bold = false;
     std::optional<Control> control = std::nullopt;
+    // The row is as high as one with a second line, even where `second` is
+    // empty. The label is then in the middle of it.
+    bool twoLines = false;
+    bool secondItalic = false;
   };
 
   // Where Draw() drew the parts of a list; the list, and how deep the menu was;
@@ -206,6 +210,7 @@ class MenuDrawer final {
     ScreenText::Style title;
     ScreenText::Style plain;
     ScreenText::Style bold;
+    std::uint16_t textSize = 0;  // The size of the last two.
     std::int32_t width = 0;
     std::int32_t height = 0;
     ScreenText::Room line;   // Where a row's text goes.

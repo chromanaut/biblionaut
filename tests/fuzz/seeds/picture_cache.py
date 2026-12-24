@@ -13,11 +13,11 @@ import zlib
 from .registry import write
 
 
-def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: bytes) -> bytes:
+def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: bytes, unlisted: bool = False) -> bytes:
     """A file as the cache writes it: the header's sector, then the rows."""
     header = bytearray(512)
     header[0:4] = b"BNPC"
-    struct.pack_into("<HHHHB", header, 4, 3, levels, width, height, turn)
+    struct.pack_into("<HHHHBB", header, 4, 4, levels, width, height, turn, 1 if unlisted else 0)
     struct.pack_into("<QIIII", header, 16, 0x0123456789ABCDEF, 4096, 77, zlib.crc32(rows), 5)
     struct.pack_into("<I", header, 40, zlib.crc32(bytes(header[:40])))
     return bytes(header) + rows
@@ -46,6 +46,13 @@ def make() -> None:
     # once with the rows' checksum corrected and once without.
     write("picture_cache", "many-sectors-resumed", bytes([0b10000111]) + file)
     write("picture_cache", "many-sectors-resumed-unmended", bytes([0b10000101]) + file)
+    # A picture that no search finds; and one whose rows' checksum the target
+    # leaves wrong, so that the cache unlists it.
+    rows = bytes(range(39))
+    write("picture_cache", "unlisted", bytes([0b00011]) + picture_cache_file(20, 13, 2, 0, rows, unlisted=True))
+    file = picture_cache_file(20, 13, 2, 0, rows)
+    write("picture_cache", "damaged-rows", bytes([0b00001]) + file[:520] + b"\xff" + file[521:])
+    write("picture_cache", "damaged-rows-resumed", bytes([0b10000101]) + file[:520] + b"\xff" + file[521:])
     write("picture_cache", "not-a-picture", bytes([0b00001]) + b"<svg/>" * 20)
     # A file of an odd length, so that the picture that the target stores
     # beside it has rows of 13 bytes, and of a length that gives that

@@ -219,6 +219,7 @@ It shows an SVG file that an `img` names, but not the text, the pictures and the
 It shows the first image of an animated GIF.
 It shows a progressive JPEG as sharp as any other, from a copy of the file that it writes to the card and removes again ([Page pictures](page-pictures.md#where-a-picture-comes-from)).
 Where it cannot write the copy, as on a full card, it shows the picture soft, because it then reads the file's first scan alone, at an eighth of the picture's size.
+It tries the copy again each time the picture's page is shown.
 
 **The room for rows is a limit on a PNG's width**, because the PNG reader holds a row at its full width, and 1 KB more (calculated from `PngReader::RowBytesFor()`).
 These are the widths on an X4, and a wider page has more room: 3% more on an X3, 7% on a T5 ([Page pictures](page-pictures.md#memory-and-work)).

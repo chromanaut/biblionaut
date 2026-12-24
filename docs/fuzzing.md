@@ -601,6 +601,8 @@ For each target, the list below names the code that reads its input, and then wh
   The memory that the cache gathers rows in is from one to eight sectors, and some of those sizes include part of one more sector.
   In some inputs, the target leaves each read after every call, looks for another picture, and resumes the read where it stood: the read resumes, continues from the row where it stood, and ends with the same rows and the same check of their checksum as a read that never stopped.
   The cache returns only whole rows, and no more rows than the picture has.
+  Once the cache has read a picture whose rows' checksum is wrong, no search finds that file again, and a mark taken at the picture's first row reads the same rows again.
+  A picture stored unlisted is found by no search, and reads back the same from the mark that the cache returned.
   A picture read through without error has the file's own rows, is the picture requested, and has the checksum that its header records.
   Stored again, it reads back the same.
 

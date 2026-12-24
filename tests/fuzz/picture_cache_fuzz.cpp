@@ -36,6 +36,11 @@
 //     complete if its writing was abandoned partway through;
 //   - the cache returns no more rows than the picture has, and leaves no
 //     file open once reading has ended;
+//   - once every row of a picture has been read and the rows' checksum is
+//     wrong, no search finds a file that the cache has read so, and the
+//     rows read the same from a mark taken before;
+//   - a picture stored unlisted is found by no search, and its caller reads it
+//     back unchanged from the mark that the cache returned;
 //   - a read under way says where it stands, and one that has ended does
 //     not; a read resumes in a file that has not changed since, and
 //     continues from the row where it stood;
@@ -122,6 +127,37 @@ PictureCacheStatus LeaveAndResume(PictureCache& cache, const PictureKey& key, st
   return resumed;
 }
 
+// The cache has read every row of the picture of `key` and found them damaged,
+// `rows` those it returned before the last call. A caller with a mark for the
+// first row reads the same rows again. Every one of the picture's places holds
+// the same file, so each search finds the next of them until the cache has read
+// them all.
+void CheckDamagedRows(PictureCache& cache, const PictureKey& key, const PictureCache::Mark& first, const Bytes& rows,
+                      std::size_t rowsAtATime) {
+  const std::size_t rowBytes = PictureCache::RowBytesFor(key);
+  const auto readOn = [&cache, &key, rowBytes, rowsAtATime](PictureCacheStatus began, Bytes& back) {
+    PictureCacheStatus reading = began;
+    while (reading == PictureCacheStatus::kOk && cache.Rows() < key.height) {
+      Bytes piece(std::min<std::size_t>(rowsAtATime, key.height - cache.Rows()) * rowBytes);
+      reading = cache.ReadRows(piece);
+      if (reading == PictureCacheStatus::kOk) {
+        back.insert(back.end(), piece.begin(), piece.end());
+      }
+    }
+    return reading;
+  };
+  Bytes again;
+  BN_FUZZ_CHECK(readOn(cache.Resume(key, first, 0), again) == PictureCacheStatus::kDamaged && again == rows,
+                "a mark did not read damaged rows the same again");
+  std::size_t found = 1;
+  for (; found <= PictureCache::kPlaces && cache.BeginRead(key) == PictureCacheStatus::kOk; ++found) {
+    Bytes back;
+    BN_FUZZ_CHECK(readOn(PictureCacheStatus::kOk, back) == PictureCacheStatus::kDamaged,
+                  "damaged rows were given as sound");
+  }
+  BN_FUZZ_CHECK(found == PictureCache::kPlaces, "a search found a picture whose rows the cache had found damaged");
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -160,6 +196,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cache.GatherIn(memory);
   PictureCacheStatus status = cache.BeginRead(key);
   const std::size_t rowBytes = PictureCache::RowBytesFor(key);
+  const std::optional<PictureCache::Mark> first = cache.Where();
   Bytes rows;
   while (status == PictureCacheStatus::kOk && cache.Rows() < key.height) {
     if (resuming && cache.Rows() > 0) {
@@ -183,6 +220,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "reading ended with a status it should not have");
   BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open once reading had ended");
   BN_FUZZ_CHECK(!cache.Where().has_value(), "a read that had ended said where it stood");
+  if (status == PictureCacheStatus::kDamaged && first && cache.Rows() == key.height) {
+    CheckDamagedRows(cache, key, *first, rows, rowsAtATime);
+  }
 
   // Whatever the files hold, the cache can store another picture among
   // them, in place of one of them, and read it back: a picture a page wide,
@@ -272,6 +312,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(call.size % sector == 0 || call.offset + call.size == PictureCache::kHeaderBytes + kept.size(),
                     "a read of whole sectors did not end where a sector ends or the rows end");
     }
+    // Stored unlisted, it is there only for the caller that has its mark.
+    BN_FUZZ_CHECK(beside.BeginWrite(another) == PictureCacheStatus::kOk &&
+                      beside.WriteRows(kept) == PictureCacheStatus::kOk &&
+                      beside.FinishWrite(/*listed=*/false) == PictureCacheStatus::kOk,
+                  "a picture could not be kept unlisted among the files there");
+    const PictureCache::Mark stored = beside.Stored();
+    BN_FUZZ_CHECK(beside.BeginRead(another) != PictureCacheStatus::kOk, "a search found an unlisted picture");
+    back.assign(kept.size(), 0);
+    BN_FUZZ_CHECK(beside.Resume(another, stored, 0) == PictureCacheStatus::kOk &&
+                      beside.ReadRows(back) == PictureCacheStatus::kOk && back == kept,
+                  "an unlisted picture was not read back the same");
     BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open once keeping had ended");
   }
   if (status != PictureCacheStatus::kOk) {

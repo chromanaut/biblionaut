@@ -37,7 +37,7 @@ enum class PictureCacheStatus : std::uint8_t {
   kOk,
   kMissing,      // No picture is stored where that picture would be.
   kOther,        // Something else is stored there: another picture, or this one before its file changed.
-  kDamaged,      // What is stored there is incomplete, or differs from what the cache wrote.
+  kDamaged,      // What is stored there is incomplete, differs from what the cache wrote, or is unlisted.
   kStoreFailed,  // A storage call failed.
   // The caller requested something impossible: a key with no pixels or with
   // levels out of range, rows that are incomplete or more than the picture
@@ -60,15 +60,15 @@ const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 // home file, and the cache may store the picture in any of the kPlaces files
 // starting from there (the last file is followed by the first). Among those,
 // the cache stores the picture in the file that already holds a copy of
-// that picture, else in the first file that holds no complete picture, else
-// in the file whose picture it stored longest ago. So the cache keeps all
-// pictures whose keys choose the same home, or nearby homes, until there are
-// more of them than places. Each file is a header of kHeaderBytes, which
-// records what the picture is and when the cache stored it, and carries a
-// checksum of itself and a checksum of the rows; then come the rows,
-// RowBytesFor() bytes each. Each pixel is its level, 0 for black, packed
-// into BitsFor() bits, with the leftmost pixel in the top bits of the first
-// byte.
+// that picture, else in the first file that holds no complete picture or an
+// unlisted one (below), else in the file whose picture it stored longest ago.
+// So the cache keeps all pictures whose keys choose the same home, or nearby
+// homes, until there are more of them than places. Each file is a header of
+// kHeaderBytes, which records what the picture is and when the cache stored
+// it, and carries a checksum of itself and a checksum of the rows; then come
+// the rows, RowBytesFor() bytes each. Each pixel is its level, 0 for black,
+// packed into BitsFor() bits, with the leftmost pixel in the top bits of the
+// first byte.
 //
 // A header records when the cache stored its picture as a count, which each
 // picture stored raises by one. The count continues from the latest in any
@@ -91,6 +91,16 @@ const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 // power failed: at the latest when it reads the last row, and the rows'
 // checksum does not match the header's. A caller that finds a picture damaged
 // remakes it.
+//
+// A picture can be unlisted: its header says so, and no search for its key
+// (BeginRead()) finds it, so that the picture is made again the next time it is
+// needed. A caller stores a picture unlisted (FinishWrite()) to show it once,
+// because a later making of it would be better. The cache also unlists a
+// picture whose rows it finds damaged, in the call that reads the last of them
+// (ReadRows()). Only a caller that has a mark for the picture (Stored(),
+// Where()) can still read it (Resume()), until the cache stores another picture
+// in its file. So a caller that has already used some of a picture's rows can
+// read the same rows again, though they are damaged.
 //
 // The cache does not trust what it reads: whatever a file holds, reading it
 // ends in a status, and the cache never returns a row that is not complete.
@@ -149,16 +159,17 @@ class PictureCache {
   // place that has no file. The first call in a folder that already exists
   // also reads the header of each of the kSlots files that is there. If
   // storage fails for one of them, the call reads no more of them, and the
-  // next call reads them all again. When choosing the oldest picture to
-  // replace, skips the keys in `keep`. Returns kStoreFailed if all the
-  // places hold pictures the caller still needs.
+  // next call reads them all again. Never replaces a picture whose key is in
+  // `keep`, listed or not. Returns kStoreFailed if all the places hold
+  // pictures the caller still needs.
   [[nodiscard]] PictureCacheStatus BeginWrite(const PictureKey& key,
                                               std::span<const PictureKey* const> keep = {}) noexcept;
   // Writes the picture's next rows, complete: a multiple of RowBytesFor()
   // bytes.
   [[nodiscard]] PictureCacheStatus WriteRows(std::span<const std::uint8_t> rows) noexcept;
-  // Once every row is written: writes the header and closes the file.
-  [[nodiscard]] PictureCacheStatus FinishWrite() noexcept;
+  // Once every row is written: writes the header and closes the file. With
+  // `listed` false, only the mark that Stored() returns finds the picture.
+  [[nodiscard]] PictureCacheStatus FinishWrite(bool listed = true) noexcept;
 
   // Finds the picture of `key` in its places, up to the first place that has
   // no file, and begins reading it. Returns kOk only if a file there records
@@ -169,7 +180,9 @@ class PictureCache {
   [[nodiscard]] PictureCacheStatus BeginRead(const PictureKey& key) noexcept;
   // Reads the picture's next complete rows into all of `rows`: a multiple of
   // RowBytesFor() bytes. Returns kDamaged if they are not all there, or, at
-  // the last row, if the rows differ from what the cache wrote.
+  // the last row, if the rows differ from what the cache wrote. In that last
+  // case it also unlists the picture, which costs one more open of the file
+  // and one write of the header's sector.
   [[nodiscard]] PictureCacheStatus ReadRows(std::span<std::uint8_t> rows) noexcept;
 
   // The rows written or read so far.
@@ -187,18 +200,22 @@ class PictureCache {
   // While the cache reads a picture, and has not read its last row: where the
   // read stands, so that the caller can continue it later (Resume()).
   std::optional<Mark> Where() const noexcept;
+  // Once FinishWrite() has returned kOk, and until the next call that begins
+  // something: where a read of the picture just stored begins, so that the
+  // caller can read it (Resume()) without searching for it.
+  Mark Stored() const noexcept { return {.place = place_, .rows = 0, .crc = 0, .kept = crc_}; }
   // Continues reading the picture of `key` from where `mark` stands: the next
   // ReadRows() returns the row after the last one read. The cache opens the
   // file at the mark's place and reads its header again, and continues only
-  // if the file still holds that picture, complete, with the checksum of its
-  // rows that the mark records. Otherwise it returns kOther, or kDamaged for
-  // that picture cut short, or what reading the header returned. The first
-  // read begins where the sector that holds the next row begins, and reads
-  // only the whole sectors that hold the next `nextRows` rows, the rows the
-  // caller expects to read before it leaves the read again, if the memory
-  // holds them; with `nextRows` 0, it reads as much as the memory holds. The
-  // check of the rows' checksum at the last row covers the rows read before
-  // the mark as well.
+  // if the file still holds that picture, listed or not, complete, with the
+  // checksum of its rows that the mark records. Otherwise it returns kOther,
+  // or kDamaged for that picture cut short, or what reading the header
+  // returned. The first read begins where the sector that holds the next row
+  // begins, and reads only the whole sectors that hold the next `nextRows`
+  // rows, the rows the caller expects to read before it leaves the read again,
+  // if the memory holds them; with `nextRows` 0, it reads as much as the memory
+  // holds. The check of the rows' checksum at the last row covers the rows read
+  // before the mark as well.
   [[nodiscard]] PictureCacheStatus Resume(const PictureKey& key, const Mark& mark, std::uint32_t nextRows) noexcept;
 
   // Ends whatever was begun. The cache leaves an unfinished picture without
@@ -220,6 +237,7 @@ class PictureCache {
     std::uint32_t order = 0;  // When the cache stored it, relative to the pictures in its places.
     std::uint32_t rowsCrc = 0;
     std::uint32_t size = 0;  // The file's size.
+    bool unlisted = false;
   };
 
   // The home file of the picture of `key`.
@@ -232,6 +250,11 @@ class PictureCache {
   Held Look(std::string_view path) noexcept;
   // Writes the bytes gathered in the buffer at their position in the file.
   bool Flush() noexcept;
+  // Writes the header of the picture of `key_` and `order_` over the header's
+  // sector of the open file, in the buffer, which holds nothing here.
+  bool WriteHeader(std::uint32_t crc, bool unlisted) noexcept;
+  // Unlists the picture just read, whose rows are damaged.
+  void Unlist() noexcept;
 
   core::Storage& storage_;
   std::string_view folder_;
@@ -243,14 +266,15 @@ class PictureCache {
   core::FileHandle file_ = core::kNoFile;
   Mode mode_ = Mode::kNone;
   PictureKey key_;
-  std::uint32_t order_ = 0;   // Of the picture being written.
+  std::uint32_t order_ = 0;   // Of the picture being written or read.
   std::uint32_t latest_ = 0;  // The latest order seen in a header,
   bool seen_ = false;         // once the cache has seen one.
   bool surveyed_ = false;     // The cache has read every file's header, so `latest_` is the latest of them all.
   std::uint32_t rows_ = 0;
   std::uint32_t crc_ = 0;   // Of the rows so far,
   std::uint32_t kept_ = 0;  // and as the header records it, when reading.
-  std::uint8_t place_ = 0;  // The place of the file being read.
+  std::uint8_t place_ = 0;  // The place of the file being written or read.
+  bool unlisted_ = false;   // The picture being read is unlisted.
   std::size_t skip_ = 0;    // Bytes of the next read to pass over: a resumed read begins at a sector's start.
   std::size_t ahead_ = 0;   // The most bytes the next read reads, if not 0: a resumed read reads what the caller needs.
 };

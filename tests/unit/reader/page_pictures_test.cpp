@@ -402,6 +402,27 @@ std::size_t CacheFiles(bn::test::FakeStorage& storage) {
   return files;
 }
 
+// Changes a byte of the rows of every picture in the cache, in the middle of
+// them, and leaves the headers right.
+void DamageCachedRows(bn::test::FakeStorage& storage) {
+  std::size_t damaged = 0;
+  for (auto& [path, entry] : storage.entries) {
+    if (path.starts_with("/.picture-cache/") && entry.data.size() > bn::draw::PictureCache::kHeaderBytes) {
+      const std::size_t rows = entry.data.size() - bn::draw::PictureCache::kHeaderBytes;
+      entry.data[bn::draw::PictureCache::kHeaderBytes + (rows / 2)] ^= 0xFFU;
+      ++damaged;
+    }
+  }
+  ASSERT_GT(damaged, 0U);
+}
+
+// How many headers of the cache's files the calls in `reads` read.
+std::size_t HeadersRead(const std::vector<bn::test::FakeStorage::ReadCall>& reads) {
+  return static_cast<std::size_t>(std::count_if(reads.begin(), reads.end(), [](const auto& read) {
+    return read.path.starts_with("/.picture-cache/") && read.offset == 0;
+  }));
+}
+
 TEST(PagePictures, MakesAProgressiveJpegFromACopyOfItThatItRemovesAfterward) {
   for (const bool deflate : {true, false}) {
     Fixture fixture;
@@ -469,6 +490,12 @@ TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
   EXPECT_FALSE(fixture.pictures.Copied(0));
   EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
   EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
+  // PagePictures always makes it that way, so the next visit finds it cached.
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_FALSE(fixture.pictures.Made(0));
 }
 
 // TwinJpeg() with a comment of 9,000 bytes after its scans, which no reader
@@ -581,14 +608,15 @@ TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
     EXPECT_FALSE(HasRow(fixture.pictures, 0, kind.width)) << kind.name;
 
     // The cache has nothing of it: once the card reads right, the viewer
-    // makes the picture, and the cache has it from then on.
+    // makes the picture, and the cache has it from then on, but for the first
+    // scan, which each visit makes again while the copy fails.
     fixture.storage.spoiledByte.reset();
     for (const bool made : {true, false}) {
       fixture.Open("/pages/book.bundle");
       ASSERT_EQ(fixture.pictures.Add(0, kind.width, kind.height), 0U);
       fixture.Make();
       ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << kind.name << ": " << fixture.pictures.Note(0);
-      EXPECT_EQ(fixture.pictures.Made(0), made) << kind.name;
+      EXPECT_EQ(fixture.pictures.Made(0), made || kind.copyBarred) << kind.name;
       EXPECT_EQ(fixture.Rows(0, kind.width, kind.height).size(), kind.height) << kind.name;
     }
   }
@@ -768,6 +796,80 @@ TEST(PagePictures, ReadsTheFirstScanWhenWritingTheCopyFailsPartwayThrough) {
   EXPECT_FALSE(fixture.pictures.Copied(0));
   EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
   EXPECT_EQ(fixture.Rows(0, 64, 48).size(), 48U);
+}
+
+TEST(PagePictures, MakesAPictureAgainOnTheNextVisitWhereItsCopyFailed) {
+  // The copy cannot be created, or a write of it fails partway through.
+  for (const bool partway : {false, true}) {
+    Fixture fixture;
+    if (!partway) {
+      ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
+      ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+    }
+    ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
+    if (partway) {
+      fixture.storage.failWriteAfter = 1;
+    }
+    while (fixture.pictures.Step()) {
+    }
+    // This visit shows the picture from its first scan, in every pass.
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_FALSE(fixture.pictures.Copied(0));
+    EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
+    const std::vector<Bytes> small = fixture.Rows(0, 64, 48);
+    ASSERT_EQ(small.size(), 48U);
+    EXPECT_EQ(fixture.Rows(0, 64, 48), small);
+
+    // The card takes the copy again: the next visit makes the picture from
+    // every scan, and the visit after it finds that picture in the cache.
+    if (!partway) {
+      ASSERT_EQ(fixture.storage.Remove("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+    }
+    std::vector<Bytes> whole;
+    for (const bool made : {true, false}) {
+      fixture.pictures.Clear();
+      ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
+      fixture.Make();
+      ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+      EXPECT_EQ(fixture.pictures.Made(0), made) << partway;
+      if (made) {
+        EXPECT_TRUE(fixture.pictures.Copied(0));
+        EXPECT_EQ(fixture.pictures.ReadWidth(0), 64U);
+        whole = fixture.Rows(0, 64, 48);
+        ASSERT_EQ(whole.size(), 48U);
+        EXPECT_NE(whole, small);
+      } else {
+        EXPECT_EQ(fixture.Rows(0, 64, 48), whole);
+      }
+    }
+  }
+}
+
+TEST(PagePictures, MakesAnOwnPictureAgainOnTheNextVisitWhereItsCopyFailed) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+  fixture.Open("/pages/book.bundle");
+  Bytes own(2048);
+  std::vector<Bytes> shown;
+  for (const bool made : {true, true, false}) {
+    std::fill(own.begin(), own.end(), std::uint8_t{0});
+    std::span<std::uint8_t> room(own);
+    std::uint32_t used = 0;
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.AddOwn(0, 64, 48, room, used), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.Own(0).state, State::kKept) << fixture.pictures.Own(0).note;
+    EXPECT_EQ(fixture.pictures.Own(0).made, made);
+    shown.emplace_back(own.begin(), own.begin() + used);
+    if (shown.size() == 1) {
+      ASSERT_EQ(fixture.storage.Remove("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
+    }
+  }
+  EXPECT_NE(shown[0], shown[1]);
+  EXPECT_EQ(shown[1], shown[2]);
 }
 
 TEST(PagePictures, LeavesTheLastFileHandleForTheCache) {
@@ -954,6 +1056,75 @@ TEST(PagePictures, RemakesAPictureWhoseMakingWasAbandoned) {
   EXPECT_EQ(rows[39][1], 3 - LevelAt(1, 39));
 }
 
+TEST(PagePictures, MakesABoxAgainOnTheVisitAfterItsCachedRowsTurnOutDamaged) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(60, 40)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 0U);
+  fixture.Make();
+  const std::vector<Bytes> sound = fixture.Rows(0, 60, 40);
+  ASSERT_EQ(sound.size(), 40U);
+
+  // The rows are damaged and the header is not, as a loss of power can leave
+  // them. The cache finds that out at the last row, once the panel has the
+  // rows before it. The panel needs the same strips in each of its passes, so
+  // each pass gets the same rows.
+  ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 0U);
+  fixture.Make();
+  EXPECT_FALSE(fixture.pictures.Made(0));
+  const std::vector<Bytes> damaged = fixture.Rows(0, 60, 40);
+  EXPECT_EQ(damaged.size(), 39U);
+  EXPECT_STREQ(fixture.pictures.Note(0), "the cache's copy of it is damaged");
+  for (int pass = 1; pass < 3; ++pass) {
+    EXPECT_EQ(fixture.Rows(0, 60, 40), damaged) << pass;
+  }
+  EXPECT_EQ(fixture.storage.OpenCount(), 2);  // The bundle and the EPUB.
+
+  // The next visit makes the picture again, and the one after it finds it.
+  for (const bool made : {true, false}) {
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+    EXPECT_EQ(fixture.pictures.Made(0), made);
+    EXPECT_EQ(fixture.Rows(0, 60, 40), sound);
+  }
+}
+
+TEST(PagePictures, LooksForAPictureInTheCacheOnceHoweverOftenThePanelReadsIt) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(80, 80)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  // Seven sizes with the home of 80 by 80, which then goes into the last of
+  // its eight places.
+  for (std::uint16_t height = 8; height < 15; ++height) {
+    ASSERT_NE(fixture.pictures.Add(0, 63, height), PagePictures::kNone);
+  }
+  ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 7U);
+  fixture.Make();
+  ASSERT_EQ(CacheFiles(fixture.storage), bn::draw::PictureCache::kPlaces);
+  // The page that made it, and a page that finds it.
+  for (const std::uint32_t index : {7U, 0U}) {
+    if (index == 0) {
+      fixture.pictures.Clear();
+      ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
+      fixture.storage.reads.clear();
+      fixture.Make();
+      EXPECT_FALSE(fixture.pictures.Made(0));
+      EXPECT_EQ(HeadersRead(fixture.storage.reads), bn::draw::PictureCache::kPlaces);
+    }
+    for (int pass = 0; pass < 3; ++pass) {
+      fixture.storage.reads.clear();
+      EXPECT_EQ(fixture.Rows(index, 80, 80).size(), 80U);
+      EXPECT_EQ(HeadersRead(fixture.storage.reads), 1U) << index << ", pass " << pass;
+    }
+  }
+}
+
 TEST(PagePictures, StoresNothingOfAPictureThatCannotBeReadInFull) {
   Fixture fixture;
   Bytes cut = LevelsPng(30, 30);
@@ -1116,27 +1287,101 @@ TEST(PagePictures, LeavesAnOwnPictureThatItCannotShowAsPaperAndSaysWhy) {
   EXPECT_STREQ(fixture.pictures.Own(0).note, "not png");
   EXPECT_EQ(fixture.pictures.Own(1).state, State::kKept);
   EXPECT_TRUE(std::all_of(own.begin(), own.begin() + 16, [](std::uint8_t byte) { return byte == 0; }));
+}
 
-  // The cache's copy of the second is damaged in its last row, which the cache
-  // finds once it has read the rows before it into the picture's bytes.
-  bool damaged = false;
-  for (auto& [path, entry] : fixture.storage.entries) {
-    if (path.starts_with("/.picture-cache/") && !entry.isDirectory && !entry.data.empty()) {
-      entry.data.back() = static_cast<std::uint8_t>(entry.data.back() ^ 0xFFU);
-      damaged = true;
+TEST(PagePictures, MakesAnOwnPictureAgainAtOnceWhereTheCachesCopyIsDamaged) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(8, 8)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(100);
+  // The first visit makes it; the second finds a damaged copy, and makes it
+  // again before the page is shown; the third finds that one.
+  for (int visit = 0; visit < 3; ++visit) {
+    if (visit == 1) {
+      ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
     }
+    std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+    std::span<std::uint8_t> room(own);
+    std::uint32_t used = 0;
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.Own(0).state, State::kKept) << visit << ": " << fixture.pictures.Own(0).note;
+    EXPECT_EQ(fixture.pictures.Own(0).made, visit < 2) << visit;
+    for (std::uint32_t y = 0; y < 8; ++y) {
+      for (std::uint32_t x = 0; x < 8; ++x) {
+        EXPECT_EQ(OwnInk(own, 0, 8, 8, x, y), 3 - LevelAt(x, y)) << visit << ": " << x << "," << y;
+      }
+    }
+    EXPECT_EQ(own[16], 0xAB);
   }
-  ASSERT_TRUE(damaged);
-  fixture.pictures.Clear();
+}
+
+TEST(PagePictures, LeavesADamagedOwnPictureAsPaperWhereItCannotMakeItAgain) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(8, 8)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  Bytes own(100, 0xAB);
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.Own(0).state, State::kKept) << fixture.pictures.Own(0).note;
+  ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
+  fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
+  ASSERT_EQ(fixture.storage.Remove("/pages/book.epub"), bn::core::StorageStatus::kOk);
+  fixture.Open("/pages/book.bundle");
   std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
   room = own;
   used = 0;
-  ASSERT_EQ(fixture.pictures.AddOwn(1, 8, 8, room, used), 0U);
+  ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
   fixture.Make();
   EXPECT_EQ(fixture.pictures.Own(0).state, State::kNotShown);
-  EXPECT_STREQ(fixture.pictures.Own(0).note, "the cache's copy of it is damaged");
+  EXPECT_STREQ(fixture.pictures.Own(0).note, "the viewer did not find its EPUB");
   EXPECT_TRUE(std::all_of(own.begin(), own.begin() + 16, [](std::uint8_t byte) { return byte == 0; }));
   EXPECT_EQ(own[16], 0xAB);
+}
+
+TEST(PagePictures, MakesADamagedOwnPictureAgainOnlyOnceAVisit) {
+  // A card that returns one byte of the cache's file wrong every time. That
+  // byte of the EPUB is in a file that nothing reads.
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "filler.bin", .bytes = Bytes(9000, 0x39)},
+                                          {.name = "a.png", .bytes = LevelsPng(8, 8)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
+  fixture.Open("/pages/book.bundle");
+  fixture.storage.spoiledByte = static_cast<std::uint32_t>(bn::draw::PictureCache::kHeaderBytes + 5);
+  Bytes own(100);
+  for (int visit = 0; visit < 2; ++visit) {
+    std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+    std::span<std::uint8_t> room(own);
+    std::uint32_t used = 0;
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.AddOwn(1, 8, 8, room, used), 0U);
+    fixture.storage.readsSpoiled = 0;
+    fixture.pictures.BeginMaking();
+    int steps = 0;
+    while (steps < 1000 && fixture.pictures.Step()) {
+      ++steps;
+    }
+    ASSERT_LT(steps, 1000) << visit;
+    EXPECT_EQ(fixture.storage.readsSpoiled, 1) << visit;
+    EXPECT_EQ(fixture.pictures.Own(0).state, State::kNotShown) << visit;
+    EXPECT_TRUE(fixture.pictures.Own(0).made) << visit;
+    EXPECT_STREQ(fixture.pictures.Own(0).note, "the cache's copy of it is damaged") << visit;
+    EXPECT_TRUE(std::all_of(own.begin(), own.begin() + 16, [](std::uint8_t byte) { return byte == 0; })) << visit;
+  }
+  // Once the card reads right, the next visit makes the picture.
+  fixture.storage.spoiledByte.reset();
+  std::span<std::uint8_t> room(own);
+  std::uint32_t used = 0;
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.AddOwn(1, 8, 8, room, used), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.Own(0).state, State::kKept) << fixture.pictures.Own(0).note;
+  EXPECT_TRUE(fixture.pictures.Own(0).made);
 }
 
 TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
@@ -1388,6 +1633,56 @@ TEST(PagePictures, MakesASmallDrawingAmongTheWordsInThePagesOwnBytes) {
   const std::vector<Bytes> expected = InkOfDrawing(30, 20);
   for (std::size_t i = 0; i < 600; ++i) {
     EXPECT_EQ((std::uint32_t{own[i / 4]} >> (6 - (2 * (i % 4)))) & 3U, expected[i / 30][i % 30]) << i;
+  }
+}
+
+TEST(PagePictures, MakesADrawingAgainWhereTheCachesCopyOfItIsDamaged) {
+  // Both sizes are too large to render in memory, so PagePictures records the
+  // drawing on the card.
+  Fixture fixture(480);
+  const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+
+  // A box: the visit that finds the damage shows it, and the next one makes
+  // the drawing again.
+  const std::vector<Bytes> box = InkOfDrawing(480, 320);
+  for (int visit = 0; visit < 4; ++visit) {
+    if (visit == 1) {
+      ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
+    }
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.Add(0, 480, 320), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << visit << ": " << fixture.pictures.Note(0);
+    EXPECT_EQ(fixture.pictures.Made(0), visit % 2 == 0) << visit;
+    EXPECT_EQ(fixture.Rows(0, 480, 320) == box, visit != 1) << visit;
+  }
+
+  // One of the page's own pictures: the visit that finds the damage makes the
+  // drawing again.
+  const std::vector<Bytes> inText = InkOfDrawing(240, 160);
+  Bytes own(16384);
+  for (int visit = 0; visit < 3; ++visit) {
+    if (visit == 1) {
+      ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
+    }
+    std::span<std::uint8_t> room(own);
+    std::uint32_t used = 0;
+    fixture.pictures.Clear();
+    ASSERT_EQ(fixture.pictures.AddOwn(0, 240, 160, room, used), 0U);
+    fixture.Make();
+    ASSERT_EQ(fixture.pictures.Own(0).state, State::kKept) << visit << ": " << fixture.pictures.Own(0).note;
+    EXPECT_EQ(fixture.pictures.Own(0).made, visit < 2) << visit;
+    std::vector<Bytes> shown;
+    for (std::uint32_t y = 0; y < 160; ++y) {
+      Bytes& row = shown.emplace_back();
+      for (std::uint32_t x = 0; x < 240; ++x) {
+        row.push_back(static_cast<std::uint8_t>(OwnInk(own, 0, 240, 160, x, y)));
+      }
+    }
+    EXPECT_EQ(shown, inText) << visit;
+    EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp")) << visit;
   }
 }
 

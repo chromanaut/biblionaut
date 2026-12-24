@@ -27,17 +27,21 @@ constexpr std::size_t kHeaderSaid = kHeaderChecked + 4;
 // They choose its home file, and so its places.
 constexpr std::size_t kKeyBytes = 32;
 
-// The header for `key`, with `crc` the checksum of its rows and `order` the
-// time when the cache stored it. The rest of the header's sector is 0.
+// The header for `key`, with `crc` the checksum of its rows, `order` the
+// time when the cache stored it, and whether it is `unlisted`. The rest of the
+// header's sector is 0.
 //
-//   0  "BNPC"            12  turn, then 3 bytes of 0
-//   4  version (3)       16  source (8 bytes)
-//   6  levels            24  source's size
-//   8  width             28  source's modified
-//  10  height            32  checksum of the rows
-//                        36  order
-//                        40  checksum of bytes 0 to 39
-std::array<std::uint8_t, kHeaderSaid> Header(const PictureKey& key, std::uint32_t crc, std::uint32_t order) noexcept {
+//   0  "BNPC"                16  source (8 bytes)
+//   4  version (kVersion)    24  source's size
+//   6  levels                28  source's modified
+//   8  width                 32  checksum of the rows
+//  10  height                36  order
+//  12  turn                  40  checksum of bytes 0 to 39
+//  13  1 for an unlisted
+//      picture, else 0;
+//      then 2 bytes of 0
+std::array<std::uint8_t, kHeaderSaid> Header(const PictureKey& key, std::uint32_t crc, std::uint32_t order,
+                                             bool unlisted) noexcept {
   std::array<std::uint8_t, kHeaderSaid> header{};
   std::copy(kMagic.begin(), kMagic.end(), header.begin());
   core::StoreLe16(header, 4, kVersion);
@@ -45,6 +49,7 @@ std::array<std::uint8_t, kHeaderSaid> Header(const PictureKey& key, std::uint32_
   core::StoreLe16(header, 8, key.width);
   core::StoreLe16(header, 10, key.height);
   header[12] = key.turn;
+  header[13] = unlisted ? 1 : 0;
   core::StoreLe32(header, 16, static_cast<std::uint32_t>(key.source));
   core::StoreLe32(header, 20, static_cast<std::uint32_t>(key.source >> 32U));
   core::StoreLe32(header, 24, key.sourceSize);
@@ -121,7 +126,7 @@ void PictureCache::GatherIn(std::span<std::uint8_t> buffer) noexcept {
 std::size_t PictureCache::HomeOf(const PictureKey& key) noexcept {
   // The whole key chooses the home file, so that, for example, one picture
   // at two sizes need not have the same home file.
-  const std::array<std::uint8_t, kHeaderSaid> header = Header(key, 0, 0);
+  const std::array<std::uint8_t, kHeaderSaid> header = Header(key, 0, 0, /*unlisted=*/false);
   return core::Crc32(std::span(header).first(kKeyBytes)) % kSlots;
 }
 
@@ -209,6 +214,7 @@ PictureCache::Held PictureCache::Look(std::string_view path) noexcept {
       .levels = core::LoadLe16(got, 6),
       .turn = got[12],
   };
+  held.unlisted = got[13] != 0;
   held.rowsCrc = core::LoadLe32(got, 32);
   held.order = core::LoadLe32(got, 36);
   if (!seen_ || Later(held.order, latest_)) {
@@ -247,9 +253,9 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key, std::span<con
     }
   }
   // Choose a place: the one that already holds this picture, else the first
-  // that holds no complete picture, else the one stored longest ago. The
-  // cache never stores a picture past a place with no file, so the search
-  // stops there.
+  // that holds no complete picture or an unlisted one, else the one stored
+  // longest ago, and never one that the caller keeps. The cache never stores
+  // a picture past a place with no file, so the search stops there.
   const std::size_t home = HomeOf(key);
   std::size_t own = kPlaces;
   std::size_t empty = kPlaces;
@@ -263,11 +269,14 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key, std::span<con
       if (held.status == PictureCacheStatus::kMissing) {
         break;
       }
+    } else if (std::any_of(keep.begin(), keep.end(),
+                           [&held](const PictureKey* needed) { return *needed == held.key; })) {
+      continue;
     } else if (held.key == key) {
       own = place;
-    } else if ((oldest == kPlaces || Later(oldestOrder, held.order)) &&
-               std::none_of(keep.begin(), keep.end(),
-                            [&held](const PictureKey* needed) { return *needed == held.key; })) {
+    } else if (held.unlisted) {
+      empty = std::min(empty, place);
+    } else if (oldest == kPlaces || Later(oldestOrder, held.order)) {
       oldest = place;
       oldestOrder = held.order;
     }
@@ -290,11 +299,20 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key, std::span<con
   seen_ = true;
   mode_ = Mode::kWriting;
   key_ = key;
+  place_ = static_cast<std::uint8_t>(chosen);
   rows_ = 0;
   crc_ = 0;
   gathered_ = 0;
   position_ = static_cast<std::uint32_t>(kHeaderBytes);
   return PictureCacheStatus::kOk;
+}
+
+bool PictureCache::WriteHeader(std::uint32_t crc, bool unlisted) noexcept {
+  const std::array<std::uint8_t, kHeaderSaid> said = Header(key_, crc, order_, unlisted);
+  const std::span<std::uint8_t> header = buffer_.first(kHeaderBytes);
+  std::fill(header.begin(), header.end(), std::uint8_t{0});
+  std::copy(said.begin(), said.end(), header.begin());
+  return storage_.WriteAt(file_, 0, header) == core::StorageStatus::kOk;
 }
 
 bool PictureCache::Flush() noexcept {
@@ -332,20 +350,13 @@ PictureCacheStatus PictureCache::WriteRows(std::span<const std::uint8_t> rows) n
   return PictureCacheStatus::kOk;
 }
 
-PictureCacheStatus PictureCache::FinishWrite() noexcept {
+PictureCacheStatus PictureCache::FinishWrite(bool listed) noexcept {
   if (mode_ != Mode::kWriting || rows_ != key_.height) {
     return PictureCacheStatus::kMisused;
   }
   // Write the rest of the rows, which is the only write that ends partway
   // through a sector, and then the header's sector.
-  bool written = Flush();
-  if (written) {
-    const std::array<std::uint8_t, kHeaderSaid> said = Header(key_, crc_, order_);
-    const std::span<std::uint8_t> header = buffer_.first(kHeaderBytes);
-    std::fill(header.begin(), header.end(), std::uint8_t{0});
-    std::copy(said.begin(), said.end(), header.begin());
-    written = storage_.WriteAt(file_, 0, header) == core::StorageStatus::kOk;
-  }
+  const bool written = Flush() && WriteHeader(crc_, !listed);
   Close();
   return written ? PictureCacheStatus::kOk : PictureCacheStatus::kStoreFailed;
 }
@@ -366,8 +377,11 @@ PictureCacheStatus PictureCache::BeginRead(const PictureKey& key) noexcept {
     if (found == PictureCacheStatus::kOk) {
       if (!(held.key == key)) {
         found = PictureCacheStatus::kOther;
+      } else if (held.unlisted) {
+        // A place after this one can hold the same picture, listed.
+        found = PictureCacheStatus::kDamaged;
       } else if (held.size != kHeaderBytes + (RowBytesFor(key) * key.height)) {
-        // This picture, but incomplete. No other file holds it.
+        // This picture, but incomplete. No other file lists it.
         Close();
         return PictureCacheStatus::kDamaged;
       } else {
@@ -376,6 +390,8 @@ PictureCacheStatus PictureCache::BeginRead(const PictureKey& key) noexcept {
         rows_ = 0;
         crc_ = 0;
         kept_ = held.rowsCrc;
+        order_ = held.order;
+        unlisted_ = false;
         place_ = static_cast<std::uint8_t>(place);
         gathered_ = 0;
         given_ = 0;
@@ -434,9 +450,24 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
   if (rows_ == key_.height) {
     const bool whole = crc_ == kept_;
     Close();
+    if (!whole) {
+      Unlist();
+    }
     return whole ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged;
   }
   return PictureCacheStatus::kOk;
+}
+
+void PictureCache::Unlist() noexcept {
+  if (unlisted_) {
+    return;
+  }
+  // If storage fails here, the next search finds the picture, and reading it
+  // finds the damage, once more.
+  if (storage_.Open(SlotPath(HomeOf(key_), place_), core::OpenMode::kUpdate, file_) == core::StorageStatus::kOk) {
+    unlisted_ = WriteHeader(kept_, /*unlisted=*/true);
+  }
+  Close();
 }
 
 std::optional<PictureCache::Mark> PictureCache::Where() const noexcept {
@@ -470,6 +501,8 @@ PictureCacheStatus PictureCache::Resume(const PictureKey& key, const Mark& mark,
   rows_ = mark.rows;
   crc_ = mark.crc;
   kept_ = mark.kept;
+  order_ = held.order;
+  unlisted_ = held.unlisted;
   place_ = mark.place;
   gathered_ = 0;
   given_ = 0;

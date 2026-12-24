@@ -1028,6 +1028,168 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
   }
 }
 
+// Changes one byte of the rows of every picture in the cache.
+void DamageRows(FakeStorage& storage) {
+  for (auto& [path, entry] : storage.entries) {
+    if (path.starts_with(std::string(kFolder) + "/")) {
+      ASSERT_GT(entry.data.size(), PictureCache::kHeaderBytes + 3);
+      entry.data[PictureCache::kHeaderBytes + 3] ^= 0x10U;
+    }
+  }
+}
+
+// Reads the picture of `key` from where `mark` stands. Returns the last
+// status, and leaves in `rows` the rows that the cache returned with kOk.
+PictureCacheStatus ReadFrom(PictureCache& cache, const PictureKey& key, const PictureCache::Mark& mark, Bytes& rows) {
+  rows.clear();
+  PictureCacheStatus status = cache.Resume(key, mark, 0);
+  while (status == PictureCacheStatus::kOk && cache.Rows() < key.height) {
+    Bytes row(PictureCache::RowBytesFor(key));
+    status = cache.ReadRows(row);
+    if (status == PictureCacheStatus::kOk) {
+      rows.insert(rows.end(), row.begin(), row.end());
+    }
+  }
+  return status;
+}
+
+TEST(PictureCache, FindsAPictureNoMoreOnceItHasFoundItsRowsDamaged) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  const Bytes rows = RowsFor(Key());
+  Keep(cache, Key(), rows);
+  ASSERT_NO_FATAL_FAILURE(DamageRows(storage));
+  ASSERT_EQ(cache.BeginRead(Key()), PictureCacheStatus::kOk);
+  const std::optional<PictureCache::Mark> mark = cache.Where();
+  if (!mark) {
+    FAIL() << "a read under way said nothing of where it stood";
+  }
+  Bytes read(rows.size());
+  storage.written.clear();
+  EXPECT_EQ(cache.ReadRows(read), PictureCacheStatus::kDamaged);
+  EXPECT_EQ(storage.OpenCount(), 0);
+  // That took one write, of the header's sector.
+  ASSERT_EQ(storage.written.size(), 1U);
+  EXPECT_EQ(storage.written[0].offset, 0U);
+  EXPECT_EQ(storage.written[0].size, PictureCache::kHeaderBytes);
+  EXPECT_EQ(cache.BeginRead(Key()), PictureCacheStatus::kDamaged);
+  Gathering again(storage);  // As after a restart.
+  EXPECT_EQ(again.cache.BeginRead(Key()), PictureCacheStatus::kDamaged);
+
+  // A caller with a mark for it reads the same rows as before, and the cache
+  // writes nothing more.
+  Bytes same;
+  storage.written.clear();
+  EXPECT_EQ(ReadFrom(cache, Key(), *mark, same), PictureCacheStatus::kDamaged);
+  EXPECT_EQ(same, Bytes(read.begin(), read.end() - static_cast<std::ptrdiff_t>(PictureCache::RowBytesFor(Key()))));
+  EXPECT_TRUE(storage.written.empty());
+
+  // Stored again, it goes into its own file and is found there.
+  Keep(cache, Key(), rows);
+  Bytes back;
+  EXPECT_EQ(ReadBack(cache, Key(), back), PictureCacheStatus::kOk);
+  EXPECT_EQ(back, rows);
+  std::size_t files = 0;
+  for (const auto& [path, entry] : storage.entries) {
+    files += path.starts_with(std::string(kFolder) + "/") ? 1 : 0;
+  }
+  EXPECT_EQ(files, 1U);
+}
+
+TEST(PictureCache, FindsTheDamageAgainWhereStorageFailsToUnlistThePicture) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  Keep(made.cache, Key(), RowsFor(Key()));
+  ASSERT_NO_FATAL_FAILURE(DamageRows(storage));
+  storage.failWrites = bn::core::StorageStatus::kFailed;
+  Bytes read;
+  for (int time = 0; time < 2; ++time) {
+    ASSERT_EQ(made.cache.BeginRead(Key()), PictureCacheStatus::kOk) << time;
+    EXPECT_EQ(ReadBack(made.cache, Key(), read), PictureCacheStatus::kDamaged) << time;
+    EXPECT_EQ(storage.OpenCount(), 0) << time;
+  }
+  storage.failWrites = bn::core::StorageStatus::kOk;
+  EXPECT_EQ(ReadBack(made.cache, Key(), read), PictureCacheStatus::kDamaged);
+  EXPECT_EQ(made.cache.BeginRead(Key()), PictureCacheStatus::kDamaged);
+}
+
+TEST(PictureCache, ReturnsAnUnlistedPictureOnlyToTheCallerThatStoredIt) {
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  const std::vector<PictureKey> keys = KeysOfOneHome(Key(), 3);
+  ASSERT_EQ(keys.size(), 3U);
+  // The mark that Stored() returns reads a picture from its first row, listed
+  // or not.
+  std::vector<PictureCache::Mark> marks;
+  for (std::size_t at = 0; at < 2; ++at) {
+    const bool listed = at == 0;
+    const Bytes rows = RowsFor(keys[at], static_cast<std::uint8_t>(at));
+    ASSERT_EQ(cache.BeginWrite(keys[at]), PictureCacheStatus::kOk);
+    ASSERT_EQ(cache.WriteRows(rows), PictureCacheStatus::kOk);
+    ASSERT_EQ(cache.FinishWrite(listed), PictureCacheStatus::kOk);
+    marks.push_back(cache.Stored());
+    EXPECT_EQ(marks[at].rows, 0U);
+    storage.reads.clear();
+    Bytes read;
+    EXPECT_EQ(ReadFrom(cache, keys[at], marks[at], read), PictureCacheStatus::kOk) << at;
+    EXPECT_EQ(read, rows) << at;
+    EXPECT_EQ(std::count_if(storage.reads.begin(), storage.reads.end(),
+                            [](const FakeStorage::ReadCall& call) { return call.offset == 0; }),
+              1)
+        << at;
+    EXPECT_EQ(cache.BeginRead(keys[at]), listed ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged);
+    cache.Close();
+  }
+  // While its caller keeps it, no other picture takes its file. Once the
+  // caller does not, the next picture does, before any place without a file.
+  const PictureKey* kept = &keys[1];
+  ASSERT_EQ(cache.BeginWrite(keys[2], {&kept, 1}), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.WriteRows(RowsFor(keys[2])), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.FinishWrite(), PictureCacheStatus::kOk);
+  EXPECT_NE(cache.Stored().place, marks[1].place);
+  Bytes read;
+  EXPECT_EQ(ReadFrom(cache, keys[1], marks[1], read), PictureCacheStatus::kOk);
+  EXPECT_EQ(read, RowsFor(keys[1], 1));
+  PictureKey other = keys[2];
+  while (other == keys[2] || other == keys[0] || other == keys[1] || FileFor(other) != FileFor(keys[0])) {
+    ++other.sourceSize;
+  }
+  Keep(cache, other, RowsFor(other));
+  EXPECT_EQ(cache.Stored().place, marks[1].place);
+  EXPECT_EQ(ReadFrom(cache, keys[1], marks[1], read), PictureCacheStatus::kOther);
+  EXPECT_TRUE(There(cache, keys[0]));
+  EXPECT_TRUE(There(cache, keys[2]));
+}
+
+TEST(PictureCache, StoresAPictureBesideAnUnlistedCopyOfItThatTheCallerKeeps) {
+  // The same picture twice on a page: the caller still reads the first copy,
+  // which is unlisted, when it stores the second.
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  const PictureKey key = Key();
+  const PictureKey* kept = &key;
+  ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.WriteRows(RowsFor(key, 1)), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.FinishWrite(/*listed=*/false), PictureCacheStatus::kOk);
+  const PictureCache::Mark first = cache.Stored();
+  ASSERT_EQ(cache.BeginWrite(key, {&kept, 1}), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.WriteRows(RowsFor(key, 2)), PictureCacheStatus::kOk);
+  ASSERT_EQ(cache.FinishWrite(), PictureCacheStatus::kOk);
+  Bytes read;
+  EXPECT_EQ(ReadFrom(cache, key, first, read), PictureCacheStatus::kOk);
+  EXPECT_EQ(read, RowsFor(key, 1));
+  // A search passes over the unlisted copy.
+  EXPECT_EQ(ReadBack(cache, key, read), PictureCacheStatus::kOk);
+  EXPECT_EQ(read, RowsFor(key, 2));
+}
+
 TEST(PictureCache, RejectsEveryCallUntilItHasASectorToGatherIn) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

@@ -60,6 +60,16 @@ namespace bn::reader {
 // PagePictures does not trust what it reads. It shows nothing for a picture
 // that it cannot find, read or store, and reports what happened to it (Note()).
 //
+// The cache finds out only at a picture's last row that its copy is damaged,
+// and then lists that copy no more, so PagePictures makes the picture again.
+// For one of the page's own pictures, whose rows it reads before the page is
+// shown, it does so at once, but only once: a picture that it has just made
+// and that reads back damaged stays paper. For a box, whose rows it reads
+// while the panel shows the page, it does so the next time a page needs the
+// picture. Until then it returns the damaged rows, without the last, each time
+// the panel requests them, because the panel needs the same strips in each of
+// its passes (core::PanelPicture).
+//
 // A progressive JPEG has every block of the picture in each of its scans, and
 // the picture maker reads those scans in step, each from its own place in the
 // file (draw/jpeg.h). An entry of an EPUB is compressed, and can only be read
@@ -70,8 +80,11 @@ namespace bn::reader {
 // leaves behind is overwritten by the next one. Where it cannot write the
 // copy, or the JPEG is larger than kMostCopyBytes, the picture maker makes
 // the picture from the EPUB as it does without a file: from its first scan,
-// an eighth of its size enlarged. If reading the entry or checking its
-// checksum fails during the copy, PagePictures discards the picture.
+// an eighth of its size enlarged. Where the copy failed, a later one may not,
+// so PagePictures stores that picture unlisted (draw::PictureCache): this page
+// shows it, and the next page that needs it makes it again. If reading the
+// entry or checking its checksum fails during the copy, PagePictures discards
+// the picture.
 //
 // The ZIP reader knows whether an entry's bytes are the ones that the EPUB's
 // directory records only at the entry's end, and a picture's reader stops at
@@ -112,8 +125,9 @@ namespace bn::reader {
 // of its directory), a record read from the bundle, a look in the cache,
 // one read of up to 4 KB of a progressive JPEG from the EPUB with at most
 // one write of 4 KB to its copy, a step of the picture maker or the drawing
-// maker together with storing the rows it makes, or the read of one row of an own picture from
-// the cache into its bytes.
+// maker together with storing the rows it makes, or the read of one row of an
+// own picture from the cache into its bytes, with one write of a sector where
+// the last row shows that the rows are damaged.
 //
 // One task uses it.
 class PagePictures final : public GlyphPanel::PictureRows {
@@ -150,7 +164,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // What happened to one of the page's pictures.
   enum class State : std::uint8_t {
     kWaiting,   // Not looked for yet.
-    kKept,      // The cache has it: found there, or made just now.
+    kKept,      // The cache has it: found there, or made just now. Note() states if its rows proved damaged.
     kNotShown,  // It cannot be shown: Note() returns why.
   };
 
@@ -351,13 +365,17 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint64_t keepingUs = 0;
     std::uint64_t makingUs = 0;
     bool copied = false;
+    // It needed a copy, and the copy could not be opened or written.
+    bool copyFailed = false;
     std::uint64_t copyingUs = 0;
     std::uint32_t scans = 0;
     std::uint32_t scansLeftOut = 0;
     Drawn drawn;
-    // Where the read of its rows stood when the glyph panel moved on to
-    // another picture, if it did.
-    std::optional<draw::PictureCache::Mark> mark;
+    // For a box in the cache: where its rows begin, or where the read of them
+    // stood when the glyph panel last moved on to another picture. Each read
+    // begins from it, so PagePictures searches the cache for a picture once,
+    // however many passes the panel makes.
+    draw::PictureCache::Mark mark;
   };
 
   // Receives each row that the picture maker makes, and packs and stores it.
@@ -397,6 +415,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   draw::DrawingMaker& Drawings() noexcept;
   // One step of looking for the EPUB.
   void LookStep() noexcept;
+  // Goes on to make the current picture from the EPUB, or finishes it if there
+  // is no memory for that.
+  void BeginEpub() noexcept;
   // Finishes the current picture: stored, or not shown for `why`.
   void Done(const char* why) noexcept;
   // Opens the current picture's entry from its start, for the picture's
@@ -433,9 +454,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   Picture& Current() noexcept { return at_ < ownCount_ ? ownMaking_ : pictures_[at_ - ownCount_]; }
   // Begins storing a picture without replacing a box the panel will read.
   bool BeginWrite() noexcept;
-  // The current picture is stored: shows a box's, or begins reading one of
-  // the page's own pictures into its bytes, with the cache open to read it
-  // if `open`.
+  // The current picture is in the cache, which has just found it and is open to
+  // read it (`open`), or has just stored it. Records where a box's rows are, or
+  // begins reading one of the page's own pictures into its bytes.
   void Stored(bool open) noexcept;
   // Reads the next row of the own picture being read into its bytes.
   void OwnRowStep() noexcept;

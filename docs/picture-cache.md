@@ -12,10 +12,10 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   A search for a picture, or for a file to store one in, stops at the first of its places that has no file, because the cache never stores a picture past such a place.
   Among those 8, the cache chooses a file to store the picture in, in this order of preference:
   - the file that already holds a copy of the picture;
-  - the first file that holds no complete picture;
+  - the first file that holds no complete picture, or an unlisted one (below);
   - the file whose picture it stored longest ago among those the caller no longer needs.
 
-  The caller can pass `BeginWrite()` the keys of pictures to keep when replacing the oldest picture.
+  The caller can pass `BeginWrite()` the keys of pictures to keep, which the cache then does not replace.
   The [page pictures](page-pictures.md) use this to keep earlier boxes readable until the panel shows them.
   If all eight files hold other pictures the caller needs, the cache returns `kStoreFailed` and leaves them intact.
 - **Longest ago**: each header records a count, which every picture stored raises by one, so the cache can compare any two pictures.
@@ -30,6 +30,13 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   The header fills one sector of the card, 512 bytes, of which it uses 44.
   The cache first writes an empty header, then the rows, and the real header last, so a file that a button press or a power loss leaves half written has no valid header.
   The cache does not sync its files: rows that the card had not written when the power failed do not pass the rows' checksum, which the cache checks as it reads the last row.
+- **Unlisted pictures**: a header can state that its picture is unlisted, and then no search for the picture's key finds it.
+  The next time a caller needs the picture, it makes the picture again.
+  The cache unlists a picture whose rows do not pass the check at the last row, in the same call: it opens the file once more and writes the header's sector.
+  If that write fails, the next search finds the picture, and reading it finds the damage, once more.
+  A caller can also store a picture unlisted (`FinishWrite(false)`), to show it once although a later making of it would be better, as the [page pictures](page-pictures.md#where-a-picture-comes-from) do.
+  A caller that has a mark for an unlisted picture (Resuming a read, below) can still read it, until the cache stores another picture in its file.
+  So a caller that finds damage at the last row, after it has shown the rows before it, can read the same rows again.
 - **Whole sectors**: a card reads and writes in sectors, and a write that begins or ends partway through a sector costs a read of that sector and a write of all of it.
   So the cache gathers the rows in memory that the caller provides (`GatherIn()`; the viewer provides 4 KB).
   It writes them to the card as many whole sectors at a time as that memory holds, and starts each write at a sector boundary; only the last write of a picture's rows ends partway through a sector.
@@ -38,13 +45,15 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   The X4's driver then moves every sector directly between the card and that memory.
   When the caller passes the cache one band of rows at a time instead, the driver must copy through its own heap block, of up to 3 KB, for 84 of the reads and 28 of the writes that showing 29 pictures on the X4 needs.
 - **Resuming a read**: a caller that reads several pictures a few rows at a time can leave a read and continue it later from where it stood, rather than from the first row.
-  `Where()` returns where a read stands: the place of the picture's file among its 8, the rows read so far, the checksum of those rows, and the checksum of all the rows that the header records.
+  `Where()` returns a mark, which records where a read stands: the place of the picture's file among its 8, the rows read so far, the checksum of those rows, and the checksum of all the rows that the header records.
+  `Stored()` returns such a mark for the first row of the picture that the cache has just stored.
   `Resume()` opens that file again and reads its header, and continues only if the file still holds that picture, complete, with the same checksum of its rows.
-  Its first read begins at the start of the sector that holds the next row, so a resumed read still reads whole sectors.
+  A caller that keeps a mark for a picture's first row can read the picture any number of times and search for it only once.
+  The first read of a resumed read begins at the start of the sector that holds the next row, so a resumed read still reads whole sectors.
   The caller passes `Resume()` the number of rows it expects to read before it leaves the read again, and the first read reads only the sectors that hold them, rather than as many as the memory holds: the rows after them would be read again at the next return.
   The checksum of the rows read before the read stopped carries over, so the check at the last row covers every row.
 - **Bad input**: whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (another picture, or this picture as it was before its file changed), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
-  The viewer redraws any picture it finds damaged, and stores it again.
+  A viewer makes any picture that it finds damaged again, and stores it again: the [drawing viewer](drawing-viewer.md) at once, and the book viewer as [Page pictures](page-pictures.md#what-it-does) describes.
 
 With the X4's panel in its reading orientation, the viewer stores a drawing in the panel's orientation, so a 480-by-800 page is 800 by 480 in the cache, 47 KB at one bit per pixel, and for a drawing narrower than the page, the viewer stores only the drawing's own part.
 It stores a picture in the page's orientation, with its rows in the order they come from the file, which is also the order in which the viewer writes its strips when it shows the picture again.
@@ -68,6 +77,9 @@ The unit tests:
 - check that a cache reads every file's header once before it first stores a picture, none in a folder that it has just made, and after that only the headers of a picture's places;
 - check that it stops reading every file's header at the first that storage fails for, and reads them all before the next picture;
 - damage a byte in each part of a file, or cut the file short, in turn;
+- check that no search finds a picture once the cache has found its rows damaged, that this takes one write, that a mark still reads the same rows, and that the picture stored again goes into the same file;
+- find the damage once more where the write that unlists the picture fails;
+- store pictures unlisted, and check that only their marks read them, that their files are used first, and that no picture replaces one that the caller keeps;
 - read two pictures 16 rows at a time each in turn, resuming each read where it stood, and check that each resumed read reads, in one read, the whole sectors that hold its 16 rows;
 - overwrite the cache's memory before a picture and between beginning it and its first rows;
 - resume a read in a file that now holds the picture with other rows, that has been cut short, or whose rows after the mark have changed.

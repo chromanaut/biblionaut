@@ -332,12 +332,14 @@ void PagePictures::Done(const char* why) noexcept {
 }
 
 void PagePictures::Stored(bool open) noexcept {
+  CloseScans();
+  Picture& picture = Current();
   if (at_ >= ownCount_) {
+    picture.mark = open ? cache_.Where().value_or(draw::PictureCache::Mark{}) : cache_.Stored();
     Done(nullptr);
     return;
   }
-  CloseScans();
-  if (!open && cache_.BeginRead(ownMaking_.key) != draw::PictureCacheStatus::kOk) {
+  if (!open && cache_.Resume(picture.key, cache_.Stored(), 0) != draw::PictureCacheStatus::kOk) {
     Done("the cache did not hold it once it was stored");
     return;
   }
@@ -347,7 +349,14 @@ void PagePictures::Stored(bool open) noexcept {
 
 void PagePictures::OwnRowStep() noexcept {
   const std::span<std::uint8_t> kept(kept_.get(), draw::PictureCache::RowBytesFor(ownMaking_.key));
-  if (cache_.ReadRows(kept) != draw::PictureCacheStatus::kOk) {
+  const draw::PictureCacheStatus read = cache_.ReadRows(kept);
+  if (read == draw::PictureCacheStatus::kDamaged && !ownMaking_.made) {
+    // Makes it again at once, over the rows read so far. One that it has just
+    // made and that reads back damaged, it leaves for the page's next visit.
+    BeginEpub();
+    return;
+  }
+  if (read != draw::PictureCacheStatus::kOk) {
     Done("the cache's copy of it is damaged");
     return;
   }
@@ -387,6 +396,16 @@ void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t heig
   picture.height = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitHeight, 1));
   picture.key.width = picture.width;
   picture.key.height = picture.height;
+}
+
+void PagePictures::BeginEpub() noexcept {
+  if (!MakingMemory()) {
+    Done("no memory to make it in");
+    return;
+  }
+  Picture& picture = Current();
+  picture.made = !picture.fitted;
+  making_ = Making::kEpub;
 }
 
 bool PagePictures::OpenEntry() noexcept {
@@ -472,12 +491,10 @@ void PagePictures::MakeStep() noexcept {
         Stored(true);
         return;
       }
-      if (!MakingMemory()) {
-        Done("no memory to make it in");
+      BeginEpub();
+      if (making_ != Making::kEpub) {
         return;
       }
-      picture.made = !picture.fitted;
-      making_ = Making::kEpub;
       break;
     }
 
@@ -523,7 +540,7 @@ void PagePictures::MakeStep() noexcept {
       if (picture.fitted) {
         Fit(picture, maker.Width(), maker.Height());
         if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
-          Done(nullptr);
+          Stored(true);
           return;
         }
         picture.made = true;
@@ -538,9 +555,12 @@ void PagePictures::MakeStep() noexcept {
         Done("the cache failed to store it");
         return;
       }
-      if (maker.WantsFile() && picture.entry.size <= kMostCopyBytes && OpenScans()) {
-        making_ = Making::kCopy;
-        break;
+      if (maker.WantsFile() && picture.entry.size <= kMostCopyBytes) {
+        if (OpenScans()) {
+          making_ = Making::kCopy;
+          break;
+        }
+        picture.copyFailed = true;
       }
       BeginRows();
       if (making_ != Making::kRows) {
@@ -712,6 +732,7 @@ void PagePictures::CopyStep() noexcept {
     // Only the copy failed. Start the entry again for the first scan, and the
     // cache's file too: a card that rejects a write finishes every file with
     // anything unsynced (core/storage.h).
+    Current().copyFailed = true;
     CloseScans();
     if (!OpenEntry()) {
       Done("the viewer cannot open its entry in the EPUB");
@@ -742,7 +763,9 @@ bool PagePictures::RestOfEntryRead() noexcept {
 void PagePictures::Keep() noexcept {
   Picture& picture = Current();
   const std::uint64_t finishing = clock_.NowUs();
-  const bool kept = keptWell_ && cache_.FinishWrite() == draw::PictureCacheStatus::kOk;
+  // Another making of a picture whose copy failed would read every scan, so
+  // the cache keeps this one for this page only.
+  const bool kept = keptWell_ && cache_.FinishWrite(/*listed=*/!picture.copyFailed) == draw::PictureCacheStatus::kOk;
   picture.keepingUs += clock_.NowUs() - finishing;
   if (kept) {
     Stored(false);
@@ -845,15 +868,20 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
     // for pictures side by side, or begins another pass from the top. The
     // picture it leaves continues later where it stands.
     if (reading_ != kNone && reading_ != index) {
-      pictures_[reading_].mark = cache_.Where();
+      draw::PictureCache::Mark& left = pictures_[reading_].mark;
+      left = cache_.Where().value_or(left);
     }
     cache_.Close();
     reading_ = kNone;
-    const std::optional<draw::PictureCache::Mark> mark = picture.mark;
-    picture.mark.reset();
-    const draw::PictureCacheStatus began =
-        mark && y >= mark->rows ? cache_.Resume(picture.key, *mark, kBandRows) : cache_.BeginRead(picture.key);
-    if (began != draw::PictureCacheStatus::kOk) {
+    draw::PictureCache::Mark mark = picture.mark;
+    if (y < mark.rows) {
+      mark.rows = 0;
+      mark.crc = 0;
+    }
+    // From the top, the cache reads as much as its memory holds: most pictures
+    // have none beside them.
+    const std::uint32_t expected = mark.rows == 0 ? 0 : kBandRows;
+    if (cache_.Resume(picture.key, mark, expected) != draw::PictureCacheStatus::kOk) {
       picture.state = State::kNotShown;
       picture.note = "the cache did not hold it when the panel showed the page";
       return false;
@@ -863,11 +891,19 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
   }
   // Reads and discards the rows before row `y`.
   while (nextRow_ <= y) {
-    if (cache_.ReadRows(kept) != draw::PictureCacheStatus::kOk) {
+    const draw::PictureCacheStatus read = cache_.ReadRows(kept);
+    if (read != draw::PictureCacheStatus::kOk) {
       cache_.Close();
       reading_ = kNone;
-      picture.state = State::kNotShown;
       picture.note = "the cache's copy of it is damaged";
+      // Damage found at the last row changes nothing for the rest of this
+      // page's showing: the panel already has the rows before it, and a strip
+      // must be the same in each of the panel's passes (core::PanelPicture).
+      // The cache lists the picture no more, so the page's next visit makes it
+      // again.
+      if (read != draw::PictureCacheStatus::kDamaged || nextRow_ + 1 != picture.height) {
+        picture.state = State::kNotShown;
+      }
       return false;
     }
     ++nextRow_;

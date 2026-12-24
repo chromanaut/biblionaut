@@ -2,8 +2,8 @@
 
 `reader::LibraryIndex` (`reader/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author and how much of it has been read.
 It keeps them in one file on the card, `/.biblionaut/library`, so that the library can fill a page of rows without opening each book's own files.
-A book has a record once it has been opened and the reader has gone back to the library.
-Until then the library knows only the name of the book's file.
+A book has a record once the library has shown it.
+The first time, the library reads the title and the author of a book that has never been opened from its EPUB ([The title of a book that has not been opened](title-reader.md)).
 
 ## When it is read and written
 
@@ -13,13 +13,41 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
 
 - The open book's row shows what the shell passed, so it does not wait for the card.
 - The shell first opens the bundle's file again if the card failed a call on it (`BookShelf::MendFile()`), because storage may refuse every later call on that file ([Storage](storage.md)).
-- `BeginRead()` and `ReadStep()` read the whole file once for each page of rows, eight records in each step, and fill in the rows whose books have a record.
-  The same pass finds the place of the open book's record.
-- `Save()` writes that record and syncs, once the library has drawn its page and the panel is refreshing.
+- `BeginRead()` and `ReadStep()` fill in the rows of a page.
+  For the first page, they read the file from its start, eight records in each step.
+  `RowsKnown()` returns true once every row of the page has its record, which can be long before the end of the file, and the library then draws the page.
+- The pass goes on to the end of the file while the panel refreshes.
+  It finds the place of the open book's record and a free place for a new one, and keeps a number of 16 bits for the name in each record.
+- For each later page, the index reads only the records whose numbers match the page's books, one sector for each.
+  So a page costs about as many reads as it has rows, however many books the index holds.
+  A match can be another book's, because about one name in 65,535 has any given number; the index compares the name in the record, so that costs a read and nothing else.
+- `Save()` writes the open book's record and syncs, once the pass has ended and the library has drawn its page.
   It writes nothing where the record already holds the same and is the one saved last.
+- `Add()` shows the title of a book that has never been opened in its row, and writes its record.
+  The number that says how recently the book was read is 0 there, and the row shows "New" until the book is opened.
+  Where another EPUB has taken the book's place ([below](#an-epub-replaced-by-another)), the new title replaces the record.
+  `MayHold()` tells the library, from the 16-bit numbers alone, which of the other books it listed have no record yet.
 - Where the viewer did not know how much had been read, the row and the record keep the percentage in the file.
 - Where the card fails to read the file, the index saves nothing, because it might write a second record of the same book.
   The library then calls no book new: a row without a record has only the file name.
+- After a read or a write that fails, the index reads the file from its start again for the next page.
+
+### An EPUB replaced by another
+
+Each record keeps the size of the EPUB that it was written from, and when that file was last written.
+The listing of the books folder reports both for each book, so the index compares them without another read of the card, as it finds the records of a page's rows:
+
+- **Another size** is another book.
+  Its row shows nothing of the record, and "New", because it opens at its start: a place that was saved in an EPUB of another size does not apply to it ([Where a book was left](place-file.md)).
+- **The same size and another time** is most likely the same file, copied to the card again.
+  Its row keeps the percentage.
+
+The library reads the title again in both cases, and `Add()` writes the new record over the old one.
+In a full file, the open book can have taken that place first, and the index then does not store the title.
+
+The open book's record names the EPUB that its bundle was built from.
+A bundle made on a computer records the computer's time of the file, so the index uses the listing's time where the size is the same.
+Where the viewer did not know how much had been read, the index keeps the percentage in the file only if that is of an EPUB of the same size.
 
 If the device loses power before the reader goes back to the library, the index keeps the older percentage until the next visit.
 The book itself still opens where it was left, because the [place file](place-file.md) is separate.
@@ -32,10 +60,10 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | Offset | Bytes | What |
 |---|---|---|
 | 0 | 4 | `BNLB` |
-| 4 | 2 | the version of the format, 1 |
+| 4 | 2 | the version of the format, 2 |
 | 6 | 1 | how much has been read, in percent, or 255 where that is not known |
 | 7 | 1 | 1 where the percentage is exact, 0 where it is an estimate |
-| 8 | 4 | how recently the book was read: a later number is more recent |
+| 8 | 4 | how recently the book was read: a later number is more recent, and 0 is a book never opened |
 | 12 | 1 | the length of the EPUB's file name |
 | 13 | 1 | the length of the title |
 | 14 | 1 | the length of the author |
@@ -43,7 +71,9 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | 16 | 248 | the EPUB's file name |
 | 264 | 120 | the title |
 | 384 | 64 | the author |
-| 448 | 60 | zeros |
+| 448 | 4 | the size of the EPUB, in bytes |
+| 452 | 4 | when the EPUB was last written, as the card records it |
+| 456 | 52 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
@@ -51,25 +81,32 @@ A record that is not whole, or that holds a length or a percentage out of range,
 The index finds a book by its file name, and takes no account of the case of ASCII letters, as the card does not.
 Where two records name one book, it uses the first.
 
-Everything in the file except how recently each book was read can be made again: opening a book and going back to the library writes its record.
+If the file is lost, the library reads the titles again, and shows each book as new until it is opened and left for the library once more.
 
 ## Its limits
 
 - **Memory**: about 8 KB while the library shows, borrowed from the part of the [reader workspace](import-memory.md#reader-workspace) that otherwise checks a book's EPUB as it opens.
   A device with PSRAM allocates it on the heap.
   Without the memory, the library shows only the names of the files.
+  The 16-bit numbers are on the heap: two bytes for each record, and for 512 more books that a visit may add.
+  Without them, each page costs a pass over the whole file, and the index adds no book that has not been opened.
 - **Rows**: 16 on a page.
   The library shows only the file name of a book past the sixteenth.
 - **Books**: 4,096.
-  A new book then takes the record of the one read longest ago.
+  A book that is opened then takes the record of one that never was, or else of the one read longest ago.
+  `Add()` adds no more, so the library reads the titles of other new books again each time it shows them.
 - **Texts**: a title of more than 120 bytes and an author of more than 64 are cut at a character, which is longer than a row has room for on an X4.
 - **A book removed from the card keeps its record**, so its row is complete again if it is put back.
-- **An EPUB replaced by another of the same name** shows the old title and percentage until it is opened.
+- **An EPUB replaced by another of the same name and the same size** keeps the old percentage until it is opened.
+  If it also has the same time, it keeps the old title too.
 
 ## Tests
 
 `tests/unit/reader/library_index_test.cpp` reads and saves records on a simulated card.
 It checks that a book keeps one record however often it is left, that a visit which changes nothing writes nothing, and that a damaged record goes to the next new book.
-It checks the bound on each step's reads, that a failed read saves nothing, and that the index returns its memory to the workspace.
-`tests/unit/reader/library_screen_test.cpp` checks what the rows show, and that the library saves the open book's record before it sleeps.
-The fuzz target `library_index` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves a record into it and reads it again.
+It checks the bound on each step's reads, that a later page reads one sector for each of its books, that a failed read saves nothing, and that the index returns its memory to the workspace.
+It checks that a book never opened keeps its title and stays new until it is opened, that its row shows the title even where the card fails to store it, and that a full file gives up such books first.
+It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
+`tests/unit/reader/library_screen_test.cpp` checks what the rows show, that the library reads the title of a replaced EPUB once, and that it saves the open book's record before it sleeps.
+`tests/unit/reader/shell_test.cpp` checks that the library opens no EPUB again whose file has not changed.
+The fuzz target `library_index` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, writes records into it and reads it again.

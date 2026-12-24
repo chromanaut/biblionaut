@@ -29,6 +29,15 @@ enum class PackageStatus : std::uint8_t {
   kUnreadable,   // The ZIP file is damaged where one of these files is, or storage failed.
 };
 
+// How much of a package Package reads.
+enum class PackageExtent : std::uint8_t {
+  kAll = 0,
+  // The title and the author alone. The reading ends with the element that gives
+  // the later of the two, or with the end of the metadata. It needs no memory
+  // for the book's files, and says nothing of them.
+  kNames,
+};
+
 // The name of a status, for diagnostics: "ok", "no container", ...
 const char* PackageStatusName(PackageStatus status) noexcept;
 
@@ -162,9 +171,14 @@ class Package final : private XmlHandler {
   // belong to the caller, stay in use until the reading is over, and must
   // stay alive that long. Reads nothing yet.
   //
+  // For PackageExtent::kNames, `entries` may be the file that `archive` has
+  // open: the reading goes from one to the other only a few times. It ends with
+  // kOk where the package names no title and no author, and with kNotPackage
+  // where the XML goes wrong before the end of the metadata.
+  //
   // Returns kOk if there is anything to do.
   [[nodiscard]] PackageStatus Begin(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader,
-                                    XmlParser& xml) noexcept;
+                                    XmlParser& xml, PackageExtent extent = PackageExtent::kAll) noexcept;
 
   // Does the next piece of the reading. Returns true if there is more to
   // do, false once the reading is over: Status() reports how it ended.
@@ -323,6 +337,7 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kNoItem = 0xFFFFFFFFU;
 
   bool Reading() const noexcept { return stage_ != Stage::kIdle; }
+  bool OnlyNames() const noexcept { return extent_ == PackageExtent::kNames; }
   bool Present(const Found& found) const noexcept { return !Reading() && found.present; }
 
   // The handlers that pick out what Package needs from container.xml and
@@ -413,6 +428,8 @@ class Package final : private XmlHandler {
   ZipEntryReader* reader_ = nullptr;
   XmlParser* xml_ = nullptr;
   Stage stage_ = Stage::kIdle;
+  PackageExtent extent_ = PackageExtent::kAll;
+  bool namesRead_ = false;          // For kNames: the reading has all that it will have of the title and the author.
   ZipArchive::Cursor cursor_;       // Where the reading is in the ZIP file's directory,
   std::uint32_t looked_ = 0;        // and how many entries the current search has looked at.
   bool triedDecoded_ = false;       // Package has searched for the package file with its name's %XX decoded.

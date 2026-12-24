@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <string>
@@ -22,6 +23,7 @@
 #include "picture_books.h"
 #include "reader/book_importer.h"
 #include "reader/card_paths.h"
+#include "reader/listed_book.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -31,6 +33,7 @@ namespace {
 
 using bn::layout::ChapterPlace;
 using bn::reader::BookShelf;
+using bn::reader::ListedBook;
 using Remake = BookShelf::Remake;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
@@ -121,7 +124,8 @@ struct Fixture {
     shelf->BeginList(window);
     for (;;) {
       if (const auto status = shelf->ListStep()) {
-        names = shelf->Listed();
+        names.clear();
+        std::ranges::transform(shelf->Listed(), std::back_inserter(names), &ListedBook::name);
         return *status;
       }
     }
@@ -241,6 +245,23 @@ TEST(BookShelf, ListsTheEpubsInNameOrderAndSkipsHiddenFilesOtherFilesAndFolders)
   static_cast<void>(fixture.shelf->BeginOpen(fixture.names[2]));
   EXPECT_EQ(fixture.shelf->EpubPath(), "/books/c.Epub");
   EXPECT_EQ(fixture.shelf->BundlePath(), BundleOf("c.Epub"));
+}
+
+TEST(BookShelf, ListsTheSizeAndTheTimeOfEachBooksFile) {
+  Fixture fixture;
+  fixture.storage.Put("/books/b.epub", {1, 2, 3});
+  fixture.storage.Put("/books/a.epub", {1});
+  fixture.storage.Put("/books/c.epub", {1, 2});
+  // From the second book on, so that the listing keeps books on either side.
+  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kName, .name = "b.epub", .before = 1, .after = 2}),
+            bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.names, (std::vector<std::string>{"a.epub", "b.epub", "c.epub"}));
+  for (const ListedBook& book : fixture.shelf->Listed()) {
+    bn::core::FileInfo info;
+    ASSERT_EQ(fixture.storage.Stat("/books/" + book.name, info), bn::core::StorageStatus::kOk);
+    EXPECT_NE(info.modified, 0U);
+    EXPECT_EQ(book.epub, (bn::reader::EpubStamp{.bytes = info.size, .modified = info.modified})) << book.name;
+  }
 }
 
 TEST(BookShelf, OrdersNamesWithoutRegardToCaseAndThoseThatDifferInNothingElseByTheirBytes) {

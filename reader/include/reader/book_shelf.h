@@ -17,6 +17,7 @@
 #include "epub/segment.h"
 #include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
+#include "reader/listed_book.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -137,11 +138,11 @@ class BookShelf final {
   [[nodiscard]] std::optional<core::StorageStatus> ListTurn() noexcept;
   void CancelList() noexcept;
   // What the last listing found, once it has returned kOk: the names of the
-  // books it kept, in the order of their names; the place of the first of
-  // them among all the books in that order, from 0; how many books the
-  // folder holds; and the place of the book that is open, if the folder
-  // holds it.
-  const std::vector<std::string>& Listed() const noexcept { return listed_; }
+  // books it kept, each with its file's size and time, in the order of their
+  // names; the place of the first of them among all the books in that order,
+  // from 0; how many books the folder holds; and the place of the book that is
+  // open, if the folder holds it.
+  const std::vector<ListedBook>& Listed() const noexcept { return listed_; }
   std::size_t ListedFirst() const noexcept { return listedFirst_; }
   std::size_t Books() const noexcept { return books_; }
   // Where the folder has no book of exactly that name, but one whose name
@@ -282,13 +283,13 @@ class BookShelf final {
   std::string otherSpelling_;
   Window window_;
   std::string from_;
-  std::vector<std::string> before_;
-  std::vector<std::string> after_;
+  std::vector<ListedBook> before_;
+  std::vector<ListedBook> after_;
   std::size_t found_ = 0;
   std::size_t foundBefore_ = 0;
   std::size_t foundBeforeOpen_ = 0;
   // What the last listing found (Listed()).
-  std::vector<std::string> listed_;
+  std::vector<ListedBook> listed_;
   std::size_t listedFirst_ = 0;
   std::size_t books_ = 0;
   std::optional<std::size_t> openPlace_;

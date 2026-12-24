@@ -304,6 +304,15 @@ def main() -> int:
                    f"{path.name}: bn-epub printed {len(got)} lines, and Python's reading has {len(expected)}")
             documents += int(next(line for line in got if line.startswith("spine: ")).split()[1])
 
+            # Its title and author, read alone.
+            result = run(tool, "names", path)
+            expect(result.returncode == 0,
+                   f"{path.name}: bn-epub names exited with {result.returncode} and printed {result.stderr!r}")
+            lines = result.stdout.decode("utf-8").splitlines()
+            names = [line for line in expected if line.startswith(("title: ", "author: "))][:2]
+            expect(lines[:-1] == names and lines[-1].startswith("cost: "),
+                   f"{path.name}: bn-epub names printed {lines!r}, and Python's reading has {names!r}")
+
             # Its tables of contents: the one it is read by, and each kind by name.
             for option in (None, "--nav", "--ncx"):
                 expected_toc = toc_lines(path, option[2:] if option else None)

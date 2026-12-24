@@ -10,6 +10,7 @@
 #include "epub/chapter_import.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
+#include "reader/listed_book.h"
 #include "reader/log_line.h"
 
 namespace bn::reader {
@@ -32,34 +33,40 @@ bool ComesBefore(std::string_view a, std::string_view b) noexcept {
   return std::ranges::lexicographical_compare(a, b, {}, small, small);
 }
 
-// Adds `name` to `kept`, which holds in order the names that come first of
-// those the shelf has found so far, `most` at most: a name that comes after
-// `most` others is left out, or pushes the last one out. Copies the name only
-// if it keeps it.
-void KeepFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  if (kept.size() == most && (most == 0 || ComesBefore(kept.back(), name))) {
+// Adds the book named `name` to `kept`, in the order of the names.
+void Keep(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub) {
+  const auto after = std::ranges::upper_bound(kept, name, ComesBefore, &ListedBook::name);
+  kept.insert(after, ListedBook{.name = std::string(name), .epub = epub});
+}
+
+// Adds the book named `name` to `kept`, which holds in order the books whose
+// names come first of those the shelf has found so far, `most` at most: a name
+// that comes after `most` others is left out, or pushes the last one out.
+// Copies the name only if it keeps it.
+void KeepFirst(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub, std::size_t most) {
+  if (kept.size() == most && (most == 0 || ComesBefore(kept.back().name, name))) {
     return;
   }
   if (kept.size() == most) {
     kept.pop_back();
   }
-  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name, ComesBefore), name);
+  Keep(kept, name, epub);
 }
 
-// Adds `name` to `kept`, which holds in order the names that come last of
-// those the shelf has found so far, `most` at most.
-void KeepLast(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  if (kept.size() == most && (most == 0 || ComesBefore(name, kept.front()))) {
+// Adds the book named `name` to `kept`, which holds in order the books whose
+// names come last of those the shelf has found so far, `most` at most.
+void KeepLast(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub, std::size_t most) {
+  if (kept.size() == most && (most == 0 || ComesBefore(name, kept.front().name))) {
     return;
   }
   if (kept.size() == most) {
     kept.erase(kept.begin());
   }
-  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name, ComesBefore), name);
+  Keep(kept, name, epub);
 }
 
-// Frees the names and the room that `names` holds.
-void Free(std::vector<std::string>& names) noexcept { std::vector<std::string>().swap(names); }
+// Frees the books and the room that `books` holds.
+void Free(std::vector<ListedBook>& books) noexcept { std::vector<ListedBook>().swap(books); }
 
 // The statuses of a bundle that must be rebuilt from its EPUB.
 bool IsUnusable(epub::BundleStatus status) noexcept {
@@ -171,7 +178,7 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
     if (foundOpen_) {
       openPlace_ = foundBeforeOpen_;
     } else if (!otherSpelling_.empty()) {
-      const auto match = std::ranges::find(listed_, otherSpelling_);
+      const auto match = std::ranges::find(listed_, otherSpelling_, &ListedBook::name);
       if (match != listed_.end()) {
         openPlace_ = listedFirst_ + static_cast<std::size_t>(match - listed_.begin());
       }
@@ -215,11 +222,12 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
       before = true;
       break;
   }
+  const EpubStamp epub{.bytes = info.size, .modified = info.modified};
   if (before) {
     ++foundBefore_;
-    KeepLast(before_, found, window_.before);
+    KeepLast(before_, found, epub, window_.before);
   } else {
-    KeepFirst(after_, found, window_.after);
+    KeepFirst(after_, found, epub, window_.after);
   }
   return std::nullopt;
 }

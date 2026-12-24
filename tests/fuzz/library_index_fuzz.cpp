@@ -1,6 +1,7 @@
 // The fuzz target for the library's index (reader/library_index.h). The target
 // reads a file from the card for the rows of a page, saves the open book's
-// record into it and reads it again.
+// record into it, adds the record of a book that has never been opened, and
+// reads it again.
 //
 // The input:
 //
@@ -8,8 +9,16 @@
 //                   of every record
 //            bits 1 and 2: the open book: none, a book of another name, or the
 //                   book of the first or of the last record
+//            bit 3: whether the open book's percentage is exact
+//            bit 4: the target adds the new book before it saves the open one
+//            bits 5 to 7: how many steps the index reads for another page first
 //   byte 1   how much of the open book had been read, in percent; above 100,
 //            the viewer did not know
+//   byte 2   the EPUBs of the first and of the last record's book, as the
+//            listing has them, in bits 0 and 1, and 2 and 3: the file that the
+//            record was written from, one of another time, or one of another size
+//            bit 4: the open book's bundle records another time of its EPUB
+//            bit 5: the open book's bundle was built from another EPUB
 //   the rest    the file's bytes
 //
 // What must hold, whatever the bytes are:
@@ -18,11 +27,20 @@
 //     nothing, and leaves no file open;
 //   - a row is known only if its book is the open one or a whole record names
 //     it, which the target works out from the format's layout (and zlib's
-//     CRC-32), and it then shows what the first such record holds;
+//     CRC-32), and it then shows what the first such record holds, as soon as
+//     the index says that the rows are known, and however far it had read for
+//     another page;
+//   - a book is new if it has no record, or one with the number 0, or one
+//     written from an EPUB of another size, which shows nothing of the record;
+//   - a row asks for its title where the book has no record, or one written from
+//     another EPUB, and never for the open book's;
 //   - the open book's row shows what the viewer knew, and the share in the file
-//     where the viewer knew none;
-//   - saving changes one record of the file, or adds one at its end. Reading
-//     again shows the same rows, and then nothing is left to save.
+//     where the viewer knew none and the EPUB has the record's size;
+//   - saving and adding each change one record of the file, or add one at its
+//     end. The rows show an added book at once, and a new title replaces the
+//     record of the EPUB before it. Reading again, with the same index or a new
+//     one, shows the same rows, and then nothing is left to save;
+//   - the index never denies that a book with a record may have one.
 
 #include <zlib.h>
 
@@ -37,28 +55,34 @@
 #include "fuzz_support.h"
 #include "reader/book_progress.h"
 #include "reader/library_index.h"
+#include "reader/listed_book.h"
 #include "storage_fakes.h"
 
 namespace {
 
 using bn::reader::BookProgress;
 using bn::reader::BookRow;
+using bn::reader::EpubStamp;
 using bn::reader::LibraryIndex;
+using bn::reader::ListedBook;
 using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::size_t kSlot = 512;
 constexpr std::size_t kPerStep = 8;
 // The format's layout, written out here a second time.
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtPercent = 6;
 constexpr std::size_t kAtExact = 7;
+constexpr std::size_t kAtRead = 8;
 constexpr std::size_t kAtNameBytes = 12;
 constexpr std::size_t kAtTitleBytes = 13;
 constexpr std::size_t kAtAuthorBytes = 14;
 constexpr std::size_t kAtName = 16;
 constexpr std::size_t kAtTitle = 264;
 constexpr std::size_t kAtAuthor = 384;
+constexpr std::size_t kAtEpubBytes = 448;
+constexpr std::size_t kAtEpubModified = 452;
 constexpr std::size_t kAtChecksum = 508;
 // The longest file the target uses: two steps' records, and part of another.
 constexpr std::size_t kMostBytes = (2 * kPerStep * kSlot) + 100;
@@ -68,6 +92,8 @@ struct Known {
   std::string title;
   std::string author;
   std::optional<BookProgress::Share> share;
+  bool isNew = false;
+  EpubStamp epub;
 };
 
 std::uint32_t Checksum(const std::uint8_t* slot) { return static_cast<std::uint32_t>(crc32(0, slot, kAtChecksum)); }
@@ -83,12 +109,17 @@ void Repair(std::uint8_t* slot) {
   }
 }
 
+std::uint32_t Load32(const std::uint8_t* at) {
+  std::uint32_t value = 0;
+  for (std::size_t i = 0; i < 4; ++i) {
+    value |= std::uint32_t{at[i]} << (8 * i);
+  }
+  return value;
+}
+
 // What the record at `slot` holds, if it is whole.
 std::optional<Known> Load(const std::uint8_t* slot) {
-  std::uint32_t checksum = 0;
-  for (std::size_t i = 0; i < 4; ++i) {
-    checksum |= std::uint32_t{slot[kAtChecksum + i]} << (8 * i);
-  }
+  const std::uint32_t checksum = Load32(slot + kAtChecksum);
   const std::size_t name = slot[kAtNameBytes];
   const std::size_t title = slot[kAtTitleBytes];
   const std::size_t author = slot[kAtAuthorBytes];
@@ -101,7 +132,9 @@ std::optional<Known> Load(const std::uint8_t* slot) {
   Known known{.name = std::string(slot + kAtName, slot + kAtName + name),
               .title = std::string(slot + kAtTitle, slot + kAtTitle + title),
               .author = std::string(slot + kAtAuthor, slot + kAtAuthor + author),
-              .share = std::nullopt};
+              .share = std::nullopt,
+              .isNew = Load32(slot + kAtRead) == 0,
+              .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)}};
   if (percent != 255) {
     known.share = BookProgress::Share{.percent = percent, .exact = slot[kAtExact] != 0};
   }
@@ -131,66 +164,133 @@ const Known* Find(const std::vector<std::optional<Known>>& records, const std::s
   return nullptr;
 }
 
-// Reads the rows of `names`, and checks the work that each step does.
-void Read(FakeStorage& storage, LibraryIndex& index, const std::vector<std::string>& names, std::size_t records) {
-  const Bytes before = storage.Contents(std::string(LibraryIndex::kPath));
-  storage.reads.clear();
-  index.BeginRead(names);
-  std::size_t steps = 0;
+// The index's file as it is now.
+Bytes FileNow(const FakeStorage& storage) { return storage.Contents(std::string(LibraryIndex::kPath)); }
+
+// The rows that a page must show: the open book's as the viewer knew it, and
+// each other book's from the file.
+struct Page {
+  const std::vector<ListedBook>& books;
+  const std::optional<Known>& open;
+  const std::vector<std::optional<Known>>& records;
+
+  void Check(const LibraryIndex& index) const {
+    BN_FUZZ_CHECK(index.Rows().size() == books.size(), "there is a row for each book");
+    for (std::size_t i = 0; i < books.size(); ++i) {
+      const BookRow& row = index.Rows()[i];
+      const bool isOpen = open && Lower(open->name) == Lower(books[i].name);
+      const Known* known = isOpen ? &*open : Find(records, books[i].name);
+      BN_FUZZ_CHECK(row.known == (known != nullptr), "a row is known where a whole record names its book");
+      const bool another = !isOpen && known != nullptr && known->epub.bytes != books[i].epub.bytes;
+      BN_FUZZ_CHECK(row.isNew == (known == nullptr || known->isNew || another),
+                    "a book without a record, or with the number 0, or of another size, is new");
+      BN_FUZZ_CHECK(row.NeedsTitle() == (known == nullptr || (!isOpen && known->epub != books[i].epub)),
+                    "a row needs its title where the file is not the record's");
+      if (another) {
+        BN_FUZZ_CHECK(row.title.empty() && row.author.empty() && !row.share, "another book's row shows nothing");
+      } else if (known != nullptr) {
+        BN_FUZZ_CHECK(row.title == known->title && row.author == known->author && row.share == known->share,
+                      "a row shows what the first record holds");
+      }
+    }
+  }
+};
+
+// Reads the rows of a page to the end, or for at most `most` steps, and checks
+// them and the work that each step does.
+void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size_t most = SIZE_MAX) {
+  const Bytes before = FileNow(storage);
+  index.BeginRead(page.books);
   bool more = true;
-  while (more) {
+  for (std::size_t steps = 0; more && steps < most; ++steps) {
     const std::size_t reads = storage.reads.size();
     more = index.ReadStep();
-    ++steps;
     BN_FUZZ_CHECK(storage.reads.size() <= reads + 1, "a step makes at most one read");
-    BN_FUZZ_CHECK(steps <= (records / kPerStep) + 1, "the pass ends once it has read the file");
+    BN_FUZZ_CHECK(storage.reads.size() == reads || storage.reads.back().size <= kPerStep * kSlot,
+                  "a read is of at most eight records");
+    // A pass over the file, and a step for each record that it had read before.
+    BN_FUZZ_CHECK(steps <= (page.records.size() / kPerStep) + 1 + page.records.size(), "the reading ends");
+    if (index.RowsKnown()) {
+      page.Check(index);
+    }
   }
-  BN_FUZZ_CHECK(std::ranges::all_of(storage.reads, [](const auto& read) { return read.size <= kPerStep * kSlot; }),
-                "a read is of at most eight records");
-  BN_FUZZ_CHECK(storage.OpenCount() == 0, "no file is left open");
-  BN_FUZZ_CHECK(storage.Contents(std::string(LibraryIndex::kPath)) == before, "reading writes nothing");
+  BN_FUZZ_CHECK(more || (index.RowsKnown() && storage.OpenCount() == 0), "no file is left open");
+  BN_FUZZ_CHECK(FileNow(storage) == before, "reading writes nothing");
+  for (const auto& record : page.records) {
+    BN_FUZZ_CHECK(more || !record || index.MayHold(record->name), "a book with a record may have one");
+  }
 }
 
-void CheckRow(const BookRow& row, const Known* known) {
-  BN_FUZZ_CHECK(row.known == (known != nullptr), "a row is known where a whole record names its book");
-  BN_FUZZ_CHECK(row.isNew != row.known, "a book without a record is new");
-  if (known != nullptr) {
-    BN_FUZZ_CHECK(row.title == known->title && row.author == known->author && row.share == known->share,
-                  "a row shows what the first record holds");
+// Checks what a write did to the file, and returns the records that it holds.
+std::vector<std::optional<Known>> Written(const FakeStorage& storage, const Bytes& before) {
+  BN_FUZZ_CHECK(storage.OpenCount() == 0, "no file is left open");
+  const Bytes& after = storage.Contents(std::string(LibraryIndex::kPath));
+  // One record is another's, or new, and every other byte is as it was.
+  std::size_t changed = 0;
+  for (std::size_t at = 0; at < after.size(); at += kSlot) {
+    const std::size_t end = std::min(at + kSlot, after.size());
+    const bool same = end <= before.size() && std::equal(after.begin() + static_cast<std::ptrdiff_t>(at),
+                                                         after.begin() + static_cast<std::ptrdiff_t>(end),
+                                                         before.begin() + static_cast<std::ptrdiff_t>(at));
+    changed += same ? 0 : 1;
   }
+  BN_FUZZ_CHECK(changed == 1, "a write changes one record");
+  BN_FUZZ_CHECK(after.size() >= before.size() && after.size() < before.size() + kSlot + 1,
+                "the file grows by at most one record");
+  return LoadAll(after);
 }
 
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  if (size < 2) {
+  if (size < 3) {
     return 0;
   }
   const std::uint32_t choices = data[0];
   const std::uint8_t percent = data[1];
-  Bytes file(data + 2, data + std::min(size, kMostBytes + 2));
+  const std::uint32_t epubs = data[2];
+  Bytes file(data + 3, data + std::min(size, kMostBytes + 3));
   if ((choices & 1U) != 0) {
     for (std::size_t at = 0; at + kSlot <= file.size(); at += kSlot) {
       Repair(file.data() + at);
     }
   }
-  const std::vector<std::optional<Known>> records = LoadAll(file);
+  std::vector<std::optional<Known>> records = LoadAll(file);
 
   // A page of rows: a book that no record is likely to name, and those of the
   // first and the last record.
-  std::vector<std::string> names = {"another.epub"};
-  for (const std::size_t at : {std::size_t{0}, records.size() - 1}) {
-    if (at >= records.size()) {
-      continue;
+  std::vector<ListedBook> books = {{.name = "another.epub", .epub = {.bytes = 7, .modified = 7}}};
+  const auto list = [&books, &records](std::size_t at, std::uint32_t choice) {
+    if (at >= records.size() || !records[at]) {
+      return;
     }
-    if (const std::optional<Known>& record = records[at]) {
-      names.push_back(record->name);
+    // Names that differ only in case are one book to the card, which lists it
+    // once.
+    const Known& known = *records[at];
+    if (std::ranges::any_of(books, [&known](const auto& other) { return Lower(other.name) == Lower(known.name); })) {
+      return;
     }
-  }
+    books.push_back({.name = known.name,
+                     .epub = {.bytes = known.epub.bytes + (choice == 2 ? 1U : 0U),
+                              .modified = known.epub.modified + (choice == 1 ? 1U : 0U)}});
+  };
+  list(0, epubs & 3U);
+  list(records.size() - 1, (epubs >> 2U) & 3U);
   std::optional<Known> open;
+  EpubStamp bundled;
   if (const std::size_t which = (choices >> 1U) & 3U; which != 0) {
-    open =
-        Known{.name = names[std::min(which - 1, names.size() - 1)], .title = "Open", .author = "Author", .share = {}};
+    const ListedBook& book = books[std::min(which - 1, books.size() - 1)];
+    open = Known{.name = book.name, .title = "Open", .author = "Author", .share = {}, .epub = book.epub};
+    // The time that the bundle records gives way to the listing's, unless the
+    // bundle is of another EPUB.
+    bundled = book.epub;
+    if ((epubs & 32U) != 0) {
+      ++bundled.bytes;
+    }
+    if ((epubs & 16U) != 0) {
+      ++bundled.modified;
+    }
+    open->epub = bundled.bytes == book.epub.bytes ? book.epub : bundled;
     if (percent <= 100) {
       open->share = BookProgress::Share{.percent = percent, .exact = (choices & 8U) != 0};
     }
@@ -201,54 +301,77 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(storage.Start() == bn::core::StorageStatus::kOk, "the storage would not start");
   storage.Put(path, file);
   LibraryIndex index(storage);
-  const auto setOpen = [&index, &open] {
+  const auto setOpen = [&index, &open, &bundled] {
     if (open) {
       index.SetOpen({.name = open->name,
+                     .epub = bundled,
                      .row = {.known = true, .title = open->title, .author = open->author, .share = open->share}});
     }
   };
   setOpen();
-  Read(storage, index, names, records.size());
+  // The share that the file holds shows where the viewer knew none, if it is of
+  // an EPUB of that size.
   if (open && !open->share) {
-    if (const Known* kept = Find(records, open->name)) {
+    if (const Known* kept = Find(records, open->name); kept != nullptr && kept->epub.bytes == open->epub.bytes) {
       open->share = kept->share;
     }
   }
-  const auto checkRows = [&] {
-    for (std::size_t i = 0; i < names.size(); ++i) {
-      const bool isOpen = open && Lower(open->name) == Lower(names[i]);
-      CheckRow(index.Rows()[i], isOpen ? &*open : Find(records, names[i]));
-    }
-  };
-  checkRows();
+  const Page page{.books = books, .open = open, .records = records};
+  const std::vector<ListedBook> other = {books.back()};
+  Read(storage, index, {.books = other, .open = open, .records = records}, choices >> 5U);
+  Read(storage, index, page);
   BN_FUZZ_CHECK(open || !index.SaveDue(), "only an open book is saved");
 
-  if (open && index.SaveDue()) {
-    BN_FUZZ_CHECK(index.Save() == bn::core::StorageStatus::kOk, "the card takes the record");
-    BN_FUZZ_CHECK(storage.OpenCount() == 0, "no file is left open");
-    const Bytes& after = storage.Contents(path);
-    // One record is another's, or new, and every other byte is as it was.
-    std::size_t changed = 0;
-    for (std::size_t at = 0; at < after.size(); at += kSlot) {
-      const std::size_t end = std::min(at + kSlot, after.size());
-      const bool same = end <= file.size() && std::equal(after.begin() + static_cast<std::ptrdiff_t>(at),
-                                                         after.begin() + static_cast<std::ptrdiff_t>(end),
-                                                         file.begin() + static_cast<std::ptrdiff_t>(at));
-      changed += same ? 0 : 1;
+  const auto save = [&] {
+    if (!open || !index.SaveDue()) {
+      return;
     }
-    BN_FUZZ_CHECK(changed == 1, "saving changes one record");
-    BN_FUZZ_CHECK(after.size() >= file.size() && after.size() < file.size() + kSlot + 1,
-                  "the file grows by at most one record");
-    const std::vector<std::optional<Known>> saved = LoadAll(after);
-    const Known* record = Find(saved, open->name);
-    BN_FUZZ_CHECK(record != nullptr, "the open book has a record");
-    CheckRow({.known = true, .title = open->title, .author = open->author, .share = open->share}, record);
-
-    setOpen();
-    Read(storage, index, names, saved.size());
-    checkRows();
-    BN_FUZZ_CHECK(!index.SaveDue(), "nothing is left to save");
+    const Bytes before = FileNow(storage);
+    BN_FUZZ_CHECK(index.Save() == bn::core::StorageStatus::kOk, "the card takes the record");
+    records = Written(storage, before);
+    const Known* record = Find(records, open->name);
+    BN_FUZZ_CHECK(record != nullptr && !record->isNew && record->title == open->title &&
+                      record->author == open->author && record->share == open->share && record->epub == open->epub,
+                  "the open book has a record");
+  };
+  const auto add = [&] {
+    BN_FUZZ_CHECK(index.CanAdd(), "there is room in so short a file");
+    for (std::size_t i = 0; i < books.size(); ++i) {
+      const BookRow was = index.Rows()[i];
+      if (!was.NeedsTitle()) {
+        continue;
+      }
+      const Bytes before = FileNow(storage);
+      const auto title = std::to_string(i) + " added";
+      BN_FUZZ_CHECK(
+          index.Add({.name = books[i].name, .epub = books[i].epub, .row = {.title = title, .author = "Another"}}) ==
+              bn::core::StorageStatus::kOk,
+          "the card takes the record");
+      BN_FUZZ_CHECK(!was.known || FileNow(storage).size() == before.size(), "a new title replaces the old record");
+      records = Written(storage, before);
+      page.Check(index);
+      const BookRow& row = index.Rows()[i];
+      BN_FUZZ_CHECK(row.title == title && !row.NeedsTitle() && index.MayHold(books[i].name),
+                    "the added book has a row");
+      BN_FUZZ_CHECK(row.isNew == was.isNew && row.share == was.share, "the row keeps its progress");
+    }
+  };
+  if ((choices & 16U) != 0) {
+    add();
+    save();
+  } else {
+    save();
+    add();
   }
+
+  // The index has kept up with its own writes.
+  Read(storage, index, page);
+  setOpen();
+  Read(storage, index, page);
+  BN_FUZZ_CHECK(!index.SaveDue(), "nothing is left to save");
   index.Release();
+  LibraryIndex later(storage);
+  const std::optional<Known> none;
+  Read(storage, later, {.books = books, .open = none, .records = records});
   return 0;
 }

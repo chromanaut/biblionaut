@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -192,6 +193,34 @@ TEST(Shell, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
     fixture.Go(Button::kBack);
   }
   EXPECT_NE(shares.front(), shares.back());
+}
+
+TEST(Shell, TheLibraryOpensNoBookAgainWhoseEpubIsStillTheOneThatWasRead) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.Book("a", {Short(1), Short(1), Short(1), Short(1)});
+  fixture.Book("b", {Short(1), Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  // The first book, then the second, each left for the library.
+  for (const bool second : {false, true}) {
+    if (second) {
+      fixture.Go(Button::kDown);
+      fixture.Go(Button::kConfirm);
+      ASSERT_EQ(fixture.shell->Library(), nullptr);
+      ASSERT_EQ(fixture.BookPlace(), 1U);
+    }
+    fixture.Go(Button::kDown);
+    fixture.storage.reads.clear();
+    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_NE(fixture.shell->Library(), nullptr);
+  }
+  const auto row = [&fixture](std::size_t at) { return fixture.shell->Library()->List().Source().MenuTextAt(0, at); };
+  EXPECT_NE(row(0).value, "New");
+  EXPECT_NE(row(0).value, "");
+  EXPECT_NE(row(1).value, "New");
+  EXPECT_FALSE(
+      std::ranges::any_of(fixture.storage.reads, [](const auto& read) { return read.path.starts_with("/books/"); }));
 }
 
 TEST(Shell, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWrite) {

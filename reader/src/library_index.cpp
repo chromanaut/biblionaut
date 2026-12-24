@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <limits>
+#include <new>
 
+#include "core/endian.h"
 #include "core/text.h"
 #include "core/utf8.h"
+#include "epub/book_path.h"
 
 namespace bn::reader {
 namespace {
@@ -21,11 +24,27 @@ constexpr std::size_t kAtAuthorBytes = 14;
 constexpr std::size_t kAtName = 16;
 constexpr std::size_t kAtTitle = kAtName + kLibraryNameBytes;
 constexpr std::size_t kAtAuthor = kAtTitle + kLibraryTitleBytes;
-static_assert(kAtAuthor + kLibraryAuthorBytes <= core::kSlotAtChecksum);
+constexpr std::size_t kAtEpubBytes = kAtAuthor + kLibraryAuthorBytes;
+constexpr std::size_t kAtEpubModified = kAtEpubBytes + sizeof(std::uint32_t);
+static_assert(kAtEpubModified + sizeof(std::uint32_t) <= core::kSlotAtChecksum);
+static_assert(LibraryIndex::kMostRecords - 1 <= std::numeric_limits<std::uint16_t>::max());
 static_assert(kLibraryNameBytes <= std::numeric_limits<std::uint8_t>::max());
 
 constexpr std::uint8_t kMostPercent = 100;
 constexpr std::uint8_t kNoPercent = 0xFF;
+
+// How many books Add() has room for in a visit to the library, besides those
+// that have a record: the numbers of their names take twice as many bytes.
+constexpr std::size_t kMostAdded = 512;
+
+// The number of the name in a record that is not whole.
+constexpr std::uint16_t kNoTag = 0;
+
+// A number for a book's name, the same in any case of ASCII letters, that is
+// not kNoTag.
+std::uint16_t TagOf(std::string_view name) noexcept {
+  return static_cast<std::uint16_t>((epub::PathHash(name) % std::numeric_limits<std::uint16_t>::max()) + 1);
+}
 
 // As much of `text` as `most` bytes hold, cut at a character.
 std::string_view Cut(std::string_view text, std::size_t most) noexcept {
@@ -47,6 +66,7 @@ struct LibraryIndex::Memory {
   // The open book: its name, empty where there is none, and what is known of it.
   std::array<char, kLibraryNameBytes> openName{};
   std::size_t openNameBytes = 0;
+  EpubStamp openEpub{};
   Texts open{};
 };
 
@@ -70,6 +90,8 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
   Put(out, kAtName, name);
   Put(out, kAtTitle, title);
   Put(out, kAtAuthor, author);
+  core::StoreLe32(out.subspan<kAtEpubBytes, 4>(), record.epub.bytes);
+  core::StoreLe32(out.subspan<kAtEpubModified, 4>(), record.epub.modified);
   core::SealSlot(kKind, read, out);
 }
 
@@ -86,10 +108,14 @@ bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t&
     return false;
   }
   record.name = core::TextOf(in.subspan(kAtName, name));
+  record.epub = {.bytes = core::LoadLe32(in.subspan<kAtEpubBytes, 4>()),
+                 .modified = core::LoadLe32(in.subspan<kAtEpubModified, 4>())};
   record.row = {.known = true,
+                .isNew = read == 0,
                 .title = core::TextOf(in.subspan(kAtTitle, title)),
                 .author = core::TextOf(in.subspan(kAtAuthor, author)),
-                .share = std::nullopt};
+                .share = std::nullopt,
+                .changed = false};
   if (percent != kNoPercent) {
     record.row.share = BookProgress::Share{.percent = percent, .exact = in[kAtExact] != 0};
   }
@@ -107,13 +133,17 @@ void LibraryIndex::Copy(const BookRow& row, Texts& texts) noexcept {
   texts.hasShare = row.share.has_value();
   texts.exact = row.share && row.share->exact;
   texts.known = row.known;
+  texts.isNew = row.isNew;
+  texts.changed = row.changed;
 }
 
 BookRow LibraryIndex::RowOf(const Texts& texts) noexcept {
   BookRow row{.known = texts.known,
+              .isNew = texts.isNew,
               .title = std::string_view(texts.title.data(), texts.titleBytes),
               .author = std::string_view(texts.author.data(), texts.authorBytes),
-              .share = std::nullopt};
+              .share = std::nullopt,
+              .changed = texts.changed};
   if (texts.hasShare) {
     row.share = BookProgress::Share{.percent = texts.percent, .exact = texts.exact};
   }
@@ -127,8 +157,10 @@ void LibraryIndex::SetOpen(const LibraryRecord& record) noexcept {
   }
   std::ranges::copy(record.name, memory_->openName.begin());
   memory_->openNameBytes = record.name.size();
+  memory_->openEpub = record.epub;
   Copy(record.row, memory_->open);
   memory_->open.known = true;
+  memory_->open.isNew = false;
   unsaved_ = true;
 }
 
@@ -137,7 +169,8 @@ void LibraryIndex::ForgetOpen() noexcept {
     memory_->openNameBytes = 0;
   }
   unsaved_ = false;
-  saveDue_ = false;
+  // The pass looks for the open book's record.
+  ForgetPass();
 }
 
 bool LibraryIndex::TakeMemory() noexcept {
@@ -147,20 +180,16 @@ bool LibraryIndex::TakeMemory() noexcept {
   return memory_ != nullptr;
 }
 
-void LibraryIndex::BeginRead(std::span<const std::string> names) noexcept {
+void LibraryIndex::ForgetPass() noexcept {
   file_.Close();
-  reading_ = false;
+  passBegun_ = false;
   saveDue_ = false;
-  names_ = {};
-  if (!TakeMemory()) {
-    return;
-  }
-  names_ = names.first(std::min(names.size(), kMostRows));
-  const std::string_view open = memory_->OpenName();
-  for (std::size_t i = 0; i < names_.size(); ++i) {
-    const bool isOpen = !open.empty() && core::SameButForCase(names_[i], open);
-    memory_->texts[i] = isOpen ? memory_->open : Texts{};
-  }
+  tags_.reset();
+  tagRoom_ = 0;
+}
+
+bool LibraryIndex::BeginPass() noexcept {
+  ForgetPass();
   at_ = 0;
   records_ = 0;
   openAt_.reset();
@@ -170,31 +199,94 @@ void LibraryIndex::BeginRead(std::span<const std::string> names) noexcept {
   oldestAt_ = 0;
   oldestRead_ = std::numeric_limits<std::uint32_t>::max();
   latestRead_ = 0;
+  // Before the first visit to the library, the card has no index.
   const core::StorageStatus opened = file_.Open(storage_, kPath, core::OpenMode::kRead);
-  if (opened != core::StorageStatus::kOk) {
-    // Before the first book is left, the card has no index.
-    EndRead(opened == core::StorageStatus::kNotFound);
+  if (opened != core::StorageStatus::kOk && opened != core::StorageStatus::kNotFound) {
+    return false;
+  }
+  if (opened == core::StorageStatus::kOk) {
+    records_ = std::min<std::size_t>(file_.Size() / core::kSlotBytes, kMostRecords);
+  }
+  tagRoom_ = std::min(records_ + kMostAdded, kMostRecords);
+  tags_.reset(new (std::nothrow) std::uint16_t[tagRoom_]);
+  passBegun_ = true;
+  return true;
+}
+
+void LibraryIndex::BeginRead(std::span<const ListedBook> books) noexcept {
+  reading_ = false;
+  rowsKnown_ = false;
+  books_ = {};
+  if (!TakeMemory()) {
     return;
   }
-  records_ = std::min<std::size_t>(file_.Size() / core::kSlotBytes, kMostRecords);
+  books_ = books.first(std::min(books.size(), kMostRows));
+  openShown_ = false;
+  const std::string_view open = memory_->OpenName();
+  EpubStamp& openEpub = memory_->openEpub;
+  for (std::size_t i = 0; i < books_.size(); ++i) {
+    const ListedBook& book = books_[i];
+    const bool isOpen = !open.empty() && core::SameButForCase(book.name, open);
+    memory_->texts[i] = isOpen ? memory_->open : Texts{};
+    openShown_ = openShown_ || isOpen;
+    nameTags_[i] = TagOf(book.name);
+    if (isOpen && book.epub.bytes == openEpub.bytes) {
+      openEpub.modified = book.epub.modified;
+    }
+  }
+  // Without the numbers, nothing says which of the records that the pass has
+  // read are these books'.
+  if ((!passBegun_ || !tags_) && !BeginPass()) {
+    EndRead(false);
+    return;
+  }
+  lookAt_ = 0;
+  lookEnd_ = at_;
   reading_ = true;
+}
+
+std::optional<std::size_t> LibraryIndex::NextLookup() noexcept {
+  for (; !rowsKnown_ && lookAt_ < lookEnd_; ++lookAt_) {
+    for (std::size_t i = 0; i < books_.size(); ++i) {
+      if (tags_[lookAt_] == nameTags_[i] && !memory_->texts[i].known) {
+        return lookAt_++;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+bool LibraryIndex::ReadRecords(std::size_t at, std::size_t count) noexcept {
+  if (!file_.IsOpen() && file_.Open(storage_, kPath, core::OpenMode::kRead) != core::StorageStatus::kOk) {
+    return false;
+  }
+  return file_.ReadAt(static_cast<std::uint32_t>(at * core::kSlotBytes),
+                      std::span(memory_->page).first(count * core::kSlotBytes));
 }
 
 bool LibraryIndex::ReadStep() noexcept {
   if (!reading_) {
     return false;
   }
-  const std::size_t count = std::min(kRecordsPerStep, records_ - at_);
-  const std::span<std::uint8_t> page = std::span(memory_->page).first(count * core::kSlotBytes);
-  if (count != 0 && !file_.ReadAt(static_cast<std::uint32_t>(at_ * core::kSlotBytes), page)) {
+  std::size_t from = at_;
+  std::size_t count = std::min(kRecordsPerStep, records_ - at_);
+  if (const std::optional<std::size_t> lookup = NextLookup()) {
+    from = *lookup;
+    count = 1;
+  } else {
+    at_ += count;
+  }
+  if (count != 0 && !ReadRecords(from, count)) {
     EndRead(false);
     return false;
   }
   for (std::size_t i = 0; i < count; ++i) {
-    Look(at_ + i, core::ConstSlot(page.subspan(i * core::kSlotBytes, core::kSlotBytes)));
+    Look(from + i, core::ConstSlot(std::span(memory_->page).subspan(i * core::kSlotBytes, core::kSlotBytes)));
   }
-  at_ += count;
-  if (at_ == records_) {
+  if (!rowsKnown_ && RowsFound()) {
+    SettleRows(false);
+  }
+  if ((rowsKnown_ || lookAt_ == lookEnd_) && at_ == records_) {
     EndRead(true);
     return false;
   }
@@ -204,7 +296,11 @@ bool LibraryIndex::ReadStep() noexcept {
 void LibraryIndex::Look(std::size_t at, core::ConstSlot slot) noexcept {
   LibraryRecord record;
   std::uint32_t read = 0;
-  if (!LoadLibraryRecord(slot, record, read)) {
+  const bool whole = LoadLibraryRecord(slot, record, read);
+  if (tags_) {
+    tags_[at] = whole ? TagOf(record.name) : kNoTag;
+  }
+  if (!whole) {
     if (!freeAt_) {
       freeAt_ = at;
     }
@@ -216,50 +312,117 @@ void LibraryIndex::Look(std::size_t at, core::ConstSlot slot) noexcept {
     oldestAt_ = at;
   }
   // No record has an empty name, so none is the open book's where there is none.
-  Texts& openTexts = memory_->open;
   const bool open = core::SameButForCase(record.name, memory_->OpenName());
   if (open && !openAt_) {
-    openAt_ = at;
-    openRead_ = read;
-    if (!openTexts.hasShare && record.row.share) {
-      openTexts.hasShare = true;
-      openTexts.percent = record.row.share->percent;
-      openTexts.exact = record.row.share->exact;
-    }
-    const BookRow now = RowOf(openTexts);
-    openSame_ = now.title == record.row.title && now.author == record.row.author && now.share == record.row.share;
+    LookAtOpen(at, record, read);
   }
   // Where two records name one book, the first is the one that Save() keeps up
   // to date.
-  for (std::size_t i = 0; i < names_.size(); ++i) {
-    if (!core::SameButForCase(names_[i], record.name)) {
+  for (std::size_t i = 0; !rowsKnown_ && i < books_.size(); ++i) {
+    if (!core::SameButForCase(books_[i].name, record.name)) {
       continue;
     }
     if (open) {
-      memory_->texts[i] = openTexts;
+      memory_->texts[i] = memory_->open;
     } else if (!memory_->texts[i].known) {
-      Copy(record.row, memory_->texts[i]);
+      LookForRow(books_[i], at, record, read, memory_->texts[i]);
     }
   }
+}
+
+void LibraryIndex::LookAtOpen(std::size_t at, const LibraryRecord& record, std::uint32_t read) noexcept {
+  openAt_ = at;
+  openRead_ = read;
+  Texts& texts = memory_->open;
+  // How much was read of an EPUB of another size says nothing about this one.
+  if (!texts.hasShare && record.row.share && record.epub.bytes == memory_->openEpub.bytes) {
+    texts.hasShare = true;
+    texts.percent = record.row.share->percent;
+    texts.exact = record.row.share->exact;
+  }
+  const BookRow now = RowOf(texts);
+  openSame_ = record.epub == memory_->openEpub && now.title == record.row.title && now.author == record.row.author &&
+              now.share == record.row.share;
+}
+
+void LibraryIndex::LookForRow(const ListedBook& book, std::size_t at, const LibraryRecord& record, std::uint32_t read,
+                              Texts& texts) noexcept {
+  const bool sameSize = record.epub.bytes == book.epub.bytes;
+  if (sameSize) {
+    Copy(record.row, texts);
+  } else {
+    Copy({.known = true, .isNew = true}, texts);
+  }
+  texts.changed = record.epub != book.epub;
+  texts.at = static_cast<std::uint16_t>(at);
+  texts.read = sameSize ? read : 0;
+}
+
+bool LibraryIndex::RowsFound() const noexcept {
+  // The open book's record can still give its row a percentage.
+  return (!openShown_ || openAt_ || memory_->open.hasShare) &&
+         std::ranges::all_of(std::span(memory_->texts).first(books_.size()), &Texts::known);
+}
+
+void LibraryIndex::SettleRows(bool whole) noexcept {
+  for (std::size_t i = 0; i < books_.size(); ++i) {
+    memory_->rows[i] = RowOf(memory_->texts[i]);
+    memory_->rows[i].isNew = memory_->rows[i].isNew || (whole && !memory_->rows[i].known);
+  }
+  rowsKnown_ = true;
 }
 
 void LibraryIndex::EndRead(bool whole) noexcept {
   file_.Close();
   reading_ = false;
-  for (std::size_t i = 0; i < names_.size(); ++i) {
-    memory_->rows[i] = RowOf(memory_->texts[i]);
-    memory_->rows[i].isNew = whole && !memory_->rows[i].known;
+  SettleRows(whole);
+  if (!whole) {
+    ForgetPass();
+    return;
   }
   // A second visit without a page turned has nothing new to write.
-  if (whole && openAt_ && openSame_ && openRead_ == latestRead_) {
+  if (openAt_ && openSame_ && openRead_ != 0 && openRead_ == latestRead_) {
     unsaved_ = false;
   }
-  saveDue_ = whole && unsaved_;
+  saveDue_ = unsaved_;
 }
 
 std::span<const BookRow> LibraryIndex::Rows() const noexcept {
-  return memory_ && !reading_ ? std::span<const BookRow>(memory_->rows).first(names_.size())
-                              : std::span<const BookRow>();
+  return rowsKnown_ ? std::span<const BookRow>(memory_->rows).first(books_.size()) : std::span<const BookRow>();
+}
+
+core::StorageStatus LibraryIndex::Write(std::size_t at, const LibraryRecord& record, std::uint32_t read) noexcept {
+  core::StorageStatus status = file_.Open(storage_, kPath, core::OpenMode::kUpdate);
+  if (status == core::StorageStatus::kNotFound) {
+    static_cast<void>(core::MakeDirectories(storage_, kReaderFolder));
+    status = file_.Open(storage_, kPath, core::OpenMode::kCreate);
+  }
+  if (status == core::StorageStatus::kOk) {
+    const core::Slot slot = std::span(memory_->page).first<core::kSlotBytes>();
+    StoreLibraryRecord(record, read, slot);
+    if (!file_.Seek(static_cast<std::uint32_t>(at * core::kSlotBytes)) || !file_.Write(slot) || !file_.Sync()) {
+      status = file_.LastStatus() == core::StorageStatus::kOk ? core::StorageStatus::kFailed : file_.LastStatus();
+    }
+    file_.Close();
+  }
+  if (status != core::StorageStatus::kOk) {
+    // Nothing says what the file holds now.
+    ForgetPass();
+    return status;
+  }
+  if (freeAt_ == at) {
+    freeAt_.reset();
+  }
+  if (at == records_) {
+    ++records_;
+    ++at_;
+  }
+  if (at < tagRoom_ && tags_) {
+    tags_[at] = TagOf(record.name);
+  } else {
+    ForgetPass();
+  }
+  return status;
 }
 
 core::StorageStatus LibraryIndex::Save() noexcept {
@@ -267,32 +430,74 @@ core::StorageStatus LibraryIndex::Save() noexcept {
     return core::StorageStatus::kOk;
   }
   saveDue_ = false;
-  core::StorageStatus status = file_.Open(storage_, kPath, core::OpenMode::kUpdate);
-  if (status == core::StorageStatus::kNotFound) {
-    static_cast<void>(core::MakeDirectories(storage_, kReaderFolder));
-    status = file_.Open(storage_, kPath, core::OpenMode::kCreate);
-  }
-  if (status != core::StorageStatus::kOk) {
-    return status;
-  }
   const std::size_t at = openAt_ ? *openAt_ : freeAt_ ? *freeAt_ : (records_ < kMostRecords ? records_ : oldestAt_);
   const std::uint32_t read = latestRead_ == std::numeric_limits<std::uint32_t>::max() ? latestRead_ : latestRead_ + 1;
-  const core::Slot slot = std::span(memory_->page).first<core::kSlotBytes>();
-  StoreLibraryRecord({.name = memory_->OpenName(), .row = RowOf(memory_->open)}, read, slot);
-  if (!file_.Seek(static_cast<std::uint32_t>(at * core::kSlotBytes)) || !file_.Write(slot) || !file_.Sync()) {
-    status = file_.LastStatus() == core::StorageStatus::kOk ? core::StorageStatus::kFailed : file_.LastStatus();
-  }
-  file_.Close();
+  const core::StorageStatus status =
+      Write(at, {.name = memory_->OpenName(), .epub = memory_->openEpub, .row = RowOf(memory_->open)}, read);
   unsaved_ = status != core::StorageStatus::kOk;
+  if (!unsaved_) {
+    openAt_ = at;
+    openSame_ = true;
+    openRead_ = read;
+    latestRead_ = read;
+  }
   return status;
 }
 
+bool LibraryIndex::CanAdd() const noexcept {
+  return memory_ && tags_ && PassDone() && (freeAt_ || records_ < tagRoom_);
+}
+
+bool LibraryIndex::MayHold(std::string_view name) const noexcept {
+  if (!tags_) {
+    return true;
+  }
+  const std::span<const std::uint16_t> read(tags_.get(), at_);
+  return std::ranges::find(read, TagOf(name)) != read.end();
+}
+
+core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
+  BookRow row = record.row;
+  row.known = true;
+  row.isNew = true;
+  row.share.reset();
+  row.changed = false;
+  std::optional<std::size_t> replaced;
+  std::uint32_t read = 0;
+  for (std::size_t i = 0; rowsKnown_ && i < books_.size(); ++i) {
+    Texts& texts = memory_->texts[i];
+    if (!core::SameButForCase(books_[i].name, record.name) || (texts.known && !texts.changed)) {
+      continue;
+    }
+    if (texts.changed) {
+      const BookRow before = RowOf(texts);
+      row.isNew = before.isNew;
+      row.share = before.share;
+      read = texts.read;
+      // In a full file, the open book may have taken the record's place since.
+      if (openAt_ != texts.at) {
+        replaced = texts.at;
+      }
+    }
+    Copy(row, texts);
+    memory_->rows[i] = RowOf(texts);
+  }
+  if (record.name.empty() || record.name.size() > kLibraryNameBytes) {
+    return core::StorageStatus::kBadPath;
+  }
+  if (!replaced && !CanAdd()) {
+    return core::StorageStatus::kNoSpace;
+  }
+  return Write(replaced ? *replaced : (freeAt_ ? *freeAt_ : records_),
+               {.name = record.name, .epub = record.epub, .row = row}, read);
+}
+
 void LibraryIndex::Release() noexcept {
-  file_.Close();
+  ForgetPass();
   reading_ = false;
+  rowsKnown_ = false;
   unsaved_ = false;
-  saveDue_ = false;
-  names_ = {};
+  books_ = {};
   memory_.reset();
 }
 

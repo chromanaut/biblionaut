@@ -200,7 +200,7 @@ void Package::OnStartElement(std::string_view name, const XmlAttributes& attribu
     }
     return;
   }
-  if (depth_ < 3) {
+  if (depth_ < 3 || (OnlyNames() && section_ != Section::kMetadata)) {
     return;
   }
   switch (section_) {
@@ -233,6 +233,11 @@ void Package::OnEndElement(std::string_view /*name*/) noexcept {
     identifier_.RemoveTrailingSpace();
     uniqueIdentifier_.RemoveTrailingSpace();
     capture_ = Capture::kNone;
+  }
+  if (OnlyNames() && capture_ == Capture::kNone &&
+      ((!title_.Empty() && !author_.Empty()) || (depth_ == 2 && section_ == Section::kMetadata))) {
+    namesRead_ = true;
+    xml_->Stop();
   }
   --depth_;
 }
@@ -438,6 +443,7 @@ void Package::Clear() noexcept {
   ncxId_ = 0;
   hasCoverId_ = false;
   hasNcxId_ = false;
+  namesRead_ = false;
   cursor_ = {};
   looked_ = 0;
   triedDecoded_ = false;
@@ -636,9 +642,10 @@ bool Package::CopyPathHashes(std::span<std::uint8_t> documents, std::span<std::u
 
 // ---- The reading, a piece at a time ----
 
-PackageStatus Package::Begin(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader,
-                             XmlParser& xml) noexcept {
+PackageStatus Package::Begin(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader, XmlParser& xml,
+                             PackageExtent extent) noexcept {
   Clear();
+  extent_ = extent;
   packagesRead.Add();
   archive_ = &archive;
   entries_ = &entries;
@@ -646,7 +653,7 @@ PackageStatus Package::Begin(ZipArchive& archive, core::BlockFile& entries, ZipE
   xml_ = &xml;
   began_ = BN_TRACE_NOW();
   partBegan_ = began_;
-  if (spine_ == nullptr) {
+  if (spine_ == nullptr && !OnlyNames()) {
     return End(PackageStatus::kNoMemory);
   }
   status_ = PackageStatus::kOk;
@@ -845,6 +852,12 @@ void Package::ReadPackageFile() noexcept {
   }
   if (ended == XmlStatus::kSourceFailed) {
     (void)End(PackageStatus::kUnreadable);
+    return;
+  }
+  if (OnlyNames()) {
+    // The document can also end without any metadata, and then the package names
+    // neither.
+    (void)End(namesRead_ || ended == XmlStatus::kOk ? PackageStatus::kOk : PackageStatus::kNotPackage);
     return;
   }
   // A package that goes wrong after its spine has already given everything

@@ -45,7 +45,12 @@
 //     and the title;
 //   - the second reading, in as much memory divided into two blocks, reports
 //     what the first reported, uses as much memory, and gives each path the
-//     same chapter and picture.
+//     same chapter and picture;
+//   - a third reading, of the title and the author alone, needs no memory for
+//     the book's files and reads no more from storage in a step. Where the
+//     first reading read the whole package file, this one ends well too, and
+//     each name that it gives is the one that the first gave. It leaves out
+//     only what comes after the end of the first metadata.
 
 #include <algorithm>
 #include <array>
@@ -158,6 +163,35 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
           .manifestItems = package.ManifestItems(),
           .unknownSpineItems = package.UnknownSpineItems(),
           .title = std::string(package.Title())};
+}
+
+// Reads the title and the author alone, through one file, and compares them
+// with what the reading of the whole package gave.
+void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, const Package& whole) {
+  Reading reading(file, 0, parserBytes);
+  BN_FUZZ_CHECK(reading.archive.Open(reading.book.directory) == ZipStatus::kOk || whole.Status() != PackageStatus::kOk,
+                "a book that was read could not be opened again");
+  Package& package = reading.package;
+  bool more = package.Begin(reading.archive, reading.book.directory, reading.book.reader, reading.xml,
+                            bn::epub::PackageExtent::kNames) == PackageStatus::kOk;
+  std::size_t steps = 0;
+  while (more) {
+    const std::size_t mark = reading.book.Mark();
+    more = package.Step();
+    BN_FUZZ_CHECK(reading.book.BytesSince(mark) <= bn::fuzz::kMostStorageForAStep,
+                  "one step of reading the names read more from storage than a step may");
+    BN_FUZZ_CHECK(++steps <= MostSteps(file.size()), "the reading of the names does not end");
+  }
+  CheckText(package.Title(), 256);
+  CheckText(package.Author(), 128);
+  BN_FUZZ_CHECK(package.Spine().empty() && package.MemoryUsed() == 0, "a reading of the names kept files");
+  if (whole.Status() != PackageStatus::kOk || whole.CutShort()) {
+    return;
+  }
+  BN_FUZZ_CHECK(package.Status() == PackageStatus::kOk, "the names of a book that was read could not be read");
+  BN_FUZZ_CHECK((package.Title().empty() || package.Title() == whole.Title()) &&
+                    (package.Author().empty() || package.Author() == whole.Author()),
+                "the names read alone are not the package's");
 }
 
 // Checks everything that a package reports once it has read a book.
@@ -336,6 +370,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(first.documents == 0 || first.status != PackageStatus::kNoContainer,
                   "a book with no container has documents");
   }
+
+  CheckNames(file, kParserMemoryBytes[(choices >> 3U) & 1U], reading.package);
 
   const std::size_t used = reading.package.MemoryUsed();
   const std::vector<Answer> answers = CheckPaths(reading);

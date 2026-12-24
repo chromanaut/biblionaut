@@ -6,15 +6,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "reader/book_progress.h"
+#include "reader/listed_book.h"
 #include "reader/workspace.h"
 #include "storage_fakes.h"
 
@@ -23,8 +26,10 @@ namespace {
 using bn::core::StorageStatus;
 using bn::reader::BookProgress;
 using bn::reader::BookRow;
+using bn::reader::EpubStamp;
 using bn::reader::LibraryIndex;
 using bn::reader::LibraryRecord;
+using bn::reader::ListedBook;
 using bn::reader::LoadLibraryRecord;
 using bn::reader::StoreLibraryRecord;
 using Share = BookProgress::Share;
@@ -38,12 +43,21 @@ struct Card {
 
   bn::test::FakeStorage storage;
   LibraryIndex index{storage};
-  std::vector<std::string> names;
+  // The size and the time of each book's EPUB, where a test gives it some.
+  std::map<std::string, EpubStamp> epubs;
+  std::vector<ListedBook> books;
 
+  // Begins reading what is known of the books named, as a listing has them.
+  void Begin(const std::vector<std::string>& names) {
+    books.clear();
+    for (const std::string& name : names) {
+      books.push_back({.name = name, .epub = epubs[name]});
+    }
+    index.BeginRead(books);
+  }
   // Reads what is known of the books named. Returns how many steps it took.
-  std::size_t Read(std::vector<std::string> books) {
-    names = std::move(books);
-    index.BeginRead(names);
+  std::size_t Read(const std::vector<std::string>& names) {
+    Begin(names);
     std::size_t steps = 1;
     while (index.ReadStep()) {
       ++steps;
@@ -57,7 +71,8 @@ struct Card {
   // Leaves a book for the library, which reads its first page and saves.
   StorageStatus Leave(const std::string& book, std::string_view title, std::optional<Share> share,
                       std::string_view author = "An Author") {
-    index.SetOpen({.name = book, .row = {.known = true, .title = title, .author = author, .share = share}});
+    index.SetOpen(
+        {.name = book, .epub = epubs[book], .row = {.known = true, .title = title, .author = author, .share = share}});
     Read({book});
     return index.Save();
   }
@@ -241,6 +256,288 @@ TEST(LibraryIndex, GivesTheRecordReadLongestAgoToANewBookOnceTheFileIsFull) {
   EXPECT_TRUE(card.Row("701.epub").known);
 }
 
+// The place and the number of the record of each book in the file.
+std::vector<std::pair<std::string, std::uint32_t>> Stored(const Card& card) {
+  std::vector<std::pair<std::string, std::uint32_t>> stored;
+  const Bytes& file = card.storage.Contents(kFile);
+  for (std::size_t at = 0; at < card.Records(); ++at) {
+    LibraryRecord record;
+    std::uint32_t read = 0;
+    const bool whole =
+        LoadLibraryRecord(bn::core::ConstSlot(std::span(file).subspan(at * kRecord, kRecord)), record, read);
+    stored.emplace_back(whole ? std::string(record.name) : "-", read);
+  }
+  return stored;
+}
+
+TEST(LibraryIndex, KeepsTheTitleOfABookNeverOpenedUntilTheBookIsOpened) {
+  Card card;
+  ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 5, .exact = true}), StorageStatus::kOk);
+  card.Read({"a.epub", "new.epub"});
+  EXPECT_TRUE(card.index.CanAdd());
+  EXPECT_TRUE(card.index.MayHold("a.epub"));
+  EXPECT_FALSE(card.index.MayHold("new.epub"));
+  EXPECT_FALSE(card.index.Rows()[1].known);
+  ASSERT_EQ(card.index.Add({.name = "new.epub", .row = {.title = "New Title", .author = "Its Author"}}),
+            StorageStatus::kOk);
+  EXPECT_TRUE(card.index.MayHold("NEW.epub"));
+  EXPECT_EQ(card.index.Rows()[1].title, "New Title") << "the row shows it at once";
+  EXPECT_EQ(card.index.Rows()[1].author, "Its Author");
+  EXPECT_TRUE(card.index.Rows()[1].isNew);
+  EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}, {"new.epub", 0}}));
+
+  // The next visit finds it, still new.
+  card.Forget();
+  BookRow row = card.Row("new.epub");
+  EXPECT_TRUE(row.known);
+  EXPECT_TRUE(row.isNew);
+  EXPECT_EQ(row.title, "New Title");
+  EXPECT_EQ(row.share, std::nullopt);
+
+  // Once the book has been opened, the same record says so, even where nothing
+  // else in it changes.
+  ASSERT_EQ(card.Leave("new.epub", "New Title", std::nullopt, "Its Author"), StorageStatus::kOk);
+  EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}, {"new.epub", 2}}));
+  card.Forget();
+  row = card.Row("new.epub");
+  EXPECT_TRUE(row.known);
+  EXPECT_FALSE(row.isNew);
+}
+
+TEST(LibraryIndex, ShowsATitleThatTheCardFailsToStore) {
+  Card card;
+  card.Read({"new.epub", "other.epub"});
+  card.storage.failCreates = StorageStatus::kNoSpace;
+  EXPECT_EQ(card.index.Add({.name = "new.epub", .row = {.title = "New Title"}}), StorageStatus::kNoSpace);
+  EXPECT_EQ(card.index.Rows()[0].title, "New Title");
+  EXPECT_FALSE(card.index.CanAdd()) << "what the file holds is not known until it is read again";
+  EXPECT_NE(card.index.Add({.name = "other.epub", .row = {.title = "Other"}}), StorageStatus::kOk);
+  EXPECT_EQ(card.index.Rows()[1].title, "Other");
+  card.storage.failCreates = StorageStatus::kOk;
+  card.Read({"new.epub"});
+  EXPECT_FALSE(card.index.Rows()[0].known);
+  EXPECT_TRUE(card.index.CanAdd());
+}
+
+TEST(LibraryIndex, ReadsOnlyTheRecordsOfALaterPagesBooks) {
+  Card card;
+  constexpr std::size_t kBooks = 200;
+  Bytes bytes(kBooks * kRecord);
+  for (std::size_t at = 0; at < kBooks; ++at) {
+    const std::string name = std::to_string(at) + ".epub";
+    StoreLibraryRecord({.name = name, .row = {.known = true, .title = name}}, static_cast<std::uint32_t>(at + 1),
+                       bn::core::Slot(std::span(bytes).subspan(at * kRecord, kRecord)));
+  }
+  card.storage.Put(kFile, bytes);
+
+  // The first page's rows are there long before the end of the file.
+  card.Begin({"3.epub", "9.epub"});
+  std::size_t steps = 1;
+  while (card.index.ReadStep() && !card.index.RowsKnown()) {
+    ++steps;
+  }
+  EXPECT_EQ(steps, 2U);
+  EXPECT_TRUE(card.index.Reading());
+  EXPECT_EQ(card.index.Rows()[1].title, "9.epub");
+  EXPECT_FALSE(card.index.CanAdd()) << "a book further on might have a record";
+
+  // A page that comes before the pass has ended reads its own records from what
+  // the pass has read, and the pass goes on.
+  EXPECT_EQ(card.Read({"5.epub", "150.epub", "none.epub"}), 1 + (kBooks - 16) / LibraryIndex::kRecordsPerStep);
+  EXPECT_EQ(card.index.Rows()[0].title, "5.epub");
+  EXPECT_EQ(card.index.Rows()[1].title, "150.epub");
+  EXPECT_TRUE(card.index.Rows()[2].isNew);
+  EXPECT_TRUE(card.index.CanAdd());
+
+  // After it, a page costs a sector for each of its books that has a record.
+  card.storage.reads.clear();
+  card.Read({"0.epub", "77.epub", "199.epub", "none.epub"});
+  EXPECT_EQ(card.index.Rows()[1].title, "77.epub");
+  EXPECT_EQ(card.index.Rows()[2].title, "199.epub");
+  EXPECT_FALSE(card.index.Rows()[3].known);
+  EXPECT_TRUE(card.index.Rows()[3].isNew);
+  EXPECT_EQ(card.storage.reads.size(), 3U);
+  EXPECT_TRUE(std::ranges::all_of(card.storage.reads, [](const auto& read) { return read.size == kRecord; }));
+}
+
+TEST(LibraryIndex, DrawsNoRowBeforeItKnowsHowMuchOfTheOpenBookWasRead) {
+  // The viewer knew no percentage, and the file has one far on.
+  Card card;
+  for (int i = 0; i < 20; ++i) {
+    ASSERT_EQ(card.Leave(std::to_string(i) + ".epub", "A title", Share{.percent = 30, .exact = true}),
+              StorageStatus::kOk);
+  }
+  card.index.SetOpen({.name = "19.epub", .row = {.known = true, .title = "A title"}});
+  card.Begin({"19.epub"});
+  EXPECT_TRUE(card.index.ReadStep());
+  EXPECT_FALSE(card.index.RowsKnown());
+  EXPECT_TRUE(card.index.Rows().empty());
+  while (card.index.ReadStep()) {
+  }
+  EXPECT_EQ(card.index.Rows()[0].share, (Share{.percent = 30, .exact = true}));
+}
+
+TEST(LibraryIndex, KeepsOnReadingAfterItSavesTheOpenBook) {
+  Card card;
+  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
+  ASSERT_EQ(card.Leave("b.epub", "B", std::nullopt), StorageStatus::kOk);
+  // Without another pass over the file, the rows, the open book's record and the
+  // place for the next book are as the two writes left them.
+  card.storage.reads.clear();
+  card.Read({"a.epub", "b.epub"});
+  EXPECT_EQ(card.index.Rows()[0].title, "A");
+  EXPECT_EQ(card.index.Rows()[1].title, "B");
+  EXPECT_EQ(card.storage.reads.size(), 1U) << "the open book's row needs none";
+  EXPECT_FALSE(card.index.SaveDue());
+  ASSERT_EQ(card.index.Add({.name = "c.epub", .row = {.title = "C"}}), StorageStatus::kOk);
+  EXPECT_EQ(Stored(card),
+            (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}, {"b.epub", 2}, {"c.epub", 0}}));
+}
+
+TEST(LibraryIndex, GivesUpBooksNeverOpenedFirstOnceTheFileIsFull) {
+  Card card;
+  Bytes bytes(LibraryIndex::kMostRecords * kRecord);
+  for (std::size_t at = 0; at < LibraryIndex::kMostRecords; ++at) {
+    const std::string name = std::to_string(at) + ".epub";
+    const auto read = static_cast<std::uint32_t>(at == 900 ? 0 : at + 1);
+    StoreLibraryRecord({.name = name, .row = {.known = true, .title = "A title"}}, read,
+                       bn::core::Slot(std::span(bytes).subspan(at * kRecord, kRecord)));
+  }
+  card.storage.Put(kFile, bytes);
+  card.Read({"new.epub"});
+  EXPECT_FALSE(card.index.CanAdd());
+  EXPECT_EQ(card.index.Add({.name = "new.epub", .row = {.title = "New"}}), StorageStatus::kNoSpace);
+  EXPECT_EQ(card.index.Rows()[0].title, "New");
+  EXPECT_EQ(card.storage.Contents(kFile), bytes);
+  ASSERT_EQ(card.Leave("other.epub", "Other", std::nullopt), StorageStatus::kOk);
+  card.Forget();
+  EXPECT_TRUE(card.Row("other.epub").known);
+  EXPECT_FALSE(card.Row("900.epub").known);
+  EXPECT_TRUE(card.Row("0.epub").known);
+}
+
+TEST(LibraryIndex, TakesAnEpubOfAnotherSizeForABookNeverOpened) {
+  Card card;
+  card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}, {"b.epub", {.bytes = 200, .modified = 2}}};
+  ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 60, .exact = true}), StorageStatus::kOk);
+  ASSERT_EQ(card.Leave("b.epub", "B", Share{.percent = 70, .exact = true}), StorageStatus::kOk);
+  card.Forget();
+  card.epubs["a.epub"] = {.bytes = 101, .modified = 1};
+  card.Read({"a.epub", "b.epub"});
+  const BookRow& row = card.index.Rows()[0];
+  EXPECT_TRUE(row.NeedsTitle());
+  EXPECT_TRUE(row.isNew);
+  EXPECT_EQ(row.title, "");
+  EXPECT_EQ(row.author, "");
+  EXPECT_EQ(row.share, std::nullopt);
+  EXPECT_FALSE(card.index.Rows()[1].NeedsTitle());
+  EXPECT_EQ(card.index.Rows()[1].title, "B");
+
+  // Its new title takes the place of the old record, and it is read last of all.
+  ASSERT_EQ(card.index.Add({.name = "a.epub", .epub = card.epubs["a.epub"], .row = {.title = "Another"}}),
+            StorageStatus::kOk);
+  EXPECT_EQ(row.title, "Another");
+  EXPECT_TRUE(row.isNew);
+  EXPECT_FALSE(row.NeedsTitle());
+  EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 0}, {"b.epub", 2}}));
+  card.Forget();
+  const BookRow later = card.Row("a.epub");
+  EXPECT_EQ(later.title, "Another");
+  EXPECT_TRUE(later.isNew);
+  EXPECT_FALSE(later.NeedsTitle());
+}
+
+TEST(LibraryIndex, KeepsTheProgressOfAnEpubThatWasCopiedAgain) {
+  Card card;
+  card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}};
+  ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 60, .exact = false}), StorageStatus::kOk);
+  card.Forget();
+  card.epubs["a.epub"].modified = 9;
+  card.Read({"a.epub"});
+  const BookRow& row = card.index.Rows()[0];
+  EXPECT_TRUE(row.NeedsTitle());
+  EXPECT_FALSE(row.isNew);
+  EXPECT_EQ(row.title, "A") << "the old title shows until the library has read it again";
+  EXPECT_EQ(row.share, (Share{.percent = 60, .exact = false}));
+
+  ASSERT_EQ(card.index.Add({.name = "a.epub", .epub = card.epubs["a.epub"], .row = {.title = "A, Corrected"}}),
+            StorageStatus::kOk);
+  EXPECT_EQ(row.share, (Share{.percent = 60, .exact = false}));
+  EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}}));
+  card.Forget();
+  const BookRow later = card.Row("a.epub");
+  EXPECT_EQ(later.title, "A, Corrected");
+  EXPECT_EQ(later.share, (Share{.percent = 60, .exact = false}));
+  EXPECT_FALSE(later.isNew);
+  EXPECT_FALSE(later.NeedsTitle());
+}
+
+TEST(LibraryIndex, KeepsNoShareOfAnEpubThatTheOpenBookHasReplaced) {
+  // The viewer knew no percentage of the new book, and the file has the old
+  // one's.
+  for (const std::uint32_t bytes : {100U, 101U}) {
+    Card card;
+    card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}};
+    ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 60, .exact = true}), StorageStatus::kOk);
+    card.epubs["a.epub"] = {.bytes = bytes, .modified = 2};
+    ASSERT_EQ(card.Leave("a.epub", "Another", std::nullopt), StorageStatus::kOk);
+    card.Forget();
+    const BookRow row = card.Row("a.epub");
+    EXPECT_EQ(row.title, "Another");
+    EXPECT_FALSE(row.NeedsTitle());
+    EXPECT_EQ(row.share.has_value(), bytes == 100U) << bytes;
+  }
+}
+
+TEST(LibraryIndex, UsesTheListingsTimeOfTheOpenBooksEpub) {
+  // A bundle made on a computer records the computer's time of the EPUB.
+  Card card;
+  card.epubs = {{"a.epub", {.bytes = 100, .modified = 7}}};
+  const auto visit = [&card] {
+    card.index.SetOpen({.name = "a.epub",
+                        .epub = {.bytes = 100, .modified = 3},
+                        .row = {.known = true, .title = "A", .share = Share{.percent = 5, .exact = true}}});
+    card.Read({"a.epub"});
+    const bool due = card.index.SaveDue();
+    EXPECT_EQ(card.index.Save(), StorageStatus::kOk);
+    return due;
+  };
+  EXPECT_TRUE(visit());
+  EXPECT_FALSE(visit()) << "the second visit changes nothing";
+  card.epubs["a.epub"].modified = 8;
+  EXPECT_TRUE(visit()) << "the file was copied again, and nothing else has changed";
+  card.Forget();
+  EXPECT_FALSE(card.Row("a.epub").NeedsTitle());
+}
+
+TEST(LibraryIndex, ReplacesAChangedRecordInAFullFileUnlessTheOpenBookTookItsPlace) {
+  for (const bool taken : {false, true}) {
+    Card card;
+    Bytes bytes(LibraryIndex::kMostRecords * kRecord);
+    for (std::size_t at = 0; at < LibraryIndex::kMostRecords; ++at) {
+      const std::string name = std::to_string(at) + ".epub";
+      // The book at 5 was read longest ago, or the one at 6.
+      const auto read = static_cast<std::uint32_t>(at == (taken ? 5U : 6U) ? 1 : at + 2);
+      StoreLibraryRecord({.name = name, .row = {.known = true, .title = "A title"}}, read,
+                         bn::core::Slot(std::span(bytes).subspan(at * kRecord, kRecord)));
+    }
+    card.storage.Put(kFile, bytes);
+    card.epubs["5.epub"] = {.bytes = 9, .modified = 9};
+    card.index.SetOpen({.name = "new.epub", .row = {.known = true, .title = "New"}});
+    card.Read({"5.epub", "new.epub"});
+    ASSERT_TRUE(card.index.Rows()[0].NeedsTitle());
+    ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
+    EXPECT_FALSE(card.index.CanAdd());
+    EXPECT_EQ(card.index.Add({.name = "5.epub", .epub = card.epubs["5.epub"], .row = {.title = "Another"}}),
+              taken ? StorageStatus::kNoSpace : StorageStatus::kOk);
+    EXPECT_EQ(card.index.Rows()[0].title, "Another");
+    card.Forget();
+    EXPECT_EQ(card.Records(), LibraryIndex::kMostRecords);
+    EXPECT_EQ(card.Row("new.epub").title, "New") << "the open book keeps its record";
+    EXPECT_EQ(card.Row("5.epub").known, !taken);
+  }
+}
+
 TEST(LibraryIndex, RejectsARecordWhoseLengthsOrPercentageAreOutOfRange) {
   std::array<std::uint8_t, kRecord> slot{};
   LibraryRecord record;
@@ -266,9 +563,10 @@ TEST(LibraryIndex, BorrowsItsMemoryFromTheWorkspaceUntilItIsReleased) {
   bn::reader::ReaderWorkspace workspace;
   ASSERT_TRUE(workspace.Reserve(480));
   LibraryIndex index(storage, &workspace);
-  const std::vector<std::string> names = {"a.epub"};
-  index.SetOpen({.name = names[0], .row = {.known = true, .title = "A"}});
-  index.BeginRead(names);
+  const std::vector<ListedBook> books = {{.name = "a.epub"}};
+  index.SetOpen({.name = books[0].name, .row = {.known = true, .title = "A"}});
+  index.BeginRead(books);
+  EXPECT_FALSE(index.ReadStep());
   EXPECT_FALSE(workspace.Check().Empty());
   EXPECT_TRUE(index.Rows()[0].known);
   index.Release();

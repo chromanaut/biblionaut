@@ -15,34 +15,39 @@
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
 #include "reader/library_index.h"
+#include "reader/listed_book.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/menu_session.h"
 #include "reader/row_spots.h"
+#include "reader/title_reader.h"
 
 namespace bn::reader {
 
 // The list of books that the library shows, which the desktop's preview of
-// the library shows too: how many books there are, the names of those whose
-// rows it holds, from the place `first` in the order of names, and the place
-// of the open book, if any. A row whose name it does not hold has no label.
+// the library shows too: how many books there are, those whose rows it holds,
+// from the place `first` in the order of names, and the place of the open book,
+// if any. A row whose book it does not hold has no label.
 class LibraryList final : public MenuSource {
  public:
-  void Set(std::size_t books, std::size_t first, std::span<const std::string> names,
+  void Set(std::size_t books, std::size_t first, std::span<const ListedBook> held,
            std::optional<std::size_t> current) noexcept {
     books_ = books;
     first_ = first;
-    names_ = names;
+    held_ = held;
     current_ = current;
     chosen_.reset();
   }
-  // Whether it holds the names of the `count` books from the place `first`.
+  // Whether it holds the `count` books from the place `first`.
   bool Holds(std::size_t first, std::size_t count) const noexcept {
-    return first >= first_ && first + count <= first_ + names_.size();
+    return first >= first_ && first + count <= first_ + held_.size();
   }
-  // The names of those books. It must hold them.
-  std::span<const std::string> Names(std::size_t first, std::size_t count) const noexcept {
-    return names_.subspan(first - first_, count);
+  // The place of the first book that it holds, and how many it holds.
+  std::size_t First() const noexcept { return first_; }
+  std::size_t Held() const noexcept { return held_.size(); }
+  // The `count` books from the place `first`. It must hold them.
+  std::span<const ListedBook> Books(std::size_t first, std::size_t count) const noexcept {
+    return held_.subspan(first - first_, count);
   }
   // What is known of the books from the place `first` (reader/library_index.h).
   // `rows` must outlast the list's use of them.
@@ -52,13 +57,13 @@ class LibraryList final : public MenuSource {
   }
   // The name of the book at `index`, or nothing where it does not hold it.
   std::string_view NameAt(std::size_t index) const noexcept {
-    return Holds(index, 1) ? std::string_view(names_[index - first_]) : std::string_view();
+    return Holds(index, 1) ? std::string_view(held_[index - first_].name) : std::string_view();
   }
   // The place of the book chosen, if any.
   std::optional<std::size_t> Chosen() const noexcept { return chosen_; }
-  // Forgets the names, and keeps how many books there are.
+  // Forgets the books that it holds, and keeps how many there are.
   void Forget() noexcept {
-    names_ = {};
+    held_ = {};
     rows_ = {};
   }
   void Clear() noexcept {
@@ -77,7 +82,7 @@ class LibraryList final : public MenuSource {
  private:
   std::size_t books_ = 0;
   std::size_t first_ = 0;
-  std::span<const std::string> names_;
+  std::span<const ListedBook> held_;
   std::optional<std::size_t> current_;
   std::optional<std::size_t> chosen_;
   std::size_t rowsFirst_ = 0;
@@ -89,8 +94,23 @@ class LibraryList final : public MenuSource {
 // page, it lists the books folder again (BookShelf::BeginList()), and draws
 // the page once the listing ends. It frees the names as it ends. The caller
 // opens a book only after the panel has finished showing the library.
+//
+// It reads the title and the author of a book that has never been opened from
+// its EPUB (reader/title_reader.h), once, and has the index keep them, and again
+// where another file has taken the EPUB's place. It waits
+// kTitleWaitUs for those of the page that it is about to draw. Any that take
+// longer it reads while the panel shows the page with the names of the files,
+// and then draws the page again, once. After that it reads those of the other
+// books whose names it holds, so that the next page has its titles when it
+// first appears. A press, a listing and sleep come before all of that.
 class LibraryScreen final {
  public:
+  // How long a page waits for titles: about as long as three books take on an X4
+  // (calculated), so that a page with a few new books is drawn only once.
+  static constexpr std::uint64_t kTitleWaitUs = 150'000;
+  // How long it works on titles in one turn, but for the end of the last step.
+  static constexpr std::uint64_t kTitleTurnUs = 20'000;
+
   // The most books that the library lists at once: a page's on either side
   // of the open book as it enters.
   static constexpr std::size_t kMostListed = (2 * RowSpots::kMostRows) - 1;
@@ -132,6 +152,7 @@ class LibraryScreen final {
   // card or folder to read.
   bool Empty() const noexcept { return empty_; }
   const Menu& List() const noexcept { return menu_.TheMenu(); }
+  const LibraryList& Books() const noexcept { return list_; }
   const MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
   // How many times the library has listed the books folder since it entered.
   std::size_t Listings() const noexcept { return listings_; }
@@ -147,10 +168,29 @@ class LibraryScreen final {
   void BeginRows(const Menu::Page& page) noexcept;
   void RowsRead() noexcept;
   void SaveOpenBook() noexcept;
+  // The place in the list of the next book whose title is to be read, or
+  // nothing: those of the page first, and then the others whose names the list
+  // holds, from the page on.
+  std::optional<std::size_t> NextTitle() noexcept;
+  // Whether a title of the page shown is still to be read.
+  bool PageNeedsTitles() const noexcept;
+  // Whether the page to be drawn waits for its titles.
+  bool WaitsForTitles(std::uint64_t now) const noexcept;
+  // Reads titles for a turn.
+  void TitleTurn(std::uint64_t now) noexcept;
+  void TitleRead() noexcept;
+  // Ends the reading of titles, because there are no more, or for something else.
+  void EndTitles() noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;
   void Take(const BookPress& press) noexcept;
   void PanelFailed() noexcept;
+  // Whether anything but the panel and sleep keeps it from being idle.
+  bool WorkDue() const noexcept;
+  // Whether it has work that needs neither the panel nor the page: the rest of
+  // the index, the open book's row, and titles.
+  bool BackgroundDue() const noexcept;
+  void BackgroundTurn(std::uint64_t now) noexcept;
 
   Desk& desk_;
   BookShelf& shelf_;
@@ -161,7 +201,14 @@ class LibraryScreen final {
   // The books on the page whose rows it has read, or is reading.
   std::size_t rowsFirst_ = 0;
   std::size_t rowsCount_ = 0;
-  bool reading_ = false;
+  TitleReader title_;
+  // Whose title is next, counted from the first book of the page around the
+  // books that the list holds; and until when the page waits for its own.
+  std::size_t titleAt_ = 0;
+  std::uint64_t titleWaitUntil_ = 0;
+  // How many it has read since it last had nothing to read, and since when.
+  std::size_t titlesRead_ = 0;
+  std::uint64_t titlesSince_ = 0;
   MenuSession menu_{list_};
   BookInput input_;
   std::uint16_t margin_ = 0;
@@ -178,6 +225,11 @@ class LibraryScreen final {
   bool entering_ = false;
   std::uint64_t listingSince_ = 0;
   std::size_t listings_ = 0;
+  // The index is reading the rows of the page to be drawn; there may be titles
+  // to read; and some have come since the page was drawn.
+  bool rowsDue_ = false;
+  bool titlesDue_ = false;
+  bool titlesNew_ = false;
   bool drawDue_ = false;
   bool showing_ = false;
   bool cardWarning_ = false;

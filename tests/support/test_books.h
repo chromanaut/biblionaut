@@ -29,6 +29,20 @@ inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
   return builder.Finish();
 }
 
+// An EPUB with nothing in it but a package file, `opf`.
+inline std::vector<std::uint8_t> EpubOfPackage(const std::string& opf) {
+  return Epub({{"META-INF/container.xml",
+                "<container><rootfiles><rootfile full-path=\"content.opf\" "
+                "media-type=\"application/oebps-package+xml\"/></rootfiles></container>"},
+               {"content.opf", opf}});
+}
+
+// An EPUB that names its title and its author, and has nothing to read.
+inline std::vector<std::uint8_t> EpubNamed(const std::string& title, const std::string& author) {
+  return EpubOfPackage("<package><metadata><title>" + title + "</title><creator>" + author +
+                       "</creator></metadata></package>");
+}
+
 // The same files with a file of 8,000 bytes after each. The filler barely
 // compresses, so no two of the book's files lie in the same 4 KB block of the
 // EPUB, and code that reads the book through a core::BlockFile reads storage

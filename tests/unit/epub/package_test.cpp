@@ -262,6 +262,88 @@ TEST(Package, ReadsWhatABookDeclaresAboutItself) {
   EXPECT_EQ(std::string(text.begin(), text.begin() + 16), "<html>one</html>");
 }
 
+// Reads the title and the author of the book that `f` read last, and nothing
+// else, with one file for the directory and the entries and no memory for the
+// book's files. `read` is how much that read from storage.
+PackageStatus ReadNames(PackageFixture& f, std::size_t& read) {
+  f.package = std::make_unique<Package>(std::span<std::uint8_t>());
+  const std::size_t before = f.storage.reads.size();
+  bool more =
+      f.package->Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNames) == PackageStatus::kOk;
+  while (more) {
+    more = f.package->Step();
+  }
+  read = 0;
+  for (std::size_t i = before; i < f.storage.reads.size(); ++i) {
+    read += f.storage.reads[i].size;
+  }
+  return f.package->Status();
+}
+
+TEST(Package, ReadsTheTitleAndTheAuthorAloneInNoMemoryForTheFiles) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
+  std::size_t read = 0;
+  ASSERT_EQ(ReadNames(f, read), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "The Book");
+  EXPECT_EQ(f.package->Author(), "A. Writer");
+  EXPECT_EQ(f.package->Language(), "") << "the author ends the reading, and the language comes after it";
+  EXPECT_TRUE(f.package->Spine().empty());
+  EXPECT_EQ(f.package->Cover(), nullptr);
+  EXPECT_EQ(f.package->MemoryUsed(), 0U);
+
+  // The same object can then read the whole of the package.
+  f.package->UseMemory(f.memory);
+  ASSERT_EQ(f.ReadInSteps(), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Spine().size(), 4U);
+}
+
+TEST(Package, ReadsNoFurtherForTheNamesThanTheMetadata) {
+  // A manifest of over 100 KB, after a title and no author.
+  std::string manifest;
+  for (int item = 0; item < 2000; ++item) {
+    const std::string number = std::to_string(item * 7919);
+    manifest.append("<item id=\"i").append(number).append("\" href=\"t").append(number);
+    manifest.append(".xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+  }
+  ZipBuilder builder;
+  builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")), {.deflate = true});
+  builder.Add("content.opf", BytesOf(Opf("<dc:title>Only a Title</dc:title>", manifest, "<itemref idref=\"i0\"/>")));
+  PackageFixture f;
+  ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
+  std::size_t read = 0;
+  ASSERT_EQ(ReadNames(f, read), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "Only a Title");
+  EXPECT_EQ(f.package->Author(), "");
+  EXPECT_LE(read, 4 * 4096U);
+}
+
+TEST(Package, ReadsTheNamesWhereverTheMetadataIsAndWhateverIsWrongAfterIt) {
+  const std::string head = "<package><manifest><item id=\"a\" href=\"a.xhtml\"/></manifest><spine/>";
+  struct Case {
+    std::string opf;
+    PackageStatus status;
+    std::string title;
+    std::string author;
+  };
+  const std::vector<Case> cases = {
+      {head + "<metadata><title>T</title><creator>C</creator></metadata></package>", PackageStatus::kOk, "T", "C"},
+      {"<package><metadata><creator>C</creator><title> </title><title>T</title><x", PackageStatus::kOk, "T", "C"},
+      {"<package><metadata><title>T</title></metadata></wrong>", PackageStatus::kOk, "T", ""},
+      {"<package><metadata/></package>", PackageStatus::kOk, "", ""},
+      {head + "</package>", PackageStatus::kOk, "", ""},
+      {"<package><metadata><title>T</title></wrong>", PackageStatus::kNotPackage, "T", ""},
+      {"this is no package", PackageStatus::kNotPackage, "", ""}};
+  for (const Case& one : cases) {
+    PackageFixture f;
+    static_cast<void>(f.Read({{"META-INF/container.xml", Container("content.opf")}, {"content.opf", one.opf}}));
+    std::size_t read = 0;
+    EXPECT_EQ(ReadNames(f, read), one.status) << one.opf;
+    EXPECT_EQ(f.package->Title(), one.title) << one.opf;
+    EXPECT_EQ(f.package->Author(), one.author) << one.opf;
+  }
+}
+
 TEST(Package, ReadsABookLaidOutAsEpub3HasIt) {
   // The package at the top of the book, names with the opf: prefix, and the
   // cover and the table of contents marked by their properties.

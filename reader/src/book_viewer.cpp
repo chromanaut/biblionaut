@@ -2334,7 +2334,8 @@ void BookViewer::StopForCard() noexcept {
 void BookViewer::ReleaseDesk() noexcept {
   preparation_.LeaveCount();
   finder_.Forget();
-  memory_.Pictures().Clear();
+  // The library reads titles in the memory that makes pictures.
+  memory_.Pictures().GiveBackMemory();
   desk_.Release();
 }
 

@@ -310,6 +310,7 @@ bn_add_unit_test(reader_tests
     unit/reader/import_ahead_chooser_test.cpp
     unit/reader/library_index_test.cpp
     unit/reader/library_screen_test.cpp
+    unit/reader/title_reader_test.cpp
     unit/reader/menu_drawer_test.cpp
     unit/reader/menu_session_test.cpp
     unit/reader/menu_test.cpp

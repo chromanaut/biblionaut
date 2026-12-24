@@ -12,6 +12,7 @@
 
 #include "core/byte_map.h"
 #include "core/input.h"
+#include "core/slot_file.h"
 #include "core/storage.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
@@ -19,7 +20,10 @@
 #include "reader/desk.h"
 #include "reader/glyph_panel.h"
 #include "reader/library_index.h"
+#include "reader/listed_book.h"
 #include "reader/menu.h"
+#include "reader/row_spots.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -29,6 +33,7 @@ using bn::core::InputEventKind;
 using bn::reader::BookProgress;
 using bn::reader::BookShelf;
 using bn::reader::LibraryScreen;
+using bn::reader::ListedBook;
 
 struct Library {
   Library() {
@@ -139,7 +144,9 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
   static_cast<void>(library.shelf.BeginOpen("Persuasion.EPUB"));
+  // Its bundle was made on a computer, which recorded a time of its own.
   library.screen.Index().SetOpen({.name = "Persuasion.EPUB",
+                                  .epub = {.bytes = 1, .modified = 1000},
                                   .row = {.known = true,
                                           .title = "Persuasion, a Novel",
                                           .author = "Jane Austen",
@@ -164,10 +171,191 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
   EXPECT_EQ(row(1).value, "~42%");
 }
 
+TEST(LibraryScreen, ShowsTheTitlesOfBooksNeverOpenedInItsFirstDrawing) {
+  using Op = bn::test::FakeDisplay::Op;
+  Library library;
+  library.device.storage.Put("/books/Emma.epub", bn::test::EpubNamed("Emma, a Novel", "Jane Austen"));
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, false, true);
+  library.Settle();
+  const auto row = [&library](std::size_t index) { return library.screen.List().Source().MenuTextAt(0, index); };
+  EXPECT_EQ(row(0).label, "Emma, a Novel");
+  EXPECT_EQ(row(0).second, "Jane Austen");
+  EXPECT_EQ(row(0).value, "New");
+  EXPECT_EQ(row(1).label, "Persuasion") << "its file is no EPUB, so the row shows the file's name";
+  EXPECT_EQ(row(1).second, "");
+  EXPECT_EQ(row(1).value, "New");
+  EXPECT_EQ(library.device.display.Count(Op::kRefresh), 1U);
+  EXPECT_TRUE(library.device.Said("library: read 2 titles in"));
+  EXPECT_EQ(library.device.storage.OpenCount(), 0);
+
+  // The index has both, so another visit opens neither book.
+  library.screen.Index().ForgetOpen();
+  library.device.storage.reads.clear();
+  library.screen.Enter(false, 8, false, true);
+  library.Settle();
+  EXPECT_EQ(row(0).label, "Emma, a Novel");
+  EXPECT_EQ(row(0).value, "New");
+  EXPECT_TRUE(std::ranges::all_of(library.device.storage.reads,
+                                  [](const auto& read) { return read.path == bn::reader::LibraryIndex::kPath; }));
+}
+
+TEST(LibraryScreen, ReadsTheTitleAgainWhereAnotherEpubHasTakenABooksPlace) {
+  using Op = bn::test::FakeDisplay::Op;
+  Library library;
+  auto& storage = library.device.storage;
+  storage.Put("/books/Emma.epub", bn::test::EpubNamed("Emma", "Jane Austen"));
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  const auto visit = [&library, &storage] {
+    library.screen.Index().ForgetOpen();
+    storage.reads.clear();
+    library.screen.Enter(false, 8, false, true);
+    library.Settle();
+  };
+  const auto row = [&library](std::size_t index) { return library.screen.List().Source().MenuTextAt(0, index); };
+  visit();
+  ASSERT_EQ(row(0).label, "Emma");
+  ASSERT_EQ(row(1).label, "Persuasion") << "its file is no EPUB";
+
+  // The second was a damaged copy.
+  storage.Put("/books/Emma.epub", bn::test::EpubNamed("Emma, Annotated", "Another Editor"));
+  storage.Put("/books/Persuasion.EPUB", bn::test::EpubNamed("Persuasion, a Novel", "Jane Austen"));
+  const std::size_t refreshes = library.device.display.Count(Op::kRefresh);
+  visit();
+  EXPECT_EQ(row(0).label, "Emma, Annotated");
+  EXPECT_EQ(row(0).second, "Another Editor");
+  EXPECT_EQ(row(0).value, "New");
+  EXPECT_EQ(row(1).label, "Persuasion, a Novel");
+  EXPECT_EQ(library.device.display.Count(Op::kRefresh), refreshes + 1) << "its first drawing has both";
+  EXPECT_EQ(storage.Contents(std::string(bn::reader::LibraryIndex::kPath)).size(), 2U * bn::core::kSlotBytes);
+
+  // The next visit opens neither book.
+  visit();
+  EXPECT_EQ(row(0).label, "Emma, Annotated");
+  EXPECT_TRUE(std::ranges::all_of(storage.reads,
+                                  [](const auto& read) { return read.path == bn::reader::LibraryIndex::kPath; }));
+}
+
+// A library of 40 books that each name a title, on a card where every read
+// takes `readUs`.
+struct TitledLibrary : Library {
+  explicit TitledLibrary(std::uint64_t readUs) : names(PutMany(40)) {
+    for (const std::string& name : names) {
+      device.storage.Put("/books/" + name, bn::test::EpubNamed("The " + name, "Its Author"));
+    }
+    device.storage.onRead = [this, readUs](const auto&) { device.clock.now += readUs; };
+    EXPECT_TRUE(desk.Start(device.stream, "library"));
+  }
+  std::vector<std::string> Titles(std::size_t first, std::size_t count) const {
+    std::vector<std::string> titles;
+    for (std::size_t index = first; index < first + count; ++index) {
+      titles.push_back("The " + names[index]);
+    }
+    return titles;
+  }
+  std::vector<std::string> names;
+};
+
+TEST(LibraryScreen, DrawsThePageOnceMoreWhereItsTitlesTakeLong) {
+  using Op = bn::test::FakeDisplay::Op;
+  TitledLibrary library(70'000);
+  library.screen.Enter(false, 8, false, true);
+  auto& display = library.device.display;
+  // Until the first page is on the panel.
+  for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) == 0; ++turn) {
+    library.screen.Tick();
+  }
+  ASSERT_EQ(display.Count(Op::kRefresh), 1U);
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  const std::vector<std::string> first = library.Rows();
+  EXPECT_EQ(first.front(), library.Titles(0, 1).front()) << "it waited for some";
+  EXPECT_EQ(first.back(), Labels(library.names, rows - 1, 1).front()) << "and not for all";
+
+  // It reads the others while the panel refreshes, and draws them together.
+  for (int turn = 0; turn < 1000 && library.Rows() != library.Titles(0, rows); ++turn) {
+    library.screen.Tick();
+  }
+  EXPECT_EQ(library.Rows(), library.Titles(0, rows));
+  EXPECT_EQ(display.Count(Op::kRefresh), 1U);
+
+  // The page does not wait for the titles of the books that it does not show.
+  for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) == 1; ++turn) {
+    display.busy = false;
+    library.screen.Tick();
+  }
+  EXPECT_FALSE(library.device.Said("library: read")) << "there are more to read";
+  library.Settle();
+  EXPECT_TRUE(library.device.Said("library: read 24 titles in"));
+  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
+}
+
+TEST(LibraryScreen, ReadsTheTitlesOfTheOtherBooksItListedForTheNextPage) {
+  using Op = bn::test::FakeDisplay::Op;
+  TitledLibrary library(1000);
+  library.screen.Enter(false, 8, false, true);
+  library.Settle();
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  ASSERT_LE(2 * rows, bn::reader::RowSpots::kMostRows);
+  EXPECT_EQ(library.Rows(), library.Titles(0, rows));
+  EXPECT_TRUE(library.device.Said("library: read 24 titles in"));
+  library.device.storage.reads.clear();
+  library.Press(Button::kRight);
+  for (int turn = 0; turn < 1000 && library.device.display.Count(Op::kRefresh) == 1; ++turn) {
+    library.device.display.busy = false;
+    library.screen.Tick();
+  }
+  EXPECT_EQ(library.Rows(), library.Titles(rows, rows));
+  EXPECT_EQ(library.device.storage.reads.size(), rows) << "a read of the index for each row, and of no book";
+}
+
+TEST(LibraryScreen, TakesAPressAndSleepBeforeItReadsMoreTitles) {
+  using Op = bn::test::FakeDisplay::Op;
+  for (const bool sleeps : {false, true}) {
+    TitledLibrary library(70'000);
+    library.screen.Enter(false, 8, false, true);
+    for (int turn = 0; turn < 1000 && library.device.display.Count(Op::kRefresh) == 0; ++turn) {
+      library.screen.Tick();
+    }
+    ASSERT_NE(library.Rows(), library.Titles(0, library.Rows().size())) << "there are more to read";
+    library.device.storage.reads.clear();
+    if (sleeps) {
+      library.screen.Sleep();
+    } else {
+      library.Press(Button::kConfirm);
+    }
+    library.Settle();
+    EXPECT_EQ(library.screen.Resting(), sleeps);
+    EXPECT_EQ(library.screen.Done(), !sleeps);
+    EXPECT_FALSE(std::ranges::any_of(library.device.storage.reads,
+                                     [](const auto& read) { return read.path.starts_with("/books/"); }));
+    EXPECT_EQ(library.device.storage.OpenCount(), 0);
+  }
+}
+
+TEST(LibraryScreen, KeepsNothingOfABookThatTheCardFailedToRead) {
+  TitledLibrary library(1000);
+  library.device.storage.onRead = [&library](const auto& read) {
+    library.device.storage.failReads = read.path.ends_with(library.names[1]);
+  };
+  library.screen.Enter(false, 8, false, true);
+  library.Settle();
+  EXPECT_TRUE(library.device.Said("library: the card failed as the library read a title"));
+  EXPECT_EQ(library.Rows()[0], library.Titles(0, 1).front());
+  EXPECT_EQ(library.Rows()[1], Labels(library.names, 1, 1).front());
+
+  // The next visit reads it.
+  library.device.storage.onRead = {};
+  library.device.storage.failReads = false;
+  library.screen.Enter(false, 8, false, true);
+  library.Settle();
+  EXPECT_EQ(library.Rows()[1], library.Titles(1, 1).front());
+}
+
 TEST(LibraryScreen, SaysThatABookIsFinishedOnlyWhereItsShareIsExact) {
   bn::reader::LibraryList list;
-  const std::vector<std::string> names = {"a.epub", "b.epub", "c.epub", "d.epub"};
-  list.Set(names.size(), 0, names, std::nullopt);
+  const std::vector<ListedBook> books = {
+      {.name = "a.epub"}, {.name = "b.epub"}, {.name = "c.epub"}, {.name = "d.epub"}};
+  list.Set(books.size(), 0, books, std::nullopt);
   const std::vector<bn::reader::BookRow> rows = {
       {.known = true, .share = BookProgress::Share{.percent = 100, .exact = true}},
       {.known = true, .share = BookProgress::Share{.percent = 100, .exact = false}},
@@ -183,8 +371,8 @@ TEST(LibraryScreen, SaysThatABookIsFinishedOnlyWhereItsShareIsExact) {
 
 TEST(LibraryScreen, DoesNotCallABookNewWhereItCouldNotReadTheIndex) {
   bn::reader::LibraryList list;
-  const std::vector<std::string> names = {"a.epub", "b.epub"};
-  list.Set(names.size(), 0, names, std::nullopt);
+  const std::vector<ListedBook> books = {{.name = "a.epub"}, {.name = "b.epub"}};
+  list.Set(books.size(), 0, books, std::nullopt);
   EXPECT_EQ(list.MenuTextAt(0, 0).value, "");
   const std::vector<bn::reader::BookRow> rows = {{.isNew = true}, {}};
   list.UseRows(0, rows);

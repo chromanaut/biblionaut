@@ -48,6 +48,7 @@ constexpr std::size_t kXmlMemoryBytes = bn::epub::kBudgetWithoutPsram.xmlBytes;
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
                "usage: %s info FILE [--memory BYTES]\n"
+               "       %s names FILE\n"
                "       %s toc FILE [--nav | --ncx] [--memory BYTES]\n"
                "\n"
                "info reads the package of the EPUB FILE the way the firmware does, and prints:\n"
@@ -66,6 +67,9 @@ void PrintUsage(const char* program) {
                "                            a device's book check reports for the same book\n"
                "  memory                    the most memory the package reader used, in bytes\n"
                "  cost                      the counters after reading the package\n"
+               "\n"
+               "names reads only the title and the author, as the library does for a book that\n"
+               "has never been opened, and prints them and the cost.\n"
                "\n"
                "toc also reads the book's table of contents, and prints which kind it read\n"
                "(toc: nav, or toc: ncx), then a line for each entry, with tabs between the\n"
@@ -88,7 +92,7 @@ void PrintUsage(const char* program) {
                "\n"
                "In a path or a name, a backslash and any byte below a space are printed as\n"
                "\\xNN. Exits with 0 if it read what was requested, 1 if not.\n",
-               program, program, kDefaultMemoryBytes);
+               program, program, program, kDefaultMemoryBytes);
 }
 
 // How much memory the package reader has: its own block, and one lent to it.
@@ -171,6 +175,40 @@ struct Book {
   std::array<char, 1024> cost{};
 };
 
+// A field that the book leaves empty is shown as "-", as is a file that the
+// book does not have.
+std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
+
+// Reads the title and the author alone, with one buffer for the directory and
+// for the entries, and no memory for the book's files.
+int Names(const std::string& path) {
+  Book book(path, {});
+  if (book.storage.Start() != StorageStatus::kOk ||
+      book.directory.Open(book.storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
+    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+    return 1;
+  }
+  if (const ZipStatus status = book.archive.Open(book.directory); status != ZipStatus::kOk) {
+    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
+    return 1;
+  }
+  bn::epub::Package& package = book.package;
+  if (package.Begin(book.archive, book.directory, book.reader, book.xml, bn::epub::PackageExtent::kNames) ==
+      PackageStatus::kOk) {
+    while (package.Step()) {
+    }
+  }
+  if (package.Status() != PackageStatus::kOk) {
+    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::PackageStatusName(package.Status()));
+    return 1;
+  }
+  bn::core::DefaultMetrics().FormatLine(book.cost);
+  std::printf("title: %s\n", Said(package.Title()).c_str());
+  std::printf("author: %s\n", Said(package.Author()).c_str());
+  std::printf("cost: %s\n", book.cost.data());
+  return 0;
+}
+
 int Info(const std::string& path, const PackageMemory& bytes) {
   Book book(path, bytes);
   if (!book.Open(path)) {
@@ -192,12 +230,9 @@ int Info(const std::string& path, const PackageMemory& bytes) {
     std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
     return 1;
   }
-  // A field that the book leaves empty is shown as "-", as is a file that
-  // the book does not have.
-  const auto said = [](std::string_view text) { return text.empty() ? std::string("-") : Printable(text); };
-  std::printf("title: %s\n", said(package.Title()).c_str());
-  std::printf("author: %s\n", said(package.Author()).c_str());
-  std::printf("language: %s\n", said(package.Language()).c_str());
+  std::printf("title: %s\n", Said(package.Title()).c_str());
+  std::printf("author: %s\n", Said(package.Author()).c_str());
+  std::printf("language: %s\n", Said(package.Language()).c_str());
   std::printf("package: %s\n", Printable(package.PackagePath()).c_str());
   std::printf("manifest: %u\n", static_cast<unsigned>(package.ManifestItems()));
   if (package.Cover() != nullptr) {
@@ -275,9 +310,12 @@ int Toc(const std::string& path, const PackageMemory& bytes, TocKind kind) {
 
 int main(int argc, char** argv) {
   const std::string command = argc > 1 ? argv[1] : "";
-  if (argc < 3 || (command != "info" && command != "toc")) {
+  if (argc < 3 || (command != "info" && command != "names" && command != "toc") || (command == "names" && argc != 3)) {
     PrintUsage(argv[0]);
     return 2;
+  }
+  if (command == "names") {
+    return Names(argv[2]);
   }
   const std::optional<bn::epub::MemoryBudget> budget = bn::tools::DeviceBudget();
   PackageMemory bytes{.own = budget.has_value() ? budget->packageBytes : kDefaultMemoryBytes,

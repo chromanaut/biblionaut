@@ -3,9 +3,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "core/block_file.h"
@@ -13,33 +13,43 @@
 #include "core/storage.h"
 #include "reader/book_progress.h"
 #include "reader/card_paths.h"
+#include "reader/listed_book.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
 
-// What the library shows of a book (reader/library_screen.h). Only a book that
-// has been opened is known: nothing but its file's name is known of another.
+// What the library shows of a book (reader/library_screen.h).
 struct BookRow {
+  // The index has a record of the book. Its title is empty where the EPUB names
+  // none, or could not be read. Of a book without a record, only its file's name
+  // is known.
   bool known = false;
-  // The whole index was read, and holds no record of the book. Where neither
-  // this nor `known` is set, the index could not be read.
+  // The book has never been opened. Where neither this nor `known` is set, the
+  // index could not be read.
   bool isNew = false;
   std::string_view title = "";
   std::string_view author = "";
   // How much of the book had been read when it was last left, if the viewer
   // knew.
   std::optional<BookProgress::Share> share = std::nullopt;
+  // The record was written from another file of that name, or from an earlier
+  // version of this one.
+  bool changed = false;
+
+  // Whether the title is to be read from the EPUB.
+  bool NeedsTitle() const noexcept { return changed || (isNew && !known); }
 };
 
 // A record of the library's index. The texts view the slot that the record was
 // loaded from.
 struct LibraryRecord {
   std::string_view name = "";  // The EPUB's file name in the books folder.
+  EpubStamp epub = {};         // The file that the record was written from.
   BookRow row = {};
 };
 
 // The version of the format that this reads and writes.
-inline constexpr std::uint16_t kLibraryFormat = 1;
+inline constexpr std::uint16_t kLibraryFormat = 2;
 // The most bytes of each text that a record holds. A longer title or author is
 // cut at a character. A book with a longer file name has no record.
 inline constexpr std::size_t kLibraryNameBytes = 248;
@@ -47,35 +57,49 @@ inline constexpr std::size_t kLibraryTitleBytes = 120;
 inline constexpr std::size_t kLibraryAuthorBytes = 64;
 
 // Converts a record to a slot as the file holds it, and back. `read` says how
-// recently the book was read: a later number is more recent.
+// recently the book was read: a later number is more recent, and 0 is a book
+// that has never been opened.
 // LoadLibraryRecord() returns false if the slot is not whole, or if a length or
 // the percentage in it is out of range.
 void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::Slot out) noexcept;
 [[nodiscard]] bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t& read) noexcept;
 
 // The library's index: a file on the card with a record of 512 bytes for each
-// book that has been opened, so that the library can show a book's title, its
+// book that the library has shown, so that it can show the book's title, its
 // author and how much of it has been read without opening the book's own files.
 //
 // Only the open book's progress can change between two visits to the library.
 // So the viewer writes nothing here as pages turn: the shell passes the open
 // book to SetOpen() as the library enters, and the index writes its record once
-// the library has drawn its first page.
+// the library has drawn its first page. The library passes each book that has
+// never been opened to Add(), once, after it has read the title from the EPUB.
 //
-// One pass over the file finds the records of the rows on a page and the place
-// of the open book's record. ReadStep() makes one read of at most
-// kRecordsPerStep records. Save() writes one record and syncs.
+// Each record keeps the size and the time of the EPUB that it was written from,
+// and the index compares them with the listing's as it reads a page's rows. An
+// EPUB of another size is another book: its row is new, without a title. One of
+// the same size and another time is most likely the same file copied again: its
+// row keeps what the record has. Both rows are `changed` until Add() has their
+// title, which then replaces the record.
+//
+// One pass over the file finds the records of the first page's rows and the
+// place of the open book's record, and keeps a number of 16 bits for the name in
+// each record. The rows of each later page then cost a read of one sector for
+// each book, however many records the file has. ReadStep() makes one read of at
+// most kRecordsPerStep records. Save() and Add() write one record and sync.
 //
 // Each record is a slot (core/slot_file.h) in a sector of its own, so a power
 // loss while one is being written loses that record and no other. A record that
 // is not whole is a free place, which the next new book takes. A book removed
-// from the card keeps its record until the file is full, and then a new book
-// takes the place of the one read longest ago.
+// from the card keeps its record until the file is full. Then a book that is
+// opened takes the place of one that never was, or of the one read longest ago,
+// and Add() adds no more.
 //
 // Everything it keeps of the books, and the memory for a read, are one object of
 // about 8 KB, borrowed from the reader workspace, or from the heap where there
-// is none. It holds the object from SetOpen() or BeginRead() to Release().
-// Without it, there are no rows and nothing is saved.
+// is none. The names' numbers are on the heap, two bytes for each record. It
+// holds both from SetOpen() or BeginRead() to Release(). Without the first,
+// there are no rows and nothing is saved. Without the second, the rows of each
+// page cost a pass over the file, and Add() adds nothing.
 //
 // Used by one task at a time.
 class LibraryIndex final {
@@ -96,18 +120,28 @@ class LibraryIndex final {
 
   // Copies what is known of the open book, which its own row then shows, and
   // which Save() writes. Where the viewer did not know how much had been read,
-  // the row and the record keep what the file has.
+  // the row and the record keep what the file has, if that is of an EPUB of the
+  // same size. `record.epub` is what the book's bundle was built from. Its time
+  // can be a computer's, so the index uses the listing's where the size is the
+  // same.
   void SetOpen(const LibraryRecord& record) noexcept;
   // Forgets the open book, saved or not: the card has changed.
   void ForgetOpen() noexcept;
 
-  // Begins reading the records of the books named, the first kMostRows at most.
-  // `names` must stay as they are until ReadStep() returns false.
-  void BeginRead(std::span<const std::string> names) noexcept;
-  // Does one step. Returns false once the rows are as known as they will be.
+  // Begins reading the records of `books`, the first kMostRows at most.
+  // `books` must stay as they are while Add() or, until RowsKnown(),
+  // ReadStep() is called. A pass over the file that is under way goes on.
+  void BeginRead(std::span<const ListedBook> books) noexcept;
+  // Does one step. Returns false once there is nothing left to read, for the
+  // rows or of the file.
   bool ReadStep() noexcept;
-  // What is known of each book among the names last read, in their order. They
-  // are there until the next BeginRead() or Release().
+  bool Reading() const noexcept { return reading_; }
+  // Whether the rows are as known as reading will make them, which can be long
+  // before the pass over the file ends.
+  bool RowsKnown() const noexcept { return rowsKnown_; }
+  // What is known of each of the books last read, in their order, once
+  // RowsKnown(). They are there until the next BeginRead() or Release(), and
+  // Add() changes them.
   std::span<const BookRow> Rows() const noexcept;
 
   // Whether what is known of the open book may differ from its record.
@@ -116,6 +150,18 @@ class LibraryIndex final {
   bool SaveDue() const noexcept { return saveDue_; }
   // Writes it. A failure loses the record until the next visit.
   [[nodiscard]] core::StorageStatus Save() noexcept;
+
+  // Whether Add() has room for a book, and knows which books have a record.
+  bool CanAdd() const noexcept;
+  // Whether a book of that name may have a record. It is wrong about one name in
+  // 65,535 for each record, and never where the book has one.
+  bool MayHold(std::string_view name) const noexcept;
+  // Shows `record` in the row of its book, if the book has one that needs its
+  // title, and writes it. The book has never been opened, and has no record
+  // yet, which takes CanAdd(); or its row is `changed`, and then the new record
+  // replaces the old one, and keeps what the row shows besides the title and
+  // the author. The row shows it even where the card fails to store it.
+  [[nodiscard]] core::StorageStatus Add(const LibraryRecord& record) noexcept;
 
   // Returns the memory, and forgets the rows and the open book.
   void Release() noexcept;
@@ -131,29 +177,63 @@ class LibraryIndex final {
     bool hasShare;
     bool exact;
     bool known;
+    bool isNew;
+    // The place of the record that a changed row is to replace, and its number.
+    bool changed;
+    std::uint16_t at;
+    std::uint32_t read;
   };
   struct Memory;
   static void Copy(const BookRow& row, Texts& texts) noexcept;
   static BookRow RowOf(const Texts& texts) noexcept;
 
   bool TakeMemory() noexcept;
-  // Uses what the record at `at` in the file holds.
+  // Has the next BeginRead() begin the pass again.
+  void ForgetPass() noexcept;
+  // Opens the file and allocates the numbers. Returns false if the card failed.
+  bool BeginPass() noexcept;
+  bool PassDone() const noexcept { return passBegun_ && at_ == records_; }
+  // The next record that the pass had read before BeginRead() whose number is
+  // that of a name not known yet, or nothing.
+  std::optional<std::size_t> NextLookup() noexcept;
+  // Reads `count` records from the place `at`, in one read.
+  bool ReadRecords(std::size_t at, std::size_t count) noexcept;
+  // Uses what the record at `at` in the file holds: for the open book, and for
+  // the row of `book`.
   void Look(std::size_t at, core::ConstSlot slot) noexcept;
-  // Ends the pass. The open book's record has a place only where the pass read
-  // the whole file.
+  void LookAtOpen(std::size_t at, const LibraryRecord& record, std::uint32_t read) noexcept;
+  static void LookForRow(const ListedBook& book, std::size_t at, const LibraryRecord& record, std::uint32_t read,
+                         Texts& texts) noexcept;
+  // Whether the rows need nothing more from the file.
+  bool RowsFound() const noexcept;
+  void SettleRows(bool whole) noexcept;
+  // Ends the reading, because there is nothing left to read, or the card failed.
   void EndRead(bool whole) noexcept;
+  // Writes a record at `at`.
+  core::StorageStatus Write(std::size_t at, const LibraryRecord& record, std::uint32_t read) noexcept;
 
   core::Storage& storage_;
   ReaderWorkspace* workspace_;
   WorkspacePtr<Memory> memory_;
-  std::span<const std::string> names_;
+  std::span<const ListedBook> books_;
+  std::array<std::uint16_t, kMostRows> nameTags_{};
+  bool openShown_ = false;  // The open book is one of them.
   // A read of whole records goes straight to the memory above, so the file's
   // own buffer can be small.
   std::array<std::uint8_t, 64> buffer_{};
   core::BlockFile file_{buffer_};
   bool reading_ = false;
+  bool rowsKnown_ = false;
+  // The pass over the file: whether it has begun, how many records it has read,
+  // how many there are, and the number of the name in each that it has read.
+  bool passBegun_ = false;
   std::size_t at_ = 0;
   std::size_t records_ = 0;
+  std::unique_ptr<std::uint16_t[]> tags_;
+  std::size_t tagRoom_ = 0;
+  // Which of the records read before BeginRead() come next, up to which.
+  std::size_t lookAt_ = 0;
+  std::size_t lookEnd_ = 0;
 
   // Whether what is known of the open book has yet to be written.
   bool unsaved_ = false;

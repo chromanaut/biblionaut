@@ -80,7 +80,7 @@ void Shell::ListBooks() noexcept {
   }
   view_ = View::kBook;
   if (*status == core::StorageStatus::kOk && !shelf_.Listed().empty()) {
-    book_.BeginReading(shelf_.Listed().front());
+    book_.BeginReading(shelf_.Listed().front().name);
     shelf_.ForgetListed();
     return;
   }
@@ -122,8 +122,10 @@ void Shell::TellLibraryOpenBook() noexcept {
       bundle.ReadString(epub::BundleString::kAuthor, authorRoom, author) != epub::BundleStatus::kOk) {
     return;
   }
-  index.SetOpen(
-      {.name = shelf_.Name(), .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}});
+  const epub::BundleBook& book = bundle.Book();
+  index.SetOpen({.name = shelf_.Name(),
+                 .epub = {.bytes = book.epubBytes, .modified = book.epubModified},
+                 .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}});
 }
 
 void Shell::OnInput(const core::InputEvent& event) noexcept {

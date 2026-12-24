@@ -8,8 +8,9 @@ For board-specific options, see [Other boards](building.md#other-boards).
 1. Copy each EPUB directly into `/books` on a [writable SD card](storage.md#prepare-an-sd-card).
    On the desktop, use the `books` folder inside the directory named by `BN_STORAGE`.
 2. Start the reader and choose a book from the [library](screens.md#the-library).
-   The library shows a new book by its filename, without the `.epub` extension.
-   Once you have opened a book, the library shows its title, its author and how much of it you have read.
+   The library shows each book's title and author, and marks a book that you have never opened as "New".
+   It shows a book that names no title by its filename, without the `.epub` extension.
+   Once you have opened a book, the library also shows how much of it you have read.
    The first time you open a book, the reader prepares it on the card.
 3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size or alignment under **Text**, or return to the library with **Books**.
 

@@ -533,14 +533,15 @@ struct Fixture {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
       if (const auto* library = shell->Library()) {
+        // The row shows the book's title: its file is what a test names.
         const auto& list = library->List();
-        const auto& source = list.Source();
+        const std::size_t books = library->Books().MenuCount(0);
         std::size_t tries = 0;
-        while (tries < source.MenuCount(0) && !source.MenuTextAt(0, list.Mark()).label.starts_with(wanted)) {
+        while (tries < books && !library->Books().NameAt(list.Mark()).starts_with(wanted)) {
           Go(Button::kDown);
           ++tries;
         }
-        if (tries == source.MenuCount(0)) {
+        if (tries == books) {
           return false;
         }
         Go(Button::kConfirm);

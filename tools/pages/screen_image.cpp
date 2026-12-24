@@ -23,6 +23,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
+#include "reader/listed_book.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/sleep_drawer.h"
@@ -182,10 +183,10 @@ void DrawText(const Drawing& drawing) {
 
 // The library, with the mark on the open book.
 void DrawBooks(const Drawing& drawing) {
-  std::vector<std::string> books;
+  std::vector<reader::ListedBook> books;
   for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
     for (const std::string_view title : kTitles) {
-      books.push_back(std::to_string(volume) + ". " + std::string(title) + ".epub");
+      books.push_back({.name = std::to_string(volume) + ". " + std::string(title) + ".epub"});
     }
   }
   reader::LibraryList list;

@@ -36,6 +36,7 @@ On the X4 and the X3 that makes the import layout of the first block about 8 KB 
 The panel, letters and small pictures already on the page stay outside both blocks.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
+The library also reads the titles of new books in the first block ([The title of a book that has not been opened](title-reader.md)), so the viewer frees its picture buffers as it leaves for the library.
 
 Each owner destroys its objects before it returns their storage.
 A region rewinds when its last owner releases it.

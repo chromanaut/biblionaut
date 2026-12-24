@@ -52,7 +52,7 @@ For each target, the list below names the code that reads its input, and then wh
   What it writes is never longer than `MostWrittenFor()` says.
   Where the parser reads the input to its end without repairs, the repairer writes the input byte for byte and counts no repair; the target leaves out an input with an element that HTML defines as empty written with an end tag (`<br></br>`), whose content the repairer moves.
 
-- `package` feeds its input to `epub::Package` one step at a time, twice.
+- `package` feeds its input to `epub::Package` one step at a time, three times.
 
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
@@ -60,6 +60,8 @@ For each target, the list below names the code that reads its input, and then wh
   `BookPaths`, in memory of exactly the size it reports, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
   The package then answers for no path, and keeps the title and the cover.
   The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
+  The third reads the title and the author alone, in no memory for the book's files.
+  Where the first read the whole package file, the third succeeds, and each name that it gives is the first's.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
@@ -273,10 +275,15 @@ For each target, the list below names the code that reads its input, and then wh
   A fresh count must survive a power cycle even when the old file was damaged.
 
 - `library_index` feeds a file to `reader::LibraryIndex`, optionally repairing each record's magic, version and checksum.
-  The target reads the rows of a page, with or without an open book, saves the open book's record and reads the rows again.
+  The target reads the rows of a page, with or without an open book, sometimes after a few steps for another page.
+  The listing that it gives the index can have another EPUB in the place of either of two books, of another time or of another size, and the open book's bundle can record another EPUB too.
+  It then saves the open book's record and adds the record of each book whose title the index asks for, in either order, and reads the rows again with the same index and with a new one.
   Each step makes at most one read, of at most eight records, and reading writes nothing and leaves no file open.
   A row is known if and only if its book is the open one or a whole record names it, and then it shows what the first such record holds, which the target works out itself, with zlib's CRC-32.
-  Saving changes one record or adds one, and afterward nothing is left to save.
+  Where the listing's EPUB has another size, the row shows nothing of the record.
+  The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
+  That holds from the moment that the index reports the rows as known.
+  Each write changes one record or adds one, and afterward nothing is left to save.
 
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.

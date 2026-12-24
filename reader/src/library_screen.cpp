@@ -27,7 +27,12 @@ namespace bn::reader {
 
 LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
                              core::TraceStream& stream) noexcept
-    : desk_(desk), shelf_(shelf), clock_(clock), stream_(stream), index_(storage, shelf.Workspace()) {
+    : desk_(desk),
+      shelf_(shelf),
+      clock_(clock),
+      stream_(stream),
+      index_(storage, shelf.Workspace()),
+      title_(storage, shelf.Workspace()) {
   name_.reserve(core::Storage::kMaxPath);
 }
 
@@ -45,7 +50,9 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
   input_.ClearQueue();
   rowsCount_ = 0;
-  reading_ = false;
+  rowsDue_ = false;
+  EndTitles();
+  titlesNew_ = false;
   if (cardWarning_) {
     index_.Release();
   }
@@ -93,8 +100,10 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
 }
 
 void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
+  EndTitles();
   list_.Forget();
   rowsCount_ = 0;
+  rowsDue_ = false;
   shelf_.BeginList(window);
   listing_ = true;
   listingSince_ = clock_.NowUs();
@@ -111,16 +120,16 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     drawDue_ = true;
     return;
   }
-  const std::vector<std::string>& names = shelf_.Listed();
-  list_.Set(shelf_.Books(), shelf_.ListedFirst(), names, shelf_.OpenPlace());
+  const std::vector<ListedBook>& books = shelf_.Listed();
+  list_.Set(shelf_.Books(), shelf_.ListedFirst(), books, shelf_.OpenPlace());
   LogLine line;
   line.Text("library: listed ");
   if (shelf_.Books() == 0) {
     line.Text("0 books");
-  } else if (names.empty()) {
+  } else if (books.empty()) {
     line.Text("none of ").Number(shelf_.Books()).Text(" books");
   } else {
-    line.Text("books ").Number(shelf_.ListedFirst() + 1).Text(" to ").Number(shelf_.ListedFirst() + names.size());
+    line.Text("books ").Number(shelf_.ListedFirst() + 1).Text(" to ").Number(shelf_.ListedFirst() + books.size());
     line.Text(" of ").Number(shelf_.Books());
   }
   line.Text(" in ").Number((clock_.NowUs() - listingSince_) / 1000).Text(" ms");
@@ -168,17 +177,107 @@ void LibraryScreen::ShowMark() noexcept {
 }
 
 void LibraryScreen::BeginRows(const Menu::Page& page) noexcept {
+  EndTitles();
   rowsFirst_ = page.first;
   rowsCount_ = page.count;
   list_.UseRows(0, {});
-  index_.BeginRead(list_.Names(page.first, page.count));
-  reading_ = true;
+  index_.BeginRead(list_.Books(page.first, page.count));
+  rowsDue_ = true;
+  titlesNew_ = false;
 }
 
 void LibraryScreen::RowsRead() noexcept {
-  reading_ = false;
+  rowsDue_ = false;
   list_.UseRows(rowsFirst_, index_.Rows());
   drawDue_ = true;
+  titlesDue_ = true;
+  titleAt_ = 0;
+  titleWaitUntil_ = clock_.NowUs() + kTitleWaitUs;
+}
+
+std::optional<std::size_t> LibraryScreen::NextTitle() noexcept {
+  const std::span<const BookRow> rows = index_.Rows();
+  for (; titleAt_ < list_.Held(); ++titleAt_) {
+    const std::size_t at = list_.First() + ((rowsFirst_ - list_.First() + titleAt_) % list_.Held());
+    if (titleAt_ < rowsCount_ ? titleAt_ < rows.size() && rows[titleAt_].NeedsTitle()
+                              : index_.CanAdd() && !index_.MayHold(list_.NameAt(at))) {
+      return at;
+    }
+  }
+  return std::nullopt;
+}
+
+bool LibraryScreen::PageNeedsTitles() const noexcept {
+  return titlesDue_ && std::ranges::any_of(index_.Rows(), &BookRow::NeedsTitle);
+}
+
+bool LibraryScreen::WaitsForTitles(std::uint64_t now) const noexcept {
+  return now < titleWaitUntil_ && input_.Empty() && sleep_ == SleepStage::kAwake && PageNeedsTitles();
+}
+
+void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
+  const std::uint64_t until = now + kTitleTurnUs;
+  do {
+    if (title_.Reading()) {
+      if (!title_.Step()) {
+        TitleRead();
+      }
+      continue;
+    }
+    const std::optional<std::size_t> next = NextTitle();
+    if (!next) {
+      EndTitles();
+      return;
+    }
+    if (!title_.Take()) {
+      stream_.SendText("library: no memory to read titles in");
+      EndTitles();
+      return;
+    }
+    if (titlesRead_ == 0) {
+      titlesSince_ = clock_.NowUs();
+    }
+    title_.Begin(list_.NameAt(*next));
+  } while (titlesDue_ && clock_.NowUs() < until);
+}
+
+void LibraryScreen::TitleRead() noexcept {
+  if (title_.Ended() == TitleReader::Result::kCardFailed) {
+    // The books keep the names of their files until the library reads the page
+    // again.
+    stream_.SendText("library: the card failed as the library read a title");
+    EndTitles();
+    return;
+  }
+  // A book that could not be read has a record too, without a title, so that the
+  // library does not read it again each time.
+  const std::size_t at = list_.First() + ((rowsFirst_ - list_.First() + titleAt_) % list_.Held());
+  const ListedBook& book = list_.Books(at, 1).front();
+  const core::StorageStatus status =
+      index_.Add({.name = book.name, .epub = book.epub, .row = {.title = title_.Title(), .author = title_.Author()}});
+  if (status != core::StorageStatus::kOk) {
+    LogLine line;
+    line.Text("library: could not keep a title (").Text(core::StorageStatusName(status)).Text(")");
+    stream_.SendText(line.View());
+  }
+  titlesNew_ = titlesNew_ || titleAt_ < rowsCount_;
+  ++titlesRead_;
+  ++titleAt_;
+}
+
+void LibraryScreen::EndTitles() noexcept {
+  title_.Release();
+  titlesDue_ = false;
+  if (titlesRead_ != 0) {
+    LogLine line;
+    line.Text("library: read ")
+        .Count(titlesRead_, " title", " titles")
+        .Text(" in ")
+        .Number((clock_.NowUs() - titlesSince_) / 1000)
+        .Text(" ms");
+    stream_.SendText(line.View());
+    titlesRead_ = 0;
+  }
 }
 
 void LibraryScreen::SaveOpenBook() noexcept {
@@ -242,6 +341,7 @@ void LibraryScreen::DrawEmpty() noexcept {
 }
 
 void LibraryScreen::Draw() noexcept {
+  titlesNew_ = false;
   if (list_.MenuCount(0) == 0) {
     menu_.ForgetDrawn();
     DrawEmpty();
@@ -282,23 +382,46 @@ void LibraryScreen::Sleep() noexcept {
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !listing_ && !reading_ && !index_.SaveDue() && !drawDue_ && sleep_ == SleepStage::kAwake &&
-         !done_ && input_.Empty() && !desk_.display.Busy();
+  return !showing_ && !WorkDue() && sleep_ == SleepStage::kAwake && !done_ && !desk_.display.Busy();
+}
+
+bool LibraryScreen::WorkDue() const noexcept {
+  return listing_ || rowsDue_ || index_.Reading() || index_.SaveDue() || drawDue_ || titlesDue_ || titlesNew_ ||
+         !input_.Empty();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  return showing_
-             ? desk_.panel.WorkWaiting()
-             : listing_ || reading_ || index_.SaveDue() || drawDue_ || !input_.Empty() || sleep_ != SleepStage::kAwake;
+  return showing_ ? desk_.panel.WorkWaiting() || BackgroundDue() : WorkDue() || sleep_ != SleepStage::kAwake;
+}
+
+bool LibraryScreen::BackgroundDue() const noexcept {
+  // A press and a sleep request wait for the index and the open book's row:
+  // without them the index would keep the book's older progress. Titles wait for
+  // both.
+  const bool awake = sleep_ == SleepStage::kAwake;
+  return (index_.Reading() && (awake || index_.OpenUnsaved())) || (index_.SaveDue() && (!drawDue_ || !awake)) ||
+         (titlesDue_ && awake && input_.Empty());
+}
+
+void LibraryScreen::BackgroundTurn(std::uint64_t now) noexcept {
+  if (index_.Reading()) {
+    static_cast<void>(index_.ReadStep());
+  } else if (index_.SaveDue() && (!drawDue_ || sleep_ != SleepStage::kAwake)) {
+    SaveOpenBook();
+  } else {
+    TitleTurn(now);
+  }
 }
 
 void LibraryScreen::PanelFailed() noexcept {
   stream_.SendText("library: the panel failed, press a button to try again");
   down_ = true;
   showing_ = false;
+  EndTitles();
+  titlesNew_ = false;
   input_.ClearQueue();
 }
 
@@ -319,6 +442,10 @@ void LibraryScreen::Tick() noexcept {
     return;
   }
   const std::uint64_t now = clock_.NowUs();
+  const bool awake = sleep_ == SleepStage::kAwake;
+  if (!awake) {
+    EndTitles();
+  }
   if (showing_) {
     const bool hurry = sleep_ == SleepStage::kRequested || !input_.Empty();
     const GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, hurry);
@@ -326,18 +453,19 @@ void LibraryScreen::Tick() noexcept {
       PanelFailed();
     } else if (turn == GlyphPanel::Turn::kShown) {
       showing_ = false;
+    } else if (turn == GlyphPanel::Turn::kWaiting && BackgroundDue()) {
+      BackgroundTurn(now);
     }
     return;
   }
   // The library lists the books while the panel refreshes.
-  if (listing_ && sleep_ != SleepStage::kAwake) {
+  if (listing_ && !awake) {
     shelf_.CancelList();
     listing_ = false;
     entering_ = false;
     // The open book's row must still find its place in the index.
     if (index_.OpenUnsaved()) {
       index_.BeginRead({});
-      reading_ = true;
     }
   }
   if (listing_) {
@@ -346,20 +474,30 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // It also reads what the rows show, and saves the open book's row once the
-  // page is on its way to the panel. A sleep request waits for both: without
-  // them the index would keep the book's older progress.
-  if (reading_) {
-    if (!index_.ReadStep()) {
+  // It also reads what the rows show.
+  if (rowsDue_ && awake) {
+    if (!index_.ReadStep() || index_.RowsKnown()) {
       RowsRead();
     }
     return;
   }
-  if (index_.SaveDue() && (!drawDue_ || sleep_ != SleepStage::kAwake)) {
-    SaveOpenBook();
+  // It draws a page once more when every title of it that can be read has come,
+  // before it reads those of the other books. A press comes before that drawing.
+  const bool busy = desk_.panel.Busy(now);
+  const bool draws = drawDue_ ? !WaitsForTitles(now) : titlesNew_ && !PageNeedsTitles() && input_.Empty();
+  if (draws && awake && !busy) {
+    drawDue_ = false;
+    Draw();
     return;
   }
-  if (desk_.panel.Busy(now)) {
+  if (busy && desk_.panel.Failed()) {
+    EndTitles();
+  }
+  if (BackgroundDue()) {
+    BackgroundTurn(now);
+    return;
+  }
+  if (busy) {
     if (desk_.panel.Failed()) {
       PanelFailed();
     }
@@ -385,11 +523,6 @@ void LibraryScreen::Tick() noexcept {
     if (desk_.display.Sleep() || desk_.display.Failed()) {
       sleep_ = SleepStage::kAsleep;
     }
-    return;
-  }
-  if (drawDue_) {
-    drawDue_ = false;
-    Draw();
     return;
   }
   if (!input_.Empty()) {
@@ -419,6 +552,7 @@ void LibraryScreen::Take(const BookPress& press) noexcept {
       chosen_ = true;
     }
     desk_.Release();
+    EndTitles();
     list_.Clear();
     index_.Release();
     shelf_.ForgetListed();

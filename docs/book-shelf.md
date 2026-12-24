@@ -10,6 +10,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Names that differ in nothing but that case are in the order of their bytes, so that any two names have an order.
   Every other character is in the order of its UTF-8 bytes, so a name that begins with an accented letter comes after every name that begins with a plain one.
   The shelf keeps no list of them: it keeps the name of the book that is open, and the names that its last listing kept.
+  With each of those names it keeps the size and the time of the file, which the listing reports, so that the [library's index](library-index.md#an-epub-replaced-by-another) can tell when another EPUB has taken a book's place.
   A listing reads the whole folder and keeps a window of the books in the order of their names (`BookShelf::Window`), whatever order the card lists its files in.
   The window starts before the first book, at a book's name, just after a book's name, or after the last book, and holds the last of the books before its start and the first of the books from there on, 48 at most (`kMostListed`).
   The [library](screens.md#the-library) lists the folder for each page of books whose names it has not kept, and the [shell](screens.md#the-shell) lists it for the first book, and on a tour for the book after the open one.
@@ -85,7 +86,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 
 - **Memory**: the shelf occupies about 10 KB on the device, as part of the viewer.
   Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
-  The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, and frees them when `ForgetListed()` is called.
+  The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, with 8 bytes for each book's file, and frees them when `ForgetListed()` is called.
   During a listing the shelf can also keep one other spelling of the open book's name, to find the book after its name has changed only in case.
   The library requests at most 47 names, leaving room for that spelling within 48 names.
   It allocates two names of 255 bytes as it is made, for the open book and for the name where a listing's window starts, so that it never allocates them again.

@@ -68,15 +68,36 @@ It uses the same [menu](menus.md) and drawer as the book viewer, the same step f
 The books are in the [shelf's order](book-shelf.md#what-it-does), which ignores the case of ASCII letters only.
 The library uses the menu margin even when a book has wider reading margins.
 
-Each row shows a book.
-For a book that has been opened, it shows the title, the author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
+Each row shows a book: its title, its author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
 A `~` marks a percentage that is an estimate, because some chapters are not yet imported ([Progress through a book](book-progress.md)).
-For any other book, the row shows the name of the file without its `.epub`, and "New" at the right.
+A book that has never been opened has "New" at the right.
 A book that has been opened has no percentage where the viewer has never known one.
+A book that names no title, or whose EPUB cannot be read, shows the name of its file without the `.epub`.
 Where the card fails to read the index, a row without a record shows only the file name.
-The library reads all of this from [its index](library-index.md), one pass for each page of rows, before it draws the page.
-As it enters, it records there how far the open book has been read, once its first page is on the way to the panel.
-A sleep request waits for that record.
+
+The library reads the rows of a page from [its index](library-index.md) before it draws the page.
+While the panel refreshes, it reads the rest of the index and records there how far the open book has been read.
+A press and a sleep request wait for that record.
+
+### Titles of new books
+
+A new book has no record in the index until the library has read its title and its author from the EPUB ([The title of a book that has not been opened](title-reader.md)).
+The library reads each book once, and the index keeps the result, also for a book that it could not read.
+If the card fails, the index keeps nothing, and the library tries again when it next reads the page.
+Where another EPUB has taken the place of a book on the page, the library reads the title again, in the same way ([An EPUB replaced by another](library-index.md#an-epub-replaced-by-another)).
+
+- **The page about to be drawn comes first.**
+  The library waits up to 150 ms for its titles (`LibraryScreen::kTitleWaitUs`), about as long as three books take on an X4 (calculated from what reading a whole package and saving the settings take there).
+  So a page with a few new books appears once, complete.
+- **What takes longer comes with a second drawing.**
+  The library draws the page with the file names of the books that it has not read yet, reads them while the panel refreshes, and draws the page once more as soon as it has them all.
+- **Then come the other books whose names it holds**, from the page on, if they have no record yet.
+  As it enters with the first page, those are the first 24 books, so the next page usually appears with its titles.
+
+It reads for at most 20 ms in a turn, but for the end of the last step.
+A press ends the wait, and the library acts on it before it reads another title.
+A new listing, sleep and a choice end the reading.
+The library logs how many titles it read and how long that took.
 
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
@@ -102,7 +123,7 @@ When the library has no Back button, the same swipe does nothing.
 The library queues up to sixteen presses, taps or swipes while the panel refreshes.
 Each vertical swipe turns one page without opening a book or wrapping around the list.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
-The library frees the names it listed, returns the index's memory and releases the desk before it reports either result.
+The library frees the names it listed, returns the memory of the index and the title reader and releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.
 The library waits for any refresh in progress, draws the book viewer's sleep message at the foot of the list and waits for that refresh to finish before putting the panel to sleep.
 
@@ -137,6 +158,8 @@ It pages through a thousand books in both directions, and checks that each page 
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
 It checks that the library enters with the mark on an open book far down the list in one listing, also where the case of the book's name has changed, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
+It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.
+It checks that the library reads the titles of two replaced EPUBs once, before its first drawing.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.

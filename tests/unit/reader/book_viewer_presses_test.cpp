@@ -1130,7 +1130,7 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
 }
 
-TEST(BookViewer, NamesEachBookInTheBooksListWithoutTheEndingOfItsFile) {
+TEST(BookViewer, NamesEachBookInTheLibraryByItsTitleOrElseByItsFileWithoutTheEnding) {
   Fixture fixture;
   fixture.Book("alice", {Short(1)});
   fixture.Book("plain", {Short(1)});
@@ -1141,8 +1141,9 @@ TEST(BookViewer, NamesEachBookInTheBooksListWithoutTheEndingOfItsFile) {
   fixture.Go(Button::kConfirm);
   ASSERT_NE(fixture.shell->Library(), nullptr);
   ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 2U);
+  // The bundle of the open book has no title, and the EPUB of the other has one.
   EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 0).label, "alice");
-  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 1).label, "plain");
+  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 1).label, "Chapters");
   // The second book still opens when it is chosen.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);

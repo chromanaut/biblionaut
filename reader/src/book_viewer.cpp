@@ -783,7 +783,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kShowing:
       // The finder releases faces only once the panel has released the page
       // shown, which the panel may draw from them until then.
-      return finder_.SettingAhead() || fonts_.Held() <= kKeptFaces;
+      return layoutDuringRefresh_ && (finder_.SettingAhead() || fonts_.Held() <= kKeptFaces);
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:

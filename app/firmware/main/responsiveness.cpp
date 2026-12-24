@@ -26,9 +26,9 @@ namespace {
 
 using core::StorageStatus;
 
-constexpr std::array<std::string_view, 14> kCases = {"idle",   "forward", "reverse",  "burst",   "switch",
+constexpr std::array<std::string_view, 15> kCases = {"idle",   "forward", "reverse",  "burst",   "switch",
                                                      "reflow", "sleep",   "wake",     "advance", "retreat",
-                                                     "rock",   "paced",   "boundary", "cover"};
+                                                     "rock",   "paced",   "boundary", "cover",   "follow"};
 
 // The two A4s share firmware. Only the A4 with a front light has
 // the two extra menu entries before Books.
@@ -160,6 +160,15 @@ bool Responsiveness::Prepare() noexcept {
   }
   scenario_ = *found;
   request.remove_prefix(space + 1);
+  constexpr std::string_view kDeferLayout = " defer-layout";
+  deferLayout_ = request.ends_with(kDeferLayout);
+  if (deferLayout_) {
+    if (profile != "t5" && profile != "papers3") {
+      esp_rom_printf("BN-RESP rejected\n");
+      return false;
+    }
+    request.remove_suffix(kDeferLayout.size());
+  }
   constexpr std::string_view kPressure = " pressure";
   pressure_ = request.ends_with(kPressure);
   if (pressure_) {
@@ -215,6 +224,10 @@ bool Responsiveness::Attach(reader::App& app, reader::Shell* shell) noexcept {
     return false;
   }
   shell_ = shell;
+  if (deferLayout_) {
+    shell_->Book().LayoutDuringRefresh(false);
+    app.Stream().SendText("response: layout deferred");
+  }
   shell_->OpenFirstIfMissing();
   loop_ = xTaskGetCurrentTaskHandle();
   esp_timer_create_args_t timer{};
@@ -337,6 +350,10 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         phase_ = Phase::kResult;
         return input_.Arm(app.Device().clock.NowUs(), power) ? false : fail();
       }
+      if (scenario_ == "follow") {
+        phase_ = Phase::kFollow;
+        return Arm("DU", delayUs_) ? false : fail();
+      }
       if (scenario_ == "switch") {
         // Light and Toggle light add two rows. Vibration adds one.
         if (app.Device().light != nullptr) {
@@ -355,6 +372,15 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       phase_ = Phase::kResult;
       return Arm(Turns(scenario_, sixPages_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
+    case Phase::kFollow:
+      // After the reversal, allow the same time for preparation on each
+      // reader, regardless of how long its display took to turn back.
+      if (book.Shown() < before_ + 2) {
+        return false;
+      }
+      before_ = book.Shown();
+      phase_ = Phase::kResult;
+      return Arm("D", 30'000) ? false : fail();
     case Phase::kSequence:
       if (!shell_->Idle()) {
         return false;

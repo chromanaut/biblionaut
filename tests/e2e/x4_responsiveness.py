@@ -223,6 +223,32 @@ class Responsiveness(unittest.TestCase):
         skipped = suite["book_switch"]([log(130, "book: of that page, 1 picture not placed")], last)
         self.assertEqual(skipped["source"], "not placed")
 
+    def test_follow_requires_the_return_page_before_the_final_down(self):
+        validate = suite["validate_turns"]
+        taps = [dict(ts=10, shown_us=30), dict(ts=20, shown_us=60), dict(ts=110, shown_us=40)]
+        pages = ["2:1+384", "2:0+0", "2:1+384"]
+        self.assertEqual(suite["buttons"]("follow", "papers3"), [5, 4, 5])
+        validate("follow", "papers3", taps, pages)
+        taps[2]["ts"] = 79
+        with self.assertRaises(ValueError):
+            validate("follow", "papers3", taps, pages)
+
+    def test_refresh_samples_clip_layout_steps_and_require_a_count_per_refresh(self):
+        sample = suite["refresh_samples"]
+        count = dict(log(31, "panel_late_rows"), args=dict(rows=7))
+        refresh = span(10, "refresh_fast", 20)
+        events = [log(1, "panel_late_rows"), span(5, "viewer_layout_ahead", 8),
+                  span(18, "viewer_layout_ahead", 4), count, refresh, span(27, "viewer_layout_ahead", 9)]
+        self.assertEqual(sample(events, 8), [dict(mode="fast", refresh_us=20, layout_us=10, late_rows=7)])
+        for bad in ([refresh], [count], [refresh, count, count], [refresh, dict(count, ts=28)]):
+            with self.assertRaises(ValueError):
+                sample(bad, 8)
+
+    def test_report_rejects_mixed_layout_policies(self):
+        rows = [dict(analyze(trial()), defer_layout=flag) for flag in (False, True)]
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "mixed layout"):
+            suite["report"](Path(tmp), rows)
+
     def test_navigation_counts_only_power_off_during_a_turn_wait(self):
         turns = suite["navigation"]
         presses = [dict(ts=10, shown_us=30), dict(ts=25), dict(ts=40, shown_us=70)]

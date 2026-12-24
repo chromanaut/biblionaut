@@ -30,7 +30,7 @@ class Responsiveness {
   static void Sample(void* argument) noexcept;
   bool Arm(std::string_view buttons, std::uint32_t delayUs, std::uint32_t intervalUs = 40'000) noexcept;
 
-  enum class Phase : std::uint8_t { kCover, kText, kReady, kSequence, kResult };
+  enum class Phase : std::uint8_t { kCover, kText, kReady, kSequence, kFollow, kResult };
   Phase phase_ = Phase::kCover;
   checks::TimedInput input_;
   esp_timer_handle_t timer_ = nullptr;
@@ -43,6 +43,7 @@ class Responsiveness {
   bool waiting_ = false;
   bool cold_ = false;
   bool pressure_ = false;
+  bool deferLayout_ = false;
   static constexpr std::size_t kHeld = 24;
   std::array<std::unique_ptr<std::uint8_t[]>, kHeld> held_;
   std::uint64_t started_ = 0;

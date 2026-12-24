@@ -493,6 +493,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which
   // drawing ahead fills with the page after.
   void DrawAhead(bool on) noexcept { drawAhead_ = on; }
+  // Compare layout during a refresh with waiting for the panel to finish.
+  // Call before Start(). Idle preparation is the same in both cases.
+  void LayoutDuringRefresh(bool on) noexcept { layoutDuringRefresh_ = on; }
   // How far the viewer imports ahead while the page shown is read: as far as
   // kImportAheadReach unless this says otherwise. Call before Start(). This is
   // for tests, most of which count what an import at the press does, which an
@@ -932,6 +935,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   Asked tourAsk_ = Asked::kNothing;  // What the tour requests once nothing is left to do ahead.
 
   bool drawAhead_ = true;
+  bool layoutDuringRefresh_ = true;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;

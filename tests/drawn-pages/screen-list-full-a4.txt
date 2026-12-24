@@ -1,0 +1,42 @@
+screen list-full --device a4 --margin 8 --size 30
+image screen-list-full-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 191, checksum 8332a715
+text 24 41 183 sans bold 30 |Two lines
+text 470 41 526 sans regular 26 |Back
+area 467 45 526 47 ink 3
+area 0 64 552 67 ink 3
+text 25 109 96 sans regular 26 |Row 0
+text 462 126 529 sans regular 26 |Value
+text 23 144 200 sans regular 26 |Its second line
+area 0 165 552 167 ink 1
+text 25 209 92 sans regular 26 |Row 1
+text 462 226 529 sans regular 26 |Value
+text 23 244 200 sans regular 26 |Its second line
+area 0 265 552 267 ink 1
+text 25 309 96 sans regular 26 |Row 2
+text 462 326 529 sans regular 26 |Value
+text 23 344 200 sans regular 26 |Its second line
+area 0 365 552 367 ink 1
+text 25 409 96 sans regular 26 |Row 3
+text 462 426 529 sans regular 26 |Value
+text 23 444 200 sans regular 26 |Its second line
+area 0 465 552 467 ink 1
+text 25 509 96 sans regular 26 |Row 4
+text 462 526 529 sans regular 26 |Value
+text 23 544 200 sans regular 26 |Its second line
+area 0 565 552 567 ink 1
+text 25 609 96 sans regular 26 |Row 5
+text 462 626 529 sans regular 26 |Value
+text 23 644 200 sans regular 26 |Its second line
+area 0 665 552 667 ink 1
+text 25 709 96 sans regular 26 |Row 6
+text 462 726 529 sans regular 26 |Value
+text 23 744 200 sans regular 26 |Its second line
+area 0 765 552 767 ink 1
+tap 276 0 552 67 back
+tap 0 67 552 167 item 0
+tap 0 167 552 267 item 1
+tap 0 267 552 367 item 2
+tap 0 367 552 467 item 3
+tap 0 467 552 567 item 4
+tap 0 567 552 667 item 5
+tap 0 667 552 767 item 6

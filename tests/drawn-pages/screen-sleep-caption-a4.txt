@@ -1,0 +1,4 @@
+screen sleep-caption --device a4 --margin 8 --size 30
+image screen-sleep-caption-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 32, checksum 489e9bca
+text 72 718 479 sans regular 26 |Asleep. Hold the power button to
+text 240 753 311 sans regular 26 |wake.

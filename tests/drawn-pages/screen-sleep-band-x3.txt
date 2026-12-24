@@ -1,0 +1,5 @@
+screen sleep-band --device x3 --margin 24 --size 22
+image screen-sleep-band-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 59, checksum 71f536ee
+text 98 47 427 serif regular 22 |Alice's Adventures in Wonderl…
+text 55 726 471 sans bold 22 |Asleep. Hold the power button to
+text 232 751 294 sans bold 22 |wake.

@@ -9,7 +9,9 @@ downloads for its tests. The script compares what bn-pages reports with what
 tests/drawn-pages/ stores for the page or the screen: a page's lines, the
 line that describes the image, with a checksum of its pixels, and every
 glyph that bn-pages places, with its position, its face and its
-character. A line that differs means that bn-pages draws the page
+character. For a screen it stores a line for each piece of text and each
+rectangle instead of the glyphs, and one for each area where a tap does
+something. A line that differs means that bn-pages draws the page
 differently. The run then reports which page differs and how, saves that
 page's image and what bn-pages printed about it in a separate folder, and
 exits with 1.
@@ -42,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,6 +59,8 @@ DIFFERING = "differing"
 LIMIT = 300
 # The most differing lines that the script shows for a page.
 MOST_SHOWN = 30
+# How many screens the script draws at once.
+AT_ONCE = 4
 
 
 @dataclass(frozen=True)
@@ -97,27 +102,49 @@ PAGES = (
 
 @dataclass(frozen=True)
 class Screen:
-    name: str  # As bn-pages names it. Its file in the baseline is named screen- and this.
+    name: str  # As bn-pages names it. Its file in the baseline is named screen-, this and the device.
     device: str
     margin: int
     size: int
     justify: str | None = None  # For a screen that shows the alignment that the reader chose.
 
 
-# The reader's screens, each on a device and at a size that the others have
-# less of. The T5 has a touch panel, so its lists have Back and a foot, and a
-# front light.
+# A device for each way that the reader's screens differ, with a margin. The
+# X4 and the X3 have a row of buttons below the page, so their screens have a
+# strip that says what each button does. The others have a touch panel, so
+# theirs have Back, a foot to tap, and buttons beside a slider. The Metalio
+# E-Ink 4's page is as narrow as the X4's, the A4's has rounded corners, and
+# the X3 has a margin wider than the space that the drawer leaves beside a row
+# with the others'. The A4 Lite is left out: its page is the A4's.
+DEVICES = (("x4", 8), ("x3", 24), ("t5", 8), ("a4", 8), ("metalio4", 8))
+
+
+def on_each(name: str, size: int, justify: str | None = None) -> tuple[Screen, ...]:
+    return tuple(Screen(name, device, margin, size, justify) for device, margin in DEVICES)
+
+
+# The reader's screens. The first ones have every part that the drawer draws,
+# in every state, on each of those devices. The others are the book viewer's
+# menu and the library, each on one device, for what they have on them.
 SCREENS = (
+    # The first page of two, a page with every kind of row in a longer list, a
+    # list that just fills its one page, and the last page of one with a row
+    # more.
+    *on_each("list-first", 30),
+    *on_each("list-middle", 30),
+    *on_each("list-full", 30),
+    *on_each("list-last", 30),
+    # Sliders, an option and a sample of text.
+    *on_each("controls", 30, "justified"),
+    *on_each("note", 38),
+    *on_each("page-lines", 30),
+    *on_each("sleep-caption", 30),
+    *on_each("sleep-band", 22),
     Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),
     Screen("menu-text", "x4", 8, 30, "justified"),
     Screen("menu-books", "t5", 8, 34),
     Screen("menu-light", "t5", 8, 30),
-    Screen("controls", "x3", 24, 26),
-    Screen("note", "x4", 8, 38),
-    Screen("page-lines", "x4", 8, 30),
-    Screen("sleep-caption", "x3", 24, 30),
-    Screen("sleep-band", "x4", 8, 22),
 )
 
 # The fonts image that bn-pages draws the pages in: the sizes of the
@@ -177,6 +204,15 @@ def heading(page: Page) -> str:
             f"--margin {page.margin} --justify {page.justify} --size {page.size}")
 
 
+def draw_screen(tools: dict[str, Path], work: Path, screen: Screen) -> tuple[str, list[str]]:
+    name = f"screen-{screen.name}-{screen.device}"
+    where = ["--device", screen.device, "--margin", str(screen.margin), "--size", str(screen.size)]
+    where += ["--justify", screen.justify] if screen.justify else []
+    said = run(work, tools["pages"], "screen", screen.name, "--fonts", "screens.bnfn", "--table", tools["table"],
+               *where, "--image", f"{name}.png", "--parts")
+    return name, [f"screen {screen.name} {' '.join(where)}", *said]
+
+
 def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
     """Each page's and each screen's lines, as bn-pages draws it now."""
     shutil.rmtree(work, ignore_errors=True)
@@ -203,13 +239,8 @@ def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
                    page.margin, "--justify", page.justify, "--size", page.size, "--image", f"{page.name}.png",
                    "--glyphs")
         drawn[page.name] = [heading(page), *said]
-    for screen in SCREENS:
-        name = f"screen-{screen.name}"
-        where = ["--device", screen.device, "--margin", str(screen.margin), "--size", str(screen.size)]
-        where += ["--justify", screen.justify] if screen.justify else []
-        said = run(work, tools["pages"], "screen", screen.name, "--fonts", "screens.bnfn", "--table", tools["table"],
-                   *where, "--image", f"{name}.png", "--glyphs")
-        drawn[name] = [f"screen {screen.name} {' '.join(where)}", *said]
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        drawn.update(pool.map(lambda screen: draw_screen(tools, work, screen), SCREENS))
     return drawn
 
 

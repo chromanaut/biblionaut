@@ -1,0 +1,26 @@
+screen list-last --device x4 --margin 8 --size 30
+image screen-list-last-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 99, checksum 79ec31b2
+text 21 35 162 sans bold 26 |Two lines
+area 0 54 480 57 ink 3
+text 22 93 82 sans regular 22 |Row 7
+text 403 108 460 sans regular 22 |Value
+text 21 123 172 sans regular 22 |Its second line
+area 0 141 480 143 ink 1
+area 0 141 480 144 ink 3
+area 0 141 3 229 ink 3
+area 477 141 480 229 ink 3
+text 22 179 82 sans regular 22 |Row 8
+text 403 194 460 sans regular 22 |Value
+text 21 209 172 sans regular 22 |Its second line
+area 0 226 480 229 ink 3
+area 0 227 480 229 ink 1
+area 0 711 480 713 ink 3
+text 22 743 136 sans regular 22 |Page 2 of 2
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 142 788 218 sans regular 22 |Choose
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

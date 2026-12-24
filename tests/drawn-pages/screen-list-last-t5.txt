@@ -1,0 +1,20 @@
+screen list-last --device t5 --margin 8 --size 30
+image screen-list-last-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 65, checksum 41290df5
+text 24 41 183 sans bold 30 |Two lines
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+area 0 65 540 68 ink 3
+area 0 65 3 167 ink 3
+area 537 65 540 167 ink 3
+text 25 109 96 sans regular 26 |Row 8
+text 450 126 517 sans regular 26 |Value
+text 23 144 200 sans regular 26 |Its second line
+area 0 164 540 167 ink 3
+area 0 165 540 167 ink 1
+area 0 877 540 879 ink 3
+text 24 930 142 sans regular 26 |‹ Previous
+text 237 930 304 sans regular 26 |2 of 2
+tap 270 0 540 67 back
+tap 0 67 540 167 item 8
+tap 0 877 270 960 previous, item 0

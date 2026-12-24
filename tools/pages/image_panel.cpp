@@ -1,15 +1,18 @@
 #include "image_panel.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -206,7 +209,21 @@ std::vector<std::uint8_t> PanelPng(const PanelImage& image) {
   return hw::EncodeFourLevelPng({.width = image.panel.width, .height = image.panel.height}, image.levels);
 }
 
-std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+namespace {
+
+// A glyph of the image that is placed on a page: its face in words, the glyph
+// itself, and the lowest character that the face draws it for, if there is one.
+struct KnownGlyph {
+  std::string face;
+  std::uint32_t size = 0;
+  draw::Glyph glyph;
+  std::optional<std::uint32_t> character;
+};
+
+// Which glyph of the image each of `glyphs` is, in order; none for whatever
+// else is placed, and for a glyph whose picture is not in the image.
+std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
+                                                  std::span<const reader::GlyphPanel::Placed> glyphs) {
   using Kind = reader::GlyphPanel::Placed::Kind;
   // Which glyph of which face each picture of the image belongs to, keyed
   // by where the picture begins in the image, which is what a placed glyph
@@ -225,63 +242,189 @@ std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<cons
       }
     }
   }
-  // The characters of the faces that the page's glyphs belong to, by glyph.
-  std::set<std::size_t> faces;
+  // The page's glyphs that have no character yet, by face, and the lowest
+  // character that each face draws each of them for. The search of a face ends
+  // once each of its glyphs has one.
+  std::map<std::size_t, std::set<std::uint32_t>> wanted;
   for (const reader::GlyphPanel::Placed& placed : glyphs) {
     if (const auto found = byPicture.find(placed.picture); placed.kind == Kind::kGlyph && found != byPicture.end()) {
-      faces.insert(found->second.face);
+      wanted[found->second.face].insert(found->second.index);
     }
   }
   std::map<std::pair<std::size_t, std::uint32_t>, std::uint32_t> characters;
-  for (const std::size_t face : faces) {
+  for (auto& [face, indices] : wanted) {
     const draw::Face one = fonts.FaceAt(face);
-    for (std::uint32_t character = 0; character <= kLastOfThePlane; ++character) {
+    for (std::uint32_t character = 0; character <= kLastOfThePlane && !indices.empty(); ++character) {
       draw::Glyph glyph;
-      if (one.Find(character, glyph)) {
-        characters.try_emplace({face, glyph.index}, character);
+      if (one.Find(character, glyph) && indices.erase(glyph.index) != 0) {
+        characters.emplace(std::pair{face, glyph.index}, character);
       }
     }
   }
-  std::vector<std::string> names;
-  names.reserve(glyphs.size());
-  for (const reader::GlyphPanel::Placed& placed : glyphs) {
-    switch (placed.kind) {
-      case Kind::kGlyph:
-        break;
-      case Kind::kStored:
-        names.emplace_back("stored");
-        continue;
-      case Kind::kOwn:
-        names.emplace_back("own");
-        continue;
-      case Kind::kInk:
-        names.push_back("ink " + std::to_string(placed.ink));
-        continue;
-      case Kind::kInvert:
-        names.emplace_back("inverted");
-        continue;
-    }
-    const auto found = byPicture.find(placed.picture);
-    if (found == byPicture.end()) {
-      names.emplace_back("no glyph of the image");
+  std::vector<std::optional<KnownGlyph>> known(glyphs.size());
+  for (std::size_t i = 0; i < glyphs.size(); ++i) {
+    const auto found = byPicture.find(glyphs[i].picture);
+    if (glyphs[i].kind != Kind::kGlyph || found == byPicture.end()) {
       continue;
     }
     const draw::Face one = fonts.FaceAt(found->second.face);
     const std::size_t role = std::to_underlying(one.Role());
     const std::size_t style = std::size_t{one.Style()} & std::size_t{kStyleBits};
-    std::string name = (role < kRoleNames.size() ? std::string(kRoleNames.at(role)) : "role " + std::to_string(role)) +
-                       " " + std::string(kStyleNames.at(style)) + " " + std::to_string(one.Size()) + " ";
+    KnownGlyph& glyph = known[i].emplace();
+    glyph.face = (role < kRoleNames.size() ? std::string(kRoleNames.at(role)) : "role " + std::to_string(role)) + " " +
+                 std::string(kStyleNames.at(style)) + " " + std::to_string(one.Size());
+    glyph.size = one.Size();
+    static_cast<void>(one.GlyphAt(found->second.index, glyph.glyph));
     if (const auto character = characters.find({found->second.face, found->second.index});
         character != characters.end()) {
+      glyph.character = character->second;
+    }
+  }
+  return known;
+}
+
+// What GlyphNames() calls something placed that is not a glyph of the image.
+std::string NameOfOther(const reader::GlyphPanel::Placed& placed) {
+  using Kind = reader::GlyphPanel::Placed::Kind;
+  switch (placed.kind) {
+    case Kind::kGlyph:
+      break;
+    case Kind::kStored:
+      return "stored";
+    case Kind::kOwn:
+      return "own";
+    case Kind::kInk:
+      return "ink " + std::to_string(placed.ink);
+    case Kind::kInvert:
+      return "inverted";
+  }
+  return "no glyph of the image";
+}
+
+// A character of the Basic Multilingual Plane in UTF-8.
+std::string Utf8(std::uint32_t character) {
+  const auto last = [](std::uint32_t bits) { return static_cast<char>(0x80U | (bits & 0x3FU)); };
+  if (character < 0x80) {
+    return {static_cast<char>(character)};
+  }
+  if (character < 0x800) {
+    return {static_cast<char>(0xC0U | (character >> 6U)), last(character)};
+  }
+  return {static_cast<char>(0xE0U | (character >> 12U)), last(character >> 6U), last(character)};
+}
+
+// A piece of text, or a rectangle, of a screen.
+struct Part {
+  std::int32_t left = 0;
+  std::int32_t top = 0;  // Of a text, its baseline, and so is `bottom`.
+  std::int32_t right = 0;
+  std::int32_t bottom = 0;
+  std::string kind;
+  bool text = false;
+  std::string words;
+  std::int32_t pen = 0;  // Where a text's next glyph would go.
+};
+
+// Adds `glyph`, placed as `placed`, to the piece of text that it continues,
+// the last of `parts`, or begins another with it.
+void AddGlyph(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed, const KnownGlyph& known) {
+  const std::int32_t pen = placed.x - known.glyph.left;
+  const std::int32_t baseline = placed.y + known.glyph.top;
+  const std::int32_t next = pen + ((known.glyph.advance + 2) / 4);
+  const std::int32_t right = placed.x + placed.width;
+  const std::string word = known.character ? Utf8(*known.character) : "[#" + std::to_string(known.glyph.index) + "]";
+  const auto size = static_cast<std::int32_t>(known.size);
+  if (!parts.empty() && parts.back().text && parts.back().kind == known.face && parts.back().top == baseline) {
+    Part& last = parts.back();
+    const std::int32_t gap = pen - last.pen;
+    if (gap > -size / 2 && gap <= size) {
+      last.words += (gap > size / 8 ? " " : "") + word;
+      last.right = std::max(last.right, right);
+      last.pen = next;
+      return;
+    }
+  }
+  parts.push_back({.left = placed.x,
+                   .top = baseline,
+                   .right = right,
+                   .bottom = baseline,
+                   .kind = known.face,
+                   .text = true,
+                   .words = word,
+                   .pen = next});
+}
+
+// Adds a piece of a rectangle, and joins it to the pieces before it that it
+// makes a larger rectangle with.
+void AddArea(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed) {
+  parts.push_back({.left = placed.x,
+                   .top = placed.y,
+                   .right = placed.x + placed.width,
+                   .bottom = placed.y + placed.height,
+                   .kind = NameOfOther(placed),
+                   .words = {}});
+  while (parts.size() > 1) {
+    Part& one = parts[parts.size() - 2];
+    const Part& other = parts.back();
+    const bool beside = one.top == other.top && one.bottom == other.bottom && one.right == other.left;
+    const bool below = one.left == other.left && one.right == other.right && one.bottom == other.top;
+    if (one.text || one.kind != other.kind || (!beside && !below)) {
+      return;
+    }
+    one.right = other.right;
+    one.bottom = other.bottom;
+    parts.pop_back();
+  }
+}
+
+}  // namespace
+
+std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+  const std::vector<std::optional<KnownGlyph>> known = FindGlyphs(fonts, glyphs);
+  std::vector<std::string> names;
+  names.reserve(glyphs.size());
+  for (std::size_t i = 0; i < glyphs.size(); ++i) {
+    const std::optional<KnownGlyph>& one = known[i];
+    if (!one) {
+      names.push_back(NameOfOther(glyphs[i]));
+      continue;
+    }
+    std::string name = one->face + " ";
+    if (one->character) {
       std::array<char, kCharacterBytes> number{};
-      std::snprintf(number.data(), number.size(), "U+%04X", static_cast<unsigned>(character->second));
+      std::snprintf(number.data(), number.size(), "U+%04X", static_cast<unsigned>(*one->character));
       name += number.data();
     } else {
-      name += "#" + std::to_string(found->second.index);
+      name += "#" + std::to_string(one->glyph.index);
     }
     names.push_back(std::move(name));
   }
   return names;
+}
+
+std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+  const std::vector<std::optional<KnownGlyph>> known = FindGlyphs(fonts, glyphs);
+  std::vector<Part> parts;
+  for (std::size_t i = 0; i < glyphs.size(); ++i) {
+    if (const std::optional<KnownGlyph>& one = known[i]; one) {
+      AddGlyph(parts, glyphs[i], *one);
+    } else {
+      AddArea(parts, glyphs[i]);
+    }
+  }
+  std::ranges::stable_sort(parts, [](const Part& one, const Part& other) {
+    return std::tie(one.top, one.left, one.bottom, one.right) <
+           std::tie(other.top, other.left, other.bottom, other.right);
+  });
+  std::vector<std::string> lines;
+  lines.reserve(parts.size());
+  for (const Part& part : parts) {
+    std::string line = (part.text ? "text " : "area ") + std::to_string(part.left) + " " + std::to_string(part.top) +
+                       " " + std::to_string(part.right) + " ";
+    line += part.text ? part.kind + " |" + part.words : std::to_string(part.bottom) + " " + part.kind;
+    lines.push_back(std::move(line));
+  }
+  return lines;
 }
 
 }  // namespace bn::tools

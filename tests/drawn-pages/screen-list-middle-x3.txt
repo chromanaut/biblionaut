@@ -1,0 +1,43 @@
+screen list-middle --device x3 --margin 24 --size 30
+image screen-list-middle-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 312, checksum 5988d6d8
+text 24 41 473 sans bold 30 |Every kind of row that a…
+area 0 64 528 67 ink 3
+text 24 103 121 sans regular 22 |Two lines
+text 447 118 504 sans regular 22 |Value
+text 24 133 142 sans regular 22 |The second
+area 0 151 528 153 ink 1
+area 0 151 528 154 ink 3
+area 0 151 3 239 ink 3
+area 525 151 528 239 ink 3
+text 24 189 438 sans regular 22 |Two lines, and both of them too long f…
+text 460 204 504 sans regular 22 |42%
+text 25 219 436 sans italic 22 |The second, in italics, runs as far as th…
+area 0 236 528 239 ink 3
+area 0 237 528 239 ink 1
+text 26 290 265 sans regular 22 |Room for a second line
+text 459 290 504 sans regular 22 |New
+area 0 323 528 325 ink 1
+text 25 355 427 sans bold 22 |In force, too long to fit befo…
+text 447 361 504 sans regular 22 |Value
+area 0 379 528 381 ink 1
+text 24 417 500 sans regular 22 |Too long to ﬁt in a row that has no value at i…
+area 0 435 528 437 ink 1
+text 41 473 170 sans regular 22 |Nested once
+text 447 473 504 sans regular 22 |Value
+area 0 491 528 493 ink 1
+text 101 529 254 sans regular 22 |Nested deeper
+area 0 547 528 549 ink 1
+text 26 585 106 sans regular 22 |Plain 18
+area 0 603 528 605 ink 1
+text 26 641 106 sans regular 22 |Plain 19
+area 0 659 528 661 ink 1
+area 0 703 528 705 ink 3
+text 26 735 141 sans regular 22 |Page 2 of 4
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 160 780 236 sans regular 22 |Choose
+text 298 780 362 sans regular 22 |‹ Page
+text 432 780 494 sans regular 22 |Page ›

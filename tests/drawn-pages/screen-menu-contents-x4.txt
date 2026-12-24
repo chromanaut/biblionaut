@@ -1,0 +1,32 @@
+screen menu-contents --device x4 --margin 8 --size 30
+image screen-menu-contents-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 181, checksum 13090698
+text 21 35 146 sans bold 26 |Contents
+area 0 54 480 57 ink 3
+text 22 93 130 sans regular 22 |Etymology
+area 0 111 480 113 ink 1
+text 22 149 456 sans regular 22 |Extracts (Supplied by a Sub-Sub-Librarian)
+area 0 167 480 169 ink 1
+text 20 205 113 sans regular 22 |Volume I
+area 0 223 480 225 ink 1
+text 37 261 127 sans regular 22 |Part One
+area 0 279 480 281 ink 1
+area 0 279 480 282 ink 3
+area 0 279 3 337 ink 3
+area 477 279 480 337 ink 3
+text 51 311 296 sans bold 22 |Chapter 1. Loomings
+area 0 334 480 337 ink 3
+area 0 335 480 337 ink 1
+text 51 373 457 sans regular 22 |Chapter 2. The Carpet-Bag, and how i…
+area 0 391 480 393 ink 1
+text 95 429 165 sans regular 22 |A Note
+area 0 447 480 449 ink 1
+text 95 485 296 sans regular 22 |A Note on the Note
+area 0 503 480 505 ink 1
+text 22 541 110 sans regular 22 |Epilogue
+area 0 559 480 561 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 165 788 194 sans regular 22 |Go

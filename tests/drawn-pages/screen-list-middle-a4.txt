@@ -1,0 +1,45 @@
+screen list-middle --device a4 --margin 8 --size 30
+image screen-list-middle-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 264, checksum 25733776
+text 23 41 418 sans bold 30 |Every kind of row tha…
+text 470 41 526 sans regular 26 |Back
+area 467 45 526 47 ink 3
+area 0 64 552 67 ink 3
+text 23 109 137 sans regular 26 |Two lines
+text 462 126 529 sans regular 26 |Value
+text 23 144 162 sans regular 26 |The second
+area 0 165 552 167 ink 1
+area 0 165 552 168 ink 3
+area 0 165 3 267 ink 3
+area 549 165 552 267 ink 3
+text 23 209 461 sans regular 26 |Two lines, and both of them too lo…
+text 479 226 529 sans regular 26 |42%
+text 24 244 440 sans italic 26 |The second, in italics, runs as far…
+area 0 264 552 267 ink 3
+area 0 265 552 267 ink 1
+text 25 326 305 sans regular 26 |Room for a second line
+text 476 326 529 sans regular 26 |New
+area 0 365 552 367 ink 1
+text 24 402 438 sans bold 26 |In force, too long to fit…
+text 462 409 529 sans regular 26 |Value
+area 0 430 552 432 ink 1
+text 23 474 515 sans regular 26 |Too long to ﬁt in a row that has no valu…
+area 0 495 552 497 ink 1
+text 42 539 193 sans regular 26 |Nested once
+text 462 539 529 sans regular 26 |Value
+area 0 560 552 562 ink 1
+text 110 604 291 sans regular 26 |Nested deeper
+area 0 625 552 627 ink 1
+area 0 685 552 687 ink 3
+text 24 738 142 sans regular 26 |‹ Previous
+text 243 738 310 sans regular 26 |2 of 5
+text 459 738 529 sans regular 26 |Next ›
+tap 276 0 552 67 back
+tap 0 67 552 167 item 9
+tap 0 167 552 267 item 10
+tap 0 267 552 367 item 11
+tap 0 367 552 432 item 12
+tap 0 432 552 497 item 13
+tap 0 497 552 562 item 14
+tap 0 562 552 627 item 15
+tap 0 685 276 768 previous, item 0
+tap 276 685 552 768 next, item 16

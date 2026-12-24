@@ -1,0 +1,3 @@
+screen sleep-caption --device metalio4 --margin 8 --size 30
+image screen-sleep-caption-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 32, checksum 56dfa355
+text 34 786 445 sans regular 22 |Asleep. Hold the power button to wake.

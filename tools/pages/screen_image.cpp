@@ -1,5 +1,6 @@
 #include "screen_image.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -7,9 +8,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/haptics.h"
+#include "core/input.h"
 #include "core/light.h"
 #include "draw/font.h"
 #include "layout/line_breaker.h"
@@ -19,6 +22,7 @@
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_viewer.h"
+#include "reader/controls.h"
 #include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/library_index.h"
@@ -26,6 +30,8 @@
 #include "reader/listed_book.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/row_spots.h"
+#include "reader/screen_text.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::tools {
@@ -135,6 +141,79 @@ struct Drawing {
   const ScreenSource& source;
   ImageDesk& desk;
   MenuDrawer& drawer;
+  std::vector<TapArea>& taps;
+};
+
+// Lists in `taps` what `does`, a function of a place on the page, returns for
+// each place where it returns something, as rectangles in which the answer is
+// the same. So the areas are what a finger finds, however the drawer keeps
+// them.
+template <typename Does>
+void FindTaps(const Drawing& drawing, Does does) {
+  const std::int32_t width = drawing.desk.Glyphs().PageWidth();
+  const std::int32_t height = drawing.desk.Glyphs().PageHeight();
+  std::vector<TapArea> open;  // The areas that reach the row above.
+  for (std::int32_t y = 0; y < height; ++y) {
+    std::vector<TapArea> row;
+    for (std::int32_t x = 0; x < width; ++x) {
+      std::string here = does(x, y);
+      if (!row.empty() && row.back().right == x && row.back().does == here) {
+        row.back().right = x + 1;
+      } else if (!here.empty()) {
+        row.push_back({.left = x, .top = y, .right = x + 1, .bottom = y + 1, .does = std::move(here)});
+      }
+    }
+    const bool same = std::ranges::equal(row, open, [](const TapArea& one, const TapArea& other) {
+      return one.left == other.left && one.right == other.right && one.does == other.does;
+    });
+    if (!same) {
+      drawing.taps.insert(drawing.taps.end(), open.begin(), open.end());
+      open = std::move(row);
+    }
+    for (TapArea& area : open) {
+      area.bottom = y + 1;
+    }
+  }
+  drawing.taps.insert(drawing.taps.end(), open.begin(), open.end());
+}
+
+// The page of `menu`'s list that holds the mark, drawn as `frame` states.
+void DrawList(const Drawing& drawing, const reader::Menu& menu, const MenuDrawer::Frame& frame) {
+  const MenuDrawer::Spots spots = drawing.drawer.Draw(menu, drawing.desk.Glyphs(), drawing.source.margin, frame);
+  if (!drawing.source.touch) {
+    return;
+  }
+  FindTaps(drawing, [&spots](std::int32_t x, std::int32_t y) -> std::string {
+    const reader::MenuTap tap = spots.At(x, y);
+    switch (tap.kind) {
+      case reader::MenuTap::Kind::kNothing:
+        break;
+      case reader::MenuTap::Kind::kItem:
+        return "item " + std::to_string(tap.index);
+      case reader::MenuTap::Kind::kBack:
+        return "back";
+      case reader::MenuTap::Kind::kEarlier:
+        return "previous, item " + std::to_string(tap.index);
+      case reader::MenuTap::Kind::kLater:
+        return "next, item " + std::to_string(tap.index);
+    }
+    return {};
+  });
+}
+
+// What lays out a sample of a book's text as a page has it.
+class SampleSetter {
+ public:
+  explicit SampleSetter(layout::Hyphenator* hyphenator) : hyphenator_(hyphenator) {}
+  reader::ScreenText::PageSetter Page() { return {.setter = &setter_, .hyphenator = hyphenator_}; }
+
+ private:
+  layout::Hyphenator* hyphenator_;
+  std::vector<layout::LineBreaker::Node> nodes_ =
+      std::vector<layout::LineBreaker::Node>(layout::LineBreaker::kUsualNodes);
+  std::vector<layout::ParagraphSetter::Record> records_ =
+      std::vector<layout::ParagraphSetter::Record>(layout::ParagraphSetter::kUsualRecords);
+  layout::ParagraphSetter setter_{nodes_, records_};
 };
 
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
@@ -159,11 +238,8 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
   if (drawing.source.touch) {
     menu.NoteTouch();  // After the presses, which show the mark.
   }
-  std::vector<layout::LineBreaker::Node> nodes(layout::LineBreaker::kUsualNodes);
-  std::vector<layout::ParagraphSetter::Record> records(layout::ParagraphSetter::kUsualRecords);
-  layout::ParagraphSetter setter(nodes, records);
-  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin,
-            {.setter = &setter, .hyphenator = drawing.source.hyphenator});
+  SampleSetter setter(drawing.source.hyphenator);
+  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
 // The menu's top list.
@@ -211,9 +287,155 @@ void DrawBooks(const Drawing& drawing) {
   list.UseRows(0, rows);
   reader::Menu menu(list);
   menu.Open(0);
-  static_cast<void>(drawing.drawer.Draw(
-      menu, drawing.desk.Glyphs(), drawing.source.margin,
-      {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch}));
+  DrawList(drawing, menu,
+           {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch});
+}
+
+// A row of the list below.
+struct ListRow {
+  reader::MenuItem item;
+  std::string_view label;
+  std::string_view second = "";
+  std::string_view value = "";
+  std::size_t indent = 0;
+  bool italic = false;
+};
+constexpr reader::MenuItem kOneLine{};
+constexpr reader::MenuItem kTwoLines{.second = true};
+constexpr reader::MenuItem kInForce{.kind = reader::MenuItem::Kind::kOption, .current = true};
+// Everything that a row can have: a value; a second line, upright and italic;
+// room for a second line without one; texts too long for their room, with and
+// without a value beside them; the option in force, in bold; and nesting, one
+// level and deeper than the drawer indents. Together they fit on a page of each
+// device that the desktop simulates.
+constexpr std::array<ListRow, 7> kEveryRow = {
+    ListRow{.item = kTwoLines, .label = "Two lines", .second = "The second", .value = "Value"},
+    ListRow{.item = kTwoLines,
+            .label = "Two lines, and both of them too long for the row",
+            .second = "The second, in italics, runs as far as the value beside it",
+            .value = "42%",
+            .italic = true},
+    ListRow{.item = kTwoLines, .label = "Room for a second line", .value = "New"},
+    ListRow{.item = kInForce, .label = "In force, too long to fit before its value", .value = "Value"},
+    ListRow{.item = kOneLine, .label = "Too long to fit in a row that has no value at its right"},
+    ListRow{.item = kOneLine, .label = "Nested once", .value = "Value", .indent = 1},
+    ListRow{.item = kOneLine, .label = "Nested deeper", .indent = MenuDrawer::kMostIndent + 1}};
+
+// A list with a title too long for its bar and the rows of kEveryRow, with
+// rows that have only a label before and after them.
+class EveryRow final : public reader::MenuSource {
+ public:
+  // `before` plain rows come first, and `after` last.
+  EveryRow(std::size_t before, std::size_t after) : before_(before), after_(after) {}
+
+  std::string MenuTitle(std::uint16_t /*list*/) const override {
+    return "Every kind of row that a list of the reader can have";
+  }
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return before_ + kEveryRow.size() + after_; }
+  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return index < before_ || index >= before_ + kEveryRow.size() ? reader::MenuItem{}
+                                                                  : kEveryRow[index - before_].item;
+  }
+  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+    if (index < before_ || index >= before_ + kEveryRow.size()) {
+      return {.label = "Plain " + std::to_string(index)};
+    }
+    const ListRow& row = kEveryRow[index - before_];
+    return {.label = std::string(row.label),
+            .second = std::string(row.second),
+            .value = std::string(row.value),
+            .indent = row.indent,
+            .secondItalic = row.italic};
+  }
+  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
+    return reader::MenuAfter::kStay;
+  }
+
+ private:
+  std::size_t before_;
+  std::size_t after_;
+};
+
+// A list of `count` rows of two lines with a value, as the library's are.
+class TwoLineRows final : public reader::MenuSource {
+ public:
+  explicit TwoLineRows(std::size_t count) : count_(count) {}
+
+  std::string MenuTitle(std::uint16_t /*list*/) const override { return "Two lines"; }
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
+  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return kTwoLines; }
+  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return {.label = "Row " + std::to_string(index), .second = "Its second line", .value = "Value"};
+  }
+  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
+    return reader::MenuAfter::kStay;
+  }
+
+ private:
+  std::size_t count_;
+};
+
+// What a list has around its rows, with the mark on a touch screen too, as
+// after a press.
+MenuDrawer::Frame MarkedFrame(const Drawing& drawing) {
+  return {.touch = drawing.source.touch, .hints = drawing.source.buttonRow};
+}
+
+// The room for a list's rows.
+reader::MenuRoom RoomFor(const Drawing& drawing) {
+  return drawing.drawer.ListRoom(drawing.desk.Glyphs(), drawing.source.margin, MarkedFrame(drawing));
+}
+
+// Draws the page of `list` that holds its item `mark`, in `frame`.
+void DrawPageWith(const Drawing& drawing, reader::MenuSource& list, std::size_t mark, const MenuDrawer::Frame& frame) {
+  reader::Menu menu(list);
+  menu.Open(0);
+  menu.MarkAt(mark);
+  DrawList(drawing, menu, frame);
+}
+
+// How many plain rows fill the first page of the list EveryRow, however tall
+// the panel is, so that the other rows begin its second page.
+std::size_t PlainRowsOnAPage(const reader::MenuRoom& room) { return static_cast<std::size_t>(room.footed / room.row); }
+
+// The first page of two, with its first row marked, in a list with no screen to
+// go back to.
+void DrawListFirst(const Drawing& drawing) {
+  EveryRow list(PlainRowsOnAPage(RoomFor(drawing)), 0);
+  MenuDrawer::Frame frame = MarkedFrame(drawing);
+  frame.back = false;
+  DrawPageWith(drawing, list, 0, frame);
+}
+
+// The page after it, with every kind of row, and one of two lines marked, in a
+// list with as many more rows as a page can have, so that a third page follows.
+void DrawListMiddle(const Drawing& drawing) {
+  const reader::MenuRoom room = RoomFor(drawing);
+  const std::size_t before = PlainRowsOnAPage(room);
+  EveryRow list(before, room.most);
+  DrawPageWith(drawing, list, before + 1, MarkedFrame(drawing));
+}
+
+// How many rows of two lines fill a page that has no foot.
+std::size_t RowsOnAFullPage(const reader::MenuRoom& room) {
+  return static_cast<std::size_t>(room.whole / (room.row + room.second));
+}
+
+// A list that fills its one page, down to the panel's lower corners, with no
+// mark.
+void DrawListFull(const Drawing& drawing) {
+  TwoLineRows list(RowsOnAFullPage(RoomFor(drawing)));
+  MenuDrawer::Frame frame = MarkedFrame(drawing);
+  frame.mark = false;
+  DrawPageWith(drawing, list, 0, frame);
+}
+
+// The second and last page of a list with one row more than that, which so has
+// a foot, with the last row marked.
+void DrawListLast(const Drawing& drawing) {
+  const std::size_t last = RowsOnAFullPage(RoomFor(drawing));
+  TwoLineRows list(last + 1);
+  DrawPageWith(drawing, list, last, MarkedFrame(drawing));
 }
 
 // Light follows Contents, Text and Sleep screen.
@@ -222,16 +444,62 @@ void DrawLight(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// A page of three sliders, at their least, between and at their most, with
-// the second marked.
+// What a finger that lands at `x` across and `y` down does on a page of
+// `controls` that the drawer drew at `spots`: goes back, takes hold of a
+// slider, or changes a control, with "nothing" for a step button of a slider
+// that is already at that end.
+std::string LandingOn(std::span<const reader::Control> controls, const reader::RowSpots& spots, std::int32_t x,
+                      std::int32_t y) {
+  std::array<reader::Control, reader::ControlPage::kMostControls> held{};
+  std::ranges::copy(controls, held.begin());
+  reader::ControlPage page(std::span<reader::Control>(held).first(controls.size()));
+  if (page.Finger({.kind = core::InputEventKind::kTouch}, x, y, spots) == reader::ControlPage::Result::kLeft) {
+    return "back";
+  }
+  const std::optional<std::size_t> row = spots.RowAt(y);
+  if (!row || *row >= controls.size()) {
+    return {};
+  }
+  const std::string name = "row " + std::to_string(*row);
+  if (page.Held()) {
+    return name + " slides";
+  }
+  const reader::Control& before = controls[*row];
+  const reader::Control& after = held[*row];
+  if (before.kind == reader::Control::Kind::kOption) {
+    return name + " next choice";
+  }
+  return name + (after.value < before.value ? " less" : after.value > before.value ? " more" : " nothing");
+}
+
+// A page of three sliders, at their least, between and at their most, the
+// second of them marked and with a second line; an option; and a sample of
+// text in the room below them.
 void DrawControls(const Drawing& drawing) {
-  constexpr std::array<MenuDrawer::Row, 3> kRows = {
-      MenuDrawer::Row{.label = "Light", .value = "0", .control = reader::Control{.value = 0, .most = 100, .step = 5}},
-      MenuDrawer::Row{.label = "Warmth", .value = "3", .control = reader::Control{.value = 3, .most = 10, .step = 1}},
-      MenuDrawer::Row{.label = "Contrast", .value = "4", .control = reader::Control{.value = 4, .most = 4, .step = 1}}};
-  static_cast<void>(drawing.drawer.DrawRows("Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
-                                            {.touch = drawing.source.touch, .hints = drawing.source.buttonRow},
-                                            MenuDrawer::kControlHints));
+  constexpr std::array<reader::Control, 4> kControls = {
+      reader::Control{.value = 0, .most = 100, .step = 5}, reader::Control{.value = 3, .most = 10, .step = 1},
+      reader::Control{.value = 4, .most = 4, .step = 1},
+      reader::Control{.value = 1, .most = 2, .kind = reader::Control::Kind::kOption}};
+  constexpr std::array<MenuDrawer::Row, 4> kRows = {
+      MenuDrawer::Row{.label = "Light", .value = "0", .control = kControls[0]},
+      MenuDrawer::Row{.label = "Warmth", .second = "From cool to warm", .value = "3", .control = kControls[1]},
+      MenuDrawer::Row{.label = "Contrast", .value = "4", .control = kControls[2]},
+      MenuDrawer::Row{.label = "Typeface", .value = "Sans", .control = kControls[3]}};
+  constexpr std::string_view kSample =
+      "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a "
+      "wife. However little known the feelings or views of such a man may be on his first entering a neighborhood, "
+      "this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful "
+      "property "
+      "of some one or other of their daughters.";
+  SampleSetter setter(drawing.source.hyphenator);
+  const reader::RowSpots spots = drawing.drawer.DrawRows(
+      "Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
+      {.touch = drawing.source.touch, .hints = drawing.source.buttonRow}, MenuDrawer::kControlHints,
+      {.text = kSample, .page = setter.Page(), .margin = drawing.source.margin});
+  if (drawing.source.touch) {
+    FindTaps(drawing,
+             [&kControls, &spots](std::int32_t x, std::int32_t y) { return LandingOn(kControls, spots, x, y); });
+  }
 }
 
 // A note whose title and whose text both take more than a line.
@@ -273,11 +541,15 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 10> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 14> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
+                                             Screen{.name = "list-first", .draw = DrawListFirst},
+                                             Screen{.name = "list-middle", .draw = DrawListMiddle},
+                                             Screen{.name = "list-full", .draw = DrawListFull},
+                                             Screen{.name = "list-last", .draw = DrawListLast},
                                              Screen{.name = "controls", .draw = DrawControls},
                                              Screen{.name = "note", .draw = DrawNote},
                                              Screen{.name = "page-lines", .draw = DrawPageLines},
@@ -287,7 +559,7 @@ constexpr std::array<Screen, 10> kScreens = {Screen{.name = "menu", .draw = Draw
 }  // namespace
 
 bool DrawScreen(const std::string& name, const ScreenSource& source, const ImagePanel& panel, PanelImage& image,
-                std::string& error) {
+                std::vector<TapArea>& taps, std::string& error) {
   for (const Screen& screen : kScreens) {
     if (screen.name != name) {
       continue;
@@ -302,7 +574,7 @@ bool DrawScreen(const std::string& name, const ScreenSource& source, const Image
       return false;
     }
     MenuDrawer drawer(source.setting, source.measure);
-    screen.draw({.source = source, .desk = desk, .drawer = drawer});
+    screen.draw({.source = source, .desk = desk, .drawer = drawer, .taps = taps});
     return desk.Show(image, error);
   }
   error = "there is no screen named " + name + "; the screens are";

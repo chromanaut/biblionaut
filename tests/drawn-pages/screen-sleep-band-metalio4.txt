@@ -1,0 +1,5 @@
+screen sleep-band --device metalio4 --margin 8 --size 22
+image screen-sleep-band-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 58, checksum eb98bed5
+text 79 31 398 serif regular 22 |Alice's Adventures in Wonder…
+text 31 750 447 sans bold 22 |Asleep. Hold the power button to
+text 208 775 270 sans bold 22 |wake.

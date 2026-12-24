@@ -183,5 +183,6 @@ It also taps items, Back and the foot, and taps on nothing, on items the list no
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
 It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that an option has no track, that a row that would not fit on the page is left out, and that a sample has as many lines as fit below the rows.
+It checks that a note has as many lines as fit on the page, and how far above its text a band cuts the page under it.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).
-`e2e.DrawnPages` draws the book viewer's lists, a page of controls, a note and the rest, and compares every glyph and the pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).
+`e2e.DrawnPages` draws everything that the drawer draws, in every state, on five devices' panels, and the book viewer's lists on one, and compares the pixels, the place of each piece of text and rectangle, and the areas that a tap acts on with a baseline ([Drawn pages and screens](drawn-pages.md)).

@@ -1,0 +1,45 @@
+screen list-first --device metalio4 --margin 8 --size 30
+image screen-list-first-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 129, checksum e5b5c1bb
+text 20 35 451 sans bold 26 |Every kind of row that a l…
+area 0 54 480 57 ink 3
+area 0 55 480 58 ink 3
+area 0 55 3 113 ink 3
+area 477 55 480 113 ink 3
+text 22 93 89 sans regular 22 |Plain 0
+area 0 110 480 113 ink 3
+area 0 111 480 113 ink 1
+text 22 149 85 sans regular 22 |Plain 1
+area 0 167 480 169 ink 1
+text 22 205 89 sans regular 22 |Plain 2
+area 0 223 480 225 ink 1
+text 22 261 89 sans regular 22 |Plain 3
+area 0 279 480 281 ink 1
+text 22 317 90 sans regular 22 |Plain 4
+area 0 335 480 337 ink 1
+text 22 373 89 sans regular 22 |Plain 5
+area 0 391 480 393 ink 1
+text 22 429 89 sans regular 22 |Plain 6
+area 0 447 480 449 ink 1
+text 22 485 89 sans regular 22 |Plain 7
+area 0 503 480 505 ink 1
+text 22 541 89 sans regular 22 |Plain 8
+area 0 559 480 561 ink 1
+text 22 597 89 sans regular 22 |Plain 9
+area 0 615 480 617 ink 1
+text 22 653 102 sans regular 22 |Plain 10
+area 0 671 480 673 ink 1
+area 0 728 480 730 ink 3
+text 213 774 269 sans regular 22 |1 of 2
+text 401 774 460 sans regular 22 |Next ›
+tap 0 57 480 113 item 0
+tap 0 113 480 169 item 1
+tap 0 169 480 225 item 2
+tap 0 225 480 281 item 3
+tap 0 281 480 337 item 4
+tap 0 337 480 393 item 5
+tap 0 393 480 449 item 6
+tap 0 449 480 505 item 7
+tap 0 505 480 561 item 8
+tap 0 561 480 617 item 9
+tap 0 617 480 673 item 10
+tap 240 728 480 800 next, item 11

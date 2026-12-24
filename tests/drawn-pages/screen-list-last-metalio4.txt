@@ -1,0 +1,25 @@
+screen list-last --device metalio4 --margin 8 --size 30
+image screen-list-last-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 84, checksum fbd36fc6
+text 21 35 162 sans bold 26 |Two lines
+text 413 35 460 sans regular 22 |Back
+area 411 39 460 41 ink 3
+area 0 54 480 57 ink 3
+text 22 93 82 sans regular 22 |Row 7
+text 403 108 460 sans regular 22 |Value
+text 21 123 172 sans regular 22 |Its second line
+area 0 141 480 143 ink 1
+area 0 141 480 144 ink 3
+area 0 141 3 229 ink 3
+area 477 141 480 229 ink 3
+text 22 179 82 sans regular 22 |Row 8
+text 403 194 460 sans regular 22 |Value
+text 21 209 172 sans regular 22 |Its second line
+area 0 226 480 229 ink 3
+area 0 227 480 229 ink 1
+area 0 728 480 730 ink 3
+text 20 774 121 sans regular 22 |‹ Previous
+text 212 774 269 sans regular 22 |2 of 2
+tap 240 0 480 57 back
+tap 0 57 480 143 item 7
+tap 0 143 480 229 item 8
+tap 0 728 240 800 previous, item 0

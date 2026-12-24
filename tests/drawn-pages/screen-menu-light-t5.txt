@@ -1,0 +1,23 @@
+screen menu-light --device t5 --margin 8 --size 30
+image screen-menu-light-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 43, checksum e8ed5463
+text 23 41 112 sans bold 30 |Light
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 26 109 155 sans regular 26 |Brightness
+text 489 109 517 sans regular 26 |40
+area 23 121 69 123 ink 3
+area 23 121 25 156 ink 3
+area 67 121 69 156 ink 3
+area 471 121 517 123 ink 3
+area 471 121 473 156 ink 3
+area 515 121 517 156 ink 3
+area 226 127 242 150 ink 3
+area 492 130 496 146 ink 3
+area 86 135 234 141 ink 3
+area 38 136 54 140 ink 3
+area 486 136 502 140 ink 3
+area 86 137 454 139 ink 3
+area 23 154 69 156 ink 3
+area 471 154 517 156 ink 3
+area 0 164 540 166 ink 1

@@ -1,0 +1,54 @@
+screen list-middle --device metalio4 --margin 8 --size 30
+image screen-list-middle-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 283, checksum 95e8e20c
+text 20 35 371 sans bold 26 |Every kind of row tha…
+text 413 35 460 sans regular 22 |Back
+area 411 39 460 41 ink 3
+area 0 54 480 57 ink 3
+text 20 93 117 sans regular 22 |Two lines
+text 403 108 460 sans regular 22 |Value
+text 20 123 138 sans regular 22 |The second
+area 0 141 480 143 ink 1
+area 0 141 480 144 ink 3
+area 0 141 3 229 ink 3
+area 477 141 480 229 ink 3
+text 20 179 394 sans regular 22 |Two lines, and both of them too lo…
+text 416 194 460 sans regular 22 |42%
+text 21 209 395 sans italic 22 |The second, in italics, runs as far a…
+area 0 226 480 229 ink 3
+area 0 227 480 229 ink 1
+text 22 280 261 sans regular 22 |Room for a second line
+text 415 280 460 sans regular 22 |New
+area 0 313 480 315 ink 1
+text 21 345 384 sans bold 22 |In force, too long to fit b…
+text 403 351 460 sans regular 22 |Value
+area 0 369 480 371 ink 1
+text 20 407 457 sans regular 22 |Too long to ﬁt in a row that has no value…
+area 0 425 480 427 ink 1
+text 37 463 166 sans regular 22 |Nested once
+text 403 463 460 sans regular 22 |Value
+area 0 481 480 483 ink 1
+text 97 519 250 sans regular 22 |Nested deeper
+area 0 537 480 539 ink 1
+text 22 575 102 sans regular 22 |Plain 18
+area 0 593 480 595 ink 1
+text 22 631 102 sans regular 22 |Plain 19
+area 0 649 480 651 ink 1
+text 22 687 102 sans regular 22 |Plain 20
+area 0 705 480 707 ink 1
+area 0 728 480 730 ink 3
+text 20 774 121 sans regular 22 |‹ Previous
+text 211 774 269 sans regular 22 |2 of 4
+text 401 774 460 sans regular 22 |Next ›
+tap 240 0 480 57 back
+tap 0 57 480 143 item 11
+tap 0 143 480 229 item 12
+tap 0 229 480 315 item 13
+tap 0 315 480 371 item 14
+tap 0 371 480 427 item 15
+tap 0 427 480 483 item 16
+tap 0 483 480 539 item 17
+tap 0 539 480 595 item 18
+tap 0 595 480 651 item 19
+tap 0 651 480 707 item 20
+tap 0 728 240 800 previous, item 0
+tap 240 728 480 800 next, item 21

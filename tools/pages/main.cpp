@@ -209,6 +209,8 @@ void PrintUsage(const char* program) {
                "                      reader's), at most a quarter of the panel's narrower side\n"
                "  --glyphs            print each glyph placed: its position and size, its face\n"
                "                      and its character\n"
+               "  --parts             with screen, print each piece of text and each rectangle\n"
+               "                      placed, and each area where a tap does something\n"
                "\n"
                "The tool prints a page as a line with the chapter, where the page begins and\n"
                "ends (a block and a character in it, or \"end\"), how many lines the page has, how\n"
@@ -272,6 +274,7 @@ struct Options {
   std::string device = "x4";
   std::uint16_t margin = kReaderMargin;
   bool glyphs = false;
+  bool parts = false;
   std::string storePath;         // For glyphs: the file of a glyph store's flash,
   std::uint32_t storeKb = 2048;  // and its size if the tool makes it.
   bn::tools::ImagePanel panel;
@@ -369,6 +372,8 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.margin = static_cast<std::uint16_t>(number);
     } else if (argument == "--glyphs") {
       options.glyphs = true;
+    } else if (argument == "--parts") {
+      options.parts = true;
     } else if (argument == "--store" && hasValue) {
       options.storePath = arguments[++i];
     } else if (argument == "--store-kb" && hasValue && Number(arguments[++i], 16384, number) && number != 0) {
@@ -753,8 +758,9 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
                                        .haptics = options.haptics,
                                        .buttonRow = options.buttonRow};
   bn::tools::PanelImage image;
+  std::vector<bn::tools::TapArea> taps;
   std::string error;
-  if (!bn::tools::DrawScreen(name, source, options.panel, image, error)) {
+  if (!bn::tools::DrawScreen(name, source, options.panel, image, taps, error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
   }
@@ -763,6 +769,15 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
   }
   PrintImage(options, image, "");
   PrintGlyphs(options, setting.Fonts(), image);
+  if (options.parts) {
+    for (const std::string& part : bn::tools::PlacedParts(setting.Fonts(), image.glyphs)) {
+      std::printf("%s\n", part.c_str());
+    }
+    for (const bn::tools::TapArea& tap : taps) {
+      std::printf("tap %d %d %d %d %s\n", static_cast<int>(tap.left), static_cast<int>(tap.top),
+                  static_cast<int>(tap.right), static_cast<int>(tap.bottom), tap.does.c_str());
+    }
+  }
   return 0;
 }
 

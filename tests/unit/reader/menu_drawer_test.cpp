@@ -256,6 +256,18 @@ TEST(MenuDrawer, LeavesTheBatteryOutOfThePageUnderABandAndKeepsTheBooksTitle) {
   EXPECT_EQ(fixture.TextBetween(400, 600).size(), 6U);
 }
 
+TEST(MenuDrawer, CutsThePageUnderABandHalfALineAboveItsText) {
+  Fixture fixture;
+  fixture.panel.Clear();
+  fixture.panel.PlaceInk({.left = 0, .top = 400, .width = 4, .height = 200});
+  fixture.drawer.DrawBand("asleep", fixture.panel, Fixture::kMargin);
+  // The band's one line begins at 566, a line and the margin above the page's
+  // end.
+  EXPECT_EQ(fixture.TextBetween(566, 590).size(), 6U);
+  EXPECT_TRUE(fixture.InkAlong(0, 553, 4));
+  EXPECT_FALSE(fixture.InkAlong(0, 554, 1));
+}
+
 TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {
   Fixture fixture(Fixture::kHeight, 64);
   ListSource source("Menu", 30);
@@ -568,6 +580,15 @@ TEST(MenuDrawer, WrapsNoteLinesOnlyWhereTheyReachTheCorners) {
   const auto last = fixture.TextBetween(551, 575);
   ASSERT_EQ(last.size(), 18U);
   EXPECT_EQ(LeftmostOf(last), 32);
+}
+
+TEST(MenuDrawer, DrawsAsManyLinesOfANoteAsFitAboveThePagesFoot) {
+  Fixture fixture;
+  fixture.drawer.DrawNote("Note", SampleOf(90), fixture.panel, Fixture::kMargin);
+  // The text begins at 71. Its lines go on, 24 apart, to the last that ends 9
+  // above the bottom, the twenty-first.
+  EXPECT_EQ(fixture.TextBetween(551, 575).size(), 3U * 9U);
+  EXPECT_TRUE(fixture.TextBetween(575, 600).empty());
 }
 
 TEST(MenuDrawer, KeepsThePreviewClearOfTheLowerCornersWithoutASetter) {

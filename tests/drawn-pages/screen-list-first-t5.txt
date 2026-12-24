@@ -1,0 +1,48 @@
+screen list-first --device t5 --margin 8 --size 30
+image screen-list-first-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 154, checksum 169861d6
+text 23 41 508 sans bold 30 |Every kind of row that a l…
+area 0 64 540 67 ink 3
+area 0 65 540 68 ink 3
+area 0 65 3 132 ink 3
+area 537 65 540 132 ink 3
+text 26 109 104 sans regular 26 |Plain 0
+area 0 129 540 132 ink 3
+area 0 130 540 132 ink 1
+text 26 174 100 sans regular 26 |Plain 1
+area 0 195 540 197 ink 1
+text 26 239 104 sans regular 26 |Plain 2
+area 0 260 540 262 ink 1
+text 26 304 104 sans regular 26 |Plain 3
+area 0 325 540 327 ink 1
+text 26 369 104 sans regular 26 |Plain 4
+area 0 390 540 392 ink 1
+text 26 434 104 sans regular 26 |Plain 5
+area 0 455 540 457 ink 1
+text 26 499 104 sans regular 26 |Plain 6
+area 0 520 540 522 ink 1
+text 26 564 104 sans regular 26 |Plain 7
+area 0 585 540 587 ink 1
+text 26 629 104 sans regular 26 |Plain 8
+area 0 650 540 652 ink 1
+text 26 694 104 sans regular 26 |Plain 9
+area 0 715 540 717 ink 1
+text 26 759 119 sans regular 26 |Plain 10
+area 0 780 540 782 ink 1
+text 26 824 115 sans regular 26 |Plain 11
+area 0 845 540 847 ink 1
+area 0 877 540 879 ink 3
+text 238 930 304 sans regular 26 |1 of 2
+text 447 930 517 sans regular 26 |Next ›
+tap 0 67 540 132 item 0
+tap 0 132 540 197 item 1
+tap 0 197 540 262 item 2
+tap 0 262 540 327 item 3
+tap 0 327 540 392 item 4
+tap 0 392 540 457 item 5
+tap 0 457 540 522 item 6
+tap 0 522 540 587 item 7
+tap 0 587 540 652 item 8
+tap 0 652 540 717 item 9
+tap 0 717 540 782 item 10
+tap 0 782 540 847 item 11
+tap 270 877 540 960 next, item 12

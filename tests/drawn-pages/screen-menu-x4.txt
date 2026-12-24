@@ -1,0 +1,28 @@
+screen menu --device x4 --margin 8 --size 30 --justify ragged
+image screen-menu-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 96, checksum 44cb5e45
+text 20 35 83 sans bold 26 |Menu
+area 0 54 480 57 ink 3
+area 0 55 480 58 ink 3
+area 0 55 3 113 ink 3
+area 477 55 480 113 ink 3
+text 21 93 113 sans regular 22 |Contents
+text 454 93 460 sans regular 22 |›
+area 0 110 480 113 ink 3
+area 0 111 480 113 ink 1
+text 20 149 63 sans regular 22 |Text
+text 454 164 460 sans regular 22 |›
+text 21 179 213 sans regular 22 |Serif, medium, left
+area 0 197 480 199 ink 1
+text 21 235 150 sans regular 22 |Sleep screen
+text 454 250 460 sans regular 22 |›
+text 20 265 194 sans regular 22 |The book's cover
+area 0 283 480 285 ink 1
+text 22 321 82 sans regular 22 |Books
+text 454 321 460 sans regular 22 |›
+area 0 339 480 341 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 153 788 207 sans regular 22 |Open

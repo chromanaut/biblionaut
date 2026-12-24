@@ -1,0 +1,11 @@
+screen note --device t5 --margin 8 --size 38
+image screen-note-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 170, checksum b96eb10e
+text 24 41 382 sans bold 30 |The Life and Strange
+text 25 75 454 sans bold 30 |Surprizing Adventures of
+text 23 109 472 sans bold 30 |Robinson Crusoe cannot be
+text 24 143 131 sans bold 30 |opened
+area 0 166 540 169 ink 3
+text 23 232 463 sans regular 26 |This ﬁle is not a book the device can
+text 25 267 508 sans regular 26 |read. Copy the book to the card's books
+text 23 302 487 sans regular 26 |folder again, and then open and close
+text 23 337 145 sans regular 26 |the menu.

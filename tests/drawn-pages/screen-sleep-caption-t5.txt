@@ -1,0 +1,3 @@
+screen sleep-caption --device t5 --margin 8 --size 30
+image screen-sleep-caption-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 32, checksum fd72a7ad
+text 27 945 513 sans regular 26 |Asleep. Hold the power button to wake.

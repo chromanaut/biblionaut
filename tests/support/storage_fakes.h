@@ -37,8 +37,10 @@ namespace bn::test {
 // writes whole sectors, so nothing in a half-written sector can be relied on.
 //
 // Once a read, a write or a sync of an open file has failed, every later one
-// through the same handle fails too, until the file is closed and opened again:
-// the most that core::Storage allows, and what a card's file system does.
+// through the same handle fails too, until the file is closed and opened again.
+// Once a write or a sync has failed for any reason but a full card, every other
+// file and listing that was open fails as well, until its owner closes it. That
+// is the most that core::Storage allows, and what a device does.
 class FakeStorage final : public core::Storage {
  public:
   using Bytes = std::vector<std::uint8_t>;
@@ -194,7 +196,7 @@ class FakeStorage final : public core::Storage {
       entries[name].data.clear();
       entries[name].modified = ++writeStamp_;
     }
-    *place = OpenFile{.inUse = true, .writable = writing, .failed = false, .path = name};
+    *place = OpenFile{.inUse = true, .writable = writing, .failed = false, .lost = false, .path = name};
     file = static_cast<core::FileHandle>(place - open_.begin());
     ++opens;
     return core::StorageStatus::kOk;
@@ -209,7 +211,7 @@ class FakeStorage final : public core::Storage {
 
   [[nodiscard]] core::StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
     const OpenFile* found = Find(file);
-    if (found == nullptr || !powered || failSize) {
+    if (found == nullptr || !powered || failSize || found->lost) {
       return core::StorageStatus::kFailed;
     }
     size = static_cast<std::uint32_t>(entries.at(found->path).data.size());
@@ -268,10 +270,14 @@ class FakeStorage final : public core::Storage {
     ++writes;
     written.push_back({.offset = offset, .size = src.size(), .path = found->path});
     if (failWrites != core::StorageStatus::kOk) {
+      if (failWrites != core::StorageStatus::kNoSpace) {
+        LoseEveryOpenFile();
+      }
       found->failed = true;
       return failWrites;
     }
     if (failWriteAfter == 0) {
+      LoseEveryOpenFile();
       found->failed = true;
       ++writesFailed;
       failWriteAfter = -1;
@@ -301,6 +307,7 @@ class FakeStorage final : public core::Storage {
     }
     ++syncs;
     if (failSyncs) {
+      LoseEveryOpenFile();
       found->failed = true;
       return core::StorageStatus::kFailed;
     }
@@ -405,7 +412,7 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kFailed;
     }
     // What it holds now, in name order.
-    *place = Listing{.inUse = true, .path = name, .names = {}, .next = 0};
+    *place = Listing{.inUse = true, .lost = false, .path = name, .names = {}, .next = 0};
     const std::string prefix = name == "/" ? name : name + "/";
     for (const auto& [itemPath, entry] : entries) {
       if (itemPath.size() > prefix.size() && itemPath.starts_with(prefix) &&
@@ -425,7 +432,8 @@ class FakeStorage final : public core::Storage {
                                                     std::size_t& length, core::FileInfo& info) noexcept override {
     length = 0;
     if (directory < 0 || static_cast<std::size_t>(directory) >= listed_.size() ||
-        !listed_[static_cast<std::size_t>(directory)].inUse || !powered) {
+        !listed_[static_cast<std::size_t>(directory)].inUse || listed_[static_cast<std::size_t>(directory)].lost ||
+        !powered) {
       return core::StorageStatus::kFailed;
     }
     Listing& listing = listed_[static_cast<std::size_t>(directory)];
@@ -534,6 +542,7 @@ class FakeStorage final : public core::Storage {
     bool inUse = false;
     bool writable = false;
     bool failed = false;  // A read, a write or a sync of it has failed.
+    bool lost = false;    // It was open when the card rejected a write, to it or to another file.
     std::string path;
   };
 
@@ -541,6 +550,7 @@ class FakeStorage final : public core::Storage {
   // far through them the listing has progressed.
   struct Listing {
     bool inUse = false;
+    bool lost = false;  // It was open when the card rejected a write.
     std::string path;
     std::vector<std::string> names;
     std::size_t next = 0;
@@ -608,10 +618,24 @@ class FakeStorage final : public core::Storage {
     return true;
   }
 
-  // Whether an earlier failure has finished this open file; counts the refusal.
-  bool Refuses(const OpenFile& file) {
+  // Whether an earlier failure has finished this open file. Counts the refusal,
+  // but not the first one after the failure of another file, which the caller
+  // cannot know about until then.
+  bool Refuses(OpenFile& file) {
     refused += file.failed ? 1 : 0;
+    file.failed = file.failed || file.lost;
     return file.failed;
+  }
+
+  // The card rejected a write: a device mounts it again, and whatever was open
+  // before that fails from then on.
+  void LoseEveryOpenFile() {
+    for (OpenFile& file : open_) {
+      file.lost = file.inUse;
+    }
+    for (Listing& listing : listed_) {
+      listing.lost = listing.inUse;
+    }
   }
 
   OpenFile* Find(core::FileHandle file) {

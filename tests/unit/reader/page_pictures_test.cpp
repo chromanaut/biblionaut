@@ -662,6 +662,28 @@ TEST(PagePictures, MakesAPictureAfterTheCardFailedAReadOfTheEpubForAnother) {
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
 }
 
+TEST(PagePictures, MakesAPictureAfterTheCardRejectedAWriteToAnotherFile) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(30, 30)},
+                                          {.name = "b.png", .bytes = LevelsPng(40, 40)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  // The page's pictures are done with, and the EPUB stays open. The card then
+  // rejects a write, which finishes the EPUB's file as well.
+  fixture.pictures.Clear();
+  ASSERT_EQ(fixture.pictures.Add(1, 40, 40), 0U);
+  bn::core::FileHandle other = bn::core::kNoFile;
+  ASSERT_EQ(fixture.storage.Open("/pages/other", bn::core::OpenMode::kCreate, other), bn::core::StorageStatus::kOk);
+  fixture.storage.failWriteAfter = 0;
+  EXPECT_EQ(fixture.storage.WriteAt(other, 0, Bytes(10)), bn::core::StorageStatus::kFailed);
+  fixture.storage.Close(other);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+}
+
 TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
   Fixture fixture;
   const std::vector<PictureFile> files = {

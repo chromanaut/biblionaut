@@ -479,7 +479,7 @@ jobs:
           read -ra options <<< "$BOARD_OPTIONS $OPTIONS"
           tools/idf "${options[@]}" build
 
-      - name: Check FatFS directory clearing on the host
+      - name: Check FatFS and the card's driver on the host
         run: tools/check-fatfs.py "$BUILD"
 
       - name: Portable parts call nothing that throws

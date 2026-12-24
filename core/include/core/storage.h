@@ -86,7 +86,8 @@ bool IsStorageName(std::string_view name) noexcept;
 // file system keeps the error with the open file, and only opening the file
 // again clears it. What was written to the file since its last successful
 // Sync() may be lost, so a caller that opens it again writes that data again.
-// Other open files are not affected.
+// Other open files may be finished too: after a card rejects a write, a device
+// mounts it again, and every file and listing that was open then fails.
 class Storage {
  public:
   // The longest path accepted, in bytes.

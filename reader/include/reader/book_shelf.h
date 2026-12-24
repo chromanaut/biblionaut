@@ -206,10 +206,11 @@ class BookShelf final {
   // why the file could not be opened, and then the shelf has closed the
   // bundle.
   [[nodiscard]] core::StorageStatus OpenFileAgain(core::OpenMode mode) noexcept;
-  // Where the card has failed a call on the open bundle's file, opens the file
-  // again for what it was open for, as it has to be before the next read
+  // Where the card has failed a call on the open bundle's file, or has lost the
+  // file because it rejected a write to another one, opens the file again for
+  // what it was open for, as it has to be before the next read
   // (core/storage.h). Whoever tries again after such a failure calls it first;
-  // it costs nothing where the card has not failed. If the card fails again,
+  // it reads nothing where the card has not failed. If the card fails again,
   // the bundle stays open and its reads go on failing until a later call. Not
   // for while the importer commits a chapter (ShelfImporter::Committing()): the
   // commit must fail, because what it wrote before the failure may be lost.

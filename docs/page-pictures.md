@@ -27,6 +27,7 @@ So `PagePictures` first copies a progressive JPEG out of the EPUB into a file of
 It copies a JPEG of at most 8 MB (`kMostCopyBytes`).
 It opens the cache file first so that the cache gets the last available file handle if there is only one left.
 If the JPEG is larger or the copy cannot be opened or written, the picture maker reads the first scan from the EPUB and enlarges it from an eighth of the picture's size.
+When a write of the copy fails, `PagePictures` first opens the EPUB again where storage has lost it, and begins the cache's file again, because a card that rejects a write finishes every open file ([Storage](storage.md#writes-that-the-card-rejects)).
 If reading the entry fails during the copy or its checksum is wrong, the viewer leaves the picture blank and tries again the next time it needs it.
 So a JPEG whose entry fails its checksum every time costs a whole copy on each visit to its page.
 

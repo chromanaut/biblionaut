@@ -47,8 +47,7 @@ When the card has no room to create the bundle or to write to it, the importer f
 The bundle builder and the bundle report every storage failure as `store failed`, so the importer reads the bundle file's last status (`core::BlockFile::LastStatus()`) to tell a full card from another failure.
 The [book viewer](book-viewer.md) uses `CardFull()` to ask the reader to delete files from the card.
 On the device, FatFS usually creates a file even when the card is full, and the storage reports `no space` for the first write to it.
-When the folder must grow to hold the new file, however, FatFS refuses to create the file with an error that it also returns for other refusals, such as opening a read-only file for writing.
-The storage then reports `failed`, so `CardFull()` returns false, and the viewer shows its general note.
+When the folder must grow to hold the new file, FatFS refuses to create the file, and the storage reports `no space` for that too ([Storage](storage.md#a-full-card)).
 
 When opening the book fails for memory, `OutOfMemory()` returns true.
 That is the case where the book's package needs more than the memory the package reader has (`no memory`), and where there is no room for the book's paths (below).

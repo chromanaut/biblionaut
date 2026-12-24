@@ -783,9 +783,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     }
     return;
   }
-  const std::string path = folder_ + "/" + names_[index];
-  if (storage_.Open(path, core::OpenMode::kRead, file_) != core::StorageStatus::kOk ||
-      storage_.Size(file_, fileSize_) != core::StorageStatus::kOk) {
+  if (!OpenDrawing(index)) {
     LogLine line;
     line.Text("drawing ").Number(index + 1).Text(": the viewer cannot read ").Text(names_[index]);
     stream_.SendText(line.View());
@@ -854,6 +852,29 @@ bool DrawingViewer::StartPass(draw::Filler* filler) noexcept {
   return true;
 }
 
+bool DrawingViewer::OpenDrawing(std::size_t index) noexcept {
+  if (file_ != core::kNoFile) {
+    storage_.Close(file_);
+    file_ = core::kNoFile;
+  }
+  const std::string path = folder_ + "/" + names_[index];
+  return storage_.Open(path, core::OpenMode::kRead, file_) == core::StorageStatus::kOk &&
+         storage_.Size(file_, fileSize_) == core::StorageStatus::kOk;
+}
+
+bool DrawingViewer::ReadDrawing(std::size_t& read) noexcept {
+  const std::span<std::uint8_t> chunk(chunk_.get(), kReadBytes);
+  if (storage_.ReadAt(file_, offset_, chunk, read) == core::StorageStatus::kOk) {
+    return read != 0;
+  }
+  // A card that rejected a write, to the recording or to the cache, has
+  // finished this file too (core/storage.h). Storage then no longer has it
+  // open, so the viewer opens it again, once for each such failure.
+  std::uint32_t size = 0;
+  return storage_.Size(file_, size) != core::StorageStatus::kOk && OpenDrawing(current_) &&
+         storage_.ReadAt(file_, offset_, chunk, read) == core::StorageStatus::kOk && read != 0;
+}
+
 bool DrawingViewer::Feed(std::uint64_t until) noexcept {
   const std::uint64_t started = clock_.NowUs();
   const std::uint64_t readBefore = readingUs_;
@@ -879,8 +900,7 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
       }
       std::size_t read = 0;
       const std::uint64_t reading = clock_.NowUs();
-      const bool readOk =
-          storage_.ReadAt(file_, offset_, {chunk_.get(), kReadBytes}, read) == core::StorageStatus::kOk && read != 0;
+      const bool readOk = ReadDrawing(read);
       readingUs_ += clock_.NowUs() - reading;
       if (!readOk) {
         fileFailed_ = true;

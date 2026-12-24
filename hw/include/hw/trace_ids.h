@@ -108,8 +108,9 @@
   /* made.                                                                 */ \
   X(34, kInstantPanelLateRows, "panel_late_rows", "rows")                     \
   /* A card that was in use no longer answered when storage was started    */ \
-  /* again, with the driver's error code. The firmware then looks for a    */ \
-  /* card afresh.                                                          */ \
+  /* again, with the driver's error code, or it rejected a write, with     */ \
+  /* ESP_ERR_INVALID_STATE (259). The firmware then looks for a card       */ \
+  /* afresh.                                                               */ \
   X(35, kInstantSdCardLost, "sd_card_lost", "code")                           \
   /* At level 3, creating a directory and each SD write command, even     */  \
   /* when FatFS issues it outside a file write.                            */ \

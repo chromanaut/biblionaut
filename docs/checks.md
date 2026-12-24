@@ -24,7 +24,7 @@ Configure the matching preset once before using a build command below, for examp
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles, and the includes that a header does not use | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
-| [FatFS directory writes](storage.md#creating-and-growing-directories) stay within a cluster and fall back when memory is scarce | `tools/check-fatfs.py` (after a firmware build) |
+| [FatFS directory writes](storage.md#creating-and-growing-directories) stay within a cluster and fall back when memory is scarce, and the card's driver recovers when the card [rejects a write](storage.md#writes-that-the-card-rejects) | `tools/check-fatfs.py` (after a firmware build) |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
@@ -60,7 +60,7 @@ CI builds the firmware in seven parallel jobs.
 - `Eegoread A4`: the firmware for the Eegoread A4 and A4 Lite (`tools/idf --board eegoreada4 build`).
 - `Metalio E-Ink 4`: the firmware for the Metalio E-Ink 4 (`tools/idf --board metalio4 build`).
 
-Each job tests the patched FatFS function on the host, checks the symbols, code and size of the build listed above and reports the size in its summary.
+Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code and size of the build listed above and reports the size in its summary.
 The Eegoread job also builds the book viewer.
 Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
 The firmware job is a matrix of these seven builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.

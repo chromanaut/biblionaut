@@ -99,6 +99,14 @@ class BlockFile final : public ByteSource {
   // last opened, so that the next try needs Reopen() first.
   bool Failed() const noexcept { return failed_; }
 
+  // Whether storage has lost this file, which was open for reading, because the
+  // card rejected a write to another one (core/storage.h). The next read would
+  // fail, so whoever is about to read calls Reopen() first. It reads nothing
+  // from the card. Always false for a file open for writing: its writer must
+  // learn of the loss from its own next call, because what it wrote since its
+  // last Sync() may be gone.
+  bool Lost() const noexcept;
+
   // How many reads storage has failed since Open() opened the file. A read
   // that ends early because the file is shorter than the caller expected is
   // not counted, so a change in this count means that the card failed, and not

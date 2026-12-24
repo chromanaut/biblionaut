@@ -91,7 +91,8 @@ CONFIG_FATFS_USE_FASTSEEK=y
 # no use on a device with nobody watching its console. Five seconds is far
 # longer than any turn of the loop should take (a turn works for about
 # 20 ms), and longer than the longest wait a turn can make, which is two
-# seconds for a panel that does not answer.
+# seconds: for a panel that does not answer, or for a card that rejects a
+# write (hw/esp32/card_writes.h).
 CONFIG_ESP_TASK_WDT_EN=y
 CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_PANIC=y

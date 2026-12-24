@@ -476,6 +476,22 @@ TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardFailedARead) {
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
 }
 
+TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardRejectedAWrite) {
+  // The rejected write is to another file, but it finishes the bundle's file
+  // too, and no read has told the viewer so before the menu opens.
+  Fixture fixture;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.storage.failWriteAfter = 0;
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  ASSERT_EQ(fixture.storage.writesFailed, 1);
+  ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_FALSE(fixture.Said("it searches for the page once more")) << fixture.AllLines();
+}
+
 TEST(BookViewer, GoesToAnEntryOfTheContentsAfterTheCardFailedARead) {
   // The contents are longer than the file's own buffer, so the viewer reads the
   // card as the reader moves through them. The card fails one of those reads.

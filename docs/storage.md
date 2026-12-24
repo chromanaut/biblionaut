@@ -34,6 +34,8 @@ Five parts of `core` handle file access.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
   So a caller can distinguish a card that failed a read from a file that is damaged.
   `Failed()` returns whether storage has failed a call on the file since it was opened, and `Reopen()` closes the file and opens it again for what it was open for, without emptying a file that it created and without resetting that count.
+  `Lost()` returns whether storage has lost a file that was open for reading, because the card rejected a write to another one ([below](#writes-that-the-card-rejects)), and reads nothing to find out.
+  It never reports that of a file open for writing: the code that writes it must learn of the loss from its own next call, because what it wrote since the last `Sync()` may be gone.
   `BlockFile` never opens a file again by itself: only the code that tries again knows what it has to read or write once more.
 - `core/byte_store.h` declares `ByteStore`, bytes that a reader reads at any offset, in any order, as often as it needs (`ReadAt()`), where a `ByteSource` yields its bytes once, in order.
   `FileByteStore` is an open file of the storage, read with one call of the storage for each read and no buffer of its own, and it counts its reads; `MemoryByteStore` is a span of bytes.
@@ -99,6 +101,7 @@ Where that is cheap, the folder behaves as a card does:
 
 After a read or a write that failed, the folder goes on accepting calls on the open file, which a card's file system does not.
 The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that tries again without opening the file again.
+After a failed write or sync, unless the card was full, it also fails every other file and directory listing that was open, as a device does ([below](#writes-that-the-card-rejects)).
 
 The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
 A firmware with no build switch does nothing else with storage.
@@ -129,11 +132,49 @@ If the card answers, `Start()` changes nothing.
 If it does not, the firmware gives up the card and its file system and looks for a card afresh (`hw/sd_card_lost` in the trace, with the driver's error code).
 A file or a directory listing that was open then fails every later call, because what FatFS holds for it describes a card that has gone, or that has changed since.
 Its owner closes it as usual, which frees its place among the eight.
+Storage gives up the card in the same way after the card rejects a write ([below](#writes-that-the-card-rejects)).
 The checks start storage again at each press of Power, and the book viewer does whenever the menu closes on a note that shows no page of a book ([The book viewer](book-viewer.md)).
 
 Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's select line an input that nothing pulls either way.
 So when the firmware fails to start a card, or gives one up, it drives the line high itself.
 Otherwise a card that is in the slot but not in use, such as one formatted as exFAT, would be selected or not as the line happens to float, while on an X4 or an X3 the panel's data passes on the wires that the card shares.
+
+### Writes that the card rejects
+
+ESP-IDF's driver waits at most one second (`kCardWaitMs`, `hw/esp32/card_writes.h`) at each point where a command waits for the card: for each block that it reads, and for the end of the card's busy signal after each block that it writes.
+The SD specification (Physical Layer Simplified Specification, version 6.00, section 4.6.2.2) lets a card stay busy for 250 ms, and an SDXC card for 500 ms, and strongly recommends that a host allow more than 500 ms.
+ESP-IDF's own limit for a write is five seconds, which is the watchdog's too.
+The limit applies to each block, so a write of several blocks takes longer in total if the card is slow at every one of them.
+
+A write has failed if the write command fails, or if the card reports an error when the driver asks for its status afterward.
+The driver then sends no further command until the firmware has started the card again (`WriteGate`, in the same header), because neither ESP-IDF's driver nor FatFS stops by itself:
+
+- After a failed write of several blocks, ESP-IDF's driver asks the card how many it wrote, and reports the write as successful if the card answers.
+- ESP-IDF's driver asks for the card's status twice after a write and ignores the first answer, but a card reports an error only once.
+- FatFS keeps a sector of its tables that it could not write in its only buffer, and writes it again before it reads any other sector, so a card that rejects every write could no longer be read.
+- FatFS ignores a failed write of the second allocation table.
+
+The call that wrote reports `failed`, and so does every later call on any file or directory listing that was open, because the sector that the card rejected may have held a part of any of them.
+What a file held at its last successful `Sync()` is still on the card, except where the write that failed was replacing it.
+The next call that names a path (to open, examine, remove, rename or list something, or to make a directory) mounts the card again before it does its work, and so does `Start()`.
+In the trace this is `hw/sd_card_lost code=259`, followed by the lines of a start.
+A card that rejects every write can therefore still be read.
+If the mount fails, every call reports `absent` until some code starts storage again, so the calls of one turn do not each wait for the card.
+
+If FatFS cannot write what is left of a file when the firmware closes it, FatFS keeps the file open, rejects every later opening of it, and loses one of its eight places.
+Only a mount makes FatFS forget such a file, so storage mounts the card again after a close that failed too.
+
+Starting a card resets it, and a reset may destroy what the card holds while the card is still writing (section 7.2.4 of the specification).
+So after a rejected write the firmware first tells the card to stop (CMD12), and waits up to one second for the card's busy signal to end.
+If the card is still busy then, the firmware does not reset it, and the mount fails.
+A turn of the application's loop in which a write fails therefore waits for the card twice at most.
+
+### A full card
+
+FatFS writes less than it was given when the card is full, and storage reports `no space`.
+When a directory must grow to hold one more name and the card has no room for that, FatFS returns an error (`FR_DENIED`) that it also returns for other refusals.
+Storage reports it as `no space` where nothing else can cause it, which is when it makes a directory or renames something, and when it creates a file whose name does not exist yet.
+For every other call, such as creating a file over a read-only one or removing a directory that is not empty, storage reports `failed`.
 
 ### Cards sharing the display bus
 
@@ -174,6 +215,14 @@ It finds the patched `ff.c` in the firmware's compile commands and compiles its 
 A simulated disk checks the sector ranges, batch sizes and zeroed bytes for every FAT cluster size from 1 to 128 sectors.
 The test also forces allocation failure, a failed flush and a failure at each write in turn, then checks the result and buffer cleanup.
 It needs no card and sets no timing thresholds.
+
+The same command then tests the card's driver.
+It compiles `hw/esp32/sd_storage.cpp`, the whole of the patched `ff.c` and ESP-IDF's SD commands on the host, with the same sanitizers, over a simulated card that answers single commands (`tests/firmware/card_storage.cpp`).
+The simulated card refuses the data of a write, accepts it and then reports an error, or stays busy.
+The test makes a book's file as an importer does and fails each write of it in turn, once or from then on, on a FAT16 and a FAT32 card, with and without the panel on the card's bus.
+It then checks that everything that storage reported as synced is on the card.
+It also checks the waits against a simulated clock, and fills the card.
+It simulates the card's answers only, so the timing of a real card and the wires remain untested.
 
 ### X4 measurements
 

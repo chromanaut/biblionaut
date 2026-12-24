@@ -360,6 +360,12 @@ class DrawingViewer final : public Screen {
   void TourOn(std::uint64_t now) noexcept;
   void SayPicture() noexcept;
   void SayNotShown(std::string_view why) noexcept;
+  // Opens the drawing's file, in place of the one that is open. Returns false if
+  // the card cannot open it.
+  bool OpenDrawing(std::size_t index) noexcept;
+  // Reads the file's next chunk, up to kReadBytes. Opens the file again first
+  // where storage has lost it. Returns false if there is nothing to use.
+  bool ReadDrawing(std::size_t& read) noexcept;
   // Passes the file to the renderer until `until`: true at the end of the file,
   // or when reading it failed. FeedSome() does the work, and Feed() times it.
   bool Feed(std::uint64_t until) noexcept;

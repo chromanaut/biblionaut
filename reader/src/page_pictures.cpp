@@ -391,8 +391,10 @@ void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t heig
 
 bool PagePictures::OpenEntry() noexcept {
   // The EPUB stays open for all the pictures of the book, and after a read that
-  // the card failed it has to be opened again before the next (core/storage.h).
-  if (epubFile_->Failed() && epubFile_->Reopen(storage_, epubPath_) != core::StorageStatus::kOk) {
+  // the card failed, or a write to any file that it rejected, it has to be
+  // opened again before the next read (core/storage.h).
+  if ((epubFile_->Failed() || epubFile_->Lost()) &&
+      epubFile_->Reopen(storage_, epubPath_) != core::StorageStatus::kOk) {
     return false;
   }
   return entry_->Open(*epubFile_, Current().entry) == epub::ZipStatus::kOk;
@@ -709,10 +711,15 @@ void PagePictures::CopyStep() noexcept {
   }
   if (copyHeld_ > kMostCopyBytes - copied_ ||
       storage_.WriteAt(scansFile_, copied_, block.first(copyHeld_)) != core::StorageStatus::kOk) {
-    // Only the copy failed. Start the entry again for the first scan.
+    // Only the copy failed. Start the entry again for the first scan, and the
+    // cache's file too: a card that rejects a write finishes every open file.
     CloseScans();
     if (!OpenEntry()) {
       Done("the viewer cannot open its entry in the EPUB");
+      return;
+    }
+    if (!BeginWrite()) {
+      Done("the cache failed to store it");
       return;
     }
     BeginRows();

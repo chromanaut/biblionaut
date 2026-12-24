@@ -16,7 +16,7 @@ tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIV
 
 ## Comparing devices
 
-The same runner works on the X4, X3, T5, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
+The same runner works on the X4, X3, T5, PaperS3, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
 The command and file names still accept the original X4 workflow.
 The firmware announces the board, queued turn wait and fast book selection setting before it accepts a request.
 The runner checks the banner and device profile before sending any cache command.
@@ -28,6 +28,7 @@ Old plans without a device identify X4 captures.
 | X4 | Default Xteink build | `--device x4` (default) | 3 |
 | X3 | Default Xteink build | `--device x3` | 3 |
 | T5 | `--board t5 -DBN_T5_PANEL=ON` | `--device t5` | 5 |
+| PaperS3 | `--board papers3 -DBN_PAPERS3_PANEL=ON` | `--device papers3` | 3 |
 | Metalio E-Ink 4 | `--board metalio4` | `--device metalio4` | 4 |
 | A4 | `--board eegoreada4` | `--device a4` | 5 |
 | A4 Lite | `--board eegoreada4` | `--device a4lite` | 3 |
@@ -74,6 +75,22 @@ The refresh task reports completion before lowering the panel voltages.
 Preparing another page can overlap power-down.
 If the next refresh request arrives during power-down, its panel time includes the remaining wait.
 Compare the refresh and `panel_power_on` spans in the timeline to see that delay.
+
+### PaperS3 baseline
+
+Follow the [PaperS3 panel instructions](papers3.md#the-panel) and watch the display while this firmware runs.
+The PaperS3 has the T5's page layout and no light controls in the menu.
+Install the application between commands and substitute the PaperS3's port for COM7.
+
+```sh
+tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 -DBN_REFRESH_TRIAL=baseline build
+python tools/x4-responsiveness.py run COM7 --device papers3 --case idle advance switch burst boundary --delay-us 120000 --out build/papers3-control
+```
+
+As on the T5, `books` and `both` try fast book selection without a queued turn wait.
+Compare the final book selection, since the two readers take different numbers of presses to reach Books.
+Inspect the illustrated page for residual menu text and compare it with the baseline.
+The PaperS3 switches off the high voltages before reporting the refresh complete.
 
 ## What runs on the device
 
@@ -148,7 +165,7 @@ python tools/x4-responsiveness.py check build/turns
 
 | Case | Presses and expected result |
 | --- | --- |
-| `advance` | Down reaches the last text page in chapter 2 after five presses on the T5 or either A4, or six on the other readers. |
+| `advance` | Down reaches the last text page in chapter 2 after five presses on the T5, PaperS3 or either A4, or six on the other readers. |
 | `retreat` | Visit each page first, then press Up from rest the same number of times to return to the first. |
 | `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
 | `paced` | The same presses at 300 ms intervals. On the X4 the last pair cancels while the first return refresh is running. |
@@ -185,7 +202,7 @@ A pressure trial requires a workspace reservation, a successful EPUB directory c
 The runner reads the decoded serial text as well as the timeline because the allocator reports individual failures directly to the console.
 It rejects any reported flash mapping pool refusal.
 Each trial needs a pool sample except the short wake boot, which can finish before the first periodic metrics report.
-On the T5, Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
+On the T5, PaperS3, Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
 A pause can leave page memory in place, so there may be no restoration time.
 The runner checks the heap and PSRAM summaries separately and rejects any incomplete restoration.
 These devices do not have the C3 mapping pool, so the runner rejects `--pressure` for them.
@@ -221,7 +238,7 @@ Forward left measures the remaining wait for the first Down's shown marker.
 From then until the return refresh begins, the report separates panel power-off, restoring the old plane, page layout, drawing and writing the return picture.
 A whole picture pass includes its strip writes.
 If spans overlap, the earlier span gets the shared time.
-On the T5, the Power off column counts only the wait after the return refresh request.
+On the T5 and PaperS3, the Power off column counts only the wait after the return refresh request.
 The Return refresh column excludes that wait, so concurrent power-down leaves layout and drawing visible in the table.
 Other includes gaps and work outside these spans.
 Return refresh ends at the return page's shown marker.
@@ -241,8 +258,8 @@ The sleep trial measures from the generated Power hold, 600 ms after the press.
 The cold trial requires an abandoned import and both trials require a saved position and a completed sleep span.
 The trace ends before a normal completion marker, so this trial has no maximum timer lateness.
 Leave USB connected throughout the sleep and restart pair.
-On the T5, the injected hold exercises the reader's sleep path even though the physical key only wakes the board.
-When USB keeps the T5 powered, the runner checks for its announced software restart and decodes only the preceding boot.
+On the T5 and PaperS3, the injected hold exercises the reader's sleep path even though the physical key only wakes the board.
+When USB keeps either reader powered, the runner checks for its announced software restart and decodes only the preceding boot.
 After checking sleep, the runner resets the reader and sends `BN-RESP warm wake 0` without clearing the test settings or position.
 It verifies that the reader read the saved place and displayed the same book and text on its first page.
 The nested `wake` directory contains that boot.

@@ -5,6 +5,7 @@ It draws a drawing with the SVG renderer (`draw/svg_render.h`, [Drawings](svg.md
 It decodes a JPEG at the smallest size that is still at least as large as the size at which the viewer shows it.
 It reads a progressive JPEG by every scan that holds Y, each through its own place in the file, for which it opens the file a second time ([JPEG](pictures.md#jpeg)).
 It fits each one to the page in the orientation in which the device is held for reading, as large as fits and centered, turns it into the panel's rows, and dithers its grays to the panel's levels (`draw/dither.h`).
+A drawing so long and thin that its short side comes to almost nothing on the page leaves the page white.
 The viewer is for seeing the work of the renderer and the picture readers on a panel, and it is the first place they run in the application's loop.
 On the desktop, with `BN_STORAGE` naming the folder that stands for the card:
 
@@ -52,6 +53,16 @@ It reads the drawing's file once and records what it draws (below), dithers each
 It shows the drawing with a half or full refresh, and requests that the panel switch the drive voltages off as soon as the drawing is shown.
 On a panel with grays, such as the X4's, it shows the drawing first in black and white, with each gray as black, and then a gray pass brings out the grays, as it does for a picture (below).
 A turn of the loop draws for about 20 ms and returns, so a drawing of megabytes takes many turns and the viewer responds to the buttons throughout.
+The viewer draws an outline a few lines at a time and reads the clock in between, so even a file that makes one arc or one dashed line into hundreds of thousands of lines cannot make a turn much longer than that.
+
+A drawing's curves and the edges of its strokes become short straight lines, and a file of a few kilobytes can demand billions of them.
+So the viewer draws at most four million lines in one reading of a file (`kMostLines`), more than six times as many as an engraving of 3.5 MB makes, and the limit for a book's drawings too ([Drawings](svg.md#making-a-drawing)).
+When a drawing reaches that limit, the viewer leaves out the outline that it was drawing and everything after it, shows the rest, and adds `the viewer stopped at 4000000 lines` to the drawing's line.
+Where the viewer reads the file again for each band (below), the limit applies to each band's reading.
+
+The viewer reads no further once the file has an error, or once a read of the file fails, and shows what it drew before that.
+A file with no tags in it leaves the page white, and the viewer reads it once.
+
 A press while the viewer draws a drawing abandons it for the one the press selects, and a press while the panel shows a drawing abandons it: its refresh finishes, and the viewer skips its grays if it has not shown them yet.
 For each drawing the viewer logs a line that states what it was, how it ended, how many shapes it filled and stroked, how long it took from the press to its refresh, and what the renderer left out:
 
@@ -66,13 +77,13 @@ While the viewer shows a drawing, it reads the drawing's file once and records w
 It then draws each band from the recording, that band's own part and nothing more.
 If the card cannot store the recording, or the recording would be more than 2 MB, the viewer reads the drawing again for each band instead, and logs a line that states why.
 That limit is about two and a half times the 827 KB that the X4 records for a drawing of 3.5 MB ([The drawing spool](drawing-spool.md)).
-The viewer allocates about 97 KB when it starts:
+The viewer allocates about 100 KB when it starts:
 
 - 26 KB for the filler's cells, which also hold each band's chunk in progress while the file is read;
 - 24 KB for what a drawing defines;
 - 4 KB to record which band each chunk of the recording belongs to;
 - 13 KB for a band of grays, which also gathers the recording into writes of up to 8 KB while the file is read, because the card writes a few kilobytes at once faster than one chunk at a time;
-- 8 KB for the renderer;
+- 8 KB for the renderer, and 3 KB for what it needs to pause within an outline;
 - a kilobyte for the recorder;
 - 6 KB for what the ditherer carries and for a strip in the panel's levels;
 - 8 KB for the file, which the viewer reads 8 KB at a time;
@@ -84,7 +95,7 @@ It stores a drawing in the panel's orientation, and a picture in the page's orie
 When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel requests it, and draws nothing.
 It draws what the cache does not have, and stores it as it passes the strips to the panel.
 It draws and stores again a drawing or picture that the cache finds damaged, or half written because a press abandoned it.
-It does not store a drawing whose file it could not read in full, or a picture that it did not read in full.
+It does not store a drawing if any read of its file failed, for its size, for the recording or for any band, or a picture that it did not read in full.
 
 The viewer passes a dithered row to the panel and to the cache as levels (`reader/gray_rows.h`).
 Most of a page is white, and much of the rest is black, so each conversion handles four or eight pixels at once and skips groups that are all white or all black without examining each pixel; the result is the same as examining every pixel.

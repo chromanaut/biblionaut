@@ -180,6 +180,10 @@ void DrawingMaker::OutlineStep() noexcept {
     Fail(DrawingMakeStatus::kNoRoom);
     return;
   }
+  if (renderer_.Report().lines >= kMostLines) {
+    Fail(DrawingMakeStatus::kTooLarge);
+    return;
+  }
   bool more = true;
   if (!batch_ || batch_->Empty()) {
     for (unsigned i = 0; i < 32 && more && (!batch_ || batch_->Lines() < kLines); ++i) {

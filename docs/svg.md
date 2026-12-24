@@ -530,6 +530,9 @@ The book viewer makes a page's drawings with it ([Page pictures](page-pictures.m
   The maker records the drawing as it reads the file, and then draws each band of the picture from the recording.
   A band is 33 rows high for a picture 480 pixels wide.
   A recording holds at most 2 MB, and the maker stops at a drawing that needs more.
+- **A drawing of more than four million lines** (`kMostLines`) comes out with no row.
+  Its curves and the edges of its strokes become short straight lines, and a file of 8 KB can demand more than a billion of them, all outside the picture, where they add nothing to the recording.
+  An engraving of 3.5 MB makes fewer than 600,000, even 1,600 pixels wide.
 - **Strokes** are at least a pixel wide, as in the [drawing viewer](drawing-viewer.md).
 - **A file with an error** comes out as far as the renderer drew it, and a file that is not an SVG comes out with no row.
 - **Memory**: the caller supplies 32 KB for what the drawing defines (24 KB), the band number of each chunk (4 KB) and a batch of lines waiting to be recorded (4 KB), `RowBytesFor()` for each band's chunk in progress, a buffer to read the file into, and the ditherer's rows.

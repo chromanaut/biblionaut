@@ -97,7 +97,7 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
   `Note()` then states that the cache's copy is damaged.
 - **What it does not show**:
   - a drawing that `AddFitted()` adds: a book's cover that is a drawing usually holds its picture as an `image` element, which the renderer leaves out;
-  - a drawing whose recording would be larger than 2 MB;
+  - a drawing whose recording would be larger than 2 MB, or that would take more than four million lines ([Making a drawing](svg.md#making-a-drawing));
   - a file that is not a picture, or is not in the book;
   - a picture whose EPUB it cannot find;
   - a picture with more pixels than the picture maker accepts, which would take minutes ([Making a picture](pictures.md#making-a-picture));

@@ -366,6 +366,30 @@ TEST(DrawingMaker, StopsReadingADrawingWhoseRecordingIsTooLarge) {
   EXPECT_LT(source.at, source.bytes.size());
 }
 
+TEST(DrawingMaker, StopsReadingADrawingOfTooManyLines) {
+  // Strokes along arcs of a circle thousands of times as large as the picture,
+  // each of tens of thousands of lines. They run above the picture, so there is
+  // nothing to record, and no limit on the recording ends them.
+  std::string file =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='480' height='800'><path fill='none' stroke='#000' d='M0 -50";
+  for (int i = 0; i < 2000; ++i) {
+    file += "a99999 99999 0 1 1 1 0";
+  }
+  file += "'/></svg>";
+  const Fixture fixture(480);
+  Source source(file);
+  Store store;
+  Rows made(source);
+  ASSERT_TRUE(fixture.maker->Make(source, 480, 800, 4, made, &store));
+  fixture.Run(made);
+  EXPECT_EQ(made.count, 0U);
+  EXPECT_EQ(fixture.maker->Status(), DrawingMakeStatus::kTooLarge);
+  EXPECT_TRUE(store.bytes.empty());
+  EXPECT_GE(fixture.maker->Report().lines, DrawingMaker::kMostLines);
+  EXPECT_LT(fixture.maker->Report().lines, DrawingMaker::kMostLines + 1000);
+  EXPECT_LT(source.at, source.bytes.size());
+}
+
 TEST(DrawingMaker, RejectsAPictureThatItCannotMake) {
   const Fixture fixture(480);
   Source source(kDrawing);

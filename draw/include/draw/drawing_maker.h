@@ -23,7 +23,7 @@ enum class DrawingMakeStatus : std::uint8_t {
   kSourceFailed,  // The source failed before its end.
   kBadSize,       // The requested size is zero, or the ditherer rejects its width or its levels.
   kNoRoom,        // The picture is too large for the memory supplied, or it needs a store and there is none.
-  kTooLarge,      // The recording needs more than kMostRecorded bytes.
+  kTooLarge,      // The recording needs more than kMostRecorded bytes, or the drawing more than kMostLines lines.
   kStoreFailed,   // The store failed to keep the recording, or to return what it kept.
 };
 
@@ -78,6 +78,12 @@ class DrawingMaker {
   // One 4 KB write at most for a store that gathers chunks as PagePictures does.
   static constexpr std::uint32_t kChunksPerStep = 8;
   static constexpr std::size_t kMostRecorded = kMostChunks * SpoolWriter::kChunkBytes;
+  // The most lines that the maker draws. A drawing's curves, and the edges of
+  // its strokes, become short straight lines, and twenty bytes can become a
+  // hundred thousand of them, which record nothing if they lie off the picture.
+  // Without a limit, a file of a few kilobytes could take hours. An engraving of
+  // 3.5 MB makes fewer than 600,000, even 1,600 pixels wide.
+  static constexpr std::uint32_t kMostLines = 4'000'000;
   static constexpr std::size_t kWindowBytes = 32768;
   // The most pixels of a picture that the maker renders whole.
   static constexpr std::size_t kMostWhole = kWindowBytes - kDefinitionBytes;

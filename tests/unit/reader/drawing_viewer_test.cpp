@@ -543,9 +543,87 @@ TEST(DrawingViewer, DrawsForAboutASliceEachTurnAndNoLonger) {
   }
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_GT(turns, 5) << "a drawing this long takes several turns";
-  // The clock is read every sixteen calls of the renderer, each a few
-  // readings of it here.
+  // The viewer reads the clock after each call of the renderer, and a few times
+  // more around them.
   EXPECT_LE(longest, DrawingViewer::kSliceUs + 2000);
+}
+
+// The turns that the viewer takes to show `file` where each reading of the clock
+// finds a whole slice gone, so that a turn does no more than the least it can.
+int TurnsAtLeastWorkEach(const std::string& file) {
+  Fixture fixture;
+  fixture.Put("a.svg", file);
+  fixture.clock.step = DrawingViewer::kSliceUs;
+  fixture.Start();
+  int turns = 0;
+  while (fixture.viewer->Shown() == 0 && turns < 100000) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+    ++turns;
+  }
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  return turns;
+}
+
+TEST(DrawingViewer, ReadsTheClockAfterEachCallOfTheRenderer) {
+  // One path of 1,600 commands. A call of the renderer draws at most 19 of
+  // them, so a turn that makes one call draws no more than that.
+  std::string data = "M0 0";
+  for (int i = 0; i < 1600; ++i) {
+    data += "h1";
+  }
+  constexpr int kCommands = 1600;
+  constexpr int kMostInACall = bn::draw::SvgRenderer::kMostCommandsPerStep;
+  EXPECT_GE(TurnsAtLeastWorkEach(Svg(40, 24, "<path d='" + data + "'/>")), kCommands / kMostInACall);
+}
+
+TEST(DrawingViewer, ReadsTheClockAfterEachFillingItReplays) {
+  // Shapes in the first of the panel's two bands. A call of the renderer fills
+  // one, and so does a step of the replay that draws the band.
+  constexpr int kShapes = 200;
+  std::string body;
+  for (int i = 0; i < kShapes; ++i) {
+    body += "<rect x='" + std::to_string(i % 30) + "' width='9' height='9'/>";
+  }
+  EXPECT_GE(TurnsAtLeastWorkEach(Svg(40, 24, body)), 2 * kShapes);
+}
+
+TEST(DrawingViewer, DrawsAFewLinesOfAHugeOutlineOnceATurnsSliceIsOver) {
+  // One arc of a circle thousands of times as large as the page, whose stroke
+  // is tens of thousands of lines, and hundreds of thousands with fine round
+  // dashes. It runs above the page, so the recording holds none of it, and
+  // replaying it takes few turns. A renderer that did not pause would draw it
+  // in one turn.
+  const std::string arc = "<path fill='none' stroke='#000' d='M0 -50a99999 99999 0 1 1 1 0'";
+  EXPECT_GE(TurnsAtLeastWorkEach(Svg(40, 24, arc + "/>")), 1000);
+  EXPECT_GE(TurnsAtLeastWorkEach(Svg(40, 24, arc + " stroke-dasharray='1 1' stroke-linecap='round'/>")), 5000);
+}
+
+TEST(DrawingViewer, StopsADrawingAtTheMostLinesItDrawsAndLogsThat) {
+  // A square, then far more arcs than the viewer draws, each of tens of
+  // thousands of lines beyond the page's edges, and then a square that covers
+  // the rest of the page.
+  std::string data = "M0 12";
+  for (int i = 0; i < 600; ++i) {
+    data += "a99999 99999 0 1 1 1 0";
+  }
+  Fixture fixture;
+  fixture.Put("a.svg", Svg(40, 24,
+                           "<rect width='10' height='24'/><path fill='none' stroke='#000' stroke-width='.1' d='" +
+                               data + "'/><rect width='40' height='24'/>"));
+  // Settle() stops after 50 turns that request nothing of the panel, so each
+  // turn must draw a good part of the lines.
+  fixture.clock.step = 1;
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  // The viewer shows what it drew before the outline in which it stopped.
+  EXPECT_EQ(fixture.BlackCount(), 10U * 24U);
+  ASSERT_EQ(fixture.Lines().size(), 1U);
+  EXPECT_NE(fixture.Lines()[0].find(", the viewer stopped at 4000000 lines"), std::string::npos) << fixture.Lines()[0];
+  // A second showing would stop at the same place, so the cache stores it.
+  ASSERT_EQ(fixture.CacheLines().size(), 1U);
+  EXPECT_EQ(fixture.CacheLines()[0].find("drawing 1 cache: stored, "), 0U) << fixture.CacheLines()[0];
 }
 
 TEST(DrawingViewer, LogsHowEachDrawingEndedAndWhatTheRendererLeftOut) {
@@ -596,6 +674,16 @@ TEST(DrawingViewer, LogsWhereEachDrawingsTimeWentOnceItIsShown) {
   EXPECT_EQ(fixture.Lines().size(), 1U);
 }
 
+// The reads that the viewer made of drawings' files. The spool's reads are 512
+// bytes each.
+std::size_t DrawingReads(const Fixture& fixture) {
+  std::size_t count = 0;
+  for (const auto& call : fixture.storage.reads) {
+    count += call.size == DrawingViewer::kReadBytes ? 1 : 0;
+  }
+  return count;
+}
+
 TEST(DrawingViewer, ReadsADrawingOnceForItsSizeAndOnceToRecordWhatItDraws) {
   // A file of several kilobytes, which the viewer reads a kilobyte at a time:
   // once up to its first tag, and once whole, however many bands the panel has.
@@ -609,13 +697,7 @@ TEST(DrawingViewer, ReadsADrawingOnceForItsSizeAndOnceToRecordWhatItDraws) {
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
-  // Each read of the drawing is a kilobyte; the spool's reads are 512 bytes
-  // each, and add up to what the viewer recorded.
-  std::size_t drawingReads = 0;
-  for (const auto& call : fixture.storage.reads) {
-    drawingReads += call.size == DrawingViewer::kReadBytes ? 1 : 0;
-  }
-  EXPECT_EQ(drawingReads, 1 + ((file.size() + DrawingViewer::kReadBytes - 1) / DrawingViewer::kReadBytes));
+  EXPECT_EQ(DrawingReads(fixture), 1 + ((file.size() + DrawingViewer::kReadBytes - 1) / DrawingViewer::kReadBytes));
 }
 
 TEST(DrawingViewer, WritesTheRecordingToTheCardAFewKilobytesAtATime) {
@@ -678,6 +760,98 @@ TEST(DrawingViewer, DrawsTheSameWhenTheCardCannotStoreTheRecording) {
   const std::vector<std::string> timed = refused.Lines(true);
   ASSERT_EQ(timed.size(), 2U);
   EXPECT_EQ(timed[1], "drawing 1 timed: not spooled: store failed");
+}
+
+TEST(DrawingViewer, DoesNotStoreADrawingWhoseFileItCouldNotReadWhileDrawingOneBand) {
+  // A panel of four bands. A folder stands where the viewer would record the
+  // drawing, so the viewer reads the file again for each band.
+  const std::string file = Svg(40, 64, "<rect x='4' width='20' height='64'/>");
+  const auto put = [&file](Fixture& fixture) {
+    fixture.display.Resize({.width = 40, .height = 64});
+    fixture.Put("a.svg", file);
+    fixture.storage.Put(std::string(DrawingViewer::kSpoolPath) + "/file", {});
+  };
+  Fixture whole;
+  put(whole);
+  whole.Start();
+  whole.Settle();
+  ASSERT_EQ(whole.BlackCount(), 20U * 64U);
+
+  // The first read finds the drawing's size, and each band takes one. The read
+  // for the second band fails.
+  Fixture fixture;
+  put(fixture);
+  fixture.storage.failReadAfter = 2;
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(fixture.storage.readsFailed, 1);
+  EXPECT_LT(fixture.BlackCount(), 20U * 64U);
+  ASSERT_EQ(fixture.Lines().size(), 1U);
+  EXPECT_NE(fixture.Lines()[0].find(", the viewer could not read the whole file"), std::string::npos)
+      << fixture.Lines()[0];
+  ASSERT_EQ(fixture.CacheLines().size(), 1U);
+  EXPECT_EQ(fixture.CacheLines()[0], "drawing 1 cache: not stored: the viewer could not read the whole file");
+
+  // So the next time, the viewer draws it again, and the panel shows all of it.
+  fixture.Press(bn::core::Button::kConfirm);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.display.shown, whole.display.shown);
+  EXPECT_EQ(fixture.Lines()[1].find("could not read"), std::string::npos) << fixture.Lines()[1];
+  EXPECT_EQ(fixture.CacheLines()[1].find("drawing 1 cache: stored, "), 0U) << fixture.CacheLines()[1];
+}
+
+TEST(DrawingViewer, ReadsNoFurtherThanAnErrorInTheFile) {
+  // Each file has an error in its first bytes, or is not a drawing, and is long
+  // enough to take many reads. The viewer reads its first bytes twice: once for
+  // the size, and once to record what comes before the error.
+  const std::string rest(20 * DrawingViewer::kReadBytes, ' ');
+  for (const auto& [file, status] :
+       {std::pair{Svg(40, 24, "<rect width='40' height='24'/><<" + rest), "malformed"},
+        std::pair{"<svg width='40' height='24' <<" + rest, "malformed"}, std::pair{"<html>" + rest, "not svg"}}) {
+    Fixture fixture;
+    fixture.Put("a.svg", file);
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(fixture.viewer->Shown(), 1U);
+    ASSERT_EQ(fixture.Lines().size(), 1U);
+    EXPECT_NE(fixture.Lines()[0].find(std::string("a.svg, ") + status), std::string::npos) << fixture.Lines()[0];
+    EXPECT_EQ(DrawingReads(fixture), 2U) << status;
+  }
+}
+
+TEST(DrawingViewer, ReadsAFileWithNoTagsInItOnce) {
+  Fixture fixture;
+  fixture.Put("a.svg", std::string(20 * DrawingViewer::kReadBytes, 'x'));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(fixture.BlackCount(), 0U);
+  ASSERT_EQ(fixture.Lines().size(), 1U);
+  EXPECT_NE(fixture.Lines()[0].find("a.svg, not svg"), std::string::npos) << fixture.Lines()[0];
+  EXPECT_EQ(DrawingReads(fixture), 20U);
+}
+
+TEST(DrawingViewer, FitsADrawingMillionsOfTimesLongerOneWayToTheWidthOfThePage) {
+  // Fitted to the page, each drawing is less than a 4,096th of a pixel across
+  // its short side, which leaves nothing to see. What it holds must not appear
+  // at a scale and a place of its own.
+  const std::string body = "><rect x='4' y='4' width='30' height='16'/></svg>";
+  for (const std::string& size : {std::string("width='300000' height='.1'"), std::string("width='.1' height='300000'"),
+                                  std::string("viewBox='0 0 300000 .1'")}) {
+    for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kClockwise}) {
+      Fixture fixture;
+      fixture.display.turn = turn;
+      fixture.Put("a.svg", std::string("<svg xmlns='http://www.w3.org/2000/svg' ").append(size).append(body));
+      fixture.Start();
+      fixture.Settle();
+      ASSERT_EQ(fixture.viewer->Shown(), 1U);
+      EXPECT_EQ(fixture.BlackCount(), 0U) << size;
+      ASSERT_EQ(fixture.CacheLines().size(), 1U);
+      EXPECT_EQ(fixture.CacheLines()[0].find("drawing 1 cache: stored, "), 0U) << fixture.CacheLines()[0];
+    }
+  }
 }
 
 TEST(DrawingViewer, CreatesTheFolderForItsRecordingWhereTheCacheCouldNotCreateIt) {

@@ -113,7 +113,7 @@ jobs:
   fuzz:
     name: Fuzz ${{ matrix.targets }}
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # A job may run for six hours, which allows two and a half hours for
     # each target.
     timeout-minutes: 350
@@ -143,16 +143,16 @@ jobs:
 
       # LLVM of the version that the other checks use, from the same source
       # as the firmware job's clang-tidy, with the fuzzing engine and the
-      # sanitizers' libraries. The step also installs GCC 14, the compiler of
+      # sanitizers' libraries. The step also installs GCC 15, the compiler of
       # the Linux builds, for its standard library.
       - name: Install LLVM and the build tools
         run: |
           version="$(cat tools/llvm-version)"
           sudo wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
-          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-$version main" \
+          echo "deb http://apt.llvm.org/resolute/ llvm-toolchain-resolute-$version main" \
             | sudo tee /etc/apt/sources.list.d/llvm-toolchain.list
           sudo apt-get update
-          sudo apt-get install -y ninja-build g++-14 zlib1g-dev \
+          sudo apt-get install -y ninja-build g++-15 zlib1g-dev \
             "clang-$version" "libclang-rt-$version-dev" "llvm-$version"
           # A sanitizer's report shows functions and lines instead of
           # addresses if it finds llvm-symbolizer under that name.

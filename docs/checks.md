@@ -11,7 +11,7 @@ Configure the matching preset once before using a build command below, for examp
 |---|---|
 | Host tests with sanitizers ([Windows differences](building.md#on-windows)) | `cmake --build --preset host && ctest --preset host` |
 | The same tests in the optimized build, without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
-| Both builds as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
+| Both builds as CI's Linux jobs build them: GCC 15 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
 | The cost of importing the books in `corpus/` and laying them out in pages, compared with the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` rewrites the baseline when a change moves a count ([What the real books cost](costs.md)) |
 | A handful of pages of the books in `corpus/`, and the reader's screens, drawn as on a device, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites it when a change draws one differently ([Drawn pages and screens](drawn-pages.md)) |
@@ -66,7 +66,7 @@ Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch
 The firmware job is a matrix of these seven builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
-On macOS, install it with `brew install llvm@<version>`; on Ubuntu 24.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
+On macOS, install it with `brew install llvm@<version>`; on Ubuntu 26.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
 Whoever maintains the project's own Mac, where CI's lint job runs, installs it there by hand, and must install a new version there before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
 
 ## Banned constructs
@@ -105,7 +105,7 @@ epub/src/banned.cpp:42: using namespace std hides the names this check looks for
 ## The Linux check
 
 `tools/linux-check.sh` makes CI's two Linux builds, and runs no tests in them unless its arguments request them.
-The builds, which compile the tests too, show what GCC 14 and libstdc++ reject and Apple's clang and libc++ accept.
+The builds, which compile the tests too, show what GCC 15 and libstdc++ reject and Apple's clang and libc++ accept.
 Examples are a header that one library includes by itself and the other does not, a line that GCC parses as a function declaration, and a struct initialized with some of its members named and not the rest.
 The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer passed to `fwrite`.
 CI's Linux jobs run the tests on every pull request; locally, `tools/linux-check.sh --tests` runs them, as do arguments for `ctest` (`-R PATTERN`).
@@ -125,10 +125,7 @@ So a volume also records which checkout it was built from, and the check empties
 The Linux check is worth running before you push changes to how memory is handled.
 Its compiler and C library catch faults that the macOS build cannot see, such as a null pointer passed to `memset` with a length of zero, and under the sanitizers a finding fails the test.
 
-On arm64 Linux, the tests of a GCC build leave out one of AddressSanitizer's checks: the check for use of a function's stack after the function has returned (`tests/CMakeLists.txt`).
-On an arm64 computer, such as a Mac with Apple silicon, the Linux check makes GCC builds on arm64 Linux, and their tests leave that check out.
-GCC's runtime for arm64 Linux is slow enough at that check to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
-CI's Linux jobs run on x86-64, where the check is not slow, and they run it.
+On an arm64 computer, such as a Mac with Apple silicon, the Linux check makes GCC builds on arm64 Linux, while CI's Linux jobs run on x86-64.
 
 ## The queue for heavy checks
 
@@ -530,4 +527,4 @@ The rest are scripts for the macOS and Linux shells, and run in WSL, in a separa
 | Fuzzing | WSL: `tools/fuzz.py` |
 
 To check a change in the other clone, commit it in the clone where you made it and bring the commit across ([In WSL](building.md#in-wsl)).
-WSL on a computer with an ARM processor is arm64 Linux, where a GCC build's tests leave out the one AddressSanitizer check that CI's Linux jobs make ([The Linux check](#the-linux-check)).
+WSL on a computer with an ARM processor is arm64 Linux, while CI's Linux jobs run on x86-64.

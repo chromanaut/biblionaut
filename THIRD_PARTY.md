@@ -189,7 +189,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The PNG reader's fuzz target uses it to decode each picture a second way.
 - **License**: zlib license, read from `LICENSE` in the 1.4 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
   It asks that its origin not be misrepresented, that changed copies be marked as such, and that the notice stay with the source; it asks nothing of a program built with it.
-- **How it is obtained**: The build computer's own copy, whatever its version: macOS includes one (1.2.12 in the SDK of macOS 27), and on Linux it is the `zlib1g-dev` package (1.3 on Ubuntu 24.04).
+- **How it is obtained**: The build computer's own copy, whatever its version: macOS includes one (1.2.12 in the SDK of macOS 27), and on Linux it is the `zlib1g-dev` package (1.3.1 on Ubuntu 26.04).
   Windows has no copy, so there CMake downloads 1.4 from zlib's releases on GitHub when a build with the tests or `bn-font` is configured and checks it against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and the build compiles it unmodified.
   Not in this repository.
 - **Shipped in firmware**: No.

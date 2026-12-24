@@ -87,7 +87,7 @@ ctest --preset host                # every unit and end-to-end test
 On Windows, build the host presets with MSVC from the Native Tools Command Prompt for VS that matches the processor: x64 or ARM64 (an x64 build on ARM runs emulated, and AddressSanitizer does not work there).
 CI's Windows job runs `host-release`; MSVC has no undefined-behavior sanitizer.
 The firmware, flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, `tools/queued` and the heavy checks run on macOS and Linux.
-On Windows, run them in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`; `tools/setup-ubuntu.sh` installs everything), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`; the tests there are the ones CI's Linux jobs run (`docs/building.md`, On Windows).
+On Windows, run them in WSL's Ubuntu 26.04 with GCC 15 (`CC=gcc-15 CXX=g++-15`; `tools/setup-ubuntu.sh` installs everything), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`; the tests there are the ones CI's Linux jobs run (`docs/building.md`, On Windows).
 
 To run one test, run its test program directly, or name it to CTest:
 
@@ -143,7 +143,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 | The tests again, optimized and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
-| CI's Linux builds: GCC 14, with and without sanitizers | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
+| CI's Linux builds: GCC 15, with and without sanitizers | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
 
 A change that needs more flash or RAM than `app/firmware/size-limits` allows raises the limit in that file, as the size check's message explains.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs what this repository needs on Ubuntu 24.04, the release that CI
-# runs on, either in WSL on Windows (docs/building.md, On Windows) or on a
+# Installs what this repository needs on Ubuntu 26.04, the release that CI's
+# Linux builds use, either in WSL on Windows (docs/building.md, On Windows) or on a
 # computer that runs Ubuntu itself. Everything comes from Ubuntu's packages
 # except two things. LLVM comes from LLVM's own packages (apt.llvm.org), as
 # in CI, because tools/llvm-version pins its major version. ESP-IDF comes
@@ -9,18 +9,17 @@
 #   tools/setup-ubuntu.sh       # asks once for the password sudo needs
 #
 # It installs, for
-#   the host build    CMake, Ninja, GCC 14, Python 3, zip and zlib
+#   the host build    CMake, Ninja, GCC 15, Python 3, zip and zlib
 #   the window        the packages that SDL builds its X11 and Wayland
 #                     drivers from (docs/panel-and-buttons.md and CI list
 #                     the same packages)
 #   the checks        LLVM's clang, clang-format and clang-tidy, and the
 #                     fuzzing engine, of the pinned version
 #   the firmware      what ESP-IDF needs before tools/setup-idf.sh
-# and sets CC and CXX in ~/.bashrc so that CMake finds GCC 14: Ubuntu's
-# default compiler is GCC 13, and Ubuntu has no g++ or c++ command until a
-# package installs one. It adds the user who runs it to the group dialout,
-# which has access to a device's serial port. Running it again installs
-# nothing twice.
+# and sets CC and CXX in ~/.bashrc so that CMake finds GCC 15, because the
+# package g++-15 installs no g++ or c++ command. It adds the user who runs it
+# to the group dialout, which has access to a device's serial port. Running it
+# again installs nothing twice.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -28,14 +27,14 @@ llvm="$(tr -d '[:space:]' < "$root/tools/llvm-version")"
 
 # shellcheck source=/dev/null
 . /etc/os-release
-if [ "${ID:-}" != ubuntu ] || [ "${VERSION_ID:-}" != 24.04 ]; then
-  echo "warning: this system is ${PRETTY_NAME:-not Ubuntu}, and this script installs Ubuntu 24.04's packages." >&2
+if [ "${ID:-}" != ubuntu ] || [ "${VERSION_ID:-}" != 26.04 ]; then
+  echo "warning: this system is ${PRETTY_NAME:-not Ubuntu}, and this script installs Ubuntu 26.04's packages." >&2
 fi
-codename="${VERSION_CODENAME:-noble}"
+codename="${VERSION_CODENAME:-resolute}"
 
 sudo apt-get update
 sudo apt-get install -y \
-  git cmake ninja-build g++-14 python3 zip zlib1g-dev \
+  git cmake ninja-build g++-15 python3 zip zlib1g-dev \
   pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
   wget patch flex bison gperf python3-pip python3-venv ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
@@ -50,7 +49,7 @@ if [ ! -f "$list" ] || ! grep -qxF "$source" "$list"; then
 fi
 sudo apt-get install -y "clang-$llvm" "clang-format-$llvm" "clang-tidy-$llvm" "libclang-rt-$llvm-dev"
 
-line='export CC=gcc-14 CXX=g++-14'
+line='export CC=gcc-15 CXX=g++-15'
 if ! grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null; then
   echo "$line" >> "$HOME/.bashrc"
 fi

@@ -11,17 +11,22 @@
 
 #include "bundle_builder.h"
 #include "core/block_file.h"
+#include "core/byte_map.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "display_fakes.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
 #include "font_image.h"
+#include "hw/plane_panel.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "reader/glyph_panel.h"
 #include "reader/page_count.h"
+#include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -47,21 +52,25 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// A serif face at size 20, whose letters a to z each advance the pen 10 pixels
-// and whose lines are 24 pixels high, on a page 400 pixels wide and five lines
-// high. The fixture writes a book onto a card, opens it, and runs the finder
-// over it.
+// A serif face at `size`, whose letters a to z each advance the pen 10 pixels
+// and whose lines are 24 pixels high.
+bn::test::ImageFace SerifFace(std::uint16_t size) {
+  bn::test::ImageFace face = bn::test::EmptyFace(0, 0, size);
+  face.ascent = 16;
+  face.descent = 5;
+  face.lineHeight = 24;
+  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+    face.glyphs[letter] = bn::test::Block(40, 8, 10, 3);
+  }
+  face.glyphs[' '] = bn::test::Blank(20);
+  return face;
+}
+
+// A serif face at size 20, on a page 400 pixels wide and five lines high. The
+// fixture writes a book onto a card, opens it, and runs the finder over it.
 struct Fixture {
   explicit Fixture(std::span<const std::uint8_t> families = {}) : setting(fonts, measure, families) {
-    bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
-    face.ascent = 16;
-    face.descent = 5;
-    face.lineHeight = 24;
-    for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
-      face.glyphs[letter] = bn::test::Block(40, 8, 10, 3);
-    }
-    face.glyphs[' '] = bn::test::Blank(20);
-    image = bn::test::FontImageBytes({face});
+    image = bn::test::FontImageBytes({SerifFace(20)});
     EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
     choices.size = 20;
     choices.pageWidth = 400;
@@ -426,6 +435,70 @@ TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   EXPECT_TRUE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kDown, .place = page.next, .direction = 1}));
   preparation.ResetCount();
   EXPECT_FALSE(preparation.NumberOf(0, page.next));
+}
+
+TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken) {
+  // An image that can hold more faces than the finder keeps.
+  std::vector<bn::test::ImageFace> faces;
+  while (faces.size() <= PageFinder::kKeptFaces) {
+    faces.push_back(SerifFace(static_cast<std::uint16_t>(20 + faces.size())));
+  }
+  const std::vector<std::uint8_t> image = bn::test::FontImageBytes(faces);
+  bn::core::MemoryByteMap map(image);
+  Fixture fixture;
+  fixture.fonts.Close();
+  ASSERT_EQ(fixture.fonts.Open(map), bn::draw::FontStatus::kOk);
+  ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+  const auto holdEveryFace = [&fixture] {
+    for (std::size_t i = 0; i < fixture.fonts.Faces(); ++i) {
+      bn::draw::Face face = fixture.fonts.FaceAt(i);
+      EXPECT_TRUE(fixture.fonts.Hold(face));
+    }
+  };
+
+  // The second of a chapter's four pages, and the page after it.
+  fixture.Open({Paragraphs(20)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 5, .into = 0}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const bn::layout::ChapterPage page = fixture.finder.Page();
+  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
+                                          fixture.storage);
+  ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));
+
+  // The viewer draws the page after, and that takes every face.
+  bn::test::FakeDisplay display;
+  bn::hw::PlanePanel planes{display, fixture.clock};
+  bn::reader::GlyphPanel panel{planes, fixture.clock, fixture.fonts};
+  bn::reader::PagePictures pictures{fixture.storage, fixture.clock, "/cache", 4, 400};
+  ASSERT_TRUE(preparation.DrawStep(UINT64_MAX, pictures, panel, planes, [&holdEveryFace](bool) {
+    holdEveryFace();
+    return bn::reader::PagePreparation::Drawing::kDone;
+  }));
+  ASSERT_GT(fixture.fonts.Held(), PageFinder::kKeptFaces);
+  const std::size_t held = fixture.fonts.Held();
+
+  // The finder lays out neither the page before nor, once it has forgotten its
+  // work, the page after again.
+  const PageFinder::Goal up{.chapter = 0, .entry = Entry::kUp, .place = page.first, .direction = -1};
+  ASSERT_TRUE(fixture.finder.CanSetBefore(up));
+  fixture.finder.BeforeStep(up, UINT64_MAX);
+  EXPECT_EQ(fixture.fonts.Held(), held);
+  EXPECT_FALSE(fixture.finder.CanSetBefore(up));
+  EXPECT_FALSE(fixture.finder.CanTakeAhead(up));
+  fixture.finder.Forget();
+  ASSERT_TRUE(fixture.finder.CanSetAhead(0));
+  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  EXPECT_EQ(fixture.fonts.Held(), held);
+  EXPECT_FALSE(fixture.finder.CanSetAhead(0));
+  EXPECT_FALSE(fixture.finder.AheadSet(0, page.next));
+
+  // Without the drawing, it releases them and lays out the page after.
+  preparation.Discard();
+  fixture.finder.Forget();
+  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  EXPECT_LE(fixture.fonts.Held(), PageFinder::kKeptFaces);
+  EXPECT_TRUE(fixture.finder.AheadSet(0, page.next));
 }
 
 TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {

@@ -269,6 +269,11 @@ class PageFinder final {
     return ahead_ == Ahead::kCopied ? aheadPage_ : pager_->Page();
   }
   Found TakeAhead(const Goal& goal) noexcept;
+  // Whether the viewer has drawn the page after ahead, in full or in part. The
+  // panel draws that page from the faces held, so meanwhile the finder begins
+  // no page ahead that would first release them. It lays that page out once
+  // the viewer requests it.
+  void DrawnAhead(bool drawn) noexcept { drawnAhead_ = drawn; }
   // Whether the finder laid out the page found ahead, in part or in full, and
   // how long that took before the viewer requested it. Both hold until
   // ForgetCameAhead().
@@ -382,6 +387,9 @@ class PageFinder final {
   Counted LayOutCount(layout::ChapterPager& pager, layout::ChapterPlace from, bool begin, std::uint64_t until) noexcept;
   // When a page begins with more faces held than kKeptFaces, releases them all.
   void KeepFewFaces() noexcept;
+  // The same for a page that the finder lays out ahead. Returns false, and
+  // releases nothing, where the viewer has drawn a page from those faces.
+  bool KeepFewFacesAhead() noexcept;
 
   core::Clock& clock_;
   core::TraceStream& stream_;
@@ -425,6 +433,8 @@ class PageFinder final {
   // The page before: its goal, and how long laying it out has taken.
   Goal beforeGoal_;
   std::uint64_t beforeUs_ = 0;
+  // The viewer has drawn the page after from the faces held.
+  bool drawnAhead_ = false;
   // The pager is laying out a page to count, which begins here.
   bool counting_ = false;
   layout::ChapterPlace countFrom_;

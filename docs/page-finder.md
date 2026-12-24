@@ -78,11 +78,17 @@ The viewer decides when the finder lays out ahead, and for how long in each turn
 Once the viewer has copied the lines of the page after into the page found (`CopyAhead()`), the finder keeps that page's `ChapterPage` beside them, and the pager is free.
 The finder can then lay out the page before the current one in the pager, one turn at a time (`BeforeStep()`), from a goal that the viewer passes it.
 The goal is either down from a place or up to a place, in the chapter that is open: the viewer requests the page that Up would show.
-The finder lays the page out as it would after the press, and releases the faces first where more than eight are held.
-The viewer makes this request only while no more than eight faces are held, so that the finder releases no face that the viewer drew the page after in.
+The finder lays the page out as it would after the press, and releases the faces first where more than eight are held and the page after has not been drawn ahead.
 When the viewer requests the page before, the finder returns it as it returns the page after (`TakeAhead()`).
 When the viewer requests the page after instead, the finder returns that page from the copy, with the `ChapterPage` it kept, and not from the pager.
 A search for any other page discards both pages laid out ahead, and so does any change to how pages are laid out.
+
+## The faces of a page drawn ahead
+
+The panel draws the page after from the faces held, also in the gray pass that follows the press, and leaves out a glyph whose face is no longer held.
+So [page preparation](page-preparation.md) tells the finder when it begins to draw that page and when the viewer takes or discards the drawing (`DrawnAhead()`).
+In between, the finder begins no page ahead that would first release the faces: where more than eight are held, it lays out neither the page before nor the page after, and the viewer requests that page at the press.
+A search and `MakeRoomForScreen()` release the faces whatever has been drawn, since another page or a screen then replaces the drawing.
 
 ## Laying out a page to count
 
@@ -129,6 +135,7 @@ They check that:
 - it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
 - a page laid out ahead, one turn at a time, is returned as the requested page, and is the same, line for line, as the page laid out on request;
 - it discards what it laid out ahead when how pages are laid out changes;
+- where more faces are held than it keeps, it releases none for a page ahead while the viewer has drawn the page after, and releases them once the viewer has discarded the drawing;
 - it finds the page where a book was left in its chapter;
 - it finds the page about an id in its chapter, also where it had to wait for the chapter's import, the chapter's last page for an id after all of its text, and the chapter's first page where the chapter does not have the id;
 - when the card fails any one read of a search, the finder reports that and skips no chapter, and the same search then finds the page, including the page about an id, and the page where a book was left, under the bundle's text rules and under others.

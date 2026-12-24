@@ -9,9 +9,13 @@
 #include <string_view>
 #include <vector>
 
+#include "bundle_builder.h"
 #include "epub/bundle.h"
+#include "epub/css.h"
 #include "epub/memory_budget.h"
 #include "epub/place_file.h"
+#include "epub/segment.h"
+#include "font_image.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
@@ -284,6 +288,139 @@ TEST(BookViewer, FreesTheImporterBeforeTheNextChapterOnceDownHasShownThePageWrit
   EXPECT_NE(page.find("(laid out ahead in "), std::string::npos) << page;
   EXPECT_NE(page.find("(drawn ahead in "), std::string::npos) << page;
   EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+}
+
+// Lets the viewer finish importing ahead, and then runs the loop until it
+// settles, where each reading of the clock advances it 5 ms, as long as a turn
+// that works ahead may take. So opening the chapter shown again takes several
+// turns, as it does on a device.
+void ReopenTheChapterSlowly(Fixture& fixture) {
+  for (int turn = 0; turn < 100000 && fixture.viewer->ImportingAhead(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_FALSE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+  fixture.clock.step = 5000;
+  fixture.Settle();
+  fixture.clock.step = SteppingClock{}.step;
+}
+
+TEST(BookViewer, KeepsThePagesAroundThePageShownReadyWhereOpeningItsChapterAgainTakesSeveralTurns) {
+  // Without PSRAM, Down and Up each show a page laid out ahead after an import
+  // ahead.
+  for (const Button button : {Button::kDown, Button::kUp}) {
+    Fixture fixture;
+    // The third chapter stays without an import, so that the book's body class
+    // stays undetermined and the viewer keeps its pages.
+    fixture.importAhead = ImportReach::kNextChapter;
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = true;
+    fixture.pageLines = true;
+    fixture.EpubBook("book", "/books/book.epub", 3, 40, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    const std::size_t shown = fixture.viewer->First().block;
+    ASSERT_GT(shown, 0U);
+    RestUntilImportingAhead(fixture);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+    ReopenTheChapterSlowly(fixture);
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+    ASSERT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+    fixture.Go(button);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at " + std::to_string(button == Button::kDown ? 2 * shown : 0) + "+0");
+    const std::string page = fixture.LinesThatBegin("book: " + fixture.Where()).back();
+    EXPECT_NE(page.find(" (laid out ahead in "), std::string::npos) << page;
+    EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+  }
+}
+
+// The image of the serif, the sans and the fallback that most tests use, with
+// the monospace face in its four styles. The smaller serif, which the lines
+// above and below a page are in, has digits, each a pixel wider than the one
+// before it, so that the panel shows which number it has.
+std::vector<std::uint8_t> ImageWithFourMonospaceStyles() {
+  std::vector<bn::test::ImageFace> faces = bn::test::viewer::TestFaces();
+  for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
+    for (std::uint8_t style = 1; style < 4; ++style) {
+      faces.push_back(bn::test::viewer::TestFace(bn::test::viewer::kMono, style, size));
+    }
+  }
+  for (std::uint32_t digit = '0'; digit <= '9'; ++digit) {
+    faces.front().glyphs[digit] = bn::test::Block(40, static_cast<std::uint8_t>(digit - '0' + 1), 10, 3);
+  }
+  return bn::test::FontImageBytes(faces);
+}
+
+// A page of its own, in four styles of the face that `family` names.
+bn::test::BookBlock PageInFourStyles(bn::epub::CssFamilyClass family) {
+  bn::test::BookBlock block;
+  block.style.has = bn::epub::kBlockBreaking;
+  block.style.breaking = bn::epub::kBreakPageBefore;
+  for (std::uint16_t bits = 0; bits < 4; ++bits) {
+    block.pieces.push_back(bn::test::BookStyle(bn::test::viewer::RunOf(bits, family)));
+    block.pieces.push_back(bn::test::BookText("x "));
+  }
+  return block;
+}
+
+TEST(BookViewer, KeepsTheLinesAroundThePageWrittenAheadWhereThePagesAroundItNeedMoreFacesThanItKeeps) {
+  // The page shown has the serif in four styles, the pages before and after it
+  // have the monospace face in four, and the lines above and below a page are
+  // in a smaller serif. The panel is the same after each press whether the
+  // finder opens the chapter again in one turn after the import ahead or in
+  // several.
+  using bn::epub::CssFamilyClass;
+  std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
+  for (std::size_t run = 0; run < 2; ++run) {
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kNextChapter;
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = true;
+    fixture.pageLines = true;
+    fixture.image = ImageWithFourMonospaceStyles();
+    fixture.storage.Put(Fixture::EpubOf("book"), bn::test::Epub(bn::test::BookOfChapters(3, 5)));
+    const bn::test::BookChapter chapter = {
+        .imported = true,
+        .blocks = {bn::test::BookParagraph("xx"), PageInFourStyles(CssFamilyClass::kMono),
+                   PageInFourStyles(CssFamilyClass::kUnset), PageInFourStyles(CssFamilyClass::kMono),
+                   PageInFourStyles(CssFamilyClass::kUnset)}};
+    const bn::test::BookChapter missing = {.imported = false, .blocks = {}};
+    // The title is in the letter that the test images draw in gray.
+    fixture.Book("book", {chapter, missing, missing}, 700, {}, {}, {.title = "yy", .contents = {}});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 2+0") << fixture.AllLines();
+    RestUntilImportingAhead(fixture);
+    ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+    if (run == 1) {
+      ReopenTheChapterSlowly(fixture);
+    } else {
+      fixture.Settle();
+    }
+    ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+    for (const std::string where : {"chapter 1 at 3+0", "chapter 1 at 4+0"}) {
+      fixture.Press(Button::kDown);
+      fixture.TickUntilShown();
+      ASSERT_EQ(fixture.Where(), where) << fixture.AllLines();
+      const std::string page = fixture.LinesThatBegin("book: " + where).back();
+      EXPECT_NE(page.find(" (drawn ahead in "), std::string::npos) << page;
+      glass[run].push_back(fixture.display.shownLevels);
+      // The title's first letter, above the page's text, is gray.
+      const auto glyphs = fixture.viewer->Glyphs();
+      const auto title = std::ranges::min_element(glyphs, {}, &BookViewer::Placed::y);
+      ASSERT_NE(title, glyphs.end());
+      EXPECT_EQ(int{fixture.display.LevelAt(static_cast<std::size_t>(title->x), static_cast<std::size_t>(title->y))}, 1)
+          << "run " << run << ", " << where;
+      fixture.Settle();
+    }
+  }
+  // The header and footer are as dark, and the panel keeps nothing of the page
+  // number before.
+  EXPECT_TRUE(glass[1][0] == glass[0][0]);
+  EXPECT_TRUE(glass[1][1] == glass[0][1]);
 }
 
 TEST(BookViewer, AbandonsAnImportAheadForUpWithItsPagesMemoryFreedAndBeginsItAgainAtTheNextRest) {

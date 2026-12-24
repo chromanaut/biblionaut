@@ -17,6 +17,7 @@
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/outline.h"
+#include "font/face_plan.h"
 #include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
@@ -105,6 +106,7 @@ constexpr std::uint32_t kLentGlyph = 0x10000;
 struct DrawnFace {
   std::uint8_t family = 0;
   BuiltFace built;
+  std::size_t blankBytes = 0;  // Shared by all glyphs of a measurement-only face.
   std::vector<Picture> glyphs;
   std::vector<std::uint32_t> codePoints;  // For glyphs 1 on.
   std::vector<std::uint32_t> fontGlyphs;  // The font's own number for each glyph, 0 on.
@@ -243,8 +245,8 @@ std::vector<std::uint8_t> FontTable(FT_Face face, char a, char b, char c, char d
   return bytes;
 }
 
-// The glyphs that the font `face` has for `characters`, by the font's own
-// numbers, sorted and with no duplicates.
+// The font's glyph numbers for the characters it covers. PlanFor adds
+// any alternate forms and sorts and deduplicates the whole set.
 std::vector<std::uint16_t> GlyphsFor(FT_Face face, const std::vector<CodePoints>& characters) {
   std::vector<std::uint16_t> glyphs;
   for (const auto& [first, last] : characters) {
@@ -255,8 +257,6 @@ std::vector<std::uint16_t> GlyphsFor(FT_Face face, const std::vector<CodePoints>
       }
     }
   }
-  std::sort(glyphs.begin(), glyphs.end());
-  glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
   return glyphs;
 }
 
@@ -277,11 +277,16 @@ void KernFace(const FontKerning& kerning, std::uint16_t size, std::uint32_t unit
   drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
 }
 
+enum class Output : std::uint8_t { kPictures, kMeasurements };
+
 // Draws glyph `index` of `face`, whose size is already set (font/glyph.h).
 // Returns false and sets `error` if FreeType cannot rasterize it, or if the
 // result does not fit a record.
-bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work, std::string& error) {
-  switch (DrawGlyph(face, index, lineUpStems, picture, work)) {
+bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work, std::string& error,
+          Output output) {
+  const auto status = output == Output::kPictures ? DrawGlyph(face, index, lineUpStems, picture, work)
+                                                  : MeasureGlyph(face, index, lineUpStems, picture, work);
+  switch (status) {
     case DrawStatus::kDrawn:
       return true;
     case DrawStatus::kNotLoaded:
@@ -340,11 +345,6 @@ void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
   }
 }
 
-// Draws one face of the preset at one size.
-// A character that the image draws with a glyph that no character maps to
-// in the font, and that glyph.
-using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
-
 // The glyphs that the font `face` substitutes under `feature` for the
 // characters `from` to `to` (a to z for small capitals, 0 to 9 for old-style
 // figures), paired with the characters that the image draws them as, `first`
@@ -362,7 +362,7 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
 // the first of `lenders` that has one.
 bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lenders, std::uint16_t size,
               const std::vector<CodePoints>& characters, const std::vector<GlyphOf>& forms,
-              const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
+              const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error, Output output) {
   if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
     error = file.path + ": FreeType could not set the size " + std::to_string(size);
     return false;
@@ -385,7 +385,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   const bool lineUpStems = (file.style & draw::kItalic) == 0;
   GlyphWork work;
   Picture missing;
-  if (!Draw(face, 0, lineUpStems, missing, work, error)) {
+  if (!Draw(face, 0, lineUpStems, missing, work, error, output)) {
     error.insert(0, file.path + ": ");
     return false;
   }
@@ -396,7 +396,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   const auto drawFrom = [&](FT_Face from, const FaceFile& fromFile, std::uint32_t codePoint, FT_UInt index,
                             std::uint32_t fontGlyph) {
     Picture picture;
-    if (!Draw(from, index, lineUpStems, picture, work, error)) {
+    if (!Draw(from, index, lineUpStems, picture, work, error, output)) {
       error.insert(0, fromFile.path + ": ");
       return false;
     }
@@ -474,7 +474,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   // after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
-    if (!Draw(face, index, lineUpStems, picture, work, error)) {
+    if (!Draw(face, index, lineUpStems, picture, work, error, output)) {
       error.insert(0, file.path + ": ");
       return false;
     }
@@ -721,6 +721,10 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
     for (const Picture& drawn : face.glyphs) {
       image.insert(image.end(), drawn.bytes.begin(), drawn.bytes.end());
     }
+    if (face.blankBytes != 0) {
+      image.resize(image.size() + face.blankBytes, 0);
+      picture = face.blankBytes;
+    }
     const std::size_t record = kHeaderBytes + (i * kFaceBytes);
     image[record] = std::to_underlying(face.built.role);
     image[record + 1] = face.built.style;
@@ -759,6 +763,50 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
 }
 
 }  // namespace
+
+FacePlan PlanFor(FT_Face face, const std::vector<CodePoints>& characters, std::span<const GlyphOf> forms) {
+  auto glyphs = GlyphsFor(face, characters);
+  for (const auto& form : forms) {
+    glyphs.push_back(form.second);
+  }
+  std::sort(glyphs.begin(), glyphs.end());
+  glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
+  FacePlan plan;
+  plan.ligatures = ReadLigatures(FontTable(face, 'G', 'S', 'U', 'B'), glyphs);
+  for (const auto glyph : LigatureGlyphs(plan.ligatures)) {
+    if (!std::binary_search(glyphs.begin(), glyphs.end(), glyph)) {
+      plan.extra.push_back(glyph);
+    }
+  }
+  glyphs.insert(glyphs.end(), plan.extra.begin(), plan.extra.end());
+  std::sort(glyphs.begin(), glyphs.end());
+  plan.kerning = KerningOf(face, glyphs);
+  return plan;
+}
+
+bool MeasureFace(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters, const FacePlan& plan,
+                 std::uint16_t size, MeasuredFace& result) {
+  std::vector<DrawnFace> faces(1);
+  auto& drawn = faces.front();
+  std::string error;
+  if (!DrawFace(face, file, {}, size, characters, {}, plan.extra, drawn, error, Output::kMeasurements)) {
+    return false;
+  }
+  drawn.ligatures = FaceLigaturesOf(plan.ligatures, drawn.fontGlyphs);
+  KernFace(plan.kerning, size, face->units_per_EM, drawn);
+  // FaceMeasure distinguishes spaces from ink by the picture bounds.
+  // Keep the actual dimensions. All offsets are zero, so one blank span
+  // satisfies Face's bounds checks without retaining any rasterized glyphs.
+  for (const auto& glyph : drawn.glyphs) {
+    drawn.blankBytes = std::max(drawn.blankBytes, draw::PictureBytes(glyph.width, glyph.height));
+  }
+  std::vector<OutlinedFace> outlines;
+  if (!Write({}, faces, outlines, result.tables, error)) {
+    return false;
+  }
+  result.fontGlyphs = std::move(drawn.fontGlyphs);
+  return true;
+}
 
 Built BuildImage(const Preset& preset) {
   Built built;
@@ -856,29 +904,14 @@ Built BuildImage(const Preset& preset) {
         forms.insert(forms.end(), small.begin(), small.end());
       }
     }
-    std::vector<std::uint16_t> glyphs = GlyphsFor(font.Get(), characters);
-    for (const GlyphOf& drawnForm : forms) {
-      glyphs.push_back(drawnForm.second);
-    }
-    std::sort(glyphs.begin(), glyphs.end());
-    glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
-    const FontLigatures ligatures = ReadLigatures(FontTable(font.Get(), 'G', 'S', 'U', 'B'), glyphs);
+    const FacePlan plan = PlanFor(font.Get(), characters, forms);
+    const auto& ligatures = plan.ligatures;
+    const auto& kerning = plan.kerning;
     if (ligatures.damaged) {
       built.warnings.push_back(file.path +
                                ": its table of ligatures is truncated, or points outside itself: the tool uses the "
                                "part it can read");
     }
-    std::vector<std::uint16_t> others;
-    for (const std::uint16_t glyph : LigatureGlyphs(ligatures)) {
-      if (!std::binary_search(glyphs.begin(), glyphs.end(), glyph)) {
-        others.push_back(glyph);
-      }
-    }
-    std::vector<std::uint16_t> kerned = glyphs;
-    kerned.insert(kerned.end(), others.begin(), others.end());
-    std::sort(kerned.begin(), kerned.end());
-    kerned.erase(std::unique(kerned.begin(), kerned.end()), kerned.end());
-    const FontKerning kerning = KerningOf(font.Get(), kerned);
     if (kerning.damaged) {
       built.warnings.push_back(file.path +
                                ": its tables of kerning are truncated, or point outside themselves: the tool uses "
@@ -887,7 +920,8 @@ Built BuildImage(const Preset& preset) {
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
       drawn.family = file.family;
-      if (!DrawFace(font.Get(), file, lenders, size, characters, forms, others, drawn, built.error)) {
+      if (!DrawFace(font.Get(), file, lenders, size, characters, forms, plan.extra, drawn, built.error,
+                    Output::kPictures)) {
         return built;
       }
       drawn.ligatures = FaceLigaturesOf(ligatures, drawn.fontGlyphs);

@@ -16,9 +16,6 @@ namespace {
 // root, such as "/", or on Windows "C:\" and the like.
 bool IsAbsolute(std::string_view path) { return std::filesystem::path(path).has_root_directory(); }
 
-constexpr std::uint16_t kSmallestSize = 6;
-constexpr std::uint16_t kLargestSize = 96;
-
 constexpr std::array<std::string_view, 4> kRoleNames = {"serif", "sans", "mono", "fallback"};
 constexpr std::array<std::string_view, 4> kStyleNames = {"regular", "bold", "italic", "bold-italic"};
 

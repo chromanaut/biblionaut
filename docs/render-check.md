@@ -25,6 +25,7 @@ The check draws a glyph in the four steps of the font builder (`tools/font/glyph
 4. The builder reduces the picture to four levels of ink.
 
 `DrawGlyph()` does the four steps for one glyph.
+`MeasureGlyph()` stops after the first two steps and derives the bounds from the aligned outline for the [host size trial](fonts.md#measuring-a-new-size-on-the-host).
 `GlyphBatch` does each step for several glyphs before the next step, so the processor's cache keeps one step's code while that step runs.
 A batch keeps the hinted outlines of its glyphs, and the check reports how many bytes they take.
 Both draw the same pictures, and the check fails a batch whose pictures differ from the pictures of the glyphs drawn one at a time.

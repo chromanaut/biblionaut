@@ -482,6 +482,45 @@ The tool holds the characters of all the bundles together in at most 120 rows of
 It writes no preset only where the characters it would draw, the books' and the firmware's own, need more than 120 rows.
 `bn-bundle figures --fonts` and the import check report the same for one book: [Importing books on a device](import-check.md).
 
+## Measuring a new size on the host
+
+The host trial in `tools/font/size_metrics.h` measures one scalable serif or sans face at a requested size without rasterizing its glyphs.
+The reader still uses the sizes and pictures in its installed image.
+The trial leaves that image, the settings file and the size menu unchanged.
+
+`SizeMetrics::Open()` borrows the font bytes, opens the first face and reads the kerning and ligatures for the requested character ranges.
+The builder and the trial use the same plan in font units, including glyphs that represent ligatures but have no character in those ranges.
+`Choose()` prepares one size at a time and keeps it until the size changes.
+It hints and aligns each covered glyph, including the space and the missing glyph, and derives the picture bounds from the aligned outline.
+This costs a pass over the chosen character set even for a short paragraph.
+
+The [paragraph setter](paragraph-setter.md) and [line placer](line-placer.md) use the usual face with its quarter-pixel advances, stem moves, scaled kerning classes and substitutions.
+Letter spacing needs the actual bounds to distinguish ink from a gap.
+The in-memory face points all its pictures at one blank area as large as the largest picture.
+Only the metrics and glyph indices of that face are for use in layout.
+`TableBytes()` counts these tables, the blank area and the mapping to the original glyph numbers.
+It excludes the font file, FreeType, the size-independent plan, temporary working memory and the cache.
+
+After the placer has chosen each glyph, `PictureFor()` looks up its picture in the [glyph store](glyph-store.md).
+The key uses the font file checksum, the font's glyph number, the size and rules version 2.
+This keeps the key stable when the character set changes, even for ligatures.
+On a miss the trial draws just that glyph, checks its metrics against the layout and tries to store it.
+A full store still allows drawing from scratch memory.
+The caller controls eviction.
+
+Run the comparison with a host build that includes `bn-font`.
+
+```sh
+cmake --build --preset host --target tools_tests
+build/host/tests/tools_tests --gtest_filter='SizeMetrics.*' --gtest_output=xml:build/size-results.xml
+```
+
+At 31 pixels per em the tests compare Noto Sans Regular against a separate image built at that size for printable ASCII.
+They compare line breaks, letter spacing, pair adjustments, ligatures, pen positions and placed glyph bytes with an empty store, on a second pass and after erasure.
+The XML records the table and image sizes and the number of draws on each pass.
+The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.
+One test draws a space after a letter whose stems moved, because the trial draws every glyph into the same picture.
+
 ## Reading the image
 
 `draw::FontImage` (`draw/font.h`) opens an image and returns its faces.

@@ -204,8 +204,6 @@ ResidentFace::Batch ResidentFace::DrawNext(std::size_t count) noexcept {
     state.batch.LineUpStems(state.work);
   }
   for (std::size_t at = 0; at < state.batch.Size(); ++at) {
-    state.picture.leftMoved = 0;
-    state.picture.rightMoved = 0;
     if (state.batch.Render(state.library, at, state.picture) != DrawStatus::kDrawn) {
       result.failed += 1;
       continue;

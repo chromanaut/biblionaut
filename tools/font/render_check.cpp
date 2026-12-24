@@ -117,8 +117,6 @@ PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, Gly
   Picture picture;
   const std::uint64_t start = host.nowUs();
   for (std::uint32_t character = kRenderCheckFirst; character <= kRenderCheckLast; ++character) {
-    picture.leftMoved = 0;
-    picture.rightMoved = 0;
     const FT_UInt index = FT_Get_Char_Index(face, character);
     if (DrawGlyph(face, index, lineUpStems, picture, work, &result.times) != DrawStatus::kDrawn) {
       result.ok = false;

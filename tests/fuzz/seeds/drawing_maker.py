@@ -20,7 +20,7 @@ def make() -> None:
 
     shapes = [(39, 23), (159, 105), (89, 89), (20, 159), (120, 80), (159, 159), (7, 4)]
     drawings = made_for("svg")
-    for number, (name, data) in enumerate(drawings[:28]):
+    for number, (name, data) in enumerate(drawings[:30]):
         width, height = shapes[number % len(shapes)]
         seed(name, data[2:], width, height, level=number % 8, read=number % 4, cells=(1 if number % 3 == 1 else 0))
     drawing = drawings[0][1][2:]

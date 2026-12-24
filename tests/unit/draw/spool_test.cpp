@@ -73,6 +73,9 @@ void Feed(SvgRenderer& renderer, std::string_view file) {
   while (!file.empty()) {
     file.remove_prefix(renderer.Step(file));
   }
+  while (renderer.Pending()) {
+    static_cast<void>(renderer.Step({}));
+  }
   static_cast<void>(renderer.Finish());
 }
 

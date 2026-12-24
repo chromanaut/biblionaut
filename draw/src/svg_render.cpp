@@ -97,14 +97,23 @@ std::string_view Plain(std::string_view name) noexcept {
   return name;
 }
 
-// `value` without an "!important" at its end, which changes nothing here.
-std::string_view WithoutImportant(std::string_view value) noexcept {
-  constexpr std::string_view kImportant = "!important";
-  value = core::TrimAsciiSpace(value);
-  if (core::EndsWithButForCase(value, kImportant)) {
-    return core::TrimAsciiSpace({value.data(), value.size() - kImportant.size()});
+// Whether a declaration's value ends in "!important", which it takes off. The
+// two parts of that may have space between them, and a comment, which has
+// become a space by now.
+bool TakeImportant(std::string_view& value) noexcept {
+  constexpr std::string_view kWord = "important";
+  std::string_view rest = core::TrimAsciiSpace(value);
+  if (!core::EndsWithButForCase(rest, kWord)) {
+    return false;
   }
-  return value;
+  rest.remove_suffix(kWord.size());
+  rest = core::TrimAsciiSpace(rest);
+  if (!rest.ends_with('!')) {
+    return false;
+  }
+  rest.remove_suffix(1);
+  value = rest;
+  return true;
 }
 
 // Takes the first word of `text`, which spaces separate, and leaves `text` at
@@ -132,6 +141,17 @@ bool IsWordOf(std::string_view list, std::string_view word) noexcept {
     }
   }
   return false;
+}
+
+// The properties that hold an element's position and size, in CSS as well as in
+// attributes (SVG 2, "Geometry Properties").
+constexpr std::string_view kGeometryProperties = "x y width height rx ry cx cy r";
+
+// Whether a `paint-order` puts the stroke before the fill. What it leaves out
+// comes last, in the usual order: the fill, the stroke, the markers.
+bool StrokesFirst(std::string_view order) noexcept {
+  const std::string_view first = TakeWord(order);
+  return core::SameButForCase(core::SameButForCase(first, "markers") ? TakeWord(order) : first, "stroke");
 }
 
 // Whether `value` is a display mode that draws the element itself.
@@ -352,6 +372,8 @@ const char* SvgLeftOutName(SvgLeftOut what) noexcept {
       return "definitions that did not fit";
     case SvgLeftOut::kUseLimit:
       return "a use beyond the reuse limits";
+    case SvgLeftOut::kProperty:
+      return "an unsupported style property";
   }
   return "unknown";
 }
@@ -444,15 +466,16 @@ std::size_t SvgRenderer::Step(std::string_view bytes) noexcept {
     // only part of a value there. If the tags contain an error, the renderer
     // keeps only what came before the error, whatever else the call was given.
     //
-    // A piece of a style sheet's text is the one thing that the renderer keeps
-    // not here but as the sheet reader reads it (ReadSheet()). A piece's length
-    // depends on the bytes available, and a rule that ends in the middle of a
-    // piece also uses memory.
+    // It does not keep text that nothing reads again, which a font inside a
+    // style sheet or a picture can make far longer than the memory. That text
+    // is the last of the bytes that the token was read from. Counting it in
+    // `keepingFrom_` keeps the position of what follows it right.
     if (keeping_) {
       std::string_view passing(bytes.data() + taken,
                                failed ? std::min<std::size_t>(tags_.ErrorOffset() - before, used) : used);
-      if (IsSheetTextToKeep(token)) {
+      if (IsNotReadAgain(token)) {
         passing.remove_suffix(token.text.size());
+        keepingFrom_ += static_cast<std::uint32_t>(token.text.size());
       }
       Keep(passing);
     }
@@ -487,7 +510,7 @@ bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::si
       break;
     case Kind::kText:
       if (inSheet_) {
-        ReadSheet(token.text, IsSheetTextToKeep(token));
+        ReadSheet(token.text);
       }
       break;
     case Kind::kOpen:
@@ -640,27 +663,21 @@ std::uint32_t SvgRenderer::FindGradient(std::string_view name) const noexcept {
   return 0;
 }
 
-// ---- A style sheet ----
-
-bool SvgRenderer::IsSheetTextToKeep(const SvgTagToken& token) const noexcept {
-  return keeping_ && inSheet_ && token.kind == Kind::kText && token.ofInput;
+bool SvgRenderer::IsNotReadAgain(const SvgTagToken& token) const noexcept {
+  if (!token.ofInput) {
+    return false;  // An entity, which is not in the file as the token's text.
+  }
+  // The renderer draws no text, and reads a style sheet only from the file. An
+  // `id` is what a `use` finds the element by.
+  return token.kind == Kind::kText || (token.kind == Kind::kValue && neverDrawn_ && attribute_ != Attribute::kId);
 }
 
-void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
+// ---- A style sheet ----
+
+void SvgRenderer::ReadSheet(std::string_view piece) noexcept {
   for (;;) {
     SvgSheetToken token;
-    const std::size_t took = sheet_.Next(piece, token);
-    if (keep) {
-      // The renderer keeps the text as far as the sheet reader has read it,
-      // before acting on it. So the renderer records a rule once it has kept
-      // the text up to the rule's end and no more, whatever pieces the text
-      // came in: the memory fills in the order of the file, and what fits does
-      // not depend on the pieces.
-      std::string_view read = piece;
-      read.remove_suffix(piece.size() - took);
-      Keep(read);
-    }
-    piece.remove_prefix(took);
+    piece.remove_prefix(sheet_.Next(piece, token));
     switch (token.kind) {
       case SvgSheetToken::Kind::kNone:
         return;
@@ -686,10 +703,25 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
         break;
       }
       case SvgSheetToken::Kind::kDeclaration: {
-        // The renderer does not keep what it has no use for.
-        const Property property = PropertyOf(token.property);
-        if (property == Property::kNone || ruleSize_ == 0) {
+        if (ruleSize_ == 0) {
           break;
+        }
+        std::string_view value = token.value;
+        const bool important = TakeImportant(value);
+        value = core::TrimAsciiSpace(value);
+        Property property = PropertyOf(token.property);
+        if (property == Property::kNone) {
+          // The renderer does not keep what it has no use for. It reports a
+          // position or a size, by its name, on an element that has one.
+          if (!IsWordOf(kGeometryProperties, token.property)) {
+            break;
+          }
+          value = token.property;
+        } else if (!IsValid(property, value)) {
+          // CSS ignores the declaration, so it hides no other that sets the
+          // same property.
+          property = Property::kNone;
+          value = {};
         }
         // A rule for a gradient's stop styles only the stops after it.
         if (ruleMayStyleStop_ && stopSeen_ &&
@@ -697,7 +729,6 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
              (property == Property::kColor && currentStopSeen_))) {
           Note(SvgLeftOut::kStyleSheet);
         }
-        const std::string_view value = WithoutImportant(token.value);
         if (settingsAt_ == 0) {
           if (ruleSize_ + 1 > rule_.size()) {
             ruleTooLong_ = true;
@@ -712,7 +743,7 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
           ruleTooLong_ = true;
           break;
         }
-        rule_[ruleSize_] = std::to_underlying(property);
+        rule_[ruleSize_] = static_cast<std::uint8_t>(std::to_underlying(property) | (important ? kImportant : 0U));
         rule_[ruleSize_ + 1] = static_cast<std::uint8_t>(value.size());
         std::copy(value.begin(), value.end(), rule_.begin() + ruleSize_ + 2);
         ruleSize_ += static_cast<std::uint32_t>(2 + value.size());
@@ -741,8 +772,10 @@ void SvgRenderer::EndRule() noexcept {
 }
 
 void SvgRenderer::Style() noexcept {
-  // For each property, the value from the winning rule, and the weight of the
-  // selector it won by: 1 for a class, 0 for an element's name.
+  // For each property, the value from the winning rule, and the weight that it
+  // won by: 1 for a class, 0 for an element's name, and kImportantWeight more
+  // for a declaration with "!important".
+  constexpr int kImportantWeight = 2;
   struct Winner {
     std::uint32_t at = 0;
     std::uint8_t size = 0;
@@ -783,14 +816,23 @@ void SvgRenderer::Style() noexcept {
     const std::uint8_t settings = said[at];
     ++at;
     for (std::uint8_t setting = 0; setting < settings && fits(at); ++setting) {
-      const std::size_t property = said[at];
+      const std::size_t property = said[at] & (kImportant - 1U);
+      const int weight = counts + ((said[at] & kImportant) != 0 ? kImportantWeight : 0);
       const auto consider = [&](std::size_t index) noexcept {
-        if (index < kProperties && counts >= winners[index].counts) {
+        if (index < kProperties && weight >= winners[index].counts) {
           winners[index] = {
-              .at = static_cast<std::uint32_t>(kept.bottom + at + 2), .size = said[at + 1], .counts = counts};
+              .at = static_cast<std::uint32_t>(kept.bottom + at + 2), .size = said[at + 1], .counts = weight};
         }
       };
-      if (property == std::to_underlying(Property::kMarker)) {
+      if (property == std::to_underlying(Property::kNone)) {
+        // One that the renderer only reports.
+        const std::string_view name = core::TextOf(said.subspan(at + 2, said[at + 1]));
+        if (name.empty()) {
+          Note(SvgLeftOut::kBadValue);
+        } else if (IsWordOf(GeometryProperties(), name)) {
+          Note(SvgLeftOut::kProperty);
+        }
+      } else if (property == std::to_underlying(Property::kMarker)) {
         consider(std::to_underlying(Property::kMarkerStart));
         consider(std::to_underlying(Property::kMarkerMid));
         consider(std::to_underlying(Property::kMarkerEnd));
@@ -803,7 +845,8 @@ void SvgRenderer::Style() noexcept {
   for (std::size_t property = 1; property < kProperties; ++property) {
     if (winners[property].counts >= 0) {
       SetProperty(static_cast<Property>(property),
-                  core::TextOf(block_.subspan(winners[property].at, winners[property].size)), false);
+                  core::TextOf(block_.subspan(winners[property].at, winners[property].size)), false,
+                  winners[property].counts >= kImportantWeight);
     }
   }
 }
@@ -1289,6 +1332,7 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   idLength_ = 0;
   hasWanted_ = false;
   fromStyle_ = 0;
+  importantStyle_ = 0;
   effects_ = 0;
   lengthsSet_ = 0;
   heldSize_ = 0;
@@ -1334,10 +1378,15 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   }
   if (skipping_ > 0) {
     // The renderer reports animation wherever it is: inside a shape, it is the
-    // shape that would have moved.
+    // shape that would have moved. A `use` can draw a `symbol`, and any element
+    // that the renderer draws where it stands.
+    neverDrawn_ = name != "symbol";
     for (const ElementName& known : kElements) {
-      if (name == known.name && known.note == Noted(SvgLeftOut::kAnimation)) {
-        report_.leftOut |= known.note;
+      if (name == known.name) {
+        neverDrawn_ = neverDrawn_ && known.fate == Fate::kPassedOver;
+        if (known.note == Noted(SvgLeftOut::kAnimation)) {
+          report_.leftOut |= known.note;
+        }
       }
     }
     return;
@@ -1583,6 +1632,9 @@ SvgRenderer::Property SvgRenderer::PropertyOf(std::string_view name) noexcept {
       {.name = "overflow", .property = Property::kOverflow},
       {.name = "stop-color", .property = Property::kStopColor},
       {.name = "stop-opacity", .property = Property::kStopOpacity},
+      {.name = "transform", .property = Property::kTransform},
+      {.name = "vector-effect", .property = Property::kVectorEffect},
+      {.name = "paint-order", .property = Property::kPaintOrder},
   };
   for (const PropertyName& known : kPropertyNames) {
     if (name == known.name) {
@@ -1590,6 +1642,32 @@ SvgRenderer::Property SvgRenderer::PropertyOf(std::string_view name) noexcept {
     }
   }
   return Property::kNone;
+}
+
+// SVG 2, "Geometry Properties": which elements each applies to. An `svg` inside
+// another, and a `use`, have a `width` and a `height` only as attributes, and
+// the position of the drawing's own `svg` means nothing.
+std::string_view SvgRenderer::GeometryProperties() const noexcept {
+  switch (element_) {
+    case Element::kSvg:
+      return isInnerSvg_ ? "x y" : "width height";
+    case Element::kUse:
+      return "x y";
+    case Element::kRect:
+      return "x y width height rx ry";
+    case Element::kCircle:
+      return "cx cy r";
+    case Element::kEllipse:
+      return "cx cy rx ry";
+    case Element::kIgnored:
+    case Element::kGroup:
+    case Element::kPath:
+    case Element::kPolygon:
+    case Element::kPolyline:
+    case Element::kLine:
+      break;
+  }
+  return {};
 }
 
 std::size_t SvgRenderer::TakeValue(std::string_view piece, bool ofInput) noexcept {
@@ -1604,11 +1682,25 @@ std::size_t SvgRenderer::TakeValue(std::string_view piece, bool ofInput) noexcep
     case Attribute::kId:  // Handled before the renderer calls this.
       break;
     case Attribute::kClass:
-      // As many classes as there is room for: the renderer ignores the rest.
+      // As many classes as there is room for. The renderer ignores the rest,
+      // and the one that there is room for only part of, whose first letters
+      // could be another's name.
       for (const char c : piece) {
-        if (classesSize_ < classes_.size()) {
+        if (valueTooLong_) {
+          break;
+        }
+        if (classesSize_ < kLongestClasses || (classesSize_ == kLongestClasses && IsSvgSpace(c))) {
           classes_[classesSize_] = c;
           ++classesSize_;
+        } else if (!IsSvgSpace(c)) {
+          valueTooLong_ = true;
+          while (classesSize_ > 0 && !IsSvgSpace(classes_[classesSize_ - 1])) {
+            --classesSize_;
+          }
+          // Without a rule there was nothing for them to select.
+          if (rules_ > 0) {
+            Note(SvgLeftOut::kBadValue);
+          }
         }
       }
       break;
@@ -1674,7 +1766,11 @@ void SvgRenderer::EndAttribute() noexcept {
       if (ParseSvgTransform(value, own_, clamped)) {
         hasTransform_ = true;
         // If its outline is already being drawn, it is too late.
-        lateTransform_ = streaming_;
+        lateTransform_ = streaming_ && own_ != Matrix();
+        // One that `style` set overrides it.
+        if ((fromStyle_ & PropertyBit(Property::kTransform)) != 0 && own_ != Matrix()) {
+          effects_ |= PropertyBit(Property::kTransform);
+        }
       } else {
         unreadable_ = true;
         Note(SvgLeftOut::kBadValue);
@@ -1696,7 +1792,7 @@ void SvgRenderer::EndAttribute() noexcept {
       SetLength(value);
       break;
     case Attribute::kProperty:
-      SetProperty(property_, value, false);
+      SetProperty(property_, value, false, false);
       break;
     case Attribute::kPaint:
       SetPaint(value);
@@ -1774,6 +1870,8 @@ std::string_view SvgRenderer::Reverted(Property property, bool innerSvg) noexcep
     case Property::kClipPath:
     case Property::kMask:
     case Property::kFilter:
+    case Property::kTransform:
+    case Property::kVectorEffect:
       return "none";
     case Property::kOverflow:
       return innerSvg ? "hidden" : "visible";
@@ -1782,20 +1880,23 @@ std::string_view SvgRenderer::Reverted(Property property, bool innerSvg) noexcep
   }
 }
 
-void SvgRenderer::SetProperty(Property property, std::string_view value, bool fromStyle) noexcept {
-  // A property set in `style` overrides the same property set as an attribute,
-  // whichever comes first in the tag.
+void SvgRenderer::SetProperty(Property property, std::string_view value, bool fromStyle, bool important) noexcept {
   std::uint32_t bit =
       property == Property::kMarker
           ? PropertyBit(Property::kMarkerStart) | PropertyBit(Property::kMarkerMid) | PropertyBit(Property::kMarkerEnd)
           : PropertyBit(property);
-  if (!fromStyle) {
+  // A property set in `style` overrides the same property set as an attribute
+  // or by a rule, whichever comes first in the tag. One that is important
+  // overrides any that is not, and in `style` any at all.
+  if (fromStyle != important) {
+    bit &= ~importantStyle_;
+  } else if (!fromStyle) {
     bit &= ~fromStyle_;
-    if (bit == 0) {
-      return;
-    }
   }
-  value = WithoutImportant(value);
+  if (bit == 0) {
+    return;
+  }
+  value = core::TrimAsciiSpace(value);
   // Restore just this property from before the style attribute. A rule or
   // attribute still to come can then set it as usual.
   const bool restore = core::SameButForCase(value, "revert-layer");
@@ -1804,6 +1905,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       return;
     }
     fromStyle_ &= ~bit;
+    importantStyle_ &= ~bit;
     fromStyle = false;
     // The same code that copies a property from its parent can copy it
     // from the values saved at the start of the attribute.
@@ -1811,57 +1913,80 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
   } else if (core::SameButForCase(value, "revert")) {
     value = Reverted(property, isInnerSvg_);
   }
-  const Level& parent = restore ? beforeStyle_.level : Parent();
-  const bool inherit = core::SameButForCase(value, "inherit");
-  const bool none = core::SameButForCase(value, "none");
-  if (paintElement_ == PaintElement::kStop) {
-    // A gradient's stop specifies only its color and its opacity, and the
-    // `color` that "currentColor" refers to. AddStop() chooses between the two
-    // colors, so the stop's attributes may come in any order. An explicit
-    // inherit must undo any value already set by an attribute. The renderer
-    // reads only color from the enclosing group.
-    bool read = true;
-    if (property == Property::kStopColor) {
-      if (restore) {
-        stopStyle_.isCurrent = beforeStyle_.stop.isCurrent;
-        stopStyle_.gray = beforeStyle_.stop.gray;
-        stopStyle_.alpha = beforeStyle_.stop.alpha;
-      } else if (inherit) {
-        stopStyle_.isCurrent = false;
-        stopStyle_.gray = 0;
-        stopStyle_.alpha = 255;
-      } else if (core::SameButForCase(value, "currentcolor")) {
-        stopStyle_.isCurrent = true;
-      } else if (ParseSvgColour(value, stopStyle_.gray, stopStyle_.alpha)) {
-        stopStyle_.isCurrent = false;
-      } else {
-        read = false;
-      }
-    } else if (property == Property::kStopOpacity) {
-      if (inherit) {
-        stopStyle_.opacity = restore ? beforeStyle_.stop.opacity : 255;
-      } else {
-        read = ParseSvgOpacity(value, stopStyle_.opacity);
-      }
-    } else if (property == Property::kColor) {
-      if (inherit || core::SameButForCase(value, "currentcolor")) {
-        stopStyle_.color = restore ? beforeStyle_.stop.color : parent.color;
-        stopStyle_.colorAlpha = restore ? beforeStyle_.stop.colorAlpha : parent.colorAlpha;
-      } else {
-        read = ParseSvgColour(value, stopStyle_.color, stopStyle_.colorAlpha);
-      }
-    }
-    if (!read) {
-      Note(SvgLeftOut::kBadValue);
-    } else if (fromStyle) {
-      fromStyle_ |= bit;
-    }
-    return;
-  }
   // A value that is not valid leaves the property as it was: the renderer
   // ignores the declaration, as CSS does, so one written in `style` does not
   // hide the attribute or the rule that sets the same property.
-  bool ignored = false;
+  if (!(paintElement_ == PaintElement::kStop ? SetStopProperty(property, value, restore)
+                                             : SetElementProperty(property, value, bit, restore))) {
+    Note(SvgLeftOut::kBadValue);
+  } else if (fromStyle) {
+    fromStyle_ |= bit;
+    if (important) {
+      importantStyle_ |= bit;
+    }
+  }
+}
+
+bool SvgRenderer::IsValid(Property property, std::string_view value) noexcept {
+  if (core::SameButForCase(value, "revert") || core::SameButForCase(value, "revert-layer")) {
+    return true;
+  }
+  const std::uint32_t leftOut = report_.leftOut;
+  const bool valid = property == Property::kStopColor || property == Property::kStopOpacity
+                         ? SetStopProperty(property, value, false)
+                         : SetElementProperty(property, value, 0, false);
+  report_.leftOut = leftOut;
+  return valid;
+}
+
+bool SvgRenderer::SetStopProperty(Property property, std::string_view value, bool restore) noexcept {
+  // A gradient's stop specifies only its color and its opacity, and the
+  // `color` that "currentColor" refers to. AddStop() chooses between the two
+  // colors, so the stop's attributes may come in any order. An explicit
+  // inherit must undo any value already set by an attribute. The renderer
+  // reads only color from the enclosing group.
+  const Level& parent = Parent();
+  const bool inherit = core::SameButForCase(value, "inherit");
+  bool read = true;
+  if (property == Property::kStopColor) {
+    if (restore) {
+      stopStyle_.isCurrent = beforeStyle_.stop.isCurrent;
+      stopStyle_.gray = beforeStyle_.stop.gray;
+      stopStyle_.alpha = beforeStyle_.stop.alpha;
+    } else if (inherit) {
+      stopStyle_.isCurrent = false;
+      stopStyle_.gray = 0;
+      stopStyle_.alpha = 255;
+    } else if (core::SameButForCase(value, "currentcolor")) {
+      stopStyle_.isCurrent = true;
+    } else if (ParseSvgColour(value, stopStyle_.gray, stopStyle_.alpha)) {
+      stopStyle_.isCurrent = false;
+    } else {
+      read = false;
+    }
+  } else if (property == Property::kStopOpacity) {
+    if (inherit) {
+      stopStyle_.opacity = restore ? beforeStyle_.stop.opacity : 255;
+    } else {
+      read = ParseSvgOpacity(value, stopStyle_.opacity);
+    }
+  } else if (property == Property::kColor) {
+    if (inherit || core::SameButForCase(value, "currentcolor")) {
+      stopStyle_.color = restore ? beforeStyle_.stop.color : parent.color;
+      stopStyle_.colorAlpha = restore ? beforeStyle_.stop.colorAlpha : parent.colorAlpha;
+    } else {
+      read = ParseSvgColour(value, stopStyle_.color, stopStyle_.colorAlpha);
+    }
+  }
+  return read;
+}
+
+bool SvgRenderer::SetElementProperty(Property property, std::string_view value, std::uint32_t bit,
+                                     bool restore) noexcept {
+  const Level& parent = restore ? beforeStyle_.level : Parent();
+  const bool inherit = core::SameButForCase(value, "inherit");
+  const bool none = core::SameButForCase(value, "none");
+  bool ignored = false;  // The value is not valid.
   switch (property) {
     case Property::kNone:
     case Property::kStopColor:
@@ -1976,14 +2101,27 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
     case Property::kMarkerStart:
     case Property::kMarkerMid:
     case Property::kMarkerEnd:
+    case Property::kTransform:
+    case Property::kVectorEffect:
+    case Property::kPaintOrder: {
       // If inherited, the renderer already reported it on the parent.
+      bool changes = !none && !inherit;
+      if (property == Property::kTransform) {
+        // Even "none" changes the drawing if it overrides an attribute.
+        changes = !IsWordOf("none initial unset", value) || own_ != Matrix();
+      } else if (property == Property::kVectorEffect) {
+        changes = !IsWordOf("none initial unset inherit", value);
+      } else if (property == Property::kPaintOrder) {
+        changes = StrokesFirst(value);
+      }
       effects_ &= ~bit;
       if (restore) {
         effects_ |= beforeStyle_.effects & bit;
-      } else if (!none && !inherit) {
+      } else if (changes) {
         effects_ |= bit;
       }
       break;
+    }
     case Property::kOverflow:
       if (inherit) {
         pending_.overflows = parent.overflows;
@@ -1992,11 +2130,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       }
       break;
   }
-  if (ignored) {
-    Note(SvgLeftOut::kBadValue);
-  } else if (fromStyle) {
-    fromStyle_ |= bit;
-  }
+  return !ignored;
 }
 
 bool SvgRenderer::SetStrokeProperty(Property property, std::string_view value, bool inherit,
@@ -2234,11 +2368,18 @@ void SvgRenderer::TakeStyleByte(char c) noexcept {
 
 void SvgRenderer::EndDeclaration() noexcept {
   if (inDeclarationValue_ && !invalidName_) {
-    const Property property = PropertyOf({name_.data(), nameSize_});
-    if (property != Property::kNone && valueTooLong_) {
+    const std::string_view name(name_.data(), nameSize_);
+    const Property property = PropertyOf(name);
+    if (property == Property::kNone) {
+      if (IsWordOf(GeometryProperties(), name)) {
+        Note(SvgLeftOut::kProperty);
+      }
+    } else if (valueTooLong_) {
       Note(SvgLeftOut::kBadValue);
-    } else if (property != Property::kNone) {
-      SetProperty(property, {value_.data(), valueSize_}, true);
+    } else {
+      std::string_view value(value_.data(), valueSize_);
+      const bool important = TakeImportant(value);
+      SetProperty(property, value, true, important);
     }
   }
   nameSize_ = 0;
@@ -2299,6 +2440,10 @@ bool SvgRenderer::Opened(bool empty) noexcept {
     if ((effects_ & (PropertyBit(Property::kMarkerStart) | PropertyBit(Property::kMarkerMid) |
                      PropertyBit(Property::kMarkerEnd))) != 0) {
       Note(SvgLeftOut::kMarker);
+    }
+    if ((effects_ & (PropertyBit(Property::kTransform) | PropertyBit(Property::kVectorEffect) |
+                     PropertyBit(Property::kPaintOrder))) != 0) {
+      Note(SvgLeftOut::kProperty);
     }
     if (element_ != Element::kSvg && element_ != Element::kGroup && element_ != Element::kUse) {
       shapeSeen_ = true;

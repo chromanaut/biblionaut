@@ -560,6 +560,20 @@ TEST(DrawingViewer, LogsHowEachDrawingEndedAndWhatTheRendererLeftOut) {
   EXPECT_NE(line.find("left out, or not drawn as written: text,"), std::string::npos) << line;
 }
 
+TEST(DrawingViewer, DrawsTheLastShapeOfAFileThatEndsRightAfterItsTag) {
+  // The renderer has the shape's outline still to read, and then its stroke to
+  // draw, when the viewer has passed it the last byte of the file.
+  Fixture fixture;
+  fixture.Put("cut.svg",
+              "<svg width='40' height='24'><path d='M8 4h24v16h-24z' fill='#000' stroke='#000' stroke-width='8'/>");
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.BlackCount(), std::size_t{32} * 24);
+  ASSERT_FALSE(fixture.Lines().empty());
+  const std::string line = fixture.Lines().back();
+  EXPECT_NE(line.find("cut.svg, truncated, 1 shape, 1 stroke,"), std::string::npos) << line;
+}
+
 TEST(DrawingViewer, LogsWhereEachDrawingsTimeWentOnceItIsShown) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='40' height='24'/>"));

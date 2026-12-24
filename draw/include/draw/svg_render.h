@@ -26,7 +26,8 @@ enum class SvgStatus : std::uint8_t {
   kOk = 0,
   kNotSvg,     // Its first element is not `svg`, or it has none.
   kMalformed,  // Its tags contain an error. The renderer has drawn what came before it.
-  kTruncated,  // It ended with elements still open. The renderer has drawn all there was of it.
+  kTruncated,  // It ended with elements still open. The renderer has drawn all there was of it, if the caller called
+               // SvgRenderer::Step() for as long as SvgRenderer::Pending().
 };
 
 // The name of a status, for diagnostics: "ok", "not svg", "malformed",
@@ -57,7 +58,9 @@ enum class SvgLeftOut : std::uint32_t {
   kUnknownElement = 1U << 12U,  // An element that SVG does not define: neither it nor its contents are drawn.
   kTooDeep = 1U << 13U,         // Elements nested deeper than kDeepest: not drawn.
   kLateTransform = 1U << 14U,   // A transform written after path data too long to hold: that shape is not drawn.
-  kBadValue = 1U << 15U,        // An attribute that could not be parsed, or is too long to be a valid value.
+  kBadValue = 1U << 15U,        // An attribute that could not be parsed, or is too long to be a valid value; or a
+                                // declaration of a style sheet that could not, in a rule for an element drawn. Or more
+                                // classes on an element than kLongestClasses holds, in a file with a style sheet.
   kBadPath = 1U << 16U,         // Path data with an error: drawn up to the error.
   kHeldNumber = 1U << 17U,      // A number too large, clamped to the largest that fits. Or an `svg` whose contents
                                 // need a scale or a position too large to fit them to its box: not drawn.
@@ -71,6 +74,9 @@ enum class SvgLeftOut : std::uint32_t {
                                 // named elements in `defs` nested deeper than kDeepestNamed.
   kUseLimit = 1U << 23U,        // More bytes drawn again by `use` than kMostReused, or `use` nested deeper than
                                 // kDeepestUse.
+  kProperty = 1U << 24U,        // A property that the renderer does not apply, with a value that changes the drawing:
+                                // `transform`, or an element's position or size, set in `style` or a style sheet and
+                                // not as an attribute; `vector-effect`; or a `paint-order` that puts the stroke first.
 };
 
 // The meaning of one bit of a report, in a few words: "text", "a stroke".
@@ -86,7 +92,7 @@ struct SvgReport {
   std::uint32_t commands = 0;   // Commands in their outlines,
   std::uint32_t lines = 0;      // and the lines those produced.
   std::uint32_t deepest = 0;    // The most groups open at once.
-  std::uint32_t kept = 0;       // Bytes of definitions kept,
+  std::uint32_t kept = 0;       // Bytes of `defs` kept,
   std::uint32_t reused = 0;     // and bytes of them read again, for `use`.
   std::uint32_t rules = 0;      // Rules of style sheets kept,
   std::uint32_t gradients = 0;  // and linear gradients.
@@ -127,13 +133,19 @@ struct SvgReport {
 //   of the file's style sheet. The renderer draws a color as a gray. It reads
 //   `style` as CSS reads a list of declarations: a property's name in letters
 //   of either case, ignoring comments outside quoted strings.
+// - It applies a `transform`, and a shape's position and size, only where they
+//   are attributes. CSS can also set those, in `style` or in a rule: the
+//   renderer reports that and does not apply it.
 // - The renderer parses a style sheet, a `<style>` element, as SvgSheetReader
 //   does: rules whose selectors are classes and element names. A rule overrides
 //   an attribute, and `style` overrides a rule. Between rules, a class
 //   overrides an element name, and a later rule overrides an earlier one. A
-//   declaration in `style` with an invalid value leaves the attribute or the
-//   rule in effect. The renderer reports the value. An unreadable list of
-//   dashes is the exception and makes the stroke solid.
+//   declaration with "!important", in a rule or in `style`, overrides every one
+//   without it, and between two that have it the same order applies. In a
+//   presentation attribute "!important" makes the value invalid. A
+//   declaration in `style` or in a rule with an invalid value leaves whatever
+//   else sets the property in effect. The renderer reports the value. An
+//   unreadable list of dashes is the exception and makes the stroke solid.
 //   "revert" stands for the value a property has where the file styles
 //   nothing. In `style`, "revert-layer" undoes earlier declarations of that
 //   property in the attribute, leaving the rule or presentation attribute in effect.
@@ -187,19 +199,20 @@ struct SvgReport {
 // until it is used, and that is the only memory here whose size the file
 // determines. So the caller provides that memory (KeepDefinitionsIn()) for what
 // `defs` holds, the rules of the style sheet, and the gradients. The renderer
-// copies what `defs` holds into it as the bytes go by, exactly as written, with
-// a record of where each element that has an `id` begins. The renderer fills
-// the memory in the order of the file, whatever pieces the file comes in. It
-// records a rule of a sheet inside `defs` once it has kept the text up to the
-// rule's end, and keeps the rest of the text after that. So what fits is the
-// same however the file is divided into pieces. A `use` then reads its element
-// again from that copy, as if the element stood where the `use` does:
-// translated by the `use`'s `x` and `y` and then transformed by its
-// `transform`, and painted with the `use`'s paint wherever the element does
-// not specify its own. The renderer draws a `symbol` only this way, and as it
-// draws an `svg`: it fits the symbol's view box to the width and height that
-// the `use` specifies, as it does for a used `svg`, and clips the symbol to
-// that size. The symbol instance always has display:inline.
+// copies the tags inside `defs` into it as the bytes go by, exactly as written,
+// with a record of where each element that has an `id` begins. It leaves out
+// what it never reads again: the text between the tags, a style sheet's
+// included, and the values of all attributes but `id` on an element that it
+// does not draw, such as an `image` or a gradient. The renderer fills the
+// memory in the order of the file, whatever pieces the file comes in, so what
+// fits is the same however the file is divided into pieces. A `use` then reads
+// its element again from that copy, as if the element stood where the `use`
+// does: translated by the `use`'s `x` and `y` and then transformed by its
+// `transform`, and painted with the `use`'s paint wherever the element does not
+// specify its own. The renderer draws a `symbol` only this way, and as it draws
+// an `svg`: it fits the symbol's view box to the width and height that the
+// `use` specifies, as it does for a used `svg`, and clips the symbol to that
+// size. The symbol instance always has display:inline.
 //
 // Three limits, each reported and none a failure. A `use` can refer only to an
 // element in `defs` that comes before the `use`, by "#" and the element's `id`,
@@ -227,7 +240,7 @@ struct SvgReport {
 // style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,624 bytes on the
+// status and a report. Used by one task. The object is 8,640 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
 // group, of which the stroke style is 52. A thirteenth is the stroking, and a
 // fifteenth each is the path data it holds and the reading of a style sheet. A
@@ -281,9 +294,10 @@ class SvgRenderer {
   // The most stops of a gradient that the renderer keeps: it leaves out the
   // rest, and reports them. A gradient in the books has at most five.
   static constexpr std::size_t kMostStops = GrayRamp::kMostStops;
-  // The most bytes of an element's `class` that the renderer examines, and the
-  // most that one rule of a style sheet keeps of its selectors and its
-  // declarations. The renderer leaves out and reports a rule that needs more.
+  // The most bytes of an element's `class` that the renderer examines (it
+  // ignores and reports a name that ends beyond them), and the most that one
+  // rule of a style sheet keeps of its selectors and its declarations. The
+  // renderer leaves out and reports a rule that needs more.
   static constexpr std::size_t kLongestClasses = 64;
   static constexpr std::size_t kLongestRule = 256;
   // How many times one call can search the kept records: for a `use` that a
@@ -303,12 +317,12 @@ class SvgRenderer {
   // `use` to draw. The memory belongs to the caller, and must last as long as
   // the renderer is used. Each pass starts it afresh. With none, or with too
   // little, the renderer does not draw what did not fit where it is used, and
-  // reports it. A drawing's `defs` use the length of their contents, up to the
-  // end of the tag that closes them, plus kBytesPerDefinition for each element
-  // in them that has an `id`. The renderer uses no more than kMostKept bytes of
-  // the memory. The caller provides it before a pass begins. If the caller
-  // provides it in the middle of a pass, it starts empty, and the renderer does
-  // not draw what the pass has yet to use of what it kept before.
+  // reports it. A drawing's `defs` use at most the length of their contents, up
+  // to the end of the tag that closes them, plus kBytesPerDefinition for each
+  // element in them that has an `id`. The renderer uses no more than kMostKept
+  // bytes of the memory. The caller provides it before a pass begins. If the
+  // caller provides it in the middle of a pass, it starts empty, and the
+  // renderer does not draw what the pass has yet to use of what it kept before.
   void KeepDefinitionsIn(std::span<std::uint8_t> block) noexcept {
     block_ = block.first(std::min(block.size(), kMostKept));
     keptBytes_ = 0;
@@ -356,7 +370,14 @@ class SvgRenderer {
   // it consumes whatever it is given.
   [[nodiscard]] std::size_t Step(std::string_view bytes) noexcept;
 
-  // Signals that the file has ended.
+  // Whether the bytes that the renderer has consumed leave work for another
+  // call: an outline to read or stroke, or an element that a `use` draws again.
+  // The next call of Step() does that work first, so this matters only at the
+  // end of the file, which a file cut off right after a tag can reach with work
+  // left. Before Finish(), call Step() with no bytes until this is false.
+  bool Pending() const noexcept { return status_ == SvgStatus::kOk && (draining_ || strokeNext_ || reusing_ > 0); }
+
+  // Signals that the file has ended. Discards any work that is Pending().
   SvgStatus Finish() noexcept;
 
   SvgStatus Status() const noexcept { return status_; }
@@ -433,8 +454,12 @@ class SvgRenderer {
     kOverflow,
     kStopColor,
     kStopOpacity,
+    // The renderer does not apply these, and reports them.
+    kTransform,  // In CSS: the attribute is Attribute::kTransform.
+    kVectorEffect,
+    kPaintOrder,
   };
-  static constexpr std::size_t kProperties = std::size_t{std::to_underlying(Property::kStopOpacity)} + 1;
+  static constexpr std::size_t kProperties = std::size_t{std::to_underlying(Property::kPaintOrder)} + 1;
 
   static constexpr std::uint32_t PropertyBit(Property property) noexcept {
     return std::uint32_t{1} << unsigned{std::to_underlying(property)};
@@ -600,13 +625,13 @@ class SvgRenderer {
   void ReuseSome() noexcept;
   void EndReuse() noexcept;
 
+  // Whether the text of a token from inside `defs` is something that the
+  // renderer never reads again, and so does not keep.
+  bool IsNotReadAgain(const SvgTagToken& token) const noexcept;
+
   // A style sheet: its text, a piece at a time, and what it means for the
-  // element whose tag is ending. With `keep`, the renderer also keeps the
-  // piece among what `defs` holds, each part as the sheet reader reads it.
-  // IsSheetTextToKeep() returns whether a token is text to keep this way: a
-  // sheet's, in `defs`, exactly as the file has it.
-  bool IsSheetTextToKeep(const SvgTagToken& token) const noexcept;
-  void ReadSheet(std::string_view piece, bool keep) noexcept;
+  // element whose tag is ending.
+  void ReadSheet(std::string_view piece) noexcept;
   void EndRule() noexcept;
   void Style() noexcept;
   // A gradient, and each of its stops, as their tags end, and laying out a
@@ -626,11 +651,25 @@ class SvgRenderer {
   void TakeStyle(std::string_view piece) noexcept;
   void TakeStyleByte(char c) noexcept;
   void EndDeclaration() noexcept;
-  void SetProperty(Property property, std::string_view value, bool fromStyle) noexcept;
-  // Returns false if the value is not valid and has left the style as it was,
-  // which the caller reports.
+  // Sets a property to a value from an attribute, a rule or, with `fromStyle`,
+  // from `style`, unless a declaration that overrides this one has set it.
+  void SetProperty(Property property, std::string_view value, bool fromStyle, bool important) noexcept;
+  // These set a property of a gradient's stop, of any other element, and of a
+  // stroke. Each returns false if the value is not valid and has left the
+  // property as it was, which the caller reports. With `restore`, they set it
+  // to what it was before `style`. `bit` is the property's in `effects_`.
+  [[nodiscard]] bool SetStopProperty(Property property, std::string_view value, bool restore) noexcept;
+  [[nodiscard]] bool SetElementProperty(Property property, std::string_view value, std::uint32_t bit,
+                                        bool restore) noexcept;
   [[nodiscard]] bool SetStrokeProperty(Property property, std::string_view value, bool inherit,
                                        const Level& parent) noexcept;
+  // Whether a value in a style sheet is valid. It sets the property to find
+  // out, so call it only while the renderer reads a sheet, when no element's
+  // tag is open: the next tag sets every property anew.
+  bool IsValid(Property property, std::string_view value) noexcept;
+  // The properties that hold the current element's position and size, one space
+  // between them. The renderer reads them only as attributes.
+  std::string_view GeometryProperties() const noexcept;
   void SetLength(std::string_view value) noexcept;
 
   // Each returns whether the renderer should draw the element's contents.
@@ -721,7 +760,13 @@ class SvgRenderer {
   // byte for its kind and one for its length, then the name; then its
   // declarations, each a byte for the property and one for the length of the
   // value, then the value. The first byte is the number of selectors, and the
-  // byte after them is the number of declarations.
+  // byte after them is the number of declarations. kImportant in a property's
+  // byte marks a declaration with "!important". With Property::kNone the
+  // declaration is one that the renderer only reports: its value is then the
+  // name of a property that GeometryProperties() can return, or empty for a
+  // declaration whose value is not valid.
+  static constexpr std::uint8_t kImportant = 0x80;
+  static_assert(kProperties <= kImportant);
   SvgSheetReader sheet_;
   std::array<std::uint8_t, kLongestRule> rule_{};
   std::uint32_t ruleSize_ = 0;
@@ -764,6 +809,7 @@ class SvgRenderer {
   bool lateTransform_ = false;
   bool isInnerSvg_ = false;
   bool isDefs_ = false;
+  bool neverDrawn_ = false;  // In skipped content: not even where a `use` refers to it.
   // Its `id`, if it is in `defs`: where the `id` is written among the kept
   // bytes, how long it is, and whether it is written there exactly, with no
   // entity standing for any of it.
@@ -779,7 +825,7 @@ class SvgRenderer {
   // Its name and its classes, for a style sheet, and the name its `fill` uses.
   std::array<char, 32> elementName_{};
   std::uint8_t elementNameSize_ = 0;
-  std::array<char, kLongestClasses> classes_{};
+  std::array<char, kLongestClasses + 1> classes_{};  // With room for the space after the last.
   std::uint8_t classesSize_ = 0;
   std::array<char, kLongestId> fillName_{};
   std::uint8_t fillNameSize_ = 0;
@@ -803,8 +849,9 @@ class SvgRenderer {
     std::uint32_t effects = 0;
   };
   BeforeStyle beforeStyle_;
-  std::uint32_t fromStyle_ = 0;   // A bit for each Property that `style` has set.
-  std::uint16_t lengthsSet_ = 0;  // A bit for each Slot that was written.
+  std::uint32_t fromStyle_ = 0;       // A bit for each Property that `style` has set,
+  std::uint32_t importantStyle_ = 0;  // and for each of those that it set with "!important".
+  std::uint16_t lengthsSet_ = 0;      // A bit for each Slot that was written.
   // Each of the two needs a wider type before its enum has more values than
   // the type has bits: the bit of a value past the last would be lost.
   static_assert(kProperties <= std::numeric_limits<decltype(fromStyle_)>::digits);

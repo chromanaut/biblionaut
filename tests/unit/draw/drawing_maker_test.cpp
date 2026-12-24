@@ -140,7 +140,7 @@ Bytes Expected(std::string_view file, std::uint32_t width, std::uint32_t height,
   renderer->KeepDefinitionsIn(kept);
   renderer->SetThinnestStroke(kFixedOne);
   renderer->Begin(&filler, static_cast<Fixed>(width) * kFixedOne, static_cast<Fixed>(height) * kFixedOne);
-  while (!file.empty()) {
+  while (!file.empty() || renderer->Pending()) {
     file.remove_prefix(renderer->Step(file));
   }
   static_cast<void>(renderer->Finish());
@@ -284,6 +284,38 @@ TEST(DrawingMaker, DrawsAFileWithAnErrorAsFarAsTheError) {
     ASSERT_EQ(made.pixels.size(), 400U);
     EXPECT_EQ(made.pixels[0], 0);
     EXPECT_EQ(made.pixels[399], 255);
+  }
+}
+
+TEST(DrawingMaker, DrawsTheLastShapeOfAFileThatEndsRightAfterItsTag) {
+  // The renderer has the shape's outline still to read, and then its stroke to
+  // draw, or an element that a `use` draws, when the source ends.
+  constexpr std::string_view kFiles[] = {
+      "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='24'>"
+      "<path d='M8 4h24v16h-24z' fill='#000' stroke='#000' stroke-width='8'/>",
+      "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='24'>"
+      "<defs><path id='a' d='M8 4h24v16h-24z' fill='#000' stroke='#000' stroke-width='8'/></defs><use href='#a'/>",
+  };
+  for (const std::string_view file : kFiles) {
+    for (const std::uint32_t scale : {1U, 10U}) {
+      for (const std::size_t input : {std::size_t{1}, std::size_t{512}}) {
+        SCOPED_TRACE(std::to_string(scale) + " times its size, in pieces of " + std::to_string(input));
+        const Fixture fixture(480, input);
+        Source source(file);
+        Store store;
+        Rows made(source);
+        ASSERT_TRUE(fixture.maker->Make(source, 40 * scale, 24 * scale, 2, made, &store));
+        fixture.Run(made);
+        EXPECT_TRUE(fixture.maker->Finished());
+        EXPECT_EQ(fixture.maker->FileStatus(), SvgStatus::kTruncated);
+        EXPECT_EQ(fixture.maker->Report().shapes, 1U);
+        EXPECT_EQ(fixture.maker->Report().strokes, 1U);
+        // The stroke reaches 4 units past the outline on each side.
+        constexpr std::ptrdiff_t kInk = 768;  // 32 by 24.
+        EXPECT_EQ(std::count(made.pixels.begin(), made.pixels.end(), 0), kInk * scale * scale);
+        EXPECT_EQ(made.pixels, Expected(file, 40 * scale, 24 * scale, 2));
+      }
+    }
   }
 }
 

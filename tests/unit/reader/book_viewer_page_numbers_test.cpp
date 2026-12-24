@@ -282,10 +282,10 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
     EXPECT_EQ(text(fixture), 2) << "read " << read;
     EXPECT_EQ(reader.Read(fixture), "5/6") << "read " << read << "\n" << fixture.AllLines();
   }
-  // Some of the reads were those of the section's count, and some of those
+  // Some of the reads were those of the section's count, and none of those
   // failures reached the drawing of the page.
   EXPECT_GE(withoutNumber, 1);
-  EXPECT_GE(again, 1);
+  EXPECT_EQ(again, 0);
 }
 
 TEST(BookViewer, CountsAnUntitledContinuationAndOnlyThePrefixBeforeTheNextAnchor) {

@@ -18,7 +18,7 @@ Otherwise a note is due only if the wait reaches the threshold and the viewer ha
 If the place of the page shown falls due during a chapter's import, the viewer [saves it](reading-progress.md#saving) between the import's steps, once the panel is at rest.
 The save has at most one file open at a time beside the importer's.
 It waits while the importer commits the chapter.
-A card that rejects this write [finishes every open file](storage.md), the importer's among them, so the import then fails as it does where the card rejects a write of its own.
+A card that rejects this write also [finishes the bundle's file](storage.md#writes-that-the-card-rejects), if the importer has written to it since the last sync, so the import then fails as it does where the card rejects a write of its own.
 The viewer shows the note for that failure, and imports the chapter once the reader has opened and closed the menu.
 
 ## Returning the bundle

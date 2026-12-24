@@ -1,0 +1,54 @@
+--- a/src/ff.c
++++ b/src/ff.c
+@@ -22,0 +23 @@
++#include "esp_heap_caps.h"
+@@ -1691,4 +1692,5 @@
+-#if FF_USE_LFN == 3		/* Quick table clear by using multi-secter write */
+-	/* Allocate a temporary buffer */
+-	for (szb = ((DWORD)fs->csize * SS(fs) >= MAX_MALLOC) ? MAX_MALLOC : fs->csize * SS(fs), ibuf = 0; szb > SS(fs) && (ibuf = ff_memalloc(szb)) == 0; szb /= 2) ;
+-	if (szb > SS(fs)) {		/* Buffer allocated? */
++	/* FAT clusters contain a power of two sectors. Cap the transfer at
++	   eight sectors and use the window if DMA memory is scarce. */
++	szb = MIN(4096U, (UINT)fs->csize * SS(fs));
++	ibuf = szb > SS(fs) ? heap_caps_malloc(szb, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) : NULL;
++	if (ibuf) {
+@@ -1698 +1700 @@
+-		ff_memfree(ibuf);
++		heap_caps_free(ibuf);
+@@ -1700 +1701,0 @@
+-#endif
+@@ -4369,0 +4371,21 @@
++
++/*-----------------------------------------------------------------------*/
++/* Go On with a File after its Volume Was Mounted Again                   */
++/*-----------------------------------------------------------------------*/
++
++/* Added to FatFS. f_mount() gives the volume another ID, which makes every
++   open file invalid, and clears the files' locks. What the file object holds
++   of the file (its first cluster, its size and its link map) stays true if the
++   card holds everything that was written to the file, and nothing else has
++   changed the card since. Call this before any other function that takes a
++   path: a new lock may take the place that the file's lock had. A file that
++   holds the error of an earlier call does not go on. */
++#if FF_USE_DYN_BUFFER
++#error f_resume() needs a sector buffer that a mount does not move: fp->dir_ptr points into it.
++#endif
++FRESULT f_resume (
++	FIL* fp,		/* A file that was open when its volume was last mounted */
++	FATFS* fs		/* That volume, mounted again as the same file system object */
++)
++{
++	UINT i = fp->obj.lockid - 1;
+@@ -4371,0 +4394,12 @@
++	if (i >= FF_FS_LOCK || fp->obj.fs != fs || !fs->fs_type) return FR_INVALID_OBJECT;
++	if (fp->err) return (FRESULT)fp->err;
++	if (!Files[i].fs) {		/* clear_share() cleared this, and left the ID of the file */
++		Files[i].fs = fs;
++		Files[i].ctr = 0;	/* A file may have been open more often than it goes on */
++	}
++	Files[i].ctr = (fp->flag & FA_WRITE) ? 0x100 : Files[i].ctr + 1;
++	fp->obj.id = fs->id;
++	fp->fptr = 0;			/* The next seek starts from the first cluster */
++	fp->sect = 0;
++	return FR_OK;
++}

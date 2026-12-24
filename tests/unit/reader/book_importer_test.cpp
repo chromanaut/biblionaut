@@ -1173,6 +1173,31 @@ TEST(BookImporter, ImportsTheNextChapterThroughItsCallersFileAfterTheCardFailedA
   }
 }
 
+TEST(BookImporter, ImportsTheNextChapterAfterTheCardRejectedAWriteToAnotherFile) {
+  const Read inOrder = InOrder();
+  ASSERT_EQ(inOrder.records.size(), kChapters);
+  Card card;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  // Between two chapters, everything written to the bundle is synced.
+  card.storage.Put("/other", {});
+  bn::core::FileHandle other = bn::core::kNoFile;
+  ASSERT_EQ(card.storage.Open("/other", OpenMode::kUpdate, other), StorageStatus::kOk);
+  card.storage.failWriteAfter = 0;
+  EXPECT_EQ(card.storage.WriteAt(other, 0, std::array<std::uint8_t, 4>{}), StorageStatus::kFailed);
+  card.storage.Close(other);
+  ImportChapter(importer, 1);
+  EXPECT_FALSE(importer.ChapterBegunAgain());
+  importer.Close();
+  const Read read = ReadBundle(card.storage);
+  ASSERT_TRUE(read.opened);
+  EXPECT_EQ(read.records[1], inOrder.records[1]);
+  EXPECT_EQ(read.segments[1], inOrder.segments[1]);
+}
+
 TEST(BookImporter, ReportsTheCardWhereItCannotOpenAFileAgainAfterAFailedRead) {
   Card card(BookSpreadOut());
   BookImporter importer(card.storage, kBudgetWithoutPsram);

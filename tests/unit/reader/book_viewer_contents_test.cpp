@@ -477,8 +477,7 @@ TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardFailedARead) {
 }
 
 TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardRejectedAWrite) {
-  // The rejected write is to another file, but it finishes the bundle's file
-  // too, and no read has told the viewer so before the menu opens.
+  // The rejected write is to another file, and the bundle's file goes on.
   Fixture fixture;
   BookWithContents(fixture);
   fixture.Start();

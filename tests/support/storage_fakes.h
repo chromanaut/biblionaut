@@ -37,11 +37,11 @@ namespace bn::test {
 // every 512-byte sector that it was writing to is left as garbage. A card
 // writes whole sectors, so nothing in a half-written sector can be relied on.
 //
-// Once a read, a write or a sync of an open file has failed, every later one
-// through the same handle fails too, until the file is closed and opened again.
-// Once a write or a sync has failed for any reason but a full card, every other
-// file and listing that was open fails as well, until its owner closes it. That
-// is the most that core::Storage allows, and what a device does.
+// Once a write or a sync of an open file has failed, every later call through
+// the same handle fails too, until the file is closed and opened again. If it
+// failed for any reason but a full card, so does every other open file that was
+// created or written since its last sync, and every listing. That is the most
+// that core::Storage allows, and what a device does.
 class FakeStorage final : public core::Storage {
  public:
   using Bytes = std::vector<std::uint8_t>;
@@ -197,7 +197,8 @@ class FakeStorage final : public core::Storage {
       entries[name].data.clear();
       entries[name].modified = ++writeStamp_;
     }
-    *place = OpenFile{.inUse = true, .writable = writing, .failed = false, .lost = false, .path = name};
+    *place =
+        OpenFile{.inUse = true, .writable = writing, .unsynced = create, .failed = false, .lost = false, .path = name};
     file = static_cast<core::FileHandle>(place - open_.begin());
     ++opens;
     return core::StorageStatus::kOk;
@@ -231,11 +232,9 @@ class FakeStorage final : public core::Storage {
       onRead(reads.back());
     }
     if (failReads) {
-      found->failed = true;
       return core::StorageStatus::kFailed;
     }
     if (failReadAfter == 0) {
-      found->failed = true;
       ++readsFailed;
       --failReadCount;
       if (failReadCount <= 0) {
@@ -272,16 +271,17 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kFailed;
     }
     ++writes;
+    found->unsynced = true;
     written.push_back({.offset = offset, .size = src.size(), .path = found->path});
     if (failWrites != core::StorageStatus::kOk) {
       if (failWrites != core::StorageStatus::kNoSpace) {
-        LoseEveryOpenFile();
+        LoseUnsyncedFiles();
       }
       found->failed = true;
       return failWrites;
     }
     if (failWriteAfter == 0) {
-      LoseEveryOpenFile();
+      LoseUnsyncedFiles();
       found->failed = true;
       ++writesFailed;
       failWriteAfter = -1;
@@ -311,10 +311,11 @@ class FakeStorage final : public core::Storage {
     }
     ++syncs;
     if (failSyncs) {
-      LoseEveryOpenFile();
+      LoseUnsyncedFiles();
       found->failed = true;
       return core::StorageStatus::kFailed;
     }
+    found->unsynced = false;
     Entry& entry = entries.at(found->path);
     entry.durable = entry.data;
     entry.hasLastWrite = false;
@@ -547,8 +548,9 @@ class FakeStorage final : public core::Storage {
   struct OpenFile {
     bool inUse = false;
     bool writable = false;
-    bool failed = false;  // A read, a write or a sync of it has failed.
-    bool lost = false;    // It was open when the card rejected a write, to it or to another file.
+    bool unsynced = false;  // It was created or written since its last sync.
+    bool failed = false;    // A write or a sync of it has failed.
+    bool lost = false;      // It was unsynced when the card rejected a write, to it or to another file.
     std::string path;
   };
 
@@ -633,11 +635,11 @@ class FakeStorage final : public core::Storage {
     return file.failed;
   }
 
-  // The card rejected a write: a device mounts it again, and whatever was open
-  // before that fails from then on.
-  void LoseEveryOpenFile() {
+  // The card rejected a write: a device mounts it again, and every file that the
+  // card may not hold all of fails from then on, as does every listing.
+  void LoseUnsyncedFiles() {
     for (OpenFile& file : open_) {
-      file.lost = file.inUse;
+      file.lost = file.lost || (file.inUse && file.unsynced);
     }
     for (Listing& listing : listed_) {
       listing.lost = listing.inUse;

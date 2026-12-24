@@ -80,14 +80,19 @@ bool IsStorageName(std::string_view name) noexcept;
 // one open file is used by one task at a time, and no other call may be in
 // progress during Start().
 //
-// Once a read, a write or a sync of an open file has failed, that open file is
+// Once a write or a sync of an open file has failed, that open file is
 // finished: storage may refuse every later call on it (kFailed), although the
-// card works again. To try again, close the file and open it again. A card's
-// file system keeps the error with the open file, and only opening the file
-// again clears it. What was written to the file since its last successful
-// Sync() may be lost, so a caller that opens it again writes that data again.
-// Other open files may be finished too: after a card rejects a write, a device
-// mounts it again, and every file and listing that was open then fails.
+// card works again. What was written to the file since its last successful
+// Sync() may be lost, so to try again, close the file, open it again and write
+// that data again.
+//
+// A write that the card rejects also finishes every other open file with
+// anything written since its last successful Sync(), and one that was created
+// and never synced, because what was written to those may be lost too. It
+// finishes every listing. Any other open file goes on as if nothing had
+// happened, so code that only reads a file need not know of failed writes.
+//
+// A read that fails finishes nothing: the next call tries again.
 class Storage {
  public:
   // The longest path accepted, in bytes.

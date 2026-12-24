@@ -79,6 +79,7 @@ struct Card {
   bool writing = false;      // It waits for the rest of a write, and does nothing else until it is told to stop.
   std::uint32_t status = 0;  // What it reports when asked, once.
   int device = 0;            // The driver's device for it, or 0.
+  int serial = 1;
 };
 Card card;
 std::int64_t now = 0;  // In microseconds.
@@ -189,6 +190,7 @@ esp_err_t sdmmc_card_init(const sdmmc_host_t* host, sdmmc_card_t* out) {
   out->ocr = SD_OCR_SDHC_CAP;
   out->csd.capacity = static_cast<int>(card.bytes.size() / kSector);
   out->csd.sector_size = kSector;
+  out->cid.serial = card.serial;
   out->is_mem = 1;
   return ESP_OK;
 }
@@ -468,6 +470,140 @@ void ReportsTheUnsyncedDataOfAnotherFileAsLost() {
   CHECK(Get("/d/place") == Pattern(kSector, 5));
 }
 
+bool Reads(FileHandle file, std::uint32_t offset, std::size_t size, const Bytes& whole) {
+  Bytes bytes(size);
+  std::size_t read = 0;
+  return Files().ReadAt(file, offset, bytes, read) == StorageStatus::kOk && read == size &&
+         std::equal(bytes.begin(), bytes.end(), whole.begin() + offset);
+}
+
+FileHandle Opened(const char* path, OpenMode mode) {
+  FileHandle file = bn::core::kNoFile;
+  CHECK(Files().Open(path, mode, file) == StorageStatus::kOk);
+  return file;
+}
+
+// A book in enough clusters for a map, with a file of its own between its
+// halves, so that it lies in two fragments.
+Bytes PutFragmented() {
+  const Bytes book = Pattern(200'000, 11);
+  const FileHandle file = Opened("/d/book", OpenMode::kCreate);
+  CHECK(Files().WriteAt(file, 0, std::span<const std::uint8_t>(book).first(100'000)) == StorageStatus::kOk);
+  CHECK(Files().Sync(file) == StorageStatus::kOk);
+  CHECK(Put("/d/between", Pattern(3000, 12)) == StorageStatus::kOk);
+  CHECK(Files().WriteAt(file, 100'000, std::span<const std::uint8_t>(book).subspan(100'000)) == StorageStatus::kOk);
+  CHECK(Files().Sync(file) == StorageStatus::kOk);
+  Files().Close(file);
+  return book;
+}
+
+void GoesOnWithEveryFileThatHasNothingUnsynced(Fault fault, unsigned times) {
+  Begin();
+  const Bytes book = PutFragmented();
+  CHECK(Put("/d/dirty", kSynced) == StorageStatus::kOk);
+  Bytes grown = kSynced;
+  CHECK(Put("/d/clean", grown) == StorageStatus::kOk);
+  // More often than FatFS has places for open files.
+  for (int tries = 0; tries < 10; ++tries) {
+    const FileHandle one = Opened("/d/book", OpenMode::kRead);
+    const FileHandle two = Opened("/d/book", OpenMode::kRead);
+    const FileHandle gone = Opened("/d/book", OpenMode::kRead);
+    const FileHandle small = Opened("/d/synced", OpenMode::kRead);
+    const FileHandle clean = Opened("/d/clean", OpenMode::kUpdate);
+    const FileHandle dirty = Opened("/d/dirty", OpenMode::kUpdate);
+    const FileHandle created = Opened("/d/created", OpenMode::kCreate);
+    const auto end = static_cast<std::uint32_t>(grown.size());
+    const Bytes more = Pattern(100, 20U + static_cast<unsigned>(tries));
+    CHECK(Files().WriteAt(clean, end, more) == StorageStatus::kOk && Files().Sync(clean) == StorageStatus::kOk);
+    grown.insert(grown.end(), more.begin(), more.end());
+    CHECK(Files().WriteAt(dirty, 0, more) == StorageStatus::kOk);
+    CHECK(Reads(one, 150'100, 300, book) && Reads(small, 5'000, 700, kSynced));
+    FailWrites(fault, 0, times);
+    CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
+    CHECK(card.failed > 0);
+    // One reader is closed before the card is mounted again.
+    Files().Close(gone);
+    // No call names a path before these.
+    CHECK(Reads(one, 150'400, 5'000, book));
+    CHECK(Reads(two, 99'000, 3'000, book) && Reads(small, 5'700, 1'000, kSynced));
+    CHECK(Reads(clean, 0, grown.size(), grown));
+    // Only the files that the card may not hold all of have failed.
+    CHECK(Files().Sync(dirty) == StorageStatus::kFailed && !Reads(dirty, 0, 10, kSynced));
+    CHECK(Files().Sync(created) == StorageStatus::kFailed);
+    Files().Close(dirty);
+    Files().Close(created);
+    FailWrites(fault, 0, 0);
+    if (times == 1) {
+      CHECK(Files().WriteAt(clean, static_cast<std::uint32_t>(grown.size()), more) == StorageStatus::kOk);
+      CHECK(Files().Sync(clean) == StorageStatus::kOk);
+      grown.insert(grown.end(), more.begin(), more.end());
+    }
+    // A file that went on is still open to FatFS too.
+    FileHandle writer = bn::core::kNoFile;
+    CHECK(Files().Open("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
+    CHECK(Files().Open("/d/clean", OpenMode::kRead, writer) == StorageStatus::kFailed);
+    CHECK(Files().Remove("/d/clean") == StorageStatus::kFailed);
+    Files().Close(one);
+    CHECK(Files().Open("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
+    Files().Close(two);
+    Files().Close(Opened("/d/book", OpenMode::kUpdate));
+    Files().Close(small);
+    Files().Close(clean);
+    CHECK(Get("/d/clean") == grown && Get("/d/synced") == kSynced && Get("/d/book") == book);
+    CHECK(Put("/d/dirty", kSynced) == StorageStatus::kOk);
+  }
+}
+
+void GoesOnAfterOneFailedRead() {
+  Begin();
+  const Bytes book = PutFragmented();
+  const FileHandle file = Opened("/d/book", OpenMode::kRead);
+  for (const std::uint32_t offset : {0U, 700U, 99'900U, 180'000U}) {
+    CHECK(Reads(file, 50'000, 100, book));
+    card.failRead = true;
+    CHECK(!Reads(file, offset, 2'000, book) && !card.failRead);
+    CHECK(Reads(file, offset, 2'000, book));
+  }
+  Files().Close(file);
+}
+
+// The card accepts every write here: it is a read that the write needs that
+// fails.
+void FinishesAFileWhoseWriteAReadErrorFailed() {
+  Begin();
+  const FileHandle file = Opened("/d/synced", OpenMode::kUpdate);
+  CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kOk);  // FatFS's buffer holds another file's sector.
+  card.failRead = true;
+  CHECK(Files().WriteAt(file, kSyncedBytes, Pattern(3000, 8)) == StorageStatus::kFailed && !card.failRead);
+  const auto finished = [file] {
+    for (int tries = 0; tries < 2; ++tries) {
+      CHECK(!Reads(file, 0, 100, kSynced));
+      CHECK(Files().WriteAt(file, kSyncedBytes, Pattern(10, 9)) == StorageStatus::kFailed);
+    }
+  };
+  finished();
+  // Nor does it go on once the card has been mounted again.
+  static_cast<void>(Files().Sync(file));
+  FailWrites(Fault::kRefuse, 0, 1);
+  CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
+  CHECK(Get("/d/other").has_value());
+  finished();
+  Files().Close(file);
+  CHECK(Get("/d/synced") == kSynced);
+}
+
+void DoesNotGoOnWithAnotherCard() {
+  Begin();
+  const FileHandle file = Opened("/d/synced", OpenMode::kRead);
+  FailWrites(Fault::kRefuse, 0, 1);
+  CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
+  card.serial = 2;
+  CHECK(!Reads(file, 0, 100, kSynced));
+  CHECK(Get("/d/synced") == kSynced);
+  CHECK(!Reads(file, 0, 100, kSynced));
+  Files().Close(file);
+}
+
 void LooksForAnotherCardOnceTheCardIsGone() {
   Begin();
   FileHandle file = bn::core::kNoFile;
@@ -652,6 +788,16 @@ void RunAll() {
   Run("a slow card", always(WaitsForTheSlowestWriteThatACardMayTake));
   Run("another file's data", always(ReportsTheUnsyncedDataOfAnotherFileAsLost));
   Run("a card taken out", always(LooksForAnotherCardOnceTheCardIsGone));
+  for (const Fault fault : {Fault::kRefuse, Fault::kStatus}) {
+    for (const unsigned times : {1U, kForever}) {
+      Run(std::string("files that go on, a card that ") + kFaultNames[static_cast<int>(fault)] +
+              (times > 1 ? " every write" : " one write"),
+          always([fault, times] { GoesOnWithEveryFileThatHasNothingUnsynced(fault, times); }));
+    }
+  }
+  Run("one failed read", always(GoesOnAfterOneFailedRead));
+  Run("a write that a read error fails", always(FinishesAFileWhoseWriteAReadErrorFailed));
+  Run("another card", always(DoesNotGoOnWithAnotherCard));
   for (const Fault fault : {Fault::kRefuse, Fault::kStatus, Fault::kStall}) {
     for (const unsigned times : {1U, kForever}) {
       if (fault == Fault::kStall && times > 1) {

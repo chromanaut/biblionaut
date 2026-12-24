@@ -12,6 +12,7 @@
 #include <sd_protocol_defs.h>
 #include <sdmmc_cmd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,6 +42,11 @@
 // are sold with. Bigger cards come with exFAT, which ESP-IDF's FatFS is
 // built without, so this code reports such a card as having no usable file
 // system.
+
+// Lets a file that was open before the volume was mounted again go on, from its
+// start. The project's patch adds it to FatFS (app/firmware/fatfs.patch).
+// NOLINTNEXTLINE(readability-identifier-naming): named as FatFS names its functions.
+extern "C" FRESULT f_resume(FIL* file, FATFS* fileSystem);
 
 namespace bn::hw {
 
@@ -316,7 +322,8 @@ bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
     return false;
   }
   // From the heap, as the driver's own memory for the card is: a call that
-  // names a path may mount the card again, from any depth of the stack.
+  // names a path or uses an open file may mount the card again, from any depth
+  // of the stack.
   const std::unique_ptr<std::array<std::uint8_t, kCardCheckBytes>> buffer(
       new (std::nothrow) std::array<std::uint8_t, kCardCheckBytes>{});
   if (buffer == nullptr) {
@@ -411,8 +418,8 @@ class Locked {
 };
 
 // The card's storage. One lock covers the whole of each call, because any
-// call that names a path may have to start the card again, and no other task
-// may be inside FatFS then.
+// call that names a path or uses an open file may have to start the card
+// again, and no other task may be inside FatFS then.
 class SdCardStorage final : public core::Storage {
  public:
   SdCardStorage() noexcept : lock_(xSemaphoreCreateMutexStatic(&lockStorage_)) {}
@@ -424,18 +431,20 @@ class SdCardStorage final : public core::Storage {
     if (Blocked()) {
       return StorageStatus::kFailed;
     }
+    if (started_ && writeGate.Closed()) {
+      return MountAgain();
+    }
     if (started_) {
       // Asks the card for its status. A card that someone has taken out and
       // put back has lost its power, and with it what Mount() told it: it
       // is waiting for the first command of a start, and answers nothing
       // to this one. Nor does an empty slot. One more try, so that a
-      // single bad answer does not cost every open file. After a rejected
-      // write the command is not sent, and fails.
+      // single bad answer does not cost every open file.
       esp_err_t answer = sdmmc_get_status(&card_);
       if (answer != ESP_OK) {
         answer = sdmmc_get_status(&card_);
       }
-      if (answer == ESP_OK && !writeGate.Closed()) {
+      if (answer == ESP_OK) {
         return StorageStatus::kOk;
       }
       Unmount(answer);
@@ -475,6 +484,7 @@ class SdCardStorage final : public core::Storage {
     }
     place->mount = mount_;
     place->writable = mode != core::OpenMode::kRead;
+    place->unsynced = mode == core::OpenMode::kCreate;
     // Only a file opened for reading gets a map, because FatFS cannot extend
     // a file that has one.
     if (!place->writable && f_size(&place->file) > std::uint64_t{kMapFromClusters} * ClusterBytes(fileSystem_)) {
@@ -497,7 +507,7 @@ class SdCardStorage final : public core::Storage {
     // is still its owner's to give back. If FatFS cannot write what is left
     // of a file, it keeps the file open, and rejects every later opening of
     // it. Only mounting the card again makes FatFS forget the file.
-    if (Find(file) != nullptr && f_close(&place.file) != FR_OK) {
+    if (Current(file) != nullptr && f_close(&place.file) != FR_OK) {
       writeGate.Close();
     }
     Release(place);
@@ -525,6 +535,9 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kOk;  // Nothing there to read.
     }
     BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
+    // A write to the file has failed, so the file is finished. The read below
+    // fails, and must not clear the write's error.
+    const bool finished = f_error(&found->file) != 0;
     FRESULT result = FR_OK;
     if (f_tell(&found->file) != offset) {
       result = f_lseek(&found->file, offset);
@@ -538,6 +551,14 @@ class SdCardStorage final : public core::Storage {
       result = f_read(&found->file, dst.data(), static_cast<UINT>(dst.size()), &count);
     }
     read = count;
+    if (result != FR_OK && !finished) {
+      // FatFS keeps the error with the file, and would fail every later call.
+      // The next seek starts from the file's first cluster, because this call
+      // may have left a part of a position behind.
+      found->file.err = 0;
+      found->file.fptr = 0;
+      found->file.sect = 0;
+    }
     return FromFatFs(result);
   }
 
@@ -553,6 +574,7 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kTooBig;
     }
     BN_TRACE_SCOPE_ARG(kSpanSdWrite, static_cast<std::uint32_t>(src.size()));
+    found->unsynced = true;
     FRESULT result = FR_OK;
     if (f_tell(&found->file) != offset) {
       result = f_lseek(&found->file, offset);
@@ -579,7 +601,9 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kFailed;
     }
     BN_TRACE_SCOPE(kSpanSdSync);
-    return Changed(FromFatFs(f_sync(&found->file)));
+    const StorageStatus status = Changed(FromFatFs(f_sync(&found->file)));
+    found->unsynced = found->unsynced && status != StorageStatus::kOk;
+    return status;
   }
 
   [[nodiscard]] StorageStatus Stat(std::string_view path, core::FileInfo& info) noexcept override {
@@ -723,7 +747,10 @@ class SdCardStorage final : public core::Storage {
     FIL file;
     bool inUse = false;
     bool writable = false;
-    std::uint32_t mount = 0;  // Which mount of the card it was opened in: see mount_.
+    // Whether the file was created or written since its last successful sync,
+    // so that a card that rejects a write may not hold all of it.
+    bool unsynced = false;
+    std::uint32_t mount = 0;  // The mount of the card that it belongs to: see mount_.
     Map* map = nullptr;       // The file's map, if it has one.
   };
 
@@ -898,8 +925,8 @@ class SdCardStorage final : public core::Storage {
   // Gives up a card that Mount() set up, and that no longer answers or has
   // rejected a write: its file system, and the driver's device on the bus.
   // `why` is the driver's error. The files and the directories that were open
-  // keep their places until their owners close them, and every other call on
-  // one of them fails (Find()).
+  // keep their places until their owners close them. Every other call on one of
+  // them fails (Find()), unless MountAgain() lets it go on.
   void Unmount(esp_err_t why) noexcept {
     BN_TRACE_INSTANT(kInstantSdCardLost, static_cast<std::uint32_t>(why));
     f_mount(nullptr, "0:", 0);
@@ -909,11 +936,37 @@ class SdCardStorage final : public core::Storage {
     started_ = false;
   }
 
-  // Whether FatFS can be called with `path`. After a rejected write this
-  // first mounts the card again: FatFS then has nothing left that it could
-  // not write, and no file that it could not close. If that fails, there is
-  // no card until Start() finds one, so that the calls that follow in the
-  // same turn do not wait for the card again.
+  // Mounts the card again after it rejected a write: FatFS then has nothing
+  // left that it could not write, and no file that it could not close. If that
+  // fails, there is no card until Start() finds one, so that the calls that
+  // follow in the same turn do not wait for the card again.
+  //
+  // Every file with nothing unsynced goes on, as if nothing had happened: the
+  // card holds all of it. A file that has lost what was written to it must
+  // fail, because only its writer can write that again. A listing fails too.
+  StorageStatus MountAgain() noexcept {
+    const sdmmc_cid_t before = card_.cid;
+    const std::uint32_t last = mount_;
+    Unmount(ESP_ERR_INVALID_STATE);
+    const StorageStatus status = Restart();
+    // Someone may have put another card in the slot meanwhile.
+    if (status == StorageStatus::kOk && SameCard(before, card_.cid)) {
+      for (OpenFile& file : open_) {
+        if (file.inUse && !file.unsynced && file.mount == last && f_resume(&file.file, &fileSystem_) == FR_OK) {
+          file.mount = mount_;
+        }
+      }
+    }
+    return status;
+  }
+
+  static bool SameCard(const sdmmc_cid_t& one, const sdmmc_cid_t& other) noexcept {
+    return one.mfg_id == other.mfg_id && one.oem_id == other.oem_id && std::ranges::equal(one.name, other.name) &&
+           one.revision == other.revision && one.serial == other.serial && one.date == other.date;
+  }
+
+  // Whether FatFS can be called with `path`. Mounts the card again first if it
+  // rejected a write.
   StorageStatus Check(std::string_view path) noexcept {
     if (Blocked() || !started_) {
       return StorageStatus::kAbsent;
@@ -921,11 +974,7 @@ class SdCardStorage final : public core::Storage {
     if (!core::IsStoragePath(path)) {
       return StorageStatus::kBadPath;
     }
-    if (writeGate.Closed()) {
-      Unmount(ESP_ERR_INVALID_STATE);
-      return Restart();
-    }
-    return StorageStatus::kOk;
+    return writeGate.Closed() ? MountAgain() : StorageStatus::kOk;
   }
 
   // The status of a call that may have written to the card, where `status`
@@ -982,11 +1031,21 @@ class SdCardStorage final : public core::Storage {
     place.writable = false;
   }
 
-  // Returns the open file that `file` names, or null. Null too for a file
-  // that was opened before the card was last mounted: what FatFS keeps for
-  // it describes a card that has gone, or has changed since. Null for every
-  // file after a rejected write, which may have been a part of any of them.
+  // Returns the open file that `file` names, or null. After a rejected write
+  // this first mounts the card again if the file can go on.
   OpenFile* Find(core::FileHandle file) noexcept {
+    if (writeGate.Closed() && started_ && !Blocked() && file >= 0 && static_cast<std::size_t>(file) < open_.size() &&
+        open_[static_cast<std::size_t>(file)].inUse && !open_[static_cast<std::size_t>(file)].unsynced) {
+      static_cast<void>(MountAgain());
+    }
+    return Current(file);
+  }
+
+  // The open file that `file` names, or null. Null too for a file that belongs
+  // to an earlier mount of the card: what FatFS keeps for it describes a card
+  // that has gone, or has changed since. Null for every file after a rejected
+  // write, until the card is mounted again.
+  OpenFile* Current(core::FileHandle file) noexcept {
     if (Blocked() || writeGate.Closed() || !started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return nullptr;
     }
@@ -1007,7 +1066,7 @@ class SdCardStorage final : public core::Storage {
   bool started_ = false;
   bool hostReady_ = false;
   // How many times Mount() has succeeded. Each open file and directory
-  // records the count at its opening.
+  // records the count at its opening, or when it last went on.
   std::uint32_t mount_ = 0;
   // The driver's device on the bus and the card's select line, while
   // started_.

@@ -169,8 +169,8 @@ TEST(BookViewer, SavesThePlaceOfThePageShownWhileItImportsAChapterAtAPress) {
 }
 
 TEST(BookViewer, ImportsTheChapterOnceTheMenuClosesAfterTheCardRejectedThePlaceDuringItsImport) {
-  // The rejected write finishes the importer's files as well, so the import
-  // ends with a note.
+  // The rejected write also finishes the bundle's file, which the importer has
+  // written to since its last sync, so the import ends with a note.
   for (const bool giveUp : {false, true}) {
     Fixture fixture;
     fixture.giveUpMemory = giveUp;

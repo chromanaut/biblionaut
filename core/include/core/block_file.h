@@ -32,10 +32,10 @@ namespace bn::core {
 // ended (sd_seeks), because on a card such an access costs more than the
 // others.
 //
-// Once storage has failed a call on the open file, it may refuse every later
-// one until the file is opened again (core/storage.h). BlockFile does not
-// open it again by itself: code that tries again looks at Failed(), and calls
-// Reopen() first.
+// Once storage has failed a write or a sync of the open file, it may refuse
+// every later call until the file is opened again (core/storage.h). BlockFile
+// does not open it again by itself: code that tries again looks at Failed(),
+// and calls Reopen() first.
 //
 // Used by one task at a time.
 class BlockFile final : public ByteSource {
@@ -96,16 +96,8 @@ class BlockFile final : public ByteSource {
   StorageStatus LastStatus() const noexcept { return lastStatus_; }
 
   // Whether storage has failed a read, a write or a sync since the file was
-  // last opened, so that the next try needs Reopen() first.
+  // last opened. After a write or a sync, the next try needs Reopen() first.
   bool Failed() const noexcept { return failed_; }
-
-  // Whether storage has lost this file, which was open for reading, because the
-  // card rejected a write to another one (core/storage.h). The next read would
-  // fail, so whoever is about to read calls Reopen() first. It reads nothing
-  // from the card. Always false for a file open for writing: its writer must
-  // learn of the loss from its own next call, because what it wrote since its
-  // last Sync() may be gone.
-  bool Lost() const noexcept;
 
   // How many reads storage has failed since Open() opened the file. A read
   // that ends early because the file is shorter than the caller expected is

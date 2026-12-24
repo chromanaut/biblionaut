@@ -671,8 +671,8 @@ TEST(PagePictures, MakesAPictureAfterTheCardRejectedAWriteToAnotherFile) {
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
   fixture.Make();
   ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
-  // The page's pictures are done with, and the EPUB stays open. The card then
-  // rejects a write, which finishes the EPUB's file as well.
+  // The page's pictures are done with, and the EPUB stays open, as it does when
+  // the card then rejects a write.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(1, 40, 40), 0U);
   bn::core::FileHandle other = bn::core::kNoFile;

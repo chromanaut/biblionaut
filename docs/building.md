@@ -165,13 +165,13 @@ Use WSL 2 to build and flash firmware with `tools/idf`, run `tools/device-port`,
 
 #### In WSL
 
-To install Ubuntu 24.04, the release CI uses, run this command in PowerShell as administrator and restart Windows if prompted.
+To install Ubuntu 26.04, the release that CI's Linux builds use, run this command in PowerShell as administrator and restart Windows if prompted.
 
 ```powershell
-wsl --install -d Ubuntu-24.04
+wsl --install -d Ubuntu-26.04
 ```
 
-Open Ubuntu 24.04 from Start and finish creating your Linux user account.
+Open Ubuntu 26.04 from Start and finish creating your Linux user account.
 Run the following in Ubuntu to keep the Linux build in its own checkout.
 Building under `~/src` is much faster than accessing the Windows checkout through `/mnt/c`.
 
@@ -190,11 +190,11 @@ For firmware, continue with the [X4 and X3 installation guide](#install-the-read
 For desktop use, follow the [Linux walkthrough](../README.md#try-it-on-your-desktop) starting at the CMake command.
 
 `tools/setup-ubuntu.sh` installs the host tools, SDL and ESP-IDF prerequisites, and the LLVM tools pinned in `tools/llvm-version`.
-It also sets `CC=gcc-14 CXX=g++-14` in `~/.bashrc`.
+It also sets `CC=gcc-15 CXX=g++-15` in `~/.bashrc`.
 The last command selects these compilers in the current shell.
-The same setup script works on Ubuntu 24.04 outside WSL.
+The same setup script works on Ubuntu 26.04 outside WSL.
 
-With GCC 14 on Ubuntu 24.04, you can run the [Linux checks](checks.md#on-windows) directly in WSL without Docker.
+With GCC 15 on Ubuntu 26.04, you can run the [Linux checks](checks.md#on-windows) directly in WSL without Docker.
 For firmware fonts, use the `host-release` preset as in the installation guide.
 Generating the image with a debug build of `bn-font` and both sanitizers can take more than half an hour.
 
@@ -229,7 +229,7 @@ The device leaves the bus and comes back at every reset, and both flashing and `
 Without `--auto-attach`, the device returns to Windows at the first reset, and whatever runs after that reset, in the same command or the next, finds nothing.
 With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux.
 In Ubuntu, run `tools/device-port --list` from the checkout to verify that the reader is visible before flashing.
-`tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 24.04 in WSL runs systemd.
+`tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 26.04 in WSL runs systemd.
 The MAC address that the list of devices records for a device is the device's USB serial number, which Windows also shows.
 In PowerShell, run `Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'USB\VID_303A*'`; the serial number is the end of an InstanceId, after its last backslash.
 While WSL holds the device, Windows has no COM port for it; `usbipd detach --busid BUS` returns it to Windows.

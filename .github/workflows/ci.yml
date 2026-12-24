@@ -200,17 +200,20 @@ jobs:
             os: macos-latest
             preset: host-release
             window: true
-          - name: Linux, GCC 14, sanitizers
-            os: ubuntu-24.04
+          # GCC 15, because it is the major version of the firmware's compiler
+          # too. Ubuntu 24.04, which the other Linux jobs run on, packages
+          # none newer than GCC 14.
+          - name: Linux, GCC 15, sanitizers
+            os: ubuntu-26.04
             preset: host
-            cc: gcc-14
-            cxx: g++-14
-          - name: Linux, GCC 14, optimised
-            os: ubuntu-24.04
+            cc: gcc-15
+            cxx: g++-15
+          - name: Linux, GCC 15, optimised
+            os: ubuntu-26.04
             preset: host-release
             window: true
-            cc: gcc-14
-            cxx: g++-14
+            cc: gcc-15
+            cxx: g++-15
           # Windows, with Visual Studio's compiler: this job covers what is
           # specific to Windows, the compiler, its C library and its files.
           # MSVC has AddressSanitizer but no undefined-behavior sanitizer, so

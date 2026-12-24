@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes CI's two Linux host builds on this machine, in Docker, with GCC 14:
+# Makes CI's two Linux host builds on this machine, in Docker, with GCC 15:
 # the debug build with the address and undefined-behavior sanitizers, then
 # the optimized build without sanitizers. The builds compile the tests too,
 # and they fail on code that GCC and libstdc++ reject but clang and libc++
@@ -65,11 +65,11 @@ fi
 # The image is CI's Ubuntu release with the same compiler. Docker keeps it
 # after the first build.
 docker build --quiet --tag "$image" - >/dev/null <<'DOCKERFILE'
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates cmake ninja-build g++-14 python3 zip zlib1g-dev \
+ && apt-get install -y --no-install-recommends ca-certificates cmake git ninja-build g++-15 python3 zip zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
-ENV CC=gcc-14 CXX=g++-14
+ENV CC=gcc-15 CXX=g++-15
 DOCKERFILE
 
 # The builds keep what they download in the checkout's downloads folder

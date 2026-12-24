@@ -4,15 +4,6 @@
 # tests request impossible sizes on purpose; without this option the runtime
 # aborts instead of letting malloc return null.
 set(bn_test_asan_options "allocator_may_return_null=1")
-# On arm64 Linux, GCC's runtime is very slow at one of its checks: looking
-# for uses of a stack frame after its function has returned. The inflater's
-# tests took 218 s with it and 4 s without, where x86-64 shows no such
-# cost. So this file turns that one check off there, and the x86-64 Linux
-# run (CI's) makes it.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$"
-   AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  string(APPEND bn_test_asan_options ":detect_stack_use_after_return=0")
-endif()
 
 # zlib, which the tests use, as does bn-font (tools/font): the tests check
 # the inflater's output against it, and make their ZIP files with it. On
@@ -69,6 +60,13 @@ function(bn_add_unit_test name)
   add_executable(${name} ${arg_SOURCES})
   target_include_directories(${name} PRIVATE support)
   target_link_libraries(${name} PRIVATE ${arg_LIBS} bn_core_runtime bn_options GTest::gtest_main)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # When GCC 15 optimizes a test that fills a vector and then resizes it, it
+    # can report, wrongly, that the vector's own code writes past the end of
+    # the memory. AddressSanitizer finds any real write past an end when the
+    # sanitizer build runs the same tests.
+    target_compile_options(${name} PRIVATE -Wno-array-bounds -Wno-stringop-overflow)
+  endif()
   gtest_discover_tests(${name} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}" LABELS "${arg_LABELS}")
 endfunction()
 

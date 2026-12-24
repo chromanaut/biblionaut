@@ -140,7 +140,7 @@ cmake --build --preset window
 On macOS and Windows, SDL needs nothing more.
 On Linux, SDL builds its drivers for X11 and Wayland, the two display systems a Linux desktop uses, from headers that come in separate packages.
 If something is missing, SDL's configure step names what is missing and stops.
-On Ubuntu 24.04, as in CI:
+On Ubuntu 26.04, as in CI:
 
 ```
 sudo apt install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \

@@ -1,7 +1,7 @@
 # The displayed page
 
 The [book viewer](book-viewer.md) can be finding one page while another remains on the panel.
-`reader::DisplayedPage` records the book, chapter, page boundaries, note, the reason for the note and contents entry when the panel finishes showing a page.
+`reader::DisplayedPage` records the book, chapter, page boundaries, note, the reason for the note, contents entry and the percentage at the page's foot when the panel finishes showing a page.
 Work on another page leaves the record alone, even when that work has written the next page to the panel's spare plane.
 
 ## Returning to a page
@@ -21,6 +21,12 @@ Retrying the card forgets the previous book altogether.
 The viewer keeps a place only for text whose source is known.
 A chapter note can be the destination of a reversal, but has no reading position of its own.
 A notice that the book could not be opened has no chapter to return to.
+
+## The percentage
+
+The library shows how much of the open book has been read ([The library's index](library-index.md)).
+It uses the [percentage](book-progress.md) recorded with the page on the panel, because the viewer may already have worked out the next page's.
+A chapter note has no percentage, and neither has a page drawn without the lines above and below it.
 
 ## Checks
 

@@ -35,9 +35,15 @@ ScreenText::Room ScreenText::Room::InBand(const GlyphPanel& panel, std::int32_t 
 ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
     : setting_(setting), measure_(measure), placer_(measure) {}
 
-ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight) noexcept {
-  const layout::FaceSetting::FaceLine line =
-      setting_.LineIn(kTypeface, weight == Weight::kBold ? draw::kBold : std::uint8_t{0}, size);
+ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight, Slant slant) noexcept {
+  std::uint8_t style = 0;
+  if (weight == Weight::kBold) {
+    style |= draw::kBold;
+  }
+  if (slant == Slant::kItalic) {
+    style |= draw::kItalic;
+  }
+  const layout::FaceSetting::FaceLine line = setting_.LineIn(kTypeface, style, size);
   return {.number = line.style, .lineHeight = line.lineHeight, .baseline = line.baseline};
 }
 

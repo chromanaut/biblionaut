@@ -47,6 +47,10 @@ inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
 // Completed chapter counts, one file for each book and layout.
 inline constexpr std::string_view kPageIndexFolder = "/.biblionaut/page-counts";
 
+// What the library shows of each book that has been opened
+// (reader/library_index.h).
+inline constexpr std::string_view kLibraryIndexPath = "/.biblionaut/library";
+
 // The cache of the pictures that the book viewer and the drawing viewer
 // make, at the size shown and in the panel's levels (draw::PictureCache).
 inline constexpr std::string_view kPictureCacheFolder = "/.biblionaut/picture-cache";
@@ -67,6 +71,7 @@ inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');
 static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
 static_assert(kPageIndexFolder.starts_with(kReaderFolder) && kPageIndexFolder[kReaderFolder.size()] == '/');
+static_assert(kLibraryIndexPath.starts_with(kReaderFolder) && kLibraryIndexPath[kReaderFolder.size()] == '/');
 static_assert(kPictureCacheFolder.starts_with(kReaderFolder) && kPictureCacheFolder[kReaderFolder.size()] == '/');
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
 static_assert(kSettingsPath.starts_with(kReaderFolder) && kSettingsPath[kReaderFolder.size()] == '/');

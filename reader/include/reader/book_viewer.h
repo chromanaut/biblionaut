@@ -620,6 +620,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // A failed listing stops the tour and logs the storage error.
   void EndTour(core::StorageStatus status) noexcept;
   void ReleaseDesk() noexcept;
+  // How much of the open book ends with the page last shown, if that is known.
+  std::optional<BookProgress::Share> ShownShare() const noexcept {
+    return displayed_.CanReturn(shelf_.Book()) ? displayed_.Share() : std::nullopt;
+  }
   bool CardBlocked() const noexcept { return storage_.Blocked(); }
   bool SleepPending() const noexcept { return sleep_.Requested(); }
   void StopForCard() noexcept;
@@ -1014,6 +1018,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint16_t lineRoom_ = 0;
   std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
+  // The share of the book that the page drawn last shows at its foot.
+  std::optional<BookProgress::Share> shareDrawn_;
   ChapterTitles titles_;
   BookProgress bookProgress_;
   bool estimatedAhead_ = false;

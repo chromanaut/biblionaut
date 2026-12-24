@@ -104,6 +104,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 
 - [Opening books, controls and troubleshooting](docs/book-viewer.md)
 - [Library and screens](docs/screens.md)
+- [Titles, authors and progress in the library](docs/library-index.md)
 - [Contents, text settings, lighting and sleep options](docs/book-menu.md)
 - [Saved settings](docs/settings.md)
 - [Reading positions](docs/place-file.md)

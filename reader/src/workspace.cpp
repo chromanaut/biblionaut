@@ -4,6 +4,7 @@
 
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
+#include "reader/library_index.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
@@ -55,6 +56,10 @@ constexpr std::size_t kPathSpace =
     Piece(epub::BookPaths::MostBytesFor(kBudget.packageBytes + epub::ChapterImporter::kWorkBytes));
 static_assert(kPathSpace >= Piece(1024) + Room<draw::PictureSizes>());
 
+// The check of an EPUB as its book opens, or the library's index while no book
+// opens.
+std::size_t CheckBytes() noexcept { return std::max(BookShelf::CheckBytes(), LibraryIndex::MemoryBytes()); }
+
 }  // namespace
 
 bool ReaderWorkspace::Reserve(std::uint16_t pageWidth) noexcept {
@@ -64,7 +69,7 @@ bool ReaderWorkspace::Reserve(std::uint16_t pageWidth) noexcept {
   const auto first = std::max(DecoderBytes(pageWidth), kImportFirst + kPathSpace);
   const auto second =
       std::max(LayoutBytes() + Room<std::uint32_t>(draw::Scaler::SumsFor(pageWidth)) + PagePictures::kGatherBytes +
-                   PagePictures::kBlockBytes + 2 * (alignof(std::uint32_t) - 1) + pageWidth + BookShelf::CheckBytes(),
+                   PagePictures::kBlockBytes + 2 * (alignof(std::uint32_t) - 1) + pageWidth + CheckBytes(),
                kImportSecond);
   std::unique_ptr<std::byte[]> primary(new (std::nothrow) std::byte[first]);
   if (!primary) {
@@ -105,7 +110,7 @@ bool ReaderWorkspace::SwitchTo(Use use) noexcept {
   const std::span<std::byte> primary(primary_.get(), primaryBytes_);
   const std::span<std::byte> secondary(secondary_.get(), secondaryBytes_);
   const auto split = use == Use::kPages ? primaryBytes_ : kImportFirst;
-  const auto tail = use == Use::kPages ? BookShelf::CheckBytes() : 0;
+  const auto tail = use == Use::kPages ? CheckBytes() : 0;
   split_ = false;
   scratch_.memory_ = {};
   first_.memory_ = primary.first(split);

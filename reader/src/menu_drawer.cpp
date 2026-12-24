@@ -46,6 +46,9 @@ bool HasTrack(const MenuDrawer::Row& row) noexcept {
   return row.control && row.control->kind == Control::Kind::kSlider;
 }
 
+// Whether the row has room for a second line under its label.
+bool HasTwoLines(const MenuDrawer::Row& row) noexcept { return row.twoLines || !row.second.empty(); }
+
 // Draw both signs as strokes, even when the font lacks a minus sign.
 void PlaceStepButton(GlyphPanel& panel, const GlyphPanel::Area& box, std::int32_t stroke, bool plus) noexcept {
   const std::int32_t right = box.left + box.width;
@@ -75,8 +78,9 @@ MenuDrawer::Look MenuDrawer::Measure(GlyphPanel& panel, std::uint16_t margin) no
     return static_cast<std::uint16_t>(((look.width * thousandths) + 500) / 1000);
   };
   look.title = text_.StyleAt(size(kTitleSize), Weight::kBold);
-  look.plain = text_.StyleAt(size(kTextSize), Weight::kRegular);
-  look.bold = text_.StyleAt(size(kTextSize), Weight::kBold);
+  look.textSize = size(kTextSize);
+  look.plain = text_.StyleAt(look.textSize, Weight::kRegular);
+  look.bold = text_.StyleAt(look.textSize, Weight::kBold);
   const std::int32_t line = look.plain.lineHeight;
   const std::int32_t inset = std::max<std::int32_t>(margin, (line * 2) / 3);
   look.line = {.left = inset, .right = look.width - inset};
@@ -115,7 +119,7 @@ std::int32_t MenuDrawer::TitleBarHeight(const Look& look) noexcept {
 std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
                                   RowSpots& spots, bool sliderButtons) noexcept {
   const std::int32_t line = look.plain.lineHeight;
-  const std::int32_t texts = row.second.empty() ? line : 2 * line;
+  const std::int32_t texts = HasTwoLines(row) ? 2 * line : line;
   const std::int32_t bottom = top + RowHeight(look, row);
   // The value at the right, in the middle of the row's lines, and the label in
   // the room before it.
@@ -127,9 +131,14 @@ std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row
     room.right = std::max<std::int32_t>(value.left - (line / 2), room.left);
   }
   room.left += static_cast<std::int32_t>(std::min(row.indent, kMostIndent)) * (line / 2);
-  text_.PlaceShortened(panel, row.label, row.bold ? look.bold : look.plain, room, top + look.pad);
+  const std::int32_t labelTop = top + look.pad + (row.second.empty() ? (texts - line) / 2 : 0);
+  text_.PlaceShortened(panel, row.label, row.bold ? look.bold : look.plain, room, labelTop);
   if (!row.second.empty()) {
-    text_.PlaceShortened(panel, row.second, look.plain, room, top + look.pad + line);
+    // Only a row that needs the italic asks for it, so that a menu without one
+    // holds no face for it. Its baseline is where the regular's would be.
+    const ScreenText::Style style =
+        row.secondItalic ? text_.StyleAt(look.textSize, Weight::kRegular, ScreenText::Slant::kItalic) : look.plain;
+    text_.PlaceShortened(panel, row.second, style, room, top + look.pad + line + look.plain.baseline - style.baseline);
   }
   RowSpots::Row& spot = spots.rows[spots.count++];
   if (row.control && row.control->kind == Control::Kind::kSlider) {
@@ -182,7 +191,7 @@ std::int32_t MenuDrawer::PlaceRow(GlyphPanel& panel, const Look& look, const Row
 
 std::int32_t MenuDrawer::RowHeight(const Look& look, const Row& row) noexcept {
   const std::int32_t line = look.plain.lineHeight;
-  return (row.second.empty() ? line : 2 * line) + (HasTrack(row) ? (line / 3) + ((line * 2) / 3) : 0) + (2 * look.pad) +
+  return (HasTwoLines(row) ? 2 * line : line) + (HasTrack(row) ? (line / 3) + ((line * 2) / 3) : 0) + (2 * look.pad) +
          look.thin;
 }
 
@@ -285,7 +294,9 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
                     .second = item.second ? std::string_view(text.second) : std::string_view{},
                     .value = text.value,
                     .indent = text.indent,
-                    .bold = item.kind == MenuItem::Kind::kOption && item.current},
+                    .bold = item.kind == MenuItem::Kind::kOption && item.current,
+                    .twoLines = item.second,
+                    .secondItalic = text.secondItalic},
                    top, frame.mark && index == menu.Mark(), spots.parts);
   }
   return spots;

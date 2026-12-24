@@ -8,10 +8,11 @@ The [menu drawer](menus.md#drawing-a-menu) draws its screens with it, and with t
 
 ## What it does
 
-- **It styles a screen's own text** in a weight, regular or bold, at the size nearest a number of pixels that the fonts image has (`StyleAt()`).
+- **It styles a screen's own text** in a weight, regular or bold, and a slant, upright or italic, at the size nearest a number of pixels that the fonts image has (`StyleAt()`).
   `ScreenText::kTypeface` names the default sans family.
   The screen uses that family's sizes even if the reader chooses another sans with different sizes.
   When the catalog has no suitable face in the screen family, the screen uses the reader's typeface.
+  Where the image has no italic for the text, the text is upright.
   A style is the number that the face setting gave the text's face, the height of a line, and where the baseline is in it.
   The setting may give the number to another face later, so a screen asks for its styles each time it is drawn.
 - **It styles text as a book's is read**, at the size that the reader chose (`ReadingStyle()`) or in the image's smallest size (`SmallestReadingStyle()`), for a sample of a book's text and for the lines around a book's page.

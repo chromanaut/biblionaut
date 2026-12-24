@@ -61,6 +61,8 @@ The rest leave one of these traces:
 
 - The library lists every book in `/books`, however many there are.
   It keeps the names of a page of them at a time, and reads the whole folder again for each page that it has not kept, so a page of the list takes longer to appear on a card of more books ([The library](screens.md#the-library)).
+- The library knows the title, the author and the progress of the 4,096 books read most recently ([The library's index](library-index.md#its-limits)).
+  It shows any other book by the name of its file, and as new.
 - A folder on a FAT card holds at most 65,536 entries.
   A book takes one, and one more for each 13 characters of its name where the name does not fit the short form of 8 characters and an ending of 3.
 - The viewer does not decrypt a book.

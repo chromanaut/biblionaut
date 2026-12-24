@@ -25,8 +25,9 @@
 
 namespace bn::reader {
 
-LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, core::TraceStream& stream) noexcept
-    : desk_(desk), shelf_(shelf), clock_(clock), stream_(stream) {
+LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
+                             core::TraceStream& stream) noexcept
+    : desk_(desk), shelf_(shelf), clock_(clock), stream_(stream), index_(storage, shelf.Workspace()) {
   name_.reserve(core::Storage::kMaxPath);
 }
 
@@ -43,6 +44,11 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   menu_.ForgetDrawn();
   menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
   input_.ClearQueue();
+  rowsCount_ = 0;
+  reading_ = false;
+  if (cardWarning_) {
+    index_.Release();
+  }
   chosen_ = false;
   margin_ = margin;
   listings_ = 0;
@@ -88,6 +94,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
 
 void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
   list_.Forget();
+  rowsCount_ = 0;
   shelf_.BeginList(window);
   listing_ = true;
   listingSince_ = clock_.NowUs();
@@ -133,7 +140,11 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
 void LibraryScreen::ShowMark() noexcept {
   const Menu::Page page = menu_.TheMenu().PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, menu_.Frame()));
   if (list_.Holds(page.first, page.count)) {
-    drawDue_ = true;
+    if (page.first == rowsFirst_ && page.count == rowsCount_) {
+      drawDue_ = true;
+    } else {
+      BeginRows(page);
+    }
     return;
   }
   // Each listing keeps the most rows that a page can have. The pages before
@@ -156,12 +167,51 @@ void LibraryScreen::ShowMark() noexcept {
   }
 }
 
+void LibraryScreen::BeginRows(const Menu::Page& page) noexcept {
+  rowsFirst_ = page.first;
+  rowsCount_ = page.count;
+  list_.UseRows(0, {});
+  index_.BeginRead(list_.Names(page.first, page.count));
+  reading_ = true;
+}
+
+void LibraryScreen::RowsRead() noexcept {
+  reading_ = false;
+  list_.UseRows(rowsFirst_, index_.Rows());
+  drawDue_ = true;
+}
+
+void LibraryScreen::SaveOpenBook() noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  const core::StorageStatus status = index_.Save();
+  LogLine line;
+  line.Text("library: the open book's row ");
+  if (status == core::StorageStatus::kOk) {
+    line.Text("is saved, in ").Number((clock_.NowUs() - began) / 1000).Text(" ms");
+  } else {
+    line.Text("could not be saved (").Text(core::StorageStatusName(status)).Text(")");
+  }
+  stream_.SendText(line.View());
+}
+
 MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
-  return {.kind = MenuItem::Kind::kOption, .current = current_ == index};
+  return {.kind = MenuItem::Kind::kOption, .current = current_ == index, .second = true};
 }
 
 MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
-  return {.label = std::string(BookMenu::BookLabel(NameAt(index)))};
+  const BookRow row = index >= rowsFirst_ && index - rowsFirst_ < rows_.size() ? rows_[index - rowsFirst_] : BookRow{};
+  MenuText text;
+  text.label = std::string(row.title.empty() ? BookMenu::BookLabel(NameAt(index)) : row.title);
+  text.second = std::string(row.author);
+  text.secondItalic = true;
+  if (row.isNew) {
+    text.value = "New";
+  } else if (row.share && row.share->exact && row.share->percent >= 100) {
+    text.value = "Finished";
+  } else if (row.share) {
+    text.value = (row.share->exact ? "" : "~") + std::to_string(row.share->percent) + "%";
+  }
+  return text;
 }
 
 MenuAfter LibraryList::MenuChoose(std::uint16_t, std::size_t index) {
@@ -232,15 +282,17 @@ void LibraryScreen::Sleep() noexcept {
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !listing_ && !drawDue_ && sleep_ == SleepStage::kAwake && !done_ && input_.Empty() &&
-         !desk_.display.Busy();
+  return !showing_ && !listing_ && !reading_ && !index_.SaveDue() && !drawDue_ && sleep_ == SleepStage::kAwake &&
+         !done_ && input_.Empty() && !desk_.display.Busy();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  return showing_ ? desk_.panel.WorkWaiting() : listing_ || drawDue_ || !input_.Empty() || sleep_ != SleepStage::kAwake;
+  return showing_
+             ? desk_.panel.WorkWaiting()
+             : listing_ || reading_ || index_.SaveDue() || drawDue_ || !input_.Empty() || sleep_ != SleepStage::kAwake;
 }
 
 void LibraryScreen::PanelFailed() noexcept {
@@ -282,11 +334,29 @@ void LibraryScreen::Tick() noexcept {
     shelf_.CancelList();
     listing_ = false;
     entering_ = false;
+    // The open book's row must still find its place in the index.
+    if (index_.OpenUnsaved()) {
+      index_.BeginRead({});
+      reading_ = true;
+    }
   }
   if (listing_) {
     if (const auto status = shelf_.ListTurn()) {
       Listed(*status);
     }
+    return;
+  }
+  // It also reads what the rows show, and saves the open book's row once the
+  // page is on its way to the panel. A sleep request waits for both: without
+  // them the index would keep the book's older progress.
+  if (reading_) {
+    if (!index_.ReadStep()) {
+      RowsRead();
+    }
+    return;
+  }
+  if (index_.SaveDue() && (!drawDue_ || sleep_ != SleepStage::kAwake)) {
+    SaveOpenBook();
     return;
   }
   if (desk_.panel.Busy(now)) {
@@ -350,6 +420,7 @@ void LibraryScreen::Take(const BookPress& press) noexcept {
     }
     desk_.Release();
     list_.Clear();
+    index_.Release();
     shelf_.ForgetListed();
     done_ = true;
   } else if (markGone || result != Menu::Result::kNothing) {

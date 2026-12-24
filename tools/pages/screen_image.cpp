@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,9 +17,11 @@
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_menu.h"
+#include "reader/book_progress.h"
 #include "reader/book_viewer.h"
 #include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
+#include "reader/library_index.h"
 #include "reader/library_screen.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
@@ -187,6 +190,24 @@ void DrawBooks(const Drawing& drawing) {
   }
   reader::LibraryList list;
   list.Set(books.size(), 0, books, kOpenBook);
+  // One of each kind of row: a share that is exact, one that is an estimate, a
+  // book that has been read, one whose share is not known, and new ones, which
+  // have only their file's name.
+  std::vector<reader::BookRow> rows(books.size());
+  for (std::size_t at = 0; at < rows.size(); ++at) {
+    using Share = reader::BookProgress::Share;
+    constexpr std::array<std::optional<Share>, 4> kShares = {Share{.percent = 42, .exact = true},
+                                                             Share{.percent = 8, .exact = false},
+                                                             Share{.percent = 100, .exact = true}, std::nullopt};
+    if (at % 6 < kShares.size()) {
+      rows[at] = {
+          .known = true, .title = kTitles[at % kTitles.size()], .author = "An Author", .share = kShares[at % 6]};
+    }
+  }
+  for (reader::BookRow& row : rows) {
+    row.isNew = !row.known;
+  }
+  list.UseRows(0, rows);
   reader::Menu menu(list);
   menu.Open(0);
   static_cast<void>(drawing.drawer.Draw(

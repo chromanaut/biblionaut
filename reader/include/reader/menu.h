@@ -71,6 +71,8 @@ struct MenuText {
   // How many levels the item is nested under the items before it, in a list
   // that shows a tree, such as a table of contents.
   std::size_t indent = 0;
+  // The second line is in italics, as a book's author is.
+  bool secondItalic = false;
 };
 
 // The room that a list's rows have on a page, and how high they are, as the
@@ -110,6 +112,8 @@ class MenuSource {
   virtual std::size_t MenuMark(std::uint16_t list) const;
   // A list of single-line rows can be divided into pages without visiting its items.
   virtual bool MenuSingleLine(std::uint16_t /*list*/) const { return false; }
+  // So can a list whose rows all have room for a second line.
+  virtual bool MenuAllSecond(std::uint16_t /*list*/) const { return false; }
   // What an item is, and the text of a row the drawer shows.
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;

@@ -2009,6 +2009,7 @@ PagePreparation::Drawing BookViewer::DrawStep(const layout::ChapterPage& page) n
 void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
   const auto first = page.first;
   entryDrawn_ = titles_.EntryAt(first);
+  shareDrawn_.reset();
   if (lineRoom_ == 0) {
     return;
   }
@@ -2025,8 +2026,9 @@ void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
     // Even if the last line ends early, the last page covers the whole chapter.
     const auto characters = finder_.OpenRecord().characters;
     const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
-    if (const auto share = bookProgress_.ShareAt(through)) {
-      progress = FormatPercent(percentText, share->percent, share->exact);
+    shareDrawn_ = bookProgress_.ShareAt(through);
+    if (shareDrawn_) {
+      progress = FormatPercent(percentText, shareDrawn_->percent, shareDrawn_->exact);
     }
   }
   std::array<char, 24> number{};
@@ -2083,7 +2085,7 @@ void BookViewer::Finished() noexcept {
                       .press = press_},
                      times_, finder_, drawer_, panel_);
   displayedBody_ = choices_.body;
-  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_);
+  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_, shareDrawn_);
   menuChanged_ = false;
   restSinceUs_ = clock_.NowUs();
   preparation_.PageShown();

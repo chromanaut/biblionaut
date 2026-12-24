@@ -14,6 +14,7 @@
 #include "reader/book_input.h"
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
+#include "reader/library_index.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/menu_session.h"
@@ -39,6 +40,16 @@ class LibraryList final : public MenuSource {
   bool Holds(std::size_t first, std::size_t count) const noexcept {
     return first >= first_ && first + count <= first_ + names_.size();
   }
+  // The names of those books. It must hold them.
+  std::span<const std::string> Names(std::size_t first, std::size_t count) const noexcept {
+    return names_.subspan(first - first_, count);
+  }
+  // What is known of the books from the place `first` (reader/library_index.h).
+  // `rows` must outlast the list's use of them.
+  void UseRows(std::size_t first, std::span<const BookRow> rows) noexcept {
+    rowsFirst_ = first;
+    rows_ = rows;
+  }
   // The name of the book at `index`, or nothing where it does not hold it.
   std::string_view NameAt(std::size_t index) const noexcept {
     return Holds(index, 1) ? std::string_view(names_[index - first_]) : std::string_view();
@@ -46,12 +57,18 @@ class LibraryList final : public MenuSource {
   // The place of the book chosen, if any.
   std::optional<std::size_t> Chosen() const noexcept { return chosen_; }
   // Forgets the names, and keeps how many books there are.
-  void Forget() noexcept { names_ = {}; }
-  void Clear() noexcept { Set(0, 0, {}, std::nullopt); }
+  void Forget() noexcept {
+    names_ = {};
+    rows_ = {};
+  }
+  void Clear() noexcept {
+    Set(0, 0, {}, std::nullopt);
+    rows_ = {};
+  }
   std::string MenuTitle(std::uint16_t) const override { return "Books"; }
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
   std::size_t MenuMark(std::uint16_t) const override { return current_.value_or(0); }
-  bool MenuSingleLine(std::uint16_t) const override { return true; }
+  bool MenuAllSecond(std::uint16_t) const override { return true; }
   MenuItem MenuItemAt(std::uint16_t, std::size_t index) const override;
   MenuText MenuTextAt(std::uint16_t, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t) const override { return "Open"; }
@@ -63,6 +80,8 @@ class LibraryList final : public MenuSource {
   std::span<const std::string> names_;
   std::optional<std::size_t> current_;
   std::optional<std::size_t> chosen_;
+  std::size_t rowsFirst_ = 0;
+  std::span<const BookRow> rows_;
 };
 
 // The books on the card, one page at a time. The library keeps only the
@@ -77,7 +96,8 @@ class LibraryScreen final {
   static constexpr std::size_t kMostListed = (2 * RowSpots::kMostRows) - 1;
   static_assert(kMostListed <= BookShelf::kMostListed);
 
-  LibraryScreen(Desk& desk, BookShelf& shelf, core::Clock& clock, core::TraceStream& stream) noexcept;
+  LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
+                core::TraceStream& stream) noexcept;
   LibraryScreen(const LibraryScreen&) = delete;
   LibraryScreen& operator=(const LibraryScreen&) = delete;
   ~LibraryScreen() = default;
@@ -86,6 +106,9 @@ class LibraryScreen final {
   // open, if any, and otherwise on the first book. Without an open book there
   // is no Back action.
   void Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept;
+  // What the rows show of each book. The shell tells it which book is open
+  // before the library enters.
+  LibraryIndex& Index() noexcept { return index_; }
   // Replaces any listing or refresh with a warning until restart.
   void ShowCardWarning(std::uint16_t margin) noexcept;
   bool CardWarning() const noexcept { return cardWarning_; }
@@ -119,6 +142,11 @@ class LibraryScreen final {
   void ShowMark() noexcept;
   void BeginListing(const BookShelf::Window& window) noexcept;
   void Listed(core::StorageStatus status) noexcept;
+  // Reads what is known of the books on `page`, whose names the list holds, and
+  // then has the page drawn.
+  void BeginRows(const Menu::Page& page) noexcept;
+  void RowsRead() noexcept;
+  void SaveOpenBook() noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;
   void Take(const BookPress& press) noexcept;
@@ -129,6 +157,11 @@ class LibraryScreen final {
   core::Clock& clock_;
   core::TraceStream& stream_;
   LibraryList list_;
+  LibraryIndex index_;
+  // The books on the page whose rows it has read, or is reading.
+  std::size_t rowsFirst_ = 0;
+  std::size_t rowsCount_ = 0;
+  bool reading_ = false;
   MenuSession menu_{list_};
   BookInput input_;
   std::uint16_t margin_ = 0;

@@ -8,7 +8,8 @@ For board-specific options, see [Other boards](building.md#other-boards).
 1. Copy each EPUB directly into `/books` on a [writable SD card](storage.md#prepare-an-sd-card).
    On the desktop, use the `books` folder inside the directory named by `BN_STORAGE`.
 2. Start the reader and choose a book from the [library](screens.md#the-library).
-   The library shows filenames without the `.epub` extension.
+   The library shows a new book by its filename, without the `.epub` extension.
+   Once you have opened a book, the library shows its title, its author and how much of it you have read.
    The first time you open a book, the reader prepares it on the card.
 3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size or alignment under **Text**, or return to the library with **Books**.
 
@@ -71,6 +72,8 @@ The [book shelf](book-shelf.md) derives the bundle name from the start of the EP
 For example, `/books/Dune.epub` maps to `Dune~5dc9a6b3.bundle`.
 This keeps names short and distinguishes identical filenames in different folders.
 Changing the path can leave an unused bundle on the card until you delete it.
+
+The library keeps what it shows of each book in `/.biblionaut/library` ([The library's index](library-index.md)).
 
 ### Optional pre-import
 

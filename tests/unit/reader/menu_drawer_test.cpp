@@ -85,10 +85,10 @@ std::string SampleOf(std::size_t words) {
 }
 
 // A page 400 by 600 pixels drawn with a margin of 10. The fonts image has a
-// face at size 20, regular and bold, whose lines are 24 pixels tall: a screen's
-// text and its title are both in it. Each printable character is a block of ink
-// 8 pixels wide, 12 tall in the regular and 14 in the bold, which advances the
-// pen 10; an ellipsis is 6 wide; and a space advances the pen 5.
+// face at size 20, regular, bold and italic, whose lines are 24 pixels tall: a
+// screen's text and its title are both in it. Each printable character is a
+// block of ink 8 pixels wide, 12 tall in the regular, 14 in the bold and 13 in
+// the italic, which advances the pen 10; an ellipsis is 6 wide; and a space advances the pen 5.
 //
 // A row's text begins 16 pixels in from each side of the page, two thirds of a
 // line. The title's line begins 12 down, and the line under it is 2 thick, from
@@ -109,12 +109,14 @@ struct Fixture {
   static constexpr std::int32_t kHints = 34;      // and the buttons' hints.
   static constexpr std::uint8_t kEllipsisWidth = 6;
   static constexpr std::uint8_t kBoldHeight = 14;
+  static constexpr std::uint8_t kItalicHeight = 13;
 
   // A page `height` tall.
   explicit Fixture(std::uint16_t height = kHeight, std::uint16_t cornerRadius = 0) {
     std::vector<bn::test::ImageFace> faces;
-    for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
-      const std::uint8_t tall = style == 0 ? std::uint8_t{12} : kBoldHeight;
+    for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold, bn::draw::kItalic}) {
+      const std::uint8_t tall =
+          style == bn::draw::kBold ? kBoldHeight : (style == bn::draw::kItalic ? kItalicHeight : std::uint8_t{12});
       bn::test::ImageFace face = bn::test::EmptyFace(0, style, 20);
       for (std::uint32_t letter = '!'; letter <= '~'; ++letter) {
         face.glyphs[letter] = bn::test::Block(40, 8, tall, 3);
@@ -318,6 +320,37 @@ TEST(MenuDrawer, DrawsASecondLineAndAValueAtTheRightOfARow) {
   const std::vector<Placed> value = fixture.TextBetween(73, 74);
   ASSERT_EQ(value.size(), 1U);
   EXPECT_EQ(value[0].x + value[0].width, Fixture::kRight);
+}
+
+TEST(MenuDrawer, CentersTheLabelOfARowWhoseSecondLineIsEmpty) {
+  Fixture fixture;
+  const std::vector<MenuDrawer::Row> rows = {{.label = "Emma", .second = "Austen", .value = "7%"},
+                                             {.label = "Walden", .value = "New", .twoLines = true}};
+  const RowSpots spots = fixture.drawer.DrawRows("Books", rows, 9, fixture.panel, Fixture::kMargin, {});
+  ASSERT_EQ(spots.count, 2U);
+  EXPECT_EQ(spots.rows[1].bottom - spots.rows[0].bottom, Fixture::kTallRow);
+  // The label and the value of the second row are on one line, halfway down it.
+  EXPECT_EQ(fixture.TextBetween(73 + Fixture::kTallRow, 74 + Fixture::kTallRow).size(), 9U);
+}
+
+TEST(MenuDrawer, DrawsASecondLineInItalicsOnTheRegularsBaselineWhereTheItemAsksForIt) {
+  for (const bool italic : {false, true}) {
+    Fixture fixture;
+    ListSource source("Books", {{.label = "Emma", .second = "Austen", .value = "7%", .secondItalic = italic}});
+    source.current = 9;
+    Menu menu(source);
+    menu.Open(0);
+    fixture.Draw(menu);
+    std::vector<Placed> second;
+    for (const Placed& glyph : fixture.TextBetween(Fixture::kRowsTop, Fixture::kRowsTop + Fixture::kTallRow)) {
+      if (glyph.y + glyph.height == 97) {
+        second.push_back(glyph);
+      }
+    }
+    ASSERT_EQ(second.size(), 6U);
+    EXPECT_EQ(second.front().height, italic ? Fixture::kItalicHeight : 12);
+    EXPECT_EQ(fixture.setting.FacesSet(), italic ? 3U : 2U) << "only a row that needs the italic uses its face";
+  }
 }
 
 TEST(MenuDrawer, OutlinesTheMarkedRowUnlessAFingerHasNoNeedOfIt) {

@@ -81,7 +81,7 @@ On a single-page list, touches outside the left edge still act on contact.
   The drawer measures the room for rows each time it draws the menu, and the menu keeps it (`Menu::UseRoom()`), so that two presses of Right before the panel shows the first turn two pages.
   A screen that reads the text of a list's items a page at a time, as the [library](screens.md#the-library) does, measures that room before it draws (`MenuDrawer::ListRoom()`), finds which page holds the mark (`Menu::PageIn()`), and reads that page's items first.
   `Menu::MarkAt()` moves the mark to an item, for a screen whose list changed under it.
-  For lists whose rows all have one line (`MenuSingleLine()`), such as the library's books and a book's contents, the menu calculates page boundaries directly from the row height and the number of items.
+  For lists whose rows all have one line (`MenuSingleLine()`), or all have room for a second (`MenuAllSecond()`), the menu calculates page boundaries directly from the row height and the number of items.
   Other lists need a height check for each item.
   Neither calculation reads the labels.
 - **A list that gets shorter** while it is shown keeps its mark within it.
@@ -128,6 +128,8 @@ From the top of the page down, a list has:
 - **The title bar**: the title in bold, with a line under it across the page.
 - **The rows**, one for each item, each with a light line under it.
   A row has its label at the left, a second line under the label where the item has one, and a value at the right, such as the mark `›` of an item that opens a list.
+  The second line is in italics where the item asks for that (`MenuText::secondItalic`), as the library does for a book's author.
+  An item can have room for a second line and no text for it: its row is as high as the others, with the label halfway down.
 - **The foot**, on a list of several pages: which page it shows, such as "Page 2 of 5".
 - **What each button does**, on a device with a row of buttons below the page: a strip over the four buttons with "Back", the list's verb, and, on a list of several pages, "‹ Page" and "Page ›".
 

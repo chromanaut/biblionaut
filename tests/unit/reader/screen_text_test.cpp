@@ -28,6 +28,7 @@ using Align = ScreenText::Align;
 using Placed = bn::reader::GlyphPanel::Placed;
 using Room = ScreenText::Room;
 using Style = ScreenText::Style;
+using Slant = ScreenText::Slant;
 using Weight = ScreenText::Weight;
 
 // A clock that advances a little each time it is read.
@@ -41,15 +42,14 @@ class SteppingClock final : public bn::core::Clock {
 };
 
 // The height of a character's picture, which tells its face: a sans's are a
-// pixel taller than a serif's, and a bold's two pixels taller than a regular's.
-constexpr int HeightIn(std::uint8_t role, std::uint8_t style, int size) {
-  return (size / 2) + role + (style != 0 ? 2 : 0);
-}
+// pixel taller than a serif's, a bold's two pixels taller than a regular's, and
+// an italic's four.
+constexpr int HeightIn(std::uint8_t role, std::uint8_t style, int size) { return (size / 2) + role + (2 * style); }
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
 
-// A page 1000 by 600 pixels, and a fonts image with a serif and a sans, regular
-// and bold, at 20 and 30. At 20, each printable character is a block of ink 8
+// A page 1000 by 600 pixels, and a fonts image with a serif and a sans, regular,
+// bold and italic, at 20 and 30. At 20, each printable character is a block of ink 8
 // pixels wide that advances the pen 10, a space advances it 5, and the
 // ellipsis is 12 wide. A line is 24 pixels high. The reader reads at 20.
 struct Fixture {
@@ -59,7 +59,7 @@ struct Fixture {
     std::vector<bn::test::ImageFace> faces;
     for (const std::uint8_t role : roles) {
       for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
-        for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
+        for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold, bn::draw::kItalic}) {
           bn::test::ImageFace face = bn::test::EmptyFace(role, style, size);
           face.lineHeight = static_cast<std::uint16_t>(size * 6 / 5);
           const auto advance = static_cast<std::uint16_t>(size * 2);
@@ -246,23 +246,25 @@ TEST(ScreenText, GivesAWordTooLongForALineALineOfItsOwnAndCutsItOff) {
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 148), (std::vector<int>{10}));
 }
 
-TEST(ScreenText, StylesTextInEachWeightAtTheNearestSizeThatTheImageHas) {
+TEST(ScreenText, StylesTextInEachWeightAndSlantAtTheNearestSizeThatTheImageHas) {
   Fixture fixture;
   ScreenText& text = fixture.text;
   struct Case {
     Style style;
     int size = 0;
-    std::uint8_t bold = 0;
+    std::uint8_t face = 0;
   };
   const Room room{.left = 0, .right = 400};
-  for (const Case& one : {Case{.style = text.StyleAt(20, Weight::kRegular), .size = 20, .bold = 0},
-                          Case{.style = text.StyleAt(22, Weight::kBold), .size = 20, .bold = bn::draw::kBold},
-                          Case{.style = text.StyleAt(29, Weight::kRegular), .size = 30, .bold = 0},
-                          Case{.style = text.StyleAt(90, Weight::kBold), .size = 30, .bold = bn::draw::kBold}}) {
+  for (const Case& one :
+       {Case{.style = text.StyleAt(20, Weight::kRegular), .size = 20, .face = 0},
+        Case{.style = text.StyleAt(22, Weight::kBold), .size = 20, .face = bn::draw::kBold},
+        Case{.style = text.StyleAt(20, Weight::kRegular, Slant::kItalic), .size = 20, .face = bn::draw::kItalic},
+        Case{.style = text.StyleAt(29, Weight::kRegular), .size = 30, .face = 0},
+        Case{.style = text.StyleAt(90, Weight::kBold), .size = 30, .face = bn::draw::kBold}}) {
     fixture.panel.Clear();
     text.Place(fixture.panel, "a", one.style, room, 100);
     ASSERT_EQ(fixture.panel.Glyphs().size(), 1U);
-    EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSans, one.bold, one.size));
+    EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSans, one.face, one.size));
     EXPECT_EQ(one.style.lineHeight, one.size * 6 / 5);
   }
 }

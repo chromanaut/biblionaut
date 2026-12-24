@@ -11,6 +11,7 @@
 #include "core/display.h"
 #include "core/trace.h"
 #include "esp32/loop.h"
+#include "hw/frame_clock.h"
 #include "hw/handoff.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
@@ -97,6 +98,9 @@ class S3PanelController final : public LevelController {
   struct RefreshResult {
     bool sent = false;
     std::uint32_t lateRows = 0;
+#if BN_TRACE_LEVEL >= 3
+    RowLateness lateness;
+#endif
   };
 
   static void Work(void* self) noexcept;
@@ -107,7 +111,7 @@ class S3PanelController final : public LevelController {
   // Takes the power down, if Refresh() left it up.
   void PowerDown() noexcept;
   // Returns the number of rows driven past their time.
-  std::uint32_t SendPhases(std::span<const LevelPhase> phases) noexcept;
+  std::uint32_t SendPhases(std::span<const LevelPhase> phases, RowLateness* summary) noexcept;
 
   PanelSupply& supply_;
   S3PanelBus bus_;

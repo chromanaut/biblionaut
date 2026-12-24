@@ -198,7 +198,13 @@ python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay
 
 Repeat in reverse order to check for effects of run order.
 The report pairs each refresh after the start marker with its late-row count and the time spent laying out the next page during that refresh.
-A late row stayed driven longer than scheduled.
+A row counts as late when starting the next transfer and preparing row data runs past its deadline.
+Level 3 traces with row timing show the sum and maximum of these overruns in microseconds and the number of rows in each range.
+The first maximum identifies a zero-based frame across all phases and a zero-based driven row within that frame.
+The offset runs from refresh start to the end of that row's work.
+The last column tells whether speculative layout was running at that instant.
+This measurement cannot establish what caused a miss or how long the electrical pulse lasted.
+Compare runs of the same binary, since instrumentation can affect the timing.
 In `burst` and `follow`, compare the second refresh to see how often that happened while turning back.
 In `follow`, compare the last press to shown time to see the cost of delaying layout.
 Check the screen separately for uneven shading or residual text.

@@ -83,6 +83,21 @@ struct FrameTiming {
   std::uint16_t rowsBeforeFirst = 0;
 };
 
+// One refresh, across all of its frames. A miss measures how late the
+// work finished, not the width of the gate pulse. The first maximum wins.
+// Frame and driven row are zero-based. The position and time are meaningful
+// only when maxUs is nonzero.
+struct RowLateness {
+  std::uint32_t totalUs = 0;
+  std::uint32_t maxUs = 0;
+  std::uint32_t maxAtUs = 0;
+  std::uint32_t maxFrame = 0;
+  std::uint16_t maxRow = 0;
+  std::uint32_t over2Us = 0;
+  std::uint32_t over10Us = 0;
+  std::uint32_t frames = 0;
+};
+
 // Sends one frame of `rows` rows through `lines`, with the codes for each row
 // from `source`. `first` and `second` each hold a row of codes, for the even
 // rows and the odd rows: one is sent while the other waits or is being made.
@@ -90,9 +105,11 @@ struct FrameTiming {
 // each is as long as a row. Returns how many rows were driven longer than
 // their time because beginning to send the next row, or making the one after
 // it, took longer: 0 unless the source or the lines are too slow for the
-// timing.
+// timing. Pass the same zero-initialized summary through all frames of a
+// refresh to collect the distribution and the worst miss.
 [[nodiscard]] std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t rows,
                                        std::span<std::uint8_t> first, std::span<std::uint8_t> second,
-                                       std::span<const std::uint8_t> idle, const FrameTiming& timing) noexcept;
+                                       std::span<const std::uint8_t> idle, const FrameTiming& timing,
+                                       RowLateness* summary = nullptr) noexcept;
 
 }  // namespace bn::hw

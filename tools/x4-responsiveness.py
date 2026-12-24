@@ -541,6 +541,20 @@ def report(folder, trials):
             for i, r in enumerate(t.get("refreshes", []), 1):
                 lines.append(f"| {t['path']} | {i} | {r['mode']} | {r['refresh_us'] / 1000:.3f} | "
                              f"{r['layout_us'] / 1000:.3f} | {r['late_rows']} |")
+    timings = [(t["path"], i, r["timing"]) for t in trials
+               for i, r in enumerate(t.get("refreshes", []), 1) if "timing" in r]
+    if timings:
+        lines += ["", "## Row deadline overruns (us)", "",
+                  "Frame and row start at zero. Ties show the first peak.", "",
+                  "| Capture | Refresh | Total | Max | 1-2 | 3-10 | >10 | Frame/row | Offset (us) | Layout at peak |",
+                  "|---|---:|---:|---:|---:|---:|---:|---|---:|---|"]
+        for path, i, timing in timings:
+            peak = "- | - | -"
+            if timing["max_us"]:
+                concurrent = "yes" if timing["max_in_layout"] else "no"
+                peak = f"{timing['frame']}/{timing['row']} | {timing['offset_us']} | {concurrent}"
+            lines.append(f"| {path} | {i} | {timing['total_us']} | {timing['max_us']} | "
+                         f"{timing['rows_1_2']} | {timing['rows_3_10']} | {timing['rows_over_10']} | {peak} |")
     switches = [t for t in trials if "book_switch" in t]
     if switches:
         lines += ["", "## Final book selection to first page (ms)", "",
@@ -611,26 +625,74 @@ def pressure_check(folder, trial, case):
     trial["pressure"] = pressure_result(text, trial["memory"], case)
 
 
+ROW_TIMING = {
+    "panel_late_us": ("total_us", "us"),
+    "panel_max_late_us": ("max_us", "us"),
+    "panel_late_frame": ("frame", "frame"),
+    "panel_late_row": ("row", "row"),
+    "panel_late_at": ("offset_us", "offset_us"),
+    "panel_over_2us": ("over_2", "rows"),
+    "panel_over_10us": ("over_10", "rows"),
+}
+
+
+def row_timing(fields, count, refresh, layout):
+    require(len(fields) == len(ROW_TIMING), "incomplete row timing")
+    peak = fields["max_us"]
+    total = fields["total_us"]
+    offset = fields["offset_us"]
+    small = count - fields["over_2"]
+    medium = fields["over_2"] - fields["over_10"]
+    large = fields["over_10"]
+    require(min(small, medium, large) >= 0, "invalid late-row counts")
+    require((count == 0) == (peak == 0) and (peak > 2) == (medium + large > 0)
+            and (peak > 10) == (large > 0), "inconsistent peak lateness")
+    # One row in the highest occupied range must reach the reported peak.
+    minimum = small + 3 * medium + 11 * large
+    if count:
+        minimum += peak - (11 if large else 3 if medium else 1)
+    maximum = min(2, peak) * small + min(10, peak) * medium + peak * large
+    require(minimum <= total <= maximum and total <= refresh["dur"], "invalid total lateness")
+    require(peak <= offset <= refresh["dur"], "peak outside refresh")
+    require(count or not any(fields.values()), "unexpected peak for on-time refresh")
+    at = refresh["ts"] + offset
+    concurrent = bool(count) and any(step["ts"] <= at < step["ts"] + step["dur"] for step in layout)
+    return dict(total_us=total, max_us=peak, rows_1_2=small, rows_3_10=medium, rows_over_10=large,
+                frame=fields["frame"], row=fields["row"], offset_us=offset, max_in_layout=concurrent)
+
+
 def refresh_samples(events, start):
     """Match each level-panel refresh with its late rows and concurrent layout."""
     measured = sorted((e for e in events if e.get("ts", -1) >= start), key=lambda e: e["ts"])
     layout = [e for e in events if e["name"] == "viewer_layout_ahead" and e["ph"] == "X"]
     samples = []
     pending = None
+    fields = {}
     for e in measured:
         if e["name"] in ("refresh_fast", "refresh_half", "refresh_full") and e["ph"] == "X":
             require(pending is None, "missing late-row count")
             pending = e
+        elif e["name"] in ROW_TIMING:
+            require(pending is not None and e["ts"] >= pending["ts"] + pending["dur"], "unmatched row timing")
+            key, arg = ROW_TIMING[e["name"]]
+            value = e.get("args", {}).get(arg)
+            require(key not in fields and isinstance(value, int) and value >= 0, "invalid or duplicate row timing")
+            fields[key] = value
         elif e["name"] == "panel_late_rows":
             require(pending is not None, "unmatched late-row count")
             begin = pending["ts"]
             end = begin + pending["dur"]
             require(e["ts"] >= end, "late-row count before refresh finished")
             overlap = sum(max(0, min(end, step["ts"] + step["dur"]) - max(begin, step["ts"])) for step in layout)
-            samples.append(dict(mode=pending["name"][8:], refresh_us=pending["dur"],
-                                layout_us=overlap, late_rows=e["args"]["rows"]))
+            sample = dict(mode=pending["name"][8:], refresh_us=pending["dur"],
+                          layout_us=overlap, late_rows=e["args"]["rows"])
+            if fields:  # Older firmware reports only the count.
+                sample["timing"] = row_timing(fields, sample["late_rows"], pending, layout)
+                fields = {}
+            samples.append(sample)
             pending = None
     require(pending is None and samples, "missing refresh or late-row count")
+    require(all(("timing" in sample) == ("timing" in samples[0]) for sample in samples), "missing row timing")
     return samples
 
 

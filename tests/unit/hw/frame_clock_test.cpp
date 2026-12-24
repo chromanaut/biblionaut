@@ -160,6 +160,31 @@ class SlowRows final : public FrameRows {
   std::uint64_t us_;
 };
 
+TEST(FrameClock, SummarizesPreparationOverrunsAcrossFramesAndKeepsTheFirstPeak) {
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1};
+  bn::hw::RowLateness summary;
+  for (const auto extra : {0U, 1U, 2U, 3U, 10U, 11U, 11U}) {
+    Frame frame(8);
+    SlowRows slow(frame.model, timing.rowUs + extra);
+    // The last two rows have no more codes to make.
+    EXPECT_EQ(ClockFrame(frame.model, slow, 5, frame.first, frame.second, frame.idle, timing, &summary),
+              extra == 0 ? 0U : 3U);
+    EXPECT_TRUE(frame.model.faults.empty());
+    if (extra == 0) {
+      EXPECT_EQ(summary.maxUs, 0U);
+      EXPECT_EQ(summary.maxAtUs, 0U);
+    }
+  }
+  EXPECT_EQ(summary.frames, 7U);
+  EXPECT_EQ(summary.totalUs, 3U * (1 + 2 + 3 + 10 + 11 + 11));
+  EXPECT_EQ(summary.over2Us, 12U);
+  EXPECT_EQ(summary.over10Us, 6U);
+  EXPECT_EQ(summary.maxUs, 11U);
+  EXPECT_EQ(summary.maxFrame, 5U);
+  EXPECT_EQ(summary.maxRow, 0U);
+  EXPECT_GT(summary.maxAtUs, 0U);
+}
+
 TEST(FrameClock, DrivesEveryRowOnceWithItsOwnCodesForTheRowsTime) {
   Frame frame(8);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};

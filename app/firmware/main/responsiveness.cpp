@@ -38,11 +38,11 @@ const char* Profile() noexcept {
   if (board == "eegoreada4") {
     return hw::SystemLight() != nullptr ? "a4" : "a4lite";
   }
-  return board == "x4" || board == "x3" || board == "metalio4" || board == "t5" ? name : "";
+  return board == "x4" || board == "x3" || board == "metalio4" || board == "t5" || board == "papers3" ? name : "";
 }
 
 // With the fixture and default Noto fonts, chapter two has six pages
-// on the T5 and both A4s, and seven on the other panels.
+// on the T5, PaperS3 and both A4s, and seven on the other panels.
 std::string_view Turns(std::string_view scenario, bool sixPages) noexcept {
   if (scenario == "advance") {
     return sixPages ? "DDDDD" : "DDDDDD";
@@ -150,7 +150,7 @@ bool Responsiveness::Prepare() noexcept {
   if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
     return false;
   }
-  sixPages_ = profile == "a4" || profile == "a4lite" || profile == "t5";
+  sixPages_ = profile == "a4" || profile == "a4lite" || profile == "t5" || profile == "papers3";
   cold_ = request.starts_with("BN-RESP cold ");
   request.remove_prefix(std::string_view("BN-RESP cold ").size());
   const auto space = request.find(' ');

@@ -17,8 +17,10 @@ NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover")
 ROM = b"ESP-ROM:"
 # The hardware banner names the shared A4 firmware. The test prompt
 # distinguishes its two menu layouts before any cache command is sent.
-BOARDS = {"x4": "x4", "x3": "x3", "t5": "t5", "metalio4": "metalio4", "a4": "eegoreada4", "a4lite": "eegoreada4"}
+BOARDS = {"x4": "x4", "x3": "x3", "t5": "t5", "papers3": "papers3", "metalio4": "metalio4",
+          "a4": "eegoreada4", "a4lite": "eegoreada4"}
 C3 = ("x4", "x3")
+LEVEL_PANELS = {"t5": "T5", "papers3": "PaperS3"}
 PROMPT = b"BN-RESP ready"
 
 
@@ -45,14 +47,15 @@ def identify(data, device):
 
 
 def trial_boot(data, case, device):
-    # T5PowerPort::Sleep restarts the T5 when USB keeps it powered.
+    # These readers restart after sleep while USB keeps them powered.
     # Keep the complete raw capture, but decode just the measured boot.
-    if device == "t5" and case == "sleep":
-        marker = b"T5: still powered after sleep request, restarting"
+    if device in LEVEL_PANELS and case == "sleep":
+        name = LEVEL_PANELS[device]
+        marker = f"{name}: still powered after sleep request, restarting".encode()
         data, found, restart = data.partition(marker)
         require(found and restart.lstrip(b"\r\n").startswith(ROM) and restart.count(ROM) == 1
                 and b"rst:0xc (RTC_SW_CPU_RST)" in restart and restart.count(b"Biblionaut ") == 1,
-                "missing T5 sleep restart")
+                f"missing {name} sleep restart")
     require(data.rfind(ROM) <= 0 and data.count(b"Biblionaut ") == 1, "unexpected device restart")
     return data
 
@@ -133,10 +136,11 @@ PAGES = {
     "t5": ["2:1+384", "2:9+0", "2:11+0", "2:14+0", "2:29+0"],
     "a4": ["2:1+277", "2:6+0", "2:11+0", "2:14+0", "2:25+0"],
 }
+PAGES["papers3"] = PAGES["t5"]
 PAGES["metalio4"] = PAGES["x4"]
 PAGES["a4lite"] = PAGES["a4"]
 COVERS = {"x4": "464x640", "metalio4": "464x640", "x3": "504x696", "t5": "524x723",
-          "a4": "487x672", "a4lite": "487x672"}
+          "papers3": "524x723", "a4": "487x672", "a4lite": "487x672"}
 
 
 def buttons(case, device):
@@ -255,7 +259,7 @@ def reversal(spans, first, last, device="x4"):
                  other_us=0, panel_us=last["panel_us"])
     cursor = max(cursor, shown)
     fields = {"viewer_page": "layout_us", "viewer_draw": "draw_us"}
-    if device == "t5":
+    if device in LEVEL_PANELS:
         # Power-down runs on the refresh task alongside layout and drawing.
         # Only the remainder after the next request delays that refresh.
         wait = sum(e["ts"] + e["dur"] - end for e in spans

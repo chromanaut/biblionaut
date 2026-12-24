@@ -85,4 +85,21 @@ std::vector<std::uint8_t> PanelPng(const PanelImage& image);
 // the name is that of the lowest of them.
 std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
 
+// Describes what is placed on a screen in a line for each piece of text and
+// each rectangle, from the top of the page down, whatever order they were placed
+// in:
+//
+//   text LEFT BASELINE RIGHT FACE |WORDS
+//   area LEFT TOP RIGHT BOTTOM ink LEVEL
+//
+// in the page's pixels, up to but not including RIGHT and BOTTOM. LEFT and
+// RIGHT of a text are the edges of its ink, and FACE is its face as
+// GlyphNames() names it. A piece of text is a run of glyphs of one face, placed
+// one after another on one baseline with no gap wider than the text is high; a
+// gap that no kerning makes is a space. The glyph panel lists a rectangle in
+// pieces of at most 255 pixels a side, which this function joins again. An
+// inverted rectangle has `inverted` in place of its ink, and a picture from
+// another source than the image has what GlyphNames() calls it.
+std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
+
 }  // namespace bn::tools

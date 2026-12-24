@@ -1,0 +1,43 @@
+screen menu-text --device x4 --margin 8 --size 30 --justify justified
+image screen-menu-text-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 334, checksum 4b34c2b0
+text 21 35 83 sans bold 26 |Text
+area 0 54 480 57 ink 3
+text 20 93 113 sans regular 22 |Typeface
+text 413 93 460 sans regular 22 |Serif
+area 0 111 480 113 ink 1
+area 0 111 480 114 ink 3
+area 0 111 3 199 ink 3
+area 477 111 480 199 ink 3
+text 21 149 60 sans regular 22 |Size
+text 377 149 460 sans regular 22 |Medium
+area 233 165 247 185 ink 3
+area 20 172 240 178 ink 3
+area 20 174 460 176 ink 3
+area 0 196 480 199 ink 3
+area 0 197 480 199 ink 1
+text 20 235 128 sans regular 22 |Alignment
+text 376 235 460 sans regular 22 |Justiﬁed
+area 0 253 480 255 ink 1
+text 22 291 106 sans regular 22 |Margins
+text 417 291 460 sans regular 22 |8 px
+area 48 307 62 327 ink 3
+area 20 314 55 320 ink 3
+area 20 316 460 318 ink 3
+area 0 339 480 341 ink 1
+text 9 403 472 serif regular 30 |Call me Ishmael. Some years
+text 9 444 472 serif regular 30 |ago—never mind how long pre‐
+text 9 485 471 serif regular 30 |cisely—having little or no money
+text 9 526 472 serif regular 30 |in my purse, and nothing partic‐
+text 9 567 474 serif regular 30 |ular to interest me on shore, I
+text 10 608 472 serif regular 30 |thought I would sail about a lit‐
+text 10 649 472 serif regular 30 |tle and see the watery part of the
+text 9 690 472 serif regular 30 |world. It is a way I have of dri‐
+text 8 731 472 serif regular 30 |ving oﬀ the spleen, and regulat‐
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 34 788 87 sans regular 22 |Done
+text 157 788 204 sans regular 22 |Next
+text 269 788 332 sans regular 22 |− Less
+text 386 788 456 sans regular 22 |More +

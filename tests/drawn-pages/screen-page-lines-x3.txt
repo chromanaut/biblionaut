@@ -1,0 +1,7 @@
+screen page-lines --device x3 --margin 24 --size 30
+image screen-page-lines-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 62, checksum 57aa3d0c
+text 98 47 427 serif regular 22 |Alice's Adventures in Wonderl…
+text 461 47 504 serif regular 22 |55%
+text 24 761 78 serif regular 22 |12/34
+text 114 761 414 serif regular 22 |Chapter VII. A Mad Tea-Par…
+text 450 761 504 serif regular 22 |~37%

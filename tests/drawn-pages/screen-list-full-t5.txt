@@ -1,0 +1,47 @@
+screen list-full --device t5 --margin 8 --size 30
+image screen-list-full-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 216, checksum 97077165
+text 24 41 183 sans bold 30 |Two lines
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 25 109 96 sans regular 26 |Row 0
+text 450 126 517 sans regular 26 |Value
+text 23 144 200 sans regular 26 |Its second line
+area 0 165 540 167 ink 1
+text 25 209 92 sans regular 26 |Row 1
+text 450 226 517 sans regular 26 |Value
+text 23 244 200 sans regular 26 |Its second line
+area 0 265 540 267 ink 1
+text 25 309 96 sans regular 26 |Row 2
+text 450 326 517 sans regular 26 |Value
+text 23 344 200 sans regular 26 |Its second line
+area 0 365 540 367 ink 1
+text 25 409 96 sans regular 26 |Row 3
+text 450 426 517 sans regular 26 |Value
+text 23 444 200 sans regular 26 |Its second line
+area 0 465 540 467 ink 1
+text 25 509 96 sans regular 26 |Row 4
+text 450 526 517 sans regular 26 |Value
+text 23 544 200 sans regular 26 |Its second line
+area 0 565 540 567 ink 1
+text 25 609 96 sans regular 26 |Row 5
+text 450 626 517 sans regular 26 |Value
+text 23 644 200 sans regular 26 |Its second line
+area 0 665 540 667 ink 1
+text 25 709 96 sans regular 26 |Row 6
+text 450 726 517 sans regular 26 |Value
+text 23 744 200 sans regular 26 |Its second line
+area 0 765 540 767 ink 1
+text 25 809 96 sans regular 26 |Row 7
+text 450 826 517 sans regular 26 |Value
+text 23 844 200 sans regular 26 |Its second line
+area 0 865 540 867 ink 1
+tap 270 0 540 67 back
+tap 0 67 540 167 item 0
+tap 0 167 540 267 item 1
+tap 0 267 540 367 item 2
+tap 0 367 540 467 item 3
+tap 0 467 540 567 item 4
+tap 0 567 540 667 item 5
+tap 0 667 540 767 item 6
+tap 0 767 540 867 item 7

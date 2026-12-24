@@ -1,0 +1,45 @@
+screen controls --device x3 --margin 24 --size 30 --justify justified
+image screen-controls-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 306, checksum ab65bd13
+text 25 41 166 sans bold 30 |Controls
+area 0 64 528 67 ink 3
+text 26 103 77 sans regular 22 |Light
+text 493 103 504 sans regular 22 |0
+area 24 119 38 139 ink 3
+area 24 126 31 132 ink 3
+area 24 128 504 130 ink 3
+area 0 151 528 153 ink 1
+area 0 151 528 154 ink 3
+area 0 151 3 269 ink 3
+area 525 151 528 269 ink 3
+text 24 189 107 sans regular 22 |Warmth
+text 492 204 504 sans regular 22 |3
+text 26 219 218 sans regular 22 |From cool to warm
+area 163 235 177 255 ink 3
+area 24 242 170 248 ink 3
+area 24 244 504 246 ink 3
+area 0 266 528 269 ink 3
+area 0 267 528 269 ink 1
+text 25 305 113 sans regular 22 |Contrast
+text 491 305 504 sans regular 22 |4
+area 490 321 504 341 ink 3
+area 24 328 497 334 ink 3
+area 24 330 504 332 ink 3
+area 0 353 528 355 ink 1
+text 24 391 117 sans regular 22 |Typeface
+text 456 391 504 sans regular 22 |Sans
+area 0 409 528 411 ink 1
+text 23 473 504 serif regular 30 |It is a truth universally acknowl‐
+text 25 514 504 serif regular 30 |edged, that a single man in pos‐
+text 24 555 505 serif regular 30 |session of a good fortune, must
+text 24 596 504 serif regular 30 |be in want of a wife. However lit‐
+text 26 637 509 serif regular 30 |tle known the feelings or views of
+text 24 678 504 serif regular 30 |such a man may be on his ﬁrst en‐
+text 26 719 504 serif regular 30 |tering a neighborhood, this truth
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 175 780 222 sans regular 22 |Next
+text 299 780 362 sans regular 22 |− Less
+text 428 780 498 sans regular 22 |More +

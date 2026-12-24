@@ -1,0 +1,7 @@
+screen page-lines --device a4 --margin 8 --size 30
+image screen-page-lines-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 63, checksum b71e2608
+text 110 31 439 serif regular 22 |Alice's Adventures in Wonderl…
+text 475 31 518 serif regular 22 |55%
+text 34 753 88 serif regular 22 |12/34
+text 121 753 432 serif regular 22 |Chapter VII. A Mad Tea-Part…
+text 464 753 518 serif regular 22 |~37%

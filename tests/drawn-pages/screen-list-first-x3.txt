@@ -1,0 +1,39 @@
+screen list-first --device x3 --margin 24 --size 30
+image screen-list-first-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 164, checksum 7180d7b1
+text 24 41 473 sans bold 30 |Every kind of row that a…
+area 0 64 528 67 ink 3
+area 0 65 528 68 ink 3
+area 0 65 3 123 ink 3
+area 525 65 528 123 ink 3
+text 26 103 93 sans regular 22 |Plain 0
+area 0 120 528 123 ink 3
+area 0 121 528 123 ink 1
+text 26 159 89 sans regular 22 |Plain 1
+area 0 177 528 179 ink 1
+text 26 215 93 sans regular 22 |Plain 2
+area 0 233 528 235 ink 1
+text 26 271 93 sans regular 22 |Plain 3
+area 0 289 528 291 ink 1
+text 26 327 94 sans regular 22 |Plain 4
+area 0 345 528 347 ink 1
+text 26 383 93 sans regular 22 |Plain 5
+area 0 401 528 403 ink 1
+text 26 439 93 sans regular 22 |Plain 6
+area 0 457 528 459 ink 1
+text 26 495 93 sans regular 22 |Plain 7
+area 0 513 528 515 ink 1
+text 26 551 93 sans regular 22 |Plain 8
+area 0 569 528 571 ink 1
+text 26 607 93 sans regular 22 |Plain 9
+area 0 625 528 627 ink 1
+text 26 663 106 sans regular 22 |Plain 10
+area 0 681 528 683 ink 1
+area 0 703 528 705 ink 3
+text 26 735 140 sans regular 22 |Page 1 of 2
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 160 780 236 sans regular 22 |Choose
+text 298 780 362 sans regular 22 |‹ Page
+text 432 780 494 sans regular 22 |Page ›

@@ -1,0 +1,38 @@
+screen list-full --device x3 --margin 24 --size 30
+image screen-list-full-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 202, checksum f6f025c7
+text 25 41 184 sans bold 30 |Two lines
+area 0 64 528 67 ink 3
+text 26 103 86 sans regular 22 |Row 0
+text 447 118 504 sans regular 22 |Value
+text 25 133 176 sans regular 22 |Its second line
+area 0 151 528 153 ink 1
+text 26 189 82 sans regular 22 |Row 1
+text 447 204 504 sans regular 22 |Value
+text 25 219 176 sans regular 22 |Its second line
+area 0 237 528 239 ink 1
+text 26 275 86 sans regular 22 |Row 2
+text 447 290 504 sans regular 22 |Value
+text 25 305 176 sans regular 22 |Its second line
+area 0 323 528 325 ink 1
+text 26 361 86 sans regular 22 |Row 3
+text 447 376 504 sans regular 22 |Value
+text 25 391 176 sans regular 22 |Its second line
+area 0 409 528 411 ink 1
+text 26 447 87 sans regular 22 |Row 4
+text 447 462 504 sans regular 22 |Value
+text 25 477 176 sans regular 22 |Its second line
+area 0 495 528 497 ink 1
+text 26 533 86 sans regular 22 |Row 5
+text 447 548 504 sans regular 22 |Value
+text 25 563 176 sans regular 22 |Its second line
+area 0 581 528 583 ink 1
+text 26 619 86 sans regular 22 |Row 6
+text 447 634 504 sans regular 22 |Value
+text 25 649 176 sans regular 22 |Its second line
+area 0 667 528 669 ink 1
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 160 780 236 sans regular 22 |Choose

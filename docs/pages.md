@@ -384,7 +384,9 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `menu`, `menu-contents` | The menu's top list, and a table of contents with nested entries |
 | `menu-text`, `menu-books` | The Text page with its sample paragraph and the [library](screens.md#the-library) with more books than fit on a page |
 | `menu-light` | The page for the front light, on a device that has one |
-| `controls` | A page of three sliders ([Controls](controls.md)) |
+| `list-first`, `list-middle` | The first page of a made-up list of two pages ([Menus](menus.md)), with plain rows, and the second page of a longer one, with a row of every kind |
+| `list-full`, `list-last` | A made-up list that just fills its one page, and the second page of a list with one row more |
+| `controls` | A page of three sliders, an option and a sample of text ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |
 | `page-lines` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
@@ -393,6 +395,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.
 A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar, and no mark in the menu.
 A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
+The made-up lists have the mark on every device, as after a press, except `list-full`, which has none.
 The tool prints the image's line as it does for a page, without the count of pictures.
 Given a name that it does not know, it lists the screens.
 
@@ -401,6 +404,26 @@ image text.png: 480x800, x4, margin 8, 4 levels: glyphs 309, checksum f08f3bbb
 glyph 20 26 15 19 sans bold 26 U+0054
 ...
 ```
+
+With `--parts`, the tool describes the screen by its parts instead, from the top of the page down:
+
+```
+image controls.png: 540x960, t5, margin 8, 4 levels: glyphs 417, checksum 14ea89a3
+text 24 41 165 sans bold 30 |Controls
+area 458 45 517 47 ink 3
+...
+tap 270 0 540 67 back
+...
+```
+
+- `text` is a run of glyphs in one face on one baseline: its left edge, its baseline and its right edge, its face, and its characters.
+- `area` is a rectangle of ink: its left, top, right and bottom edges, and its level of ink.
+- `tap` is an area where a tap does something: its edges, and what the tap does.
+  The tool asks the reader's code about every pixel of the page, and joins the pixels with the same answer.
+  It prints these for the made-up lists, the library and the page of controls, on a device with a touch panel.
+  The book viewer's menu does not report where its parts are, so its own screens have none.
+
+The right and bottom edges are the first pixels outside.
 
 ## Tests
 

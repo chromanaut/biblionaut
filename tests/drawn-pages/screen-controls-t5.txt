@@ -1,0 +1,86 @@
+screen controls --device t5 --margin 8 --size 30 --justify justified
+image screen-controls-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 417, checksum 14ea89a3
+text 24 41 165 sans bold 30 |Controls
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 25 109 84 sans regular 26 |Light
+text 504 109 517 sans regular 26 |0
+area 23 121 69 123 ink 3
+area 23 121 25 156 ink 3
+area 67 121 69 156 ink 3
+area 471 121 517 123 ink 3
+area 471 121 473 156 ink 3
+area 515 121 517 156 ink 3
+area 86 127 102 150 ink 3
+area 492 130 496 146 ink 3
+area 86 135 94 141 ink 3
+area 38 136 54 140 ink 3
+area 486 136 502 140 ink 3
+area 86 137 454 139 ink 3
+area 23 154 69 156 ink 3
+area 471 154 517 156 ink 3
+area 0 164 540 166 ink 1
+area 0 164 540 167 ink 3
+area 0 164 3 300 ink 3
+area 537 164 540 300 ink 3
+text 23 208 121 sans regular 26 |Warmth
+text 504 225 517 sans regular 26 |3
+text 25 243 254 sans regular 26 |From cool to warm
+area 23 255 69 257 ink 3
+area 23 255 25 290 ink 3
+area 67 255 69 290 ink 3
+area 471 255 517 257 ink 3
+area 471 255 473 290 ink 3
+area 515 255 517 290 ink 3
+area 191 261 207 284 ink 3
+area 492 264 496 280 ink 3
+area 86 269 199 275 ink 3
+area 38 270 54 274 ink 3
+area 486 270 502 274 ink 3
+area 86 271 454 273 ink 3
+area 23 288 69 290 ink 3
+area 471 288 517 290 ink 3
+area 0 297 540 300 ink 3
+area 0 298 540 300 ink 1
+text 24 342 127 sans regular 26 |Contrast
+text 503 342 517 sans regular 26 |4
+area 23 354 69 356 ink 3
+area 23 354 25 389 ink 3
+area 67 354 69 389 ink 3
+area 471 354 517 356 ink 3
+area 471 354 473 389 ink 3
+area 515 354 517 389 ink 3
+area 438 360 454 383 ink 3
+area 492 363 496 379 ink 3
+area 86 368 446 374 ink 3
+area 38 369 54 373 ink 3
+area 486 369 502 373 ink 3
+area 86 370 454 372 ink 3
+area 23 387 69 389 ink 3
+area 471 387 517 389 ink 3
+area 0 397 540 399 ink 1
+text 23 441 131 sans regular 26 |Typeface
+text 462 441 517 sans regular 26 |Sans
+area 0 462 540 464 ink 1
+text 7 531 532 serif regular 30 |It is a truth universally acknowl‐
+text 9 572 532 serif regular 30 |edged, that a single man in posses‐
+text 8 613 532 serif regular 30 |sion of a good fortune, must be in
+text 9 654 532 serif regular 30 |want of a wife. However little known
+text 10 695 532 serif regular 30 |the feelings or views of such a man
+text 9 736 532 serif regular 30 |may be on his ﬁrst entering a neigh‐
+text 8 777 532 serif regular 30 |borhood, this truth is so well ﬁxed in
+text 10 818 532 serif regular 30 |the minds of the surrounding fam‐
+text 9 859 532 serif regular 30 |ilies, that he is considered as the
+text 9 900 533 serif regular 30 |rightful property of some one or
+tap 270 0 540 67 back
+tap 0 67 78 166 row 0 nothing
+tap 78 67 463 166 row 0 slides
+tap 463 67 540 166 row 0 more
+tap 0 166 78 300 row 1 less
+tap 78 166 463 300 row 1 slides
+tap 463 166 540 300 row 1 more
+tap 0 300 78 399 row 2 less
+tap 78 300 463 399 row 2 slides
+tap 463 300 540 399 row 2 nothing
+tap 0 399 540 464 row 3 next choice

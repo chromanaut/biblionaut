@@ -1,0 +1,84 @@
+screen controls --device metalio4 --margin 8 --size 30 --justify justified
+image screen-controls-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 334, checksum cfbafc41
+text 21 35 146 sans bold 26 |Controls
+text 413 35 460 sans regular 22 |Back
+area 411 39 460 41 ink 3
+area 0 54 480 57 ink 3
+text 22 93 73 sans regular 22 |Light
+text 449 93 460 sans regular 22 |0
+area 20 104 60 106 ink 3
+area 20 104 22 134 ink 3
+area 58 104 60 134 ink 3
+area 420 104 460 106 ink 3
+area 420 104 422 134 ink 3
+area 458 104 460 134 ink 3
+area 75 109 89 129 ink 3
+area 438 112 442 126 ink 3
+area 75 116 82 122 ink 3
+area 33 117 47 121 ink 3
+area 433 117 447 121 ink 3
+area 75 118 405 120 ink 3
+area 20 132 60 134 ink 3
+area 420 132 460 134 ink 3
+area 0 141 480 143 ink 1
+area 0 141 480 144 ink 3
+area 0 141 3 259 ink 3
+area 477 141 480 259 ink 3
+text 20 179 103 sans regular 22 |Warmth
+text 448 194 460 sans regular 22 |3
+text 22 209 214 sans regular 22 |From cool to warm
+area 20 220 60 222 ink 3
+area 20 220 22 250 ink 3
+area 58 220 60 250 ink 3
+area 420 220 460 222 ink 3
+area 420 220 422 250 ink 3
+area 458 220 460 250 ink 3
+area 169 225 183 245 ink 3
+area 438 228 442 242 ink 3
+area 75 232 176 238 ink 3
+area 33 233 47 237 ink 3
+area 433 233 447 237 ink 3
+area 75 234 405 236 ink 3
+area 20 248 60 250 ink 3
+area 420 248 460 250 ink 3
+area 0 256 480 259 ink 3
+area 0 257 480 259 ink 1
+text 21 295 109 sans regular 22 |Contrast
+text 447 295 460 sans regular 22 |4
+area 20 306 60 308 ink 3
+area 20 306 22 336 ink 3
+area 58 306 60 336 ink 3
+area 420 306 460 308 ink 3
+area 420 306 422 336 ink 3
+area 458 306 460 336 ink 3
+area 391 311 405 331 ink 3
+area 438 314 442 328 ink 3
+area 75 318 398 324 ink 3
+area 33 319 47 323 ink 3
+area 433 319 447 323 ink 3
+area 75 320 405 322 ink 3
+area 20 334 60 336 ink 3
+area 420 334 460 336 ink 3
+area 0 343 480 345 ink 1
+text 20 381 113 sans regular 22 |Typeface
+text 412 381 460 sans regular 22 |Sans
+area 0 399 480 401 ink 1
+text 7 463 472 serif regular 30 |It is a truth universally acknowl‐
+text 9 504 472 serif regular 30 |edged, that a single man in pos‐
+text 8 545 473 serif regular 30 |session of a good fortune, must
+text 8 586 472 serif regular 30 |be in want of a wife. However lit‐
+text 10 627 472 serif regular 30 |tle known the feelings or views
+text 9 668 473 serif regular 30 |of such a man may be on his ﬁrst
+text 9 709 472 serif regular 30 |entering a neighborhood, this
+text 10 750 472 serif regular 30 |truth is so well ﬁxed in the minds
+tap 240 0 480 57 back
+tap 0 57 68 143 row 0 nothing
+tap 68 57 413 143 row 0 slides
+tap 413 57 480 143 row 0 more
+tap 0 143 68 259 row 1 less
+tap 68 143 413 259 row 1 slides
+tap 413 143 480 259 row 1 more
+tap 0 259 68 345 row 2 less
+tap 68 259 413 345 row 2 slides
+tap 413 259 480 345 row 2 nothing
+tap 0 345 480 401 row 3 next choice

@@ -1,0 +1,10 @@
+screen note --device x3 --margin 24 --size 38
+image screen-note-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 170, checksum 7ee0b9e2
+text 25 41 383 sans bold 30 |The Life and Strange
+text 26 75 455 sans bold 30 |Surprizing Adventures of
+text 24 109 473 sans bold 30 |Robinson Crusoe cannot be
+text 25 143 132 sans bold 30 |opened
+area 0 166 528 169 ink 3
+text 24 223 461 sans regular 22 |This ﬁle is not a book the device can read.
+text 25 253 445 sans regular 22 |Copy the book to the card's books folder
+text 25 283 464 sans regular 22 |again, and then open and close the menu.

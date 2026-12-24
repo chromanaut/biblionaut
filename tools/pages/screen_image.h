@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "draw/font.h"
 #include "image_panel.h"
@@ -18,7 +19,8 @@
 // The drawing uses the reader's own code, from the menu's lists
 // (reader::BookMenu) to the glyph panel. This file makes up only what the
 // lists hold: the books on the card, what the reader has chosen, and the
-// words of the notes.
+// words of the notes. The screens list-first to list-last are of made-up lists,
+// which together have every kind of row and every state of a list's page.
 
 namespace bn::tools {
 
@@ -43,11 +45,26 @@ struct ScreenSource {
   bool buttonRow = false;
 };
 
-// Draws the screen `name` on `panel`. Returns false, with the reason in
-// `error`, if there is no such screen, in which case the reason lists the
-// screens; if the screen is the light's page and `source` has no light; or if
-// there was not enough memory or the panel failed.
+// A rectangle of a screen, in the page's pixels, from `left` and `top` up to
+// but not including `right` and `bottom`, and what a finger that lands
+// anywhere in it does.
+struct TapArea {
+  std::int32_t left = 0;
+  std::int32_t top = 0;
+  std::int32_t right = 0;
+  std::int32_t bottom = 0;
+  std::string does;
+};
+
+// Draws the screen `name` on `panel`. With `source.touch`, `taps` gets what a
+// tap does on every part of a list or a page of controls where it does
+// something, from the top of the page down. It gets nothing for the screens
+// of the book viewer's menu, which does not report where its parts are, nor
+// for a screen that no tap acts on. Returns false, with the reason in `error`,
+// if there is no such screen, in which case the reason lists the screens; if
+// the screen is the light's page and `source` has no light; or if there was not
+// enough memory or the panel failed.
 bool DrawScreen(const std::string& name, const ScreenSource& source, const ImagePanel& panel, PanelImage& image,
-                std::string& error);
+                std::vector<TapArea>& taps, std::string& error);
 
 }  // namespace bn::tools

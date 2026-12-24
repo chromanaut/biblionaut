@@ -1,0 +1,7 @@
+screen page-lines --device t5 --margin 8 --size 30
+image screen-page-lines-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 68, checksum 50a8f3d9
+text 93 31 444 serif regular 22 |Alice's Adventures in Wonderland
+text 489 31 532 serif regular 22 |55%
+text 8 945 62 serif regular 22 |12/34
+text 97 945 443 serif regular 22 |Chapter VII. A Mad Tea-Party, a…
+text 478 945 532 serif regular 22 |~37%

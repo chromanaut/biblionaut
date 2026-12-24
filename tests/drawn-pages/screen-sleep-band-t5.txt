@@ -1,0 +1,5 @@
+screen sleep-band --device t5 --margin 8 --size 22
+image screen-sleep-band-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 61, checksum eea8e41a
+text 93 31 444 serif regular 22 |Alice's Adventures in Wonderland
+text 37 903 502 sans bold 26 |Asleep. Hold the power button
+text 210 932 331 sans bold 26 |to wake.

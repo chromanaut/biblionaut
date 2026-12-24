@@ -1,0 +1,48 @@
+screen menu-books --device t5 --margin 8 --size 34
+image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 246, checksum fd7a9990
+text 23 41 111 sans bold 30 |Books
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 24 126 437 sans regular 26 |3. Alice's Adventures in Wonderl…
+text 464 126 517 sans regular 26 |New
+area 0 165 540 167 ink 1
+text 24 226 208 sans regular 26 |3. Frankenstein
+text 464 226 517 sans regular 26 |New
+area 0 265 540 267 ink 1
+text 24 309 255 sans regular 26 |Great Expectations
+text 467 326 517 sans regular 26 |42%
+text 21 344 152 sans italic 26 |An Author
+area 0 365 540 367 ink 1
+text 26 409 184 sans regular 26 |Middlemarch
+text 467 426 517 sans regular 26 |~8%
+text 21 444 152 sans italic 26 |An Author
+area 0 465 540 467 ink 1
+text 26 509 153 sans regular 26 |Moby-Dick
+text 419 526 517 sans regular 26 |Finished
+text 21 544 152 sans italic 26 |An Author
+area 0 565 540 567 ink 1
+text 24 602 502 sans bold 26 |The Life and Strange Surprizi…
+text 21 644 152 sans italic 26 |An Author
+area 0 665 540 667 ink 1
+text 24 726 275 sans regular 26 |3. The Time Machine
+text 464 726 517 sans regular 26 |New
+area 0 765 540 767 ink 1
+text 24 826 143 sans regular 26 |3. Walden
+text 464 826 517 sans regular 26 |New
+area 0 865 540 867 ink 1
+area 0 877 540 879 ink 3
+text 24 930 142 sans regular 26 |‹ Previous
+text 237 930 304 sans regular 26 |3 of 6
+text 447 930 517 sans regular 26 |Next ›
+tap 270 0 540 67 back
+tap 0 67 540 167 item 16
+tap 0 167 540 267 item 17
+tap 0 267 540 367 item 18
+tap 0 367 540 467 item 19
+tap 0 467 540 567 item 20
+tap 0 567 540 667 item 21
+tap 0 667 540 767 item 22
+tap 0 767 540 867 item 23
+tap 0 877 270 960 previous, item 8
+tap 270 877 540 960 next, item 24

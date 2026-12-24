@@ -123,7 +123,7 @@ CTest runs it over `corpus/` as `e2e.Corpus`.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
 `e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
-`e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: their lines, each glyph's position, face and character, and a checksum of their pixels.
+`e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: a page's lines, and each glyph's position, face and character; a screen's texts, rectangles and touch areas; and a checksum of the pixels of each.
 A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
 
 ### The other checks

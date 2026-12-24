@@ -1,0 +1,39 @@
+screen list-first --device x4 --margin 8 --size 30
+image screen-list-first-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 149, checksum fa7a4920
+text 20 35 451 sans bold 26 |Every kind of row that a l…
+area 0 54 480 57 ink 3
+area 0 55 480 58 ink 3
+area 0 55 3 113 ink 3
+area 477 55 480 113 ink 3
+text 22 93 89 sans regular 22 |Plain 0
+area 0 110 480 113 ink 3
+area 0 111 480 113 ink 1
+text 22 149 85 sans regular 22 |Plain 1
+area 0 167 480 169 ink 1
+text 22 205 89 sans regular 22 |Plain 2
+area 0 223 480 225 ink 1
+text 22 261 89 sans regular 22 |Plain 3
+area 0 279 480 281 ink 1
+text 22 317 90 sans regular 22 |Plain 4
+area 0 335 480 337 ink 1
+text 22 373 89 sans regular 22 |Plain 5
+area 0 391 480 393 ink 1
+text 22 429 89 sans regular 22 |Plain 6
+area 0 447 480 449 ink 1
+text 22 485 89 sans regular 22 |Plain 7
+area 0 503 480 505 ink 1
+text 22 541 89 sans regular 22 |Plain 8
+area 0 559 480 561 ink 1
+text 22 597 89 sans regular 22 |Plain 9
+area 0 615 480 617 ink 1
+text 22 653 102 sans regular 22 |Plain 10
+area 0 671 480 673 ink 1
+area 0 711 480 713 ink 3
+text 22 743 136 sans regular 22 |Page 1 of 2
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 142 788 218 sans regular 22 |Choose
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

@@ -1,0 +1,45 @@
+screen controls --device x4 --margin 8 --size 30 --justify justified
+image screen-controls-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 292, checksum 8e4171d2
+text 21 35 146 sans bold 26 |Controls
+area 0 54 480 57 ink 3
+text 22 93 73 sans regular 22 |Light
+text 449 93 460 sans regular 22 |0
+area 20 109 34 129 ink 3
+area 20 116 27 122 ink 3
+area 20 118 460 120 ink 3
+area 0 141 480 143 ink 1
+area 0 141 480 144 ink 3
+area 0 141 3 259 ink 3
+area 477 141 480 259 ink 3
+text 20 179 103 sans regular 22 |Warmth
+text 448 194 460 sans regular 22 |3
+text 22 209 214 sans regular 22 |From cool to warm
+area 147 225 161 245 ink 3
+area 20 232 154 238 ink 3
+area 20 234 460 236 ink 3
+area 0 256 480 259 ink 3
+area 0 257 480 259 ink 1
+text 21 295 109 sans regular 22 |Contrast
+text 447 295 460 sans regular 22 |4
+area 446 311 460 331 ink 3
+area 20 318 453 324 ink 3
+area 20 320 460 322 ink 3
+area 0 343 480 345 ink 1
+text 20 381 113 sans regular 22 |Typeface
+text 412 381 460 sans regular 22 |Sans
+area 0 399 480 401 ink 1
+text 7 463 472 serif regular 30 |It is a truth universally acknowl‐
+text 9 504 472 serif regular 30 |edged, that a single man in pos‐
+text 8 545 473 serif regular 30 |session of a good fortune, must
+text 8 586 472 serif regular 30 |be in want of a wife. However lit‐
+text 10 627 472 serif regular 30 |tle known the feelings or views
+text 9 668 473 serif regular 30 |of such a man may be on his ﬁrst
+text 9 709 472 serif regular 30 |entering a neighborhood, this
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 157 788 204 sans regular 22 |Next
+text 269 788 332 sans regular 22 |− Less
+text 386 788 456 sans regular 22 |More +

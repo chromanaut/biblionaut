@@ -14,6 +14,7 @@ add_library(bn_draw STATIC
   src/gif.cpp
   src/glyph_store.cpp
   src/jpeg.cpp
+  src/kerning_table.cpp
   src/letter.cpp
   src/marker.cpp
   src/outline.cpp

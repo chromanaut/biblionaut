@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/checksum.h"
+#include "core/endian.h"
+#include "draw/kerning_table.h"
 #include "font/kerning.h"
 #include "opentype_tables.h"
 
@@ -18,6 +21,7 @@
 
 namespace {
 
+using bn::draw::KerningTable;
 using bn::font_tool::FacePair;
 using bn::font_tool::FontKerning;
 using bn::font_tool::KernedPair;
@@ -693,7 +697,7 @@ TEST(KerningClasses, DoesNotFitWithMoreClassesThanAByteCounts) {
   EXPECT_TRUE(over.firstOf.empty());
 }
 
-TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
+FontKerning SharedClasses() {
   // Glyphs 10 and 12 have the same row. Glyphs 20 and 30 have the same
   // column. Glyph 11 differs only at some sizes. Include aliases, a
   // glyph that never kerns and an adjustment wider than a signed short.
@@ -701,6 +705,11 @@ TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
   font.pairs = {{10, 20, -15},   {10, 30, -15},    {10, 50, 70000}, {11, 20, -14},   {11, 30, -14},
                 {11, 50, 70000}, {12, 20, -15},    {12, 30, -15},   {12, 50, 70000}, {30, 11, 5},
                 {30, 12, 4},     {50, 20, -70000}, {50, 30, -70000}};
+  return font;
+}
+
+TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
+  const auto font = SharedClasses();
   const KerningIndex index(font);
   const std::vector<std::uint32_t> glyphs = {0, 30, 11, 11, 40, 50, 12, 20, 10, 30};
   for (std::size_t count = 0; count <= glyphs.size(); ++count) {
@@ -719,6 +728,92 @@ TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
   }
   EXPECT_EQ(index.ClassesFor(glyphs, 25, 0).pairs, 0U);
   EXPECT_EQ(KerningIndex{}.ClassesFor(glyphs, 25, 1000).pairs, 0U);
+}
+
+TEST(KerningTable, MatchesTheBuilderAcrossSizesIncludingAliasesRoundingAndClipping) {
+  const auto font = SharedClasses();
+  const std::vector<std::uint32_t> glyphs = {0, 30, 11, 11, 40, 50, 12, 20, 10, 30};
+  const auto image = KerningIndex(font).Image(73, glyphs, 1000);
+  KerningTable table;
+  ASSERT_TRUE(table.Open(image, 73, glyphs));
+  std::vector<std::uint8_t> work(KerningTable::WorkBytes(glyphs.size()));
+  KerningTable::Classes result;
+  for (std::uint16_t size = 1; size <= KerningTable::kLargestSize; ++size) {
+    SCOPED_TRACE(size);
+    const auto expected = MakeKerningClasses(glyphs.size(), bn::font_tool::FacePairsOf(font, glyphs, size, 1000));
+    ASSERT_TRUE(table.Prepare(glyphs, size, work, result));
+    EXPECT_TRUE(std::ranges::equal(result.firstOf, expected.firstOf));
+    EXPECT_TRUE(std::ranges::equal(result.secondOf, expected.secondOf));
+    EXPECT_EQ(result.firsts, expected.firsts);
+    EXPECT_EQ(result.seconds, expected.seconds);
+    ASSERT_EQ(result.table.size(), expected.table.size());
+    for (std::size_t i = 0; i < result.table.size(); ++i) {
+      EXPECT_EQ(static_cast<std::int8_t>(result.table[i]), expected.table[i]);
+    }
+  }
+  const auto before = work;
+  EXPECT_FALSE(table.Prepare(glyphs, 31, std::span(work).first(work.size() - 1), result));
+  EXPECT_TRUE(result.table.empty());
+  EXPECT_FALSE(table.Prepare(glyphs, 0, work, result));
+  EXPECT_FALSE(table.Prepare(glyphs, 97, work, result));
+  EXPECT_EQ(before, work);
+}
+
+TEST(KerningTable, UsesTheFullFacesLimitEvenWhenOnlyOnePairIsNeeded) {
+  FontKerning font;
+  std::vector<std::uint32_t> glyphs = {0};
+  for (std::uint16_t i = 1; i <= 256; ++i) {
+    glyphs.push_back(i);
+    font.pairs.push_back({i, i, i == 256 ? 2 : 20});
+  }
+  // The last adjustment rounds to zero at 31 px. At 96 px the 256th
+  // class makes the entire face lose its kerning.
+  const auto image = KerningIndex(font).Image(1, glyphs, 1000);
+  KerningTable table;
+  ASSERT_TRUE(table.Open(image, 1, glyphs));
+  std::vector<std::uint8_t> work(KerningTable::WorkBytes(64));
+  KerningTable::Classes result;
+  ASSERT_TRUE(table.Prepare(std::span(glyphs).first(2), 31, work, result));
+  ASSERT_EQ(result.table.size(), 1U);
+  EXPECT_EQ(result.table[0], 2U);
+  ASSERT_TRUE(table.Prepare(std::span(glyphs).first(2), 96, work, result));
+  EXPECT_TRUE(result.table.empty());
+  ASSERT_TRUE(table.Prepare(std::span(glyphs).first(64), 31, work, result));
+  EXPECT_EQ(result.firsts, 63U);
+  EXPECT_EQ(result.table.size(), 63U * 63U);
+  EXPECT_FALSE(table.Prepare(std::span(glyphs).first(65), 31, work, result));
+}
+
+TEST(KerningTable, ChecksTheFontCoverageChecksumAndRowBoundsBeforeBorrowingTheImage) {
+  FontKerning font;
+  font.pairs = {{10, 20, -15}, {20, 10, 8}};
+  const std::vector<std::uint32_t> glyphs = {0, 10, 20};
+  const auto image = KerningIndex(font).Image(17, glyphs, 1000);
+  KerningTable table;
+  ASSERT_TRUE(table.Open(image, 17, glyphs));
+  EXPECT_FALSE(table.Open(image, 18, glyphs));
+  EXPECT_FALSE(table.IsOpen());
+  EXPECT_FALSE(table.Open(image, 17, std::span(glyphs).first(2)));
+  for (std::size_t n = 0; n < image.size(); ++n) {
+    EXPECT_FALSE(table.Open(std::span(image).first(n), 17, glyphs));
+  }
+  auto changed = image;
+  changed[20] ^= 1U;
+  EXPECT_FALSE(table.Open(changed, 17, glyphs));
+  // Keep the checksum correct while damaging a glyph, class, row or column.
+  for (const std::size_t offset : {36U, 38U, 44U, 46U, 52U, 56U, 60U, 64U}) {
+    changed = image;
+    bn::core::StoreLe16(changed, offset, 0xFFFF);
+    bn::core::StoreLe32(changed, changed.size() - 4, bn::core::Crc32(std::span(changed).first(changed.size() - 4)));
+    EXPECT_FALSE(table.Open(changed, 17, glyphs)) << offset;
+  }
+  const auto empty = KerningIndex{}.Image(17, glyphs, 1000);
+  ASSERT_TRUE(table.Open(empty, 17, glyphs));
+  std::vector<std::uint8_t> work(KerningTable::WorkBytes(glyphs.size()));
+  KerningTable::Classes result;
+  ASSERT_TRUE(table.Prepare(glyphs, 31, work, result));
+  EXPECT_TRUE(result.table.empty());
+  EXPECT_EQ(result.firsts, 0U);
 }
 
 TEST(KerningIndex, CountsTheClassesOfEachKindInTheFontsUnits) {

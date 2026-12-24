@@ -18,6 +18,7 @@
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/font.h"
+#include "draw/kerning_table.h"
 #include "draw/outline.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
@@ -116,6 +117,7 @@ struct DrawnFace {
   std::vector<std::uint32_t> codePoints;  // For glyphs 1 on.
   std::vector<std::uint32_t> fontGlyphs;  // The font's own number for each glyph, 0 on.
   KerningClasses kerning;
+  draw::KerningTable::Classes mapped;
   FaceLigatures ligatures;
 };
 
@@ -711,6 +713,8 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
     const std::size_t glyphsAt = Aligned(image);
     image.resize(glyphsAt + (face.glyphs.size() * each), 0);
     const bool kerned = face.built.kerned;
+    const auto firstOf = face.mapped.firstOf.empty() ? std::span(face.kerning.firstOf) : face.mapped.firstOf;
+    const auto secondOf = face.mapped.secondOf.empty() ? std::span(face.kerning.secondOf) : face.mapped.secondOf;
     std::size_t picture = 0;
     for (std::size_t g = 0; g < face.glyphs.size(); ++g) {
       const Picture& drawn = face.glyphs[g];
@@ -720,8 +724,8 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
       image[at + 3] = drawn.height;
       image[at + 4] = static_cast<std::uint8_t>(drawn.left);
       image[at + 5] = static_cast<std::uint8_t>(drawn.top);
-      image[at + 6] = kerned ? face.kerning.firstOf[g] : 0;
-      image[at + 7] = kerned ? face.kerning.secondOf[g] : 0;
+      image[at + 6] = kerned ? firstOf[g] : 0;
+      image[at + 7] = kerned ? secondOf[g] : 0;
       Put32(image, at + 8, static_cast<std::uint32_t>(picture));
       if (moves) {
         image[at + 12] = static_cast<std::uint8_t>(drawn.leftMoved);
@@ -732,7 +736,9 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
     // The kerning table lies between the glyphs' records and their pictures,
     // so that it does not make the face's range of the image any longer.
     const std::size_t kerningAt = image.size();
-    if (kerned) {
+    if (!face.mapped.table.empty()) {
+      image.insert(image.end(), face.mapped.table.begin(), face.mapped.table.end());
+    } else if (kerned) {
       for (const std::int8_t quarters : face.kerning.table) {
         image.push_back(static_cast<std::uint8_t>(quarters));
       }
@@ -814,7 +820,7 @@ FacePlan PlanFor(FT_Face face, std::vector<std::uint16_t> glyphs) {
 
 }  // namespace
 
-MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges) {
+MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges, KerningSource source) {
   MeasurementPlan plan;
   auto glyphs = GlyphsFor(face, ranges, &plan.characters);
   plan.fontGlyphs.push_back(0);
@@ -822,8 +828,10 @@ MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> range
   auto features = PlanFor(face, std::move(glyphs));
   plan.fontGlyphs.insert(plan.fontGlyphs.end(), features.extra.begin(), features.extra.end());
   plan.ligatures = FaceLigaturesOf(features.ligatures, plan.fontGlyphs);
-  plan.kerning =
-      KerningIndex::Read(FontTable(face, 'G', 'P', 'O', 'S'), FontTable(face, 'G', 'D', 'E', 'F'), features.glyphs);
+  if (source == KerningSource::kFont) {
+    plan.kerning =
+        KerningIndex::Read(FontTable(face, 'G', 'P', 'O', 'S'), FontTable(face, 'G', 'D', 'E', 'F'), features.glyphs);
+  }
   return plan;
 }
 
@@ -895,16 +903,25 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
       }
     }
   }
-  // If the complete face would omit kerning because of the class limit,
-  // a small subset must not silently enable it. Few fonts, if any, need the
-  // full set's classes counted at this size to tell.
-  if (!previous.Valid()) {
-    result.kerningFits = canonical || plan.kerning.FitsAtEverySize() ||
-                         plan.kerning.ClassesFor(plan.fontGlyphs, size, face->units_per_EM).fits;
-  }
-  if (result.kerningFits) {
-    drawn.kerning = plan.kerning.ClassesFor(drawn.fontGlyphs, size, face->units_per_EM);
-    drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
+  if (plan.mapped.IsOpen()) {
+    if (!plan.mapped.Prepare(drawn.fontGlyphs, size, plan.work, drawn.mapped)) {
+      return false;
+    }
+    drawn.kerning.firsts = drawn.mapped.firsts;
+    drawn.kerning.seconds = drawn.mapped.seconds;
+    drawn.built.kerned = !drawn.mapped.table.empty();
+  } else {
+    // If the complete face would omit kerning because of the class limit,
+    // a small subset must not silently enable it. Few fonts, if any, need the
+    // full set's classes counted at this size to tell.
+    if (!previous.Valid()) {
+      result.kerningFits = canonical || plan.kerning.FitsAtEverySize() ||
+                           plan.kerning.ClassesFor(plan.fontGlyphs, size, face->units_per_EM).fits;
+    }
+    if (result.kerningFits) {
+      drawn.kerning = plan.kerning.ClassesFor(drawn.fontGlyphs, size, face->units_per_EM);
+      drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
+    }
   }
   std::vector<OutlinedFace> outlines;
   std::string error;

@@ -133,6 +133,10 @@ class KerningIndex {
   // A subset's caller checks the complete face's class limit separately.
   KerningClasses ClassesFor(std::span<const std::uint32_t> drawnFrom, std::uint16_t size,
                             std::uint32_t unitsToTheEm) const;
+  // Serialize this index for the exact font and complete glyph selection
+  // it was built from. The result can be read directly from flash.
+  std::vector<std::uint8_t> Image(std::uint32_t font, std::span<const std::uint32_t> glyphs,
+                                  std::uint32_t unitsToTheEm) const;
   std::size_t Bytes() const;
 
  private:

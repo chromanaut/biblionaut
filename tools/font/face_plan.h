@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "draw/font.h"
+#include "draw/kerning_table.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
 #include "font/preset.h"
@@ -25,9 +26,13 @@ struct MeasurementPlan {
   std::vector<std::uint32_t> fontGlyphs;
   FaceLigatures ligatures;
   KerningIndex kerning;
+  draw::KerningTable mapped;
+  std::span<std::uint8_t> work;
 };
 
-MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges);
+enum class KerningSource : std::uint8_t { kFont, kMapped };
+MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges,
+                                 KerningSource source = KerningSource::kFont);
 
 struct MeasuredFace {
   std::vector<std::uint8_t> tables;

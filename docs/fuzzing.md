@@ -10,6 +10,7 @@ So do these other pieces:
 - `reader::SettingsFile`, which reads the file that keeps the reader's settings, for the same reason;
 - each reader of a drawing, and the drawing maker, which combines them with the drawing spool and the ditherer;
 - the readers of PNG and JPEG pictures, the scaler, and the picture maker, which combines them with the ditherer;
+- `draw::KerningTable`, which reads a built-in face's kerning index from a span of bytes;
 - `draw::FontImage`, which reads the fonts image, since the partition can hold anything in its place.
 
 A fuzz target is one function that receives some bytes, passes them to the code under test, and ends the program if that code does anything it should not.
@@ -683,6 +684,11 @@ For each target, the list below names the code that reads its input, and then wh
   A face of outlines reports what its record holds, and a search by its role and style finds it.
   A glyph that it returns has an outline as long as its record states, within the face's own outlines.
   Through a map, the face has no glyph until the image holds it, and then it has the glyphs that the whole image has.
+
+- `kerning_table` reads an index for a built-in face and prepares nine glyphs at a size the input selects.
+  The target supplies the checksum so changes to the index reach the reader.
+  It checks the workspace bound and the dimensions of the resulting class table.
+  It compares every pair with a linear search of the original rows and columns, including rounding, clipping and the size mask.
 
 - `glyph_store` sends `draw::GlyphStore` requests that the target generates from its input: values to store and keys to find, sectors to erase, losses of power during a write, and restarts.
   The flash is erased at the start, or every group begins with bytes of the input, with or without the header of the group's shape before them.

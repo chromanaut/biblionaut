@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <bit>
 #include <map>
-#include <set>
 #include <span>
 #include <utility>
 #include <vector>
@@ -18,24 +17,16 @@ namespace {
 // 0 is the class of the glyphs that do not kern.
 constexpr std::size_t kMostClasses = 255;
 
-// Whether the first glyphs of `pairs`, which are sorted by the first glyph and
-// then the second, need no more classes than a face holds.
-bool FirstsFit(std::span<const KernedPair> pairs) {
-  const auto before = [](std::span<const KernedPair> a, std::span<const KernedPair> b) {
-    return std::ranges::lexicographical_compare(a, b, [](const KernedPair& x, const KernedPair& y) {
-      return std::pair(x.second, x.units) < std::pair(y.second, y.units);
-    });
-  };
-  // The different lists of second glyphs, each a part of `pairs`.
-  std::set<std::span<const KernedPair>, decltype(before)> lists(before);
-  while (!pairs.empty() && lists.size() <= kMostClasses) {
-    const auto end = std::ranges::find_if(
-        pairs, [first = pairs.front().first](const KernedPair& pair) { return pair.first != first; });
-    const auto count = static_cast<std::size_t>(end - pairs.begin());
-    lists.insert(pairs.first(count));
-    pairs = pairs.subspan(count);
+// Round halves away from zero, in quarters of a pixel.
+std::int32_t Quarters(std::int32_t units, std::uint16_t size, std::uint32_t unitsToTheEm) {
+  if (unitsToTheEm == 0) {
+    return 0;
   }
-  return lists.size() <= kMostClasses;
+  const std::int64_t amount = units;
+  const std::int64_t far = (amount < 0 ? -amount : amount) * 8 * size;
+  const auto rounded = (far + unitsToTheEm) / (std::int64_t{2} * unitsToTheEm);
+  const auto quarters = static_cast<std::int32_t>(std::min<std::int64_t>(rounded, INT32_MAX));
+  return units < 0 ? -quarters : quarters;
 }
 
 // How many bytes a value record of `format` occupies: two for each of the
@@ -162,15 +153,14 @@ struct Row {
   }
 };
 
-}  // namespace
-
-FontKerning ReadKerning(std::span<const std::uint8_t> gposBytes, std::span<const std::uint8_t> gdefBytes,
-                        std::span<const std::uint16_t> glyphs) {
-  FontKerning kerning;
+// Emit pairs in font glyph order. The image builder collects them all.
+// The measurement trial folds identical rows as they arrive.
+void ReadPairs(std::span<const std::uint8_t> gposBytes, std::span<const std::uint8_t> gdefBytes,
+               std::span<const std::uint16_t> glyphs, FontKerning& kerning, auto emit) {
   const Table gpos(gposBytes, kerning.damaged);
   const Table gdef(gdefBytes, kerning.damaged);
   if (gpos.Empty()) {
-    return kerning;
+    return;
   }
   std::vector<PairLookup> lookups;
   constexpr std::uint32_t kKern = 0x6B65726EU;  // "kern"
@@ -245,11 +235,19 @@ FontKerning ReadKerning(std::span<const std::uint8_t> gposBytes, std::span<const
     }
     for (std::size_t at = 0; at < glyphs.size(); ++at) {
       if (row.units[at] != 0) {
-        kerning.pairs.push_back({.first = first, .second = glyphs[at], .units = row.units[at]});
+        emit(KernedPair{.first = first, .second = glyphs[at], .units = row.units[at]});
       }
     }
   }
   kerning.otherAdjustments = row.otherAdjustments;
+}
+
+}  // namespace
+
+FontKerning ReadKerning(std::span<const std::uint8_t> gposBytes, std::span<const std::uint8_t> gdefBytes,
+                        std::span<const std::uint16_t> glyphs) {
+  FontKerning kerning;
+  ReadPairs(gposBytes, gdefBytes, glyphs, kerning, [&](KernedPair pair) { kerning.pairs.push_back(pair); });
   return kerning;
 }
 
@@ -265,9 +263,7 @@ std::vector<FacePair> FacePairsOf(const FontKerning& kerning, std::span<const st
     drawnAs[drawnFrom[glyph]].push_back(static_cast<std::uint32_t>(glyph));
   }
   for (const KernedPair& pair : kerning.pairs) {
-    // Eighths of a pixel, so that the code adds a half before it halves them.
-    const std::int64_t far = std::int64_t{pair.units < 0 ? -pair.units : pair.units} * 8 * size;
-    const auto quarters = static_cast<std::int32_t>((far + unitsToTheEm) / (std::int64_t{2} * unitsToTheEm));
+    const auto quarters = Quarters(pair.units, size, unitsToTheEm);
     const auto firsts = drawnAs.find(pair.first);
     const auto seconds = drawnAs.find(pair.second);
     if (quarters == 0 || firsts == drawnAs.end() || seconds == drawnAs.end()) {
@@ -275,7 +271,7 @@ std::vector<FacePair> FacePairsOf(const FontKerning& kerning, std::span<const st
     }
     for (const std::uint32_t first : firsts->second) {
       for (const std::uint32_t second : seconds->second) {
-        pairs.push_back({.first = first, .second = second, .quarters = pair.units < 0 ? -quarters : quarters});
+        pairs.push_back({.first = first, .second = second, .quarters = quarters});
       }
     }
   }
@@ -345,17 +341,155 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
   return classes;
 }
 
-bool KerningFitsAtEverySize(const FontKerning& kerning) {
-  if (!FirstsFit(kerning.pairs)) {
-    return false;
+struct KerningIndex::Builder {
+  using Adjustments = std::vector<std::pair<std::uint16_t, std::int32_t>>;
+  KerningIndex index;
+  std::map<Adjustments, std::uint16_t> rows;
+  std::map<std::uint16_t, Adjustments> columns;
+  std::uint16_t first = 0;
+  Adjustments row;
+
+  void EndRow() {
+    if (row.empty()) {
+      return;
+    }
+    const auto [group, added] = rows.try_emplace(std::move(row), static_cast<std::uint16_t>(rows.size()));
+    index.firsts_.push_back({first, group->second});
+    // One copy of each distinct row suffices to distinguish the columns.
+    if (added) {
+      for (const auto& [second, amount] : group->first) {
+        columns[second].emplace_back(group->second, amount);
+      }
+    }
+    row.clear();
   }
-  // The second glyphs, as the first ones of the same pairs turned around.
-  std::vector<KernedPair> turned = kerning.pairs;
-  for (KernedPair& pair : turned) {
-    std::swap(pair.first, pair.second);
+
+  void Add(KernedPair pair) {
+    if (pair.first != first) {
+      EndRow();
+      first = pair.first;
+    }
+    row.emplace_back(pair.second, pair.units);
   }
-  std::ranges::sort(turned, {}, [](const KernedPair& pair) { return std::pair(pair.first, pair.second); });
-  return FirstsFit(turned);
+
+  KerningIndex Finish() {
+    EndRow();
+    if (rows.empty()) {
+      return {};
+    }
+    // Emit each distinct column once, in order of its first glyph.
+    std::vector<Adjustments> compact(rows.size());
+    rows.clear();
+    std::map<Adjustments, std::uint16_t> groups;
+    for (auto& [glyph, list] : columns) {
+      const auto [group, added] = groups.try_emplace(std::move(list), static_cast<std::uint16_t>(groups.size()));
+      index.seconds_.push_back({glyph, group->second});
+      if (added) {
+        for (const auto& [number, amount] : group->first) {
+          compact[number].emplace_back(group->second, amount);
+        }
+      }
+    }
+    index.columnCount_ = groups.size();
+    index.starts_.push_back(0);
+    for (const auto& list : compact) {
+      for (const auto& [column, amount] : list) {
+        index.columns_.push_back(column);
+        index.units_.push_back(amount);
+      }
+      index.starts_.push_back(static_cast<std::uint32_t>(index.units_.size()));
+    }
+    return std::move(index);
+  }
+};
+
+KerningIndex::KerningIndex(const FontKerning& kerning) {
+  Builder builder;
+  for (const auto& pair : kerning.pairs) {
+    builder.Add(pair);
+  }
+  *this = builder.Finish();
+}
+
+KerningIndex KerningIndex::Read(std::span<const std::uint8_t> gpos, std::span<const std::uint8_t> gdef,
+                                std::span<const std::uint16_t> glyphs) {
+  Builder builder;
+  FontKerning info;
+  ReadPairs(gpos, gdef, glyphs, info, [&](KernedPair pair) { builder.Add(pair); });
+  return builder.Finish();
+}
+
+std::size_t KerningIndex::Bytes() const {
+  return std::span(firsts_).size_bytes() + std::span(seconds_).size_bytes() + std::span(starts_).size_bytes() +
+         std::span(columns_).size_bytes() + std::span(units_).size_bytes();
+}
+
+bool KerningIndex::FitsAtEverySize() const {
+  return starts_.size() <= kMostClasses + 1 && columnCount_ <= kMostClasses;
+}
+
+KerningClasses KerningIndex::ClassesFor(std::span<const std::uint32_t> drawnFrom, std::uint16_t size,
+                                        std::uint32_t unitsToTheEm) const {
+  // Use the first local glyph of each selected class as its representative.
+  // Ordering by local glyph preserves the image builder's class numbers,
+  // including where scaling or omitting a neighbor merges two classes.
+  struct Group {
+    std::uint32_t first = 0;
+    std::size_t count = 0;
+  };
+  struct Selection {
+    std::map<std::uint16_t, Group> groups;
+    std::vector<std::uint32_t> representative;
+  };
+  const auto select = [drawnFrom](const std::vector<Member>& members) {
+    Selection selected;
+    selected.representative.resize(drawnFrom.size());
+    for (std::size_t i = 1; i < drawnFrom.size(); ++i) {
+      const auto at = std::ranges::lower_bound(members, drawnFrom[i], {}, &Member::glyph);
+      if (at != members.end() && at->glyph == drawnFrom[i]) {
+        auto& group = selected.groups[at->group];
+        if (group.count == 0) {
+          group.first = static_cast<std::uint32_t>(i);
+        }
+        ++group.count;
+        selected.representative[i] = group.first;
+      }
+    }
+    return selected;
+  };
+  const auto firsts = select(firsts_);
+  const auto seconds = select(seconds_);
+  std::vector<FacePair> pairs;
+  std::size_t total = 0;
+  std::size_t clipped = 0;
+  for (const auto& [row, first] : firsts.groups) {
+    const auto end = starts_[row + 1U];
+    for (auto i = starts_[row]; i < end; ++i) {
+      const auto at = seconds.groups.find(columns_[i]);
+      if (at == seconds.groups.end()) {
+        continue;
+      }
+      const auto quarters = Quarters(units_[i], size, unitsToTheEm);
+      if (quarters != 0) {
+        pairs.push_back({first.first, at->second.first, quarters});
+        const auto count = first.count * at->second.count;
+        total += count;
+        if (quarters < -128 || quarters > 127) {
+          clipped += count;
+        }
+      }
+    }
+  }
+  auto result = MakeKerningClasses(drawnFrom.size(), pairs);
+  result.pairs = total;
+  result.clipped = clipped;
+  if (result.fits) {
+    for (std::size_t i = 1; i < drawnFrom.size(); ++i) {
+      result.firstOf[i] = result.firstOf[firsts.representative[i]];
+      result.secondOf[i] = result.secondOf[seconds.representative[i]];
+    }
+  }
+  return result;
 }
 
 }  // namespace bn::font_tool

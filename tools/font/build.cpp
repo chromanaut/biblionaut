@@ -351,8 +351,8 @@ void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
 
 struct FacePlan {
   FontLigatures ligatures;
-  std::vector<std::uint16_t> extra;  // Ligature glyphs with no character in the set.
-  FontKerning kerning;               // Font units, including the extra glyphs.
+  std::vector<std::uint16_t> extra;   // Ligature glyphs with no character in the set.
+  std::vector<std::uint16_t> glyphs;  // Sorted unique glyphs, including the extra glyphs.
 };
 
 // A character that the image draws with a glyph that no character maps to
@@ -792,9 +792,10 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
   return true;
 }
 
-// Reads the font's tables for `glyphs`, once for all sizes. They may be in any
-// order and contain duplicates. The builder adds its small capitals and
-// old-style figures to them first.
+// Reads the font's ligatures for `glyphs`, once for all sizes, and adds the
+// glyphs that they draw. The caller reads the kerning of the plan's glyphs.
+// `glyphs` may be in any order and contain duplicates. The builder adds its
+// small capitals and old-style figures to them first.
 FacePlan PlanFor(FT_Face face, std::vector<std::uint16_t> glyphs) {
   std::sort(glyphs.begin(), glyphs.end());
   glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
@@ -807,7 +808,7 @@ FacePlan PlanFor(FT_Face face, std::vector<std::uint16_t> glyphs) {
   }
   glyphs.insert(glyphs.end(), plan.extra.begin(), plan.extra.end());
   std::sort(glyphs.begin(), glyphs.end());
-  plan.kerning = KerningOf(face, glyphs);
+  plan.glyphs = std::move(glyphs);
   return plan;
 }
 
@@ -821,8 +822,8 @@ MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> range
   auto features = PlanFor(face, std::move(glyphs));
   plan.fontGlyphs.insert(plan.fontGlyphs.end(), features.extra.begin(), features.extra.end());
   plan.ligatures = FaceLigaturesOf(features.ligatures, plan.fontGlyphs);
-  plan.kerning = std::move(features.kerning);
-  plan.kerningFitsAtEverySize = KerningFitsAtEverySize(plan.kerning);
+  plan.kerning =
+      KerningIndex::Read(FontTable(face, 'G', 'P', 'O', 'S'), FontTable(face, 'G', 'D', 'E', 'F'), features.glyphs);
   return plan;
 }
 
@@ -898,13 +899,12 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
   // a small subset must not silently enable it. Few fonts, if any, need the
   // full set's classes counted at this size to tell.
   if (!previous.Valid()) {
-    result.kerningFits =
-        canonical || plan.kerningFitsAtEverySize ||
-        MakeKerningClasses(plan.fontGlyphs.size(), FacePairsOf(plan.kerning, plan.fontGlyphs, size, face->units_per_EM))
-            .fits;
+    result.kerningFits = canonical || plan.kerning.FitsAtEverySize() ||
+                         plan.kerning.ClassesFor(plan.fontGlyphs, size, face->units_per_EM).fits;
   }
   if (result.kerningFits) {
-    KernFace(plan.kerning, size, face->units_per_EM, drawn);
+    drawn.kerning = plan.kerning.ClassesFor(drawn.fontGlyphs, size, face->units_per_EM);
+    drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
   }
   std::vector<OutlinedFace> outlines;
   std::string error;
@@ -1013,7 +1013,7 @@ Built BuildImage(const Preset& preset) {
     }
     const FacePlan plan = PlanFor(font.Get(), std::move(glyphs));
     const auto& ligatures = plan.ligatures;
-    const auto& kerning = plan.kerning;
+    const auto kerning = KerningOf(font.Get(), plan.glyphs);
     if (ligatures.damaged) {
       built.warnings.push_back(file.path +
                                ": its table of ligatures is truncated, or points outside itself: the tool uses the "

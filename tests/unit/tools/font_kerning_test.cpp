@@ -22,7 +22,7 @@ using bn::font_tool::FacePair;
 using bn::font_tool::FontKerning;
 using bn::font_tool::KernedPair;
 using bn::font_tool::KerningClasses;
-using bn::font_tool::KerningFitsAtEverySize;
+using bn::font_tool::KerningIndex;
 using bn::font_tool::MakeKerningClasses;
 using bn::font_tool::ReadKerning;
 using bn::test::Append;
@@ -693,8 +693,36 @@ TEST(KerningClasses, DoesNotFitWithMoreClassesThanAByteCounts) {
   EXPECT_TRUE(over.firstOf.empty());
 }
 
-TEST(KerningFitsAtEverySize, CountsTheClassesOfEachKindInTheFontsUnits) {
-  EXPECT_TRUE(KerningFitsAtEverySize({}));
+TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
+  // Glyphs 10 and 12 have the same row. Glyphs 20 and 30 have the same
+  // column. Glyph 11 differs only at some sizes. Include aliases, a
+  // glyph that never kerns and an adjustment wider than a signed short.
+  FontKerning font;
+  font.pairs = {{10, 20, -15},   {10, 30, -15},    {10, 50, 70000}, {11, 20, -14},   {11, 30, -14},
+                {11, 50, 70000}, {12, 20, -15},    {12, 30, -15},   {12, 50, 70000}, {30, 11, 5},
+                {30, 12, 4},     {50, 20, -70000}, {50, 30, -70000}};
+  const KerningIndex index(font);
+  const std::vector<std::uint32_t> glyphs = {0, 30, 11, 11, 40, 50, 12, 20, 10, 30};
+  for (std::size_t count = 0; count <= glyphs.size(); ++count) {
+    SCOPED_TRACE(count);
+    const auto selected = std::span(glyphs).first(count);
+    for (const std::uint16_t size : {std::uint16_t{6}, std::uint16_t{25}, std::uint16_t{96}}) {
+      SCOPED_TRACE(size);
+      const auto reference = MakeKerningClasses(count, bn::font_tool::FacePairsOf(font, selected, size, 1000));
+      const auto actual = index.ClassesFor(selected, size, 1000);
+      EXPECT_EQ(actual.firstOf, reference.firstOf);
+      EXPECT_EQ(actual.secondOf, reference.secondOf);
+      EXPECT_EQ(actual.table, reference.table);
+      EXPECT_EQ(actual.pairs, reference.pairs);
+      EXPECT_EQ(actual.clipped, reference.clipped);
+    }
+  }
+  EXPECT_EQ(index.ClassesFor(glyphs, 25, 0).pairs, 0U);
+  EXPECT_EQ(KerningIndex{}.ClassesFor(glyphs, 25, 1000).pairs, 0U);
+}
+
+TEST(KerningIndex, CountsTheClassesOfEachKindInTheFontsUnits) {
+  EXPECT_TRUE(KerningIndex{}.FitsAtEverySize());
   for (const std::uint16_t classes : {std::uint16_t{255}, std::uint16_t{256}}) {
     SCOPED_TRACE(classes);
     FontKerning firsts;   // Many glyphs, each kerned by its own amount before glyph 1.
@@ -707,9 +735,9 @@ TEST(KerningFitsAtEverySize, CountsTheClassesOfEachKindInTheFontsUnits) {
       alike.pairs.push_back({.first = glyph, .second = 1, .units = -40});
       alike.pairs.push_back({.first = glyph, .second = 2, .units = -20});
     }
-    EXPECT_EQ(KerningFitsAtEverySize(firsts), classes == 255);
-    EXPECT_EQ(KerningFitsAtEverySize(seconds), classes == 255);
-    EXPECT_TRUE(KerningFitsAtEverySize(alike));
+    EXPECT_EQ(KerningIndex(firsts).FitsAtEverySize(), classes == 255);
+    EXPECT_EQ(KerningIndex(seconds).FitsAtEverySize(), classes == 255);
+    EXPECT_TRUE(KerningIndex(alike).FitsAtEverySize());
   }
 }
 

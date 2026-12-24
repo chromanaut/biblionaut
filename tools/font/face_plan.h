@@ -24,8 +24,7 @@ struct MeasurementPlan {
   std::vector<std::uint32_t> characters;
   std::vector<std::uint32_t> fontGlyphs;
   FaceLigatures ligatures;
-  FontKerning kerning;
-  bool kerningFitsAtEverySize = false;  // From KerningFitsAtEverySize(kerning).
+  KerningIndex kerning;
 };
 
 MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges);

@@ -115,12 +115,40 @@ struct KerningClasses {
 // by zero is not a pair.
 KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> pairs);
 
-// Whether every face of the font fits those classes, at any size and with any
-// of the glyphs that `kerning` was read for. This counts the classes in the
-// font's own units, where the most glyphs kern differently: rounding to a size
-// and leaving glyphs out can merge two classes, but never split one. A font
-// for which this returns false may still fit at some sizes, which only
-// MakeKerningClasses() can tell.
-bool KerningFitsAtEverySize(const FontKerning& kerning);
+// A sparse table of kerning classes in the font's units. Equal rows and
+// equal columns share one adjustment. The trial builds this one row at a
+// time, without first collecting all the font's pairs.
+class KerningIndex {
+ public:
+  KerningIndex() = default;
+  explicit KerningIndex(const FontKerning& kerning);
+  // The same tables and sorted, unique glyph numbers as ReadKerning.
+  static KerningIndex Read(std::span<const std::uint8_t> gpos, std::span<const std::uint8_t> gdef,
+                           std::span<const std::uint16_t> glyphs);
+
+  // Rounding to a size and leaving glyphs out can merge classes but never
+  // split one. Where this returns false, count again at the chosen size.
+  bool FitsAtEverySize() const;
+  // Equivalent to MakeKerningClasses after FacePairsOf for these glyphs.
+  // A subset's caller checks the complete face's class limit separately.
+  KerningClasses ClassesFor(std::span<const std::uint32_t> drawnFrom, std::uint16_t size,
+                            std::uint32_t unitsToTheEm) const;
+  std::size_t Bytes() const;
+
+ private:
+  struct Builder;
+  struct Member {
+    std::uint16_t glyph;
+    std::uint16_t group;
+  };
+  std::vector<Member> firsts_;
+  std::vector<Member> seconds_;
+  // Row i occupies [starts[i], starts[i+1]). Keep column numbers apart
+  // from the signed 32-bit amounts so each entry takes six bytes.
+  std::vector<std::uint32_t> starts_;
+  std::vector<std::uint16_t> columns_;
+  std::vector<std::int32_t> units_;
+  std::size_t columnCount_ = 0;
+};
 
 }  // namespace bn::font_tool

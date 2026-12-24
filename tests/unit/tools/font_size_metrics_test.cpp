@@ -1,6 +1,7 @@
 #include <ft2build.h>  // IWYU pragma: keep (it defines FT_FREETYPE_H)
 #include <gtest/gtest.h>
 #include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
 
 #include <algorithm>
 #include <array>
@@ -410,16 +411,124 @@ TEST(SizeMetrics, AddsLigaturesForNewSequencesAndPrefersTheTypographicHyphen) {
   EXPECT_TRUE(font.Face().Find(0xE9, glyph));
 }
 
+class NotoSans {
+ public:
+  NotoSans() {
+    if (FT_Init_FreeType(&library_) == 0) {
+      if (FT_New_Memory_Face(library_, bytes_.data(), static_cast<FT_Long>(bytes_.size()), 0, &face_) != 0) {
+        face_ = nullptr;
+      }
+    }
+  }
+  NotoSans(const NotoSans&) = delete;
+  NotoSans& operator=(const NotoSans&) = delete;
+  ~NotoSans() {
+    if (face_ != nullptr) {
+      FT_Done_Face(face_);
+    }
+    if (library_ != nullptr) {
+      FT_Done_FreeType(library_);
+    }
+  }
+  FT_Face Face() const { return face_; }
+
+ private:
+  const std::vector<std::uint8_t> bytes_ = ReadFont("NotoSans-Regular.ttf");
+  FT_Library library_ = nullptr;
+  FT_Face face_ = nullptr;
+};
+
+TEST(SizeMetrics, MatchesTheFullKerningTablesForTheDefaultCharacterSet) {
+  const NotoSans fontFile;
+  const auto face = fontFile.Face();
+  ASSERT_NE(face, nullptr);
+  const auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());
+  const auto table = [face](FT_ULong tag) {
+    FT_ULong length = 0;
+    EXPECT_EQ(FT_Load_Sfnt_Table(face, tag, 0, nullptr, &length), 0);
+    std::vector<std::uint8_t> data(length);
+    EXPECT_EQ(FT_Load_Sfnt_Table(face, tag, 0, data.data(), &length), 0);
+    return data;
+  };
+  std::vector<std::uint16_t> glyphs;
+  for (const auto glyph : std::span(plan.fontGlyphs).subspan(1)) {
+    glyphs.push_back(static_cast<std::uint16_t>(glyph));
+  }
+  std::ranges::sort(glyphs);
+  glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
+  const auto full =
+      font_tool::ReadKerning(table(FT_MAKE_TAG('G', 'P', 'O', 'S')), table(FT_MAKE_TAG('G', 'D', 'E', 'F')), glyphs);
+  const auto units = face->units_per_EM;
+  const auto expanded = std::span(full.pairs).size_bytes();
+  EXPECT_GT(plan.kerning.Bytes(), 0U);
+  EXPECT_LT(plan.kerning.Bytes(), expanded);
+  RecordProperty("pair_bytes", static_cast<int>(expanded));
+  RecordProperty("index_bytes", static_cast<int>(plan.kerning.Bytes()));
+  const auto pairs = font_tool::FacePairsOf(full, plan.fontGlyphs, kSize, units);
+  const auto expected = font_tool::MakeKerningClasses(plan.fontGlyphs.size(), pairs);
+  const auto actual = plan.kerning.ClassesFor(plan.fontGlyphs, kSize, units);
+  ASSERT_TRUE(expected.fits && actual.fits);
+  EXPECT_EQ(actual.firstOf, expected.firstOf);
+  EXPECT_EQ(actual.secondOf, expected.secondOf);
+  EXPECT_EQ(actual.table, expected.table);
+  EXPECT_EQ(actual.pairs, expected.pairs);
+  EXPECT_EQ(actual.clipped, expected.clipped);
+}
+
+TEST(SizeMetrics, KernsBothSidesOfAnUnencodedLigatureAsTheFaceGrows) {
+  const NotoSans fontFile;
+  const auto face = fontFile.Face();
+  ASSERT_NE(face, nullptr);
+  auto plan = font_tool::PlanMeasurements(face, kAscii);
+  const auto letter = [](char ch) { return static_cast<std::uint32_t>(ch - ' ' + 1); };
+  const auto joined = std::ranges::find_if(plan.ligatures.ligatures, [&](const auto& row) {
+    return row.first == letter('f') && row.second == letter('i') && row.third == 0;
+  });
+  ASSERT_NE(joined, plan.ligatures.ligatures.end());
+  ASSERT_GT(joined->glyph, plan.characters.size());
+  // Supply known adjustments even if the font has none for these neighbors.
+  const auto ligature = static_cast<std::uint16_t>(plan.fontGlyphs[joined->glyph]);
+  const auto left = static_cast<std::uint16_t>(plan.fontGlyphs[letter('r')]);
+  const auto right = static_cast<std::uint16_t>(plan.fontGlyphs[letter(',')]);
+  font_tool::FontKerning font;
+  font.pairs = {{left, ligature, -50}, {ligature, right, 30}};
+  std::ranges::sort(font.pairs, {}, &font_tool::KernedPair::first);
+  plan.kerning = font_tool::KerningIndex(font);
+  const std::array<std::uint32_t, 6> selected = {0, letter('r'), letter('f'), letter('i'), joined->glyph, letter(',')};
+  font_tool::MeasuredFace initial;
+  ASSERT_TRUE(font_tool::MeasureFace(face, {}, plan, std::span(selected).first(5), {}, kSize, initial));
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(initial.tables), draw::FontStatus::kOk);
+  font_tool::MeasuredFace grown;
+  grown.kerningFits = initial.kerningFits;
+  ASSERT_TRUE(font_tool::MeasureFace(face, {}, plan, selected, image.FaceAt(0), kSize, grown));
+  EXPECT_EQ(grown.measured, 1U);
+  draw::FontImage next;
+  ASSERT_EQ(next.Open(grown.tables), draw::FontStatus::kOk);
+  for (const auto measured : {image.FaceAt(0), next.FaceAt(0)}) {
+    std::array<draw::Glyph, 2> fi;
+    ASSERT_TRUE(measured.Find('f', fi[0]) && measured.Find('i', fi[1]));
+    draw::Glyph glyph;
+    ASSERT_EQ(measured.Ligature(fi, glyph), 2U);
+    EXPECT_EQ(glyph.index, 4U);
+    draw::Glyph neighbor;
+    ASSERT_TRUE(measured.Find('r', neighbor));
+    EXPECT_EQ(measured.Kern(neighbor, glyph), -6);
+    if (measured.Glyphs() == selected.size()) {
+      ASSERT_TRUE(measured.Find(',', neighbor));
+      EXPECT_EQ(measured.Kern(glyph, neighbor), 4);
+    }
+  }
+}
+
 // An image leaves a face unkerned if it needs more than 255 classes, so a few
 // glyphs of that face, which would need fewer, must be unkerned too.
 TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
-  const auto bytes = ReadFont("NotoSans-Regular.ttf");
-  FT_Library library = nullptr;
-  FT_Face face = nullptr;
-  ASSERT_EQ(FT_Init_FreeType(&library), 0);
-  ASSERT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
+  const NotoSans fontFile;
+  const auto face = fontFile.Face();
+  ASSERT_NE(face, nullptr);
   auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());
-  EXPECT_TRUE(plan.kerningFitsAtEverySize);
+  EXPECT_TRUE(plan.kerning.FitsAtEverySize());
   const std::set<std::uint32_t> glyphs(plan.fontGlyphs.begin() + 1, plan.fontGlyphs.end());
   // Glyphs that each kern with themselves alone are in a class each. Glyphs
   // that kern with one other, by amounts that differ only in the font's
@@ -434,17 +543,17 @@ TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
        {Case{255, false, true, true}, Case{256, false, false, false}, Case{256, true, false, true}}) {
     SCOPED_TRACE(testing::Message() << made.classes << (made.share ? " that share" : " apart"));
     const auto one = static_cast<std::uint16_t>(plan.fontGlyphs[1]);
-    plan.kerning.pairs.clear();
+    font_tool::FontKerning kerning;
     for (const auto glyph : glyphs) {
-      if (plan.kerning.pairs.size() < made.classes) {
+      if (kerning.pairs.size() < made.classes) {
         const auto first = static_cast<std::uint16_t>(glyph);
-        const auto units = made.share ? -200 - static_cast<std::int32_t>(plan.kerning.pairs.size()) : -200;
-        plan.kerning.pairs.push_back({.first = first, .second = made.share ? one : first, .units = units});
+        const auto units = made.share ? -200 - static_cast<std::int32_t>(kerning.pairs.size()) : -200;
+        kerning.pairs.push_back({.first = first, .second = made.share ? one : first, .units = units});
       }
     }
-    ASSERT_EQ(plan.kerning.pairs.size(), made.classes);
-    plan.kerningFitsAtEverySize = font_tool::KerningFitsAtEverySize(plan.kerning);
-    EXPECT_EQ(plan.kerningFitsAtEverySize, made.fitsAtEverySize);
+    ASSERT_EQ(kerning.pairs.size(), made.classes);
+    plan.kerning = font_tool::KerningIndex(kerning);
+    EXPECT_EQ(plan.kerning.FitsAtEverySize(), made.fitsAtEverySize);
     constexpr std::array<std::uint32_t, 4> kSelected = {0, 1, 2, 3};
     font_tool::MeasuredFace measured;
     ASSERT_TRUE(font_tool::MeasureFace(face, {}, plan, kSelected, {}, kSize, measured));
@@ -452,8 +561,6 @@ TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
     ASSERT_EQ(image.Open(measured.tables), draw::FontStatus::kOk);
     EXPECT_EQ(image.FaceAt(0).KernFirsts() != 0, made.kerned);
   }
-  FT_Done_Face(face);
-  FT_Done_FreeType(library);
 }
 
 TEST(SizeMetrics, CacheKeysFollowTheFontGlyphAndSizeAcrossCharacterSets) {

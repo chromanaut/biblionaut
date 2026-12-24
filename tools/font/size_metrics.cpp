@@ -232,7 +232,7 @@ std::size_t SizeMetrics::PlanBytes() const {
   }
   const auto& plan = source_->plan;
   return std::span(plan.characters).size_bytes() + std::span(plan.fontGlyphs).size_bytes() +
-         std::span(plan.ligatures.ligatures).size_bytes() + std::span(plan.kerning.pairs).size_bytes();
+         std::span(plan.ligatures.ligatures).size_bytes() + plan.kerning.Bytes();
 }
 
 std::size_t SizeMetrics::TableBytes() const {

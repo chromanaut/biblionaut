@@ -489,7 +489,12 @@ The reader still uses the sizes and pictures in its installed image.
 The trial leaves that image, the settings file and the size menu unchanged.
 
 `SizeMetrics::Open()` borrows the font bytes, opens the first face and reads the kerning and ligatures for the requested character ranges.
-The builder and the trial use the same plan in font units, including glyphs that represent ligatures but have no character in those ranges.
+The builder and the trial use the same glyph numbers and font units, including glyphs that represent ligatures but have no character in those ranges.
+The builder collects every kerned pair.
+The trial builds an index one row at a time as it reads the font.
+Glyphs that kern alike before all other glyphs share a row, and glyphs that kern alike after all others share a column.
+The index lists the row of each first glyph and the column of each second glyph.
+For each row it stores only the nonzero adjustments, each with a two-byte column number and a four-byte signed amount in font units.
 `Choose()` prepares one size at a time and keeps it until the size changes.
 It hints and aligns each covered glyph, including the space and the missing glyph, and derives the picture bounds from the aligned outline.
 This costs a pass over the chosen character set even for a short paragraph.
@@ -511,10 +516,13 @@ Only the metrics and glyph indices of that face are for use in layout.
 `TableBytes()` counts these tables, the blank area and the mapping to the size-independent plan.
 It excludes the font file, FreeType, the size-independent plan, temporary working memory and the cache.
 The plan still maps the whole requested character set to font glyphs.
-`PlanBytes()` counts the bytes in that mapping, the kerning pairs and the ligature records.
+`PlanBytes()` counts the bytes in that mapping, the kerning index and the ligature records.
 Neither count includes unused vector capacity or allocation overhead.
-A face with more kerning classes than an image can hold is not kerned at all, so a few of its glyphs must not be kerned either.
-`Open()` therefore counts the classes of the full set once, in font units.
+
+For each selected row the trial reads the adjustments for the selected columns and rounds them to quarters of a pixel.
+It uses one glyph per class on each side of a pair, then assigns the resulting classes to every glyph that shares them.
+An image omits kerning for a face with more than 255 classes on either side, so a paragraph from that face must omit it too.
+The index gives the class counts for the full set in font units.
 Rounding to a size can merge classes but never split them, so a font within the limit there is within it at every size.
 Only a font over that limit needs its full set counted again at each new size.
 
@@ -535,6 +543,8 @@ build/host/tests/tools_tests --gtest_filter='SizeMetrics.*' --gtest_output=xml:b
 At 31 pixels per em the tests compare Noto Sans Regular against a separate image built at that size for printable ASCII.
 They compare line breaks, letter spacing, pair adjustments, ligatures, pen positions and placed glyph bytes with an empty store, on a second pass and after erasure.
 The XML records the table and image sizes and the number of draws on each pass.
+For the default character set it also records the bytes in the full pair list and the index.
+The tests compare both sets of class assignments and every adjustment in the resulting tables.
 The paragraph tests also record how many entries each method measures for printable ASCII and for the default character set.
 They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.
 The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.

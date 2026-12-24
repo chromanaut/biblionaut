@@ -334,4 +334,30 @@ def make() -> None:
                  b"<rect x='10' width='8' height='8' style='display:contents;marker-start:revert'/>"
                  b"<path d='M0 12h30' stroke='black' style='stroke:none;stroke:revert-layer;display:in/**/line'/></g>"),
          piece=1, rows=3)
+    seed("declarations-in-a-sheet-that-are-important-or-not-valid",
+         drawing(b"<style>.a{fill:#888 !important;fill:#444;stroke:#000;stroke:oklch(1 0 0);marker:none ! /**/ important}"
+                 b"rect{fill:#ccc!important;stroke-width:3;fill:!important}.a{marker:url(#m);opacity:.5;opacity:much}"
+                 b"stop{stop-color:#222 !important;stop-color:bogus}</style>"
+                 b"<rect class='a' width='9' height='9' style='fill:#000;stroke-width:1 !important;stroke-width:5'/>"
+                 b"<rect x='12' width='9' height='9' class='a' style='fill:#222 !important;fill:revert-layer !important'/>"
+                 b"<linearGradient id='g'><stop style='stop-color:#fff'/></linearGradient>"
+                 b"<rect y='12' width='30' height='9' style='fill:url(#g) !important;fill:#fff'/>"), piece=3, rows=3)
+    seed("properties-that-are-not-applied",
+         drawing(b"<style>rect{x:3;transform:none;vector-effect:none}.b{r:4;paint-order:markers stroke}</style>"
+                 b"<rect width='9' height='9' transform='translate(2)' style='width:4;transform:scale(2);transform:revert-layer'/>"
+                 b"<circle class='b' cx='20' cy='6' r='5' transform='none' vector-effect='non-scaling-stroke'/>"
+                 b"<svg y='12' width='9' height='9' style='x:4;width:2'><g paint-order='stroke'><rect width='4' height='4'/></g></svg>"
+                 b"<path d='" + LONG_DATA + b"' transform='none' style='transform:none'/>"), piece=2, rows=2)
+    seed("more-classes-than-are-kept",
+         drawing(b"<style>.st1{fill:#888}.st12{fill:#444}</style><rect width='9' height='9' class='" + b"x" * 60 + b" st12'/>"
+                 b"<rect x='10' width='9' height='9' class='" + b"x" * 60 + b" st1  '/>"
+                 b"<rect x='20' width='9' height='9' class='st1 " + b"y" * 90 + b" st12'/>"), piece=1, rows=2)
+    seed("a-sheet-and-a-picture-in-defs-larger-than-the-room",
+         drawing(b"<defs><style>@font-face{src:url(data:," + b"A" * 300 + b")}.a{fill:#888}</style><image id='i' href='data:,"
+                 + b"B" * 300 + b"'/><metadata about='" + b"C" * 99 + b"'>" + b"D" * 99 + b"</metadata>"
+                 b"<rect id='r' class='a' width='9' height='9'/></defs><use href='#r'/><use href='#r' x='12'/><use href='#i'/>"),
+         piece=3, rows=2, room=4)
+    seed("cut-short-before-a-stroke",
+         b"<svg width='40' height='24'><path d='M4 4h20v9h-20zM9 9h20v9h-20z' fill='#888' stroke='#000' stroke-width='3'/>",
+         piece=2, rows=3)
     seed("nothing", b"")

@@ -873,7 +873,9 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
     if (sizing && renderer_->Size().known) {
       return true;
     }
-    if (chunkAt_ == chunkSize_) {
+    // The renderer can still have work to do from the last bytes it consumed,
+    // even at the file's end.
+    if (chunkAt_ == chunkSize_ && !renderer_->Pending()) {
       if (fileFailed_ || offset_ >= fileSize_) {
         return true;
       }

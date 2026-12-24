@@ -646,6 +646,57 @@ TEST(Flatten, NeverDrawsAShallowArcMoreThanTheToleranceFromTheTrueArc) {
   EXPECT_GT(curved, 80u);
 }
 
+TEST(Flatten, DrawsAShortArcOfAFlatEllipseAsACurveIfItBulges) {
+  // An arc four units wide of an ellipse that is 244 times longer than it is
+  // wide. In the middle it is 23.8 pixels from the straight line between its
+  // ends, although half the distance between them is less than a thousandth of
+  // the smaller radius.
+  RealMatrix larger;
+  larger.a = 100;
+  larger.d = 100;
+  const ArcCase flat = {
+      .from = {0, 0}, .to = {4, 0}, .radiusX = 2050, .radiusY = 500000, .degrees = 0, .largeArc = false, .sweep = true};
+  std::uint32_t lines = 0;
+  EXPECT_LT(ArcError(flat, larger, &lines), kTolerance + 0.05);
+  EXPECT_GT(lines, 4u);
+
+  // Any other such ellipse, at any scale, where the flattener chooses between
+  // the arc and a line.
+  std::mt19937 random = Repeatable(15);
+  std::uniform_real_distribution<double> power(2.0, 5.6);
+  std::uniform_real_distribution<double> scale(0.0, 2.0);
+  std::uniform_real_distribution<double> part(-3.5, -1.0);
+  std::uniform_real_distribution<double> degrees(0.0, 360.0);
+  std::size_t straight = 0;
+  std::size_t curved = 0;
+  for (int i = 0; i < 800; ++i) {
+    ArcCase arc;
+    arc.radiusX = Rounded({std::pow(10.0, power(random)), 0}).x;
+    arc.radiusY = Rounded({std::pow(10.0, power(random)), 0}).x;
+    const double length = 2 * std::min(arc.radiusX, arc.radiusY) * std::pow(10.0, part(random));
+    const double heading = degrees(random) / 180.0 * std::numbers::pi;
+    arc.to = Rounded({length * std::cos(heading), length * std::sin(heading)});
+    arc.degrees = degrees(random);
+    arc.largeArc = false;
+    arc.sweep = random() % 2 == 0;
+    RealMatrix matrix;
+    matrix.a = std::pow(10.0, scale(random));
+    matrix.d = matrix.a;
+    if (Distance(arc.from, arc.to) < 0.1 || Distance(arc.from, arc.to) * matrix.a > 2000) {
+      continue;
+    }
+    const double error = ArcError(arc, matrix, &lines);
+    // Far from the origin of a long ellipse, a point is as precise as a Fixed
+    // is, multiplied by the scale.
+    ASSERT_LT(error, kTolerance + 0.05 + (matrix.a / kFixedOne))
+        << "to " << arc.to.x << "," << arc.to.y << " radii " << arc.radiusX << "," << arc.radiusY << " turned "
+        << arc.degrees << " sweep " << arc.sweep << " scale " << matrix.a << " lines " << lines;
+    (lines == 1 ? straight : curved) += 1;
+  }
+  EXPECT_GT(straight, 80u);
+  EXPECT_GT(curved, 80u);
+}
+
 TEST(Flatten, ClampsAPointThatIsTooFarAwayAndReportsIt) {
   Kept kept;
   RealMatrix matrix;

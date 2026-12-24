@@ -147,7 +147,9 @@ bool DrawingMaker::Step() noexcept {
 
 void DrawingMaker::ReadingStep() noexcept {
   const std::uint64_t started = Now();
-  if (inputAt_ < inputSize_) {
+  // The renderer can still have work to do from the last bytes it consumed,
+  // even at the file's end.
+  if (inputAt_ < inputSize_ || renderer_.Pending()) {
     inputAt_ += renderer_.Step(core::TextOf(memory_.input.subspan(inputAt_, inputSize_ - inputAt_)));
     phase_ = Phase::kOutline;
     OutlineStep();

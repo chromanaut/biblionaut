@@ -118,7 +118,7 @@ std::vector<std::uint8_t> Whole(std::span<const std::uint8_t> file, std::uint32_
   renderer->KeepDefinitionsIn(kept);
   renderer->SetThinnestStroke(kFixedOne);
   renderer->Begin(&filler, static_cast<Fixed>(width) * kFixedOne, static_cast<Fixed>(height) * kFixedOne);
-  for (std::size_t at = 0; at < file.size();) {
+  for (std::size_t at = 0; at < file.size() || renderer->Pending();) {
     at += renderer->Step(bn::core::TextOf(file.subspan(at)));
   }
   static_cast<void>(renderer->Finish());

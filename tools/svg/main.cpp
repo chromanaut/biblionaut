@@ -397,6 +397,10 @@ int Draw(const Options& options) {
         bytes.remove_prefix(renderer.Step(bytes));
       }
     }
+    // What the file's last bytes left to do, if it ends right after a tag.
+    while (renderer.Pending()) {
+      static_cast<void>(renderer.Step({}));
+    }
   };
   const auto failed = [&options](const SvgRenderer& renderer, SvgStatus status) {
     if (status == SvgStatus::kMalformed) {

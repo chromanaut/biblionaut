@@ -113,7 +113,7 @@ Drawing Draw(std::string_view file, std::size_t width, std::size_t height, std::
     for (std::size_t at = 0; at < file.size();) {
       std::string_view bytes = file.substr(at, piece);
       at += bytes.size();
-      while (!bytes.empty()) {
+      while (!bytes.empty() || (at == file.size() && renderer.Pending())) {
         const std::uint32_t looked = renderer.Report().looked;
         const std::size_t taken = renderer.Step(bytes);
         EXPECT_LE(taken, bytes.size());
@@ -1013,7 +1013,7 @@ TEST(SvgRender, ReportsWhatItLeftOut) {
 
   // Each has its own name, distinct from the others.
   std::vector<std::string> names;
-  for (unsigned bit = 0; bit < 24; ++bit) {
+  for (unsigned bit = 0; bit < 25; ++bit) {
     names.emplace_back(bn::draw::SvgLeftOutName(static_cast<SvgLeftOut>(1U << bit)));
     EXPECT_NE(names.back(), "unknown") << bit;
   }
@@ -1196,7 +1196,7 @@ TEST(SvgRender, DrawsTheSameInAnyStripsAndAnyPieces) {
   EXPECT_EQ(whole.report.shapes, 14u);
   EXPECT_EQ(whole.report.strokes, 1u);
   EXPECT_GT(whole.Covered(), 500.0);
-  EXPECT_GT(whole.report.kept, 200u);
+  EXPECT_GT(whole.report.kept, 150u);
   EXPECT_GT(whole.report.reused, 250u);
   for (const std::size_t stripRows : {std::size_t{1}, std::size_t{7}, std::size_t{44}, std::size_t{64}}) {
     for (const std::size_t piece : {std::size_t{1}, std::size_t{3}, std::size_t{17}, std::size_t{1000}, SIZE_MAX}) {
@@ -2218,6 +2218,288 @@ TEST(SvgRender, ARuleOverridesAnAttributeAndStyleOverridesARule) {
   EXPECT_NEAR(bad.At(0, 0), 128, 1);
 }
 
+TEST(SvgRender, ADeclarationInASheetThatIsNotValidHidesNothing) {
+  // One property set twice, by a value that is valid and by one that is not,
+  // which comes later or in a rule that would win. CSS ignores the second.
+  struct Case {
+    std::string_view good;
+    std::string_view bad;
+    std::string_view rest;
+  };
+  const std::array<Case, 16> cases = {{
+      {.good = "fill:#808080", .bad = "fill:color(display-p3 .8 .8 .8)", .rest = ""},
+      {.good = "fill:#808080", .bad = "fill:oklch(0.8 0 0)", .rest = ""},
+      {.good = "fill-rule:evenodd", .bad = "fill-rule:odd", .rest = ""},
+      {.good = "fill-opacity:.5", .bad = "fill-opacity:much", .rest = ""},
+      {.good = "opacity:.5", .bad = "opacity:much", .rest = ""},
+      {.good = "color:#808080", .bad = "color:blurple", .rest = "fill='currentColor'"},
+      {.good = "display:none", .bad = "display:bogus", .rest = ""},
+      {.good = "visibility:hidden", .bad = "visibility:bogus", .rest = ""},
+      {.good = "stroke:#808080", .bad = "stroke:blurple", .rest = "stroke-width='4'"},
+      {.good = "stroke-width:4", .bad = "stroke-width:-2", .rest = "stroke='#808080'"},
+      {.good = "stroke-opacity:.5", .bad = "stroke-opacity:much", .rest = "stroke='#000' stroke-width='4'"},
+      {.good = "stroke-linejoin:round", .bad = "stroke-linejoin:sharp", .rest = "stroke='#808080' stroke-width='4'"},
+      {.good = "stroke-linecap:square", .bad = "stroke-linecap:flat", .rest = "stroke='#808080' stroke-width='4'"},
+      {.good = "stroke-miterlimit:1",
+       .bad = "stroke-miterlimit:0",
+       .rest = "stroke='#808080' stroke-width='4' stroke-linejoin='miter'"},
+      {.good = "stroke-dashoffset:3",
+       .bad = "stroke-dashoffset:some",
+       .rest = "stroke='#808080' stroke-width='4' stroke-dasharray='5 4'"},
+      {.good = "fill:#808080", .bad = "fill:", .rest = ""},
+  }};
+  for (const Case& c : cases) {
+    const std::string good(c.good);
+    const std::string bad(c.bad);
+    // The second square, inside the first, tells one fill rule from the other,
+    // and the open end tells one cap from another.
+    const std::string path =
+        Joined({"<path d='M6 4h20v10h-20z M10 6h8v6h-8z M32 4v8' class='a' ", std::string(c.rest), "/>"});
+    const Drawing plain = DrawBody(path);
+    const Drawing right = DrawBody(Joined({"<style>.a{", good, "}</style>", path}));
+    ASSERT_NE(right.gray, plain.gray) << good;
+    for (const std::string& sheet :
+         {Joined({".a{", good, ";", bad, "}"}), Joined({".a{", bad, ";", good, "}"}),
+          Joined({".a{", good, "}.a{", bad, "}"}), Joined({"path{", good, "}.a{", bad, "}"})}) {
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+        const Drawing drawing = Draw(Svg(40, 20, Joined({"<style>", sheet, "</style>", path})), 40, 20, 0, piece);
+        EXPECT_EQ(drawing.gray, right.gray) << sheet;
+        EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << sheet;
+      }
+    }
+  }
+  // Nor does it hide an attribute. A rule for no element that is drawn loses
+  // nothing, so the renderer does not report its value.
+  const Drawing attribute =
+      DrawBody("<style>.a{fill:blurple}</style><rect class='a' width='2' height='2' fill='#808080'/>");
+  EXPECT_EQ(attribute.At(0, 0), 0x80);
+  EXPECT_EQ(attribute.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  EXPECT_EQ(DrawBody("<style>.b{fill:blurple}</style><rect class='a' width='2' height='2'/>").report.leftOut, 0u);
+  // A stop's color and opacity.
+  const Drawing stop = DrawBody(
+      "<style>.s{stop-color:#808080;stop-opacity:.5}stop.x{fill:none}.s{stop-color:oklch(0.8 0 "
+      "0);stop-opacity:much}</style>"
+      "<linearGradient id='g'><stop class='s'/></linearGradient><rect width='4' height='4' fill='url(#g)'/>");
+  EXPECT_NEAR(stop.At(1, 1), 191, 1);
+  EXPECT_TRUE(stop.report.Has(SvgLeftOut::kBadValue));
+  // Reading a sheet's values changes nothing in the elements around the sheet:
+  // the group keeps its paint, and the gradient its stops.
+  const Drawing around = DrawBody(
+      "<g fill='#808080' "
+      "stroke-width='2'><style>.a{fill:url(#none);stroke:#000;stroke-width:9;clip-path:url(#c)}</style>"
+      "<rect width='4' height='4'/></g><linearGradient id='g'><stop stop-color='#404040'/>"
+      "<style>.b{stop-color:#fff;color:#fff}</style></linearGradient><rect x='10' width='4' height='4' "
+      "fill='url(#g)'/>");
+  EXPECT_EQ(around.At(1, 1), 0x80);
+  EXPECT_EQ(around.At(11, 1), 0x40);
+  EXPECT_EQ(around.report.strokes, 0u);
+  // The one bit is for the sheet that comes after a shape.
+  EXPECT_EQ(around.report.leftOut, Bits({SvgLeftOut::kStyleSheet}));
+}
+
+TEST(SvgRender, AnImportantDeclarationOverridesOneThatIsNot) {
+  struct Case {
+    std::string_view sheet;
+    std::string_view style;
+    std::uint8_t gray;
+  };
+  const std::array<Case, 19> cases = {{
+      // Between rules: over a later rule, a class and a later declaration.
+      {.sheet = ".a{fill:#808080 !important}.a{fill:#404040}", .style = "", .gray = 0x80},
+      {.sheet = "rect{fill:#808080 !important}.a{fill:#404040}", .style = "", .gray = 0x80},
+      {.sheet = ".a{fill:#808080 !important;fill:#404040}", .style = "", .gray = 0x80},
+      // Between two that are important, the class and then the later one wins.
+      {.sheet = ".a{fill:#808080 !important}.a{fill:#404040 !important}", .style = "", .gray = 0x40},
+      {.sheet = ".a{fill:#808080 !important}rect{fill:#404040 !important}", .style = "", .gray = 0x80},
+      // Over `style`, unless that is important too.
+      {.sheet = ".a{fill:#808080 !important}", .style = "fill:#404040", .gray = 0x80},
+      {.sheet = ".a{fill:#808080 !important}", .style = "fill:#404040 !important", .gray = 0x40},
+      {.sheet = ".a{fill:#808080}", .style = "fill:#404040 !important", .gray = 0x40},
+      {.sheet = "", .style = "fill:#404040 !important;fill:#808080", .gray = 0x40},
+      {.sheet = "", .style = "fill:#404040 !important;fill:#808080 !important", .gray = 0x80},
+      {.sheet = "", .style = "fill:#404040 !important;fill:revert-layer", .gray = 0x40},
+      {.sheet = ".a{fill:#808080}", .style = "fill:#404040 !important;fill:revert-layer !important", .gray = 0x80},
+      // A value that is not valid is nothing, important or not.
+      {.sheet = ".a{fill:#808080;fill:blurple !important}", .style = "", .gray = 0x80},
+      {.sheet = "", .style = "fill:#808080;fill:blurple !important", .gray = 0x80},
+      // The ways to write it.
+      {.sheet = ".a{fill:#808080! IMPORTANT}.a{fill:#404040}", .style = "", .gray = 0x80},
+      {.sheet = ".a{fill:#808080!/**/important ;}.a{fill:#404040}", .style = "", .gray = 0x80},
+      {.sheet = "", .style = "fill:#808080!important;fill:#404040", .gray = 0x80},
+      {.sheet = "", .style = "fill:#808080 ! /**/ Important ; fill:#404040", .gray = 0x80},
+      {.sheet = "", .style = "fill:#808080;fill:#404040 important", .gray = 0x80},
+  }};
+  for (const Case& c : cases) {
+    const std::string style = c.style.empty() ? "" : " style='" + std::string(c.style) + "'";
+    // The attribute, whichever side of `style` it is on, never wins.
+    for (const std::string& attributes : {"fill='#c0c0c0'" + style, style + " fill='#c0c0c0'"}) {
+      const std::string file =
+          Svg(40, 20,
+              "<style>" + std::string(c.sheet) + "</style><rect class='a' width='4' height='4' " + attributes + "/>");
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
+        const Drawing drawing = Draw(file, 40, 20, 0, piece);
+        EXPECT_EQ(drawing.At(1, 1), c.gray) << c.sheet << " " << attributes;
+        const bool invalid =
+            c.sheet.contains("blurple") || c.style.contains("blurple") || c.style.ends_with("0 important");
+        EXPECT_EQ(drawing.report.leftOut, invalid ? Bits({SvgLeftOut::kBadValue}) : 0u) << c.sheet << " " << attributes;
+      }
+    }
+  }
+  // One property's importance is not another's.
+  const Drawing other = DrawBody(
+      "<style>.a{fill:#808080;fill-opacity:1 !important}</style>"
+      "<rect class='a' width='4' height='4' style='fill:#404040;fill-opacity:0'/>");
+  EXPECT_EQ(other.At(1, 1), 0x40);
+  // `marker` stands for three properties, and each keeps its own.
+  const Drawing marker = DrawBody(
+      "<path d='M0 0h4v4z' style='marker-start:none !important;marker:url(#m);marker-mid:none;marker-end:none'/>");
+  EXPECT_EQ(marker.report.leftOut, 0u);
+  // A stop.
+  const Drawing stop = DrawBody(
+      "<style>stop{stop-color:#808080 !important}</style><linearGradient id='g'><stop style='stop-color:#404040'/>"
+      "</linearGradient><rect width='4' height='4' fill='url(#g)'/>");
+  EXPECT_EQ(stop.At(1, 1), 0x80);
+  // In an attribute it is not part of a valid value (SVG 2, section 6.6).
+  const Drawing attribute = DrawBody("<g fill='#808080'><rect width='4' height='4' fill='#404040 !important'/></g>");
+  EXPECT_EQ(attribute.At(1, 1), 0x80);
+  EXPECT_EQ(attribute.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+}
+
+TEST(SvgRender, IgnoresAClassThatItHasOnlyPartOf) {
+  const std::string_view sheet = "<style>.st1{fill:#808080}.st12{fill:#404040}.first{stroke:none}</style>";
+  const auto drawn = [&sheet](const std::string& classes) {
+    const std::string file = Svg(40, 20, std::string(sheet) + "<rect width='4' height='4' class='" + classes + "'/>");
+    const Drawing whole = Draw(file, 40, 20);
+    const Drawing pieces = Draw(file, 40, 20, 0, 1);
+    EXPECT_EQ(whole.gray, pieces.gray) << classes;
+    EXPECT_EQ(whole.report.leftOut, pieces.report.leftOut) << classes;
+    return whole;
+  };
+  // What there is room for ends after `st1`, in the middle of `st12`.
+  const std::string sixty(SvgRenderer::kLongestClasses - 4, 'x');
+  const Drawing cut = drawn(sixty + " st12");
+  EXPECT_EQ(cut.At(1, 1), kBlack);
+  EXPECT_EQ(cut.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  // The names before it still count.
+  const Drawing before = drawn("st1 " + std::string(SvgRenderer::kLongestClasses - 8, 'x') + " st12");
+  EXPECT_EQ(before.At(1, 1), 0x80);
+  EXPECT_EQ(before.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  // A name that ends exactly where the room does is whole, whatever follows.
+  for (const std::string_view after : {"", " ", " \n\t "}) {
+    const Drawing exact = drawn(sixty + " st1" + std::string(after));
+    EXPECT_EQ(exact.At(1, 1), 0x80) << after;
+    EXPECT_EQ(exact.report.leftOut, 0u) << after;
+  }
+  const Drawing more = drawn(sixty + " st1  st12");
+  EXPECT_EQ(more.At(1, 1), 0x80);
+  EXPECT_EQ(more.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  // One name longer than the room.
+  const Drawing one = drawn("st1" + std::string(SvgRenderer::kLongestClasses, 'x'));
+  EXPECT_EQ(one.At(1, 1), kBlack);
+  EXPECT_EQ(one.report.leftOut, Bits({SvgLeftOut::kBadValue}));
+  // With no rule there is nothing for a class to select.
+  EXPECT_EQ(DrawBody("<rect width='4' height='4' class='" + sixty + " st12'/>").report.leftOut, 0u);
+}
+
+TEST(SvgRender, ReportsAPropertyItDoesNotApplyWhereItWouldChangeTheDrawing) {
+  struct Case {
+    std::string_view body;
+    bool reported;
+  };
+  const std::array<Case, 44> cases = {{
+      // A transform in CSS, on a shape and on a group.
+      {.body = "<rect width='4' height='4' style='transform:translate(20px,0)'/>", .reported = true},
+      {.body = "<g style='transform:scale(2)'><rect width='4' height='4'/></g>", .reported = true},
+      {.body = "<style>rect{transform:scale(2)}</style><rect width='4' height='4'/>", .reported = true},
+      {.body = "<style>.b{transform:scale(2)}</style><rect width='4' height='4'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='transform:none'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='transform:scale(2);transform:initial'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='transform:scale(2);transform:revert-layer'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='transform:revert'/>", .reported = false},
+      // `none` in CSS cancels the attribute, which the renderer applies.
+      {.body = "<rect width='4' height='4' transform='scale(1 1)' style='transform:none'/>", .reported = false},
+      {.body = "<rect width='2' height='2' transform='scale(2)' style='transform:none'/>", .reported = true},
+      {.body = "<rect width='2' height='2' style='transform:none' transform='scale(2)'/>", .reported = true},
+      {.body = "<style>rect{transform:none}</style><rect width='2' height='2' transform='scale(2)'/>",
+       .reported = true},
+      // A position or a size in CSS, on the elements that have that property.
+      {.body = "<rect width='4' height='4' style='x:20px'/>", .reported = true},
+      {.body = "<rect width='4' height='4' style='RX:2px'/>", .reported = true},
+      {.body = "<rect width='4' height='4' style='width:9px;'/>", .reported = true},
+      {.body = "<style>rect{height:9px !important}</style><rect width='4' height='4'/>", .reported = true},
+      {.body = "<style>.b{y:3}.c,rect{fill:#000;y:3}</style><rect width='4' height='4'/>", .reported = true},
+      {.body = "<style>.b{y:3}circle{r:9}</style><rect width='4' height='4'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='cx:20px;r:4px;x1:3px;d:none'/>", .reported = false},
+      {.body = "<g style='x:20px;width:9px;r:4px'><rect width='4' height='4'/></g>", .reported = false},
+      {.body = "<rect width='4' height='4'/><circle style='r:0'/>", .reported = true},
+      {.body = "<rect width='4' height='4'/><circle style='cy:0'/>", .reported = true},
+      {.body = "<rect width='4' height='4'/><circle style='ry:0;height:9px'/>", .reported = false},
+      {.body = "<rect width='4' height='4'/><ellipse style='ry:0'/>", .reported = true},
+      {.body = "<rect width='4' height='4'/><ellipse style='r:0'/>", .reported = false},
+      // `use` and a nested `svg` have a position in CSS and no size.
+      {.body = "<svg style='x:5px'><rect width='4' height='4'/></svg>", .reported = true},
+      {.body = "<svg style='width:5px;height:5px'><rect width='4' height='4'/></svg>", .reported = false},
+      {.body = "<defs><rect id='r' width='4' height='4'/></defs><use href='#r' style='y:5px'/>", .reported = true},
+      {.body = "<defs><rect id='r' width='4' height='4'/></defs><use href='#r' style='width:5px'/>", .reported = false},
+      // A stroke that keeps its width whatever the transform.
+      {.body = "<rect width='4' height='4' vector-effect='non-scaling-stroke'/>", .reported = true},
+      {.body = "<rect width='4' height='4' style='vector-effect:non-scaling-stroke'/>", .reported = true},
+      {.body = "<style>rect{vector-effect:non-scaling-stroke}</style><rect width='4' height='4'/>", .reported = true},
+      {.body = "<rect width='4' height='4' vector-effect=' none '/>", .reported = false},
+      {.body = "<rect width='4' height='4' vector-effect='non-scaling-stroke' style='vector-effect:none'/>",
+       .reported = false},
+      {.body = "<rect width='4' height='4' vector-effect='inherit' style='vector-effect:revert'/>", .reported = false},
+      // An order of painting that puts the stroke first.
+      {.body = "<rect width='4' height='4' paint-order='stroke'/>", .reported = true},
+      {.body = "<rect width='4' height='4' style='paint-order:stroke fill markers'/>", .reported = true},
+      {.body = "<rect width='4' height='4' style='paint-order:markers  stroke'/>", .reported = true},
+      {.body = "<g paint-order='stroke'><rect width='4' height='4'/></g>", .reported = true},
+      {.body = "<rect width='4' height='4' paint-order='normal'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='paint-order:fill markers stroke'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='paint-order:markers fill stroke'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='paint-order:markers'/>", .reported = false},
+      {.body = "<rect width='4' height='4' style='paint-order:inherit'/>", .reported = false},
+  }};
+  for (const Case& c : cases) {
+    const Drawing drawing = DrawBody(c.body);
+    EXPECT_EQ(drawing.report.leftOut, c.reported ? Bits({SvgLeftOut::kProperty}) : 0u) << c.body;
+    // The renderer draws what it would have drawn without the property.
+    EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, kBlack)) << c.body;
+  }
+  // The drawing's own element: CSS can set its size, and its position means
+  // nothing.
+  const auto root = [](std::string_view style) {
+    return Draw("<svg width='40' height='20' style='" + std::string(style) + "'><rect width='4' height='4'/></svg>", 40,
+                20)
+        .report.leftOut;
+  };
+  EXPECT_EQ(root("width:20px"), Bits({SvgLeftOut::kProperty}));
+  EXPECT_EQ(root("x:20px;fill:#000"), 0u);
+}
+
+TEST(SvgRender, ATransformOfNoneMovesNothing) {
+  for (const std::string_view none : {"none", " none\n", "NONE"}) {
+    const std::string transform = "transform='" + std::string(none) + "'";
+    const Drawing shape = DrawBody(Joined({"<rect width='4' height='4' ", transform, "/>"}));
+    EXPECT_TRUE(shape.IsBox(0, 0, 4, 4, kBlack)) << none;
+    EXPECT_EQ(shape.report.leftOut, 0u) << none;
+    const Drawing group =
+        DrawBody(Joined({"<g transform='translate(5)'><g ", transform, "><rect width='4' height='4'/></g></g>"}));
+    EXPECT_TRUE(group.IsBox(5, 0, 9, 4, kBlack)) << none;
+    // It is not too late for one that moves nothing, once the renderer draws
+    // the shape's data as it arrives.
+    const std::string longData = "M0 0h4v4h-4z" + std::string(2 * SvgRenderer::kHeldPathData, ' ');
+    const Drawing late = DrawBody(Joined({"<path d='", longData, "' ", transform, "/>"}));
+    EXPECT_TRUE(late.IsBox(0, 0, 4, 4, kBlack)) << none;
+    EXPECT_EQ(late.report.leftOut, 0u) << none;
+  }
+  const Drawing gradient = DrawBody(
+      "<linearGradient id='g' gradientTransform='none'><stop stop-color='#808080'/></linearGradient>"
+      "<rect width='4' height='4' fill='url(#g)'/>");
+  EXPECT_TRUE(gradient.IsBox(0, 0, 4, 4, 0x80));
+  EXPECT_EQ(gradient.report.leftOut, 0u);
+}
+
 TEST(SvgRender, StylesWhatFollowsASheetAndReportsALateSheet) {
   const Drawing drawing = DrawBody(
       "<rect width='2' height='2' class='a'/><style>.a{fill:#808080}</style>"
@@ -2277,52 +2559,51 @@ TEST(SvgRender, KeepsASheetInTheMemoryForDefinitionsAndReportsWhatDoesNotFit) {
   EXPECT_EQ(tooLong.report.leftOut, Bits({SvgLeftOut::kStyleSheet}));
 }
 
-TEST(SvgRender, KeepsASheetInDefsAndItsRulesInFileOrderInAnyPieces) {
-  // The renderer keeps a sheet inside `defs` as text, with the rest of what
-  // `defs` holds, and keeps each of its rules as a record in the same memory.
-  // It records a rule once it has kept the text up to the rule's end, and keeps
-  // the rest of the text after that. It does not wait until it has kept all of
-  // the piece of text that the rule ended in, which would happen sooner or
-  // later depending on how the file was cut up. The tests write the rule's end
-  // in four ways: as it is, after a semicolon, inside a CDATA section, and as a
-  // numeric character reference.
+TEST(SvgRender, KeepsTheTagsAndTheRulesOfASheetInDefsInFileOrderInAnyPieces) {
+  // The renderer keeps the tags inside `defs`, and each rule of a sheet there
+  // as a record in the same memory, but not the sheet's text, which nothing
+  // reads again. What fits is the same however the file is cut up. The tests
+  // write the rule's end in four ways: as it is, after a semicolon, inside a
+  // CDATA section, and as a numeric character reference, which the renderer
+  // keeps with the tags.
   struct Written {
-    std::string_view asFarAsTheRulesEnd;
-    std::string_view rest;
+    std::string_view open;   // What the renderer keeps before the rule,
+    std::string_view rule;   // the rule's text,
+    std::string_view mark;   // what the renderer keeps of the rule's end,
+    std::string_view rest;   // text after the rule,
+    std::string_view close;  // and what the renderer keeps after that.
   };
+  const std::string_view more = "/* A good deal more, which sets nothing at all. */";
   const std::vector<Written> cases = {
-      {.asFarAsTheRulesEnd = "<style>.a{fill:#808080}",
-       .rest = "/* A good deal more, which sets nothing at all. */</style></defs>"},
-      {.asFarAsTheRulesEnd = "<style>.a{fill:#808080;}",
-       .rest = "/* A good deal more, which sets nothing at all. */</style></defs>"},
-      {.asFarAsTheRulesEnd = "<style><![CDATA[.a{fill:#808080}",
-       .rest = "/* A good deal more, which sets nothing at all. */]]></style></defs>"},
-      {.asFarAsTheRulesEnd = "<style>.a{fill:#808080&#125;",
-       .rest = "/* A good deal more, which sets nothing at all. */</style></defs>"},
+      {.open = "<style>", .rule = ".a{fill:#808080}", .mark = "", .rest = more, .close = "</style></defs>"},
+      {.open = "<style>", .rule = ".a{fill:#808080;}", .mark = "", .rest = more, .close = "</style></defs>"},
+      {.open = "<style><![CDATA[", .rule = ".a{fill:#808080}", .mark = "", .rest = more, .close = "]]></style></defs>"},
+      {.open = "<style>", .rule = ".a{fill:#808080", .mark = "&#125;", .rest = more, .close = "</style></defs>"},
   };
   // A record's eight bytes, and the rule's content: one selector and one
   // declaration.
   const std::size_t record = SvgRenderer::kBytesPerDefinition + 1 + 2 + 1 + 1 + 2 + 7;
   for (const Written& written : cases) {
-    const std::string body = "<defs>" + std::string(written.asFarAsTheRulesEnd) + std::string(written.rest) +
+    const std::string body = "<defs>" + std::string(written.open) + std::string(written.rule) +
+                             std::string(written.mark) + std::string(written.rest) + std::string(written.close) +
                              "<rect width='2' height='2' class='a'/>";
     const std::string file = Svg(40, 20, body);
-    const std::size_t asFar = written.asFarAsTheRulesEnd.size();
+    const std::size_t asFar = written.open.size() + written.mark.size();
     const Drawing roomy = Draw(file, 40, 20);
     ASSERT_EQ(roomy.report.rules, 1u) << body;
-    ASSERT_EQ(roomy.report.kept, asFar + written.rest.size()) << body;
+    ASSERT_EQ(roomy.report.kept, asFar + written.close.size()) << body;
     ASSERT_EQ(roomy.At(0, 0), 0x80) << body;
     for (const std::size_t piece :
          {SIZE_MAX, std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{7}, std::size_t{16}, std::size_t{64}}) {
-      // Room for the text up to the rule's end, for the rule, and for ten bytes
-      // of what follows: the renderer keeps the rule and those ten bytes.
+      // Room for the tags before the rule, for the rule, and for ten bytes of
+      // the tags that follow: the renderer keeps the rule and those ten bytes.
       const Drawing some = Draw(file, 40, 20, 0, piece, asFar + record + 10);
       EXPECT_EQ(some.report.rules, 1u) << body << " in pieces of " << piece;
       EXPECT_EQ(some.report.kept, asFar + 10) << body << " in pieces of " << piece;
       EXPECT_EQ(some.report.leftOut, Bits({SvgLeftOut::kNoRoom})) << body << " in pieces of " << piece;
       EXPECT_EQ(some.At(0, 0), 0x80) << body << " in pieces of " << piece;
       // One byte too little for the rule: the renderer keeps neither the rule
-      // nor anything after it, though it kept the text before it.
+      // nor anything after it, though it kept what came before it.
       const Drawing none = Draw(file, 40, 20, 0, piece, asFar + record - 1);
       EXPECT_EQ(none.report.rules, 0u) << body << " in pieces of " << piece;
       EXPECT_EQ(none.report.kept, asFar) << body << " in pieces of " << piece;
@@ -2330,18 +2611,63 @@ TEST(SvgRender, KeepsASheetInDefsAndItsRulesInFileOrderInAnyPieces) {
       EXPECT_EQ(none.At(0, 0), kBlack) << body << " in pieces of " << piece;
     }
   }
-  // The renderer keeps a sheet's text exactly as the file writes it, so it
-  // keeps a character written as an entity as the entity's letters. It reads an
-  // element with a sheet inside it again from what it kept, and draws it.
-  const std::string_view held =
-      "<g id='g'><style>.b{fill:#404040}/* &lt; */</style><rect width='2' height='2'/></g></defs>";
-  const std::string used = Svg(40, 20, "<defs>" + std::string(held) + "<use href='#g' x='4'/>");
-  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{3}, std::size_t{7}}) {
-    const Drawing drawing = Draw(used, 40, 20, 0, piece);
+}
+
+TEST(SvgRender, KeepsNeitherTextNorTheValuesOfWhatItNeverDraws) {
+  // A font inside a sheet, a picture and a drawing program's own notes, each
+  // far larger than the memory, before what the drawing uses. What the renderer
+  // keeps of them is their tags, with nothing between the quotation marks but
+  // an `id`. It still finds what comes after them, by its place in the file.
+  const std::string base64(40000, 'A');
+  const std::string font = "@font-face{font-family:x;src:url(data:font/woff2;base64," + base64 + ")}";
+  const std::string body =
+      "<defs>"
+      "<style type='text/css'>" +
+      font +
+      ".a{fill:#808080} /* &lt; */ .b{fill:#404040}</style>"
+      "<image id='i' xlink:href='data:image/png;base64," +
+      base64 +
+      "' width='9' height='9'/>"
+      "<metadata about='" +
+      base64 + "'>" + base64 +
+      "</metadata>"
+      "<font><glyph unicode='x' d='" +
+      base64 +
+      "'/></font>"
+      "<linearGradient id='g'><stop inkscape:label='" +
+      base64 +
+      "' stop-color='#c0c0c0'/></linearGradient>"
+      "<g id='s' class='a'>\n  <style>.c{fill:#fff}" +
+      base64 + "</style>\n  <title lang='" + base64 + "'>" + base64 +
+      "</title><rect id='r' width='4' height='4'/></g>"
+      "<symbol id='y' viewBox='0 0 2 2'><rect width='2' height='2' class='b'/></symbol>"
+      "</defs>"
+      "<use href='#s'/><use href='#r' x='6'/><use href='#y' x='12' width='4' height='4'/>"
+      "<rect x='18' width='4' height='4' fill='url(#g)'/>";
+  const std::string_view kept =
+      "<style type=''>&lt;</style><image id='i' xlink:href='' width='' height=''/>"
+      "<metadata about=''></metadata><font><glyph unicode='' d=''/></font>"
+      "<linearGradient id=''><stop inkscape:label='' stop-color=''/></linearGradient>"
+      "<g id='s' class='a'><style></style><title lang=''></title><rect id='r' width='4' height='4'/></g>"
+      "<symbol id='y' viewBox='0 0 2 2'><rect width='2' height='2' class='b'/></symbol></defs>";
+  const std::string file = Svg(40, 20, body);
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}, std::size_t{1000}}) {
+    const Drawing drawing = Draw(file, 40, 20, 0, piece, 1000);
     EXPECT_EQ(drawing.status, SvgStatus::kOk) << piece;
-    EXPECT_EQ(drawing.report.kept, held.size()) << piece;
-    EXPECT_TRUE(drawing.IsBox(4, 0, 6, 2, kBlack)) << piece;
+    // The sheet reader skips `@font-face`, and reports it.
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kStyleSheet})) << piece;
+    EXPECT_EQ(drawing.report.rules, 3u) << piece;
+    EXPECT_EQ(drawing.report.gradients, 1u) << piece;
+    EXPECT_EQ(drawing.report.kept, kept.size()) << piece;
+    EXPECT_EQ(drawing.At(1, 1), 0x80) << piece;
+    EXPECT_EQ(drawing.At(7, 1), kBlack) << piece;
+    EXPECT_EQ(drawing.At(13, 1), 0x40) << piece;
+    EXPECT_EQ(drawing.At(19, 1), 0xC0) << piece;
+    EXPECT_NEAR(drawing.Covered(), 16 * ((255 - 0x80) + 255 + (255 - 0x40) + (255 - 0xC0)) / 255.0, 0.01) << piece;
   }
+  // A picture that a `use` names is found, and reported as a picture.
+  EXPECT_EQ(DrawBody("<defs><image id='i' href='x.png'/></defs><use href='#i'/>").report.leftOut,
+            Bits({SvgLeftOut::kImage}));
 }
 
 TEST(SvgRender, ACallSearchesTheKeptRecordsThreeTimesForAUseAndTwiceForAShape) {
@@ -2956,6 +3282,56 @@ TEST(SvgRender, DrawsWhatComesBeforeAnError) {
   EXPECT_EQ(renderer.Status(), SvgStatus::kMalformed);
   EXPECT_EQ(renderer.Step("<rect/></svg>"), 13u);
   EXPECT_EQ(renderer.Finish(), SvgStatus::kMalformed);
+}
+
+TEST(SvgRender, DrawsTheLastWholeShapeOfAFileThatEndsAtItsTag) {
+  // The file ends with the last byte of a tag, while the renderer still has
+  // the shape's outline to read, its stroke to draw, or a used element to read
+  // again.
+  const std::string defs = "<svg width='40' height='20'><defs><g id='a'><path d='M10 0h4v4h-4z'/></g></defs>";
+  const std::string longData = "M10 0h4v4h-4z" + std::string(2 * SvgRenderer::kHeldPathData, ' ');
+  for (const std::string& last :
+       {std::string("<path d='M10 0h4v4h-4z'/>"), std::string("<path d='M10 2h4' stroke='#000' stroke-width='4'/>"),
+        std::string("<path d='M10 0h2v4h-2z' stroke='none'/><path d='M12 0h2v4h-2z'/>"),
+        std::string("<use href='#a'/>"), "<path d='" + longData + "'/>"}) {
+    for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
+      const Drawing drawing = Draw(defs + last, 40, 20, 0, piece);
+      EXPECT_EQ(drawing.status, SvgStatus::kTruncated) << last.substr(0, 60) << " in pieces of " << piece;
+      EXPECT_TRUE(drawing.IsBox(10, 0, 14, 4, kBlack)) << last.substr(0, 60) << " in pieces of " << piece;
+    }
+  }
+  // Each call still does no more than its bound: the last bytes of the file
+  // leave work for several calls, and none of them is given any bytes.
+  std::string file = "<svg width='40' height='20'><path d='";
+  for (int square = 0; square < 8; ++square) {
+    file += "M10 0h4v4h-4z";
+  }
+  file += "'/>";
+  std::vector<std::uint8_t> gray(std::size_t{40} * 20, kWhite);
+  std::vector<std::int16_t> cells(Filler::CellsFor(40, 20));
+  Filler filler;
+  ASSERT_TRUE(filler.Begin(gray, 40, 0, cells));
+  SvgRenderer renderer;
+  renderer.Begin(&filler, Pixels(40), Pixels(20));
+  EXPECT_FALSE(renderer.Pending());
+  for (std::string_view bytes = file; !bytes.empty();) {
+    bytes.remove_prefix(renderer.Step(bytes));
+  }
+  std::size_t calls = 0;
+  for (; renderer.Pending(); ++calls) {
+    const std::uint32_t before = renderer.Report().commands;
+    ASSERT_EQ(renderer.Step({}), 0u);
+    ASSERT_LE(renderer.Report().commands - before, SvgRenderer::kMostCommandsPerStep);
+    ASSERT_LT(calls, 100u);
+  }
+  EXPECT_GE(calls, 2u);
+  EXPECT_EQ(renderer.Report().shapes, 1u);
+  EXPECT_EQ(renderer.Finish(), SvgStatus::kTruncated);
+  EXPECT_FALSE(renderer.Pending());
+  // Nor is there anything to wait for once the file has failed.
+  renderer.Begin(&filler, Pixels(40), Pixels(20));
+  EXPECT_EQ(renderer.Step("<svg><<"), 7u);
+  EXPECT_FALSE(renderer.Pending());
 }
 
 // ---- How much one call does ----

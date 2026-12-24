@@ -988,6 +988,9 @@ def check_the_tool(tool: str, work: Path) -> None:
     result, _, _, pixels = draw(tool, work, square.replace("</svg>", "<g><rect x='20' width='5' height='5'/>"))
     expect(result.returncode == 1 and b"truncated" in result.stderr and gray_at(pixels, 30, 5, 3) == 128
            and gray_at(pixels, 30, 22, 2) == 0, f"a truncated file: {result.stderr!r}")
+    result, _, _, pixels = draw(tool, work, square.replace("</svg>", "<path d='M20 0h5v5h-5z'/>"))
+    expect(result.returncode == 1 and b"truncated" in result.stderr and gray_at(pixels, 30, 22, 2) == 0,
+           f"a file that ends right after a shape's tag: {result.stderr!r}")
     result, _, _, _ = draw(tool, work, "<svg width='0' height='5'/>")
     expect(result.returncode == 1 and b"no size" in result.stderr, f"a drawing of no size: {result.stderr!r}")
     result, _, _, _ = draw(tool, work, "<svg width='20000' height='5'/>")

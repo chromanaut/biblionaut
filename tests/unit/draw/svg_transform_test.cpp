@@ -111,6 +111,18 @@ TEST(SvgTransform, ReadsABlankTransformAsTheIdentity) {
   }
 }
 
+TEST(SvgTransform, ReadsNoneAsTheIdentity) {
+  for (const char* text : {"none", "NONE", "\t none\n"}) {
+    ExpectSix(Read(text), {1, 0, 0, 1, 0, 0}, text);
+  }
+  // Only alone.
+  for (const char* text : {"none scale(2)", "scale(2) none", "none()", "nonee", "non", "none none"}) {
+    Matrix matrix;
+    bool clamped = false;
+    EXPECT_FALSE(ParseSvgTransform(text, matrix, clamped)) << text;
+  }
+}
+
 TEST(SvgTransform, KeepsASmallFactorPreciseEnoughForAWideDrawing) {
   // A drawing 31,976 units wide, scaled down to 480 pixels: its far edge must
   // land within a fiftieth of a pixel.

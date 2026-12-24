@@ -234,11 +234,16 @@ It keeps none of the file from one strip to the next, and within a strip it keep
 - **What it draws**:
   - `svg`, `g`, `a` and `switch` are groups.
     Each has a `transform` and paint properties, which the elements inside inherit unless they set their own.
+    A `transform` of `none` moves nothing.
   - `path`, `rect` (with rounded corners), `circle`, `ellipse`, `polygon` and `polyline` are shapes.
     The renderer fills them as `fill`, `fill-rule`, `fill-opacity` and `opacity` specify, each written as an attribute, in a `style` attribute, or in a rule of the drawing's style sheet.
   - A rule overrides an attribute, and `style` overrides a rule.
     Between rules, a class selector overrides an element name, and a later rule overrides an earlier one.
-    A declaration in `style` whose value is not valid overrides nothing: the renderer reports the value, and the attribute or the rule that sets the same property applies.
+    A declaration with `!important`, in a rule or in `style`, overrides every declaration without it.
+    Between two that have it, the same order applies: `style` overrides a rule, and a class selector overrides an element name.
+    SVG 2 (section 6.6) allows `!important` only in a declaration, so it makes the value of an attribute such as `fill` invalid.
+    A declaration in `style` or in a rule whose value is not valid overrides nothing: whatever else sets the same property applies, such as an earlier color that the sheet gives for programs that do not know a newer one.
+    The renderer reports the value, for a rule once it draws an element that the rule selects.
     The exception is a `stroke-dasharray` that the renderer cannot read, which makes the stroke solid.
     `revert` stands for the value a property has where the drawing styles nothing: its parent's value for a property that SVG inherits, and its initial value for any other.
     In a `style` attribute, `revert-layer` undoes earlier declarations of the same property in that attribute and leaves the rule or the presentation attribute in effect.
@@ -248,6 +253,8 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     The reader never joins parts of a name, `<!--` or `-->` across a comment.
     Within a string it keeps comment markers, semicolons and parentheses as written.
     An attribute's own name is XML's, which distinguishes the cases.
+  - A rule selects by the first 64 bytes of an element's `class`.
+    The renderer ignores a name that ends beyond them, and reports it in a file with a style sheet.
   - A style sheet applies to what comes after it in the file.
     The renderer reads the file once per strip and reports a sheet that comes after a shape or could style a gradient stop it already read.
     Among such rules it counts one that sets `color`, once a stop it has read uses `currentColor`.
@@ -276,9 +283,11 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The symbol instance always has `display:inline`, whatever the file specifies for the `symbol`.
   A formula uses definitions this way: it holds the outline of each glyph once in `defs`, and a `use` wherever the glyph appears.
   The renderer must keep a definition until it is used, and that is the only memory here whose size the file determines, so the caller provides that memory (`KeepDefinitionsIn()`).
-  The renderer copies what `defs` holds into it as the bytes go by, exactly as written, with eight extra bytes for each element that has an `id`.
+  The renderer copies the tags inside `defs` into it as the bytes go by, exactly as written, with eight extra bytes for each element that has an `id`.
+  It copies neither the text between the tags nor, for an element that it never draws, the value of any attribute but the `id`.
+  So a font inside a style sheet, an `image` or a drawing program's `metadata` takes none of the room that the rest needs, however long it is.
+  The renderer keeps each rule of a style sheet, inside `defs` or not, as a record in the same memory.
   The renderer fills that memory in the order of the file, so what fits does not depend on how the file is divided into pieces.
-  The renderer keeps a style sheet rule inside `defs` in the same memory: it records the rule once it has copied the sheet's text up to the rule's end, and copies the rest of the text after that.
   For a `use`, the renderer reads the element again from the copy, with a separate tag reader, as if the element stood where the `use` does.
   The drawings in books keep less than 24 KB of definitions.
   What they read again for a strip is far less than the limit of a megabyte (below).
@@ -298,6 +307,9 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   In SVG a shape's bounding box encloses the shape itself; here it encloses the outline's points and its curves' control points, so it can be a little larger where a curve does not reach its control points.
   A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
 - **What it leaves out**, each of which the report lists (`SvgReport`): text, images, radial gradients and patterns (and a stroke painted with any gradient), style sheet content that the sheet reader does not support, clip paths, masks, filters and markers.
+  CSS can also set what the renderer reads only from attributes: a `transform`, and the position and the size of an element that has them as properties (`x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy` and `r`).
+  The renderer does not apply those where `style` or a rule sets them, nor a `vector-effect`, nor a `paint-order` that puts the stroke before the fill, and reports each as an unsupported style property (`SvgLeftOut::kProperty`).
+  It reports none of them where the value changes nothing, such as `vector-effect: none`, which drawing programs often write.
   The renderer draws three things approximately.
   The renderer applies `opacity` on a group or a `use` to each shape inside it separately, which produces a different result where the shapes overlap.
   It draws every child of a `switch`, not only the first that suits, and reports that it did (`SvgLeftOut::kSwitch`).
@@ -317,7 +329,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,624 bytes on the device.
+- **Memory**: the renderer is 8,640 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
   - A twelfth is the stroking: the stroker and the flattener it draws through.
@@ -326,7 +338,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 43 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
+- **Flash**: as compiled for the device, the renderer is 44 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
   The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
@@ -347,8 +359,11 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, once to style a gradient's stop, twice to style an element and find the gradient it is filled with, and a third time, for a `use`, to find the element it refers to.
   The call that begins to draw path data too long to hold searches once, to style the shape, and then returns.
   It parses a piece of a style sheet's text in the call that the piece arrives in.
+- **The end of the file**: a call can leave work for the next one: the rest of an outline, a stroke, or an element that a `use` draws again.
+  A file that is cut off right after a shape's tag ends with such work left.
+  So before `Finish()` the caller calls `Step()` with no bytes for as long as `Pending()` returns true.
 - **Bad input**: the renderer does not trust the file.
-  Whatever its bytes, rendering ends in a status (`ok`, `not svg`, `malformed`, `truncated`), and the renderer has drawn everything before an error.
+  Whatever its bytes, rendering ends in a status (`ok`, `not svg`, `malformed`, `truncated`), and the renderer has drawn everything before an error, and every whole shape of a file that is cut off.
   The renderer skips groups nested deeper than 32, with their contents, and reports them.
 
 `bn-svg draw` renders a file into a picture, in strips of the number of rows given, and prints what that cost and what it left out:
@@ -484,6 +499,7 @@ They pass the tag reader 20,000 files and the renderer 6,000, made of randomly c
 They compare each used element with the same element written where it is used, and require the two to match byte for byte.
 They shrink the memory for definitions to one byte less than a file needs, and further.
 With a style sheet inside `defs`, they shrink it to where one of the sheet's rules just fits and to one byte less, with the file passed in pieces of seven different sizes, and require the same result each time.
+They put a font, a picture and notes of 40,000 bytes each in `defs`, with 1,000 bytes of memory, and require everything after them to be drawn.
 And they check that the renderer stops a five-kilobyte file that demands tens of megabytes of re-reading at the limit.
 
 An end-to-end test (`tests/e2e/svg_draw.py`) generates random drawings and writes each out as a file in one of the many forms SVG allows.
@@ -518,7 +534,7 @@ The book viewer makes a page's drawings with it ([Page pictures](page-pictures.m
 - **A file with an error** comes out as far as the renderer drew it, and a file that is not an SVG comes out with no row.
 - **Memory**: the caller supplies 32 KB for what the drawing defines (24 KB), the band number of each chunk (4 KB) and a batch of lines waiting to be recorded (4 KB), `RowBytesFor()` for each band's chunk in progress, a buffer to read the file into, and the ditherer's rows.
   It also supplies the memory for a band's cells, which the maker uses only after the file's end, so an inflater's window can serve for it.
-  The maker occupies 13,056 bytes on the device, including the renderer and the state needed to resume an outline.
+  The maker occupies 13,072 bytes on the device, including the renderer and the state needed to resume an outline.
   Its own code and constants occupy 3.5 KB of flash.
 - **Work per call** is limited even for a single path command that draws thousands of dashes.
   A step reads the file once, advances the renderer, replays at most one chunk or dithers and outputs one row.

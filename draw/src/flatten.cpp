@@ -400,7 +400,10 @@ bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
 // ellipse, the shorter arc lies no further from the straight line than twice
 // (half / smaller radius) squared times the larger radius. If that distance
 // times the matrix's largest scale is at most half the tolerance, the arc is
-// within the tolerance of the line in pixels, and the line is enough.
+// within the tolerance of the line in pixels, and the line is enough. Both
+// divisions round up, so the distance computed here is never less than the real
+// one: the square of a small ratio, multiplied by a long radius, can be many
+// pixels.
 bool PathFlattener::NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixed radiusY) const noexcept {
   const std::int64_t half = std::max(Size(halfX), Size(halfY));
   const std::int64_t smaller = std::min(radiusX, radiusY);
@@ -408,10 +411,17 @@ bool PathFlattener::NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixe
   if (half >= smaller) {
     return false;
   }
-  const std::int64_t ratio = (half * kCoefficientOne) / smaller;
-  const std::int64_t bulge = ShiftDown(ShiftDown(ratio * ratio, kCoefficientBits) * larger, kCoefficientBits);
-  const std::int64_t pixels = ShiftDown(bulge * 2 * largestScale_, kCoefficientBits);
-  return pixels <= tolerance_ / 2;
+  const auto ratio = static_cast<std::uint64_t>(((half * kCoefficientOne) + smaller - 1) / smaller);
+  const auto reach =
+      static_cast<std::uint64_t>(ShiftDown((larger * largestScale_) + kCoefficientOne - 1, kCoefficientBits));
+  // Compares 2 * ratio^2 * reach with half the tolerance, where the ratio is in
+  // units of 1 / kCoefficientOne. The product of the three could overflow, so
+  // the code divides by one of them instead. A tolerance above kMostTolerance,
+  // wider than any picture, counts as kMostTolerance.
+  constexpr Fixed kMostTolerance = 8192 * kFixedOne;
+  constexpr unsigned kShift = (2 * kCoefficientBits) - 2;
+  const std::uint64_t most = static_cast<std::uint64_t>(std::min(tolerance_, kMostTolerance)) << kShift;
+  return reach == 0 || ratio * ratio <= most / reach;
 }
 
 // ArcTo() computes the arc on the circle of radius one that the ellipse is

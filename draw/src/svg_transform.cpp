@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 
+#include "core/text.h"
 #include "draw/svg_number.h"
 
 namespace bn::draw {
@@ -86,6 +87,10 @@ bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped)
 }  // namespace
 
 bool ParseSvgTransform(std::string_view text, Matrix& matrix, bool& clamped) noexcept {
+  if (core::SameButForCase(core::TrimAsciiSpace(text), "none")) {
+    matrix = Matrix();
+    return true;
+  }
   Matrix all;
   bool held = false;
   std::size_t at = 0;

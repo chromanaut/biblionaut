@@ -15,7 +15,8 @@ namespace bn::draw {
 //
 // Returns false if the text is not such a list, and leaves `matrix`
 // unchanged: SVG does not draw an element at all if its transform cannot be
-// parsed. An empty list is a valid list, and changes nothing.
+// parsed. An empty list is a valid list, and changes nothing. So does "none",
+// in letters of either case, in place of the list.
 //
 // Sets `clamped` if a number was too large to hold, or the product of the
 // matrices was, and the value was clamped to the largest that fits.

@@ -192,7 +192,9 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
   for (std::size_t at = 0; at < file.size() && !reading.leftOff;) {
     std::string_view bytes = file.substr(at, piece);
     at += bytes.size();
-    while (!bytes.empty() && !reading.leftOff) {
+    // At the end of the file, until the renderer has done what its last bytes
+    // left to do.
+    while ((!bytes.empty() || (at == file.size() && renderer.Pending())) && !reading.leftOff) {
       const SvgReport before = renderer.Report();
       const std::uint32_t cellsBefore = filler == nullptr ? 0 : filler->CellsTouched();
       const std::uint32_t visitedBefore = filler == nullptr ? 0 : filler->PixelsVisited();
@@ -394,7 +396,7 @@ std::vector<std::uint8_t> Spooled(std::string_view file, PictureSize page, unsig
   renderer.Begin(&writer, static_cast<Fixed>(page.width * kFixedOne), static_cast<Fixed>(page.height * kFixedOne),
                  tolerance);
   std::string_view bytes = file;
-  while (!bytes.empty()) {
+  while (!bytes.empty() || renderer.Pending()) {
     bytes.remove_prefix(renderer.Step(bytes));
   }
   static_cast<void>(renderer.Finish());

@@ -3,6 +3,8 @@
 `reader::BookInput` (`reader/book_input.h`) tracks gestures on reading pages and menus and queues up to sixteen presses, taps or swipes in arrival order.
 The [book viewer](book-viewer.md) decides when to take them and which page a press requests.
 The [menu](book-menu.md) interprets a touch using the controls it has shown.
+The [library](screens.md#the-library) has a `BookInput` of its own, in which its presses, taps and swipes wait for the panel.
+It has no page to turn, so it uses neither `FollowEdge()` nor the taps of a reading page.
 
 ## Following a finger
 
@@ -39,4 +41,4 @@ Clearing queued presses after a panel failure leaves a finger already on the edg
 ## Tests
 
 `tests/unit/reader/book_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift and a finger still down during a panel failure.
-The viewer and shell tests check the resulting page, menu and library actions.
+The viewer, library and shell tests check the resulting page, menu and library actions.

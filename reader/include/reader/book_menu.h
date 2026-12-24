@@ -19,6 +19,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/menu_session.h"
 #include "reader/row_spots.h"
 #include "reader/screen_text.h"
 
@@ -155,30 +156,27 @@ class BookMenu final : private MenuSource {
   void Open() noexcept;
   // Closes the list that the menu shows. ClosePage() also closes its page of
   // controls.
-  void Close() noexcept { menu_.Close(); }
+  void Close() noexcept { session_.TheMenu().Close(); }
   void ClosePage() noexcept { page_ = Page::kNone; }
-  bool IsOpen() const noexcept { return menu_.IsOpen(); }
+  bool IsOpen() const noexcept { return TheMenu().IsOpen(); }
   MenuGestures Gestures() const noexcept {
     if (!IsOpen()) {
       return {};
     }
-    return page_ == Page::kNone ? spots_.Gestures() : MenuGestures{.leftEdge = pageSpots_.back};
+    return page_ == Page::kNone ? session_.Gestures() : MenuGestures{.leftEdge = pageSpots_.back};
   }
 
   // Records that a finger has touched the panel: from then on the menu is
   // drawn for a touch screen, with Back in its title bar, and with no mark
   // until a button is pressed.
-  void NoteTouch() noexcept {
-    touched_ = true;
-    marked_ = false;
-  }
+  void NoteTouch() noexcept { static_cast<void>(session_.NoteTouch()); }
 
   // Whether the device has a row of four buttons below the page, which the menu
   // then labels. Without them, the select action changes the marked control of a
   // page: such a device may have no Left and Right to change it with.
-  void UseButtonRow(bool has) noexcept { buttonRow_ = has; }
-  bool Touched() const noexcept { return touched_; }
-  bool ButtonRow() const noexcept { return buttonRow_; }
+  void UseButtonRow(bool has) noexcept { session_.UseButtonRow(has); }
+  bool Touched() const noexcept { return session_.Frame().touch; }
+  bool ButtonRow() const noexcept { return session_.Frame().hints; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on
   // what Draw() last drew, or a swipe on a long list. On a page of
@@ -225,14 +223,14 @@ class BookMenu final : private MenuSource {
   // The menu; and of the list or the page of controls that it shows: its title,
   // how many items or rows it has, each one's text, and which is marked. Call
   // the last five only while the menu is open.
-  const Menu& TheMenu() const noexcept { return menu_; }
+  const Menu& TheMenu() const noexcept { return session_.TheMenu(); }
   std::string ShownTitle() const;
   std::size_t ShownCount() const;
   MenuText ShownText(std::size_t index) const;
   std::string ShownLabel(std::size_t index) const { return ShownText(index).label; }
-  std::size_t ShownMark() const noexcept { return page_ == Page::kNone ? menu_.Mark() : controlPage_.Mark(); }
+  std::size_t ShownMark() const noexcept { return page_ == Page::kNone ? TheMenu().Mark() : controlPage_.Mark(); }
   // Where Draw() last drew a list's parts, and a page's.
-  const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
+  const MenuDrawer::Spots& Spots() const noexcept { return session_.Spots(); }
   const RowSpots& PageSpots() const noexcept { return pageSpots_; }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position and warmth while it shows the light's.
@@ -249,6 +247,10 @@ class BookMenu final : private MenuSource {
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
+  // Only the top list has rows with a second line. The contents can have
+  // thousands of rows, which the menu then divides into pages without a visit
+  // to each.
+  bool MenuSingleLine(std::uint16_t list) const override { return list != kTop; }
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
@@ -258,9 +260,6 @@ class BookMenu final : private MenuSource {
   enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kToggleLight, kVibration, kBooks, kSleepNow };
   TopItem TopItemAt(std::size_t index) const noexcept;
 
-  // What a touch at `across` and `down`, in thousandths of the page, lands
-  // on in the list last drawn.
-  MenuTap TapAt(std::uint16_t across, std::uint16_t down) const noexcept;
   static const char* TapName(MenuTap::Kind kind) noexcept;
 
   // A page of controls in place of the menu's list, and the rows of the Text
@@ -292,18 +291,8 @@ class BookMenu final : private MenuSource {
   Owner& owner_;
   DeviceSettings& device_;
   core::TraceStream& stream_;
-  Menu menu_{*this};
-  // Whether a touch has come, after which Draw() draws for a touch screen;
-  // whether the device has a row of buttons to label; whether the marked item
-  // shows, which it does until a touch comes and again once a button is
-  // pressed; where Draw() drew the list's parts, which a touch in the menu
-  // lands on; and the size of the page it drew them in, in pixels.
-  bool touched_ = false;
-  bool buttonRow_ = false;
-  bool marked_ = true;
-  MenuDrawer::Spots spots_;
-  std::uint16_t pageWidth_ = 0;
-  std::uint16_t pageHeight_ = 0;
+  // The lists, how their page is used, and what a press or a touch does there.
+  MenuSession session_{*this};
   // The menu has changed since Draw().
   bool dirty_ = false;
   // Whether the top list has Contents, which Open() decides, so that the top

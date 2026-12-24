@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -12,11 +11,12 @@
 #include "core/input.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
-#include "reader/actions.h"
+#include "reader/book_input.h"
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/menu_session.h"
 #include "reader/row_spots.h"
 
 namespace bn::reader {
@@ -92,7 +92,7 @@ class LibraryScreen final {
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
   // Presses after a choice belong to the screen that it opens.
-  std::optional<core::InputEvent> NextInput() noexcept;
+  std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
   void Sleep() noexcept;
   bool Sleeping() const noexcept { return sleep_ != SleepStage::kAwake; }
   bool Resting() const noexcept { return sleep_ == SleepStage::kAsleep; }
@@ -108,8 +108,8 @@ class LibraryScreen final {
   // Whether the library ended on its note that it found no books, or no
   // card or folder to read.
   bool Empty() const noexcept { return empty_; }
-  const Menu& List() const noexcept { return menu_; }
-  const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
+  const Menu& List() const noexcept { return menu_.TheMenu(); }
+  const MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
   // How many times the library has listed the books folder since it entered.
   std::size_t Listings() const noexcept { return listings_; }
 
@@ -121,8 +121,7 @@ class LibraryScreen final {
   void Listed(core::StorageStatus status) noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;
-  MenuInput Pop() noexcept;
-  void Take(const MenuInput& input) noexcept;
+  void Take(const BookPress& press) noexcept;
   void PanelFailed() noexcept;
 
   Desk& desk_;
@@ -130,20 +129,15 @@ class LibraryScreen final {
   core::Clock& clock_;
   core::TraceStream& stream_;
   LibraryList list_;
-  Menu menu_{list_};
-  MenuDrawer::Frame frame_;
-  MenuDrawer::Spots spots_;
+  MenuSession menu_{list_};
+  BookInput input_;
   std::uint16_t margin_ = 0;
   core::StorageStatus status_ = core::StorageStatus::kOk;
-  MenuFinger finger_;
-  std::array<MenuInput, 16> waiting_{};
   core::InputEvent last_{};
   // Whether a book was chosen, and its name, which has room for the longest
   // name from the start, so that the library allocates it only once.
   bool chosen_ = false;
   std::string name_;
-  std::size_t first_ = 0;
-  std::size_t count_ = 0;
   // A listing is under way, and whether it is the first since the library
   // entered, which places the mark; when it began, and how many there have
   // been.

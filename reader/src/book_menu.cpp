@@ -26,6 +26,7 @@
 #include "reader/log_line.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/menu_session.h"
 #include "reader/reader_settings.h"
 
 namespace bn::reader {
@@ -142,9 +143,9 @@ std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
   lightLevel_ = device_.Level();
-  menu_.Open(kTop);
+  session_.TheMenu().Open(kTop);
   page_ = Page::kNone;
-  spots_ = {};
+  session_.ForgetDrawn();
 }
 
 BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
@@ -168,34 +169,20 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   if (page_ != Page::kNone) {
     // A touch from the presses that waited is a tap: the finger has lifted
     // since, and its moves are gone.
-    const core::InputEvent event = {.timeUs = press.press.atUs,
-                                    .button = press.press.button,
-                                    .kind = press.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
-                                    .across = press.across,
-                                    .down = press.down};
-    const ControlPage::Result result = PageEvent(event, press.action, true);
+    const ControlPage::Result result = PageEvent(EventOf(press), press.action, true);
     // A page of more than one control has a mark, which shows from now on.
-    const bool shown = !press.touch && !marked_ && controlPage_.Controls().size() > 1;
-    marked_ = marked_ || !press.touch;
+    const bool shown = !press.touch && session_.NotePress() && controlPage_.Controls().size() > 1;
     Apply();
     if (result == ControlPage::Result::kLeft) {
       page_ = Page::kNone;
     }
     return result != ControlPage::Result::kNothing || shown ? Took::kChanged : Took::kNothing;
   }
-  Menu::Result result = Menu::Result::kNothing;
   if (press.touch) {
-    const MenuTap tap = press.swipe == Swipe::kNone ? TapAt(press.across, press.down) : spots_.ForSwipe(press.swipe);
+    const MenuTap tap = session_.TapOf(press);
     LogTouch(stream_, press, "in the menu", TapName(tap.kind), tap.kind == MenuTap::Kind::kItem ? tap.index + 1 : 0);
-    result = menu_.Tap(tap);
-  } else {
-    result = menu_.Act(press.action);
-    if (!marked_ && result == Menu::Result::kNothing) {
-      result = Menu::Result::kMoved;  // The mark shows from now on.
-    }
-    marked_ = true;
   }
-  switch (result) {
+  switch (session_.Take(press)) {
     case Menu::Result::kNothing:
       break;
     case Menu::Result::kMoved:
@@ -213,15 +200,13 @@ void BookMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin,
                     const ScreenText::PageSetter& page) noexcept {
   Apply();
   SyncLight();
-  pageWidth_ = panel.PageWidth();
-  pageHeight_ = panel.PageHeight();
   dirty_ = false;
-  MenuDrawer::Frame frame{.touch = touched_, .hints = buttonRow_, .mark = marked_};
   if (page_ == Page::kNone) {
-    spots_ = drawer.Draw(menu_, panel, margin, frame);
-    menu_.UseRoom(spots_.room);
+    session_.Draw(drawer, panel, margin);
     return;
   }
+  session_.UsePage(panel);
+  MenuDrawer::Frame frame = session_.Frame();
   std::array<MenuText, kTextRows> texts;
   std::array<MenuDrawer::Row, kTextRows> rows;
   const std::size_t count = ShownCount();
@@ -275,11 +260,11 @@ void BookMenu::LogShown() noexcept {
       break;
   }
   line.Text("book: menu: ")
-      .Text(MenuTitle(menu_.List()))
+      .Text(MenuTitle(TheMenu().List()))
       .Text(", ")
-      .Count(MenuCount(menu_.List()), " item", " items")
+      .Count(MenuCount(TheMenu().List()), " item", " items")
       .Text(", the mark on ")
-      .Number(menu_.Mark() + 1);
+      .Number(TheMenu().Mark() + 1);
   stream_.SendText(line.View());
 }
 
@@ -292,11 +277,11 @@ std::string BookMenu::ShownTitle() const {
     case Page::kNone:
       break;
   }
-  return MenuTitle(menu_.List());
+  return MenuTitle(TheMenu().List());
 }
 
 std::size_t BookMenu::ShownCount() const {
-  return page_ == Page::kNone ? MenuCount(menu_.List()) : controlPage_.Controls().size();
+  return page_ == Page::kNone ? MenuCount(TheMenu().List()) : controlPage_.Controls().size();
 }
 
 MenuText BookMenu::ShownText(std::size_t index) const {
@@ -325,7 +310,7 @@ MenuText BookMenu::ShownText(std::size_t index) const {
     case Page::kNone:
       break;
   }
-  return MenuTextAt(menu_.List(), index);
+  return MenuTextAt(TheMenu().List(), index);
 }
 
 const char* BookMenu::TapName(MenuTap::Kind kind) noexcept {
@@ -342,11 +327,6 @@ const char* BookMenu::TapName(MenuTap::Kind kind) noexcept {
       return "next items";
   }
   return "?";
-}
-
-MenuTap BookMenu::TapAt(std::uint16_t across, std::uint16_t down) const noexcept {
-  constexpr std::int32_t kWhole = 1000;
-  return spots_.At(across * std::int32_t{pageWidth_} / kWhole, down * std::int32_t{pageHeight_} / kWhole);
 }
 
 std::string BookMenu::MenuTitle(std::uint16_t list) const {
@@ -537,7 +517,7 @@ BookMenu::TopItem BookMenu::TopItemAt(std::size_t index) const noexcept {
 
 void BookMenu::OpenPage(Page page, std::size_t count) noexcept {
   controlPage_ = ControlPage(std::span(controls_).first(count),
-                             buttonRow_ ? ControlPage::Select::kNext : ControlPage::Select::kChange);
+                             ButtonRow() ? ControlPage::Select::kNext : ControlPage::Select::kChange);
   page_ = page;
   pageShown_ = false;
   pageHeldChange_ = false;
@@ -560,7 +540,7 @@ void BookMenu::ReadText() noexcept {
 }
 
 void BookMenu::SyncLight() noexcept {
-  if (!device_.HasLight() || (page_ != Page::kLight && (page_ != Page::kNone || menu_.List() != kTop))) {
+  if (!device_.HasLight() || (page_ != Page::kLight && (page_ != Page::kNone || TheMenu().List() != kTop))) {
     return;
   }
   const auto level = device_.Level();
@@ -632,9 +612,7 @@ ControlPage::Result BookMenu::PageEvent(const core::InputEvent& event, Action ac
   const bool byFinger = core::IsFinger(event.kind);
   const bool dragging = byFinger && event.kind != core::InputEventKind::kTouch;
   if (byFinger) {
-    constexpr std::int32_t kWhole = 1000;
-    const std::int32_t x = event.across * std::int32_t{pageWidth_} / kWhole;
-    const std::int32_t y = event.down * std::int32_t{pageHeight_} / kWhole;
+    const auto [x, y] = session_.PixelAt(event.across, event.down);
     result = controlPage_.Finger(event, x, y, pageSpots_);
     if (tap && event.kind == core::InputEventKind::kTouch && controlPage_.Held()) {
       // A lift where the finger landed changes nothing more.
@@ -690,11 +668,12 @@ void BookMenu::TakeEvent(const core::InputEvent& event) noexcept {
   // button's press shows; and the title bar has Back once a finger has come.
   const bool marks = controlPage_.Controls().size() > 1;
   if (core::IsFinger(event.kind)) {
-    pageHeldChange_ = pageHeldChange_ || !touched_ || (marks && marked_);
-    NoteTouch();
+    const bool first = !Touched();
+    const bool markGone = session_.NoteTouch();
+    pageHeldChange_ = pageHeldChange_ || first || (marks && markGone);
   } else if (action != Action::kNone) {
-    pageHeldChange_ = pageHeldChange_ || (marks && !marked_);
-    marked_ = true;
+    const bool markCame = session_.NotePress();
+    pageHeldChange_ = pageHeldChange_ || (marks && markCame);
   }
   const ControlPage::Result result = PageEvent(event, action, false);
   if (result == ControlPage::Result::kLeft) {

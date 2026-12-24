@@ -39,6 +39,7 @@ add_library(bn_reader STATIC
   src/library_screen.cpp
   src/menu.cpp
   src/menu_drawer.cpp
+  src/menu_session.cpp
   src/page_count.cpp
   src/page_index.cpp
   src/page_drawer.cpp

@@ -15,6 +15,7 @@
 #include "reader/book_menu.h"
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
+#include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "viewer_fixture.h"
 
@@ -98,6 +99,19 @@ std::vector<std::string> Labels(const std::vector<std::string>& names, std::size
   return labels;
 }
 
+// How many lines of black ink run across the whole page: the line under the
+// title and, where a row is marked, the top and the bottom of its outline.
+std::size_t WideLines(const Library& library) {
+  std::size_t wide = 0;
+  for (const bn::reader::GlyphPanel::Placed& placed : library.desk.panel.Glyphs()) {
+    if (placed.kind == bn::reader::GlyphPanel::Placed::Kind::kInk && placed.ink == 3 && placed.x == 0 &&
+        placed.width == library.desk.panel.PageWidth()) {
+      ++wide;
+    }
+  }
+  return wide;
+}
+
 TEST(LibraryScreen, QueuesPressesDuringRefreshAndReturnsTheChosenBook) {
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
@@ -161,6 +175,83 @@ TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
   EXPECT_FALSE(library.screen.Chosen());
+}
+
+TEST(LibraryScreen, HidesTheMarkAtATouchAndShowsItAtAPressEvenWhereNeitherDoesAnythingElse) {
+  using Op = bn::test::FakeDisplay::Op;
+  Library library;
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, false, false);
+  library.Settle();
+  const auto& display = library.device.display;
+  EXPECT_EQ(WideLines(library), 3U);
+  EXPECT_EQ(display.Count(Op::kRefresh), 1U);
+
+  // The title bar has nothing for a finger to choose without an open book.
+  const auto touchTheTitle = [&library] {
+    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 900, .down = 5});
+    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 900, .down = 5});
+    library.Settle();
+  };
+  touchTheTitle();
+  EXPECT_EQ(WideLines(library), 1U);
+  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
+  touchTheTitle();
+  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
+
+  // Nor has Back anywhere to go.
+  library.Press(Button::kBack);
+  library.Settle();
+  EXPECT_EQ(WideLines(library), 3U);
+  EXPECT_EQ(display.Count(Op::kRefresh), 3U);
+  library.Press(Button::kBack);
+  library.Settle();
+  EXPECT_EQ(display.Count(Op::kRefresh), 3U);
+  EXPECT_FALSE(library.screen.Done());
+}
+
+TEST(LibraryScreen, KeepsTheOldestPressesWhenMoreComeThanItKeeps) {
+  Library library;
+  const auto names = library.PutMany(60);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, false, true);
+  for (int press = 0; press < 20; ++press) {
+    library.Press(press < 16 ? Button::kDown : Button::kUp);
+  }
+  library.Settle();
+  EXPECT_EQ(library.screen.List().Mark(), 16U);
+}
+
+TEST(LibraryScreen, HandsOnThePressesAfterAChoiceAndNoSwipe) {
+  using enum InputEventKind;
+  Library library;
+  library.PutMany(60);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
+  library.screen.Enter(true, 8, true, false);
+  library.Settle();
+  library.screen.OnInput({.timeUs = 10, .button = Button::kBack, .kind = kPress});
+  library.screen.OnInput({.timeUs = 20, .kind = kTouch, .across = 500, .down = 600});
+  library.screen.OnInput({.timeUs = 21, .kind = kTouchLift, .across = 500, .down = 300});
+  library.screen.OnInput({.timeUs = 30, .kind = kTouch, .across = 700, .down = 800});
+  library.screen.OnInput({.timeUs = 31, .kind = kTouchLift, .across = 700, .down = 800});
+  library.screen.OnInput({.timeUs = 40, .button = Button::kDown, .kind = kPress});
+  library.Settle();
+  ASSERT_TRUE(library.screen.Done());
+  EXPECT_FALSE(library.screen.Chosen());
+  EXPECT_EQ(library.screen.LastInput().timeUs, 10U);
+  EXPECT_EQ(library.screen.LastInput().button, Button::kBack);
+  EXPECT_EQ(library.screen.LastInput().kind, kPress);
+  const auto tap = library.screen.NextInput().value_or(bn::core::InputEvent{});
+  EXPECT_EQ(tap.timeUs, 30U);
+  EXPECT_EQ(tap.kind, kTouch);
+  EXPECT_EQ(tap.across, 700U);
+  EXPECT_EQ(tap.down, 800U);
+  const auto press = library.screen.NextInput().value_or(bn::core::InputEvent{});
+  EXPECT_EQ(press.timeUs, 40U);
+  EXPECT_EQ(press.button, Button::kDown);
+  EXPECT_EQ(press.kind, kPress);
+  EXPECT_FALSE(library.screen.NextInput());
 }
 
 TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
@@ -330,7 +421,7 @@ TEST(LibraryScreen, OpensWithTheMarkOnTheOpenBookFarDownTheList) {
   EXPECT_EQ(library.Rows(), Labels(left, 0, library.screen.List().ShownPage().count));
 }
 
-TEST(LibraryScreen, FindsTheOpenBookWhenItsNewSpellingSortsOutsideTheWindow) {
+TEST(LibraryScreen, FindsTheOpenBookInOneListingWhenOnlyTheCaseOfItsNameHasChanged) {
   Library library;
   library.PutMany(100);
   library.Put("Zebra.EPUB");
@@ -341,8 +432,8 @@ TEST(LibraryScreen, FindsTheOpenBookWhenItsNewSpellingSortsOutsideTheWindow) {
   static_cast<void>(library.shelf.BeginOpen("zebra.epub"));
   library.screen.Enter(true, 8, false, false);
   library.Settle();
-  EXPECT_EQ(library.screen.Listings(), 2U);
-  EXPECT_EQ(library.screen.List().Mark(), 100U);
+  EXPECT_EQ(library.screen.Listings(), 1U);
+  EXPECT_EQ(library.screen.List().Mark(), 150U);
   library.Press(Button::kConfirm);
   library.Settle();
   EXPECT_EQ(library.screen.Chosen(), "Zebra.EPUB");

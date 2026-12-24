@@ -19,30 +19,43 @@ namespace {
 // The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
 
+// Whether the book named `a` comes before the book named `b` in the order of
+// their names: byte by byte, with ASCII's capital letters as its small ones,
+// and, for names that differ in nothing but that case, by the bytes as they
+// are, so that any two names have an order. The bytes are compared without a
+// sign, so that the characters beyond ASCII come after it on every device.
+bool ComesBefore(std::string_view a, std::string_view b) noexcept {
+  if (core::SameButForCase(a, b)) {
+    return a < b;
+  }
+  const auto small = [](char ch) noexcept { return static_cast<unsigned char>(core::AsciiLower(ch)); };
+  return std::ranges::lexicographical_compare(a, b, {}, small, small);
+}
+
 // Adds `name` to `kept`, which holds in order the names that come first of
 // those the shelf has found so far, `most` at most: a name that comes after
 // `most` others is left out, or pushes the last one out. Copies the name only
 // if it keeps it.
 void KeepFirst(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  if (kept.size() == most && (most == 0 || kept.back() < name)) {
+  if (kept.size() == most && (most == 0 || ComesBefore(kept.back(), name))) {
     return;
   }
   if (kept.size() == most) {
     kept.pop_back();
   }
-  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name), name);
+  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name, ComesBefore), name);
 }
 
 // Adds `name` to `kept`, which holds in order the names that come last of
 // those the shelf has found so far, `most` at most.
 void KeepLast(std::vector<std::string>& kept, std::string_view name, std::size_t most) {
-  if (kept.size() == most && (most == 0 || name < kept.front())) {
+  if (kept.size() == most && (most == 0 || ComesBefore(name, kept.front()))) {
     return;
   }
   if (kept.size() == most) {
     kept.erase(kept.begin());
   }
-  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name), name);
+  kept.emplace(std::upper_bound(kept.begin(), kept.end(), name, ComesBefore), name);
 }
 
 // Frees the names and the room that `names` holds.
@@ -186,17 +199,17 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
         otherSpelling_.clear();
       }
     }
-    foundBeforeOpen_ += found < name_ ? 1 : 0;
+    foundBeforeOpen_ += ComesBefore(found, name_) ? 1 : 0;
   }
   bool before = false;
   switch (window_.from) {
     case Window::From::kStart:
       break;
     case Window::From::kName:
-      before = found < window_.name;
+      before = ComesBefore(found, window_.name);
       break;
     case Window::From::kPastName:
-      before = found <= window_.name;
+      before = !ComesBefore(window_.name, found);
       break;
     case Window::From::kEnd:
       before = true;

@@ -14,6 +14,7 @@
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
+#include "reader/book_input.h"
 #include "reader/book_menu.h"
 #include "reader/book_shelf.h"
 #include "reader/glyph_panel.h"
@@ -39,12 +40,11 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   listing_ = false;
   entering_ = false;
   list_.Clear();
-  spots_ = {};
-  finger_.Cancel();
+  menu_.ForgetDrawn();
+  menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
+  input_.ClearQueue();
   chosen_ = false;
   margin_ = margin;
-  frame_ = {.touch = touch, .hints = hints, .mark = !touch, .back = open};
-  count_ = 0;
   listings_ = 0;
   drawDue_ = false;
   done_ = false;
@@ -123,26 +123,15 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   if (entering) {
-    // A change of case can move the open book outside the old window.
-    // Try its new spelling once, even if the folder changes again.
-    if (listings_ == 1 && !shelf_.OpenPlace() && !shelf_.OtherSpelling().empty()) {
-      constexpr std::size_t kRows = RowSpots::kMostRows;
-      entering_ = true;
-      BeginListing({.from = BookShelf::Window::From::kName,
-                    .name = shelf_.OtherSpelling(),
-                    .before = kRows - 1,
-                    .after = kRows});
-      return;
-    }
-    menu_.Open(0);
+    menu_.TheMenu().Open(0);
   } else {
-    menu_.MarkAt(menu_.Mark());
+    menu_.TheMenu().MarkAt(menu_.TheMenu().Mark());
   }
   ShowMark();
 }
 
 void LibraryScreen::ShowMark() noexcept {
-  const Menu::Page page = menu_.PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, frame_));
+  const Menu::Page page = menu_.TheMenu().PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, menu_.Frame()));
   if (list_.Holds(page.first, page.count)) {
     drawDue_ = true;
     return;
@@ -162,7 +151,7 @@ void LibraryScreen::ShowMark() noexcept {
     BeginListing({.from = From::kName, .name = after, .before = kRows});
   } else {
     // Only where the books changed while the library listed them.
-    menu_.MarkAt(0);
+    menu_.TheMenu().MarkAt(0);
     BeginListing({.from = From::kStart, .after = kRows});
   }
 }
@@ -204,18 +193,20 @@ void LibraryScreen::DrawEmpty() noexcept {
 
 void LibraryScreen::Draw() noexcept {
   if (list_.MenuCount(0) == 0) {
-    spots_ = {};
+    menu_.ForgetDrawn();
     DrawEmpty();
     desk_.panel.Show(GlyphPanel::Change::kTurn);
     showing_ = true;
     return;
   }
-  spots_ = desk_.drawer.Draw(menu_, desk_.panel, margin_, frame_);
-  menu_.UseRoom(spots_.room);
+  menu_.Draw(desk_.drawer, desk_.panel, margin_);
   desk_.panel.Show(GlyphPanel::Change::kTurn);
   showing_ = true;
   LogLine line;
-  line.Text("library: ").Count(list_.MenuCount(0), " book", " books").Text(", the mark on ").Number(menu_.Mark() + 1);
+  line.Text("library: ")
+      .Count(list_.MenuCount(0), " book", " books")
+      .Text(", the mark on ")
+      .Number(menu_.TheMenu().Mark() + 1);
   stream_.SendText(line.View());
 }
 
@@ -223,24 +214,25 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
   if (sleep_ != SleepStage::kAwake || done_ || (cardWarning_ && !down_)) {
     return;
   }
-  const auto input = finger_.Read(event, down_ ? MenuGestures{} : spots_.Gestures());
-  if (!input || count_ == waiting_.size() ||
-      (input->event.kind != core::InputEventKind::kTouch && ActionOf(input->event) == Action::kNone)) {
+  const auto input = input_.FollowMenu(event, down_ ? MenuGestures{} : menu_.Gestures());
+  if (!input) {
     return;
   }
-  waiting_[(first_ + count_) % waiting_.size()] = *input;
-  ++count_;
+  if (const auto press = input_.Read(input->event, false, input->swipe)) {
+    // A full queue keeps its oldest presses.
+    static_cast<void>(input_.Push(*press));
+  }
 }
 
 void LibraryScreen::Sleep() noexcept {
   if (!done_ && sleep_ == SleepStage::kAwake) {
-    count_ = 0;
+    input_.ClearQueue();
     sleep_ = SleepStage::kRequested;
   }
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !listing_ && !drawDue_ && sleep_ == SleepStage::kAwake && !done_ && count_ == 0 &&
+  return !showing_ && !listing_ && !drawDue_ && sleep_ == SleepStage::kAwake && !done_ && input_.Empty() &&
          !desk_.display.Busy();
 }
 
@@ -248,15 +240,14 @@ bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  return showing_ ? desk_.panel.WorkWaiting() : listing_ || drawDue_ || count_ != 0 || sleep_ != SleepStage::kAwake;
+  return showing_ ? desk_.panel.WorkWaiting() : listing_ || drawDue_ || !input_.Empty() || sleep_ != SleepStage::kAwake;
 }
 
 void LibraryScreen::PanelFailed() noexcept {
   stream_.SendText("library: the panel failed, press a button to try again");
   down_ = true;
-  finger_.Cancel();
   showing_ = false;
-  count_ = 0;
+  input_.ClearQueue();
 }
 
 void LibraryScreen::Tick() noexcept {
@@ -266,8 +257,8 @@ void LibraryScreen::Tick() noexcept {
   if (down_) {
     if (sleep_ != SleepStage::kAwake) {
       sleep_ = SleepStage::kAsleep;
-    } else if (count_ != 0) {
-      count_ = 0;
+    } else if (!input_.Empty()) {
+      input_.ClearQueue();
       if (desk_.panel.StartAgain()) {
         down_ = false;
         Draw();
@@ -277,7 +268,7 @@ void LibraryScreen::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   if (showing_) {
-    const bool hurry = sleep_ == SleepStage::kRequested || count_ != 0;
+    const bool hurry = sleep_ == SleepStage::kRequested || !input_.Empty();
     const GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, hurry);
     if (turn == GlyphPanel::Turn::kFailed) {
       PanelFailed();
@@ -331,51 +322,26 @@ void LibraryScreen::Tick() noexcept {
     Draw();
     return;
   }
-  if (count_ != 0) {
-    Take(Pop());
+  if (!input_.Empty()) {
+    Take(input_.Pop());
   }
 }
 
-MenuInput LibraryScreen::Pop() noexcept {
-  const MenuInput input = waiting_[first_];
-  first_ = (first_ + 1) % waiting_.size();
-  --count_;
-  return input;
-}
-
-std::optional<core::InputEvent> LibraryScreen::NextInput() noexcept {
-  while (count_ != 0) {
-    const MenuInput input = Pop();
-    if (input.swipe == Swipe::kNone) {
-      return input.event;
-    }
-  }
-  return std::nullopt;
-}
-
-void LibraryScreen::Take(const MenuInput& input) noexcept {
-  const auto& event = input.event;
-  const bool touch = event.kind == core::InputEventKind::kTouch;
-  const bool changed = frame_.mark == touch;
-  frame_.mark = !touch;
-  frame_.touch = frame_.touch || touch;
+void LibraryScreen::Take(const BookPress& press) noexcept {
+  // A touch that does nothing else still has the list drawn without the mark.
+  const bool markGone = press.touch && menu_.NoteTouch();
   Menu::Result result = Menu::Result::kNothing;
-  if (input.swipe != Swipe::kNone) {
-    result = menu_.Tap(spots_.ForSwipe(input.swipe));
-  } else if (list_.MenuCount(0) == 0) {
-    if (!touch && ActionOf(event) != Action::kSelect) {
+  if (list_.MenuCount(0) == 0 && press.swipe == Swipe::kNone) {
+    // The note that there are no books, which Confirm or a tap ends.
+    if (!press.touch && press.action != Action::kSelect) {
       return;
     }
     result = Menu::Result::kClosed;
-  } else if (touch) {
-    const auto x = std::int32_t{desk_.panel.PageWidth()} * event.across / 1000;
-    const auto y = std::int32_t{desk_.panel.PageHeight()} * event.down / 1000;
-    result = menu_.Tap(spots_.At(x, y));
-  } else if (frame_.back || (ActionOf(event) != Action::kBack && ActionOf(event) != Action::kMenu)) {
-    result = menu_.Act(ActionOf(event));
+  } else {
+    result = menu_.Take(press);
   }
   if (result == Menu::Result::kClosed) {
-    last_ = event;
+    last_ = EventOf(press);
     empty_ = list_.MenuCount(0) == 0;
     // A row chosen is on the page drawn, whose books the list holds.
     if (const std::optional<std::size_t> index = list_.Chosen()) {
@@ -386,7 +352,7 @@ void LibraryScreen::Take(const MenuInput& input) noexcept {
     list_.Clear();
     shelf_.ForgetListed();
     done_ = true;
-  } else if (changed || result != Menu::Result::kNothing) {
+  } else if (markGone || result != Menu::Result::kNothing) {
     ShowMark();
     if (drawDue_) {
       drawDue_ = false;

@@ -129,8 +129,6 @@ void ListGlyphs(const RenderCheckHost& host, const char* name, FT_Face face, std
   std::size_t length = 0;
   std::size_t onLine = 0;
   for (std::size_t i = 0; i < list.size(); ++i) {
-    picture.leftMoved = 0;
-    picture.rightMoved = 0;
     const DrawStatus status = DrawGlyph(face, list[i], lineUpStems, picture, work);
     // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg): formatting into our own buffer.
     if (status == DrawStatus::kDrawn) {
@@ -164,8 +162,6 @@ Drawn OneAtATime(const RenderCheckHost& host, FT_Face face, std::span<const FT_U
   const RenderCheckHost::CacheCounts cache = CacheOf(host);
   const std::uint64_t start = host.nowUs();
   for (const FT_UInt index : list) {
-    picture.leftMoved = 0;
-    picture.rightMoved = 0;
     if (DrawGlyph(face, index, lineUpStems, picture, work, &drawn.times) != DrawStatus::kDrawn) {
       drawn.failed += 1;
       continue;

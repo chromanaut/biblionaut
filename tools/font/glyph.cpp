@@ -70,14 +70,18 @@ std::uint64_t Now(const DrawTimes* times) noexcept {
   return times != nullptr && times->now != nullptr ? times->now() : 0;
 }
 
+std::uint16_t Quarters(long advance) {
+  // The advance width, from 16.16 pixels to quarters of a pixel.
+  const double quarters = std::round(static_cast<double>(advance) * 4.0 / 65536.0);
+  return static_cast<std::uint16_t>(std::clamp(quarters, 0.0, 65535.0));
+}
+
 // Fills in a picture from a glyph's grays, `pitch` bytes to a row, top row
 // first, and its measurements. `advance` is the outline's advance width in
 // 16.16 pixels.
 void Pack(const unsigned char* grays, unsigned width, unsigned rows, int pitch, int left, int top, long advance,
           Picture& picture) {
-  // The advance width, from 16.16 pixels to quarters of a pixel.
-  const double quarters = std::round(static_cast<double>(advance) * 4.0 / 65536.0);
-  picture.advance = static_cast<std::uint16_t>(std::clamp(quarters, 0.0, 65535.0));
+  picture.advance = Quarters(advance);
   picture.width = static_cast<std::uint8_t>(width);
   picture.height = static_cast<std::uint8_t>(rows);
   picture.left = static_cast<std::int8_t>(left);
@@ -100,6 +104,29 @@ long PixelFloor(long x) noexcept { return (x / 64) - (x % 64 < 0 ? 1 : 0); }
 constexpr int kLeastByte = -128;
 constexpr int kMostByte = 127;
 
+struct PixelBox {
+  long left;
+  long top;
+  long width;
+  long rows;
+
+  bool Fits() const noexcept {
+    return width <= 255 && rows <= 255 && left >= kLeastByte && left <= kMostByte && top >= kLeastByte &&
+           top <= kMostByte;
+  }
+};
+
+// Use the same outward rounding for layout and batched rendering.
+PixelBox Bounds(const FT_Outline& outline) {
+  FT_BBox box{};
+  FT_Outline_Get_CBox(&outline, &box);
+  const long left = PixelFloor(box.xMin);
+  const long bottom = PixelFloor(box.yMin);
+  const long right = PixelFloor(box.xMax + 63);
+  const long top = PixelFloor(box.yMax + 63);
+  return {left, top, right - left, top - bottom};
+}
+
 }  // namespace
 
 std::uint32_t ChecksumOf(const Picture& picture) noexcept {
@@ -118,6 +145,28 @@ bool IsItalic(FT_Face face) noexcept {
   return (static_cast<unsigned long>(face->style_flags) & static_cast<unsigned long>(FT_STYLE_FLAG_ITALIC)) != 0;
 }
 
+DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work) {
+  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
+    return DrawStatus::kNotLoaded;
+  }
+  const auto slot = face->glyph;
+  if (slot->format != FT_GLYPH_FORMAT_OUTLINE) {
+    return DrawStatus::kNotGray;
+  }
+  picture = {};
+  picture.stemsLinedUp = lineUpStems && LineUpOutline(slot, picture, work);
+  picture.advance = Quarters(slot->linearHoriAdvance);
+  const auto box = Bounds(slot->outline);
+  if (!box.Fits()) {
+    return DrawStatus::kTooLarge;
+  }
+  picture.width = static_cast<std::uint8_t>(box.width);
+  picture.height = static_cast<std::uint8_t>(box.rows);
+  picture.left = static_cast<std::int8_t>(box.left);
+  picture.top = static_cast<std::int8_t>(box.top);
+  return DrawStatus::kDrawn;
+}
+
 DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
                      DrawTimes* times) {
   const std::uint64_t start = Now(times);
@@ -125,6 +174,9 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
     return DrawStatus::kNotLoaded;
   }
   const std::uint64_t hinted = Now(times);
+  // A reused picture may follow a glyph with stems, even for a space.
+  picture.leftMoved = 0;
+  picture.rightMoved = 0;
   picture.stemsLinedUp = lineUpStems && LineUpOutline(face->glyph, picture, work);
   const std::uint64_t linedUp = Now(times);
   if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
@@ -136,11 +188,8 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
   if (bitmap.width > 0 && bitmap.pixel_mode != FT_PIXEL_MODE_GRAY) {
     return DrawStatus::kNotGray;
   }
-  // What a record's signed byte holds.
-  constexpr int kLeast = -128;
-  constexpr int kMost = 127;
-  if (bitmap.width > 255 || bitmap.rows > 255 || slot->bitmap_left < kLeast || slot->bitmap_left > kMost ||
-      slot->bitmap_top < kLeast || slot->bitmap_top > kMost) {
+  if (bitmap.width > 255 || bitmap.rows > 255 || slot->bitmap_left < kLeastByte || slot->bitmap_left > kMostByte ||
+      slot->bitmap_top < kLeastByte || slot->bitmap_top > kMostByte) {
     return DrawStatus::kTooLarge;
   }
   Pack(bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, slot->bitmap_left, slot->bitmap_top,
@@ -237,17 +286,12 @@ DrawStatus GlyphBatch::Render(FT_Library library, std::size_t at, Picture& pictu
   // The picture spans the pixels that the outline touches, as FreeType's own
   // rendering of a glyph has it.
   FT_Outline outline = OutlineOf(kept);
-  FT_BBox box{};
-  FT_Outline_Get_CBox(&outline, &box);
-  const long left = PixelFloor(box.xMin);
-  const long bottom = PixelFloor(box.yMin);
-  const long right = PixelFloor(box.xMax + 63);
-  const long top = PixelFloor(box.yMax + 63);
-  const long width = right - left;
-  const long rows = top - bottom;
-  if (width > 255 || rows > 255 || left < kLeastByte || left > kMostByte || top < kLeastByte || top > kMostByte) {
+  const auto box = Bounds(outline);
+  if (!box.Fits()) {
     return DrawStatus::kTooLarge;
   }
+  const auto& [left, top, width, rows] = box;
+  const long bottom = top - rows;
   grays_.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(rows), 0);
   if (width > 0 && rows > 0) {
     FT_Outline_Translate(&outline, -left * 64, -bottom * 64);

@@ -59,6 +59,9 @@
 
 namespace bn::font_tool {
 
+inline constexpr std::uint16_t kSmallestSize = 6;
+inline constexpr std::uint16_t kLargestSize = 96;
+
 struct FaceFile {
   draw::FaceRole role = draw::FaceRole::kSerif;
   std::uint8_t style = 0;  // draw::kBold, draw::kItalic.

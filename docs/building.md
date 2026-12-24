@@ -317,7 +317,7 @@ The firmware build compiles `bn-hyphen` from the host build's CMake files, in a 
 That build uses the files that the firmware build downloaded, and downloads nothing itself.
 
 The firmware builds a private copy of FatFS with [faster directory writes](storage.md#creating-and-growing-directories).
-`app/firmware/fatfs.cmake` checks the SHA-256 of ESP-IDF's `components/fatfs/src/ff.c` before it applies `fatfs-directory.patch` in the build directory.
+`app/firmware/fatfs.cmake` checks the SHA-256 of ESP-IDF's `components/fatfs/src/ff.c` before it applies `fatfs.patch` in the build directory.
 The installed SDK stays unchanged.
 When updating ESP-IDF, review any change to `dir_clear` and the patch before updating the expected hash.
 

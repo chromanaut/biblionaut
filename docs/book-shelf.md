@@ -61,9 +61,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 - **The shelf opens its bundle's file again for update, and keeps what it has read of the bundle** (`OpenFileAgain()`), so that the book importer can add a chapter to the bundle through the shelf's objects, and neither of them reads the bundle again.
   Afterward the shelf opens the file for reading again.
   If the file does not open, as when something else has it open, the shelf closes the bundle.
-- **The shelf opens its bundle's file again after the card failed a call on it, or rejected a write to another file** (`MendFile()`), and keeps the bundle open and what it has read of it.
-  Storage may refuse every later call on a file once one has failed, and on every open file once the card has rejected a write ([Storage](storage.md#writes-that-the-card-rejects)), so whoever reads the bundle again after a failure calls this first: the viewer, when it looks for a page and when it shows the menu, and the shelf itself, after a failed check of the bundle's tables.
-  It does nothing where storage still has the file open and no call on it has failed.
+- **The shelf opens its bundle's file again after the card failed a call on it** (`MendFile()`), and keeps the bundle open and what it has read of it.
+  Storage may refuse every later call on a file once a write to it has failed ([Storage](storage.md)), so whoever reads the bundle again after a failure calls this first: the viewer, when it looks for a page and when it shows the menu, and the shelf itself, after a failed check of the bundle's tables.
+  It does nothing where no call has failed.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, and leaves the place it kept or read unchanged.
   The viewer does this when an import into the bundle fails or is canceled partway, which can leave the bundle in the middle of a commit.
 - **The shelf keeps where each book was left** on the card, in `/.biblionaut/places`, in a file for each book with its bundle's name ([Where a book was left](place-file.md)).

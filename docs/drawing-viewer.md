@@ -65,7 +65,6 @@ The viewer sets the renderer to draw no stroke thinner than a pixel (`SetThinnes
 While the viewer shows a drawing, it reads the drawing's file once and records what it draws for each band of the panel ([The drawing spool](drawing-spool.md)) in a file in Biblionaut's hidden folder on the card (`/.biblionaut/drawing-spool`, which it rebuilds for each drawing).
 It then draws each band from the recording, that band's own part and nothing more.
 If the card cannot store the recording, or the recording would be more than 2 MB, the viewer reads the drawing again for each band instead, and logs a line that states why.
-A card that rejects a write also finishes the drawing's own file ([Storage](storage.md#writes-that-the-card-rejects)), so the viewer then opens that file again.
 That limit is about two and a half times the 827 KB that the X4 records for a drawing of 3.5 MB ([The drawing spool](drawing-spool.md)).
 The viewer allocates about 97 KB when it starts:
 

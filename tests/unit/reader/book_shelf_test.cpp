@@ -1074,7 +1074,6 @@ TEST(BookShelf, ReadsItsBundleAgainOnceItHasMendedTheFileThatTheCardFailed) {
   fixture.storage.failReadAfter = 0;
   EXPECT_FALSE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
   ASSERT_EQ(fixture.storage.readsFailed, 1);
-  EXPECT_FALSE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
   // The card does not open the file: the bundle stays open, and the shelf can
   // try again.
   fixture.storage.failSize = true;

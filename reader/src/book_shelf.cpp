@@ -302,7 +302,7 @@ core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
 }
 
 void BookShelf::MendFile() noexcept {
-  if (bundle_.IsOpen() && (file_.Failed() || file_.Lost())) {
+  if (bundle_.IsOpen() && file_.Failed()) {
     // A file that cannot be opened now stays failed for the next call, and
     // until then every read of the bundle reports that storage failed.
     static_cast<void>(file_.Reopen(storage_, BundlePath()));

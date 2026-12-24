@@ -1,14 +1,16 @@
 # Compile a private copy of FatFS with bounded multi-sector writes when
-# a directory grows. Keep the SDK shared by other builds untouched.
+# a directory grows, and with f_resume(), which lets an open file go on
+# after the card was mounted again. Keep the SDK shared by other builds
+# untouched.
 idf_component_get_property(fatfs_lib fatfs COMPONENT_LIB)
 idf_component_get_property(fatfs_dir fatfs COMPONENT_DIR)
 set(fatfs_source "${fatfs_dir}/src/ff.c")
-set(fatfs_patch "${CMAKE_CURRENT_LIST_DIR}/fatfs-directory.patch")
+set(fatfs_patch "${CMAKE_CURRENT_LIST_DIR}/fatfs.patch")
 set(fatfs_copy "${CMAKE_CURRENT_BINARY_DIR}/fatfs/ff.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fatfs_source}" "${fatfs_patch}")
 file(SHA256 "${fatfs_source}" fatfs_hash)
 if(NOT fatfs_hash STREQUAL "b9b79c2c523b9d079b30c19157af15d6c60d0be02ab9ecba353a2e2cde9da253")
-  message(FATAL_ERROR "FatFS changed. Review fatfs-directory.patch against ${fatfs_source}.")
+  message(FATAL_ERROR "FatFS changed. Review fatfs.patch against ${fatfs_source}.")
 endif()
 
 find_program(bn_patch patch REQUIRED NO_CMAKE_FIND_ROOT_PATH)

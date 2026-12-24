@@ -1493,6 +1493,28 @@ TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenTheCacheCannotStoreIt) {
   EXPECT_NE(timed[0].find("; not in grays: it was not stored in the cache"), std::string::npos) << timed[0];
 }
 
+TEST(DrawingViewer, ShowsAPictureWhoseCopyTheCardRejects) {
+  // The picture is larger than what the viewer reads of it before it writes the
+  // first of its rows to the cache.
+  const std::vector<std::uint8_t> file = GrayPng(400, 300, [](std::uint32_t x, std::uint32_t y) {
+    return static_cast<std::uint8_t>((((x * 7919U) + (y * 104'729U)) * 2'654'435'761U) >> 24U);
+  });
+  Fixture kept;
+  kept.storage.Put("/drawings/p.png", file);
+  kept.Start();
+  kept.Settle();
+  Fixture refused;
+  refused.storage.Put("/drawings/p.png", file);
+  refused.storage.failWrites = bn::core::StorageStatus::kFailed;
+  refused.Start();
+  refused.Settle();
+  const std::vector<std::string> lines = refused.Lines(false);
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_NE(lines[0].find("p.png, ok, 400x300 gray"), std::string::npos) << lines[0];
+  EXPECT_GT(kept.BlackCount(), 100U);
+  EXPECT_EQ(refused.BlackCount(), kept.BlackCount());
+}
+
 TEST(DrawingViewer, DoesNotKeepAPressWaitingForAPicturesGrays) {
   // Down is pressed while the black and white refresh runs: the viewer does no
   // gray pass, switches the voltages off, and goes on to the next.

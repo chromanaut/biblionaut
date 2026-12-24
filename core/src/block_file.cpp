@@ -58,11 +58,6 @@ StorageStatus BlockFile::Reopen(Storage& storage, std::string_view path) noexcep
   return status;
 }
 
-bool BlockFile::Lost() const noexcept {
-  std::uint32_t size = 0;
-  return IsOpen() && mode_ == OpenMode::kRead && storage_->Size(file_, size) != StorageStatus::kOk;
-}
-
 void BlockFile::Close() noexcept {
   if (file_ != kNoFile) {
     storage_->Close(file_);

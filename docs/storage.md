@@ -22,9 +22,10 @@ Five parts of `core` handle file access.
   On every port a file has either one writer or any number of readers, never both, because FatFS allows nothing else.
   At most eight things can be open at once (`Storage::kMaxOpen`), and a directory that is being listed counts as one of them.
   At most two of the eight can be directories.
-  Once a read, a write or a sync of an open file has failed, the caller closes the file and opens it again before it tries again, because storage may refuse every later call on that open file although the card works again.
-  FatFS does so: it keeps the error with the open file, and only opening the file clears it.
+  Once a write or a sync of an open file has failed, the caller closes the file and opens it again before it tries again, because storage may refuse every later call on that open file although the card works again.
   What the caller wrote since the last sync that succeeded may be lost, so the caller writes it again.
+  A failed read finishes nothing, and the caller can read again at once.
+  Code that only reads a file need not know of failed writes, because storage keeps such a file open after the card rejects a write ([below](#writes-that-the-card-rejects)).
   `Stat()` and the listing report a file's size and the time it was last written (`FileInfo::modified`: FAT's date and time on a card, seconds on the desktop).
   Code that derives something from a file, such as a picture in the cache, uses them to detect that what it derived is out of date.
   `MakeDirectory()` creates a directory only where its parent exists; `MakeDirectories()` also creates each missing directory above it, and makes one call when the parent exists.
@@ -34,8 +35,6 @@ Five parts of `core` handle file access.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
   So a caller can distinguish a card that failed a read from a file that is damaged.
   `Failed()` returns whether storage has failed a call on the file since it was opened, and `Reopen()` closes the file and opens it again for what it was open for, without emptying a file that it created and without resetting that count.
-  `Lost()` returns whether storage has lost a file that was open for reading, because the card rejected a write to another one ([below](#writes-that-the-card-rejects)), and reads nothing to find out.
-  It never reports that of a file open for writing: the code that writes it must learn of the loss from its own next call, because what it wrote since the last `Sync()` may be gone.
   `BlockFile` never opens a file again by itself: only the code that tries again knows what it has to read or write once more.
 - `core/byte_store.h` declares `ByteStore`, bytes that a reader reads at any offset, in any order, as often as it needs (`ReadAt()`), where a `ByteSource` yields its bytes once, in order.
   `FileByteStore` is an open file of the storage, read with one call of the storage for each read and no buffer of its own, and it counts its reads; `MemoryByteStore` is a span of bytes.
@@ -99,9 +98,9 @@ Where that is cheap, the folder behaves as a card does:
 - an open file cannot be removed or renamed;
 - a rename does not replace an existing file.
 
-After a read or a write that failed, the folder goes on accepting calls on the open file, which a card's file system does not.
-The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that tries again without opening the file again.
-After a failed write or sync, unless the card was full, it also fails every other file and directory listing that was open, as a device does ([below](#writes-that-the-card-rejects)).
+After a write that failed, the folder goes on accepting calls on the open file, which a device does not.
+The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that writes again without opening the file again.
+After a failed write or sync, unless the card was full, it also fails every other open file with anything unsynced and every directory listing, as a device does ([below](#writes-that-the-card-rejects)).
 A test can use `FakeStorage::onRead` to advance its clock for selected reads, for example the directory of a saved page index.
 
 The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
@@ -133,7 +132,7 @@ If the card answers, `Start()` changes nothing.
 If it does not, the firmware gives up the card and its file system and looks for a card afresh (`hw/sd_card_lost` in the trace, with the driver's error code).
 A file or a directory listing that was open then fails every later call, because what FatFS holds for it describes a card that has gone, or that has changed since.
 Its owner closes it as usual, which frees its place among the eight.
-Storage gives up the card in the same way after the card rejects a write ([below](#writes-that-the-card-rejects)).
+Storage also gives up the card and starts it again after the card rejects a write, but keeps most open files ([below](#writes-that-the-card-rejects)).
 The checks start storage again at each press of Power, and the book viewer does whenever the menu closes on a note that shows no page of a book ([The book viewer](book-viewer.md)).
 
 Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's select line an input that nothing pulls either way.
@@ -155,9 +154,21 @@ The driver then sends no further command until the firmware has started the card
 - FatFS keeps a sector of its tables that it could not write in its only buffer, and writes it again before it reads any other sector, so a card that rejects every write could no longer be read.
 - FatFS ignores a failed write of the second allocation table.
 
-The call that wrote reports `failed`, and so does every later call on any file or directory listing that was open, because the sector that the card rejected may have held a part of any of them.
+The call that wrote reports `failed`.
 What a file held at its last successful `Sync()` is still on the card, except where the write that failed was replacing it.
-The next call that names a path (to open, examine, remove, rename or list something, or to make a directory) mounts the card again before it does its work, and so does `Start()`.
+So what happens to each file that was open depends on whether the card holds all of it:
+
+- A file with nothing unsynced, which includes every file open for reading, goes on as if nothing had happened.
+- A file that was created or written since its last successful `Sync()` fails every later call, because only the code that wrote it can write the rest again.
+- A directory listing fails every later call too.
+
+The next call that can succeed (on a file that goes on, or one that names a path) mounts the card again before it does its work, and so does `Start()`.
+Straight after the mount, before any other call, storage lets each file with nothing unsynced go on.
+A mount makes FatFS refuse every file that was open, because it gives the volume another number and clears the files' locks.
+What FatFS holds of the file itself (its first cluster, its size and its map) stays true, so `f_resume()`, which the project's patch adds to FatFS (`app/firmware/fatfs.patch`), gives the file the volume's new number and its lock.
+It does not compile with FatFS's dynamic buffers (`CONFIG_FATFS_USE_DYN_BUFFERS`), because a mount then moves the sector buffer that an open file points into.
+It reads nothing from the card, and storage keeps nothing more in memory for it.
+If the card that answers is not the one that rejected the write, by its identification register, every file fails.
 In the trace this is `hw/sd_card_lost code=259`, followed by the lines of a start.
 A card that rejects every write can therefore still be read.
 If the mount fails, every call reports `absent` until some code starts storage again, so the calls of one turn do not each wait for the card.

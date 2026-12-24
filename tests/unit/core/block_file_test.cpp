@@ -249,10 +249,9 @@ TEST(BlockFile, ReportsAReadThatFailed) {
   Bytes many(8'192);
   EXPECT_EQ(fixture.file.Read(many), bn::core::ByteSource::kError) << "a read straight to the caller fails too";
 
-  // The card reads again, but not through the open file until the caller
-  // opens it again.
+  // The card reads again, and so does the open file.
   fixture.storage.failReads = false;
-  EXPECT_EQ(fixture.file.Read(some), bn::core::ByteSource::kError);
+  fixture.ExpectRead(10, 0);
   EXPECT_TRUE(fixture.file.Failed());
   ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kOk);
   EXPECT_FALSE(fixture.file.Failed());
@@ -429,40 +428,37 @@ TEST(BlockFile, ReportsAWriteOrASyncThatFailed) {
   EXPECT_TRUE(fixture.file.Failed());
 }
 
-TEST(BlockFile, KnowsWithoutAReadThatARejectedWriteToAnotherFileLostIt) {
+TEST(BlockFile, GoesOnAfterARejectedWriteToAnotherFileUnlessItHasSomethingUnsynced) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   fixture.ExpectRead(10, 0);
-  std::array<std::uint8_t, 4096> buffer{};
-  BlockFile rejected{buffer};
+  std::array<std::array<std::uint8_t, 4096>, 4> buffers{};
+  BlockFile rejected{buffers[0]};
+  BlockFile created{buffers[1]};
+  BlockFile written{buffers[2]};
+  BlockFile synced{buffers[3]};
   ASSERT_EQ(rejected.Open(fixture.storage, "/new", OpenMode::kCreate), StorageStatus::kOk);
-  std::array<std::uint8_t, 4096> secondBuffer{};
-  BlockFile written{secondBuffer};
-  ASSERT_EQ(written.Open(fixture.storage, "/other", OpenMode::kCreate), StorageStatus::kOk);
-
-  // A full card loses no file.
-  fixture.storage.failWrites = StorageStatus::kNoSpace;
-  EXPECT_FALSE(rejected.Write(Numbered(10)));
-  EXPECT_FALSE(fixture.file.Lost());
-  fixture.storage.failWrites = StorageStatus::kOk;
-  ASSERT_EQ(rejected.Reopen(fixture.storage, "/new"), StorageStatus::kOk);
+  ASSERT_EQ(created.Open(fixture.storage, "/created", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_EQ(written.Open(fixture.storage, "/written", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_EQ(synced.Open(fixture.storage, "/synced", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_TRUE(written.Sync() && written.Write(Numbered(10)));
+  ASSERT_TRUE(synced.Write(Numbered(10)) && synced.Sync());
 
   fixture.storage.failWriteAfter = 0;
   EXPECT_FALSE(rejected.Write(Numbered(10)));
-  const std::size_t reads = fixture.storage.reads.size();
-  EXPECT_TRUE(fixture.file.Lost());
-  EXPECT_FALSE(fixture.file.Failed());
-  EXPECT_EQ(fixture.storage.reads.size(), reads);
-  // The file being written learns of it from its own next call.
-  EXPECT_FALSE(written.Lost());
-  EXPECT_FALSE(written.Write(Numbered(10)));
-  EXPECT_TRUE(written.Failed());
-
-  ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/book"), StorageStatus::kOk);
-  EXPECT_FALSE(fixture.file.Lost());
-  fixture.ExpectRead(6'000, 0);
-  fixture.file.Close();
-  EXPECT_FALSE(fixture.file.Lost());
+  const int opens = fixture.storage.opens;
+  fixture.ExpectRead(6'000, 10);
+  EXPECT_TRUE(synced.Write(Numbered(10)));
+  EXPECT_TRUE(synced.Sync());
+  EXPECT_EQ(synced.Size(), 20U);
+  EXPECT_EQ(fixture.storage.opens, opens);
+  EXPECT_FALSE(fixture.file.Failed() || synced.Failed());
+  // Each file that may have lost something learns of it from its own next call.
+  for (BlockFile* file : {&rejected, &created, &written}) {
+    EXPECT_FALSE(file->Write(Numbered(10)));
+    EXPECT_TRUE(file->Failed());
+  }
+  EXPECT_FALSE(written.Sync());
 }
 
 TEST(BlockFile, ClosesItsFileWhenDestroyedOrReopened) {

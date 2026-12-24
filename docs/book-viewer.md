@@ -225,6 +225,7 @@ The [face setting](face-setting.md) selects fonts for each block and the [line p
 The [page drawer](page-drawer.md) combines text and pictures in the panel’s grays.
 
 [The displayed page](displayed-page.md) records the page that reached the panel while the viewer prepares another.
+[The words of the notes](book-notes.md) describes what each note says.
 
 - **The books** are the EPUBs at the top of the books folder, in the order of their names, and the viewer opens one by its EPUB's name through the shelf ([The book shelf](book-shelf.md)).
   At startup the shell opens the [saved book](settings.md) where the card holds it, and the [library](screens.md#the-library) otherwise ([The shell](screens.md#the-shell)).
@@ -1058,6 +1059,7 @@ The tests of presses while a page is pending check that:
 - Down while the viewer is still looking for a page skips that page, and the viewer never makes its picture;
 - Up while the viewer draws a page, or while the panel writes its rows, abandons the page, and the page shown stays without a refresh;
 - when a press in the other direction abandons the page that follows a chapter's import, with the import's note on the panel, the viewer shows the current page again;
+- when it abandons the note that such an import ends in, and the current page is a note too, the viewer shows the current note again with its own words, and logs its own reason, also where the shelf could not open the bundle again;
 - Right while a page is pending goes to the chapter after that page, and waits until the viewer has laid out that page;
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
 - Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;

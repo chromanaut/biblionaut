@@ -268,6 +268,7 @@ std::string_view BookShelf::BeginOpen(std::string_view name) noexcept {
   kept_ = false;
   checked_ = false;
   tablesChecked_ = false;
+  chapters_ = 0;
   return BeginReopen();
 }
 
@@ -313,7 +314,6 @@ std::string_view BookShelf::BeginReopen() noexcept {
   CloseBundle();
   remake_ = Remake::kNo;
   unusable_ = epub::BundleStatus::kOk;
-  chapters_ = 0;
   if (NameTooLong()) {
     return core::StorageStatusName(core::StorageStatus::kBadPath);
   }

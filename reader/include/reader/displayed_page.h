@@ -14,7 +14,7 @@ namespace bn::reader {
 class DisplayedPage final {
  public:
   void Record(std::size_t book, std::size_t chapter, const layout::ChapterPage* page, BookNote note,
-              std::optional<std::size_t> entry) noexcept;
+              const NoteReason& reason, std::optional<std::size_t> entry) noexcept;
   // Opening even the same book starts a new route. The old chapter can
   // still tell the panel which kind of refresh to use.
   void OpeningBook() noexcept;
@@ -34,6 +34,7 @@ class DisplayedPage final {
   std::size_t Chapter() const noexcept { return chapter_; }
   const layout::ChapterPage& Page() const noexcept { return page_; }
   BookNote Note() const noexcept { return note_; }
+  const NoteReason& Reason() const noexcept { return reason_; }
   std::optional<std::size_t> Entry() const noexcept { return entry_; }
 
  private:
@@ -41,6 +42,7 @@ class DisplayedPage final {
   State state_ = State::kNone;
   bool covered_ = false;
   BookNote note_ = BookNote::kNone;
+  NoteReason reason_;
   std::size_t book_ = 0;
   std::size_t chapter_ = 0;
   layout::ChapterPage page_;

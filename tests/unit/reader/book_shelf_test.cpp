@@ -551,6 +551,24 @@ TEST(BookShelf, OpensABookAndReadsItsChapterCountAndLanguage) {
   EXPECT_EQ(fixture.shelf->Book(), second);
 }
 
+TEST(BookShelf, KeepsTheChapterCountWhereItCannotOpenTheSameBookAgain) {
+  Fixture fixture;
+  fixture.Book("a.epub");
+  fixture.Book("b.epub");
+  fixture.List();
+  ASSERT_TRUE(fixture.Open(0));
+  ASSERT_EQ(fixture.shelf->Chapters(), 2U);
+  fixture.storage.failReads = true;
+  static_cast<void>(fixture.shelf->BeginReopen());
+  while (fixture.shelf->OpenStep()) {
+  }
+  EXPECT_FALSE(fixture.shelf->Opened());
+  EXPECT_EQ(fixture.shelf->Chapters(), 2U);
+  // The count of another book is not known until the book is open.
+  EXPECT_FALSE(fixture.Open(1));
+  EXPECT_EQ(fixture.shelf->Chapters(), 0U);
+}
+
 TEST(BookShelf, OpensNoBookFromAFileThatIsNotABundleAndReportsItMustBeRebuilt) {
   Fixture fixture;
   fixture.Book("a.epub");

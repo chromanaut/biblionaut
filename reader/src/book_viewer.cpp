@@ -21,6 +21,7 @@
 #include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
+#include "reader/book_notes.h"
 #include "reader/contents_places.h"
 #include "reader/log_line.h"
 #include "reader/page_count.h"
@@ -45,141 +46,6 @@ std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact
 // for a number that names no reason.
 epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
   return reason < epub::kImportReasons ? static_cast<epub::ImportReason>(reason) : epub::ImportReason::kNone;
-}
-
-// The title of a note that the viewer cannot open the book whose file is
-// named `file`: the book's name, so that the reader knows which book it is.
-std::string CannotOpenTitle(std::string_view file) {
-  const std::string_view label = BookMenu::BookLabel(file);
-  return label.empty() ? std::string("This book cannot be opened") : std::string(label) + " cannot be opened";
-}
-
-// The words of a note: which chapter, and why, in words that someone reading
-// the book can understand without knowing how a book is imported. The note
-// calls importing "preparing", and states what the person reading can do where
-// there is something to do.
-void NoteWords(BookViewer::Note note, epub::ImportReason reason, std::size_t chapter, std::size_t chapters,
-               std::string& title, std::string& text) {
-  const bool refused = note == BookViewer::Note::kRefused;
-  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) +
-          (refused ? " cannot be shown" : " is incomplete");
-  switch (reason) {
-    case epub::ImportReason::kNoMemory:
-      text = refused ? "This chapter is too large for this device to show."
-                     : "The rest of this chapter is too large for this device to show.";
-      return;
-    case epub::ImportReason::kNotXml:
-      text = refused ? "This chapter is not formatted correctly in the book, so it cannot be shown."
-                     : "This chapter is not formatted correctly in the book, so the rest of it cannot be shown.";
-      return;
-    case epub::ImportReason::kUnreadable:
-      text = refused ? "Part of the book's file is damaged, so this chapter cannot be shown."
-                     : "Part of the book's file is damaged, so the rest of this chapter cannot be shown.";
-      return;
-    case epub::ImportReason::kNoFile:
-      text = refused ? "This chapter is missing from the book's file."
-                     : "The rest of this chapter could not be read from the book.";
-      return;
-    case epub::ImportReason::kNone:
-      break;
-  }
-  text = refused ? "This chapter could not be read from the book."
-                 : "The rest of this chapter could not be read from the book.";
-}
-
-// The words of the note that the viewer could not import a chapter now.
-void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::size_t chapters, std::string& title,
-                      std::string& text) {
-  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) + " cannot be opened";
-  switch (why) {
-    case BookViewer::NotImported::kNoEpub:
-      text =
-          "To open this chapter, the device needs the book's EPUB file, which is not on the memory card. Copy it "
-          "back to the card to keep reading.";
-      return;
-    case BookViewer::NotImported::kNoMemory:
-      text = "The device does not have enough free memory to open it right now.";
-      return;
-    case BookViewer::NotImported::kCardFailed:
-      text =
-          "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
-          "again.";
-      return;
-    case BookViewer::NotImported::kCardFull:
-      text = "The memory card is full. To open this chapter, delete files that you no longer need from the card.";
-      return;
-    case BookViewer::NotImported::kTooLarge:
-      text = "This book is too large for this device to prepare its chapters.";
-      return;
-    case BookViewer::NotImported::kOtherRules:
-      text = "Reopen this book from the library so the device can prepare it for reading.";
-      return;
-    case BookViewer::NotImported::kFailed:
-      break;
-  }
-  text = "Something went wrong while preparing it from the book's EPUB file.";
-}
-
-// The words of the note that the viewer could not make the bundle of the
-// book whose file is named `file` now.
-void BookNotImportedWords(BookViewer::NotImported why, std::string_view file, std::string& title, std::string& text) {
-  title = CannotOpenTitle(file);
-  switch (why) {
-    case BookViewer::NotImported::kNoEpub:
-      text =
-          "To open this book, the device needs to prepare it again from its EPUB file, which is not on the memory "
-          "card. Copy it back to the card to read this book.";
-      return;
-    case BookViewer::NotImported::kNoMemory:
-      text = "The device does not have enough free memory to prepare it right now.";
-      return;
-    case BookViewer::NotImported::kCardFull:
-      text = "The memory card is full. To open this book, delete files that you no longer need from the card.";
-      return;
-    case BookViewer::NotImported::kTooLarge:
-      text = "This book is too large for this device to open.";
-      return;
-    case BookViewer::NotImported::kCardFailed:
-      text =
-          "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
-          "again.";
-      return;
-    case BookViewer::NotImported::kFailed:
-    case BookViewer::NotImported::kOtherRules:  // Only a chapter's import ends this way.
-      break;
-  }
-  text = "Something went wrong while preparing it from its EPUB file.";
-}
-
-// The words of the note that the viewer cannot open the book whose file is
-// named `file`, or show its page.
-void NotOpenedWords(BookViewer::NotOpened why, std::string_view file, std::string& title, std::string& text) {
-  title = CannotOpenTitle(file);
-  switch (why) {
-    case BookViewer::NotOpened::kNotABook:
-      text = "This file is not a book the device can read.";
-      return;
-    case BookViewer::NotOpened::kNameTooLong:
-      text = "The name of its file on the memory card is too long. Give the file a shorter name to read this book.";
-      return;
-    case BookViewer::NotOpened::kUnreadable:
-      break;
-    case BookViewer::NotOpened::kNotPrepared:
-      text = "Something went wrong while preparing it from its EPUB file.";
-      return;
-    case BookViewer::NotOpened::kNothingToShow:
-      text = "It has nothing in it the device can show.";
-      return;
-    case BookViewer::NotOpened::kPageNotSet:
-      title = "This page cannot be shown";
-      text = "Something went wrong while laying out the page. Open and close the menu to try again.";
-      return;
-    case BookViewer::NotOpened::kPageNotRead:
-      title = "This page cannot be shown";
-      text = "The device could not read the book from the memory card. Open and close the menu to try again.";
-      return;
-  }
-  text = "The device could not read it from the memory card.";
 }
 
 }  // namespace
@@ -695,6 +561,7 @@ void BookViewer::BackToShown() noexcept {
   page_ = displayed_.Page();
   chapter_ = displayed_.Chapter();
   note_ = displayed_.Note();
+  noteReason_ = displayed_.Reason();
   hasPage_ = true;
   needsShow_ = false;
   finder_.ForgetPage();
@@ -1486,17 +1353,15 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
-  whyNotOpened_ = plain;
   notOpenedWhy_ = why;
   // There is no page of the book: the buttons that move through a book do
   // nothing, and closing the menu on the note tries again.
   note_ = Note::kBookNotOpened;
-  noteReason_ = 0;
+  noteReason_ = {.notOpened = plain};
   page_ = layout::ChapterPage{};
   hasPage_ = false;
   needsShow_ = false;
   finder_.ForgetPage();
-  NotOpenedWords(plain, shelf_.Name(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
@@ -1513,7 +1378,7 @@ void BookViewer::LookForCard() noexcept {
 
 void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
   note_ = note;
-  noteReason_ = record.reason;
+  noteReason_ = {.chapter = ReasonOf(record.reason)};
   chapter_ = finder_.Chapter();
   // A refused chapter has no lines, and its note is all of it. The note after a
   // chapter that was cut short stands at its end, after its last line. The
@@ -1523,7 +1388,6 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
   page_.first = note == Note::kCutShort ? finder_.End() : ChapterPlace{};
   page_.next = page_.first;
   hasPage_ = true;
-  NoteWords(note, ReasonOf(record.reason), chapter_, shelf_.Chapters(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
@@ -1532,7 +1396,10 @@ void BookViewer::DrawAndShowNote() noexcept {
   // The panel keeps none of the page before, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, Margin());
+  // The words follow from the note, which can be one that a press the other way
+  // returned to, and not the last note drawn.
+  noteWords_ = WordsOf(note_, noteReason_, chapter_, shelf_.Chapters(), shelf_.Name());
+  menuDrawer_.DrawNote(noteWords_.title, noteWords_.text, panel_, Margin());
   ShowDrawn();
 }
 
@@ -1740,35 +1607,29 @@ void BookViewer::AfterMaking() noexcept {
 
 void BookViewer::ShowBookNotImported() noexcept {
   note_ = Note::kBookNotImported;
-  noteReason_ = 0;
+  noteReason_ = {.notImported = importer_.Why()};
   // There is no page of the book: the buttons that move through a book do
   // nothing, and closing the menu on the note tries again.
   page_ = layout::ChapterPage{};
   hasPage_ = false;
   needsShow_ = false;
   finder_.ForgetPage();
-  BookNotImportedWords(importer_.Why(), shelf_.Name(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
 void BookViewer::GiveUpImport() noexcept { HandleImport(foreground_.Cancel()); }
 
 void BookViewer::ShowImportNote(bool atOnce) noexcept {
-  std::string text;
+  NoteWords words;
   LogLine line;
   if (foreground_.Making()) {
-    // The book's title, once its package has been read whole.
-    const std::string_view title = importer_.Title();
-    importTitle_ = title.empty() ? std::string("Preparing the book") : "Preparing " + std::string(title);
-    text = "The book is being prepared for reading, and will open when it is ready.";
+    words = PreparingBook(importer_.Title());
     line.Text("book: ")
         .Text(shelf_.Name())
         .Text(atOnce ? ": the viewer shows the note before it frees its memory to make the bundle"
                      : ": making its bundle is taking a while: the viewer shows the note that it is being made");
   } else {
-    importTitle_ =
-        "Preparing chapter " + std::to_string(importer_.Chapter() + 1) + " of " + std::to_string(importer_.Documents());
-    text = "This chapter is being prepared for reading, and will open when it is ready.";
+    words = PreparingChapter(importer_.Chapter(), importer_.Documents());
     line.Text("book: chapter ")
         .Number(importer_.Chapter() + 1)
         .Text(atOnce ? ": the viewer shows the note before it frees its memory to import the chapter"
@@ -1776,7 +1637,8 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   }
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menuDrawer_.DrawNote(importTitle_, text, panel_, MenuMargin());
+  menuDrawer_.DrawNote(words.title, words.text, panel_, MenuMargin());
+  importTitle_ = std::move(words.title);
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
   // The viewer shows the page after the import anew in any case.
@@ -1790,13 +1652,12 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
 
 void BookViewer::ShowNotImported() noexcept {
   note_ = Note::kNotImported;
-  noteReason_ = 0;
+  noteReason_ = {.notImported = importer_.Why()};
   chapter_ = importer_.Chapter();
   // Like a refused chapter, it is the note and nothing else.
   page_ = layout::ChapterPage{};
   page_.found = true;
   hasPage_ = true;
-  NotImportedWords(importer_.Why(), chapter_, shelf_.Chapters(), noteTitle_, noteText_);
   DrawAndShowNote();
 }
 
@@ -2215,14 +2076,14 @@ void BookViewer::Finished() noexcept {
                       .chapter = chapter_,
                       .text = hasPage_ ? &page_ : nullptr,
                       .note = note_,
-                      .reason = ReasonOf(noteReason_),
-                      .notImported = importer_.Why(),
+                      .reason = noteReason_.chapter,
+                      .notImported = noteReason_.notImported,
                       .notOpened = notOpenedWhy_,
                       .asShown = asShown_,
                       .press = press_},
                      times_, finder_, drawer_, panel_);
   displayedBody_ = choices_.body;
-  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, entryDrawn_);
+  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_);
   menuChanged_ = false;
   restSinceUs_ = clock_.NowUs();
   preparation_.PageShown();

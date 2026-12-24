@@ -221,6 +221,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Pending destinations and reversing a turn](docs/page-route.md)
 - [Page history](docs/page-history.md)
 - [Tracking the displayed page](docs/displayed-page.md)
+- [The words of the notes](docs/book-notes.md)
 - [Saving reading progress](docs/reading-progress.md)
 - [Book progress](docs/book-progress.md)
 - [Recovery from panel failures](docs/panel-recovery.md)

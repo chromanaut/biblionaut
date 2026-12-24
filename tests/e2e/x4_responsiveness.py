@@ -244,6 +244,30 @@ class Responsiveness(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sample(bad, 8)
 
+    def test_row_timing_uses_the_first_peak_and_half_open_layout_spans(self):
+        sample = suite["refresh_samples"]
+        refresh = span(10, "refresh_fast", 100)
+        values = [("late_us", "us", 18), ("max_late_us", "us", 12), ("late_frame", "frame", 2),
+                  ("late_row", "row", 31), ("late_at", "offset_us", 40), ("over_2us", "rows", 2),
+                  ("over_10us", "rows", 1), ("late_rows", "rows", 4)]
+        records = [dict(log(110 + i, "panel_" + name), args={key: v})
+                   for i, (name, key, v) in enumerate(values)]
+        for start, concurrent in ((50, True), (45, False)):
+            result = sample([refresh, span(start, "viewer_layout_ahead", 5), *records], 10)
+            self.assertEqual(result[0]["timing"], dict(total_us=18, max_us=12, rows_1_2=2, rows_3_10=1,
+                                                       rows_over_10=1, frame=2, row=31, offset_us=40,
+                                                       max_in_layout=concurrent))
+        zero = [dict(e, args=dict.fromkeys(e["args"], 0)) for e in records]
+        result = sample([refresh, span(10, "viewer_layout_ahead", 5), *zero], 10)
+        self.assertFalse(result[0]["timing"]["max_in_layout"])
+        with self.assertRaisesRegex(ValueError, "missing row timing"):
+            sample([refresh, *records, span(120, "refresh_fast", 10), dict(records[-1], ts=130)], 10)
+        for bad in (records[1:], [records[0], *records], [dict(records[0], ts=109), *records[1:]],
+                    [*records[:4], dict(records[4], args=dict(offset_us=101)), *records[5:]],
+                    [zero[0], *records[1:]], [*records[:5], zero[5], *records[6:]]):
+            with self.assertRaises(ValueError):
+                sample([refresh, *bad], 10)
+
     def test_report_rejects_mixed_layout_policies(self):
         rows = [dict(analyze(trial()), defer_layout=flag) for flag in (False, True)]
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "mixed layout"):

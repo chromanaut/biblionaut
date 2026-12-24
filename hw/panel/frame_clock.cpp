@@ -23,8 +23,8 @@ void GatePulse(PanelLines& lines, bool start, std::uint32_t highUs, std::uint32_
 }  // namespace
 
 std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t rows, std::span<std::uint8_t> first,
-                         std::span<std::uint8_t> second, std::span<const std::uint8_t> idle,
-                         const FrameTiming& timing) noexcept {
+                         std::span<std::uint8_t> second, std::span<const std::uint8_t> idle, const FrameTiming& timing,
+                         RowLateness* summary) noexcept {
   // The codes for row `row` are made in `first` if the row is even and in
   // `second` if it is odd: one row's codes are sent from one buffer while
   // the next row's codes wait in the other.
@@ -79,12 +79,31 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
     } else {
       lines.ShiftRow(idle);
     }
-    if (lines.NowUs() > rose + timing.rowUs) {
-      ++late;
-    }
-    lines.WaitUntil(rose + timing.rowUs);
+    const std::uint64_t deadline = rose + timing.rowUs;
+    const std::uint64_t ready = lines.NowUs();
+    lines.WaitUntil(deadline);
     lines.SetGateClock(false);
-    lines.WaitUntil(lines.NowUs() + timing.gapUs);
+    const std::uint64_t next = lines.NowUs() + timing.gapUs;
+    // Use the existing clock sample. Do the accounting with the gate low.
+    if (ready > deadline) {
+      ++late;
+      if (summary != nullptr) {
+        const auto us = static_cast<std::uint32_t>(ready - deadline);
+        summary->totalUs += us;
+        summary->over2Us += us > 2 ? 1U : 0U;
+        summary->over10Us += us > 10 ? 1U : 0U;
+        if (us > summary->maxUs) {
+          summary->maxUs = us;
+          summary->maxAtUs = static_cast<std::uint32_t>(ready);
+          summary->maxFrame = summary->frames;
+          summary->maxRow = row;
+        }
+      }
+    }
+    lines.WaitUntil(next);
+  }
+  if (summary != nullptr) {
+    ++summary->frames;
   }
 
   // Drive nothing while the gate driver moves past the last row.

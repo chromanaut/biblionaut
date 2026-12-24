@@ -118,7 +118,15 @@
   X(37, kSpanSdWriteBlocks, "sd_write_blocks", "sectors")                     \
   /* Shared bus cutoff. 1 = read failed but status answered, 2 = data    */   \
   /* changed between reads.                                               */  \
-  X(38, kInstantSdBlocked, "sd_blocked", "reason")
+  X(38, kInstantSdBlocked, "sd_blocked", "reason")                            \
+  /* At level 3, row preparation deadline misses for one refresh. */          \
+  X(39, kInstantPanelLateUs, "panel_late_us", "us")                           \
+  X(40, kInstantPanelMaxLateUs, "panel_max_late_us", "us")                    \
+  X(41, kInstantPanelLateFrame, "panel_late_frame", "frame")                  \
+  X(42, kInstantPanelLateRow, "panel_late_row", "row")                        \
+  X(43, kInstantPanelLateAt, "panel_late_at", "offset_us")                    \
+  X(44, kInstantPanelOver2Us, "panel_over_2us", "rows")                       \
+  X(45, kInstantPanelOver10Us, "panel_over_10us", "rows")
 
 namespace bn::hw {
 

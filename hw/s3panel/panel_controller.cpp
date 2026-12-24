@@ -113,6 +113,18 @@ bool S3PanelController::Busy() noexcept {
     // The power goes down after every refresh, and the span's argument
     // records that. The span itself ends before the power goes down.
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySince_, 1);
+#if BN_TRACE_LEVEL >= 3
+    // Report only after the refresh task has handed both images back.
+    // The bus and trace clocks use the same microsecond timer.
+    const auto& late = refresh_.LastResult().lateness;
+    BN_TRACE_INSTANT(kInstantPanelLateUs, late.totalUs);
+    BN_TRACE_INSTANT(kInstantPanelMaxLateUs, late.maxUs);
+    BN_TRACE_INSTANT(kInstantPanelLateFrame, late.maxFrame);
+    BN_TRACE_INSTANT(kInstantPanelLateRow, late.maxRow);
+    BN_TRACE_INSTANT(kInstantPanelLateAt, late.maxUs == 0 ? 0U : late.maxAtUs - busySince_);
+    BN_TRACE_INSTANT(kInstantPanelOver2Us, late.over2Us);
+    BN_TRACE_INSTANT(kInstantPanelOver10Us, late.over10Us);
+#endif
     BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
   }
   return false;
@@ -173,7 +185,11 @@ S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mo
   // gate clock high past a row's time (docs/t5.md).
   const bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
   if (sent) {
-    result.lateRows = SendPhases(LevelPhasesFor(mode, shape_.frames).All());
+    RowLateness* summary = nullptr;
+#if BN_TRACE_LEVEL >= 3
+    summary = &result.lateness;
+#endif
+    result.lateRows = SendPhases(LevelPhasesFor(mode, shape_.frames).All(), summary);
   }
   supply_.StopDriving();
   bus_.Stop();
@@ -197,7 +213,7 @@ void S3PanelController::PowerDown() noexcept {
   awake_.Release();
 }
 
-std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases) noexcept {
+std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases, RowLateness* summary) noexcept {
   std::uint32_t lateRows = 0;
   const std::span<const std::uint8_t> shown(imageMemory_, imageBytes_);
   const std::span<const std::uint8_t> next(imageMemory_ + imageBytes_, imageBytes_);
@@ -207,7 +223,7 @@ std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases) 
     for (std::uint16_t frame = 0; frame < phase.frames; ++frame) {
       lateRows += ClockFrame(bus_, rows, size_.height, std::span<std::uint8_t>(rows_[0], sentBytes),
                              std::span<std::uint8_t>(rows_[1], sentBytes),
-                             std::span<const std::uint8_t>(rows_[2], sentBytes), shape_.timing);
+                             std::span<const std::uint8_t>(rows_[2], sentBytes), shape_.timing, summary);
     }
   }
   return lateRows;

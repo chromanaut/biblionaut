@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "core/byte_map.h"
 
@@ -69,7 +70,7 @@
 // of the image can be read at once, or through a core::ByteMap, for a device
 // that does not have the address space to map a whole image. When the image is
 // opened through a map, only its header, its tables of faces of both kinds,
-// its line records and any layout checksum stay readable. A face reports its role,
+// its line records, checksum and family table stay readable. A face reports its role,
 // style, size, metrics and lines from these at any time, and has glyphs once it
 // is held (FontImage::Hold()). Holding a face makes readable the one stretch of
 // the image that holds its tables, including its kerning and ligatures, and its
@@ -84,6 +85,8 @@
 //     "BNFN"
 //     version         2: Open() rejects an image of any other version
 //     flags           bit 0: a layout checksum follows the records of lines
+//                     bit 1: a family table follows the checksum. Bits 2 to 7
+//                     give the number of names when bit 1 is set.
 //     faces     (2)   how many faces there are
 //     bytes     (4)   how long the image is
 //     outlines  (2)   how many faces of outlines there are
@@ -196,10 +199,21 @@
 //     checksum  (4)   CRC-32 of the image in file order, skipping these four
 //                     bytes and the bitmap pictures of each face. Outlines
 //                     count because they determine the size of a drop cap.
+//   If bit 1 is set, one family number per bitmap face, then per outline,
+//   followed by the names. Each name record has a role byte, a length byte
+//   and 46 bytes of UTF-8 padded with zeros. Numbers start at zero per role
+//   in name record order. Unnamed roles use number zero throughout.
 
 namespace bn::draw {
 
 inline constexpr std::uint8_t kFontLayoutChecksum = 1U << 0U;
+
+inline constexpr std::uint8_t kFontFamilies = 1U << 1U;
+inline constexpr std::size_t kMostFontFamilies = 32;
+inline constexpr std::size_t kFamilyRecordBytes = 48;
+inline constexpr std::size_t kMostFamilyBytes = kFamilyRecordBytes - 2;
+
+bool ValidFamilyName(std::string_view name) noexcept;
 
 // The result of opening an image.
 enum class FontStatus : std::uint8_t {
@@ -454,7 +468,7 @@ class FontImage {
   // held from the start.
   [[nodiscard]] FontStatus Open(std::span<const std::uint8_t> image) noexcept;
   // Opens the bytes of `map` as the fonts image, and keeps only its header and
-  // its tables of faces, lines and optional checksum readable: at most 59,668 bytes.
+  // its tables of faces, lines and optional checksum readable: at most 62,292 bytes including family records.
   // `map` must outlast the image, or its Close().
   [[nodiscard]] FontStatus Open(core::ByteMap& map) noexcept;
   // Releases everything that the image has made readable. The image is then not
@@ -536,8 +550,10 @@ class FontImage {
   // Whether `face` is face `face.index_` of this image.
   bool Owns(const Face& face) const noexcept;
 
-  // The header and the tables of faces and of their lines; in an image
-  // opened as a span, all of the image.
+  friend class FontCatalog;
+  // A view into head_, empty for images without names.
+  std::span<const std::uint8_t> familyTable_;
+  // The mapped header and tables, or the whole image when opened as a span.
   std::span<const std::uint8_t> head_;
   core::ByteMap* map_ = nullptr;  // Null in an image opened as a span.
   std::array<HeldFace, kMostHeld> heldFaces_{};
@@ -563,14 +579,21 @@ struct FaceId {
 };
 
 // A view of one open image. The caller can label each record with a family
-// number, in image order (bitmap faces, then outlines). An empty table gives
-// every record number zero. A table of the wrong length matches nothing.
+// number, in image order (bitmap faces, then outlines). Without an override,
+// use the image's family table or zero for older images. An override of the
+// wrong length matches nothing.
 // The image and the table must stay in place and unchanged. Holding and
 // releasing the image's faces does not change their identities.
 class FontCatalog {
  public:
   explicit FontCatalog(const FontImage& image, std::span<const std::uint8_t> families = {}) noexcept
       : image_(image), families_(families) {}
+
+  // Reading families in image order within each role. Old images have at
+  // most one per role, with an empty name. A missing preference selects zero.
+  std::uint8_t Count(FaceRole kind) const noexcept;
+  std::string_view Name(FamilyId family) const noexcept;
+  FamilyId Preferred(FaceRole kind, std::string_view name) const noexcept;
 
   Face Find(FaceId id, std::uint16_t size) const noexcept;
   Face Nearest(FaceId id, std::uint16_t size) const noexcept;

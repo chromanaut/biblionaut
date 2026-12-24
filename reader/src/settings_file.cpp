@@ -9,6 +9,7 @@
 #include "core/endian.h"
 #include "core/light.h"
 #include "core/slot_file.h"
+#include "core/text.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/reader_settings.h"
@@ -28,7 +29,9 @@ constexpr std::size_t kAtVibration = kAtLight + 1;
 constexpr std::size_t kAtWarmth = kAtVibration + 1;
 constexpr std::size_t kAtMargin = kAtWarmth + 1;
 constexpr std::size_t kAtLightSwitch = kAtMargin + 2;
-static_assert(kAtLightSwitch + 1 <= core::kSlotAtChecksum);
+constexpr std::size_t kAtFamilyLength = kAtLightSwitch + 1;
+constexpr std::size_t kAtFamily = kAtFamilyLength + 1;
+static_assert(kAtFamily + draw::kMostFamilyBytes <= core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -121,6 +124,9 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
                     static_cast<std::uint16_t>(std::min(*settings.margin, ReaderSettings::kMostMargin) + 1));
   }
   out[kAtLightSwitch] = !settings.lightOn ? kNoLightSwitch : *settings.lightOn ? kLightSwitchedOn : kLightSwitchedOff;
+  const auto family = core::BytesOf(settings.Family());
+  out[kAtFamilyLength] = static_cast<std::uint8_t>(family.size());
+  std::copy(family.begin(), family.end(), out.begin() + kAtFamily);
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -131,6 +137,9 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   settings = {};
   settings.sizeStep = in[kAtSizeStep];
   settings.kind = KindOf(in[kAtKind]);
+  if (in[kAtFamilyLength] <= draw::kMostFamilyBytes && in[kAtKind] <= kSans) {
+    (void)settings.SetFamily(core::TextOf(in.subspan(kAtFamily, in[kAtFamilyLength])));
+  }
   settings.justification = JustificationOf(in[kAtJustification]);
   settings.sleepScreen = SleepScreenOf(in[kAtSleepScreen]);
   const std::uint16_t length = core::LoadLe16(in.subspan<kAtBookLength, 2>());

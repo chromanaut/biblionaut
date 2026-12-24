@@ -60,6 +60,12 @@ struct ReaderSettings {
   static constexpr std::uint16_t kMostMargin = UINT16_MAX / 4;
   std::optional<std::uint16_t> margin = std::nullopt;
 
+  // The exact UTF-8 name in the chosen class, or empty for the default.
+  std::array<char, draw::kMostFamilyBytes> familyBytes{};
+  std::uint8_t familyLength = 0;
+  std::string_view Family() const noexcept { return {familyBytes.data(), familyLength}; }
+  bool SetFamily(std::string_view name) noexcept;
+
   std::string_view Book() const noexcept { return {bookBytes.data(), bookLength}; }
   // Keeps `path` as the open book's. Returns false, and keeps no book, if
   // the path is longer than kMostPathBytes.

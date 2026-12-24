@@ -117,7 +117,8 @@ In either case, the tool does not:
 The table declares its language, and the tool breaks a run's words with it only where the run is in that language ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 `--default-language` sets the language that the tool assumes for a book that names none, as the application's default language does on a device; without it, the tool uses the table's language.
 `--fonts` names a fonts image to lay out the text in, the output of `bn-font build`.
-With it, `--face serif` or `--face sans` sets the kind of face that the tool lays out the book's own text in, and `--size` sets the size in pixels; the tool uses the nearest size the image has.
+With it, `--face serif` or `--face sans` selects the first family of that role for the book's own text.
+The tool uses the available size nearest to the pixel size given by `--size`.
 `--body-after N`, with `--fonts`, sets how many characters of imported text settle the body class of a book with a chapter that has not been imported; without it, the tool uses the reader's figure ([The face setting](face-setting.md)).
 `--spacing M,I,S,L,X,W,T` sets the limits on a book's spacing, in the made-up face and in an image's faces alike.
 Each limit is a number of thousandths, or `none`:

@@ -32,7 +32,9 @@ The chapter part includes the following inputs.
 
 The finder returns no key for a chapter it does not have open, a failed choice of faces, a font image without a layout checksum or a selected table with no known identifier.
 An absent checksum differs from a checksum of zero.
-A catalog with a separate family table supplies no checksum because the image checksum omits both the table and the choice among families of one role.
+The key pairs the role with the selected family number, leaving the old value unchanged for family zero.
+The image checksum covers the built-in family table, including the names and the face assignments.
+A catalog with a separate override table supplies no checksum because the image checksum omits that table.
 
 Each part is a CRC-32 over a fixed sequence of little-endian 32-bit numbers.
 These checksums can collide.

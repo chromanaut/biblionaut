@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <utility>
 
 namespace bn::font_tool {
@@ -140,6 +141,7 @@ namespace {
 // Adds the settings in one preset's text to `preset`. Returns false, and
 // sets the preset's error, at the first line that is wrong.
 bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
+  std::array<std::optional<std::uint8_t>, 4> active{};
   std::size_t lineNumber = 0;
   while (!text.empty()) {
     ++lineNumber;
@@ -151,6 +153,36 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       continue;
     }
     const std::string_view word = FirstWord(line);
+    if (word == "family") {
+      const auto role = FirstWord(line);
+      if ((role != "serif" && role != "sans") || !draw::ValidFamilyName(line)) {
+        preset.error = At(lineNumber, "family needs serif or sans and a UTF-8 name of 1 to 46 bytes");
+        return false;
+      }
+      const auto kind = role == "serif" ? draw::FaceRole::kSerif : draw::FaceRole::kSans;
+      if (preset.families.size() >= draw::kMostFontFamilies) {
+        preset.error = At(lineNumber, "too many named families");
+        return false;
+      }
+      std::uint8_t number = 0;
+      for (const auto& family : preset.families) {
+        if (family.name == line) {
+          preset.error = At(lineNumber, "duplicate family name " + std::string(line));
+          return false;
+        }
+        if (family.id.kind == kind) {
+          ++number;
+        }
+      }
+      if (number == 0 &&
+          std::ranges::any_of(preset.faces, [kind](const FaceFile& file) { return file.role == kind; })) {
+        preset.error = At(lineNumber, "name every family of the same role");
+        return false;
+      }
+      active[std::to_underlying(kind)] = number;
+      preset.families.push_back({{kind, number}, std::string(line)});
+      continue;
+    }
     if (word == "sizes") {
       while (!line.empty()) {
         const std::string_view number = FirstWord(line);
@@ -216,10 +248,11 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
     }
     const auto role = std::find(kRoleNames.begin(), kRoleNames.end(), word);
     if (role == kRoleNames.end()) {
-      preset.error = At(lineNumber,
-                        "a line begins with sizes, characters, outlines, small-capitals, oldstyle-figures, or a "
-                        "role (serif, sans, mono, fallback), not '" +
-                            std::string(word) + "'");
+      preset.error =
+          At(lineNumber,
+             "a line begins with sizes, characters, family, outlines, small-capitals, oldstyle-figures, or a "
+             "role (serif, sans, mono, fallback), not '" +
+                 std::string(word) + "'");
       return false;
     }
     const std::string_view styleWord = FirstWord(line);
@@ -238,10 +271,18 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
         .style = static_cast<std::uint8_t>(style - kStyleNames.begin()),
         .path = IsAbsolute(line) || folder.empty() ? std::string(line) : std::string(folder) + "/" + std::string(line),
         .line = lineNumber};
+    const auto family = active[std::to_underlying(face.role)];
+    if (!family &&
+        std::ranges::any_of(preset.families, [&](const NamedFamily& named) { return named.id.kind == face.role; })) {
+      preset.error = At(lineNumber, "name every family of the same role");
+      return false;
+    }
+    face.family = family.value_or(0);
     // The fallback may be named more than once for a style: each file after
     // the first supplies the glyphs that those before it lack.
     for (const FaceFile& named : preset.faces) {
-      if (named.role == face.role && named.style == face.style && face.role != draw::FaceRole::kFallback) {
+      if (named.role == face.role && named.family == face.family && named.style == face.style &&
+          face.role != draw::FaceRole::kFallback) {
         preset.error = At(lineNumber, std::string(RoleName(face.role)) + " " + std::string(StyleName(face.style)) +
                                           " was named already, on line " + std::to_string(named.line));
         return false;
@@ -261,6 +302,14 @@ void FinishPreset(Preset& preset) {
   if (preset.faces.empty()) {
     preset.error = "no faces are named";
     return;
+  }
+  for (const auto& named : preset.families) {
+    if (std::ranges::none_of(preset.faces, [&](const FaceFile& file) {
+          return file.role == named.id.kind && file.family == named.id.number && file.style == 0;
+        })) {
+      preset.error = named.name + " needs a regular face";
+      return;
+    }
   }
   std::sort(preset.sizes.begin(), preset.sizes.end());
   preset.sizes.erase(std::unique(preset.sizes.begin(), preset.sizes.end()), preset.sizes.end());

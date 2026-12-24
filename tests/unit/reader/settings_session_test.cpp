@@ -444,6 +444,36 @@ TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   EXPECT_EQ(f.OnCard(), saved);
 }
 
+TEST(SettingsSession, SavesAFamilyNameOnlyOnceTheReaderHasChosenATypeface) {
+  Fixture f;
+  constexpr std::array<std::uint16_t, 1> kSteps{20};
+  EXPECT_FALSE(f.session.Read());
+  bn::layout::ReadingChoices active;
+  const auto save = [&](std::string_view family) { f.session.SaveBook("/books/a.epub", active, kSteps, 20, family); };
+  const auto kept = [&] {
+    const auto settings = f.OnCard();
+    return settings ? std::string(settings->Family()) : "nothing on the card";
+  };
+  save("First");
+  EXPECT_EQ(kept(), "");
+
+  f.session.ChooseFamily();
+  save("First");
+  EXPECT_EQ(kept(), "First");
+
+  // Another image lacks the family, and shows its own sans in its place.
+  active.kind = bn::draw::FaceRole::kSans;
+  active.justification = Justification::kJustified;
+  save("Second");
+  EXPECT_EQ(kept(), "First");
+  const auto settings = f.OnCard();
+  if (!settings) {
+    FAIL() << "there are no settings on the card";
+  }
+  EXPECT_EQ(settings->kind, bn::draw::FaceRole::kSerif);
+  EXPECT_EQ(settings->justification, Justification::kJustified);
+}
+
 TEST(SettingsSession, AShortcutCannotReplaceUnreadableSettings) {
   Fixture f;
   f.Leave(InForce());

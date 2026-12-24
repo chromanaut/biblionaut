@@ -32,7 +32,9 @@
 //            none kept
 //   276   2  the margin in pixels plus one, 0 for none kept
 //   278   1  the light's switch: 1 off, 2 on; 0 for none kept
-//   279      zeros
+//   279   1  length of the family name, zero for the role's default
+//   280  46  UTF-8 family name, then zeros
+//   326      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -46,7 +48,7 @@
 // switch. The code that uses the size's position must clamp it to the sizes
 // that the fonts image has.
 //
-// Version 2 has fields for vibration, warmth, margin and the light's switch,
+// Version 2 has fields for vibration, warmth, margin, the light's switch and a family name,
 // or zeros in their place: a firmware that does not know a byte writes a zero there, which
 // reads as none kept, and ignores the byte where another firmware wrote it.
 

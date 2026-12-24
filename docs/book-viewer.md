@@ -374,6 +374,7 @@ The viewer opens a book where it was left if the saved place belongs to the book
 It opens a book at its saved place by searching forward from that place for a page to show.
 If the chapter where the book was left and every chapter after it have nothing to show, as can happen once the book's bundle has been made again, the viewer opens the book at its start and logs this (`book: nothing to show from where it was left: the viewer opens it at its start`).
 Each run begins in the size and typeface that the settings keep, which are the same for every book, whatever size and typeface a book was left in ([The reader's settings](settings.md)).
+The viewer resolves the saved name in the current font image before applying the size step, so changing the order of families preserves the choice.
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
 On a tour the viewer neither reads nor saves a place or its settings, so that every tour is the same.
 

@@ -420,8 +420,8 @@ class FaceSetting final : public BlockSetting {
   // face in the chosen family at any size, and the setting then answers every
   // question as for a page with no faces. Forgets what it knew of faces.
   [[nodiscard]] bool Choose(const ReadingChoices& choices) noexcept;
-  // Select a specific serif or sans family in this catalog instead of the
-  // default for choices.kind. Choices() reports its class.
+  // Override the reading choices with a specific serif or sans family.
+  // Choices() reports the applied class and family number.
   [[nodiscard]] bool Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept;
   draw::FamilyId Family() const noexcept { return family_; }
   const draw::FontCatalog& Catalog() const noexcept { return catalog_; }

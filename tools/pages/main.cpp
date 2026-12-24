@@ -745,7 +745,6 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
   const bn::tools::ScreenSource source{.fonts = setting.Fonts(),
                                        .setting = setting.Faces(),
                                        .measure = setting.FaceMeasure(),
-                                       .kind = options.kind,
                                        .justification = options.justification,
                                        .hyphenator = hyphenator,
                                        .margin = options.margin,

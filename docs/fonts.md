@@ -69,7 +69,24 @@ mono bold     CourierPrime-Bold.ttf
 
 A line names a face's role (`serif`, `sans`, `mono`, `fallback`), its style (`regular`, `italic`, `bold`, `bold-italic`) and its font file.
 The font file is the rest of the line, and `bn-font` looks for it relative to the preset's folder unless the path begins with `/`.
-A preset names each face once, except the fallback, which it may name more than once for a style.
+A line such as `family serif Noto Serif` names the family of the following serif faces in that preset until another `family serif` line.
+The same rule applies to `family sans`.
+For example, a preset can offer two serifs in the reader's Typeface row.
+
+```
+sizes 26 30 34
+family serif Noto Serif
+serif regular noto/NotoSerif-Regular.ttf
+family serif IBM Plex Serif
+serif regular plex/IBMPlexSerif-Regular.ttf
+```
+
+An image can name up to 32 families, each with a regular face and a unique UTF-8 name of 1 to 46 bytes.
+Use stable names because the reader saves the exact name and role on the card.
+If one family of a role has a name, all families of that role need names.
+A preset without names still produces the original image format.
+
+A preset names each face once per family, except the fallback, which it may name more than once for a style.
 `bn-font` then draws the fallback face from the first of those files, and draws the characters that file lacks from the others (A fallback of several files, below).
 `sizes` lists the sizes that every face is rasterized at, in pixels per em.
 `characters U+0020-U+007E U+00A0 ...` chooses the characters to draw.
@@ -474,15 +491,15 @@ A `FamilyId` pairs the image role with a family number, and a `FaceId` adds the 
 A bitmap lookup also takes the pixel size.
 The catalog tries the nearest style within the requested family for both bitmaps and outlines.
 
-The presets supply one family per role, numbered zero.
-A caller can distinguish several families of the same role with a table of one byte per record, in image order, first the bitmap faces and then the outlines.
-For example, two regular serifs at 30 pixels can have numbers zero and one, and their outlines carry the same numbers even if the records appear in another order.
+The catalog numbers families from zero in declaration order within each role.
+A lookup by role alone uses family zero.
+`Count()` and `Name()` enumerate reading families and `Preferred()` maps a saved name to its current number, falling back to zero.
+An image without names has at most one reading family per role, with an empty name.
+A caller can override the image's mapping with a separate table of one byte per bitmap and outline record in image order.
+The catalog borrows that table for its lifetime.
+A nonempty override of the wrong length matches no faces.
 The [face setting](face-setting.md) uses only family zero for monospace text, fallback characters, the serif or sans that contrasts with the reader's choice, and [screen text](screen-text.md).
 So a table must number those faces zero, because the setting ignores them under any other number and reports no error.
-The catalog borrows that table for its lifetime.
-An empty table gives every family number zero, and a nonempty table of the wrong length matches no faces.
-These numbers identify families only within that catalog.
-The image format and `bn-font` store no family numbers.
 
 A `draw::Face` returns the glyph for a code point, with the glyph's bitmap as a span of the image's own bytes; nothing is copied, and nothing is allocated.
 `Face::Kern()` returns how much further along a glyph is placed after another glyph of the same face, in quarters of a pixel.
@@ -501,6 +518,13 @@ It includes the outlines because the pager measures them to fit text beside a dr
 `FontImage::LayoutChecksum()` reads this value without mapping any faces or verifying the image contents.
 It returns an empty optional for older images, distinct from a checksum of zero.
 Older readers ignore the flag and find the glyphs by their offsets as before.
+
+When the preset names families, bit 1 of header byte 5 marks a family table immediately after the checksum.
+Bits 2 through 7 give the number of named families.
+One byte per bitmap record followed by one per outline record gives each face's number within its role, zero for roles without names.
+Each name then occupies 48 bytes in declaration order, with one byte for the role, one for the length and up to 46 UTF-8 bytes padded with zeros.
+The layout checksum includes these assignments and names.
+The reader checks the names, numbers and presence of each family's regular bitmap face when it opens the image.
 
 The code that reads the image does not trust it, even though the firmware's own build made it: a partition can hold anything.
 
@@ -527,7 +551,7 @@ When code opens an image from a span of bytes, the whole image is readable and e
 The tools and the tests open images this way.
 A device does not have the address space to map a whole image ([Fonts on a device](#fonts-on-a-device)).
 There the firmware opens the image through a `core::ByteMap` (`core/byte_map.h`), which maps a range of bytes on request and unmaps it when it is released.
-Only the header, the tables of faces and of their lines, and the optional checksum stay readable, at most 59,668 bytes.
+Only the header, the tables of faces and of their lines, and the optional checksum and family table stay readable, at most 62,292 bytes.
 A face then reports its role, style, size, metrics and lines, and can be found by them, but has no glyphs until it is held (`FontImage::Hold()`).
 Holding a face maps the one range of the image from the start of the face's first table to the end of its last.
 In an image that `bn-font` made, that range is the face and nothing else, since `bn-font` writes a face's tables and bitmaps together.

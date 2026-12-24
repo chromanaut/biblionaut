@@ -12,6 +12,7 @@
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "draw/font.h"
+#include "font_image.h"
 #include "haptics_fakes.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
@@ -64,6 +65,87 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   // Nothing changed, so the viewer does not save the settings again.
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+}
+
+TEST(BookViewer, UsesANewImagesFirstFamilyUntilTheReaderChoosesATypeface) {
+  Fixture fixture;
+  fixture.Book("a", {Short(30)});
+  // An image whose serif families have the names of the letters in `names`,
+  // each family with one size, so the applied face is visible.
+  std::uint32_t checksum = 0;
+  const auto install = [&](std::string_view names) {
+    fixture.Stop();
+    std::vector<bn::test::ImageFace> faces;
+    std::vector<std::uint8_t> table;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      faces.push_back(bn::test::viewer::TestFace(0, 0, names[i] == 'A' ? 20 : 30));
+      table.push_back(static_cast<std::uint8_t>(i));
+    }
+    for (const char name : names) {
+      const std::size_t record = table.size();
+      table.resize(record + 48);
+      table[record + 1] = 1;
+      table[record + 2] = static_cast<std::uint8_t>(name);
+    }
+    fixture.image = bn::test::WithLines(bn::test::FontImageBytes(faces), {}, ++checksum, table);
+    fixture.StartAgain();
+  };
+  install("A");
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
+  install("BA");
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "A"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  install("BA");
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+}
+
+TEST(BookViewer, RemembersANamedFamilyAcrossReorderedAndMissingFaces) {
+  Fixture fixture;
+  fixture.Book("a", {Short(30)});
+  const auto install = [&](bool reversed) {
+    fixture.Stop();
+    using bn::test::viewer::TestFace;
+    // Two serif families with distinct sizes, so the applied face is visible.
+    std::array<std::uint8_t, 98> table{};
+    table[1] = 1;
+    table[3] = table[51] = 1;
+    table[4] = reversed ? 'B' : 'A';
+    table[52] = reversed ? 'A' : 'B';
+    fixture.image = bn::test::WithLines(
+        bn::test::FontImageBytes({TestFace(0, 0, reversed ? 30 : 20), TestFace(0, 0, reversed ? 20 : 30)}), {},
+        reversed ? 2 : 1, table);
+    fixture.StartAgain();
+  };
+  install(false);
+  ASSERT_EQ(fixture.viewer->Size(), 20);
+  fixture.Go(Button::kDown);
+  const auto place = fixture.Where();
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "B"));
+  EXPECT_EQ(fixture.Where(), place);
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  install(true);
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  fixture.Stop();
+  fixture.image = bn::test::FontImageBytes({bn::test::viewer::TestFace(1, 0, 24)});
+  fixture.StartAgain();
+  ASSERT_EQ(fixture.viewer->Size(), 24);
+  ASSERT_TRUE(fixture.ChooseText("Margins", "32 px"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  install(false);
+  EXPECT_EQ(fixture.viewer->Margin(), 32);
+  EXPECT_EQ(fixture.Where(), place);
+  EXPECT_EQ(fixture.viewer->Size(), 30);
+  ASSERT_TRUE(fixture.ChooseText("Typeface", "A"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  install(true);
+  EXPECT_EQ(fixture.viewer->Size(), 20);
 }
 
 TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRestarts) {

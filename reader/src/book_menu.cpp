@@ -63,12 +63,6 @@ constexpr std::array<const char*, 2> kVibrationLabels = {"On", "Off"};
 
 const char* VibrationLabel(bool on) noexcept { return on ? kVibrationLabels[0] : kVibrationLabels[1]; }
 
-// The kind of face that the Text page's Typeface chooses with its value
-// `index`, where the image has both.
-draw::FaceRole KindAt(std::size_t index) noexcept {
-  return index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans;
-}
-
 // The names of the sizes of a fonts image, smallest first: the first row
 // for an image with one size, the second for one with two, and so on. The
 // menu numbers the sizes of an image with more sizes than the last row.
@@ -371,7 +365,7 @@ MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           // The typeface, the size and the alignment in force.
           const std::size_t count = chosen.sizes.size();
           const std::string size = Lower(SizeLabel(SizeIndex(chosen.sizes, chosen.size), count));
-          const std::string kind = chosen.kind == draw::FaceRole::kSans ? "Sans" : "Serif";
+          const std::string kind = FamilyLabel(chosen.family);
           return {.label = "Text",
                   .second = kind + (count <= kSizeNames.size() ? ", " : ", size ") + size + ", " +
                             Lower(kJustificationLabels[JustificationIndex(chosen.justification)]),
@@ -525,14 +519,15 @@ void BookMenu::OpenPage(Page page, std::size_t count) noexcept {
 
 void BookMenu::ReadText() noexcept {
   const Chosen chosen = owner_.MenuChosen();
-  // Where the image has one kind of face only, there is nothing to choose.
-  const bool both = owner_.MenuHasKind(draw::FaceRole::kSerif) && owner_.MenuHasKind(draw::FaceRole::kSans);
+  const std::size_t serifs = owner_.MenuFamilies(draw::FaceRole::kSerif);
+  const std::size_t families = serifs + owner_.MenuFamilies(draw::FaceRole::kSans);
+  const std::size_t selected = chosen.family.number + (chosen.family.kind == draw::FaceRole::kSans ? serifs : 0);
   const auto option = [](std::size_t value, std::size_t choices) {
     return Control{.value = static_cast<std::uint16_t>(value),
                    .most = static_cast<std::uint16_t>(std::max<std::size_t>(choices, 1) - 1),
                    .kind = Control::Kind::kOption};
   };
-  controls_[kTypefaceRow] = option(both && chosen.kind == KindAt(1) ? 1 : 0, both ? 2 : 1);
+  controls_[kTypefaceRow] = option(selected, families);
   controls_[kSizeRow] = option(SizeIndex(chosen.sizes, chosen.size), chosen.sizes.size());
   controls_[kSizeRow].kind = Control::Kind::kSlider;
   controls_[kAlignmentRow] = option(JustificationIndex(chosen.justification), kJustifications.size());
@@ -562,11 +557,23 @@ void BookMenu::ReadLight() noexcept {
   controls_[kWarmthRow] = {.value = device_.Warmth(), .most = core::kWarmthMost, .step = 5};
 }
 
-std::string BookMenu::TypefaceName() const {
-  const draw::FaceRole kind =
-      controls_[kTypefaceRow].most == 0 ? owner_.MenuChosen().kind : KindAt(controls_[kTypefaceRow].value);
-  return kind == draw::FaceRole::kSans ? "Sans" : "Serif";
+draw::FamilyId BookMenu::FamilyAt(std::uint16_t index) const noexcept {
+  const auto serifs = owner_.MenuFamilies(draw::FaceRole::kSerif);
+  if (index < serifs) {
+    return {draw::FaceRole::kSerif, static_cast<std::uint8_t>(index)};
+  }
+  return {draw::FaceRole::kSans, static_cast<std::uint8_t>(index - serifs)};
 }
+
+std::string BookMenu::FamilyLabel(draw::FamilyId family) const {
+  const auto name = owner_.MenuFamilyName(family);
+  if (!name.empty()) {
+    return std::string(name);
+  }
+  return family.kind == draw::FaceRole::kSans ? "Sans" : "Serif";
+}
+
+std::string BookMenu::TypefaceName() const { return FamilyLabel(FamilyAt(controls_[kTypefaceRow].value)); }
 
 std::string BookMenu::SizeName() const {
   return SizeLabel(controls_[kSizeRow].value, std::size_t{controls_[kSizeRow].most} + 1);
@@ -587,7 +594,7 @@ void BookMenu::Apply() noexcept {
     owner_.MenuChooseSize(sizes[size]);
   }
   if (changed[kTypefaceRow]) {
-    static_cast<void>(owner_.MenuChooseKind(KindAt(controls_[kTypefaceRow].value)));
+    static_cast<void>(owner_.MenuChooseFamily(FamilyAt(controls_[kTypefaceRow].value)));
   }
   if (changed[kAlignmentRow]) {
     owner_.MenuChooseJustification(kJustifications[controls_[kAlignmentRow].value]);

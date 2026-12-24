@@ -48,7 +48,7 @@ class KeepingOwner final : public BookMenu::Owner {
  public:
   BookMenu::Chosen MenuChosen() const noexcept override {
     ++chosenReads;
-    return {.kind = kind,
+    return {.family = {kind},
             .size = size,
             .sizes = sizes,
             .justification = justification,
@@ -57,7 +57,10 @@ class KeepingOwner final : public BookMenu::Owner {
             .entries = entries.size(),
             .entry = entry};
   }
-  bool MenuHasKind(FaceRole asked) const noexcept override { return asked == FaceRole::kSerif || hasSans; }
+  std::uint8_t MenuFamilies(FaceRole asked) const noexcept override {
+    return asked == FaceRole::kSerif || hasSans ? 1 : 0;
+  }
+  std::string_view MenuFamilyName(bn::draw::FamilyId /*family*/) const noexcept override { return {}; }
   void MenuChooseMargin(std::uint16_t chosen) noexcept override {
     calls.push_back("margin " + std::to_string(chosen));
     margin = chosen;
@@ -66,9 +69,10 @@ class KeepingOwner final : public BookMenu::Owner {
     calls.push_back("size " + std::to_string(chosen));
     size = chosen;
   }
-  bool MenuChooseKind(FaceRole chosen) noexcept override {
+  bool MenuChooseFamily(bn::draw::FamilyId family) noexcept override {
+    const auto chosen = family.kind;
     calls.emplace_back(chosen == FaceRole::kSans ? "kind sans" : "kind serif");
-    if (!MenuHasKind(chosen)) {
+    if (MenuFamilies(chosen) == 0) {
       return false;
     }
     kind = chosen;

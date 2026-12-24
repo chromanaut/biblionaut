@@ -58,12 +58,13 @@ FaceSetting::FaceSetting(draw::FontImage& image, FaceMeasure& measure, std::span
     : image_(image), catalog_(image, families), measure_(measure) {}
 
 bool FaceSetting::Choose(const ReadingChoices& choices) noexcept {
-  return Choose(choices, {choices.kind == FaceRole::kSans ? FaceRole::kSans : FaceRole::kSerif});
+  return Choose(choices, {choices.kind == FaceRole::kSans ? FaceRole::kSans : FaceRole::kSerif, choices.family});
 }
 
 bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept {
   choices_ = choices;
   family_ = family;
+  choices_.family = family_.number;
   choices_.kind = family_.kind;
   choices_.pageWidth = std::min<std::uint16_t>(choices_.pageWidth, FaceMeasure::kMostPixels);
   itemIn_ = 0;

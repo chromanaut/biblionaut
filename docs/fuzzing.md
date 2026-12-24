@@ -651,7 +651,7 @@ For each target, the list below names the code that reads its input, and then wh
   No step reads the source more than once, produces more than one row or appends more than eight chunks to the recording.
   No row comes before the source's end.
   If the store refuses a chunk, the maker reports a store failure.
-  The maker never runs out of room for a picture that it began, and it stops at a drawing as too large only once the recording holds 2 MB.
+  The maker never runs out of room for a picture that it began, and within the lines that the target lets it draw (below), it stops at a drawing as too large only once the recording holds 2 MB.
   The rows arrive in order, each as wide as the picture, and every pixel is the gray of one of the levels.
   A finished picture has every row, and an unfinished one reports why.
   The pixels are those of the same drawing rendered in one strip and dithered, whether the maker rendered the drawing whole or recorded it.

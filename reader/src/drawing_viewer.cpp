@@ -143,6 +143,7 @@ void DrawingViewer::Start() noexcept {
   const std::size_t stripBytes = std::max(kBandRows * core::PixelRowBytes(size.width, levels),
                                           std::size_t{size.height} * core::PixelRowBytes(8, levels));
   renderer_.reset(new (std::nothrow) draw::SvgRenderer());
+  outlineSteps_.reset(new (std::nothrow) draw::SvgRenderer::Steps());
   gray_.reset(new (std::nothrow) std::uint8_t[widest * kBandRows]);
   cells_.reset(new (std::nothrow) std::int16_t[draw::Filler::CellsFor(width, kBandRows)]);
   errors_.reset(new (std::nothrow) std::int16_t[draw::Ditherer::ErrorsFor(widest)]);
@@ -154,8 +155,8 @@ void DrawingViewer::Start() noexcept {
   cacheRowsBytes_ = (((widest * draw::PictureCache::BitsFor(static_cast<std::uint32_t>(levels_))) + 7) / 8) * kBandRows;
   cacheRows_.reset(new (std::nothrow) std::uint8_t[cacheRowsBytes_]);
   cacheBuffer_.reset(new (std::nothrow) std::uint8_t[kCacheBufferBytes]);
-  if (!renderer_ || !gray_ || !cells_ || !errors_ || !stripPixels_ || !definitions_ || !chunk_ || !cacheRows_ ||
-      !cacheBuffer_) {
+  if (!renderer_ || !outlineSteps_ || !gray_ || !cells_ || !errors_ || !stripPixels_ || !definitions_ || !chunk_ ||
+      !cacheRows_ || !cacheBuffer_) {
     stream_.SendText("drawings: the viewer cannot allocate the memory to draw them");
     Fail();
     return;
@@ -378,6 +379,11 @@ void DrawingViewer::TickSome() noexcept {
     case Phase::kSizing:
       if (!Feed(now + kSliceUs)) {
         return;
+      }
+      if (!renderer_->Size().known && renderer_->Status() == draw::SvgStatus::kOk) {
+        // The viewer read all of the file that it could and found no tag, so
+        // there is nothing to read again.
+        fileSize_ = 0;
       }
       Place();
       if (FindInCache()) {
@@ -794,6 +800,8 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     TourOn(clock_.NowUs());
     return;
   }
+  fileFailed_ = false;
+  tooManyLines_ = false;
   readingUs_ = 0;
   renderingUs_ = 0;
   ditheringUs_ = 0;
@@ -836,7 +844,7 @@ bool DrawingViewer::StartPass(draw::Filler* filler) noexcept {
   offset_ = 0;
   chunkAt_ = 0;
   chunkSize_ = 0;
-  fileFailed_ = false;
+  inOutline_ = false;
   if (filler == nullptr) {
     renderer_->Begin(nullptr, draw::kFixedOne, draw::kFixedOne);
     return true;
@@ -850,7 +858,7 @@ bool DrawingViewer::StartPass(draw::Filler* filler) noexcept {
                      {cells_.get(), draw::Filler::CellsFor(width, kBandRows)})) {
     return false;
   }
-  renderer_->Begin(filler, drawWidth_, drawHeight_);
+  renderer_->Begin(filler, drawWidth_, drawHeight_, draw::SvgRenderer::kDefaultTolerance, outlineSteps_.get());
   return true;
 }
 
@@ -865,10 +873,20 @@ bool DrawingViewer::Feed(std::uint64_t until) noexcept {
 
 bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
   const bool sizing = phase_ == Phase::kSizing;
-  for (std::uint32_t calls = 0;; ++calls) {
-    // The clock is read every few calls: a call does little.
-    if (calls % 16 == 15 && clock_.NowUs() >= until) {
+  for (bool called = false;; called = true) {
+    if (renderer_->Report().lines >= kMostLines) {
+      tooManyLines_ = true;
+      return true;
+    }
+    if (called && clock_.NowUs() >= until) {
       return false;
+    }
+    if (inOutline_) {
+      inOutline_ = DrawOutline();
+      continue;
+    }
+    if (renderer_->Status() != draw::SvgStatus::kOk) {
+      return true;  // The renderer draws nothing after an error.
     }
     if (sizing && renderer_->Size().known) {
       return true;
@@ -896,7 +914,22 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes read, as the characters they are.
     const std::string_view bytes(reinterpret_cast<const char*>(chunk_.get()) + chunkAt_, chunkSize_ - chunkAt_);
     chunkAt_ += renderer_->Step(bytes);
+    inOutline_ = DrawOutline();
   }
+}
+
+bool DrawingViewer::DrawOutline() noexcept {
+  // A call halves a curve, draws a line or a dash, or fills the outline. Most
+  // outlines are over in fewer calls than this, and reading the clock after
+  // each call would cost as much as some of the calls do.
+  constexpr std::uint32_t kCalls = 32;
+  constexpr std::uint32_t kLines = 32;
+  const std::uint32_t before = renderer_->Report().lines;
+  bool more = true;
+  for (std::uint32_t i = 0; i < kCalls && more && renderer_->Report().lines - before < kLines; ++i) {
+    more = renderer_->Continue();
+  }
+  return more;
 }
 
 bool DrawingViewer::StartRecording() noexcept {
@@ -929,8 +962,8 @@ bool DrawingViewer::StartRecording() noexcept {
   offset_ = 0;
   chunkAt_ = 0;
   chunkSize_ = 0;
-  fileFailed_ = false;
-  renderer_->Begin(spool_.get(), drawWidth_, drawHeight_);
+  inOutline_ = false;
+  renderer_->Begin(spool_.get(), drawWidth_, drawHeight_, draw::SvgRenderer::kDefaultTolerance, outlineSteps_.get());
   return true;
 }
 
@@ -949,15 +982,9 @@ bool DrawingViewer::Replay(std::uint64_t until) noexcept {
   const std::uint64_t started = clock_.NowUs();
   const std::uint64_t readBefore = spoolStore_.readingUs;
   bool over = false;
-  for (std::uint32_t calls = 0;; ++calls) {
-    if (calls % 16 == 15 && clock_.NowUs() >= until) {
-      break;
-    }
-    if (!spool_->ReplayStep(filler_)) {
-      over = true;
-      break;
-    }
-  }
+  do {
+    over = !spool_->ReplayStep(filler_);
+  } while (!over && clock_.NowUs() < until);
   replayingUs_ += (clock_.NowUs() - started) - (spoolStore_.readingUs - readBefore);
   if (over && spool_->Status() != draw::SpoolStatus::kOk) {
     // The recording could not be read back: draw this band and the rest from
@@ -1066,13 +1093,16 @@ void DrawingViewer::Place() noexcept {
     width = pageWidth;
     height = pageHeight;
   }
-  // As large as fits, keeping its shape.
+  // As large as fits, keeping its shape. A side that comes out shorter than the
+  // least a Fixed holds is that long: a drawing with a side of 0 has no place,
+  // and the renderer would draw it at its own scale from the panel's corner.
+  constexpr draw::Fixed kLeast = 1;
   if (std::int64_t{width} * pageHeight >= std::int64_t{height} * pageWidth) {
     drawWidth_ = pageWidth;
-    drawHeight_ = static_cast<draw::Fixed>((std::int64_t{height} * pageWidth) / width);
+    drawHeight_ = std::max(kLeast, static_cast<draw::Fixed>((std::int64_t{height} * pageWidth) / width));
   } else {
     drawHeight_ = pageHeight;
-    drawWidth_ = static_cast<draw::Fixed>((std::int64_t{width} * pageHeight) / height);
+    drawWidth_ = std::max(kLeast, static_cast<draw::Fixed>((std::int64_t{width} * pageHeight) / height));
   }
   bool clamped = false;
   const draw::Fixed left = (pageWidth - drawWidth_) / 2;
@@ -1129,6 +1159,9 @@ void DrawingViewer::Say() noexcept {
   line.Number((clock_.NowUs() - drawingStartedUs_) / 1000).Text(" ms");
   if (fileFailed_) {
     line.Text(", the viewer could not read the whole file");
+  }
+  if (tooManyLines_) {
+    line.Text(", the viewer stopped at ").Number(kMostLines).Text(" lines");
   }
   if (report.leftOut != 0) {
     line.Text("; left out, or not drawn as written:");

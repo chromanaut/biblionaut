@@ -200,6 +200,7 @@ If a book's paths leave too little room for the size reader in the [reader works
 | A picture's rows | 65,535 | It is not shown | `PictureMaker::kMostRows` |
 | Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
 | What an SVG file draws, as recorded | 2 MB; an engraving of 3.5 MB records 0.86 MB | It is not shown | `DrawingMaker::kMostRecorded` |
+| The lines that an SVG file's curves and strokes become | 4,000,000; an engraving of 3.5 MB makes fewer than 600,000 | It is not shown | `DrawingMaker::kMostLines` |
 | What an SVG file defines for later use | 24,576 bytes | The parts that use the rest are not drawn | `DrawingMaker::kDefinitionBytes` |
 | A progressive JPEG's scans of gray | 16, or as many as fit in 32 KB | The viewer shows the picture from the earlier scans, less exact | `JpegReader::kMostScans` |
 | A progressive JPEG's file | 8 MB | The viewer shows the picture soft, from its first scan | `PagePictures::kMostCopyBytes` |

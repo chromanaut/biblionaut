@@ -17,6 +17,7 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/dither.h"
+#include "draw/drawing_maker.h"
 #include "draw/fill.h"
 #include "draw/picture_cache.h"
 #include "draw/picture_maker.h"
@@ -81,16 +82,18 @@ namespace bn::reader {
 //
 // Nothing here waits. Tick() draws for about kSliceUs and returns, so the
 // buttons and the rest of the application keep working around it, and a drawing
-// of megabytes takes many turns of the loop. A press while the viewer draws one
-// drawing begins the one that the press requests. A press while the panel shows
-// one abandons it (core::Display::Abandon()), and the panel skips its grays if
-// it has not shown them yet. The viewer has the panel switch its drive voltages
-// off as soon as each one is shown: the next one is not shown with a fast
-// refresh, so keeping them on gains nothing. For each drawing, the viewer logs
-// a line that states what it was, how long it took, and what the renderer left
-// out. For each picture, the line states what it was, the size it was shown at,
-// and how long the reading, the scaling, the dithering and passing it to the
-// panel took. For either, a line reports the gray pass.
+// of megabytes takes many turns of the loop. The viewer draws an outline a few
+// lines at a time (draw::SvgRenderer::Continue()) and reads the clock in
+// between, so no drawing makes a turn much longer than its slice. A press while
+// the viewer draws one drawing begins the one that the press requests. A press
+// while the panel shows one abandons it (core::Display::Abandon()), and the
+// panel skips its grays if it has not shown them yet. The viewer has the panel
+// switch its drive voltages off as soon as each one is shown: the next one is
+// not shown with a fast refresh, so keeping them on gains nothing. For each
+// drawing, the viewer logs a line that states what it was, how long it took, and
+// what the renderer left out. For each picture, the line states what it was, the
+// size it was shown at, and how long the reading, the scaling, the dithering and
+// passing it to the panel took. For either, a line reports the gray pass.
 //
 // The viewer reads a drawing once and records it on the card (kSpoolPath), and
 // draws each band from the recording. If it cannot record the drawing, it reads
@@ -109,7 +112,7 @@ namespace bn::reader {
 //
 // Start() allocates the memory for the bands, for the renderer, for what a
 // drawing defines, and for recording which band each recorded chunk belongs to:
-// about 97 KB for the X4's panel, most of it the filler's cells and the
+// about 100 KB for the X4's panel, most of it the filler's cells and the
 // definitions. The first time the viewer shows a picture, it allocates what a
 // picture needs in addition: about 46 KB, most of it PNG's window, which also
 // holds the tables the GIF reader decodes with. The viewer allocates nothing
@@ -149,6 +152,10 @@ class DrawingViewer final : public Screen {
   // and writes the card this much at a time: whole sectors, starting where a
   // sector starts.
   static constexpr std::size_t kCacheBufferBytes = 4096;
+  // The most lines that the viewer draws in one reading of a drawing's file, as
+  // many as a page's drawing may have. Once it has drawn this many, the viewer
+  // logs that it stopped, and shows what it had drawn.
+  static constexpr std::uint32_t kMostLines = draw::DrawingMaker::kMostLines;
   // The thinnest stroke the renderer draws: a pixel, in 4,096ths. A much
   // thinner stroke would come out as a light gray, which black and white show
   // as a broken line.
@@ -360,10 +367,14 @@ class DrawingViewer final : public Screen {
   void TourOn(std::uint64_t now) noexcept;
   void SayPicture() noexcept;
   void SayNotShown(std::string_view why) noexcept;
-  // Passes the file to the renderer until `until`: true at the end of the file,
-  // or when reading it failed. FeedSome() does the work, and Feed() times it.
+  // Passes the file to the renderer until `until`: true once there is no more to
+  // draw, at the end of the file, at an error in it, after kMostLines lines, or
+  // when reading it failed. FeedSome() does the work, and Feed() times it.
   bool Feed(std::uint64_t until) noexcept;
   bool FeedSome(std::uint64_t until) noexcept;
+  // Draws a few lines of the outline that the renderer is in, or fills it: true
+  // if there is more of it to draw.
+  bool DrawOutline() noexcept;
   // Tick() times TickSome(), which does the work.
   void TickSome() noexcept;
   // StartRecording() begins reading the file once into the spool: false, with
@@ -418,7 +429,9 @@ class DrawingViewer final : public Screen {
   std::uint32_t offset_ = 0;  // Read up to here,
   std::size_t chunkAt_ = 0;   // and, of the chunk read, passed to the renderer up to here.
   std::size_t chunkSize_ = 0;
-  bool fileFailed_ = false;
+  bool inOutline_ = false;     // The renderer has more of the current outline to draw.
+  bool fileFailed_ = false;    // A read of it failed, and the viewer reads no more of it for this drawing.
+  bool tooManyLines_ = false;  // The viewer stopped reading it at kMostLines.
 
   // Where the drawing goes: its size, fitted to the page, and the band of
   // the panel being drawn.
@@ -429,6 +442,7 @@ class DrawingViewer final : public Screen {
 
   // The memory that Start() allocates.
   std::unique_ptr<draw::SvgRenderer> renderer_;
+  std::unique_ptr<draw::SvgRenderer::Steps> outlineSteps_;  // What it needs to pause within an outline.
   std::unique_ptr<std::uint8_t[]> gray_;
   std::unique_ptr<std::int16_t[]> cells_;
   std::unique_ptr<std::int16_t[]> errors_;

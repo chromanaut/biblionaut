@@ -14,6 +14,7 @@ PagePreparation::DrawnAhead PagePreparation::Take() noexcept {
   const DrawnAhead drawn = drawnAhead_;
   listStale_ = listStale_ || drawn != DrawnAhead::kNone;
   drawnAhead_ = DrawnAhead::kNone;
+  finder_.DrawnAhead(false);
   return drawn;
 }
 

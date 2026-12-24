@@ -38,7 +38,9 @@ A chapter that finishes in the foreground counts as a foreground import.
 Stopping between chapters abandons no chapter.
 Failure to restore the pages stops the viewer before it can use the missing buffers.
 After a failed commit the shelf must reopen the bundle, and presses continue to wait until that finishes.
-The viewer reconnects the page finder and, if necessary, has it find the page shown again before preparing more pages.
+The viewer reconnects the page finder.
+If the finder closed the chapter shown to free its memory, the finder opens it again in steps, and the viewer then prepares the pages around the page shown.
+The finder lays out no page while it opens the chapter, so its pager is free for those pages.
 
 ## Tests
 

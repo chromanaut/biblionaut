@@ -87,6 +87,7 @@ class PagePreparation final {
     if (begin) {
       listStale_ = false;
       finder_.CopyAhead();
+      finder_.DrawnAhead(true);
       CheckPage(finder_.Chapter(), finder_.AheadPage());
       ahead_ = {};
       drawnAhead_ = DrawnAhead::kDrawing;

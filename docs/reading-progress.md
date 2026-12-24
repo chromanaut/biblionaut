@@ -16,7 +16,9 @@ Until then a pending save keeps the device awake without requiring the viewer to
 
 ## Saving
 
-When the viewer can save, it checks the same deadline during ordinary reading and while waiting for [panel recovery](panel-recovery.md).
+The viewer checks the deadline while a page or the menu is up, while it [imports a chapter at a press](foreground-import.md), and while it waits for [panel recovery](panel-recovery.md).
+It saves once the deadline has passed and the panel is at rest or has failed.
+While the importer commits a chapter, the viewer writes nothing else to the card, and saves after the commit.
 Changing books, leaving for the library and going to sleep can force a save before the deadline.
 A forced save also checks for changes to the [settings](settings.md) when there is no pending place.
 A save that the card fails clears the deadline, so the device may rest, and the shelf keeps the place for the next forced save, a stated number of times ([The book shelf](book-shelf.md)).
@@ -29,5 +31,5 @@ When the reader retries the card, the viewer discards the old deadline along wit
 
 ## Checks
 
-The `BookViewer` place and settings tests exercise delayed and forced saves, tours and card failures.
+The `BookViewer` place and settings tests exercise delayed and forced saves, saves while the menu is open and during an import, tours and card failures.
 The panel failure test checks both files after the next page fails to appear and checks that the same save does not repeat.

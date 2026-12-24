@@ -361,6 +361,9 @@ A page's place is where the page begins, and the viewer saves it:
   The viewer does not save each of the pages turned one after another, only the page the reader stops at; losing power loses at most the page shown in the last half second;
 - **before the panel goes to sleep**, and **before another book opens**, if the page shown has not been saved by then.
 
+The half second can end while the menu is open, or while the viewer imports a chapter that a press reached.
+The viewer saves the place then too, once the panel is at rest, except while the importer commits the chapter.
+
 The viewer reports that it waits for nothing but a press (`Idle()`) only once the place and the settings are saved, so a device that sleeps lightly meanwhile stays awake for that half second, and a restart while it sleeps loses no page turned ([Light sleep while reading](power.md#light-sleep-while-reading)).
 
 A note is not a place in the book, and the viewer saves no place on one: the saved place stays that of the page shown before the note.
@@ -448,7 +451,8 @@ So the viewer imports chapters while the reader reads:
   With PSRAM, the importer fits beside the viewer's memory, and the viewer frees nothing.
   Without PSRAM, the viewer frees its pages' memory first, as for an import at the press, and so stops the finder.
   It keeps what Down needs without the finder: the page after, which the panel wrote ahead into its spare plane, and where the chapter shown ends.
-  After the import, it allocates its pages' memory again, and the finder opens the chapter shown again and lays out its page, so that the viewer can lay out, draw and write the pages around it ahead as before.
+  After the import, it allocates its pages' memory again, and the finder opens the chapter shown again, so that the viewer can lay out, draw and write the pages around the page shown ahead as before.
+  The finder does not lay out the page shown again, since the panel shows it and nothing reads its lines.
   `reader::ImportAhead` tracks the run from the first search through any recovery.
   It keeps the importer while it works on a chapter, while a press pauses that work and while it looks for the next chapter.
   Sleep releases the importer in all three states, but counts an abandoned chapter only in the first two.
@@ -973,6 +977,8 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - without PSRAM, Down shows the small pictures among the words on a page kept during import and logs their status and preparation time once;
 - without PSRAM, after that Down, the viewer frees the importer and allocates its pages' memory again before the next chapter, imports that chapter with its pages' memory freed again, and then shows the next page laid out and drawn ahead when the layout stays the same;
 - with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
+- without PSRAM, where opening the chapter shown again after an import takes several turns, Down and Up each show a page laid out ahead;
+- without PSRAM, after such an import, where the pages around the page shown need more faces than the finder keeps, Down shows the page drawn ahead with its header and footer in gray, and the next Down leaves nothing of the old page number on the panel;
 - without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
 - after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
 - Down from a chapter's last page continues the import at the press, with the importer beside the viewer's memory and without PSRAM, and shows the chapter with a half refresh;
@@ -1110,6 +1116,9 @@ The tests of books that have no bundle the viewer can use check that:
 The tests of where a book was left check that:
 
 - the viewer saves the place half a second after its page is shown and not before, saves none for the pages turned through on the way, and saves it before the panel sleeps and before another book opens, once, and not on a tour;
+- the viewer saves the place of the page shown while the menu stays open, and is then idle;
+- the viewer saves the place of the page shown while it imports a chapter at a press, with the importer beside its memory and with its pages' memory freed, and the import then finishes; it saves no place while the importer commits a chapter;
+- where the card rejects the place's write during such an import, the import fails, and the viewer imports the chapter once the menu has opened and closed;
 - the viewer opens the book at the saved place at the next start, also where the place is part of the way down a block, and finds the place by where its page began in the book's source when the text rules have changed;
 - the viewer opens the book from its start for a place of another EPUB, or of a chapter that the bundle does not have, and at the next chapter where the chapter the book was left in now has nothing;
 - the viewer continues when the card fails to save the place, does not write it again while the page rests, saves it before it sleeps, and sleeps where the card stores nothing;

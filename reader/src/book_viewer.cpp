@@ -318,6 +318,13 @@ void BookViewer::SaveWhereLeft() noexcept {
   }
 }
 
+void BookViewer::SaveWhenDue(std::uint64_t now) noexcept {
+  // Nothing else writes to the card while the importer commits a chapter.
+  if (progress_.Due(now) && (recovery_.Down() || !display_.Busy()) && !importer_.Committing()) {
+    SaveWhereLeft();
+  }
+}
+
 bool BookViewer::Choose() noexcept {
   // Pages laid out with other choices have other places.
   preparation_.LeaveCount();
@@ -1036,9 +1043,7 @@ void BookViewer::Tick() noexcept {
       if ((!busy || panel_.WritingAhead()) && (TakeAskedAhead() || TakeAsked())) {
         return;
       }
-      if (!busy && progress_.Due(now)) {
-        SaveWhereLeft();
-      }
+      SaveWhenDue(now);
       Goal before;
       switch (NextRestWork(before, busy)) {
         case RestWork::kLayOutAfter: {
@@ -1219,10 +1224,13 @@ void BookViewer::Tick() noexcept {
         ContentsStep(until);
       } else if (!input_.Empty()) {
         TakeMenuPresses();
-      } else if (menu_.RedrawDue()) {
-        ShowMenu();
-      } else if (preparation_.Saving()) {
-        SaveCountStep();
+      } else {
+        SaveWhenDue(now);
+        if (menu_.RedrawDue()) {
+          ShowMenu();
+        } else if (preparation_.Saving()) {
+          SaveCountStep();
+        }
       }
       return;
     }
@@ -1252,7 +1260,12 @@ void BookViewer::Tick() noexcept {
           case GlyphPanel::Turn::kWaiting:
             break;
         }
+      } else {
+        // The panel finishes on its own what it had under way, such as the
+        // note's refresh after the viewer freed its memory: this call ticks it.
+        static_cast<void>(panel_.Busy(now));
       }
+      SaveWhenDue(now);
       BN_TRACE_PROFILE_SCOPE(kSpanViewerImport);
       // While the viewer waits for the panel to have the note, the loop
       // stops, and the panel writes the note in the turns after.
@@ -1263,11 +1276,6 @@ void BookViewer::Tick() noexcept {
         }
       } while (phase_ == Phase::kImporting && (!foreground_.WaitingForRoom() || !panel_.Writing()) &&
                clock_.NowUs() < until);
-      // After the viewer frees its memory, the panel finishes the note's
-      // refresh on its own, and this call ticks it.
-      if (memory_.Out()) {
-        static_cast<void>(panel_.Busy(clock_.NowUs()));
-      }
       if (phase_ == Phase::kImporting && foreground_.NoteDue(clock_.NowUs(), kImportNoteAfterUs)) {
         ShowImportNote(false);
       }
@@ -2048,50 +2056,39 @@ void BookViewer::AfterImportAhead() noexcept {
   preparation_.Imported();
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // Without PSRAM, the finder closed the chapter shown to free its memory. It
-  // opens the chapter again, and lays out the page shown again, so that it can
-  // lay out the pages around it ahead. A press does this with its own search,
-  // and neither sleep nor another book needs it.
+  // opens the chapter again, so that it can lay out the pages around the page
+  // shown ahead. A press does this with its own search, and neither sleep nor
+  // another book needs it.
   if (hasPage_ && note_ == Note::kNone && !finder_.HasOpen(chapter_) && phase_ == Phase::kIdle &&
       asked_ == Asked::kNothing && !sleep_.Requested() && !recovery_.Down()) {
     preparation_.Discard();
-    reseatPaging_ = false;
     finder_.Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
     background_.Reseat();
   }
 }
 
 void BookViewer::ReseatStep(std::uint64_t until) noexcept {
-  for (;;) {
-    PageFinder::Found found = PageFinder::Found::kSeeking;
-    if (reseatPaging_) {
-      if (!finder_.PageStep()) {
-        reseatPaging_ = false;
-        found = finder_.PagingDone();
-      } else {
-        found = PageFinder::Found::kPaging;
-      }
-    } else {
-      found = finder_.SeekStep();
-    }
-    if (found == PageFinder::Found::kPaging) {
-      reseatPaging_ = true;
-    } else if (found != PageFinder::Found::kSeeking) {
+  // The search ends once the chapter is open, before the finder lays out a
+  // page: the page shown needs no lines, and the pager is then free for the
+  // pages around it.
+  do {
+    const PageFinder::Found found = finder_.SeekStep();
+    if (finder_.HasOpen(chapter_)) {
       background_.CancelSearch();
-      if (found != PageFinder::Found::kPage) {
-        // The finder lays out nothing ahead, and the next press searches for
-        // its page as usual.
-        LogLine line;
-        line.Text("book: chapter ")
-            .Number(chapter_ + 1)
-            .Text(": the finder could not open it again after the import ahead");
-        stream_.SendText(line.View());
-      }
       return;
     }
-    if (clock_.NowUs() >= until) {
+    if (found != PageFinder::Found::kSeeking) {
+      // The finder lays out nothing ahead, and the next press searches for
+      // its page as usual.
+      background_.CancelSearch();
+      LogLine line;
+      line.Text("book: chapter ")
+          .Number(chapter_ + 1)
+          .Text(": the finder could not open it again after the import ahead");
+      stream_.SendText(line.View());
       return;
     }
-  }
+  } while (clock_.NowUs() < until);
 }
 
 void BookViewer::PageFound() noexcept {
@@ -2649,10 +2646,7 @@ void BookViewer::StartPanelAgain(std::uint64_t now) noexcept {
     return;
   }
   if (!recovery_.Requested()) {
-    // The place of the page shown is saved when it is due, as at any other time.
-    if (progress_.Due(now)) {
-      SaveWhereLeft();
-    }
+    SaveWhenDue(now);
     return;
   }
   const auto resume = recovery_.Tried(panel_.StartAgain());

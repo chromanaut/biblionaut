@@ -454,6 +454,14 @@ void PageFinder::KeepFewFaces() noexcept {
   }
 }
 
+bool PageFinder::KeepFewFacesAhead() noexcept {
+  if (drawnAhead_ && fonts_.Held() > kKeptFaces) {
+    return false;
+  }
+  KeepFewFaces();
+  return true;
+}
+
 // ---- Laying out the page after the one shown ahead ----
 
 bool PageFinder::CanSetAhead(std::size_t chapter) const noexcept {
@@ -473,7 +481,10 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
     // after the press. The finder also abandons the pager's work on a page that
     // a search left partly laid out, such as a page that a press in the other
     // direction abandoned.
-    KeepFewFaces();
+    if (!KeepFewFacesAhead()) {
+      ahead_ = Ahead::kDone;
+      return;
+    }
     pager_->GiveUp();
     if (pager_->BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
       ahead_ = Ahead::kDone;
@@ -574,10 +585,11 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (before_ == Before::kNone) {
     // As BeginPaging() does, so that the finder lays out the page as it would
-    // after the press. The viewer requests it only while no more than
-    // kKeptFaces faces are held, so that the finder releases no face in which
-    // the viewer drew the page after ahead.
-    KeepFewFaces();
+    // after the press.
+    if (!KeepFewFacesAhead()) {
+      before_ = Before::kDone;
+      return;
+    }
     pager_->GiveUp();
     const PagerStatus begun = goal.entry == Entry::kDown ? pager_->BeginDown(goal.place, choices_.pageHeight)
                                                          : pager_->BeginUp(goal.place, choices_.pageHeight);

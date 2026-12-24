@@ -109,10 +109,11 @@ namespace bn::reader {
 // where each was left. The viewer saves the place of a page in a separate file
 // for each book, named after the bundle, in the folder's .places
 // (epub/place_file.h). It saves the place once a page has been shown, including
-// its grays, and kSaveAfterUs have passed with no other request. It also saves
-// it before the panel goes to sleep, and before another book opens, if it has
-// not saved the page shown by then. The viewer opens a book where it was left,
-// if its place belongs to the same book's EPUB, and from its start otherwise.
+// its grays, and kSaveAfterUs have passed with no other request, also while the
+// menu is open or a chapter is being imported. It also saves it before the
+// panel goes to sleep, and before another book opens, if it has not saved the
+// page shown by then. The viewer opens a book where it was left, if its place
+// belongs to the same book's EPUB, and from its start otherwise.
 //
 // The shell shares a settings session between books and the library.
 // The viewer applies its text choices to the available fonts and panel.
@@ -698,6 +699,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Saves where the open book was left and the settings, each if it
   // changed since it was last saved.
   void SaveWhereLeft() noexcept;
+  // Saves them once the place of the page shown is due, while a page, the menu
+  // or a chapter's import is up. It waits for a panel that is busy, unless the
+  // panel is down, and for a commit.
+  void SaveWhenDue(std::uint64_t now) noexcept;
   // Select the typeface and then resolve the size against that face.
   bool ChooseKept() noexcept;
   // On retry, return whether the viewer recovered settings it could not
@@ -857,6 +862,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   void DropImportAhead() noexcept;
   void EndImportAhead(bool abandon) noexcept;
   void AfterImportAhead() noexcept;
+  // Continues opening the chapter shown again after an import ahead for which
+  // the viewer freed the finder's memory.
   void ReseatStep(std::uint64_t until) noexcept;
   void BeginDrawing(layout::ChapterPlace first) noexcept;
   // Begins finding the titles around the page that begins at `first` in the
@@ -1034,7 +1041,6 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::string importTitle_;
   reader::ImportAhead background_{shelf_, importer_, clock_, stream_, kImportAheadReach};
   std::uint64_t restSinceUs_ = 0;  // When the viewer last received a press or showed a page.
-  bool reseatPaging_ = false;      // The finder has reopened the chapter and is laying out the page.
   // While the importer uses the finder's memory, the viewer can still show
   // one page without picture boxes and recognize the end of a whole chapter.
   KeptPage keptAhead_ = KeptPage::kNone;

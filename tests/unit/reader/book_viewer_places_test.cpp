@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/storage.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
@@ -107,6 +108,141 @@ TEST(BookViewer, SavesNoneOfThePagesTurnedThroughBeforeHalfASecond) {
   fixture.Wait(BookViewer::kSaveAfterUs);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 27+0");
   EXPECT_EQ(fixture.viewer->PlacesSaved(), 2U);
+}
+
+TEST(BookViewer, SavesThePlaceOfThePageShownAndIsThenIdleWhileTheMenuStaysOpen) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  // Confirm comes while the panel refreshes the page that Down shows, so the
+  // menu opens before the page's place is due.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
+  ASSERT_EQ(fixture.LeftAt("book"), "nowhere");
+  EXPECT_FALSE(fixture.viewer->Idle());
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0") << fixture.AllLines();
+  EXPECT_TRUE(fixture.viewer->Idle());
+  // Only once.
+  const int writes = fixture.storage.writes;
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.storage.writes, writes);
+}
+
+TEST(BookViewer, SavesThePlaceOfThePageShownWhileItImportsAChapterAtAPress) {
+  // With the importer beside the viewer's memory, and with the memory of the
+  // viewer's pages freed for it.
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.giveUpMemory = giveUp;
+    // A chapter whose import takes much longer than the half second.
+    fixture.EpubBook("book", "/books/book.epub", 2, 600, {0});
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(fixture.LeftAt("book"), "nowhere");
+    fixture.clock.step = 10'000;
+    fixture.Press(Button::kRight);
+    int mostOpen = 0;
+    for (int turn = 0; turn < 2000 && fixture.viewer->PlacesSaved() == 0; ++turn) {
+      mostOpen = std::max(mostOpen, fixture.storage.OpenCount());
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    EXPECT_TRUE(fixture.viewer->Importing()) << fixture.AllLines();
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0") << fixture.AllLines();
+    // The place file is open beside the importer's files while the shelf saves.
+    EXPECT_LT(mostOpen, static_cast<int>(bn::core::Storage::kMaxOpen));
+    // The import goes on, and its chapter is whole.
+    fixture.clock.step = 10;
+    fixture.Settle();
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kWhole);
+    EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
+  }
+}
+
+TEST(BookViewer, ImportsTheChapterOnceTheMenuClosesAfterTheCardRejectedThePlaceDuringItsImport) {
+  // The rejected write finishes the importer's files as well, so the import
+  // ends with a note.
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.giveUpMemory = giveUp;
+    fixture.EpubBook("book", "/books/book.epub", 2, 600, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.clock.step = 1000;
+    fixture.Press(Button::kRight);
+    fixture.storage.written.clear();
+    for (int turn = 0; turn < 100 && fixture.storage.written.empty(); ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    ASSERT_FALSE(fixture.storage.written.empty());
+    ASSERT_TRUE(fixture.viewer->Importing()) << fixture.AllLines();
+    ASSERT_EQ(fixture.viewer->PlacesSaved(), 0U);
+    // The place is now due, and its write is the first of the next turn.
+    fixture.clock.now += BookViewer::kSaveAfterUs;
+    fixture.storage.failWriteAfter = 0;
+    fixture.storage.written.clear();
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+    ASSERT_EQ(fixture.storage.writesFailed, 1);
+    ASSERT_NE(fixture.storage.written.front().path.find("/places/"), std::string::npos)
+        << fixture.storage.written.front().path;
+    fixture.clock.step = 10;
+    fixture.Settle();
+    EXPECT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kNotImported) << fixture.AllLines();
+    // The note asks the reader to open and close the menu.
+    fixture.Go(Button::kConfirm);
+    ASSERT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
+    fixture.Go(Button::kBack);
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kWhole) << fixture.AllLines();
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
+  }
+}
+
+TEST(BookViewer, SavesNoPlaceWhileTheImporterCommitsAChapter) {
+  // A commit syncs the bundle twice. With each of these clocks the turns end at
+  // other steps of the import, and some of them end between the two syncs. The
+  // whole import takes less than the half second after which a place is due.
+  int between = 0;
+  for (std::uint64_t step = 1000; step <= 3000; step += 100) {
+    Fixture fixture;
+    fixture.EpubBook("book", "/books/book.epub", 2, 1, {0});
+    fixture.Start();
+    fixture.Settle();
+    fixture.storage.log.clear();
+    const auto syncs = [&fixture] {
+      return std::ranges::count(fixture.storage.log, "sync " + Fixture::BundleOf("book"));
+    };
+    fixture.clock.step = step;
+    fixture.Press(Button::kRight);
+    for (int turn = 0; turn < 2000 && syncs() == 0; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    ASSERT_EQ(fixture.viewer->PlacesSaved(), 0U) << fixture.AllLines();
+    if (syncs() != 1) {
+      continue;
+    }
+    ++between;
+    fixture.clock.now += BookViewer::kSaveAfterUs;
+    fixture.viewer->Tick();
+    EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U) << "with a clock of " << step << " us";
+    fixture.clock.step = 10;
+    fixture.Settle();
+    EXPECT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kWhole);
+  }
+  EXPECT_GT(between, 0);
 }
 
 TEST(BookViewer, OpensABookWhereItWasLeftAtTheNextStart) {

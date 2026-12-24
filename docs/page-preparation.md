@@ -8,6 +8,7 @@ It uses the same finder, pictures and panel as a requested page.
 ## Drawing the next page
 
 The first drawing step copies the lines from the finder and starts the viewer's usual renderer.
+From then until the drawing is taken or discarded, the finder [keeps the faces](page-finder.md#the-faces-of-a-page-drawn-ahead) that the drawing is in.
 Later turns finish the text and pictures, then offer the drawing to the panel.
 A panel that declines a write ahead still leaves a complete drawing for the viewer to use.
 Only a completed write can supply the spare page while an import borrows the page memory.
@@ -81,7 +82,7 @@ A change of book or layout or a recount also discards the remembered contributio
 
 ## Tests
 
-The `PagePreparation` test in `tests/unit/reader/page_finder_test.cpp` checks the count budget and reuse of a layout.
+The `PagePreparation` tests in `tests/unit/reader/page_finder_test.cpp` check the count budget, reuse of a layout, and that the finder keeps the faces of a page drawn ahead.
 The tests in `tests/unit/reader/page_count_test.cpp` check partial stretches, changes of target, and inconsistent page boundaries.
 The viewer's drawing, numbering, sleep and import tests cover interruptions and the pages that reach the panel.
 Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*PageIndex*'` to check saved numbers, recovery and [timing spans](viewer-work-timing.md).

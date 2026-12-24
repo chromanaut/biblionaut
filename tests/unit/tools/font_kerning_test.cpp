@@ -22,6 +22,7 @@ using bn::font_tool::FacePair;
 using bn::font_tool::FontKerning;
 using bn::font_tool::KernedPair;
 using bn::font_tool::KerningClasses;
+using bn::font_tool::KerningFitsAtEverySize;
 using bn::font_tool::MakeKerningClasses;
 using bn::font_tool::ReadKerning;
 using bn::test::Append;
@@ -690,6 +691,26 @@ TEST(KerningClasses, DoesNotFitWithMoreClassesThanAByteCounts) {
   EXPECT_EQ(over.pairs, 256U);
   EXPECT_TRUE(over.table.empty());
   EXPECT_TRUE(over.firstOf.empty());
+}
+
+TEST(KerningFitsAtEverySize, CountsTheClassesOfEachKindInTheFontsUnits) {
+  EXPECT_TRUE(KerningFitsAtEverySize({}));
+  for (const std::uint16_t classes : {std::uint16_t{255}, std::uint16_t{256}}) {
+    SCOPED_TRACE(classes);
+    FontKerning firsts;   // Many glyphs, each kerned by its own amount before glyph 1.
+    FontKerning seconds;  // Glyph 1 before as many.
+    FontKerning alike;    // As many glyphs that all kern alike with glyphs 1 and 2.
+    for (std::uint16_t i = 0; i < classes; ++i) {
+      const auto glyph = static_cast<std::uint16_t>(i + 10);
+      firsts.pairs.push_back({.first = glyph, .second = 1, .units = i + 1});
+      seconds.pairs.push_back({.first = 1, .second = glyph, .units = i + 1});
+      alike.pairs.push_back({.first = glyph, .second = 1, .units = -40});
+      alike.pairs.push_back({.first = glyph, .second = 2, .units = -20});
+    }
+    EXPECT_EQ(KerningFitsAtEverySize(firsts), classes == 255);
+    EXPECT_EQ(KerningFitsAtEverySize(seconds), classes == 255);
+    EXPECT_TRUE(KerningFitsAtEverySize(alike));
+  }
 }
 
 }  // namespace

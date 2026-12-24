@@ -494,12 +494,29 @@ The builder and the trial use the same plan in font units, including glyphs that
 It hints and aligns each covered glyph, including the space and the missing glyph, and derives the picture bounds from the aligned outline.
 This costs a pass over the chosen character set even for a short paragraph.
 
+For a single style, `PrepareParagraph(size, text, limit)` prepares the entries needed by a UTF-8 paragraph.
+It includes the missing glyph, space, x for the x-height and the hyphen the layout uses (U+2010 if available, otherwise U+002D).
+It keeps two- and three-letter substitutions in the font's order, including shorter ones that can occur at a line break.
+At the same size it appends new entries, so a later paragraph can introduce an earlier character without changing any existing glyph index.
+Only the new entries need hinting and alignment, though growth rebuilds the layout tables.
+Reacquire the face after each call.
+The limit counts all entries at this size, up to 65,536.
+If the text would exceed it, the call returns `kLimit` and leaves the current face intact.
+`LastMeasured()` counts the entries measured by the last call to either method.
+
 The [paragraph setter](paragraph-setter.md) and [line placer](line-placer.md) use the usual face with its quarter-pixel advances, stem moves, scaled kerning classes and substitutions.
 Letter spacing needs the actual bounds to distinguish ink from a gap.
 The in-memory face points all its pictures at one blank area as large as the largest picture.
 Only the metrics and glyph indices of that face are for use in layout.
-`TableBytes()` counts these tables, the blank area and the mapping to the original glyph numbers.
+`TableBytes()` counts these tables, the blank area and the mapping to the size-independent plan.
 It excludes the font file, FreeType, the size-independent plan, temporary working memory and the cache.
+The plan still maps the whole requested character set to font glyphs.
+`PlanBytes()` counts the bytes in that mapping, the kerning pairs and the ligature records.
+Neither count includes unused vector capacity or allocation overhead.
+A face with more kerning classes than an image can hold is not kerned at all, so a few of its glyphs must not be kerned either.
+`Open()` therefore counts the classes of the full set once, in font units.
+Rounding to a size can merge classes but never split them, so a font within the limit there is within it at every size.
+Only a font over that limit needs its full set counted again at each new size.
 
 After the placer has chosen each glyph, `PictureFor()` looks up its picture in the [glyph store](glyph-store.md).
 The key uses the font file checksum, the font's glyph number, the size and rules version 2.
@@ -518,6 +535,8 @@ build/host/tests/tools_tests --gtest_filter='SizeMetrics.*' --gtest_output=xml:b
 At 31 pixels per em the tests compare Noto Sans Regular against a separate image built at that size for printable ASCII.
 They compare line breaks, letter spacing, pair adjustments, ligatures, pen positions and placed glyph bytes with an empty store, on a second pass and after erasure.
 The XML records the table and image sizes and the number of draws on each pass.
+The paragraph tests also record how many entries each method measures for printable ASCII and for the default character set.
+They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.
 The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.
 One test draws a space after a letter whose stems moved, because the trial draws every glyph into the same picture.
 

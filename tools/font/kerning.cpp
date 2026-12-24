@@ -3,13 +3,40 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <set>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "font/opentype.h"
 
 namespace bn::font_tool {
 
 namespace {
+
+// The most classes of either kind that a face holds: a byte numbers them, and
+// 0 is the class of the glyphs that do not kern.
+constexpr std::size_t kMostClasses = 255;
+
+// Whether the first glyphs of `pairs`, which are sorted by the first glyph and
+// then the second, need no more classes than a face holds.
+bool FirstsFit(std::span<const KernedPair> pairs) {
+  const auto before = [](std::span<const KernedPair> a, std::span<const KernedPair> b) {
+    return std::ranges::lexicographical_compare(a, b, [](const KernedPair& x, const KernedPair& y) {
+      return std::pair(x.second, x.units) < std::pair(y.second, y.units);
+    });
+  };
+  // The different lists of second glyphs, each a part of `pairs`.
+  std::set<std::span<const KernedPair>, decltype(before)> lists(before);
+  while (!pairs.empty() && lists.size() <= kMostClasses) {
+    const auto end = std::ranges::find_if(
+        pairs, [first = pairs.front().first](const KernedPair& pair) { return pair.first != first; });
+    const auto count = static_cast<std::size_t>(end - pairs.begin());
+    lists.insert(pairs.first(count));
+    pairs = pairs.subspan(count);
+  }
+  return lists.size() <= kMostClasses;
+}
 
 // How many bytes a value record of `format` occupies: two for each of the
 // eight possible fields that it has.
@@ -301,7 +328,6 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
   std::vector<std::size_t> secondOf;
   classes.firsts = number(after, firstOf);
   classes.seconds = number(before, secondOf);
-  constexpr std::size_t kMostClasses = 255;
   if (classes.firsts > kMostClasses || classes.seconds > kMostClasses) {
     classes.fits = false;
     return classes;
@@ -317,6 +343,19 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
     classes.table[((firstOf[pair.first] - 1) * classes.seconds) + (secondOf[pair.second] - 1)] = quarters;
   }
   return classes;
+}
+
+bool KerningFitsAtEverySize(const FontKerning& kerning) {
+  if (!FirstsFit(kerning.pairs)) {
+    return false;
+  }
+  // The second glyphs, as the first ones of the same pairs turned around.
+  std::vector<KernedPair> turned = kerning.pairs;
+  for (KernedPair& pair : turned) {
+    std::swap(pair.first, pair.second);
+  }
+  std::ranges::sort(turned, {}, [](const KernedPair& pair) { return std::pair(pair.first, pair.second); });
+  return FirstsFit(turned);
 }
 
 }  // namespace bn::font_tool

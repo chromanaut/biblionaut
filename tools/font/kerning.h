@@ -115,4 +115,12 @@ struct KerningClasses {
 // by zero is not a pair.
 KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> pairs);
 
+// Whether every face of the font fits those classes, at any size and with any
+// of the glyphs that `kerning` was read for. This counts the classes in the
+// font's own units, where the most glyphs kern differently: rounding to a size
+// and leaving glyphs out can merge two classes, but never split one. A font
+// for which this returns false may still fit at some sizes, which only
+// MakeKerningClasses() can tell.
+bool KerningFitsAtEverySize(const FontKerning& kerning);
+
 }  // namespace bn::font_tool

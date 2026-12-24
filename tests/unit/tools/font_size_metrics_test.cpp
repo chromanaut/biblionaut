@@ -1,4 +1,6 @@
+#include <ft2build.h>  // IWYU pragma: keep (it defines FT_FREETYPE_H)
 #include <gtest/gtest.h>
+#include FT_FREETYPE_H
 
 #include <algorithm>
 #include <array>
@@ -6,6 +8,8 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +18,8 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/build.h"
+#include "font/face_plan.h"
+#include "font/kerning.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 #include "layout/face_measure.h"
@@ -27,6 +33,7 @@ namespace draw = bn::draw;
 namespace font_tool = bn::font_tool;
 namespace layout = bn::layout;
 using font_tool::SizeMetrics;
+using Preparation = SizeMetrics::Preparation;
 using Result = SizeMetrics::Result;
 using StoreStatus = draw::GlyphStoreStatus;
 
@@ -91,7 +98,7 @@ class Paragraph final : public layout::TextLineSink, public layout::GlyphSink {
   std::vector<Placed> placed;
 };
 
-void CompareLayout(const Paragraph& expected, const Paragraph& actual) {
+void CompareLines(const Paragraph& expected, const Paragraph& actual) {
   ASSERT_EQ(actual.lines.size(), expected.lines.size());
   for (std::size_t i = 0; i < expected.lines.size(); ++i) {
     EXPECT_EQ(actual.lines[i].begin, expected.lines[i].begin);
@@ -99,6 +106,10 @@ void CompareLayout(const Paragraph& expected, const Paragraph& actual) {
     EXPECT_EQ(actual.lines[i].width, expected.lines[i].width);
     EXPECT_EQ(actual.lines[i].hyphen, expected.lines[i].hyphen);
   }
+}
+
+void CompareLayout(const Paragraph& expected, const Paragraph& actual) {
+  CompareLines(expected, actual);
   EXPECT_EQ(actual.placed, expected.placed);
 }
 
@@ -240,6 +251,209 @@ TEST(SizeMetrics, DrawsEveryGlyphIncludingSpacesAndItalicsWhenTheStoreIsFull) {
   draw::StoredGlyph kept;
   EXPECT_EQ(font.PictureFor(0, store, kept), Result::kHit);
   EXPECT_EQ(font.PictureFor(reference.Glyphs(), store, kept), Result::kFailed);
+}
+
+TEST(SizeMetrics, MeasuresAParagraphOnceAndKeepsItsIndicesAsCoverageGrows) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics font;
+  ASSERT_TRUE(font.Open(bytes, draw::FaceRole::kSans, kAscii));
+  ASSERT_EQ(font.PrepareParagraph(kSize, kText, 64), Preparation::kReady);
+  const auto count = font.Face().Glyphs();
+  EXPECT_EQ(font.LastMeasured(), count);
+  RecordProperty("plan_bytes", static_cast<int>(font.PlanBytes()));
+  RecordProperty("paragraph_measured", static_cast<int>(count));
+  RecordProperty("paragraph_bytes", static_cast<int>(font.TableBytes()));
+
+  SizeMetrics full;
+  ASSERT_TRUE(full.Open(bytes, draw::FaceRole::kSans, kAscii));
+  ASSERT_TRUE(full.Choose(kSize));
+  EXPECT_LT(count, full.LastMeasured());
+  EXPECT_LT(font.TableBytes(), full.TableBytes());
+  RecordProperty("full_measured", static_cast<int>(full.LastMeasured()));
+  RecordProperty("full_bytes", static_cast<int>(full.TableBytes()));
+  EXPECT_EQ(font.Face().XHeight(), full.Face().XHeight());
+  draw::Glyph hyphen;
+  ASSERT_TRUE(font.Face().Find('-', hyphen));
+
+  const auto built = font_tool::BuildImage(font_tool::ReadPreset(
+      "sizes 31\ncharacters U+0020-U+007E\nsans regular NotoSans-Regular.ttf\n", BN_TEST_NOTO_DIR));
+  ASSERT_TRUE(built.ok) << built.error;
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(built.image), draw::FontStatus::kOk);
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
+  Paragraph original;
+  original.Layout(font.Face(), 0);
+  for (const std::int16_t spacing : {std::int16_t{0}, std::int16_t{2}}) {
+    Paragraph reference;
+    Paragraph paragraph;
+    reference.Layout(image.FaceAt(0), spacing);
+    paragraph.Layout(font.Face(), spacing);
+    CompareLines(reference, paragraph);
+    ASSERT_EQ(paragraph.placed.size(), reference.placed.size());
+    for (std::size_t i = 0; i < reference.placed.size(); ++i) {
+      EXPECT_EQ(paragraph.placed[i].pen, reference.placed[i].pen);
+      draw::Glyph expected;
+      ASSERT_TRUE(image.FaceAt(0).GlyphAt(reference.placed[i].index, expected));
+      draw::StoredGlyph picture;
+      ASSERT_NE(font.PictureFor(paragraph.placed[i].index, store, picture), Result::kFailed);
+      CompareGlyph(expected, picture);
+    }
+  }
+
+  ASSERT_EQ(font.PrepareParagraph(kSize, kText, count), Preparation::kReady);
+  EXPECT_EQ(font.LastMeasured(), 0U);
+  ASSERT_EQ(font.PrepareParagraph(kSize, "!123", count), Preparation::kLimit);
+  ASSERT_EQ(font.PrepareParagraph(32, kText, 1), Preparation::kLimit);
+  EXPECT_EQ(font.LastMeasured(), 0U);
+  EXPECT_EQ(font.Face().Size(), kSize);
+  EXPECT_EQ(font.Face().Glyphs(), count);
+  draw::Glyph added;
+  EXPECT_FALSE(font.Face().Find('!', added));
+
+  // These characters sort before the existing letters, including the
+  // inputs to ligatures whose output has no ASCII code.
+  ASSERT_EQ(font.PrepareParagraph(kSize, "!123", count + 4), Preparation::kReady);
+  EXPECT_EQ(font.LastMeasured(), 4U);
+  ASSERT_TRUE(font.Face().Find('!', added));
+  EXPECT_GE(added.index, count);
+  Paragraph grown;
+  grown.Layout(font.Face(), 0);
+  CompareLayout(original, grown);
+  for (const auto& placed : grown.placed) {
+    draw::StoredGlyph picture;
+    EXPECT_EQ(font.PictureFor(placed.index, store, picture), Result::kHit);
+  }
+  ASSERT_TRUE(font.Choose(kSize));
+  EXPECT_EQ(font.LastMeasured(), full.Face().Glyphs() - count - 4);
+  Paragraph expanded;
+  expanded.Layout(font.Face(), 0);
+  CompareLayout(original, expanded);
+}
+
+TEST(SizeMetrics, MatchesTheDefaultCharacterSetAcrossSizes) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics font;
+  SizeMetrics full;
+  ASSERT_TRUE(font.Open(bytes, draw::FaceRole::kSans, font_tool::DefaultCharacters()));
+  RecordProperty("plan_bytes", static_cast<int>(font.PlanBytes()));
+  ASSERT_TRUE(full.Open(bytes, draw::FaceRole::kSans, font_tool::DefaultCharacters()));
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
+  for (const std::uint16_t size : {kSize, std::uint16_t{30}}) {
+    SCOPED_TRACE(size);
+    ASSERT_TRUE(full.Choose(size));
+    ASSERT_EQ(font.PrepareParagraph(size, kText, 64), Preparation::kReady);
+    EXPECT_EQ(font.LastMeasured(), font.Face().Glyphs());
+    EXPECT_LT(font.LastMeasured(), full.LastMeasured());
+    EXPECT_EQ(font.PlanBytes(), full.PlanBytes());
+    const auto prefix = std::to_string(size) + "px_";
+    RecordProperty(prefix + "full_measured", static_cast<int>(full.LastMeasured()));
+    RecordProperty(prefix + "paragraph_measured", static_cast<int>(font.LastMeasured()));
+    RecordProperty(prefix + "full_bytes", static_cast<int>(full.TableBytes()));
+    RecordProperty(prefix + "paragraph_bytes", static_cast<int>(font.TableBytes()));
+    Paragraph reference;
+    Paragraph paragraph;
+    reference.Layout(full.Face(), 0);
+    paragraph.Layout(font.Face(), 0);
+    CompareLines(reference, paragraph);
+    ASSERT_EQ(paragraph.placed.size(), reference.placed.size());
+    for (std::size_t i = 0; i < reference.placed.size(); ++i) {
+      EXPECT_EQ(paragraph.placed[i].pen, reference.placed[i].pen);
+      draw::StoredGlyph picture;
+      ASSERT_NE(full.PictureFor(reference.placed[i].index, store, picture), Result::kFailed);
+      EXPECT_EQ(font.PictureFor(paragraph.placed[i].index, store, picture), Result::kHit);
+    }
+    ASSERT_EQ(font.PrepareParagraph(size, "\xC2\xAD\xFF", 64), Preparation::kReady);
+    EXPECT_EQ(font.LastMeasured(), 1U);
+    draw::Glyph replacement;
+    EXPECT_TRUE(font.Face().Find(0xFFFD, replacement));
+  }
+}
+
+TEST(SizeMetrics, AddsLigaturesForNewSequencesAndPrefersTheTypographicHyphen) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  constexpr std::array<font_tool::CodePoints, 4> kCoverage = {
+      {{32, 126}, {0xE9, 0xE9}, {0x2010, 0x2010}, {0xFB03, 0xFB03}}};
+  SizeMetrics font;
+  ASSERT_TRUE(font.Open(bytes, draw::FaceRole::kSans, kCoverage));
+  ASSERT_EQ(font.PrepareParagraph(kSize, "f i", 6), Preparation::kReady);
+  EXPECT_EQ(font.LastMeasured(), 6U);  // Missing glyph, space, x, hyphen, f and i.
+  draw::Glyph glyph;
+  EXPECT_FALSE(font.Face().Find('-', glyph));
+  ASSERT_TRUE(font.Face().Find(0x2010, glyph));
+  layout::FaceMeasure measure;
+  measure.SetFace(0, font.Face());
+  draw::Glyph hyphen;
+  ASSERT_TRUE(measure.HyphenGlyph(0, hyphen));
+  EXPECT_EQ(hyphen.index, glyph.index);
+  EXPECT_FALSE(font.Face().Find(0xFB03, glyph));
+  ASSERT_EQ(font.PrepareParagraph(kSize, "ffi", 6), Preparation::kLimit);
+  ASSERT_EQ(font.PrepareParagraph(kSize, "ffi", 16), Preparation::kReady);
+  EXPECT_GT(font.LastMeasured(), 0U);
+  std::array<draw::Glyph, 3> letters;
+  ASSERT_TRUE(font.Face().Find('f', letters[0]));
+  letters[1] = letters[0];
+  ASSERT_TRUE(font.Face().Find('i', letters[2]));
+  draw::Glyph joined;
+  ASSERT_EQ(font.Face().Ligature(letters, joined), 3U);
+  ASSERT_TRUE(font.Face().Find(0xFB03, glyph));
+  EXPECT_EQ(joined.index, glyph.index);
+  EXPECT_EQ(font.Face().Ligature(std::span(letters).first(2), joined), 2U);
+  EXPECT_EQ(font.Face().Ligature(std::span(letters).last(2), joined), 2U);
+  ASSERT_EQ(font.PrepareParagraph(kSize, "éé", 16), Preparation::kReady);
+  EXPECT_EQ(font.LastMeasured(), 1U);
+  EXPECT_TRUE(font.Face().Find(0xE9, glyph));
+}
+
+// An image leaves a face unkerned if it needs more than 255 classes, so a few
+// glyphs of that face, which would need fewer, must be unkerned too.
+TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  FT_Library library = nullptr;
+  FT_Face face = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  ASSERT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
+  auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());
+  EXPECT_TRUE(plan.kerningFitsAtEverySize);
+  const std::set<std::uint32_t> glyphs(plan.fontGlyphs.begin() + 1, plan.fontGlyphs.end());
+  // Glyphs that each kern with themselves alone are in a class each. Glyphs
+  // that kern with one other, by amounts that differ only in the font's
+  // units, share classes at this size.
+  struct Case {
+    std::size_t classes;
+    bool share;
+    bool fitsAtEverySize;
+    bool kerned;
+  };
+  for (const Case& made :
+       {Case{255, false, true, true}, Case{256, false, false, false}, Case{256, true, false, true}}) {
+    SCOPED_TRACE(testing::Message() << made.classes << (made.share ? " that share" : " apart"));
+    const auto one = static_cast<std::uint16_t>(plan.fontGlyphs[1]);
+    plan.kerning.pairs.clear();
+    for (const auto glyph : glyphs) {
+      if (plan.kerning.pairs.size() < made.classes) {
+        const auto first = static_cast<std::uint16_t>(glyph);
+        const auto units = made.share ? -200 - static_cast<std::int32_t>(plan.kerning.pairs.size()) : -200;
+        plan.kerning.pairs.push_back({.first = first, .second = made.share ? one : first, .units = units});
+      }
+    }
+    ASSERT_EQ(plan.kerning.pairs.size(), made.classes);
+    plan.kerningFitsAtEverySize = font_tool::KerningFitsAtEverySize(plan.kerning);
+    EXPECT_EQ(plan.kerningFitsAtEverySize, made.fitsAtEverySize);
+    constexpr std::array<std::uint32_t, 4> kSelected = {0, 1, 2, 3};
+    font_tool::MeasuredFace measured;
+    ASSERT_TRUE(font_tool::MeasureFace(face, {}, plan, kSelected, {}, kSize, measured));
+    draw::FontImage image;
+    ASSERT_EQ(image.Open(measured.tables), draw::FontStatus::kOk);
+    EXPECT_EQ(image.FaceAt(0).KernFirsts() != 0, made.kerned);
+  }
+  FT_Done_Face(face);
+  FT_Done_FreeType(library);
 }
 
 TEST(SizeMetrics, CacheKeysFollowTheFontGlyphAndSizeAcrossCharacterSets) {

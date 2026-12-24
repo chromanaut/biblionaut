@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -10,9 +9,9 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "reader/actions.h"
-#include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
+#include "reader/page_parts.h"
 #include "reader/row_spots.h"
 #include "reader/screen_text.h"
 
@@ -32,15 +31,15 @@ struct TextSample {
 // controls (reader/controls.h), and a note, such as why part of a book is
 // missing.
 //
-// The drawer decides what goes where on the page, and places it with the text
-// of a screen (reader/screen_text.h) and the panel's rectangles of ink
-// (GlyphPanel::PlaceInk()). The text is in the image's sans, at a size that
-// follows from the page's width, whatever the reader reads in.
+// The drawer stacks a page's parts (reader/page_parts.h), whose sizes and gaps
+// are those of the page's look (reader/page_look.h). The text is in the image's
+// sans, at a size that follows from the page's width, whatever the reader reads
+// in.
 //
 // A list and a page of controls are a title bar with rows below it:
 //
 //   - The title bar has the title in bold, and a line under it across the page.
-//   - A row (Row) runs across the page, with a light line under it. It has its
+//   - A row (PageRow) runs across the page, with a light line under it. It has its
 //     label at the left, a second line under the label where it has one, a value
 //     at the right, and a slider's track below them where it has a slider. The
 //     marked row has an outline, and an option in force is bold. A nested row is
@@ -88,7 +87,7 @@ class MenuDrawer final {
     std::string_view progress;  // At the bottom right.
   };
   // The most levels that the drawer indents an item of a list by.
-  static constexpr std::size_t kMostIndent = 5;
+  static constexpr std::size_t kMostIndent = PageRow::kMostIndent;
   // The most bytes of a part of PageLines, or of an item's label, that the
   // drawer reads; it cuts a longer one short.
   static constexpr std::size_t kMostLineBytes = ScreenText::kMostShortenedBytes;
@@ -116,22 +115,7 @@ class MenuDrawer final {
     bool back = true;
   };
 
-  // A row of a page: its label, with a second line under it where it has one;
-  // its value at the right; how many levels it is nested under other rows; and
-  // a control, whose track is below the label where it is a slider. A row in
-  // force is bold.
-  struct Row {
-    std::string_view label;
-    std::string_view second = "";
-    std::string_view value = "";
-    std::size_t indent = 0;
-    bool bold = false;
-    std::optional<Control> control = std::nullopt;
-    // The row is as high as one with a second line, even where `second` is
-    // empty. The label is then in the middle of it.
-    bool twoLines = false;
-    bool secondItalic = false;
-  };
+  using Row = PageRow;
 
   // Where Draw() drew the parts of a list; the list, and how deep the menu was;
   // the item in the first row, and the first items of the pages before and
@@ -163,8 +147,7 @@ class MenuDrawer final {
   // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.
   MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
 
-  // What each of the four buttons below a page does there, from the left.
-  using Hints = std::array<std::string_view, 4>;
+  using Hints = ButtonHints;
   // The hints of a page of controls (reader/controls.h). The minus is U+2212.
   static constexpr Hints kControlHints = {"Back", "Next", "\xE2\x88\x92 Less", "More +"};
   // Clears `panel` and draws a page of `rows` under `title`, as many as fit,
@@ -204,41 +187,6 @@ class MenuDrawer final {
   void DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
  private:
-  // What a page is drawn with: its text's styles, and the measures that follow
-  // from them and from the page.
-  struct Look {
-    ScreenText::Style title;
-    ScreenText::Style plain;
-    ScreenText::Style bold;
-    std::uint16_t textSize = 0;  // The size of the last two.
-    std::int32_t width = 0;
-    std::int32_t height = 0;
-    ScreenText::Room line;   // Where a row's text goes.
-    std::int32_t pad = 0;    // Above and below a row's text.
-    std::int32_t thin = 1;   // A line between two rows,
-    std::int32_t thick = 1;  // and one under a title, and the mark's outline.
-  };
-
-  // Returns how to draw on the page that `panel` holds, and places nothing.
-  Look Measure(GlyphPanel& panel, std::uint16_t margin) noexcept;
-  // Each of these places a part of a page, and returns where it ends: the title
-  // bar, with Back for a finger, at the top of the page, below its last line;
-  // and a row whose top is `top`, below it. The last two are at the foot of the
-  // page, above `bottom`, and return where they begin.
-  std::int32_t PlaceTitleBar(GlyphPanel& panel, const Look& look, std::string_view title, bool back) noexcept;
-  std::int32_t PlaceRow(GlyphPanel& panel, const Look& look, const Row& row, std::int32_t top, bool marked,
-                        RowSpots& spots, bool sliderButtons = false) noexcept;
-  std::int32_t PlaceFoot(GlyphPanel& panel, const Look& look, const Menu::Page& page, std::int32_t bottom, bool touch,
-                         RowSpots& spots) noexcept;
-  std::int32_t PlaceHints(GlyphPanel& panel, const Look& look, const Hints& hints) noexcept;
-  // The room that a list's rows have on a page.
-  static MenuRoom RoomIn(const Look& look, const Frame& frame) noexcept;
-  // How high each of them is.
-  static std::int32_t TitleBarHeight(const Look& look) noexcept;
-  static std::int32_t RowHeight(const Look& look, const Row& row) noexcept;
-  static std::int32_t FootHeight(const Look& look, bool touch) noexcept;
-  static std::int32_t HintsHeight(const Look& look) noexcept;
-
   ScreenText text_;
 };
 

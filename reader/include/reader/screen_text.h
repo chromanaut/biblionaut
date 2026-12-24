@@ -75,6 +75,9 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
 
     // The part of this room clear of both rounded corners in the given band.
     Room InBand(const GlyphPanel& panel, std::int32_t top, std::int32_t height) const noexcept;
+    // The widest part of this room around the middle of a page `pageWidth`
+    // wide, in which text is centered on the page.
+    Room Middle(std::int32_t pageWidth) const noexcept;
   };
 
   // What lays out a paragraph as a page has it: the setter that lays out pages,

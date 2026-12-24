@@ -32,6 +32,12 @@ ScreenText::Room ScreenText::Room::InBand(const GlyphPanel& panel, std::int32_t 
   return {.left = std::max(left, inset), .right = std::min(right, panel.PageWidth() - inset)};
 }
 
+ScreenText::Room ScreenText::Room::Middle(std::int32_t pageWidth) const noexcept {
+  const std::int32_t middle = pageWidth / 2;
+  const std::int32_t half = std::max<std::int32_t>(std::min(middle - left, right - middle), 0);
+  return {.left = middle - half, .right = middle + half};
+}
+
 ScreenText::ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept
     : setting_(setting), measure_(measure), placer_(measure) {}
 

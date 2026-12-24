@@ -45,7 +45,7 @@ The application passes these events to the active screen.
 
 The menu drawer draws a page of controls as it draws a list (`MenuDrawer::DrawRows()`, [Drawing a menu](menus.md#drawing-a-menu)): under a title bar, with Back at its right on a touch screen, and over a strip that says what each button does on a device with a row of them below the page.
 Each control has a row, with its label at the left, its value at the right, and, for a slider, its track below them.
-The track is a thin line, thick from its start to the knob, and the knob is a block of ink two thirds of a line tall, centered where the value lies along the track.
+The track is a thin line, thick from its start to the knob, and the knob is a block of ink centered where the value lies along the track ([The parts of a page](page-parts.md)).
 On touch screens, the drawer places a boxed minus to the left of the track and a boxed plus to its right.
 Each button responds across the full height of its end of the row, up to halfway through the gap beside the track.
 Devices with a physical button row keep the full-width track.

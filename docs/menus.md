@@ -111,7 +111,7 @@ A screen with nowhere to return to can turn off `MenuDrawer::Frame::back` for it
 The drawer then omits both the Back button hint and the touch target in the title bar.
 
 `reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
-The drawer decides what goes where, and places it with the text of a screen ([The text of a screen](screen-text.md)) and the glyph panel's rectangles of ink.
+The drawer stacks the parts of a page, such as its title bar and its rows, whose sizes and gaps are stated in one place ([The parts of a page](page-parts.md)).
 The text is in the fonts image's sans, whatever the reader reads in, so that a menu does not look like a page of a book, and in the reader's typeface where the image has no sans.
 Its size follows from the page's width: 22 pixels on an X4, with the title at 26, and 26 and 30 on a T5.
 So a menu looks the same at every size that the reader chooses to read in, and choosing one moves none of its rows.

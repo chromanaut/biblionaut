@@ -44,7 +44,7 @@ Where to start:
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
-| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
+| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |

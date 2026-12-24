@@ -46,6 +46,8 @@ add_library(bn_reader STATIC
   src/page_count.cpp
   src/page_index.cpp
   src/page_drawer.cpp
+  src/page_look.cpp
+  src/page_parts.cpp
   src/page_finder.cpp
   src/page_history.cpp
   src/page_memory.cpp
@@ -65,6 +67,7 @@ add_library(bn_reader STATIC
   src/settings_keeper.cpp
   src/settings_session.cpp
   src/shelf_importer.cpp
+  src/shapes.cpp
   src/shell.cpp
   src/sleep_drawer.cpp
   src/storage_meter.cpp

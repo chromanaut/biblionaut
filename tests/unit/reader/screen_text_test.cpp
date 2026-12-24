@@ -142,6 +142,19 @@ TEST(ScreenText, InterfaceAndReadingTextCanUseDifferentSansFamilies) {
   EXPECT_EQ(text.Width("a", text.StyleAt(20, Weight::kRegular)), 10);
 }
 
+TEST(ScreenText, FindsTheWidestRoomAroundThePagesMiddle) {
+  // As far to each side of the middle, 200, as the nearer edge is.
+  const ScreenText::Room left = ScreenText::Room{.left = 150, .right = 390}.Middle(400);
+  EXPECT_EQ(left.left, 150);
+  EXPECT_EQ(left.right, 250);
+  const ScreenText::Room right = ScreenText::Room{.left = 10, .right = 230}.Middle(400);
+  EXPECT_EQ(right.left, 170);
+  EXPECT_EQ(right.right, 230);
+  // None, where the room does not reach the middle.
+  const ScreenText::Room none = ScreenText::Room{.left = 210, .right = 390}.Middle(400);
+  EXPECT_EQ(none.left, none.right);
+}
+
 TEST(ScreenText, PlacesALineFromEitherEdgeOfItsRoomOrCenteredInIt) {
   Fixture fixture;
   ScreenText& text = fixture.text;

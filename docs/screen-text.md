@@ -4,7 +4,7 @@
 A book's text goes through the pager and the page drawer ([The page drawer](page-drawer.md)); a screen's text is a few short strings, or a sample of a book's text, and needs neither.
 Both are laid out by the same face setting and the same line placer, in the same faces ([The face setting](face-setting.md), [The line placer](line-placer.md)).
 
-The [menu drawer](menus.md#drawing-a-menu) draws its screens with it, and with the panel's rectangles of ink ([The text viewer](text-viewer.md)).
+The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.md) that it stacks place their text with it.
 
 ## What it does
 

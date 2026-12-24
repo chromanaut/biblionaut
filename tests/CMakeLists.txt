@@ -319,6 +319,7 @@ bn_add_unit_test(reader_tests
     unit/reader/page_drawer_test.cpp
     unit/reader/page_finder_test.cpp
     unit/reader/page_history_test.cpp
+    unit/reader/page_parts_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/page_route_test.cpp
     unit/reader/pagination_key_test.cpp

@@ -214,6 +214,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Presses, taps and swipes](docs/book-input.md)
 - [Sliders and options](docs/controls.md)
 - [Text on interface screens](docs/screen-text.md)
+- [The parts of interface screens and their sizes](docs/page-parts.md)
 - [Text viewer](docs/text-viewer.md)
 - [Finding a page](docs/page-finder.md)
 - [Preparing the next page](docs/page-preparation.md)

@@ -172,7 +172,9 @@ If that document has several entries and any has an id, the viewer makes another
 Before the first entry in the book, the viewer numbers the untitled pages of each document separately.
 This also covers books without a table of contents.
 The viewer reads the contents and looks up [saved locations](contents-places.md) for entries with ids.
-For any locations it lacks it searches the anchors with a segment reader that it allocates for the search and frees afterward.
+It finds the locations that are not saved with a segment reader that it allocates for that and frees afterward.
+For these it gathers the ids of up to 48 entries from the contents, and then reads the document's anchor pages ([Segments](segment.md)) from the first, comparing each id there with those it gathered, until it has placed every entry or has read every page.
+So the reads depend on how many pages hold the ids, and hardly on how many entries the document has or in which order they are.
 An entry that the viewer cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
 There, an entry that the viewer did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
 A document can have any number of entries, so the viewer keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
@@ -842,14 +844,16 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
     The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` and `BN_BATTERY_MA` are set.
   - A page shows the title of the part that its first line is in, even where another part begins further down the page.
-  - Each time the viewer finds the titles around a page, it searches for the id of every entry of the chapter's document, and the page waits for those searches.
+  - Each time the viewer finds the titles around a page, it places every entry of the chapter's document, and the page waits for that work.
     In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.
-    In *Ulysses*' longest document, of 64 entries, finding them reads the card 246 times: about 0.9 s on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
+    For entries with no saved location, it reads each anchor page about once for each 48 entries, up to the last page that holds an id it looks for.
+    In *Ulysses*' longest document, of 64 entries, it reads the card 6 times where every location is saved, and 7 times where none is: about 25 ms on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
   - The line shows at most the first 160 bytes of a title, and ends a longer title with an ellipsis.
 - **Memory**: the viewer occupies about 30 KB on the device, with the desk that it draws at, which is about 2.5 KB of that ([Screens](screens.md)).
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
-  About 1.4 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page; while the viewer finds where a chapter's entries are, it allocates about 5.6 KB more for a segment reader and its page, and frees them afterward.
+  About 1.2 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page.
+  While the viewer finds locations that are not saved, it uses about 7.2 KB more for a segment reader, its page and the ids that it looks for, and frees them afterward.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The index of the contents](contents-index.md)).
   `SectionPages` keeps the contributions of up to 16 documents.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
@@ -913,7 +917,14 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer, th
 - `book_viewer_sleep_test.cpp`: the screen for sleep.
 
 Every one of them belongs to the suite `BookViewer`, so `--gtest_filter='BookViewer.*'` runs them all.
-They check:
+`chapter_titles_test.cpp`, whose suite is `ChapterTitles`, tests finding the titles of a chapter's pages without the viewer:
+
+- in generated chapters, it compares every title with one that the test finds by searching for each entry's id by itself, for ids that repeat, are missing, are in any order or lie in several anchor pages;
+- it checks that the search reads the card as often for 36 entries as for one, that it reads no anchor page past the last that it needs and each page once, and that no step reads more than two blocks;
+- it checks that the titles serve no page after a failed read or where an anchor page is damaged, and that the damage costs only the entries whose ids are in that page or after it;
+- it checks the locations that the search saves for the importer, and that the viewer looks only for those that are not saved ([Saved contents locations](contents-places.md)).
+
+The tests of the suite `BookViewer` check:
 
 - that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
 - pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;

@@ -32,15 +32,30 @@ class ContentsPlaces;
 //
 // To find the titles around a page, it reads the contents once, and finds
 // where in the chapter the id that each entry of the chapter's document
-// points to is, with a segment reader of its own. It allocates the reader
-// and its page for that, about 5.6 KB on the device, and frees them
-// afterward. An entry with no id is placed at the chapter's start. So is an
-// entry that it cannot place: one whose id the chapter does not have, whose
-// search fails, or any entry with an id where the memory is not free. At the
-// chapter's start, an entry that it placed there comes after every entry
-// that it could not place, so it titles the page; and among the entries that
-// it could not place, the first in the contents' order comes last, so that
-// it titles the page where none was placed there.
+// points to is. It takes the place that ContentsPlaces has saved for an
+// entry (UsePlaces()), and finds the others with a segment reader of its own.
+// Where it saves the places it finds, for the importer, it finds them all.
+// It allocates the reader, its page and the ids it looks for only then, about
+// 7.2 KB on the device, and frees them afterward. An entry with no id is
+// placed at the chapter's start. So is an entry that it cannot place: one
+// whose id the chapter does not have, or could not be read, or any entry with
+// an id where the memory is not free. At the chapter's start, an entry that
+// it placed there comes after every entry that it could not place, so it
+// titles the page; and among the entries that it could not place, the first
+// in the contents' order comes last, so that it titles the page where none
+// was placed there.
+//
+// It looks for the ids of many entries at once. It gathers entries from the
+// contents, at most kMostGathered of them and at most kMostGatheredIdBytes of
+// ids, and then reads the chapter's anchor pages from the first, comparing
+// each id there with those it gathered, until it has placed every entry or
+// has read every page. The order of the ids therefore does not matter, and an
+// id that the chapter has more than once is where the chapter has it first.
+// The contents and the segment share the file's buffer, and gathering first
+// means that the buffer changes between them once for each time it gathers,
+// not once for each entry. An anchor page that it cannot read ends the
+// reading: the entries not placed by then stay at the chapter's start, and
+// the titles serve no page, so the caller begins again with the next page.
 //
 // A document can have any number of entries, so it keeps a window of them
 // around the page: of the entries placed at or before the page, the
@@ -50,13 +65,14 @@ class ContentsPlaces;
 // page that the window left out, and, where it left out entries at or before
 // the page, at or after the earliest entry that it kept there. For any other
 // page, the caller begins again, around that page. Each time, it reads the
-// contents and searches for the id of every entry of the chapter's document,
-// so reading a document of more entries than the window holds from its start
-// to its end costs those searches about once more for each kEntriesAfter
-// entries.
+// contents and places every entry of the chapter's document, so reading a
+// document of more entries than the window holds from its start to its end
+// costs that work about once more for each kEntriesAfter entries.
 //
-// The work goes a step at a time. A step reads at most kEntriesPerStep
-// entries of the contents, or takes one step of the segment reader.
+// The work goes a step at a time. A step reads the heads of at most
+// kEntriesPerStep entries of the contents, looks up or saves the place of one
+// entry, or takes one step of the segment reader. The step that reads an
+// anchor page also compares the page's ids, at most 512, with those gathered.
 //
 // Used by one task.
 class ChapterTitles {
@@ -67,6 +83,10 @@ class ChapterTitles {
   static constexpr std::size_t kEntriesAfter = 24;
   // The most entries of the contents that a step reads.
   static constexpr std::size_t kEntriesPerStep = 16;
+  // The most entries whose ids it looks for in one reading of the anchor
+  // pages, and the most bytes of their ids, which hold the longest id.
+  static constexpr std::size_t kMostGathered = 48;
+  static constexpr std::size_t kMostGatheredIdBytes = 640;
   // The most bytes of a title that it reads: the room that the drawer of the
   // line below the page asks for, so that the drawer cuts a longer title
   // short at a whole character.
@@ -131,7 +151,15 @@ class ChapterTitles {
   std::optional<Boundary> Edge(bool last) const noexcept;
 
  private:
-  enum class State : std::uint8_t { kNone, kReading, kLookup, kOpening, kPlacing, kFound };
+  enum class State : std::uint8_t {
+    kNone,
+    kReading,  // Reading the contents;
+    kLookup,   // looking up an entry's saved place, or gathering the entry;
+    kOpening,  // opening the segment, to place the entries gathered;
+    kPlacing,  // reading an anchor page, to place them;
+    kSaving,   // saving their places.
+    kFound,
+  };
 
   // An entry of the contents: where its label and its id are in the
   // contents, which it is in the contents' order, where it is placed in the
@@ -155,8 +183,25 @@ class ChapterTitles {
   void LookupStep() noexcept;
   void OpenStep() noexcept;
   void PlaceStep() noexcept;
-  // Begins the search for the id of `pending_`. Returns false if it cannot.
-  bool Search() noexcept;
+  void SaveStep() noexcept;
+  // Gathers `pending_`. Returns false if there is no room for it before the
+  // entries gathered are placed.
+  bool Gather() noexcept;
+  // Begins placing the entries gathered, by opening the segment if it is not
+  // open.
+  void BeginPlacing() noexcept;
+  // Begins reading the next anchor page, or ends the placing if every entry
+  // gathered is placed or there is no other page.
+  void NextPage() noexcept;
+  // Places the entries gathered whose ids the anchor page just read has.
+  void PlaceFromPage() noexcept;
+  // Ends the placing: saves the places first, where the caller asked for that.
+  void EndPlacing() noexcept;
+  // Adds the entries gathered to the window, placed or not, and goes back to
+  // reading the contents.
+  void KeepGathered() noexcept;
+  // The segment cannot be opened: no entry with an id can be placed.
+  void CannotPlace() noexcept;
   // Adds `entry`, placed, to the window, or leaves it out.
   void Keep(const Entry& entry) noexcept;
   // Whether the window serves the page that begins at `place`.
@@ -178,7 +223,7 @@ class ChapterTitles {
   WorkspacePtr<ContentsPlaces> places_;
   bool update_ = false;
   std::uint32_t key_ = 0;
-  WorkspacePtr<Placer> placer_;  // and the reader that places the entries.
+  WorkspacePtr<Placer> placer_;  // and what places the entries.
   // How many entries the window keeps at or before the page, and after it.
   std::size_t atOrBeforeCount_ = 0;
   std::size_t afterCount_ = 0;
@@ -192,7 +237,7 @@ class ChapterTitles {
   layout::ChapterPlace firstLeftOut_;
   std::uint16_t firstLeftOutIndex_ = UINT16_MAX;
   Entry previous_;  // The entry for a page before all of the chapter's,
-  Entry pending_;   // and the entry whose id is being searched for.
+  Entry pending_;   // and the entry being looked up.
   epub::BundleChapter record_{};
   // The entries that the window keeps at or before the page, and after it.
   std::array<Entry, kEntriesBefore> atOrBefore_{};
@@ -208,12 +253,11 @@ class ChapterTitles {
   bool complete_ = false;
   State state_ = State::kNone;
   bool hasPrevious_ = false;
-  bool cannotPlace_ = false;  // The reader could not be allocated or opened.
+  bool cannotPlace_ = false;  // The placer could not be allocated, or the segment opened.
   // Whether the window left out entries at or before the page, and after it.
   bool leftOutBefore_ = false;
   bool leftOutAfter_ = false;
   std::array<char, kMostTitleBytes> label_{};  // The title last read.
-  std::array<char, 255> id_{};                 // The id being searched for.
 };
 
 }  // namespace bn::reader

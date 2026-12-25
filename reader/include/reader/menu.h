@@ -72,6 +72,9 @@ struct MenuItem {
 
 // The text that an item's row shows.
 struct MenuText {
+  // The value of a row that opens a list or a page: U+203A.
+  static constexpr const char* kOpens = "\xE2\x80\xBA";
+
   std::string label;
   std::string second = "";  // A line under the label, where MenuItem::second is set.
   std::string third = "";   // And one under that, where MenuItem::third is set.

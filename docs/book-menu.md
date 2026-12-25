@@ -3,6 +3,7 @@
 `reader::BookMenu` (`reader/book_menu.h`) is the menu of the [book viewer](book-viewer.md): its lists, what choosing an item does, its pages for the text and for the front light, and how they are drawn.
 It is a [menu](menus.md) with the book viewer's lists in it, and it holds none of what the reader chose.
 The viewer decides when the menu is on the panel, passes it each press that waits for it, and applies each choice.
+The device's settings are not the menu's own: it shows them as `DeviceMenu` states them for any screen ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 
 ## Its lists
 
@@ -79,8 +80,7 @@ It names a size that the image lacks as the nearest size the image has.
 
 The menu gets the current text layout and contents from `BookMenu::Owner`, which the book viewer implements.
 It asks the owner to apply text choices and navigate the book.
-It reads and changes the sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
-The menu chooses the labels, lists and gestures for each control.
+`DeviceMenu` reads and changes the sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
 
 | Chosen | The menu then |
 |---|---|
@@ -165,16 +165,16 @@ Tap **−** or **+** beside either slider to adjust it by one, or tap or drag th
 The slider follows the finger even if a volume key moves the mark.
 The T5's light has one color, and its page has Brightness alone.
 
-The menu calls `PreviewLight()` or `PreviewWarmth()` on each movement, tap of **−** or **+**, and physical adjustment button press.
+`DeviceMenu` calls `PreviewLight()` or `PreviewWarmth()` on each movement, tap of **−** or **+**, and physical adjustment button press.
 Physical buttons still adjust the light in steps of five.
 The page is due to be drawn again only once no finger holds a slider (`RedrawDue()`), and the viewer then shows it with a fast refresh, so a drag draws one page, when the finger lifts.
 The light is what the reader watches while sliding, and a refresh during the drag would leave a trace of the old knob and show the position too late to steer by.
 The viewer passes a finger's events on the page to the menu as they come (`TakeEvent()`), as on the Text page, not with the presses that wait for the panel, so the light follows the finger while the panel refreshes; a touch that waited for the panel, from before the page was shown, is a tap.
 Back, or a touch on Back in the title bar, returns to the top list.
 
-The menu logs each button adjustment immediately and each drag when the finger lifts, for example `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
+It logs each button adjustment immediately and each drag when the finger lifts, for example `book: light set to 55 by a button`, `book: light set to 25 by a finger`.
 It logs the warmth the same way: `book: warmth set to 30 by a finger`.
-The menu calls `ChooseLight()` or `ChooseWarmth()` to keep the completed adjustment for the next save.
+It calls `ChooseLight()` or `ChooseWarmth()` to keep the completed adjustment for the next save.
 
 ## The vibration
 
@@ -193,8 +193,8 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 ## Its limits
 
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
-  A new list needs an entry in `BookMenu::List`, labels and a handler for the choice.
-  Route book actions to `BookMenu::Owner` and device choices to `DeviceSettings`.
+  A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
+  A new setting of the device goes in `DeviceMenu`, so that every screen has it.
 - **Flash**: about 14 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
@@ -206,12 +206,13 @@ The tests check the following behavior.
 - The top list reflects the active choices and offers Light and Vibration only when the device supports them.
 - Toggling the light closes the menu, records the switch and restores the exact level without changing warmth.
 - The vibration list marks the active choice and applies each selection immediately, including a repeated choice.
+- A size that a finger sets reaches the viewer even if a button marks another row during the drag.
 - The Text page opens with the current layout and cycles through the available choices.
 - The menu reports a choice even if it matches the current value.
 - While the panel refreshes, text choices wait for the next draw or the next queued press.
 - Select marks the next row on devices with a button row and changes the selected value on other devices.
 - Size labels reflect the number of available sizes, with numbers for more than seven and the nearest label for a missing size.
-- The Text page draws a sample below the controls and keeps the rows in place at every size.
+- The Text page draws a sample below the controls, as far in from the side as the margin chosen, and keeps the rows in place at every size.
 - A single available typeface leaves no alternative on its row.
 - Choosing Books closes the menu and requests the library.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
@@ -220,6 +221,7 @@ The tests check the following behavior.
 - The menu declares as single-line lists exactly those whose rows have no second line.
 - Back closes the top list and the menu action closes any list.
 - The menu ignores and logs swipes that started on the reading page.
+- A swipe from the left edge leaves a page of controls, and the menu logs it.
 - Taps act on the last drawing and the title bar shows Back only after a touch.
 - Touch hides the list or Text mark until the next button press, even if that press changes nothing else.
 - A touch that waited behind a press leaves the mark that the press showed.
@@ -228,6 +230,8 @@ The tests check the following behavior.
 - The light page opens at the current brightness, responds to each press and returns to the list on Back.
 - Dragging previews each movement and records the final value and requests a redraw only when the finger lifts.
 - A touch that waited for the light page acts as a tap.
+- A press steps the light from where a key left it, and a switched light redraws only the top list and the light page.
+- A drag whose lift was lost still records its value.
 - Two-color lights have a Warmth slider below Brightness and the menu logs both values.
 - Touch and buttons change warmth without changing brightness.
 

@@ -119,7 +119,8 @@ It is in the fonts image's sans at a size of its own, whatever size and typeface
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
-`reader::BookMenu` holds the menu's lists (Contents, Sleep screen and Vibration), what each item says, and its pages for the text and the light, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+`reader::BookMenu` holds the menu's lists, what each item says and its page for the text, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+It shows the device's settings, such as the sleep screen and the light, as every screen's menu can ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size or an alignment, the Text page again, with its sample paragraph in that choice.
 It lays out the book's pages in what was chosen only once the menu closes.
 Books closes the menu and opens the [library](screens.md#the-library).
@@ -884,17 +885,18 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   If the importer still cannot fit after the retry, the viewer shows a note that there is not enough memory.
 - **Flash**: about 61 KB of the viewer's own code, as compiled for the device, of which the functions of the import ahead are about 4 KB; and besides that:
   - about 14 KB for its menu's lists and pages ([The book viewer's menu](book-menu.md));
+  - about 4 KB for the device's settings in that menu ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu));
   - about 12 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 6 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));
   - about 8 KB for finding its pages ([The page finder](page-finder.md));
   - about 1 KB for reading the entries of the contents ([The index of the contents](contents-index.md));
   - about 7 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 11 KB for the menu, its drawing, its controls, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
+  - about 13 KB for the menu, its drawing, its controls, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
   - about 6 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
-  The X4 firmware built with the viewer is about 1,030 KiB.
+  The X4 firmware built with the viewer is about 1,090 KiB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
   A chapter that the importer refused or cut short has a note on the panel that states this (above).
   The viewer logs a chapter that it cannot open or lay out, and skips it.

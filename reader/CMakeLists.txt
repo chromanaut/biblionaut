@@ -24,10 +24,12 @@ add_library(bn_reader STATIC
   src/built_in_tables.cpp
   src/chapter_titles.cpp
   src/contents_places.cpp
+  src/control_session.cpp
   src/controls.cpp
   src/controls_viewer.cpp
   src/cover_search.cpp
   src/desk.cpp
+  src/device_menu.cpp
   src/device_settings.cpp
   src/displayed_page.cpp
   src/drawing_viewer.cpp

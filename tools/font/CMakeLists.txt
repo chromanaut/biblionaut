@@ -91,3 +91,12 @@ add_custom_command(
   COMMENT "Making the fonts image (${BN_FONTS})"
   VERBATIM)
 add_custom_target(fonts DEPENDS "${bn_fonts_image}")
+
+# A font and two read-only plans for the standalone X4 paragraph check.
+add_executable(bn-paragraph-sample EXCLUDE_FROM_ALL paragraph_sample.cpp paragraph_trial.cpp)
+target_link_libraries(bn-paragraph-sample PRIVATE bn_font_tool bn_layout freetype bn_options)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
+  COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_BINARY_DIR}/paragraph.bin"
+  DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
+  VERBATIM)
+add_custom_target(paragraph-sample DEPENDS "${CMAKE_BINARY_DIR}/paragraph.bin")

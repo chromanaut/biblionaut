@@ -396,7 +396,11 @@ if(BN_FONT_TOOL)
   # glyphs with FreeType to compare the stem alignment with a second one.
   target_link_libraries(tools_tests PRIVATE bn_font_tool freetype ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
-  add_dependencies(tools_tests bn_font_files_tests)
+  add_dependencies(tools_tests bn_font_files_tests bn-paragraph-sample)
+  # Compare the three X4 preparation paths before embedding their results.
+  add_test(NAME e2e.FontParagraph
+    COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_CURRENT_BINARY_DIR}/paragraph.bin")
+  set_tests_properties(e2e.FontParagraph PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
   target_compile_definitions(tools_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   # The tests also read the repository's own presets, each with either
   # monospace face.

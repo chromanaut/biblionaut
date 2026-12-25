@@ -4,7 +4,8 @@ The firmware draws text from a fonts image, which `bn-font` makes on the build c
 The render check finds out what a device would pay to draw the same glyphs itself, from font files in flash.
 It draws glyphs exactly as `bn-font build` draws them, on a device and on a desktop, and reports what each glyph costs and a checksum of each picture.
 The X4 glyph trial below also draws a subset of a book's glyphs this way.
-Both experiments are off in normal firmware.
+The standalone paragraph check times the preparation and drawing of three passages.
+Normal firmware runs none of these experiments.
 
 - [What it draws](#what-it-draws)
 - [On a desktop](#on-a-desktop)
@@ -13,6 +14,7 @@ Both experiments are off in normal firmware.
 - [A face kept open in one block](#a-face-kept-open-in-one-block)
 - [FreeType on a device](#freetype-on-a-device)
 - [The glyphs a book needs](#the-glyphs-a-book-needs)
+- [The X4 paragraph check](#the-x4-paragraph-check)
 - [The X4 viewer through the glyph store](#the-x4-viewer-through-the-glyph-store)
 
 ## What it draws
@@ -194,7 +196,7 @@ For a glyph that needs more, the rasterizer allocates its working memory from Fr
 
 ## FreeType on a device
 
-The render check and the X4 glyph trial link FreeType.
+The render check, the X4 paragraph check and the X4 glyph trial link FreeType.
 `third_party/freetype/device.cmake` compiles FreeType's own sources for the device from the download that the host build uses, with a list of modules of its own: the TrueType and CFF drivers, the auto-hinter, the smooth rasterizer, and the modules those need.
 It switches off what a firmware has no use for, such as compressed streams, the bytecode interpreter, and the formats of bitmap fonts.
 
@@ -209,6 +211,63 @@ A firmware that contains FreeType must credit the FreeType Project if it is dist
 `bn-pages glyphs BUNDLE --fonts IMAGE` counts the glyphs that reading a book asks for, page by page ([Pages](pages.md#counting-a-books-glyphs)).
 It shows how many glyphs a device that draws its own would draw at a book's first page, at each later page, and for the whole book.
 With `--store FILE` it reads the book through a [glyph store](glyph-store.md), which keeps drawn glyphs in flash.
+
+## The X4 paragraph check
+
+This standalone check compares preparing a complete small face with [selecting one paragraph at a time](fonts.md#fitting-a-paragraph-in-the-workspace).
+It uses the same Noto Sans Regular file and lays out the same three passages at 31 pixels per em with a line width of 270 pixels.
+The first passage includes kerning and ligatures, the second extends the selection and the third replaces it.
+The third needs no glyph that the first two did not measure, so its `prepare_us` is the cost of a replacement without new measurements.
+The check draws each distinct placed glyph once per passage, with no picture cache.
+
+Build the sample on the host, then give the firmware build the absolute path of the resulting file.
+Use a separate build directory so a later reader build does not inherit the check.
+
+```sh
+cmake --preset host
+cmake --build --preset host --target paragraph-sample
+tools/idf -B "$PWD/build/paragraph" -DSDKCONFIG="$PWD/build/paragraph/sdkconfig" \
+  -DBN_PARAGRAPH_CHECK="$PWD/build/host/paragraph.bin" -DBN_FREETYPE_RENDER_POOL=4096 build
+tools/idf --device x4 -B "$PWD/build/paragraph" flash monitor
+```
+
+The host writes the font, a 64-glyph plan, the default plan and three expected checksums to `paragraph.bin`.
+Each part starts with its length as a four-byte little-endian integer.
+The generator checks the full small face against paragraph selection with both plans.
+It checks the number of new measurements at each step and compares line boundaries, widths, glyph numbers, advances, pen positions and picture checksums.
+The host test `e2e.FontParagraph` repeats this comparison.
+
+The firmware embeds the sample in the application.
+Flashing replaces the bootloader, partition table and application and leaves the fonts partition alone.
+The check starts four seconds after boot, writes to USB and stops without starting the reader, driving the panel or accessing the card.
+It repeats four times and alternates which small-face run comes first.
+Each run opens a fresh face and keeps it through all three passages.
+The three run names are `full` for all 64 glyphs, `subset` for a paragraph from that plan and `default` for a paragraph from the full character set.
+The default plan exceeds the selection limit, so the full preparation comparison uses only the small plan.
+
+All times are in microseconds.
+The check reports the time to bind each plan once, including the font checksum.
+Add `open_us` to step zero's `prepare_us`, `layout_us` and `draw_us` to get the time from opening a bound face to drawing the first passage.
+These figures include the checksum work during placement and drawing.
+They exclude binding, closing, book input and panel refresh.
+Step zero's `prepare_us` includes the hinter's examination of the font at the first glyph, which happens once per opened face.
+`PASS` requires matching checksums, successful operations and no refusals, misuse or live pieces in FreeType's region after closing.
+
+All memory figures are in bytes.
+
+- `fixed` counts the trial object, including the scratch and layout buffers, the array of indices, the line breaker and paragraph setter buffers.
+  `scratch` and `tables` report how much of the two buffers the step used.
+- `stems` counts the retained capacity of the outline points and the five stem alignment arrays.
+  `picture` counts the capacity of the reusable picture.
+  Neither includes allocator overhead or transient copies during growth.
+- `opened` and `peak` count the region bytes used by FreeType at open and the most used so far in the run.
+  `end` gives the largest offset just past a requested block.
+  Gaps can take it beyond `peak`.
+- `stack` is the task's reservation and `stack_used` gives the high-water mark over all runs.
+  `stack_used` includes about 4 KB for the check's own lines, paragraph setter and placement records.
+
+The diagnostic allocates the trial, stack and FreeType region separately.
+A reading session also needs memory for the reader and may draw glyphs from scripts outside these passages.
 
 ## The X4 viewer through the glyph store
 

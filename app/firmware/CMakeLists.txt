@@ -188,6 +188,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
+set(BN_PARAGRAPH_CHECK "" CACHE FILEPATH "Embed the host paragraph.bin and run the standalone X4 font check")
 option(BN_GLYPH_TRIAL "Try drawing Noto Serif from the fonts partition during an X4 book tour" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 option(BN_BOOK_RESPONSIVENESS "Run USB-selected book input scenarios instead of the automatic tour" OFF)
@@ -507,7 +508,21 @@ if(BN_GLYPH_TRIAL AND (NOT BN_BOARD STREQUAL "xteink" OR NOT BN_BOOK_TOUR OR NOT
                         OR BN_RENDER_CHECK OR BN_PARTITION_CHECK))
   message(FATAL_ERROR "BN_GLYPH_TRIAL needs the X4 book viewer and tour, without another partition check.")
 endif()
-if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL)
+if(BN_PARAGRAPH_CHECK AND (NOT BN_BOARD STREQUAL "xteink" OR NOT EXISTS "${BN_PARAGRAPH_CHECK}" OR
+                           BN_GLYPH_TRIAL OR BN_PARTITION_CHECK OR BN_RENDER_CHECK OR BN_BOOK_VIEWER))
+  message(FATAL_ERROR "BN_PARAGRAPH_CHECK needs a host paragraph.bin and a standalone X4 build.")
+endif()
+# The check replaces app_main.cpp, which runs these, so they would do nothing.
+if(BN_PARAGRAPH_CHECK)
+  foreach(bn_other IN ITEMS BN_CRASH_TEST BN_PLANE_CHECK BN_WINDOW_CHECK BN_GRAY_CHECK BN_STORAGE_CHECK BN_BOOK_CHECK
+                            BN_LAYOUT_CHECK BN_PAGES_CHECK BN_IMPORT_CHECK BN_DRAWING_VIEWER BN_TEXT_VIEWER
+                            BN_CONTROLS_VIEWER BN_POWER_CHECK)
+    if(${bn_other})
+      message(FATAL_ERROR "BN_PARAGRAPH_CHECK runs nothing else: configure without ${bn_other}.")
+    endif()
+  endforeach()
+endif()
+if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_PARAGRAPH_CHECK)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
   target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
 endif()

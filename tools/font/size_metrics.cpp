@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -13,13 +14,13 @@
 #include "core/arena.h"
 #include "core/checksum.h"
 #include "core/endian.h"
-#include "core/utf8.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "draw/kerning_table.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
+#include "font/paragraph_selection.h"
 #include "font/preset.h"
 
 namespace bn::font_tool {
@@ -31,42 +32,6 @@ namespace {
 // store finds none of the glyphs drawn before. The X4 trial has version 1, and
 // its keys name characters, not the font's glyphs.
 constexpr std::uint16_t kRules = 2;
-
-// Visit the same entries in the host and bounded trials, stopping as
-// soon as the caller runs out of room.
-bool Collect(const MeasurementPlan& plan, std::string_view text, const auto& add) {
-  const auto hyphen = plan.Index(0x2010);
-  if (!add(0) || !add(plan.Index(' ')) || !add(plan.Index('x')) || !add(hyphen != 0 ? hyphen : plan.Index('-'))) {
-    return false;
-  }
-  // Keep substitutions for any two- or three-character slice, including
-  // shorter alternatives if the line ends inside a longer ligature.
-  std::uint32_t first = 0;
-  std::uint32_t second = 0;
-  for (std::size_t at = 0; at < text.size();) {
-    const auto ch = core::CharacterAt(text, at);
-    at += ch.bytes;
-    const auto code = ch.good ? ch.codePoint : core::kReplacementCharacter;
-    const auto current = code == 0xAD ? 0 : plan.Index(code);
-    if (!add(current)) {
-      return false;
-    }
-    if (second != 0 && current != 0) {
-      for (std::size_t i = 0; i < plan.Ligatures(); ++i) {
-        const auto row = plan.LigatureAt(i);
-        if (row.third == 0 ? row.first == second && row.second == current
-                           : row.first == first && row.second == second && row.third == current) {
-          if (!add(row.glyph)) {
-            return false;
-          }
-        }
-      }
-    }
-    first = second;
-    second = current;
-  }
-  return true;
-}
 
 }  // namespace
 
@@ -135,38 +100,13 @@ struct SizeMetrics::Source {
 
   Preparation PrepareMapped(std::uint16_t size, std::string_view text, std::size_t limit, bool extend, bool full) {
     core::Arena scratch(workspace.scratch.data(), workspace.scratch.size());
-    auto next = scratch.AllocateArray<std::uint32_t>(std::min(limit, plan.Glyphs()));
-    const auto prefix = extend ? selected.size() : 0;
-    if (next.empty() || prefix > next.size()) {
+    const auto next = SelectParagraph(plan.face, scratch, extend ? selected : std::span<const std::uint32_t>{}, limit,
+                                      full ? std::nullopt : std::optional{text});
+    scratchBytes = scratch.Used();
+    if (next.empty()) {
       return Preparation::kLimit;
     }
-    std::ranges::copy(selected.first(prefix), next.begin());
-    std::size_t count = prefix;
-    // At most 64 entries. Append only the new ones, in plan order.
-    const auto add = [&](std::uint32_t index) {
-      if (std::ranges::contains(next.first(count), index)) {
-        return true;
-      }
-      if (count == next.size()) {
-        return false;
-      }
-      next[count++] = index;
-      return true;
-    };
-    if (full) {
-      for (std::uint32_t i = 0; i < plan.Glyphs(); ++i) {
-        if (!add(i)) {
-          return Preparation::kLimit;
-        }
-      }
-    } else if (!Collect(plan, text, add)) {
-      scratchBytes = scratch.Used();
-      return Preparation::kLimit;
-    }
-    next = next.first(count);
-    std::ranges::sort(next.subspan(prefix));
     if (image.FaceAt(0).Size() == size && std::ranges::equal(next, selected)) {
-      scratchBytes = scratch.Used();
       return Preparation::kReady;
     }
     ParagraphFace face{next, image.FaceAt(0), selected, workspace.tables};
@@ -181,7 +121,7 @@ struct SizeMetrics::Source {
       return Preparation::kFailed;
     }
     std::ranges::copy(next, indices.begin());
-    selected = std::span(indices).first(count);
+    selected = std::span(indices).first(next.size());
     layoutBytes = face.tables.size();
     return Preparation::kReady;
   }
@@ -363,7 +303,7 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
   if (same) {
     needed.insert(source.selected.begin(), source.selected.end());
   }
-  if (!Collect(source.plan, text, [&](std::uint32_t index) {
+  if (!CollectParagraph(source.plan, text, [&](std::uint32_t index) {
         needed.insert(index);
         return needed.size() <= limit;
       })) {

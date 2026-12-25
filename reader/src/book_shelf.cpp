@@ -20,12 +20,19 @@ namespace {
 // The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
 
+// What a book's place in a listing depends on.
+struct Key {
+  std::uint32_t read;  // Its number in the listing's order (reader/reading_order.h), or 0.
+  std::string_view name;
+};
+Key KeyOf(const ListedBook& book) noexcept { return {.read = book.read, .name = book.name}; }
+
 // Whether the book named `a` comes before the book named `b` in the order of
 // their names: byte by byte, with ASCII's capital letters as its small ones,
 // and, for names that differ in nothing but that case, by the bytes as they
 // are, so that any two names have an order. The bytes are compared without a
 // sign, so that the characters beyond ASCII come after it on every device.
-bool ComesBefore(std::string_view a, std::string_view b) noexcept {
+bool NameComesBefore(std::string_view a, std::string_view b) noexcept {
   if (core::SameButForCase(a, b)) {
     return a < b;
   }
@@ -33,36 +40,42 @@ bool ComesBefore(std::string_view a, std::string_view b) noexcept {
   return std::ranges::lexicographical_compare(a, b, {}, small, small);
 }
 
-// Adds the book named `name` to `kept`, in the order of the names.
-void Keep(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub) {
-  const auto after = std::ranges::upper_bound(kept, name, ComesBefore, &ListedBook::name);
-  kept.insert(after, ListedBook{.name = std::string(name), .epub = epub});
+// Whether a book comes before another in a listing: the one with the higher
+// number, or else the one whose name comes first.
+bool ComesBefore(const Key& a, const Key& b) noexcept {
+  return a.read == b.read ? NameComesBefore(a.name, b.name) : a.read > b.read;
 }
 
-// Adds the book named `name` to `kept`, which holds in order the books whose
-// names come first of those the shelf has found so far, `most` at most: a name
-// that comes after `most` others is left out, or pushes the last one out.
-// Copies the name only if it keeps it.
-void KeepFirst(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub, std::size_t most) {
-  if (kept.size() == most && (most == 0 || ComesBefore(kept.back().name, name))) {
+// Adds a book to `kept`, in the listing's order.
+void Keep(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub) {
+  const auto after = std::ranges::upper_bound(kept, book, ComesBefore, KeyOf);
+  kept.insert(after, ListedBook{.name = std::string(book.name), .epub = epub, .read = book.read});
+}
+
+// Adds a book to `kept`, which holds in order the books that come first of those
+// the shelf has found so far, `most` at most: a book that comes after `most`
+// others is left out, or pushes the last one out. Copies the name only if it
+// keeps it.
+void KeepFirst(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub, std::size_t most) {
+  if (kept.size() == most && (most == 0 || ComesBefore(KeyOf(kept.back()), book))) {
     return;
   }
   if (kept.size() == most) {
     kept.pop_back();
   }
-  Keep(kept, name, epub);
+  Keep(kept, book, epub);
 }
 
-// Adds the book named `name` to `kept`, which holds in order the books whose
-// names come last of those the shelf has found so far, `most` at most.
-void KeepLast(std::vector<ListedBook>& kept, std::string_view name, const EpubStamp& epub, std::size_t most) {
-  if (kept.size() == most && (most == 0 || ComesBefore(name, kept.front().name))) {
+// Adds a book to `kept`, which holds in order the books that come last of those
+// the shelf has found so far, `most` at most.
+void KeepLast(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub, std::size_t most) {
+  if (kept.size() == most && (most == 0 || ComesBefore(book, KeyOf(kept.front())))) {
     return;
   }
   if (kept.size() == most) {
     kept.erase(kept.begin());
   }
-  Keep(kept, name, epub);
+  Keep(kept, book, epub);
 }
 
 // Frees the books and the room that `books` holds.
@@ -106,31 +119,24 @@ void BookShelf::CancelList() noexcept {
   }
   Free(before_);
   Free(after_);
-  std::string().swap(otherSpelling_);
 }
 
-void BookShelf::ForgetListed() noexcept {
-  Free(listed_);
-  std::string().swap(otherSpelling_);
-}
+void BookShelf::ForgetListed() noexcept { Free(listed_); }
 
-void BookShelf::BeginList(const Window& window) noexcept {
+void BookShelf::BeginList(const Window& window, const ReadingOrder* order) noexcept {
   // The name may be one of those the last listing kept.
   from_ = window.name;
   CancelList();
   Free(listed_);
   listedFirst_ = 0;
   books_ = 0;
-  openPlace_.reset();
+  order_ = order;
   window_ = window;
   window_.name = from_;
   window_.before = std::min(window.before, kMostListed);
   window_.after = std::min(window.after, kMostListed - window_.before);
   found_ = 0;
   foundBefore_ = 0;
-  foundBeforeOpen_ = 0;
-  foundOpen_ = false;
-  ambiguous_ = false;
 }
 
 std::optional<core::StorageStatus> BookShelf::ListTurn() noexcept {
@@ -175,14 +181,6 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
     Free(before_);
     Free(after_);
     books_ = found_;
-    if (foundOpen_) {
-      openPlace_ = foundBeforeOpen_;
-    } else if (!otherSpelling_.empty()) {
-      const auto match = std::ranges::find(listed_, otherSpelling_, &ListedBook::name);
-      if (match != listed_.end()) {
-        openPlace_ = listedFirst_ + static_cast<std::size_t>(match - listed_.begin());
-      }
-    }
     return core::StorageStatus::kOk;
   }
 
@@ -192,31 +190,17 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
     return std::nullopt;
   }
   ++found_;
-  if (!name_.empty()) {
-    // A card ignores case. A desktop folder may contain several spellings,
-    // so an exact match wins and an ambiguous alternative marks no book.
-    if (found == name_) {
-      foundOpen_ = true;
-      otherSpelling_.clear();
-    } else if (!foundOpen_ && !ambiguous_ && core::SameButForCase(found, name_)) {
-      if (otherSpelling_.empty()) {
-        otherSpelling_ = found;
-      } else {
-        ambiguous_ = true;
-        otherSpelling_.clear();
-      }
-    }
-    foundBeforeOpen_ += ComesBefore(found, name_) ? 1 : 0;
-  }
+  const Key book{.read = order_ == nullptr ? 0 : order_->ReadOf(found, info.size), .name = found};
+  const Key start{.read = window_.read, .name = window_.name};
   bool before = false;
   switch (window_.from) {
     case Window::From::kStart:
       break;
     case Window::From::kName:
-      before = ComesBefore(found, window_.name);
+      before = ComesBefore(book, start);
       break;
     case Window::From::kPastName:
-      before = !ComesBefore(window_.name, found);
+      before = !ComesBefore(start, book);
       break;
     case Window::From::kEnd:
       before = true;
@@ -225,9 +209,9 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   const EpubStamp epub{.bytes = info.size, .modified = info.modified};
   if (before) {
     ++foundBefore_;
-    KeepLast(before_, found, epub, window_.before);
+    KeepLast(before_, book, epub, window_.before);
   } else {
-    KeepFirst(after_, found, epub, window_.after);
+    KeepFirst(after_, book, epub, window_.after);
   }
   return std::nullopt;
 }

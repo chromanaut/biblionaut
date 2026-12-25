@@ -56,6 +56,7 @@
 #include "reader/book_progress.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
+#include "reader/reading_order.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -65,6 +66,7 @@ using bn::reader::BookRow;
 using bn::reader::EpubStamp;
 using bn::reader::LibraryIndex;
 using bn::reader::ListedBook;
+using bn::reader::ReadingOrder;
 using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -94,6 +96,7 @@ struct Known {
   std::optional<BookProgress::Share> share;
   bool isNew = false;
   EpubStamp epub;
+  std::uint32_t read = 0;
 };
 
 std::uint32_t Checksum(const std::uint8_t* slot) { return static_cast<std::uint32_t>(crc32(0, slot, kAtChecksum)); }
@@ -134,7 +137,8 @@ std::optional<Known> Load(const std::uint8_t* slot) {
               .author = std::string(slot + kAtAuthor, slot + kAtAuthor + author),
               .share = std::nullopt,
               .isNew = Load32(slot + kAtRead) == 0,
-              .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)}};
+              .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)},
+              .read = Load32(slot + kAtRead)};
   if (percent != 255) {
     known.share = BookProgress::Share{.percent = percent, .exact = slot[kAtExact] != 0};
   }
@@ -218,6 +222,31 @@ void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size
   BN_FUZZ_CHECK(FileNow(storage) == before, "reading writes nothing");
   for (const auto& record : page.records) {
     BN_FUZZ_CHECK(more || !record || index.MayHold(record->name), "a book with a record may have one");
+  }
+}
+
+// Has the index tell an order when each book was read, and checks the order.
+void CheckOrder(FakeStorage& storage, LibraryIndex& index, const std::vector<ListedBook>& books,
+                const std::vector<std::optional<Known>>& records) {
+  ReadingOrder order;
+  index.BeginOrder(order);
+  std::size_t steps = 1;
+  for (; index.ReadStep(); ++steps) {
+    BN_FUZZ_CHECK(steps <= records.size() / kPerStep, "the pass reads eight records in a step");
+  }
+  BN_FUZZ_CHECK(storage.OpenCount() == 0, "no file is left open");
+  const auto wasRead = [](const auto& record) { return record && !record->isNew; };
+  BN_FUZZ_CHECK(order.Count() == static_cast<std::size_t>(std::ranges::count_if(records, wasRead)),
+                "the order has each record of a book that was read");
+  for (const ListedBook& book : books) {
+    std::uint32_t read = 0;
+    for (const auto& record : records) {
+      if (record && Lower(record->name) == Lower(book.name) && record->epub.bytes == book.epub.bytes) {
+        read = std::max(read, record->read);
+      }
+    }
+    BN_FUZZ_CHECK(order.ReadOf(book.name, book.epub.bytes) == std::min(read, ReadingOrder::kOpenInOtherCase - 1),
+                  "a book has the latest number of its records");
   }
 }
 
@@ -372,6 +401,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   index.Release();
   LibraryIndex later(storage);
   const std::optional<Known> none;
+  CheckOrder(storage, later, books, records);
   Read(storage, later, {.books = books, .open = none, .records = records});
   return 0;
 }

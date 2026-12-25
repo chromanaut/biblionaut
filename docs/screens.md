@@ -65,8 +65,11 @@ If the viewer cannot start with the reservation, it returns both blocks and trie
 
 `reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
 It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Book input](book-input.md)).
-The books are in the [shelf's order](book-shelf.md#what-it-does), which ignores the case of ASCII letters only.
 The library uses the menu margin even when a book has wider reading margins.
+
+The open book is the first row, under the heading "Continue", and has the mark as the library enters, so one press opens it again where it was left.
+The other books are under the heading "All books": first those that have been read, the one read last first, and then those that have not, in the [shelf's order](book-shelf.md#what-it-does) of names, which ignores the case of ASCII letters only.
+With no book open, or where the card no longer holds its EPUB, the list has the same order and no headings, and the mark starts on the first row.
 
 Each row shows a book: its title, its author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
 A `~` marks a percentage that is an estimate, because some chapters are not yet imported ([Progress through a book](book-progress.md)).
@@ -75,8 +78,10 @@ A book that has been opened has no percentage where the viewer has never known o
 A book that names no title, or whose EPUB cannot be read, shows the name of its file without the `.epub`.
 Where the card fails to read the index, a row without a record shows only the file name.
 
-The library reads the rows of a page from [its index](library-index.md) before it draws the page.
-While the panel refreshes, it reads the rest of the index and records there how far the open book has been read.
+As it enters, the library reads from [its index](library-index.md#the-order-of-the-books) when each book was read, and then lists the books.
+It keeps that order until it ends, so a book has the same place each time the library lists the folder again.
+It reads the rows of a page from the index before it draws the page.
+While the panel refreshes, it records there how far the open book has been read.
 A press and a sleep request wait for that record.
 
 ### Titles of new books
@@ -103,15 +108,13 @@ It keeps the names of only the books on the page it shows, and a few more: for a
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
 A listing keeps as many books as a page can have rows, 24 (`PartSpots::kMostRows`), so where a page has fewer rows, the library lists the folder only every few pages.
 The page after the one shown begins after a book whose name the library holds, and the page before it ends before one, so the library lists the books after or before that name; the first and the last page need no name.
-As it enters, the library lists the 23 books before the open book and the 24 from it on, so that it holds every book of the page that holds the open book, whichever row that book is on.
-The mark starts on the open book or, when there is none or the card no longer holds it, on the first row.
-The shelf prefers an exact match.
-If just one name matches apart from ASCII case, the library marks that book.
-Its name is next to the old spelling in the order of names, so the listing holds it.
-The shelf supplies the initial mark directly, and the menu calculates the page from the height of a row, which is the same for every book.
+As it enters, the library lists the first 24 books, the first of which is the open one.
+A book whose name differs from the open book's only in ASCII case is the open book too, because a card takes the two for one name.
+On a computer, a folder can hold both, and the exact name then comes first.
+A page with headings has room for fewer rows, so the menu looks at each book to divide the list into pages.
 Only an open book gives the library somewhere to go back to.
 The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the shell does.
-It logs each listing: which books it kept, of how many, and how long the listing took.
+It logs how long the order took to read, and each listing: which books it kept, of how many, and how long the listing took.
 Each listing reads the whole folder, so a page whose names the library has not kept takes longer to appear on a card of more books.
 When a listing finds no books, the library explains whether the folder is empty or missing, the card is absent or a read failed.
 Confirm or a tap closes the previous book and starts storage again.
@@ -154,16 +157,17 @@ The desk starts once, and the panel stays awake across the change.
 ## How it is tested
 
 `tests/unit/reader/library_screen_test.cpp` checks selection by button and touch, Back, paging, sleep and releasing the desk.
-It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that the window holds at most 47 names.
+It pages through a thousand books in both directions, and checks that each page shows the books that a sorted list of them has there, that the library lists the folder at most once for each page, and that the window holds at most 24 names.
+It does the same with a hundred books of which 40 have been read, and checks that those come first on every page, the one read last before the others.
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
-It checks that the library enters with the mark on an open book far down the list in one listing, also where the case of the book's name has changed, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
+It checks that the library enters with the mark on the open book in one listing, whatever the book's name is and also where the case of that name has changed, which rows have headings, that the books are in the order of their names where the card fails to read the index, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.
 It checks that the library reads the titles of two replaced EPUBs once, before its first drawing.
 
 `tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
-It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library enters with the mark on it.
+It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
 The viewer fixture (`tests/support/viewer_fixture.h`) asks the shell to open the first book automatically for tests of page behavior.
 They destroy the shell to close the shelf's files before replacing a book on the simulated card.

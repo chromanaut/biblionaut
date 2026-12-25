@@ -19,6 +19,9 @@ struct EpubStamp {
 struct ListedBook {
   std::string name;  // The EPUB's file name.
   EpubStamp epub = {};
+  // How recently it was read, where the listing has an order for that
+  // (reader/reading_order.h).
+  std::uint32_t read = 0;
 };
 
 }  // namespace bn::reader

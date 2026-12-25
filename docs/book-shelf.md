@@ -11,7 +11,8 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Every other character is in the order of its UTF-8 bytes, so a name that begins with an accented letter comes after every name that begins with a plain one.
   The shelf keeps no list of them: it keeps the name of the book that is open, and the names that its last listing kept.
   With each of those names it keeps the size and the time of the file, which the listing reports, so that the [library's index](library-index.md#an-epub-replaced-by-another) can tell when another EPUB has taken a book's place.
-  A listing reads the whole folder and keeps a window of the books in the order of their names (`BookShelf::Window`), whatever order the card lists its files in.
+  The library gives its listings an order in which the open book and the books read last come before the others ([The order of the books](library-index.md#the-order-of-the-books)), and names decide only among the others.
+  A listing reads the whole folder and keeps a window of the books in its order (`BookShelf::Window`), whatever order the card lists its files in.
   The window starts before the first book, at a book's name, just after a book's name, or after the last book, and holds the last of the books before its start and the first of the books from there on, 48 at most (`kMostListed`).
   The [library](screens.md#the-library) lists the folder for each page of books whose names it has not kept, and the [shell](screens.md#the-shell) lists it for the first book, and on a tour for the book after the open one.
   `BeginList()` discards what the last listing kept, and the first call to `ListStep()` opens the folder.
@@ -20,7 +21,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   A single storage call may run past the deadline.
   While the listing continues, `ListStep()` returns no status and `Listed()` stays empty.
   At the end of the folder the shelf closes the directory and returns `kOk`.
-  It then reports the names it kept (`Listed()`), the place of the first of them among all the books (`ListedFirst()`), how many books the folder holds (`Books()`), and the place of the open book among them, if the folder holds it (`OpenPlace()`).
+  It then reports the names it kept (`Listed()`), the place of the first of them among all the books (`ListedFirst()`), and how many books the folder holds (`Books()`).
   If the card is absent, the folder is missing or a read fails, `ListStep()` returns the storage error and the shelf keeps no names.
   A read failure, a call to `CancelList()` or destruction of the shelf closes an open directory and discards the incomplete listing.
   `ForgetListed()` frees the names, so that they leave no small blocks in the heap where an import needs large ones.

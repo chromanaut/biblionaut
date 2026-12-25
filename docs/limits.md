@@ -61,6 +61,7 @@ The rest leave one of these traces:
 
 - The library lists every book in `/books`, however many there are.
   It keeps the names of a page of them at a time, and reads the whole folder again for each page that it has not kept, so a page of the list takes longer to appear on a card of more books ([The library](screens.md#the-library)).
+- The library lists the 512 books read last in the order in which they were read, and every other book by name ([The order of the books](library-index.md#the-order-of-the-books)).
 - The library's index holds the title, the author and the progress of 4,096 books ([The library's index](library-index.md#its-limits)).
   Past that, a book that the reader opens replaces one that was never opened, or else the one read longest ago.
   The library shows a book without a record as new, and reads its title from the EPUB each time it shows the page.

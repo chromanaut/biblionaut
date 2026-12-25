@@ -294,7 +294,7 @@ TEST(Shell, StartsInTheLibraryThenResumesTheFirstBookEvenAtIndexZero) {
   EXPECT_EQ(fixture.Where(), place);
 }
 
-TEST(Shell, OpensTheSavedBookAndMarksItInTheLibraryFarPastTheFirstPage) {
+TEST(Shell, OpensTheSavedBookAndPutsItFirstInTheLibrary) {
   Fixture fixture;
   fixture.openFirst = false;
   // A hundred books, the last of which is the one read.
@@ -319,8 +319,8 @@ TEST(Shell, OpensTheSavedBookAndMarksItInTheLibraryFarPastTheFirstPage) {
   EXPECT_EQ(fixture.Where(), place);
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.shell->Library(), nullptr);
-  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 99U);
-  EXPECT_EQ(fixture.shell->Library()->List().Source().MenuTextAt(0, 99).label, "book 199");
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 0U);
+  EXPECT_EQ(fixture.shell->Library()->Books().NameAt(0), "book 199.epub");
 }
 
 // Remove a card with a saved book when the library needs a new window.

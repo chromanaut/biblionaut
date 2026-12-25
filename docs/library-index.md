@@ -13,15 +13,15 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
 
 - The open book's row shows what the shell passed, so it does not wait for the card.
 - The shell first opens the bundle's file again if the card failed a call on it (`BookShelf::MendFile()`), because storage may refuse every later call on that file ([Storage](storage.md)).
+- `BeginOrder()` and `ReadStep()` then make one pass over the file, eight records in each step, before the library lists the books.
+  The pass tells the library when each book was read ([The order of the books](#the-order-of-the-books)).
+  It also finds the place of the open book's record and a free place for a new one, and keeps a number of 16 bits for the name in each record.
 - `BeginRead()` and `ReadStep()` fill in the rows of a page.
-  For the first page, they read the file from its start, eight records in each step.
-  `RowsKnown()` returns true once every row of the page has its record, which can be long before the end of the file, and the library then draws the page.
-- The pass goes on to the end of the file while the panel refreshes.
-  It finds the place of the open book's record and a free place for a new one, and keeps a number of 16 bits for the name in each record.
-- For each later page, the index reads only the records whose numbers match the page's books, one sector for each.
+  `RowsKnown()` returns true once every row of the page has its record, and the library then draws the page.
+- For each page, the index reads only the records whose numbers match the page's books, one sector for each.
   So a page costs about as many reads as it has rows, however many books the index holds.
   A match can be another book's, because about one name in 65,535 has any given number; the index compares the name in the record, so that costs a read and nothing else.
-- `Save()` writes the open book's record and syncs, once the pass has ended and the library has drawn its page.
+- `Save()` writes the open book's record and syncs, once the library has drawn its page.
   It writes nothing where the record already holds the same and is the one saved last.
 - `Add()` shows the title of a book that has never been opened in its row, and writes its record.
   The number that says how recently the book was read is 0 there, and the row shows "New" until the book is opened.
@@ -31,6 +31,25 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
 - Where the card fails to read the file, the index saves nothing, because it might write a second record of the same book.
   The library then calls no book new: a row without a record has only the file name.
 - After a read or a write that fails, the index reads the file from its start again for the next page.
+
+### The order of the books
+
+The library lists the open book first, then the books that have been read, the one read last first, and then the others by their names.
+`reader::ReadingOrder` (`reader/reading_order.h`) gives each book its number in that order, and the [shelf](book-shelf.md#what-it-does) lists the books with higher numbers first.
+
+- The pass over the file adds each book that has been read to the order, with the number in its record.
+  A listing of the books folder then needs no record: it looks each file up by a hash of its name and its size.
+- The hash has 32 bits, so the order takes one book for another about once in 4 billion pairs of books.
+  Such a book is only in the wrong place in the list, because its row comes from the record of its own name.
+- An EPUB of another size than the record's is another book ([below](#an-epub-replaced-by-another)), and so is among the books that have not been read.
+- The open book is first whatever its record holds, also where the index has no memory or the card fails.
+  Where the card fails, the books whose records the pass has not read are among the others, by name.
+- The library fills in the order once, as it enters, and keeps it until it ends.
+  So every page of the list is of the same order, whatever the library writes to the index in between.
+
+A first page costs the whole pass before it is drawn, and then a read of one sector for each row but the open book's.
+On an X4, that is about 65 ms for an index of 100 books and 0.2 s for one of 300, at about 5 ms for a read of eight records (calculated).
+Later pages need no pass.
 
 ### An EPUB replaced by another
 
@@ -90,11 +109,14 @@ If the file is lost, the library reads the titles again, and shows each book as 
   Without the memory, the library shows only the names of the files.
   The 16-bit numbers are on the heap: two bytes for each record, and for 512 more books that a visit may add.
   Without them, each page costs a pass over the whole file, and the index adds no book that has not been opened.
+  The order is there too: 8 bytes for each record, and 4 KB at most.
 - **Rows**: 16 on a page.
   The library shows only the file name of a book past the sixteenth.
 - **Books**: 4,096.
   A book that is opened then takes the record of one that never was, or else of the one read longest ago.
   `Add()` adds no more, so the library reads the titles of other new books again each time it shows them.
+- **Order**: the 512 books read last (`ReadingOrder::kMostBooks`).
+  The library lists the books read before those with the others, by name.
 - **Texts**: a title of more than 120 bytes and an author of more than 64 are cut at a character, which is longer than a row has room for on an X4.
 - **A book removed from the card keeps its record**, so its row is complete again if it is put back.
 - **An EPUB replaced by another of the same name and the same size** keeps the old percentage until it is opened.
@@ -107,6 +129,9 @@ It checks that a book keeps one record however often it is left, that a visit wh
 It checks the bound on each step's reads, that a later page reads one sector for each of its books, that a failed read saves nothing, and that the index returns its memory to the workspace.
 It checks that a book never opened keeps its title and stays new until it is opened, that its row shows the title even where the card fails to store it, and that a full file gives up such books first.
 It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
+It checks that a pass tells the order when each book was read, and that the rows and the records written after that leave the order as it is.
+`tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.
 `tests/unit/reader/library_screen_test.cpp` checks what the rows show, that the library reads the title of a replaced EPUB once, and that it saves the open book's record before it sleeps.
+It also checks how many reads come before the first drawing.
 `tests/unit/reader/shell_test.cpp` checks that the library opens no EPUB again whose file has not changed.
-The fuzz target `library_index` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, writes records into it and reads it again.
+The fuzz target `library_index` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, writes records into it, reads it again, and checks the order that it gives.

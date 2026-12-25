@@ -53,8 +53,6 @@ constexpr std::array<std::string_view, 8> kTitles = {
     "The Time Machine",
     "Walden"};
 constexpr std::size_t kVolumes = 6;
-// The book that is open.
-constexpr std::size_t kOpenBook = 21;
 
 // An entry of the open book's table of contents, and how many levels it is
 // nested.
@@ -261,7 +259,7 @@ void DrawText(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// The library, with the mark on the open book.
+// The first page of the library, with a book open.
 void DrawBooks(const Drawing& drawing) {
   std::vector<reader::ListedBook> books;
   for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
@@ -270,19 +268,18 @@ void DrawBooks(const Drawing& drawing) {
     }
   }
   reader::LibraryList list;
-  list.Set(books.size(), 0, books, kOpenBook);
-  // One of each kind of row: a share that is exact, one that is an estimate, a
-  // book that has been read, one whose share is not known, and new ones, which
-  // have only their file's name.
+  list.Set(books.size(), 0, books, true);
+  // One of each kind of row, in the library's order: a share that is exact, one
+  // that is an estimate, a book that has been read to its end, one whose share is
+  // not known, and new ones, which have only their file's name.
   std::vector<reader::BookRow> rows(books.size());
   for (std::size_t at = 0; at < rows.size(); ++at) {
     using Share = reader::BookProgress::Share;
     constexpr std::array<std::optional<Share>, 4> kShares = {Share{.percent = 42, .exact = true},
                                                              Share{.percent = 8, .exact = false},
                                                              Share{.percent = 100, .exact = true}, std::nullopt};
-    if (at % 6 < kShares.size()) {
-      rows[at] = {
-          .known = true, .title = kTitles[at % kTitles.size()], .author = "An Author", .share = kShares[at % 6]};
+    if (at < kShares.size()) {
+      rows[at] = {.known = true, .title = kTitles[at % kTitles.size()], .author = "An Author", .share = kShares[at]};
     }
   }
   for (reader::BookRow& row : rows) {

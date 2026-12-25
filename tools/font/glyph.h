@@ -65,6 +65,8 @@ struct DrawTimes {
 // The working memory of DrawGlyph(). One of these serves any number of
 // glyphs, one at a time, and grows to what the largest of them needs.
 struct GlyphWork {
+  // Storage retained across glyphs for the outline and stem alignment.
+  std::size_t Bytes() const noexcept;
   std::vector<OutlinePoint> points;
   StemWork stems;
 };

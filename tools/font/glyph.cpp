@@ -203,6 +203,12 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
   return DrawStatus::kDrawn;
 }
 
+std::size_t GlyphWork::Bytes() const noexcept {
+  return points.capacity() * sizeof(OutlinePoint) + stems.edges.capacity() * sizeof(StemWork::Edge) +
+         (stems.stems.capacity() + stems.merged.capacity()) * sizeof(StemWork::Stem) +
+         (stems.crossings.capacity() + stems.moves.capacity()) * sizeof(std::int32_t);
+}
+
 void GlyphBatch::Clear() noexcept {
   kept_.clear();
   points_.clear();

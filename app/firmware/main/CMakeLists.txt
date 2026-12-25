@@ -32,8 +32,12 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION AND (BN_RENDER_CHECK_STEMS_IN_RAM OR BN_RENDE
        "[mapping:bn_render_check_ram]\narchive: libmain.a\nentries:\n${bn_ram_entries}")
   set(bn_main_fragments LDFRAGMENTS "${CMAKE_BINARY_DIR}/render_check_ram.lf")
 endif()
+set(bn_entry app_main.cpp)
+if(BN_PARAGRAPH_CHECK)
+  set(bn_entry paragraph_check.cpp)
+endif()
 idf_component_register(
-  SRCS "app_main.cpp"
+  SRCS "${bn_entry}"
   PRIV_REQUIRES bn_hw esp_driver_gptimer esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos
                 soc spi_flash
   ${bn_main_fragments})
@@ -50,6 +54,22 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 # The operator new / delete replacements go into this component as objects,
 # and app_main() references them, so they are always part of the image.
 target_sources(${COMPONENT_LIB} PRIVATE $<TARGET_OBJECTS:bn_core_runtime>)
+
+# A firmware that times paragraph preparation and does nothing else (see
+# BN_PARAGRAPH_CHECK in the project file).
+if(BN_PARAGRAPH_CHECK)
+  message(WARNING "This firmware times paragraph preparation and does not start the reader. "
+                  "Configure with -DBN_PARAGRAPH_CHECK= for a normal build.")
+  configure_file("${BN_PARAGRAPH_CHECK}" "${CMAKE_BINARY_DIR}/paragraph.bin" COPYONLY)
+  target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/paragraph.bin" BINARY)
+  target_sources(${COMPONENT_LIB} PRIVATE
+    "${BN_ROOT}/tools/font/paragraph_trial.cpp"
+    "${BN_ROOT}/tools/font/build.cpp"
+    "${BN_ROOT}/tools/font/glyph.cpp"
+    "${BN_ROOT}/tools/font/stems.cpp")
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw bn_layout)
+endif()
 
 # A firmware that crashes on purpose (see BN_CRASH_TEST in the project file).
 # Only such a build compiles its code, crash_test.cpp.

@@ -644,6 +644,7 @@ The paragraph tests also record how many entries each method measures for printa
 They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.
 They report scratch usage and the number of new measurements when one paragraph replaces a full selection.
 They check that a short buffer leaves the previous face usable even for a picture that the cache lacks.
+The [X4 paragraph check](render-check.md#the-x4-paragraph-check) uses the same selector and layout writer to compare preparation costs on a device.
 The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.
 One test draws a space after a letter whose stems moved, because the trial draws every glyph into the same picture.
 

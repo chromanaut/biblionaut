@@ -17,6 +17,7 @@
 
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/kerning_table.h"
 #include "draw/outline.h"
@@ -103,9 +104,6 @@ struct Lender {
 // the face's kerning and ligatures, which come from its own font, match none
 // of the lent glyphs.
 constexpr std::uint32_t kLentGlyph = 0x10000;
-
-// A glyph in a growing face can be a ligature with no assigned character.
-constexpr std::uint32_t kUnencoded = UINT32_MAX;
 
 // One face, rasterized: its glyphs in order, and the code points they
 // belong to. Glyph 0 belongs to no code point.
@@ -682,7 +680,7 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
     std::vector<Range> ranges;
     for (std::size_t c = 0; c < face.codePoints.size(); ++c) {
       const auto codePoint = face.codePoints[c];
-      if (codePoint == kUnencoded) {
+      if (codePoint == draw::FacePlan::kUnencoded) {
         continue;
       }
       const auto glyph = static_cast<std::uint32_t>(c + 1);
@@ -846,16 +844,16 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
   FaceMetrics(face, file, size, drawn);
   GlyphWork work;
   result.measured = 0;
-  const bool canonical = selected.size() == plan.fontGlyphs.size() && std::ranges::is_sorted(selected);
+  const bool canonical = selected.size() == plan.Glyphs() && std::ranges::is_sorted(selected);
   std::map<std::uint32_t, std::uint16_t> local;
   drawn.glyphs.resize(selected.size());
   drawn.fontGlyphs.reserve(selected.size());
   for (std::size_t i = 0; i < selected.size(); ++i) {
     const auto full = selected[i];
-    const auto number = plan.fontGlyphs[full];
+    const auto number = plan.FontGlyph(full);
     drawn.fontGlyphs.push_back(number);
     // The image's ligature records can only name the first 65536 glyphs.
-    if (!canonical && i <= UINT16_MAX && !plan.ligatures.ligatures.empty()) {
+    if (!canonical && i <= UINT16_MAX && plan.Ligatures() != 0) {
       local.emplace(full, static_cast<std::uint16_t>(i));
     }
     auto& glyph = drawn.glyphs[i];
@@ -878,7 +876,7 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
       ++result.measured;
     }
     if (i != 0) {
-      const auto code = full <= plan.characters.size() ? plan.characters[full - 1] : kUnencoded;
+      const auto code = plan.Character(full);
       drawn.codePoints.push_back(code);
       if (code == 'x') {
         drawn.built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(glyph.top)));
@@ -890,10 +888,11 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
   }
   // Keep the original lookup order and truncation, including glyphs
   // assigned to encoded characters outside the paragraph.
-  if (canonical) {
-    drawn.ligatures = plan.ligatures;
-  } else {
-    for (const auto& row : plan.ligatures.ligatures) {
+  for (std::size_t i = 0; i < plan.Ligatures(); ++i) {
+    const auto row = plan.LigatureAt(i);
+    if (canonical) {
+      drawn.ligatures.ligatures.push_back(row);
+    } else {
       const auto first = local.find(row.first);
       const auto second = local.find(row.second);
       const auto third = local.find(row.third);
@@ -903,8 +902,8 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
       }
     }
   }
-  if (plan.mapped.IsOpen()) {
-    if (!plan.mapped.Prepare(drawn.fontGlyphs, size, plan.work, drawn.mapped)) {
+  if (plan.MappedKerning().IsOpen()) {
+    if (!plan.MappedKerning().Prepare(drawn.fontGlyphs, size, plan.work, drawn.mapped)) {
       return false;
     }
     drawn.kerning.firsts = drawn.mapped.firsts;

@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "draw/face_plan.h"
+
 // The ligatures that a font applies by default, read from the font's own
 // table, for the font builder to store in a fonts image (draw/font.h).
 //
@@ -88,14 +90,7 @@ std::vector<std::uint16_t> LigatureGlyphs(const FontLigatures& font);
 // One ligature of a face, by the face's own numbers for its glyphs: the two
 // or three glyphs it is made of, with `third` 0 for a ligature of two, and
 // the glyph that replaces them.
-struct FaceLigature {
-  std::uint16_t first = 0;
-  std::uint16_t second = 0;
-  std::uint16_t third = 0;
-  std::uint16_t glyph = 0;
-
-  bool operator==(const FaceLigature&) const = default;
-};
+using FaceLigature = draw::FacePlan::Ligature;
 
 struct FaceLigatures {
   // In the order in which they are tried, which is the font's.

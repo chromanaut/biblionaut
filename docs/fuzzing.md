@@ -10,6 +10,7 @@ So do these other pieces:
 - `reader::SettingsFile`, which reads the file that keeps the reader's settings, for the same reason;
 - each reader of a drawing, and the drawing maker, which combines them with the drawing spool and the ditherer;
 - the readers of PNG and JPEG pictures, the scaler, and the picture maker, which combines them with the ditherer;
+- `draw::FacePlan`, which reads the character map and ligatures of a built-in face;
 - `draw::KerningTable`, which reads a built-in face's kerning index from a span of bytes;
 - `draw::FontImage`, which reads the fonts image, since the partition can hold anything in its place.
 
@@ -689,6 +690,11 @@ For each target, the list below names the code that reads its input, and then wh
   A face of outlines reports what its record holds, and a search by its role and style finds it.
   A glyph that it returns has an outline as long as its record states, within the face's own outlines.
   Through a map, the face has no glyph until the image holds it, and then it has the glyphs that the whole image has.
+
+- `face_plan` reads a built-in face plan and compares its binary character lookup with a linear search.
+  The target supplies every checksum but the font's, so changes to the characters, glyph numbers and ligatures reach the rules that check them.
+  The target checks each glyph number, the reverse mapping to a character or no character, and the order and indices of all ligatures.
+  A plan that opens must include a usable kerning table.
 
 - `kerning_table` reads an index for a built-in face and prepares nine glyphs at a size the input selects.
   The target supplies the checksum so changes to the index reach the reader.

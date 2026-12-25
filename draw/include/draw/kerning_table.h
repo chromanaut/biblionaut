@@ -49,6 +49,10 @@ class KerningTable {
                              Classes& result) const noexcept;
 
  private:
+  // A face plan already holds the glyph numbers as little-endian words.
+  friend class FacePlan;
+  bool OpenWithChecksum(std::span<const std::uint8_t> bytes, std::uint32_t font, std::uint32_t glyphChecksum) noexcept;
+
   std::span<const std::uint8_t> sizes_;
   std::span<const std::uint8_t> firsts_;
   std::span<const std::uint8_t> seconds_;

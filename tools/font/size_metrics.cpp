@@ -10,13 +10,14 @@
 #include <vector>
 
 #include "core/checksum.h"
+#include "core/endian.h"
 #include "core/utf8.h"
+#include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "draw/kerning_table.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
-#include "font/ligatures.h"
 #include "font/preset.h"
 
 namespace bn::font_tool {
@@ -43,15 +44,20 @@ struct SizeMetrics::Source {
   GlyphWork work;
   Picture scratch;
 
-  // Zero for characters outside the configured coverage.
-  std::uint32_t Index(std::uint32_t code) const {
-    const auto at = std::ranges::lower_bound(plan.characters, code);
-    return at == plan.characters.end() || *at != code ? 0
-                                                      : static_cast<std::uint32_t>(at - plan.characters.begin() + 1);
+  bool OpenFont(std::span<const std::uint8_t> bytes, draw::FaceRole role) {
+    if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
+        (role != draw::FaceRole::kSerif && role != draw::FaceRole::kSans) || FT_Init_FreeType(&library) != 0 ||
+        FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &font) != 0 ||
+        !FT_IS_SCALABLE(font)) {
+      return false;
+    }
+    file.role = role;
+    file.style = IsItalic(font) ? draw::kItalic : 0;
+    return true;
   }
 
   bool Fits(std::size_t count) const {
-    return !plan.mapped.IsOpen() ||
+    return !plan.MappedKerning().IsOpen() ||
            (count <= draw::KerningTable::kMostGlyphs && draw::KerningTable::WorkBytes(count) <= plan.work.size());
   }
 
@@ -99,8 +105,7 @@ SizeMetrics::~SizeMetrics() = default;
 bool SizeMetrics::Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges,
                        std::optional<MappedKerning> mapped) {
   source_.reset();
-  if (font.empty() || font.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) || ranges.empty() ||
-      (role != draw::FaceRole::kSerif && role != draw::FaceRole::kSans)) {
+  if (ranges.empty()) {
     return false;
   }
   std::uint32_t next = 0;
@@ -111,13 +116,9 @@ bool SizeMetrics::Open(std::span<const std::uint8_t> font, draw::FaceRole role, 
     next = last + 1;
   }
   auto source = std::make_unique<Source>();
-  if (FT_Init_FreeType(&source->library) != 0 ||
-      FT_New_Memory_Face(source->library, font.data(), static_cast<FT_Long>(font.size()), 0, &source->font) != 0 ||
-      !FT_IS_SCALABLE(source->font)) {
+  if (!source->OpenFont(font, role)) {
     return false;
   }
-  source->file.role = role;
-  source->file.style = IsItalic(source->font) ? draw::kItalic : 0;
   source->checksum = core::Crc32(font);
   source->plan = PlanMeasurements(source->font, ranges, mapped ? KerningSource::kMapped : KerningSource::kFont);
   if (mapped) {
@@ -131,10 +132,60 @@ bool SizeMetrics::Open(std::span<const std::uint8_t> font, draw::FaceRole role, 
 }
 
 std::vector<std::uint8_t> SizeMetrics::KerningImage() const {
-  if (!source_ || source_->plan.mapped.IsOpen()) {
+  if (!source_ || source_->plan.MappedKerning().IsOpen()) {
     return {};
   }
   return source_->plan.kerning.Image(source_->checksum, source_->plan.fontGlyphs, source_->font->units_per_EM);
+}
+
+std::vector<std::uint8_t> SizeMetrics::PlanImage() const {
+  const auto kerning = KerningImage();
+  if (kerning.empty()) {
+    return {};
+  }
+  const auto& plan = source_->plan;
+  const auto length =
+      draw::FacePlan::kHeaderBytes + 4 * (plan.characters.size() + plan.Glyphs()) + 8 * plan.Ligatures();
+  std::vector<std::uint8_t> image(length);
+  core::StoreLe32(image, 0, draw::FacePlan::kMagic);
+  core::StoreLe32(image, 4, source_->checksum);
+  core::StoreLe32(image, 8, static_cast<std::uint32_t>(plan.characters.size()));
+  core::StoreLe32(image, 12, static_cast<std::uint32_t>(plan.Glyphs()));
+  core::StoreLe32(image, 16, static_cast<std::uint32_t>(plan.Ligatures()));
+  std::size_t at = draw::FacePlan::kHeaderBytes;
+  for (const auto list : {std::span(plan.characters), std::span(plan.fontGlyphs)}) {
+    for (const auto value : list) {
+      core::StoreLe32(image, at, value);
+      at += 4;
+    }
+  }
+  for (const auto& row : plan.ligatures.ligatures) {
+    for (const auto index : {row.first, row.second, row.third, row.glyph}) {
+      core::StoreLe16(image, at, index);
+      at += 2;
+    }
+  }
+  image.insert(image.end(), kerning.begin(), kerning.end());
+  const auto sum = core::Crc32(image);
+  image.resize(image.size() + 4);
+  core::StoreLe32(image, image.size() - 4, sum);
+  return image;
+}
+
+bool SizeMetrics::OpenMapped(const draw::FacePlan& plan, draw::FaceRole role, std::span<std::uint8_t> work) {
+  source_.reset();
+  if (!plan.IsBound()) {
+    return false;
+  }
+  auto source = std::make_unique<Source>();
+  if (!source->OpenFont(plan.Font(), role)) {
+    return false;
+  }
+  source->checksum = plan.Checksum();
+  source->plan.face = plan;
+  source->plan.work = work;
+  source_ = std::move(source);
+  return true;
 }
 
 bool SizeMetrics::Choose(std::uint16_t size) {
@@ -146,7 +197,7 @@ bool SizeMetrics::Choose(std::uint16_t size) {
     source.ClearSize();
     return false;
   }
-  const auto count = source.plan.fontGlyphs.size();
+  const auto count = source.plan.Glyphs();
   if (!source.Fits(count)) {
     source.ClearSize();
     return false;
@@ -182,14 +233,14 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
   // Ligature records use 16-bit local indices.
   constexpr std::size_t kMostGlyphs = 65536;
   limit = std::min(limit, kMostGlyphs);
-  if (source.plan.mapped.IsOpen()) {
+  if (source.plan.MappedKerning().IsOpen()) {
     limit = std::min(limit, draw::KerningTable::kMostGlyphs);
   }
   const bool same = Face().Size() == size;
   if (same && source.selected.size() > limit) {
     return Preparation::kLimit;
   }
-  if (same && source.selected.size() == source.plan.fontGlyphs.size()) {
+  if (same && source.selected.size() == source.plan.Glyphs()) {
     return Preparation::kReady;
   }
   // Count distinct entries, independent of paragraph length or repetition.
@@ -198,10 +249,10 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
     needed.insert(source.selected.begin(), source.selected.end());
   }
   needed.insert(0);
-  needed.insert(source.Index(' '));
-  needed.insert(source.Index('x'));  // x-height, even if the text has no x.
-  const auto hyphen = source.Index(0x2010);
-  needed.insert(hyphen != 0 ? hyphen : source.Index('-'));
+  needed.insert(source.plan.Index(' '));
+  needed.insert(source.plan.Index('x'));  // x-height, even if the text has no x.
+  const auto hyphen = source.plan.Index(0x2010);
+  needed.insert(hyphen != 0 ? hyphen : source.plan.Index('-'));
   if (needed.size() > limit) {
     return Preparation::kLimit;
   }
@@ -213,13 +264,14 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
     const auto ch = core::CharacterAt(text, at);
     at += ch.bytes;
     const auto code = ch.good ? ch.codePoint : core::kReplacementCharacter;
-    const auto current = code == 0xAD ? 0 : source.Index(code);
+    const auto current = code == 0xAD ? 0 : source.plan.Index(code);
     needed.insert(current);
     if (needed.size() > limit) {
       return Preparation::kLimit;
     }
     if (second != 0 && current != 0) {
-      for (const FaceLigature& row : source.plan.ligatures.ligatures) {
+      for (std::size_t i = 0; i < source.plan.Ligatures(); ++i) {
+        const auto row = source.plan.LigatureAt(i);
         if (row.third == 0 ? row.first == second && row.second == current
                            : row.first == first && row.second == second && row.third == current) {
           needed.insert(row.glyph);
@@ -280,7 +332,7 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
   // The font's own glyph number keeps the key the same in a different character
   // set, and covers glyphs with no character.
   const draw::GlyphKey key{.font = source.checksum,
-                           .glyph = source.plan.fontGlyphs[source.selected[index]],
+                           .glyph = source.plan.FontGlyph(source.selected[index]),
                            .size = face.Size(),
                            .rules = kRules};
   const auto matches = [&metrics](const draw::StoredGlyph& glyph) {

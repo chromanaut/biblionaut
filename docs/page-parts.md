@@ -13,7 +13,7 @@ Each layer uses only those above it in this table.
 | Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink and pictures on the panel ([The text viewer](text-viewer.md)) |
 | Shapes and text | `reader/shapes.h`, `ScreenText` | Lines, outlines, a minus and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
 | Look | `PageLook` | The styles of a page's text, and every size and gap, each with a name |
-| Parts | `PageParts` | Tabs, a title bar, a heading, a row with its slider, a foot, the hints |
+| Parts | `PageParts` | Tabs, a title bar, a heading, a row with its bar and its slider, a foot, the hints |
 | Pages | `MenuDrawer` | A list, a page of controls, a note, a caption, a band, the lines around a book's page |
 
 There is no tree of objects that outlives a drawing.
@@ -31,7 +31,7 @@ Two gaps that happen to be equal, such as those above a note's text and above a 
 
 ## Places
 
-Each part has a struct of places: `TabPlaces`, `TitlePlaces` (of a title bar and of a heading), `RowPlaces`, `SliderPlaces`, `FootPlaces` and `HintPlaces`.
+Each part has a struct of places: `TabPlaces`, `TitlePlaces` (of a title bar and of a heading), `RowPlaces`, `BarPlaces`, `SliderPlaces`, `FootPlaces` and `HintPlaces`.
 It works out once where each piece of the part goes, from the look and from where the part itself goes.
 
 - The part's **height** comes from it, such as `RowPlaces::Height()`, by which the drawer divides a list into pages before it has any row's text.
@@ -55,7 +55,18 @@ The title gives way to the detail: it is cut short a line's height before it.
 Its page gives the part of the page that it is (`PageDetail::part`) where a finger acts on it, and it is then underlined.
 So a line under a detail always means that a tap on it does something.
 
-A slider has a minus and a plus beside its track on a device with no row of buttons, unless its track would then be shorter than a line is high (`PageLook::leastTrack`).
+## Rows
+
+**A row** has a label, up to two more lines under it, and a value at its right (`PageRow`).
+It can be as high as a row with more lines than it has (`PageRow::lines`).
+Its lines are then next to each other in the middle of that room, whichever of them are missing, and the value is in the middle too.
+
+**A bar** under a row's text shows a percentage, such as how much of a book is read: the part up to it is black, and the rest is light gray.
+It runs from the start of the row's text to where a label has to end, before the value.
+A row can have room for a bar whose percentage is not known (`PageRow::bar`, `PageRow::percent`), and then has blank paper there.
+
+**A slider** is below all of that.
+It has a minus and a plus beside its track on a device with no row of buttons, unless its track would then be shorter than a line is high (`PageLook::leastTrack`).
 Every panel that Biblionaut runs on has room for them.
 
 ## Where a finger acts
@@ -91,9 +102,9 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 ## Its limits
 
 - **RAM**: none outside a drawing.
-  `PageParts` takes 196 bytes of the stack while a page is drawn, 188 of them the look.
+  `PageParts` takes 204 bytes of the stack while a page is drawn, 196 of them the look.
   A screen keeps the areas of the page that it shows, 328 bytes.
-- **Flash**: about 4.8 KB for the parts, the look, the shapes and the areas, as compiled for the device.
+- **Flash**: about 5.2 KB for the parts, the look, the shapes and the areas, as compiled for the device.
 - **Work**: a part is drawn at once, with no steps.
   Its rectangles are few and small beside the glyphs of a page of text.
 
@@ -101,7 +112,7 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 
 `tests/unit/reader/page_parts_test.cpp` checks the shapes pixel by pixel, and the look's limits on margins and on the thickness of lines.
 It checks that the names of the tabs are as far from the page's top as from their line, and that a detail is on its title's baseline.
-It checks that each part ends where its pieces do, that a row is as high wherever it is, that a label and a value are in the middle of a row with room for two lines, that a slider's knob stays within its track, and that a slider leaves out its buttons where they do not fit.
+It checks that each part ends where its pieces do, that a row is as high wherever it is, that a row's lines and its value are in the middle of the room for them, whichever lines it has, that a bar is divided at its percentage, that a slider's knob stays within its track, and that a slider leaves out its buttons where they do not fit.
 The menu drawer's tests check the pages made of the parts ([Actions and menus](menus.md#tests)).
 `tests/unit/reader/controls_test.cpp` checks the areas by themselves: their edges, an area over a row, a page with more areas than there is room for, and a finger at the page's far edge.
 `e2e.DrawnPages` compares every part, in every state, with a baseline on five devices' panels ([Drawn pages and screens](drawn-pages.md)).

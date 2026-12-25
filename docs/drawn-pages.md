@@ -54,7 +54,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
 | `menu-text` | X4, size 30, justified | The Text page: its options, its sliders and its sample |
-| `menu-books` | T5, size 34 | The library |
+| `menu-books` | Each device, size 34 | The library: the open book with its part and its bar, and a book of every other kind |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
 The first eleven have every part that the [menu drawer](menus.md#drawing-a-menu) draws, in every state, and the script draws them on five devices:

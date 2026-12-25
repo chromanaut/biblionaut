@@ -209,6 +209,7 @@ void LibraryScreen::BeginRows(const Menu::Page& page) noexcept {
 void LibraryScreen::RowsRead() noexcept {
   rowsDue_ = false;
   list_.UseRows(rowsFirst_, index_.Rows());
+  list_.UsePart(index_.OpenPart());
   drawDue_ = true;
   titlesDue_ = true;
   titleAt_ = 0;
@@ -314,9 +315,14 @@ void LibraryScreen::SaveOpenBook() noexcept {
 }
 
 MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
+  // The menu divides the list into pages before the rows are read, so what a row
+  // has room for does not depend on what is known of its book.
+  const bool open = openFirst_ && index == 0;
   return {.kind = MenuItem::Kind::kOption,
-          .current = openFirst_ && index == 0,
+          .current = open,
           .second = true,
+          .third = open,
+          .bar = open,
           .heading = openFirst_ && index < 2};
 }
 
@@ -332,7 +338,13 @@ MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
   MenuText text;
   text.label = std::string(row.title.empty() ? BookMenu::BookLabel(NameAt(index)) : row.title);
   text.second = std::string(row.author);
+  if (openFirst_ && index == 0) {
+    text.third = std::string(part_);
+  }
   text.secondItalic = true;
+  if (row.share) {
+    text.percent = row.share->percent;
+  }
   if (row.isNew) {
     text.value = "New";
   } else if (row.share && row.share->exact && row.share->percent >= 100) {

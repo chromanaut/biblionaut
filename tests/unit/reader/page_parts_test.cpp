@@ -22,6 +22,7 @@
 
 namespace {
 
+using bn::reader::BarPlaces;
 using bn::reader::Control;
 using bn::reader::FootPlaces;
 using bn::reader::GlyphPanel;
@@ -207,9 +208,67 @@ TEST(PageParts, CentersALabelAndAValueInTheRoomForTwoLines) {
   EXPECT_EQ(two.labelTop, two.contentTop);
   EXPECT_EQ(two.secondTop, two.contentTop + look.text);
   EXPECT_EQ(two.valueTop, two.contentTop + (look.text / 2));
-  const RowPlaces empty(look, {.label = "a", .value = "c", .twoLines = true}, 100);
+  const RowPlaces empty(look, {.label = "a", .value = "c", .lines = 2}, 100);
   EXPECT_EQ(empty.labelTop, empty.contentTop + (look.text / 2));
   EXPECT_EQ(empty.valueTop, empty.labelTop);
+}
+
+TEST(PageParts, PutsTheLinesThatARowHasInTheMiddleOfTheRoomForThree) {
+  const PageLook look = LookWith(24, 30);
+  const std::int32_t top = 100 + look.rowPad;
+  const RowPlaces three(look, {.label = "a", .second = "b", .third = "c", .value = "d"}, 100);
+  EXPECT_EQ(three.labelTop, top);
+  EXPECT_EQ(three.secondTop, top + look.text);
+  EXPECT_EQ(three.thirdTop, top + (2 * look.text));
+  EXPECT_EQ(three.valueTop, three.secondTop);
+  // Two lines are next to each other, whichever of the two under the label is
+  // there, and leave half a line above and below.
+  const RowPlaces second(look, {.label = "a", .second = "b", .value = "d", .lines = 3}, 100);
+  EXPECT_EQ(second.labelTop, top + (look.text / 2));
+  EXPECT_EQ(second.secondTop, second.labelTop + look.text);
+  const RowPlaces third(look, {.label = "a", .third = "c", .value = "d", .lines = 3}, 100);
+  EXPECT_EQ(third.labelTop, second.labelTop);
+  EXPECT_EQ(third.thirdTop, second.secondTop);
+  const RowPlaces label(look, {.label = "a", .value = "d", .lines = 3}, 100);
+  EXPECT_EQ(label.labelTop, label.valueTop);
+  for (const RowPlaces& places : {second, third, label}) {
+    EXPECT_EQ(places.valueTop, three.valueTop);
+    EXPECT_EQ(places.Height(), three.Height());
+  }
+}
+
+TEST(PageParts, HasABarUnderARowsTextAndASliderUnderTheBar) {
+  const PageLook look = LookWith(24, 30);
+  const PageRow plain{.label = "a", .lines = 3};
+  PageRow barred = plain;
+  barred.bar = true;
+  const RowPlaces places(look, barred, 100);
+  EXPECT_EQ(places.Height(), RowPlaces(look, plain, 0).Height() + look.aboveBar + look.barHeight);
+  EXPECT_EQ(places.barTop, places.contentTop + (3 * look.text) + look.aboveBar);
+  EXPECT_EQ(places.barTop + look.barHeight, places.contentTop + places.contentHeight);
+  // The row is as high where the bar's percentage is known.
+  barred.percent = 42;
+  EXPECT_EQ(RowPlaces(look, barred, 0).Height(), places.Height());
+  barred.control = Control{};
+  const RowPlaces both(look, barred, 100);
+  EXPECT_EQ(both.knobTop, both.barTop + look.barHeight + look.aboveKnob);
+  EXPECT_EQ(both.knobTop + look.knobHeight, both.contentTop + both.contentHeight);
+}
+
+TEST(PageParts, DividesABarAtItsPercentage) {
+  const PageLook look = LookWith(24, 30);
+  const ScreenText::Room across{.left = 20, .right = 220};
+  for (const auto& [percent, black] : {std::pair{0, 0}, {1, 2}, {42, 84}, {100, 200}, {255, 200}}) {
+    const BarPlaces bar(look, static_cast<std::uint8_t>(percent), across, 50);
+    EXPECT_EQ(bar.filled.left, 20);
+    EXPECT_EQ(bar.filled.width, black) << percent;
+    EXPECT_EQ(bar.rest.left, 20 + black) << percent;
+    EXPECT_EQ(bar.rest.width, 200 - black) << percent;
+    for (const auto& part : {bar.filled, bar.rest}) {
+      EXPECT_EQ(part.top, 50);
+      EXPECT_EQ(part.height, look.barHeight);
+    }
+  }
 }
 
 TEST(PageParts, LeavesOutASlidersButtonsWhereItsTrackWouldBeTooShort) {

@@ -57,7 +57,8 @@ MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
   return {.whole = bottom - top,
           .footed = FootPlaces(look, bottom, frame.touch).top - top,
           .row = row,
-          .second = RowPlaces(look, {.label = {}, .twoLines = true}, 0).Height() - row,
+          .second = RowPlaces(look, {.label = {}, .lines = 2}, 0).Height() - row,
+          .bar = RowPlaces(look, {.label = {}, .bar = true}, 0).Height() - row,
           .heading = TitlePlaces::OfHeading(look, 0).Height(),
           .most = PartSpots::kMostRows};
 }
@@ -128,11 +129,14 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     const MenuText text = source.MenuTextAt(list, index);
     top = parts.PlaceRow({.label = text.label,
                           .second = item.second ? std::string_view(text.second) : std::string_view{},
+                          .third = item.third ? std::string_view(text.third) : std::string_view{},
                           .value = text.value,
                           .indent = text.indent,
                           .bold = item.kind == MenuItem::Kind::kOption && item.current,
-                          .twoLines = item.second,
-                          .secondItalic = text.secondItalic},
+                          .lines = 1 + (item.second ? 1 : 0) + (item.third ? 1 : 0),
+                          .secondItalic = text.secondItalic,
+                          .bar = item.bar,
+                          .percent = text.percent},
                          top, frame.mark && index == menu.Mark(), false, spots.parts);
   }
   return spots;

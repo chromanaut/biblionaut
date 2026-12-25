@@ -624,6 +624,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::optional<BookProgress::Share> ShownShare() const noexcept {
     return displayed_.CanReturn(shelf_.Book()) ? displayed_.Share() : std::nullopt;
   }
+  // The title of the part of the open book that the page last shown is in, as its
+  // contents have it, or nothing where that is not known. The viewer reads the
+  // contents as its menu opens, and so has them as it leaves for the library.
+  std::string ShownPart() noexcept {
+    const std::optional<std::size_t> entry = displayed_.CanReturn(shelf_.Book()) ? displayed_.Entry() : std::nullopt;
+    return entry ? MenuEntryLabel(*entry) : std::string();
+  }
   bool CardBlocked() const noexcept { return storage_.Blocked(); }
   bool SleepPending() const noexcept { return sleep_.Requested(); }
   void StopForCard() noexcept;

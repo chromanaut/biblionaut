@@ -25,6 +25,8 @@ struct PageLook {
   // other line is black.
   static constexpr std::uint8_t kRowLineInk = 1;
   static constexpr std::uint8_t kHintLineInk = 2;
+  // And of the rest of a row's bar, whose first part is black.
+  static constexpr std::uint8_t kBarRestInk = 1;
 
   // The styles of a page's text: how the title, a row's text and an option in
   // force look.
@@ -78,6 +80,9 @@ struct PageLook {
   std::int32_t rowPad;
   std::int32_t besideValue;
   std::int32_t indent;
+  // The bar under a row's text: the space from the text to it, and its height.
+  std::int32_t aboveBar;
+  std::int32_t barHeight;
 
   // A slider: the space from the row's text to the knob, the knob's height and
   // half its width, and how thick the track is before the knob.

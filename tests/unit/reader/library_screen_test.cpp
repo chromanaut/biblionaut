@@ -151,17 +151,22 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
                                   .row = {.known = true,
                                           .title = "Persuasion, a Novel",
                                           .author = "Jane Austen",
-                                          .share = BookProgress::Share{.percent = 42, .exact = false}}});
+                                          .share = BookProgress::Share{.percent = 42, .exact = false}}},
+                                 "Chapter 7");
   library.screen.Enter(true, 8, false, true);
   library.Settle();
   const auto row = [&library](std::size_t index) { return library.screen.List().Source().MenuTextAt(0, index); };
   EXPECT_EQ(row(0).label, "Persuasion, a Novel");
   EXPECT_EQ(row(0).second, "Jane Austen");
+  EXPECT_EQ(row(0).third, "Chapter 7");
   EXPECT_TRUE(row(0).secondItalic);
   EXPECT_EQ(row(0).value, "~42%");
+  EXPECT_EQ(row(0).percent, 42);
   EXPECT_EQ(row(1).label, "Emma");
   EXPECT_EQ(row(1).second, "");
   EXPECT_EQ(row(1).value, "New");
+  EXPECT_EQ(row(1).third, "");
+  EXPECT_EQ(row(1).percent, std::nullopt);
   EXPECT_FALSE(library.screen.Index().SaveDue());
 
   // A library that enters later, without the book open, reads it from the card.
@@ -169,8 +174,33 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
   library.screen.Enter(false, 8, false, true);
   library.Settle();
   EXPECT_EQ(row(0).label, "Persuasion, a Novel");
+  EXPECT_EQ(row(0).third, "");
   EXPECT_EQ(row(0).value, "~42%");
   EXPECT_FALSE(library.screen.List().Source().MenuItemAt(0, 0).current);
+}
+
+TEST(LibraryScreen, GivesOnlyTheOpenBooksRowRoomForItsPartAndABarWhateverIsKnownOfIt) {
+  // The menu divides the list into pages before the library has read the rows.
+  bn::reader::LibraryList list;
+  const std::vector<ListedBook> books{{.name = "Emma.epub"}, {.name = "Persuasion.epub"}};
+  const std::vector<bn::reader::BookRow> rows{
+      {.known = true, .title = "Emma", .share = BookProgress::Share{.percent = 42, .exact = true}},
+      {.known = true, .title = "Persuasion", .share = BookProgress::Share{.percent = 8, .exact = true}}};
+  for (const bool open : {true, false}) {
+    list.Set(2, 0, books, open);
+    list.UseRows(0, {});
+    for (const bool known : {false, true}) {
+      if (known) {
+        list.UseRows(0, rows);
+        list.UsePart("Volume I");
+      }
+      EXPECT_TRUE(list.MenuItemAt(0, 0).second);
+      EXPECT_EQ(list.MenuItemAt(0, 0).third, open);
+      EXPECT_EQ(list.MenuItemAt(0, 0).bar, open);
+      EXPECT_FALSE(list.MenuItemAt(0, 1).third);
+      EXPECT_FALSE(list.MenuItemAt(0, 1).bar);
+    }
+  }
 }
 
 // The headings of the first `count` rows, each with its detail, and nothing for
@@ -192,7 +222,9 @@ TEST(LibraryScreen, PutsTheOpenBookUnderAHeadingOfItsOwn) {
   static_cast<void>(library.shelf.BeginOpen("Persuasion.EPUB"));
   library.screen.Enter(true, 8, false, true);
   library.Settle();
-  EXPECT_EQ(library.Rows(), (std::vector<std::string>{"Persuasion", "Emma", "Zuleika"}));
+  // The row of the open book is higher than the others, so this small page has
+  // no room for the third.
+  EXPECT_EQ(library.Rows(), (std::vector<std::string>{"Persuasion", "Emma"}));
   EXPECT_EQ(Headings(library, 3), (std::vector<std::string>{"Continue: 3 books", "All books: Recent first", ""}));
   EXPECT_TRUE(library.screen.List().Source().MenuItemAt(0, 0).current);
   EXPECT_FALSE(library.screen.List().Source().MenuItemAt(0, 1).current);

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -62,7 +63,9 @@ struct MenuItem {
   Kind kind = Kind::kAction;
   std::uint16_t list = 0;  // kList: the list it opens.
   bool current = false;    // kOption: it is the one in force.
-  bool second = false;     // Its row has a second line (MenuText::second).
+  bool second = false;     // Its row has a second line (MenuText::second),
+  bool third = false;      // a third one, under the second (MenuText::third),
+  bool bar = false;        // and a bar under its text (MenuText::percent).
   bool heading = false;    // Its row has a heading over it (MenuSource::MenuHeadingAt()).
 };
 
@@ -70,12 +73,16 @@ struct MenuItem {
 struct MenuText {
   std::string label;
   std::string second = "";  // A line under the label, where MenuItem::second is set.
+  std::string third = "";   // And one under that, where MenuItem::third is set.
   std::string value = "";   // At the right of the row.
   // How many levels the item is nested under the items before it, in a list
   // that shows a tree, such as a table of contents.
   std::size_t indent = 0;
-  // The second line is in italics, as a book's author is.
+  // The lines under the label are in italics, as a book's author is.
   bool secondItalic = false;
+  // How much of the row's bar is black, where MenuItem::bar is set. It has no bar
+  // where that is not known, and is as high as with one.
+  std::optional<std::uint8_t> percent = std::nullopt;
 };
 
 // The heading over an item's row, which begins a group of the list's items.
@@ -92,7 +99,8 @@ struct MenuRoom {
   std::int32_t whole = 0;    // For the rows of a list that fits on one page,
   std::int32_t footed = 0;   // and of one that does not, whose page has a foot.
   std::int32_t row = 1;      // A row with one line,
-  std::int32_t second = 0;   // and how much higher a second line makes it.
+  std::int32_t second = 0;   // how much higher a second line or a third makes it,
+  std::int32_t bar = 0;      // and how much higher a bar does.
   std::int32_t heading = 0;  // The heading over a row.
   std::size_t most = 1;      // The most rows on a page.
 };

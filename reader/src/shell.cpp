@@ -125,7 +125,8 @@ void Shell::TellLibraryOpenBook() noexcept {
   const epub::BundleBook& book = bundle.Book();
   index.SetOpen({.name = shelf_.Name(),
                  .epub = {.bytes = book.epubBytes, .modified = book.epubModified},
-                 .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}});
+                 .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}},
+                book_.ShownPart());
 }
 
 void Shell::OnInput(const core::InputEvent& event) noexcept {

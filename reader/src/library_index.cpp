@@ -68,6 +68,8 @@ struct LibraryIndex::Memory {
   std::size_t openNameBytes = 0;
   EpubStamp openEpub{};
   Texts open{};
+  std::array<char, kLibraryPartBytes> openPart{};
+  std::size_t openPartBytes = 0;
 };
 
 std::size_t LibraryIndex::MemoryBytes() noexcept { return sizeof(Memory) + alignof(Memory) - 1; }
@@ -150,7 +152,7 @@ BookRow LibraryIndex::RowOf(const Texts& texts) noexcept {
   return row;
 }
 
-void LibraryIndex::SetOpen(const LibraryRecord& record) noexcept {
+void LibraryIndex::SetOpen(const LibraryRecord& record, std::string_view part) noexcept {
   ForgetOpen();
   if (record.name.empty() || record.name.size() > kLibraryNameBytes || !TakeMemory()) {
     return;
@@ -159,14 +161,22 @@ void LibraryIndex::SetOpen(const LibraryRecord& record) noexcept {
   memory_->openNameBytes = record.name.size();
   memory_->openEpub = record.epub;
   Copy(record.row, memory_->open);
+  const std::string_view cut = Cut(part, memory_->openPart.size());
+  std::ranges::copy(cut, memory_->openPart.begin());
+  memory_->openPartBytes = cut.size();
   memory_->open.known = true;
   memory_->open.isNew = false;
   unsaved_ = true;
 }
 
+std::string_view LibraryIndex::OpenPart() const noexcept {
+  return memory_ ? std::string_view(memory_->openPart.data(), memory_->openPartBytes) : std::string_view();
+}
+
 void LibraryIndex::ForgetOpen() noexcept {
   if (memory_) {
     memory_->openNameBytes = 0;
+    memory_->openPartBytes = 0;
   }
   unsaved_ = false;
   // The pass looks for the open book's record.

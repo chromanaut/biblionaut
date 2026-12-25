@@ -56,6 +56,8 @@ inline constexpr std::uint16_t kLibraryFormat = 2;
 inline constexpr std::size_t kLibraryNameBytes = 248;
 inline constexpr std::size_t kLibraryTitleBytes = 120;
 inline constexpr std::size_t kLibraryAuthorBytes = 64;
+// The most bytes of the title of a part of the open book, which no record holds.
+inline constexpr std::size_t kLibraryPartBytes = 120;
 
 // Converts a record to a slot as the file holds it, and back. `read` says how
 // recently the book was read: a later number is more recent, and 0 is a book
@@ -124,10 +126,14 @@ class LibraryIndex final {
   // the row and the record keep what the file has, if that is of an EPUB of the
   // same size. `record.epub` is what the book's bundle was built from. Its time
   // can be a computer's, so the index uses the listing's where the size is the
-  // same.
-  void SetOpen(const LibraryRecord& record) noexcept;
+  // same. `part` is the title of the part of the book that the reader is in, such
+  // as a chapter, for OpenPart(). The file does not have it.
+  void SetOpen(const LibraryRecord& record, std::string_view part = "") noexcept;
   // Forgets the open book, saved or not: the card has changed.
   void ForgetOpen() noexcept;
+  // The part of the open book that SetOpen() was given, or nothing without an open
+  // book. It is there until the next SetOpen(), ForgetOpen() or Release().
+  std::string_view OpenPart() const noexcept;
 
   // Begins a pass over the file from its start, for no rows, which gives `order`
   // room and adds to it each book that has been read. The library lists the

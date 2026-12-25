@@ -181,6 +181,23 @@ TEST(Menu, KeepsAHeadingOnThePageOfTheRowUnderIt) {
   EXPECT_EQ(menu.PageIn({.whole = 63, .footed = 44, .row = 10, .heading = 7, .most = 9}).count, 3U);
 }
 
+TEST(Menu, MakesRoomForAThirdLineAndABarInTheRowsThatHaveThem) {
+  FakeSource source;
+  auto& items = source.lists[FakeSource::kSize];
+  items[0].item.second = true;
+  items[0].item.third = true;
+  items[0].item.bar = true;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  // A row of 10 with two more lines and a bar, 26, and four rows of 10.
+  menu.MarkAt(0);
+  EXPECT_EQ(menu.PageIn({.whole = 66, .footed = 40, .row = 10, .second = 6, .bar = 4, .most = 9}).pages, 1U);
+  const Menu::Page first = menu.PageIn({.whole = 65, .footed = 46, .row = 10, .second = 6, .bar = 4, .most = 9});
+  EXPECT_EQ(first.pages, 2U);
+  EXPECT_EQ(first.count, 3U);
+  EXPECT_EQ(menu.PageIn({.whole = 65, .footed = 45, .row = 10, .second = 6, .bar = 4, .most = 9}).count, 2U);
+}
+
 TEST(Menu, LeavesATapOnATabOrOnAHeadingsDetailToItsScreen) {
   FakeSource source;
   Menu menu(source);

@@ -38,7 +38,7 @@ The fields are:
 - the indent of the first line;
 - the left and right margins;
 - the space before and after;
-- bits for breaking: a page break before, keep with the next, keep together, white space as written, floated, a note's text, centered, carries on the block before, two bits for how many of the block's first characters are a drop cap, and, for a rule, whether the book shows it as a line rather than as a space;
+- bits for breaking: a page break before, keep with the next, keep together, white space as written, floated, a note's text, centered, carries on the block before, two bits for how many of the block's first characters are a drop cap, for a rule, whether the book shows it as a line rather than as a space, and keep with the previous;
 - how deep the block is in quotations and in lists;
 - the marker that stands before an item of a list, with its number, and the markers of the items around that item whose first block the block also is, each with its number and how far the block's start side is in from that item's ([A document's blocks](document-blocks.md));
 - where a cell is in its table;

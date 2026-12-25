@@ -123,6 +123,14 @@ def make() -> None:
     seed("what-is-asked-of-attributes-a-few-bytes-at-a-time", 3, ATTRIBUTES_SHEET)
     seed("values-of-attributes-cut-short", 2, CUT_SHORT_SHEET)
     seed("a-style-attribute", 0, b"margin-left: 2em; font-weight: 700 !important; color: red; font-family: \"a;b\", serif")
+    seed("a-style-attribute-with-comments", 0,
+         b"/* a; b */ margin-left/**/: 2em; font-family: \"a/*b\", 'c*/d'; text-indent: \\/* 0 */ 1em; float: /*/ */ left /* c")
+    seed("a-style-attribute-with-a-comment-in-a-long-declaration", 0,
+         b"font-family: " + b"a" * 300 + b"/* b */" + b"c" * 300 + b"; float: left")
+    seed("the-first-in-its-parent", 0,
+         b"p:first-child, :FIRST-CHILD, div > p.x:first-child[y]#z + :first-child, a:link:first-child { margin: 0 }\n"
+         b"p::first-child, p:first-child(1), p:last-child, p:first-childs, p:not(:first-child), q { float: left }\n"
+         b"p:first-child:first-child::first-letter, p::before:first-child { width: 1px }\n")
     seed("a-media-query", 0, b"only screen and (max-width: 420px), not amzn-mobi")
     seed("what-stands-before-an-item-of-a-list", 0, LISTS_SHEET)
     seed("what-stands-before-an-item-of-a-list-two-bytes-at-a-time", 2, LISTS_SHEET)

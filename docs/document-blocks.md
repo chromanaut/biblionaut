@@ -64,13 +64,31 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   When their units differ, `DocumentBlocks` compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
   `DocumentBlocks` adds padding to the space, and the padding keeps the margins on either side of it apart.
   It adds the height that the book sets for an empty element the same way.
+  It ignores a height in percent, as CSS does where the element's container has no height of its own.
   The record of the block below the space carries all of it, and no record carries a space below a block.
 - **Where a page may break.**
   `DocumentBlocks` records a page break after a block as a page break before the block that follows.
-  Whether a block is kept with what follows, or kept together, comes from the nearest enclosing block element.
+- **What is kept on one page.**
+  A block is kept together if any block element around it is (`break-inside: avoid`).
+  A block directly inside an element that is kept with what follows it, such as a heading, records that it is kept with the next block.
+  Any block may also record that it is kept with the block before it, and does where CSS allows no page to end between the two:
+  - An element that is kept with what follows it closed between them.
+    So the text after a heading is kept with the heading's last line where the heading is written as blocks of its own, as in `<h2><span>Chapter I</span><span>Loomings</span></h2>` with `span { display: block }`.
+    A `div` or an `hgroup` that is kept with what follows it works the same way.
+  - An element that is kept with what precedes it (`break-before: avoid`) opened between them, and the block is its first.
+  - One element that is kept together is around both of them.
+
+  A block does not record that it is kept with the block before where that block already records that it is kept with the next.
+  An empty element between the two blocks changes nothing, and an element in which no block begins keeps nothing.
+  A page break between two blocks takes precedence: the pager begins a page there whatever is kept.
+  Of the blocks inside one heading, only the last is kept with what follows, so a page may still end between two of them.
 - **Floated and centered blocks.**
   A block inside a floated block element records that it is floated.
   A block whose element has a width and `auto` for both side margins, which is how a book centers a block, records that it is centered, and records the width.
+  The blocks inside a centered element (`<div class="letter"><p>`) stand in the element's column.
+  Where the width is a percentage, `DocumentBlocks` adds to each side of those blocks half of the page's width that the element's width, margins and padding leave free: 20% for a width of 60%.
+  A width in any other unit adds nothing to them, because whether anything is left beside it depends on the page.
+  Nor does a centered table, or a centered element around a table, add anything to the table's blocks: the pager takes a block's sides from the width of its cell, not of the page.
 - **A note's text.**
   A block that begins inside a note records that it is a note's text.
   A note is an element that the book marks as one, as the EPUB and DPUB-ARIA vocabularies name a note: its prefixed `type` (`epub:type`) has the word `footnote`, `endnote` or `rearnote`, or its `role` has the word `doc-footnote` or `doc-endnote`.
@@ -110,6 +128,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   The space above is the book's if the winning margin was the book's, or if a padding or a height that was the book's was added.
   If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
+  That a block is kept with the one before is the book's unless only a heading's default keeps them.
 - **Drawings.**
   An `svg` written in the document is a drawing, and nothing draws one, so of everything inside it only its pictures are shown.
   Its text, its line ends and its rules are part of the drawing, and are not shown: a `<text>` label or a `<desc>` never becomes part of a paragraph.
@@ -129,14 +148,14 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 **How much memory.**
 In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 78 bytes for each open element, 30 of them for the `StyleStack`: 2,856 bytes for 32 open elements.
 Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
-Counting the items of reversed lists uses 80 more, following drawings 8 more, and the markers of outer items that a block's record holds 64 more, which makes a `DocumentBlocks` 1,072 bytes on the device.
+Counting the items of reversed lists uses 80 more, following drawings 8 more, the markers of outer items that a block's record holds 64 more, and what is kept with the block before 16 more, which makes a `DocumentBlocks` 1,088 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
 Such an element, if it is a block element, still ends the open block when it opens.
 It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
-What it sets when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
+What it sets when it opens still counts: its top margin and padding, a page break before it, that it is kept with what precedes it, and its first-letter style.
 What would have waited until it closed does not count, and neither do its sides or the kind it would assign to a block.
-One call does the work of the `StyleStack`'s call, reads an element's attributes at most twice more (for whether it is a note, and for a list's or an item's number), reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
+One call does the work of the `StyleStack`'s call, reads an element's attributes at most twice more (for whether it is a note, and for a list's or an item's number), reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table, and once more at the innermost element that the block before is inside too.
 An element of a table looks at each of the 64 columns at most twice.
 `MostWorkFor()` returns the most work a call can do.
 
@@ -153,7 +172,7 @@ For the style sheet in [Style sheets](css.md) and the document in [The rules tab
 ```
 B paragraph
 R align: center book
-R indent: 1.5em book
+R indent: 0 book
 R margin-left: 0 book
 R margin-right: 0 book
 R space-before: 0 book
@@ -194,6 +213,7 @@ E
 An `S` line includes `transform uppercase`, `lowercase` or `capitalize` for text whose letters the book's `text-transform` puts in another case, which the importer applies ([Casing text](text-caser.md)).
 It includes `letter-spacing 120` for text whose letters the book spaces by 120 thousandths of the reader's text size.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
+A block that is kept with the one before it has a line `R keep-with-previous`.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
 The first block of an item has a line `R marker: circle 1`, and then a line `R outer-marker: decimal 4 2em+8px` for each outer item, with how far the block's start side is in from that item's.
 An empty item's block is `B`, its record, `L` and `E`.
@@ -203,7 +223,7 @@ The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 notes=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 markers_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
+blocks 347e3303 elements=8 lines=35 table_bytes=334 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 notes=0 centered=0 in_cells=0 tables_left_out=0 lists_left_out=0 drawings_left_out=0 markers_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 not_shown=0 nowraps_wrapped=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.

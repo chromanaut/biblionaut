@@ -135,6 +135,9 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
   if (record.breakBefore) {
     breaks += "page-before ";
   }
+  if (record.keepWithPrevious || record.keepWithPreviousFromBook) {
+    breaks += Mark("with-previous", record.keepWithPreviousFromBook) + " ";
+  }
   if (record.keepWithNext || record.keepWithNextFromBook) {
     breaks += Mark(record.keepWithNext ? "with-next" : "not-with-next", record.keepWithNextFromBook) + " ";
   }
@@ -960,6 +963,11 @@ TEST(DocumentBlocks, MakesNoBlockForAnEmptyElementButLetsItsMarginsMeetThoseArou
   // A height is the book's, whatever the margins beside it are.
   EXPECT_EQ(Blocks("above", ".in { height: 10px }", "<body><div>one</div><div class='in'/><div>two</div></body>"),
             "paragraph: |.\nparagraph: above 10px* |.\n");
+  // A height in percent is of a height that the document does not state, so CSS computes it as `auto`, and the
+  // margins on either side of the element meet.
+  EXPECT_EQ(Blocks("above", ".in { height: 50%; margin: 1em 0 2em }",
+                   "<body><div>one</div><div class='in'/><div>two</div></body>"),
+            "paragraph: |.\nparagraph: above 2em* |.\n");
 }
 
 TEST(DocumentBlocks, RecordsAPageBreakAfterAnElementAsOneBeforeTheBlockThatFollows) {
@@ -983,16 +991,79 @@ TEST(DocumentBlocks, RecordsAPageBreakAfterAnElementAsOneBeforeTheBlockThatFollo
             "paragraph: |.\n");
 }
 
-TEST(DocumentBlocks, SetsWhatToKeepOnOnePageFromTheNearestEnclosingBlock) {
+TEST(DocumentBlocks, KeepsABlockWithTheNextAsItsOwnElementIsAndTogetherAsAnyAroundItIs) {
   EXPECT_EQ(Blocks("breaks", ".with { break-after: avoid } .together { break-inside: avoid } h3 { break-after: auto }",
                    "<body><h2>one</h2><h3>two</h3><p class='with together'>three <i>four</i></p>"
                    "<div class='together'><p>five</p>six</div><div class='with'><span>seven</span></div></body>"),
             "heading 2: breaks with-next |.\n"
             "heading 3: breaks not-with-next* |.\n"
             "paragraph: breaks with-next* together |.\n"
+            // Every block inside an element that is kept together, and none after it.
+            "paragraph: breaks together |.\n"
+            "paragraph: breaks with-previous* together |.\n"
+            "paragraph: breaks with-next* |.\n");
+}
+
+TEST(DocumentBlocks, KeepsABlockWithTheOneBeforeWhereAnElementAroundOneOfThemIsKeptWithTheOther) {
+  const std::string_view sheet =
+      ".after { break-after: avoid } .before { page-break-before: avoid } .together { break-inside: avoid } "
+      "h3 { break-after: auto }";
+  // The last block inside an element is kept with what follows the element, whichever element that block is in: a
+  // heading's second line, a title in a division of its own, a group of two headings.
+  EXPECT_EQ(Blocks("breaks", ".line { display: block } .after { break-after: avoid } h3 { break-after: auto }",
+                   "<body><h2><span class='line'>one</span><span class='line'>two</span></h2><p>three</p>"
+                   "<div class='after'><p>four</p><p>five</p></div><p>six</p><h3><p>seven</p></h3><p>eight</p>"
+                   "<div class='after'><div><p>nine</p></div>ten</div><hr/></body>"),
+            "heading 2: |.\n"
+            "heading 2: |.\n"
+            // A heading is kept with what follows because it is a heading.
+            "paragraph: breaks with-previous |.\n"
+            "paragraph: |.\n"
+            "paragraph: |.\n"
+            "paragraph: breaks with-previous* |.\n"
+            // Unless the book declares otherwise.
+            "heading 3: |.\n"
+            "paragraph: |.\n"
+            "paragraph: |.\n"
+            // The block that is directly inside the element says so itself, and the block after it does not repeat it.
+            "paragraph: breaks with-next* |.\n"
+            "rule: |.\n");
+  // The first block inside an element is kept with what precedes the element.
+  EXPECT_EQ(Blocks("breaks", sheet,
+                   "<body><p class='before'>one</p><p class='before'>two</p><div class='before'><div><p>three</p>"
+                   "</div><p>four</p></div><h2>five</h2><p class='before'>six</p><div class='before'></div><p>seven</p>"
+                   "<span class='before'>eight</span></body>"),
+            // No block comes before the document's first.
+            "paragraph: |.\n"
+            "paragraph: breaks with-previous* |.\n"
+            "paragraph: breaks with-previous* |.\n"
+            "paragraph: |.\n"
+            "heading 2: breaks with-next |.\n"
+            "paragraph: |.\n"
+            // An empty element has no block to keep, and an inline element's breaks do not count.
+            "paragraph: |.\n"
+            "paragraph: |.\n");
+  // Two blocks are kept with each other where one element that is kept together is around both, however deep each is.
+  EXPECT_EQ(Blocks("breaks", sheet,
+                   "<body><p>one</p><div class='together'>two<div><p>three</p></div><ul><li>four</li><li>five</li></ul>"
+                   "</div><p>six</p><div class='together'><p>seven</p></div><div class='together'><p>eight</p></div>"
+                   "</body>"),
             "paragraph: |.\n"
             "paragraph: breaks together |.\n"
-            "paragraph: breaks with-next* |.\n");
+            "paragraph: breaks with-previous* together |.\n"
+            "list-item: breaks with-previous* together |.\n"
+            "list-item: breaks with-previous* together |.\n"
+            "paragraph: |.\n"
+            // Two such elements side by side are not kept with each other.
+            "paragraph: breaks together |.\n"
+            "paragraph: breaks together |.\n");
+  // An empty element between two blocks does not part them, and an element that holds no block keeps nothing.
+  EXPECT_EQ(Blocks("breaks", sheet,
+                   "<body><div class='after'><p>one</p></div><div></div><p>two</p><div class='after'></div><p>three</p>"
+                   "</body>"),
+            "paragraph: |.\n"
+            "paragraph: breaks with-previous* |.\n"
+            "paragraph: |.\n");
 }
 
 TEST(DocumentBlocks, ReportsWhatIsFloatedAndWhatIsCenteredByItsMargins) {
@@ -1005,13 +1076,46 @@ TEST(DocumentBlocks, ReportsWhatIsFloatedAndWhatIsCenteredByItsMargins) {
             "paragraph: floated yes |.\n"
             "paragraph: floated yes |.\n"
             "paragraph: centred 60% |.\n"
-            // Only the text directly inside the centered element.
+            // Of what is inside a centered element, only its own text has the width.
             "paragraph: |.\n"
             "paragraph: centred 60% |.\n"
             // `auto` on one side only, no width, or a width alone centers nothing.
             "paragraph: |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n");
+}
+
+TEST(DocumentBlocks, PlacesTheBlocksInsideACenteredElementInItsColumn) {
+  EXPECT_EQ(
+      Blocks("left right centred",
+             ".mid { width: 60%; margin: 0 auto } .in { margin: 0 1em 0 2em } .em { width: 20em; margin: 0 auto } "
+             ".wide { width: 100%; margin: 0 auto } .pad { width: 50%; margin: 0 auto; padding: 0 10px } "
+             ".half { width: 50%; margin: 0 auto }",
+             "<body><div class='mid'>one<p>two</p><div><p class='in'>three</p></div></div><p>four</p>"
+             "<div class='em'><p>five</p></div><div class='wide'><p>six</p></div>"
+             "<div class='pad'><p>seven</p></div><div class='half'><div class='half'><p>eight</p></div></div>"
+             "<div class='half'><table><tr><td><p>nine</p></td></tr></table></div>"
+             "<table class='half'><tr><td>ten</td></tr></table></body>"),
+      // A block directly inside the element has the element's width instead.
+      "paragraph: left 0*; right 0*; centred 60% |.\n"
+      // Two fifths of the page's width are left beside a width of three fifths: half of that is on each side.
+      "paragraph: left 20%*; right 20%* |.\n"
+      "paragraph: left 2em+20%*; right 1em+20%* |.\n"
+      "paragraph: |.\n"
+      // How much is left beside a width in ems depends on the page, and beside the whole width nothing is.
+      "paragraph: left 0*; right 0* |.\n"
+      "paragraph: left 0*; right 0* |.\n"
+      // The padding is there already, and is part of what is beside the text.
+      "paragraph: left 25%*; right 25%* |.\n"
+      // Inside another, the percentage is still of the page, so nothing more is left beside it.
+      "paragraph: left 25%*; right 25%* |.\n"
+      // A table, and what is inside it, stay as they are.
+      "table-cell: left 0*; right 0* |.\n"
+      "table-cell: left 0*; right 0* |.\n");
+  // The page's own margins are the reader's, so a centered `body` narrows nothing.
+  EXPECT_EQ(
+      Blocks("left right centred", "body { width: 80%; margin: 0 auto }", "<html><body>one<p>two</p></body></html>"),
+      "paragraph: |.\nparagraph: |.\n");
 }
 
 TEST(DocumentBlocks, MarksEachBlockThatBeginsInsideANoteAsANotesText) {
@@ -1317,6 +1421,19 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
               Setting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone), nothing, said);
   EXPECT_FALSE(blocks.Text("x").shown);
 
+  // And with what keeps the next block with the one before waiting: a block in
+  // an element that is kept with what follows it, and an open element that is
+  // kept with what precedes it.
+  blocks.Begin();
+  for (const std::string_view name : {"h1", "p"}) {
+    open(name);
+  }
+  EXPECT_TRUE(blocks.Text("x").begins);
+  blocks.Close();
+  blocks.Close();
+  blocks.Open("div", bn::epub::XmlAttributes(nullptr),
+              Setting(bn::epub::CssProperty::kBreakBefore, bn::epub::CssKeyword::kAvoid), nothing, said);
+
   blocks.Begin();
   EXPECT_EQ(blocks.Depth(), 0U);
   EXPECT_FALSE(blocks.HasBlock());
@@ -1331,6 +1448,7 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   EXPECT_EQ(blocks.Record().spaceBefore, (StyleLength{.em = 64, .px = 0, .percent = 0}));
   EXPECT_FALSE(blocks.Record().hasMarker);
   EXPECT_FALSE(blocks.Record().breakBefore);
+  EXPECT_FALSE(blocks.Record().keepWithPrevious);
   EXPECT_FALSE(blocks.Record().hasFirstLetter);
   EXPECT_FALSE(blocks.Record().beginsFloated);
   EXPECT_FALSE(blocks.Record().inCell);
@@ -1396,8 +1514,10 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
   EXPECT_EQ(blocks.Work(), 3U);
   blocks.Close();
   EXPECT_EQ(blocks.Work(), 0U);
+  // The block before is inside one of the two open elements too, and
+  // DocumentBlocks looks at the innermost such element once more.
   blocks.Picture();
-  EXPECT_EQ(blocks.Work(), 2U);
+  EXPECT_EQ(blocks.Work(), 2U + 1U);
   // In a table, the work counts a row group's columns, the columns that a cell
   // skips and those it holds, and one for each span; and where a block
   // begins, each open table. A cell's attributes are read for its style, for
@@ -1413,8 +1533,8 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
   blocks.Text("x");
   EXPECT_EQ(blocks.Work(), 1U + 4U + 1U);
   const std::uint32_t tables = (2 * DocumentBlocks::kMostTableColumns) + DocumentBlocks::kMostOpenTables;
-  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 3 + 4 + tables);
-  EXPECT_EQ(DocumentBlocks::MostWorkFor(0, 7, 4), StyleStack::MostWorkFor(0) + 7 + 4 + tables);
+  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 3 + 4 + 1 + tables);
+  EXPECT_EQ(DocumentBlocks::MostWorkFor(0, 7, 4), StyleStack::MostWorkFor(0) + 7 + 4 + 1 + tables);
 }
 
 TEST(DocumentBlocks, NamesTheKindsOfBlock) {

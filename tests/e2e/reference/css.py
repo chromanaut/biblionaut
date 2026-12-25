@@ -603,11 +603,51 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         out.extend(told)
 
 
+COMMENT = "\0"  # Where a comment was: a byte that no attribute of a document can hold.
+
+
+def without_comments(source: str) -> str:
+    """The text of a `style` attribute with COMMENT in place of each comment. A comment opens neither inside quotes nor
+    just after a backslash, and one that nothing closes runs to the end."""
+    out = ""
+    at = 0
+    quote = ""
+    literal = -1  # The place just after a backslash.
+    while at < len(source):
+        ch = source[at]
+        if not quote and at != literal and source.startswith("/*", at):
+            close = source.find("*/", at + 2)
+            at = close + 2 if close >= 0 else len(source)
+            out += COMMENT
+            continue
+        out += ch
+        at += 1
+        if quote and ch == "\\":
+            out += source[at:at + 1]
+            at += 1
+        elif quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "\\" and at - 1 != literal:
+            literal = at
+    return out
+
+
 def read_style(text: bytes, known: list | None = None) -> list[bytes]:
     """What `bn-css style` prints for a `style` attribute; with `known`, it gives a list of families
     as its kind of face."""
     out: list[str] = []
-    source = text.decode("latin-1")
+    source = without_comments(text.decode("latin-1"))
+
+    def end_declaration(piece: str) -> None:
+        # Only a declaration that a comment interrupted has a limit: the reader has to join its parts.
+        whole = piece.replace(COMMENT, "")
+        if whole != piece and len(whole) > MAX_DECLARATION:
+            out.append("X too long: " + whole[:MAX_DECLARATION].strip(SPACE)[:MOST_DROPPED_TEXT])
+        else:
+            declare(whole, out, known)
+
     start = 0
     depth = 0
     quote = ""
@@ -626,7 +666,7 @@ def read_style(text: bytes, known: list | None = None) -> list[bytes]:
         elif at < len(source) and ch == ")":
             depth -= 1 if depth else 0
         elif ch == ";" and (depth == 0 or at >= len(source)):
-            declare(source[start:min(at, len(source))], out, known)
+            end_declaration(source[start:min(at, len(source))])
             start = at + 1
         at += 1
     return [line.translate(ESCAPES).encode("latin-1") for line in out]
@@ -800,7 +840,8 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
     """One selector: its line, or why it was dropped. False if it was.
 
     If `shapes` is given, a selector that is read is also added to it, as what the selector matches: its parts
-    from the outermost, each as (its combinator with the part before, element, id, classes, attribute tests),
+    from the outermost, each as (its combinator with the part before, element, id, classes, attribute tests,
+    whether it has to be the first in its parent),
     its pseudo-element ("", "first-letter", "before" or "after"), and its rank."""
     text = list(piece.strip(SPACE))
 
@@ -847,6 +888,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
         part_asked: list[tuple] = []
         anything = False
         link = False
+        first_child = False
         if ch == "*":
             anything = True
             at += 1
@@ -905,7 +947,8 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
                 return drop("selector")
             name = lower(name)
             text[name_start:name_start + len(name)] = list(name)
-            if at < len(text) and text[at] == "(":
+            bracketed = at < len(text) and text[at] == "("
+            if bracketed:
                 at = skip_brackets(text, at)
             is_element = is_element or name in ("first-letter", "first-line", "before", "after")
             if is_element and name in ("first-letter", "before", "after"):
@@ -921,6 +964,9 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
                     attribute_total += 1
                     link = True
                 classes += 1
+            elif text[colon:colon + 2] != [":", ":"] and name == "first-child" and not bracketed:
+                first_child = True
+                classes += 1
             else:
                 return drop("pseudo-element" if is_element else "pseudo-class",
                             "".join(text[colon:name_start + len(name)]))
@@ -928,9 +974,10 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
         if not anything:
             return drop("selector")
         shown = (element + ("#" + part_id if part_id else "") + "".join("." + name for name in part_classes) +
-                 "".join(part_attributes))
+                 "".join(part_attributes) + (":first-child" if first_child else ""))
         parts.append(combinator + (shown or "*"))
-        asked.append((combinator.strip(" ") or (" " if combinator else ""), element, part_id, part_classes, part_asked))
+        asked.append((combinator.strip(" ") or (" " if combinator else ""), element, part_id, part_classes, part_asked,
+                      first_child))
         want_part = False
     if not parts or want_part:
         return drop("selector")

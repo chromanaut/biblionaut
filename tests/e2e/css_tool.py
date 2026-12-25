@@ -91,6 +91,10 @@ p[a][b][c][d][e][f][g][h], p[a][b][c][d][e][f][g][h][i], p[a] q[b] r[c] s[d] t[e
 p::first-letter[x], p[x]::first-letter, h1 + p::first-letter { float: left }
 [a , b { margin: 0 }
 p[a=b, b { margin: 0 }
+p:first-child, :FIRST-CHILD, div > p.x:first-child[y]#z + :first-child, a:link:first-child:first-child { margin: 0 }
+*:first-child i, p:first-child::before, p:first\\-child, p:f\\69rst-child { margin: 0 }
+p::first-child, p:first-child(1), p:first-child (1), p:first-child(, p: first-child, p:not(:first-child) { margin: 0 }
+p:last-child, p:first-of-type, p:first-childs, p:first-line:first-child, p::before:first-child, :first-child* { margin: 0 }
 [a="b
 ], b { margin: 0 }
 .end[x] { float: left }
@@ -127,7 +131,7 @@ p[a=b, b { margin: 0 }
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",
                                "[epub|type~=\"z\"] q", "a[href^='#']", "u ~ s", "i[x=]", "q::before", "p:after",
-                               "q::after, q"])
+                               "q::after, q", "p:first-child", "li:first-child > :first-child"])
         declarations = "; ".join(f"{rng.choice(properties)}: {rng.choice(values)}" +
                                  (" !important" if rng.random() < 0.1 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(f"{selector} {{ {declarations} }}")
@@ -272,11 +276,31 @@ def main() -> int:
                 compare(tool, work / "damaged.css", damaged(rng, made[name]), f"{name}, damaged (round {rounds})")
                 rounds += 1
 
-        # A `style` attribute.
-        style = b"margin-left: 2em; font-weight: 700 !important; color: red; font-family: \"a;b\"; width: calc(1px; x"
-        result = subprocess.run([tool, "style", style.decode()], capture_output=True, check=False)
-        expect(result.returncode == 0 and result.stdout.split(b"\n")[:-1] == read_style(style),
-               f"a style attribute: bn-css prints {result.stdout!r}, the second reading {read_style(style)!r}")
+        # `style` attributes: a few written for the test, with what the second reading should make of the first two,
+        # then many put together at random, with comments and what looks like one in every place.
+        styles = [b"margin-left: 2em; font-weight: 700 !important; color: red; font-family: \"a;b\"; width: calc(1px; x",
+                  b"/* a; b */ margin-left: 1em; /* c */ text-ind/**/ent: /* d: */ 0 /* ; */; float: left /* e; width: 0"]
+        expect([read_style(style) for style in styles] ==
+               [[b"D margin-left: 2em", b"D font-weight: 700 !important", b"X property: color", b"D font-family: a;b",
+                 b"X value: width: calc(1px; x"],
+                [b"D margin-left: 1em", b"D text-indent: 0px", b"D float: left"]],
+               f"the second reading reads the style attributes written for the test as {[read_style(s) for s in styles]}")
+        rng = random.Random(1223)
+        pieces = ["margin-left: 1em", "text-indent: 0", "float: left", "font-family: \"a/*b\", 'c*/d'", "color: red",
+                  "margin: 1px 2px", ";", ";", ";", "; ", "/* a */", "/**/", "/* b; c: d */", "/*/", "*/", "/*", "/ *",
+                  "/", "*", "\\", "\\/*", "\\;", "\"", "'", "(", ")", "width", ":", " 2em", "!important", " ",
+                  "x" * 300, "/* " + "y" * 600 + " */"]
+        for _ in range(1500):
+            made_up = "".join(rng.choice(pieces) for _ in range(rng.randrange(1, 14)))
+            styles.append(made_up.encode())
+        too_long = 0
+        for style in styles:
+            result = subprocess.run([tool, "style", style.decode()], capture_output=True, check=False)
+            expect(result.returncode == 0 and result.stdout.split(b"\n")[:-1] == read_style(style),
+                   f"the style attribute {style!r}: bn-css prints {result.stdout!r}, and the second reading has "
+                   f"{read_style(style)!r}")
+            too_long += result.stdout.count(b"X too long: ")
+        expect(too_long > 0, "no style attribute has a declaration that is too long with a comment inside it")
 
         # The kind of face that a font-family value resolves to: the tool's classification beside this test's
         # own, on values whose kind the unit tests check, and on values generated at random from the known names.

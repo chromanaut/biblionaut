@@ -46,6 +46,8 @@ ol > li + li > p, div div div > p, * + blockquote { margin-top: 1em; margin-top:
 a > b c, a > b > c d { width: 50%; height: auto }
 q::before, q::after { content: ""; font-style: italic } blockquote, q.inner { quotes: none } .I:after { content: close-quote }
 p.first::before, i::after { content: open-quote; text-indent: 0 } q { content: none; quotes: auto }
+li:first-child > p:first-child, tr:first-child td, td:first-child { letter-spacing: 1px } blockquote p:first-child { top: 0 }
+:first-child + p { bottom: 1px } body:first-child, html:first-child { position: relative }
 """
 
 SECOND_SHEET = rb"""p { text-indent: 3em; text-align: left !important } q::before { content: open-quote !important }
@@ -72,6 +74,7 @@ text between
 <blockquote><p>Said.</p></blockquote><blockquote o:type="note" xmlns:o="o"><p class="first">Again.</p></blockquote>
 <table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>
 <a><b><x><b><c><y><c><d/></c></y></c></b></x></b></a>
+<p style="/* a */ margin-top: 3em; text-/* b; c */indent: 1em; float: left /* d">Comments.</p>
 <p class="first" id="end" style="float: none !important; text-align: justify">The end. café</p>
 </body>
 </html>
@@ -87,6 +90,8 @@ def random_sheet(rng: random.Random) -> bytes:
         if rng.random() < 0.2:
             text += rng.choice(["[lang]", "[lang|=en]", "[title~=w]", "[k^=a]", "[k$=b i]", "[*|k*=c]", "[title='']",
                                 "[o|k]", "[k=AB i]"])
+        if rng.random() < 0.12:
+            text += ":first-child"
         return text or "*"
 
     lines = []
@@ -126,7 +131,8 @@ def random_document(rng: random.Random) -> bytes:
             text += " " + rng.choice(["lang='en'", "lang='en-GB'", "title='v w'", "k='ab'", "o:k='xcB'", "title=''"])
         if rng.random() < 0.15:
             text += " style='" + rng.choice(["float: none", "width: 3px !important", "margin-top: 5px; height: 1px",
-                                             "content: close-quote; quotes: none",
+                                             "content: close-quote; quotes: none", "/* a */ float: right; /**/",
+                                             "margin/* b; */-left: 1em; width: 1px /* c", "/* float: left */",
                                              "font-family: \"q\"; color: red", "font-family: Arial-R, serif",
                                              "font-family: &quot;a, lekton&quot;, Times"]) + "'"
         text += ">"

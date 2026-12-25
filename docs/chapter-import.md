@@ -96,7 +96,7 @@ The importer continues a longer paragraph in another block, and that block in an
   Its record has the `kBreakCarriesOn` bit set, in the low byte of its breaking bits, so that the index holds it too.
   The end of the block before it records that the next block continues it.
   Its record is the paragraph's record, except for what only a paragraph's first block has.
-  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap.
+  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap, and does not record that it is kept with the block before.
   It has the paragraph's kind, including a heading's kind or a list item's kind.
   In a table cell, it belongs to the same cell, and its row and its table begin as far back as those of the cell's other blocks do.
   It begins in the style of the text it holds.
@@ -231,6 +231,7 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   All of them have its margins at the left and right, its alignment and its other marks.
   No block records space after it: the element's bottom margin is space before the block after the element ([Document blocks](document-blocks.md)), so no space separates a picture alone on its line from the lines above and below it.
   A headpiece is kept on the page with its heading's text, as that text is kept with the paragraph after it.
+  Where the element is kept together, each of its blocks after the first is kept with the block before.
   None of them records that it carries on the block before, as the parts of a long paragraph do: each begins a line of its own.
   The importer does this in no list item and no table cell.
   It leaves a picture that a link holds in its line, unless the picture begins its block.
@@ -310,7 +311,8 @@ The importer examines a block's first characters, and holds them back until it k
   The importer holds a picture that stands alone in its block if the block is inside a floated block element, is in no table cell, the picture is in no link, and its `alt` is one letter, with or without one or two quotation marks before it.
   The `alt` tells an initial from an illustration that the book floats beside its text, whose `alt` describes it.
   If text begins the next block, and that block is a paragraph that is not floated, is in no cell and has no drop cap of its own, the picture becomes the paragraph's first character and its drop cap.
-  The paragraph then begins where the picture's block began in the document, and keeps nothing else of that block: its style record is the paragraph's own.
+  The paragraph then begins where the picture's block began in the document, and is kept with the block before if the picture's block was.
+  It keeps nothing else of that block: the rest of its style record is the paragraph's own.
   Before any other block, and at the document's end, the importer writes the picture as the block it was.
 
 The block records the count in two bits of its "breaking and the rest" field (`kBreakDropped`): zero to three characters, which stay in the block's text like any others.
@@ -389,7 +391,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-Both are 15.
+Both are 16.
 `epub/chapter_import.h` lists the change that raised each.
 The book viewer rebuilds a bundle that records another value of either, with none of its chapters imported, when the book is next chosen ([The book shelf](book-shelf.md)).
 So a change that raises either one has every book on every card imported again, each chapter as the reader reaches it, and the book opens where it was left ([Where a book was left](place-file.md)).

@@ -938,12 +938,36 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
   }
 }
 
-// Declarations separated by `;`, where a `;` inside parentheses or quotes
-// does not separate two.
-void DeclareAll(const Sink& sink, std::string_view text) noexcept {
+// Where the comment that opens at `at` ends, or `at` if none opens there. A
+// comment that nothing closes runs to the end of the text.
+std::size_t AfterComment(std::string_view text, std::size_t at) noexcept {
+  if (!After(text, at).starts_with("/*")) {
+    return at;
+  }
+  const std::size_t close = text.find("*/", at + 2);
+  return close == std::string_view::npos ? text.size() : close + 2;
+}
+
+// Declarations separated by `;`, where a `;` inside parentheses, quotes or a
+// comment does not separate two. As CssReader does in a sheet, it removes a
+// comment wherever it is except inside quotes or after a backslash. It puts
+// a declaration that a comment interrupts together in `joined`, and leaves
+// such a declaration out if it is longer than that.
+void DeclareAll(const Sink& sink, std::string_view text, std::span<char> joined) noexcept {
   std::size_t start = 0;
   std::uint32_t depth = 0;
   char quote = 0;
+  std::size_t literal = std::string_view::npos;  // The byte after a backslash, which opens no comment.
+  bool interrupted = false;
+  std::size_t kept = 0;  // How much of the declaration is in `joined`,
+  bool tooLong = false;  // and whether there was more.
+  const auto keep = [&](std::size_t end) {
+    const std::string_view more = First(After(text, start), end - start);
+    const std::size_t fits = std::min(more.size(), joined.size() - kept);
+    std::copy_n(more.begin(), fits, joined.begin() + static_cast<std::ptrdiff_t>(kept));
+    kept += fits;
+    tooLong = tooLong || fits < more.size();
+  };
   for (std::size_t at = 0; at <= text.size(); ++at) {
     const char ch = at < text.size() ? text[at] : ';';
     if (at < text.size() && quote != 0) {
@@ -952,6 +976,13 @@ void DeclareAll(const Sink& sink, std::string_view text) noexcept {
       } else if (ch == quote) {
         quote = 0;
       }
+    } else if (at < text.size() && at != literal && AfterComment(text, at) != at) {
+      keep(at);
+      interrupted = true;
+      start = AfterComment(text, at);
+      at = start - 1;
+    } else if (at < text.size() && ch == '\\' && at != literal) {
+      literal = at + 1;
     } else if (at < text.size() && (ch == '"' || ch == '\'')) {
       quote = ch;
     } else if (at < text.size() && ch == '(') {
@@ -959,8 +990,22 @@ void DeclareAll(const Sink& sink, std::string_view text) noexcept {
     } else if (at < text.size() && ch == ')') {
       depth -= depth > 0 ? 1 : 0;
     } else if (ch == ';' && (depth == 0 || at >= text.size())) {
-      Declare(sink, First(After(text, start), std::min(at, text.size()) - start));
+      const std::size_t end = std::min(at, text.size());
+      if (!interrupted) {
+        Declare(sink, First(After(text, start), end - start));
+      } else {
+        keep(end);
+        const std::string_view whole = Trimmed(std::string_view(joined.data(), kept));
+        if (tooLong) {
+          sink.Drop(CssDropped::kTooLong, whole);
+        } else {
+          Declare(sink, whole);
+        }
+      }
       start = at + 1;
+      interrupted = false;
+      kept = 0;
+      tooLong = false;
     }
   }
 }
@@ -1366,7 +1411,8 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
         return false;
       }
       LowerInPlace(text.subspan(nameStart, name.size()));
-      if (at < text.size() && text[at] == '(') {
+      const bool brackets = at < text.size() && text[at] == '(';
+      if (brackets) {
         SkipBrackets(text, at);
       }
       element = element || name == "first-letter" || name == "first-line" || name == "before" || name == "after";
@@ -1391,6 +1437,9 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
           ++attributeTotal;
           link = true;
         }
+        ++classLike;
+      } else if (!element && !brackets && name == "first-child") {
+        compound.firstChild = true;
         ++classLike;
       } else {
         sink.Drop(element ? CssDropped::kSelectorPseudoElement : CssDropped::kSelectorPseudoClass,
@@ -1921,7 +1970,13 @@ std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noe
 }
 
 void ReadCssDeclarations(std::string_view text, CssHandler& handler) noexcept {
-  DeclareAll(Sink{.handler = handler}, text);
+  const Sink sink = {.handler = handler};
+  if (!text.contains("/*")) {
+    DeclareAll(sink, text, {});
+    return;
+  }
+  std::array<char, CssReader::kMaxDeclaration> joined{};
+  DeclareAll(sink, text, joined);
 }
 
 // ---- A sheet ----

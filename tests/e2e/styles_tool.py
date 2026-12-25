@@ -72,6 +72,7 @@ q.no::before { content: no-open-quote } q.no::after { content: normal; content: 
 .lsr { letter-spacing: .25rem } .lsn { letter-spacing: normal } .lsi { letter-spacing: inherit; font-size: 50% }
 .lsx { letter-spacing: initial } .lsh { letter-spacing: 999999em } .lst { letter-spacing: -99999px }
 .ls::first-letter { letter-spacing: 3pt; font-size: 3em } .lsb::first-letter { font-size: 2em }
+.join { page-break-before: avoid } .indented { text-indent: 3em } .start { text-align: start } .r { text-align: right }
 """
 
 DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
@@ -118,6 +119,11 @@ x<sup class="n">2</sup> x<sub class="n">2</sub>
 <table align="center"><caption align="bottom">Cap</caption><thead><tr><th>h</th></tr></thead>
 <tbody><tr align="right"><td align="center">c</td><td class="left">l</td></tr></tbody></table>
 <center>centred <p>and inside</p></center>
+<div class="indented r"><table><tr><th>h</th><td><i>c</i></td></tr><tr class="start"><th>h</th><th class="end">h</th></tr>
+<tr class="unset"><th>h</th><th class="same">h</th></tr></table><table class="same"><tr><td>c</td></tr></table>
+<table class="hang"><tr><td>c</td></tr></table></div>
+<p class="join">joined <sup>up <span class="base">base</span> <span class="mid">mid</span> <span class="down">down</span></sup>
+<sub>down <span class="base">base <i>in it</i></span> <span class="up">up</span></sub></p>
 <div class="auto">auto</div><div class="autoleft">auto left</div><div class="w right">right</div>
 <span class="left">floated span</span><span class="block">a span that is a block</span>
 <div class="inline">a div in a line <p class="inline">and a p</p></div><span class="item">an item</span>
@@ -154,7 +160,7 @@ def random_sheet(rng: random.Random) -> bytes:
         "padding": ["0", "1em", "2px 5%", "inherit", "initial"], "padding-left": ["40px", "1.5em", "inherit"],
         "display": ["block", "inline", "list-item", "none", "inline-block", "inherit", "initial"],
         "float": ["left", "right", "none", "inherit"], "width": ["50%", "20em", "auto", "inherit", "100px"],
-        "height": ["2em", "auto", "inherit", "10px"],
+        "height": ["2em", "auto", "inherit", "10px", "50%"],
         "page-break-before": ["always", "avoid", "auto", "inherit"],
         "page-break-after": ["always", "avoid", "auto", "inherit"], "break-inside": ["avoid", "auto", "inherit"],
         "list-style-type": ["none", "disc", "circle", "square", "decimal", "lower-roman", "upper-alpha", "inherit",
@@ -177,7 +183,8 @@ def random_sheet(rng: random.Random) -> bytes:
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
                  ".a", ".b", ".c", "p.a", "div .b", "li > .c", "*", "p::first-letter", ".a::first-letter", "blockquote",
-                 "hr", "hr.a", "q::before", "q::after", ".b::after", "p:before", "q"]
+                 "hr", "hr.a", "q::before", "q::after", ".b::after", "p:before", "q",
+                 "p:first-child", ".a > :first-child", "li:first-child", "table", "sup .a", "sub i"]
     lines = []
     for _ in range(rng.randrange(2, 16)):
         chosen = ", ".join(rng.sample(selectors, rng.randrange(1, 3)))
@@ -218,7 +225,9 @@ def random_document(rng: random.Random, deep: bool = False) -> bytes:
                                              "text-indent: inherit", "font-weight: 700 !important",
                                              "list-style: none", "vertical-align: super; font-size: smaller",
                                              "font-variant-numeric: oldstyle-nums",
-                                             "position: relative; top: -0.4em", "bottom: 1px"]) + "'"
+                                             "position: relative; top: -0.4em", "bottom: 1px",
+                                             "/* a; */ text-indent: 2em; text-align/**/: right",
+                                             "vertical-align: baseline", "page-break-before: avoid"]) + "'"
         text += ">"
         for _ in range((1 if deep else rng.choice([0, 0, 1, 2, 3])) if depth < (40 if deep else 6) else 0):
             text += element(depth + 1) + rng.choice(["", "", " words "])
@@ -299,11 +308,22 @@ def main() -> int:
         expect("< sup\nC size: 917 book\nC text: raised\nC text-book: raised lowered\n" in text and
                "< sub\nC size: 917 book\nC text: lowered\nC text-book: raised lowered\n" in text,
                "position: relative did not raise or lower the text as expected")
+        # What is inside raised or lowered text and is neither itself stands where that text stands.
+        expect(text.count("< span\nC size: 917 book\nC text: raised\nC text-book: raised lowered\n") == 3 and
+               text.count("< span\nC size: 917 book\nC text: lowered\nC text-book: raised lowered\n") == 2,
+               "text on the baseline of raised or lowered text does not stand where that text stands")
+        # A header cell is centered only where the row's alignment is the initial one, and a table passes on no indent.
+        cell = "< th\nC display: block\nC size: 1100 book\nC text: bold\nC language: en-GB\nC align: "
+        expect(cell + "right book\nC line-height: x1400 book\n>" in text and
+               cell + "center\nC line-height: x1400 book\n>" in text and
+               "< td\nC display: block\nC size: 1100 book\nC language: en-GB\nC align: right book\n"
+               "C line-height: x1400 book\n< i\n" in text and "C keep-with-previous\n" in text,
+               "the cells of a table do not have the expected styles")
         expect("< small\nC size: 2292 book\nC text: bold\n" in text and
                "< dd\nC display: block\nC size: 1100 book\nC language: en-GB\nC line-height: x1400 book\n"
                "C margin-left: 40px\n>" in text, "the small or the dd does not have the expected styles")
         expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 15, "languages_left_out": 1,
-                            "breaks_avoided_before": 1, "not_shown": 2, "nowraps_wrapped": 1} and languages == 3,
+                            "not_shown": 2, "nowraps_wrapped": 1} and languages == 3,
                f"the second computation leaves out {left_out} of the document written for it, "
                f"with {languages} languages")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]

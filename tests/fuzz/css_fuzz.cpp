@@ -103,6 +103,7 @@ class Listener final : public bn::epub::CssHandler {
     std::uint32_t classes = 0;
     std::uint32_t attributes = 0;
     std::uint32_t elements = 0;
+    std::uint32_t firstChildren = 0;
     const auto hasCapital = [](std::string_view name) {
       return std::any_of(name.begin(), name.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
     };
@@ -133,15 +134,18 @@ class Listener final : public bn::epub::CssHandler {
             (attribute.anyCase ? 32U : 0U));
         ++attributes;
       }
+      firstChildren += part.firstChild ? 1 : 0;
+      Add(part.firstChild ? 64U : 0U);
     }
     BN_FUZZ_CHECK(classes <= CssReader::kMaxClasses, "a selector has more classes than there is room for");
     BN_FUZZ_CHECK(attributes <= CssReader::kMaxAttributes, "a selector asks more of attributes than there is room for");
-    // The specificity counts each ID, each class, each attribute test and
-    // each element name, and may count more: a repeated `:link` among the classes,
-    // the pseudo-element among the elements.
+    // The specificity counts each ID, each class, each attribute test, each part
+    // with `:first-child` and each element name, and may count more: a repeated
+    // `:link` or `:first-child` among the classes, the pseudo-element among the
+    // elements.
     const bool pseudo = selector.pseudoElement != bn::epub::CssPseudoElement::kNone;
     BN_FUZZ_CHECK((selector.specificity >> 16U) == ids &&
-                      ((selector.specificity >> 8U) & 0xFFU) >= classes + attributes &&
+                      ((selector.specificity >> 8U) & 0xFFU) >= classes + attributes + firstChildren &&
                       (selector.specificity & 0xFFU) == elements + (pseudo ? 1U : 0U),
                   "a selector's rank is not what its parts come to");
     Add(selector.specificity + (7U * std::uint32_t{std::to_underlying(selector.pseudoElement)}));

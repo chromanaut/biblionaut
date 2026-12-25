@@ -228,47 +228,55 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // paragraphs there are, raises the first. A change that improves importing
 // without moving any text raises the second. The book viewer rebuilds a bundle
 // that records another value of either, so that every chapter of a book is
-// imported under the same rules. The second was 2 when pictures
-// were written with their numbers and their declared sizes, and a block of one
-// picture as a picture that stands alone; 3 when a picture's size in pixels was
-// read from its file; 4 when a block in a table's cell recorded where the cell
-// is in its table; 5 when a rule recorded whether the book shows it as a line
+// imported under the same rules. The second was 2 when pictures were written
+// with their numbers and their declared sizes, and a block of one picture as a
+// picture that stands alone; 3 when a picture's size in pixels was read from
+// its file; 4 when a block in a table's cell recorded where the cell is in its
+// table; 5 when a rule recorded whether the book shows it as a line
 // (kBreakRuleLine); 6 when a block in a cell recorded how far back its row and
 // its table begin (kBlockTableStart); 7 when links were written; 8 when a block
 // in a cell recorded how many columns its table's first row reaches; 9 when a
-// table's columns were measured and written for the pager to share out; 10
-// when a chapter whose media type is written another way, or not at all, was
+// table's columns were measured and written for the pager to share out; 10 when
+// a chapter whose media type is written another way, or not at all, was
 // imported (epub/package.h, MediaTypeOf()); 11 when a book whose nav gave no
 // entry recorded the entries of its NCX (epub/toc.h); 12 when the items of a
 // reversed list counted down (`<ol reversed>`); 13 when a block that is a
-// note's text recorded so (kBreakNote); 14 when a style item recorded the
-// space that CSS `letter-spacing` adds after each character
-// (RunStyle::letterSpacing); and it is 15 since the ornaments that a block
-// begins with, such as a row of asterisks, have none of that space. The first
-// was 2 when a paragraph longer than a block may be was continued in blocks
-// after it; 3 when a letter and the marks after it were composed
-// (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation marks
-// that CSS generates for it (epub/quote_marks.h); 5 when the text, line ends
-// and rules inside a drawing (`svg`) were left out (epub/document_blocks.h);
-// 6 when CSS `white-space` decided which text keeps its white space or its
-// line ends (epub/style_stack.h); 7 when a floated picture that stands for a
-// paragraph's first letter became that paragraph's drop cap; 8 when a
-// picture that is alone on its line, or alone in a heading, became a block
-// of its own; 9 when a `wbr` was a place where a line may end, each option
-// of a `select` a block, and an empty item of a list a block
+// note's text recorded so (kBreakNote); 14 when a style item recorded the space
+// that CSS `letter-spacing` adds after each character
+// (RunStyle::letterSpacing); 15 when the ornaments that a block begins with,
+// such as a row of asterisks, had none of that space; and it is 16 since a
+// block records that it is kept with the block before it
+// (kBreakKeepWithPrevious), and since the style stack and DocumentBlocks
+// compute as CSS does the baseline of text inside a raised or lowered element,
+// the lines of a header cell, the indent of what is in a table, the height of
+// an empty element that has it in percent, and the sides of the blocks inside a
+// centered element. The first was 2 when a paragraph longer than a block may be
+// was continued in blocks after it; 3 when a letter and the marks after it were
+// composed (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation
+// marks that CSS generates for it (epub/quote_marks.h); 5 when the text, line
+// ends and rules inside a drawing (`svg`) were left out
+// (epub/document_blocks.h); 6 when CSS `white-space` decided which text keeps
+// its white space or its line ends (epub/style_stack.h); 7 when a floated
+// picture that stands for a paragraph's first letter became that paragraph's
+// drop cap; 8 when a picture that is alone on its line, or alone in a heading,
+// became a block of its own; 9 when a `wbr` was a place where a line may end,
+// each option of a `select` a block, and an empty item of a list a block
 // (epub/document_blocks.h); 10 when `position: relative` raised or lowered
-// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); 11
-// when the importer wrote text in the case that CSS `text-transform` asks for
+// text, as normalize.css does a `sup` and a `sub` (epub/style_stack.h); 11 when
+// the importer wrote text in the case that CSS `text-transform` asks for
 // (epub/text_caser.h); 12 when a path named a file whose name differs from it
 // only in the case of ASCII letters (epub/book_path.h, PathHash()), so that the
 // importer found style sheets it did not find before, and a sheet can hide
-// paragraphs and change their text; 13 when a chapter of a book whose rules
-// are more than the table holds had the rules that it can use
+// paragraphs and change their text; 13 when a chapter of a book whose rules are
+// more than the table holds had the rules that it can use
 // (epub/document_names.h), which can do the same; 14 when the parser began
-// repairing the mistakes of a chapter's XHTML (epub/xml_repair.h). It is 15
-// since the importer began leaving out text positioned far off the page.
-inline constexpr std::uint16_t kImportTextRules = 15;
-inline constexpr std::uint16_t kImportVersion = 15;
+// repairing the mistakes of a chapter's XHTML (epub/xml_repair.h); 15 when the
+// importer began leaving out text positioned far off the page. It is 16 since
+// the importer reads `:first-child` in a sheet and the declarations after a
+// comment in a `style` attribute (epub/css.h), either of which can hide
+// paragraphs and change their text.
+inline constexpr std::uint16_t kImportTextRules = 16;
+inline constexpr std::uint16_t kImportVersion = 16;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book

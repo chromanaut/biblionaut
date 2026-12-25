@@ -50,9 +50,11 @@ constexpr std::size_t kAttributeBytes = 5;
 constexpr std::size_t kMaxCompoundBytes =
     6 + (2 * CssReader::kMaxClasses) + (kAttributeBytes * CssReader::kMaxAttributes);
 
-// A compound's first byte: which of an element's name and an id it has.
+// A compound's first byte: which of an element's name and an id it has, and
+// whether it is only for the first element in its parent.
 constexpr std::uint8_t kHasElement = 1;
 constexpr std::uint8_t kHasId = 2;
+constexpr std::uint8_t kFirstChild = 4;
 
 // An attribute's last byte: the test, then these flags.
 constexpr std::uint8_t kTestMask = 7;
@@ -330,7 +332,7 @@ std::size_t CssRules::Encode(const CssCompound& compound, std::span<std::uint8_t
         static_cast<std::uint8_t>(std::to_underlying(attribute.test) | (attribute.anyPrefix ? kAnyPrefix : 0U) |
                                   (attribute.anyCase ? kAnyCase : 0U));
   }
-  out[0] = what;
+  out[0] = static_cast<std::uint8_t>(what | (compound.firstChild ? kFirstChild : 0U));
   out[1] = static_cast<std::uint8_t>(classes | (attributes << 4U));
   return length;
 }
@@ -672,6 +674,7 @@ void CssCascade::Begin(std::span<const std::uint8_t> sheets) noexcept {
   maskBytes_ = (nodes_ + 7) / 8;
   levels_ = maskBytes_ == 0 ? SIZE_MAX : memory_.size() / (2 * maskBytes_);
   depth_ = 0;
+  afterSibling_ = false;
   tooDeep_ = 0;
   tooManyClasses_ = 0;
   tooManyTests_ = 0;
@@ -717,6 +720,9 @@ bool CssCascade::Matches(std::size_t at, const Element& element, std::size_t& le
   const std::uint8_t what = rules_.memory_[at];
   const std::uint8_t counts = rules_.memory_[at + 1];
   length = CompoundBytes(what, counts);
+  if ((what & kFirstChild) != 0 && afterSibling_) {
+    return false;
+  }
   std::size_t next = at + 2;
   if ((what & kHasElement) != 0) {
     if (rules_.Load(next) != element.name) {
@@ -1009,6 +1015,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   ++depth_;
   tooManyTests_ += testsLeftOut_ ? 1 : 0;
   work_ += testWork_;
+  afterSibling_ = false;
   mostWork_ = std::max(mostWork_, work_);
 }
 
@@ -1017,6 +1024,7 @@ void CssCascade::Close() noexcept {
     return;
   }
   --depth_;
+  afterSibling_ = depth_ != 0;
   if (maskBytes_ == 0 || depth_ == 0 || depth_ >= levels_) {
     return;
   }

@@ -35,6 +35,8 @@ constexpr std::uint16_t kTerms = 1U << 8U;         // A list of terms and what t
 constexpr std::uint16_t kNotShown = 1U << 9U;      // What a page of text cannot show: `display: none`, and counted.
 constexpr std::uint16_t kBordered = 1U << 10U;     // A line around it, a pixel wide: an `hr`, `1px inset`.
 constexpr std::uint16_t kQuoted = 1U << 11U;       // A quotation: an open quote before it, a close quote after it.
+constexpr std::uint16_t kHeaderCell = 1U << 12U;   // Its lines are centered unless the row it is in is aligned.
+constexpr std::uint16_t kNoIndent = 1U << 13U;     // It does not inherit a first-line indent.
 constexpr auto kItems = static_cast<std::uint16_t>(kBullets | kNumbers);  // A list of items.
 constexpr auto kAnyList = static_cast<std::uint16_t>(kItems | kTerms);    // A list of either kind.
 
@@ -166,12 +168,12 @@ constexpr auto kKinds = std::to_array<Kind>({
     {.name = "sub", .bits = kTextLowered, .step = Step::kSmaller},
     {.name = "summary", .display = kBlock},
     {.name = "sup", .bits = kTextRaised, .step = Step::kSmaller},
-    {.name = "table", .display = kBlock, .flags = kNoAlign},
+    {.name = "table", .display = kBlock, .flags = static_cast<std::uint16_t>(kNoAlign | kNoIndent)},
     {.name = "tbody", .display = kBlock},
     {.name = "td", .display = kBlock},
     {.name = "template", .display = kNone},
     {.name = "tfoot", .display = kBlock},
-    {.name = "th", .display = kBlock, .bits = kTextBold, .flags = kCenter},
+    {.name = "th", .display = kBlock, .bits = kTextBold, .flags = kHeaderCell},
     {.name = "thead", .display = kBlock},
     {.name = "title", .display = kNone},
     {.name = "tr", .display = kBlock},
@@ -550,19 +552,24 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
   }
   if (inLine && style.Has(CssProperty::kVerticalAlign)) {
     const CssValue& value = style[CssProperty::kVerticalAlign];
+    const bool length = value.kind == CssValue::Kind::kLength;
     bool raised = false;
     bool lowered = false;
-    if (value.kind == CssValue::Kind::kLength) {
+    if (length) {
       raised = value.number > 0;
       lowered = value.number < 0;
-    } else if (value.keyword == CssKeyword::kInherit) {
-      raised = (outside.bits & kTextRaised) != 0;
-      lowered = (outside.bits & kTextLowered) != 0;
     } else {
       raised = value.keyword == CssKeyword::kSuper || value.keyword == CssKeyword::kTop ||
                value.keyword == CssKeyword::kTextTop;
       lowered = value.keyword == CssKeyword::kSub || value.keyword == CssKeyword::kBottom ||
                 value.keyword == CssKeyword::kTextBottom;
+    }
+    if (!raised && !lowered) {
+      // `baseline`, `middle`, `initial`, `inherit` and a length of zero leave
+      // the text where the text around the element stands: the baseline that
+      // CSS aligns it with is that text's, not the line's.
+      raised = (outside.bits & kTextRaised) != 0;
+      lowered = (outside.bits & kTextLowered) != 0;
     }
     SetBit(text, kTextRaised, raised, true);
     SetBit(text, kTextLowered, lowered, true);
@@ -743,8 +750,6 @@ const char* StyleLeftOutName(StyleLeftOut kind) noexcept {
       return "inherit on a non-inherited property";
     case StyleLeftOut::kLanguage:
       return "language tag that does not fit";
-    case StyleLeftOut::kBreakAvoidBefore:
-      return "break-before avoid";
     case StyleLeftOut::kNotShown:
       return "mathematics or ruby annotation";
     case StyleLeftOut::kNowrap:
@@ -1058,6 +1063,16 @@ void StyleStack::SetAlign(const Opening& opening, ElementStyle& said) noexcept {
     said.align = StyleAlign::kCenter;
     said.alignFromBook = false;
   }
+  if ((opening.kind.flags & kHeaderCell) != 0) {
+    // HTML centers a header cell only where the element around it has
+    // `text-align`'s initial value. Otherwise the cell inherits, as any
+    // other element does.
+    const auto around = static_cast<StyleAlign>(opening.outside.align);
+    if (around == StyleAlign::kUnset || around == StyleAlign::kStart) {
+      said.align = StyleAlign::kCenter;
+      said.alignFromBook = false;
+    }
+  }
   if (!opening.inLine && (opening.kind.flags & kNoAlign) == 0 && asked.Has(kAskAlign)) {
     for (const AlignWord& known : kAlignWords) {
       if (core::SameButForCase(asked.values[kAskAlign], known.word)) {
@@ -1074,6 +1089,11 @@ void StyleStack::SetAlign(const Opening& opening, ElementStyle& said) noexcept {
 }
 
 void StyleStack::SetIndent(const Opening& opening, ElementStyle& said) const noexcept {
+  if ((opening.kind.flags & kNoIndent) != 0 && !Is(opening.style, CssProperty::kTextIndent, CssKeyword::kInherit)) {
+    said.indent = {};
+    said.hasIndent = false;
+    said.indentFromBook = false;
+  }
   if (!opening.style.Has(CssProperty::kTextIndent)) {
     return;
   }
@@ -1283,9 +1303,7 @@ void StyleStack::SetBreaks(const Opening& opening, ElementStyle& said) noexcept 
   said.keepWithNext = (opening.kind.flags & kKeepWithNext) != 0;
   CountInherit(style, CssProperty::kBreakBefore);
   said.breakBefore = Is(style, CssProperty::kBreakBefore, CssKeyword::kAlways);
-  if (Is(style, CssProperty::kBreakBefore, CssKeyword::kAvoid)) {
-    Count(StyleLeftOut::kBreakAvoidBefore);
-  }
+  said.keepWithPrevious = Is(style, CssProperty::kBreakBefore, CssKeyword::kAvoid);
   if (style.Has(CssProperty::kBreakAfter) && !CountInherit(style, CssProperty::kBreakAfter)) {
     said.breakAfter = Is(style, CssProperty::kBreakAfter, CssKeyword::kAlways);
     said.keepWithNext = Is(style, CssProperty::kBreakAfter, CssKeyword::kAvoid);

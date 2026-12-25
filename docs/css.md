@@ -12,6 +12,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   It reads `:link` as a test that the element has an `href` attribute: `a:link` becomes `a[href]`, and `:link` alone becomes `[href]`.
   So `:link` without an element name also matches an SVG `image` that names its picture with a plain `href`, as SVG 2 allows, though a browser does not treat an image as a link.
   Style sheets almost always write `a:link`, and most books name an `image`'s picture with `xlink:href`, as SVG 1.1 requires, which `[href]` does not match.
+  It reads `:first-child`, with which many books remove the indent of a section's first paragraph, and reports it as a condition of its part of the selector, which counts toward specificity as a class does.
   It reads `::first-letter`, for drop caps, and `::before` and `::after`, for the quotation marks that they generate.
   It drops a selector that contains anything else: any other pseudo-class or pseudo-element, `~`, or a namespace prefix on an element name.
   It keeps the rule's other selectors, and drops a rule that has no selectors left.
@@ -60,6 +61,10 @@ It does not decide which rules apply to which element; the cascade does that ([T
   In one case it is more lenient than those rules: an unclosed bracket ends with its rule, where by the rules it would consume the rest of the sheet.
   It drops a selector list longer than 1,024 bytes, or a declaration longer than 512.
   The selector lists and declarations of real books are shorter.
+- **A `style` attribute**: `ReadCssDeclarations()` reads the declarations of one, which are already in memory.
+  It removes comments as `CssReader` does in a sheet: anywhere except inside quotes and after a backslash.
+  It joins the parts of a declaration that has a comment inside it in a buffer of 512 bytes, and drops the declaration if the parts do not fit.
+  Any other declaration of an attribute may be of any length.
 - **Memory**: `CssReader` holds about 2 KB inside the object, for the selectors or the declaration it is working on.
   It allocates nothing from the heap.
 - **`CssReader` counts what it skips**, by kind, and reports it to the handler with its text, so that a tool can total what a collection of books loses to all of the above (below).
@@ -120,7 +125,7 @@ X property: widows
 {
 S 0,0,2 h2 + p
 S 0,1,1 p.first
-X pseudo-class: :first-child
+S 0,1,1 p:first-child
 D text-indent: 0px
 }
 {
@@ -171,11 +176,11 @@ Every line must agree, on sheets the test generates, on 600 of them damaged at r
 Over `corpus/` its report begins:
 
 ```
-Style sheets: 1430 rules read, with 4112 declarations; 771 items skipped, in 28 books:
+Style sheets: 1431 rules read, with 4113 declarations; 768 items skipped, in 28 books:
        460  in   28 books  property
-       134  in   15 books  pseudo-class
+       132  in   15 books  pseudo-class
         78  in   26 books  at-rule
-        52  in   16 books  rule
+        51  in   16 books  rule
         25  in   20 books  value
         19  in    9 books  media block
          2  in    1 books  sibling selector
@@ -188,5 +193,5 @@ Style sheets: 1430 rules read, with 4112 declarations; 771 items skipped, in 28 
 ```
 
 and continues by naming the pseudo-classes, at-rules and media blocks.
-`CssReader` skipped 52 rules in 16 books.
-Of the 134 pseudo-classes it skipped, 108 were `:root` in Standard Ebooks sheets.
+`CssReader` skipped 51 rules in 16 books.
+Of the 132 pseudo-classes it skipped, 108 were `:root` in Standard Ebooks sheets.

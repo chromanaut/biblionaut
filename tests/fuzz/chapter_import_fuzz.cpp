@@ -321,7 +321,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     BN_FUZZ_CHECK(carries == carriedOn, "a block that carries on one whose end does not say so, or the reverse");
     BN_FUZZ_CHECK(!carries || ((has & (std::uint32_t{bn::epub::kBlockSpaceBefore} | bn::epub::kBlockMarker)) == 0 &&
                                (has & bn::epub::kBlockIndent) != 0 && block.style.indent.IsZero() &&
-                               (breaking & (std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped)) == 0),
+                               (breaking & (std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped |
+                                            bn::epub::kBreakKeepWithPrevious)) == 0),
                   "a block that carries on another with what only a paragraph's first block has");
     const auto kind = static_cast<SegmentBlockKind>(block.kind);
     BN_FUZZ_CHECK(kind == SegmentBlockKind::kParagraph || kind == SegmentBlockKind::kHeading ||

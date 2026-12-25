@@ -9,6 +9,7 @@
 "!important"
 "::first-letter"
 ":link"
+":first-child"
 ":hover"
 "::before"
 "::after"

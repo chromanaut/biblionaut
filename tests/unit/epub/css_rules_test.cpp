@@ -436,6 +436,24 @@ TEST(CssCascade, MatchesASelectorAgainstAnElementsPrecedingSiblings) {
             "table\n tr\n  td\n tr\n  td {float: left}\n  td {float: left}\n i\n tr\n  td\n  td {width: 1px}\n");
 }
 
+TEST(CssCascade, MatchesFirstChildOnAnElementThatNoneComesBeforeInItsParent) {
+  // Whatever text comes before it; and the outermost element comes first too.
+  EXPECT_EQ(Styles("p:first-child { float: left } :first-child { width: 1px }",
+                   "<d>text<p><i/><i/></p><p><q><p/></q></p><q/><p/></d>"),
+            "d {width: 1px}\n p {float: left; width: 1px}\n  i {width: 1px}\n  i\n p\n  q {width: 1px}\n"
+            "   p {float: left; width: 1px}\n q\n p\n");
+  // In any part of a selector, and beside the part's other conditions.
+  EXPECT_EQ(Styles("tr:first-child td { float: left } td:first-child + td { width: 1px } "
+                   "p.a:first-child, p.b:first-child { height: 1px }",
+                   "<d><tr><td/><td/><td/></tr><tr><td/><td/></tr><q><p class='a'/><p class='b'/></q></d>"),
+            "d\n tr\n  td {float: left}\n  td {float: left; width: 1px}\n  td {float: left}\n tr\n  td\n"
+            "  td {width: 1px}\n q\n  p {height: 1px}\n  p\n");
+  // Under a rule that styles the paragraphs without it, as books style the
+  // first paragraph of a chapter.
+  EXPECT_EQ(Styles("div p:first-child { text-indent: 0 } div p { text-indent: 1em }", "<div><p/><p/></div>"),
+            "div\n p {text-indent: 0px}\n p {text-indent: 1em}\n");
+}
+
 TEST(CssCascade, AppliesEachAttributeTestOfASelector) {
   const std::string document =
       "<d><p/><p a=''/><p a='x'/><p a='x y'/><p a='y x-z'/><p a='x-z'/><p a='xz'/><p a='zx'/><p a='X'/></d>";
@@ -1236,6 +1254,9 @@ TEST(CssCascade, AgreesWithTheReferenceImplementationOnRandomSheetsAndDocuments)
     }
     if (below(5) == 0) {
       text += one({"[lang]", "[lang|=en]", "[title~=w]", "[k^=a]", "[k$=b i]", "[*|k*=c]", "[title='']"});
+    }
+    if (below(8) == 0) {
+      text += ":first-child";
     }
     return text.empty() ? std::string("*") : text;
   };

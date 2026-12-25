@@ -62,7 +62,8 @@ class Recorder final : public bn::epub::CssHandler {
               : part.combinator == CssCombinator::kChild    ? " > "
               : part.combinator == CssCombinator::kAdjacent ? " + "
                                                             : "";
-      if (part.element.empty() && part.id.empty() && part.classes.empty() && part.attributes.empty()) {
+      if (part.element.empty() && part.id.empty() && part.classes.empty() && part.attributes.empty() &&
+          !part.firstChild) {
         text += '*';
       }
       text += part.element;
@@ -82,6 +83,7 @@ class Recorder final : public bn::epub::CssHandler {
         }
         text += ']';
       }
+      text += part.firstChild ? ":first-child" : "";
     }
     if (selector.pseudoElement != bn::epub::CssPseudoElement::kNone) {
       text += std::string(" ") + bn::epub::CssPseudoElementName(selector.pseudoElement);
@@ -377,6 +379,21 @@ TEST(CssReader, ReadsLinkAsATestThatTheElementHasAnHref) {
   // It needs room for its test of the attribute.
   EXPECT_EQ(Read("a[a][b][c][d][e][f][g][h]:link, a[a][b][c][d][e][f][g]:link {}"),
             "X selector: a[a][b][c][d][e][f][g][h]:link\n{\nS 0,8,1 a[a][b][c][d][e][f][g][href]\n}\n");
+}
+
+TEST(CssReader, ReadsFirstChildAsAConditionThatCountsAsAClass) {
+  EXPECT_EQ(Read("p:first-child, div.x > P:FIRST-CHILD, :first-child, *:first-child + p, p:first-child.a#b[c], "
+                 "a:link:first-child, p:first-child::first-letter {}"),
+            "{\nS 0,1,1 p:first-child\nS 0,2,2 div.x > p:first-child\nS 0,1,0 :first-child\n"
+            "S 0,1,1 :first-child + p\nS 1,3,1 p#b.a[c]:first-child\nS 0,2,1 a[href]:first-child\n"
+            "S 0,1,2 p:first-child ::first-letter\n}\n");
+  // Written twice, it is one condition that counts twice.
+  EXPECT_EQ(Read("p:first-child:first-child {}"), "{\nS 0,2,1 p:first-child\n}\n");
+  // It takes nothing in brackets, it is no pseudo-element, and the other
+  // conditions on an element's place among its siblings are not read.
+  EXPECT_EQ(Read("p:first-child(1), p::first-child, p:last-child, p:first-of-type, p:not(:first-child), q {}"),
+            "X pseudo-class: :first-child\nX pseudo-element: ::first-child\nX pseudo-class: :last-child\n"
+            "X pseudo-class: :first-of-type\nX pseudo-class: :not\n{\nS 0,0,1 q\n}\n");
 }
 
 TEST(CssReader, ReadsFirstLetter) {
@@ -1127,6 +1144,36 @@ TEST(CssDeclarations, AreReadFromAStyleAttribute) {
   bn::epub::ReadCssDeclarations("", recorder);
   bn::epub::ReadCssDeclarations(" ; ;; ", recorder);
   EXPECT_EQ(recorder.lines, "");
+}
+
+TEST(CssDeclarations, OfAStyleAttributeMayHaveCommentsAmongThem) {
+  const auto declared = [](std::string_view text) {
+    Recorder recorder;
+    bn::epub::ReadCssDeclarations(text, recorder);
+    return recorder.lines;
+  };
+  // Before, between and after declarations, whatever is in the comment.
+  EXPECT_EQ(declared("/* a */ margin-left: 1em; /* b: c; d */ text-indent: 0; /**/"),
+            "D margin-left: 1em\nD text-indent: 0px\n");
+  // Inside a declaration, where a comment separates nothing.
+  EXPECT_EQ(declared("margin-left/* a; */: /* ( */ 1em /* ' */; text-/**/align: cen/* b */ter ! /* c */ important"),
+            "D margin-left: 1em\nD text-align: center !important\n");
+  // One that nothing closes runs to the end.
+  EXPECT_EQ(declared("margin-left: 1em; text-align: center /* a; text-indent: 0"),
+            "D margin-left: 1em\nD text-align: center\n");
+  EXPECT_EQ(declared("margin-left: 1em; /*/ text-indent: 0"), "D margin-left: 1em\n");
+  // Inside quotes there is no comment, nor after a backslash.
+  EXPECT_EQ(declared("font-family: \"a/*b\", 'c*/d'; margin-left: 1em"),
+            "D font-family: a/*b, c*/d\nD margin-left: 1em\n");
+  EXPECT_EQ(declared(R"(font-family: a\/*b; margin-left: 1em)"), "D font-family: a\\/*b\nD margin-left: 1em\n");
+  // A declaration with a comment inside it may be as long as one in a sheet.
+  const std::string name(CssReader::kMaxDeclaration - 15, 'n');
+  const std::string whole = "font-family: \"" + name + "\"";
+  ASSERT_EQ(whole.size(), CssReader::kMaxDeclaration);
+  const std::string after = "; margin-left: 1em";
+  EXPECT_EQ(declared("font-family:/* a */ \"" + name + "\"" + after), declared(whole + after));
+  EXPECT_EQ(declared("font-family:/* a */ \"n" + name + "\"" + after),
+            "X too long: " + ("font-family: \"" + name).substr(0, 60) + "\nD margin-left: 1em\n");
 }
 
 TEST(CssFamilies, AreSplitFromAListOneAtATime) {

@@ -37,10 +37,10 @@ constexpr auto kOwn = static_cast<std::uint16_t>(std::uint32_t{kBlock} | kAwaits
 constexpr std::uint16_t kCentred = 1U << 7U;  // A width, and `auto` for both side margins.
 constexpr std::uint16_t kKeepWithNext = 1U << 8U;
 constexpr std::uint16_t kKeepWithNextFromBook = 1U << 9U;
-constexpr std::uint16_t kKeepTogether = 1U << 10U;
 constexpr auto kOfTheBlock =
-    static_cast<std::uint16_t>(std::uint32_t{kCentred} | kKeepWithNext | kKeepWithNextFromBook | kKeepTogether);
+    static_cast<std::uint16_t>(std::uint32_t{kCentred} | kKeepWithNext | kKeepWithNextFromBook);
 
+constexpr std::uint16_t kKeepTogether = 1U << 10U;   // It is, or is inside, an element that is kept together.
 constexpr std::uint16_t kLeftFromBook = 1U << 11U;   // Some part of what is to its left is the book's.
 constexpr std::uint16_t kRightFromBook = 1U << 12U;  // And to its right.
 constexpr std::uint16_t kFloated = 1U << 13U;        // It is, or is inside, a block that was floated.
@@ -66,6 +66,23 @@ constexpr StyleLength Minus(const StyleLength& a, const StyleLength& b) noexcept
 // pixel: for deciding which of two margins is larger, and for nothing else.
 constexpr std::int32_t Measure(const StyleLength& length) noexcept {
   return (std::int32_t{length.em} * 80) + (std::int32_t{length.px} * 40) + (std::int32_t{length.percent} * 24);
+}
+
+// What CSS leaves at each side of a block element that is `width` wide with
+// `auto` for both side margins, beside what is there already (`left` and
+// `right`): half of the rest of the page's width. That is nothing where there is
+// no rest, and where the width is not a percentage alone: whether anything is
+// left beside a width in ems depends on the page.
+constexpr StyleLength BesideCentered(const StyleLength& width, const StyleLength& left,
+                                     const StyleLength& right) noexcept {
+  constexpr StyleLength kPage = {.em = 0, .px = 0, .percent = 6400};
+  const StyleLength rest = Minus(Minus(Minus(kPage, width), left), right);
+  if (width.em != 0 || width.px != 0 || Measure(rest) <= 0) {
+    return {};
+  }
+  return {.em = static_cast<std::int16_t>(rest.em / 2),
+          .px = static_cast<std::int16_t>(rest.px / 2),
+          .percent = static_cast<std::int16_t>(rest.percent / 2)};
 }
 
 // The level of a heading's name, `h1` to `h6`, or 0 for any other name.
@@ -199,6 +216,11 @@ void DocumentBlocks::BeginWalk() noexcept {
   belowFromBook_ = false;
   zeroFromBook_ = false;
   breakPending_ = false;
+  anyBegun_ = false;
+  begun_ = 0;
+  keepPending_ = false;
+  keepPendingFromBook_ = false;
+  keepAt_ = kNone;
   hiddenFrom_ = kNone;
   drawingFrom_ = kNone;
   drawingDropped_ = false;
@@ -381,9 +403,25 @@ void DocumentBlocks::EndBlock(BlockChange& change) noexcept {
 }
 
 void DocumentBlocks::BeginBlock(bool rule) noexcept {
-  record_ = {};
   const std::size_t depth = stack_.Depth();
   const std::size_t kept = std::min(depth, levels_);
+  // Whether the block is kept with the one before it, which `record_` still
+  // describes and which is inside the first `begun_` of the open elements.
+  // Where that block's own record says that it is kept with the next, this
+  // one's does not repeat it.
+  const std::size_t shared = std::min(begun_, kept);
+  work_ += shared != 0 ? 1U : 0U;
+  const bool together = shared != 0 && (Load(shared - 1).flags & kKeepTogether) != 0;
+  const bool byBook = together || keepAt_ != kNone || (keepPending_ && keepPendingFromBook_);
+  const bool withPrevious = anyBegun_ && !record_.keepWithNext && (byBook || keepPending_);
+  record_ = {};
+  record_.keepWithPrevious = withPrevious;
+  record_.keepWithPreviousFromBook = withPrevious && byBook;
+  keepPending_ = false;
+  keepPendingFromBook_ = false;
+  keepAt_ = kNone;
+  anyBegun_ = true;
+  begun_ = depth;
   const Level inner = kept == 0 ? Level{} : Load(kept - 1);
   // Its lines follow the nearest enclosing block element.
   ElementStyle lines;
@@ -664,15 +702,27 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     if (said.breakBefore) {
       breakPending_ = true;
     }
+    if (said.keepWithPrevious && keepAt_ == kNone) {
+      keepAt_ = index;
+    }
     Join(said.margin[kStyleTop], (said.marginFromBook & (1U << kStyleTop)) != 0);
     if (!said.padding[kStyleTop].IsZero()) {
       Add(said.padding[kStyleTop], (said.paddingFromBook & (1U << kStyleTop)) != 0);
     }
 
     level.container = static_cast<std::uint8_t>(index + 1);
+    std::uint32_t fromBook = std::uint32_t{said.marginFromBook} | said.paddingFromBook;
+    if ((level.flags & kCentred) != 0 && openTables_ == 0) {
+      // The block element around it is centered, so what is inside that
+      // element stands in its column. A table and what is inside it do not,
+      // because the pager takes a block's margins out of each cell.
+      const StyleLength beside = BesideCentered(level.width, level.left, level.right);
+      level.left = Plus(level.left, beside);
+      level.right = Plus(level.right, beside);
+      fromBook |= beside.IsZero() ? 0U : (1U << kStyleLeft) | (1U << kStyleRight);
+    }
     level.left = Plus(Plus(level.left, said.margin[kStyleLeft]), said.padding[kStyleLeft]);
     level.right = Plus(Plus(level.right, said.margin[kStyleRight]), said.padding[kStyleRight]);
-    const std::uint32_t fromBook = std::uint32_t{said.marginFromBook} | said.paddingFromBook;
     // From here on, these flags are its own, not those of the block around it.
     std::uint32_t flags = (std::uint32_t{level.flags} & ~std::uint32_t{kOfTheBlock}) | kBlock;
     flags |= (fromBook & (1U << kStyleLeft)) != 0 ? kLeftFromBook : 0U;
@@ -681,7 +731,9 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     level.paddingBottom = said.padding[kStyleBottom];
     flags |= (said.marginFromBook & (1U << kStyleBottom)) != 0 ? kBottomFromBook : 0U;
     flags |= (said.paddingFromBook & (1U << kStyleBottom)) != 0 ? kPadBottomFromBook : 0U;
-    if (said.hasHeight) {
+    if (said.hasHeight && said.height.percent == 0) {
+      // A percentage is of the height of what the element is in, which has none
+      // of its own on a page of text, so CSS computes it as `auto`.
       flags |= kHasHeight;
       level.height = said.height;
     }
@@ -788,6 +840,12 @@ BlockChange DocumentBlocks::Close() noexcept {
       if ((level.flags & kBreakAfter) != 0) {
         breakPending_ = true;
       }
+      if ((level.flags & kKeepWithNext) != 0 && index < begun_) {
+        // Its last block, whichever element that is in, is kept with what
+        // follows the element.
+        keepPending_ = true;
+        keepPendingFromBook_ = keepPendingFromBook_ || (level.flags & kKeepWithNextFromBook) != 0;
+      }
     }
   } else if (index - levels_ < 64 && ((deepBlocks_ >> (index - levels_)) & 1U) != 0) {
     deepBlocks_ &= ~(std::uint64_t{1} << (index - levels_));
@@ -808,8 +866,12 @@ BlockChange DocumentBlocks::Close() noexcept {
   if (letterAt_ == index) {
     letterAt_ = kNone;
   }
+  if (keepAt_ == index) {
+    keepAt_ = kNone;
+  }
   stack_.Close();
   filled_ = std::min(filled_, index);
+  begun_ = std::min(begun_, index);
   return change;
 }
 

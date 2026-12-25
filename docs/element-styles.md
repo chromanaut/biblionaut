@@ -40,6 +40,7 @@ It decides which elements' text goes into which paragraph, and the space between
   Descendants inherit old-style figures until another declaration overrides them.
   `font` and `font-variant` override them, as in CSS.
   `vertical-align` on an inline element raises or lowers its text: `super`, `top`, `text-top` or a positive length raise it, and `sub`, `bottom`, `text-bottom` or a negative length lower it.
+  Any other value, such as `baseline`, `middle` or a length of zero, leaves the text where the text around the element is: CSS aligns an element with the baseline of its parent, not of the line, so a link in a `sup` stays raised.
   `position: relative` on an inline element then moves its text a step, as its `top` says, or its `bottom` where `top` is `auto`: up raises text that is not lowered, and brings lowered text back to the baseline, and down does the reverse.
   That is how normalize.css, which some books include, raises a `sup` and lowers a `sub`: it sets their `vertical-align` to `baseline` and moves them with `top` and `bottom`.
   A percentage of `top` or `bottom` counts as `auto`, as in a browser, because it is of the height of the block that holds the line, which the block's content decides.
@@ -52,8 +53,10 @@ It decides which elements' text goes into which paragraph, and the space between
   The elements of one document may name at most 15 languages between them, with tags of at most 23 bytes each.
 - **The lines of a block.**
   The alignment is the book's, from a rule or from the `align` attribute.
-  `center`, `th` and `caption` are centered by default.
+  `center` and `caption` are centered by default.
+  So is a `th`, but only where the alignment around it is the initial one (`start`), as HTML's user-agent style sheet specifies: in a table or a row that the book aligns, a header cell has that alignment.
   Once a rule declares a first-line indent, the stack resolves it to an amount, and descendants inherit that amount.
+  A `table` does not inherit it, by HTML's default (`text-indent: initial`), so nothing in a table has the indent of the text around the table.
   The line height is a multiple of the font size (given as a plain number, an em or a percentage) or a length.
 - **White space** (`white-space`) is inherited.
   `pre`, `listing`, `plaintext` and `xmp` keep their white space as written until the book declares otherwise.
@@ -80,7 +83,8 @@ It decides which elements' text goes into which paragraph, and the space between
   The stack does not read a border's color, the left and right borders, or a line drawn as a box's background.
 - **Page breaks.**
   The stack reports a break before or after an element as such.
-  "avoid" after an element becomes "keep with the next element", and "avoid" inside it becomes "keep together".
+  "avoid" before an element becomes "keep with what precedes it", "avoid" after it "keep with the next element", and "avoid" inside it "keep together".
+  `DocumentBlocks` works out which blocks that keeps on one page ([A document's blocks](document-blocks.md)).
 - **A first letter** (`p::first-letter`).
   The stack reports the text style of that letter, computed from its element's text style, and whether the rule floats it, which is how a book specifies a drop cap.
 - **Quotations** (`q`).
@@ -117,7 +121,6 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 - a margin or padding of the page;
 - `inherit` on a property that is not inherited;
 - a language that there was no room to keep;
-- "no page break before this element", which nothing implements;
 - mathematics or a ruby annotation;
 - `white-space: nowrap`, whose lines still wrap.
 
@@ -183,6 +186,7 @@ The heading's size is 1,500 thousandths of the reader's text size because it is 
 The font family class is the book's at every level, inherited from the `body`.
 The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
+`C break-before`, `C break-after`, `C keep-with-previous`, `C keep-with-next` and `C keep-together` are where a page may break.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
 `C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
 `C transform: uppercase` names the case that an element's letters are written in, and so do `lowercase` and `capitalize`.
@@ -199,19 +203,18 @@ C after: close-quote
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 
 ```
-styles 102c8947 elements=8 lines=62 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
+styles d122330c elements=8 lines=62 table_bytes=334 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 not_shown=0 nowraps_wrapped=0
 ```
 
 `tools/check-books.py --css-report` totals what the stack reports over the first documents of each book in a folder.
 Over `corpus/`:
 
 ```
-Computed element styles, in the 141 documents that the script compared: 15299 elements, with 80393 lines of computed values:
+Computed element styles, in the 141 documents that the script compared: 15299 elements, with 80745 lines of computed values:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
   left out:    408  in    7 books  white-space nowrap
   left out:    140  in   14 books  page margin or padding
   left out:     72  in    1 books  mathematics or ruby annotation
-  left out:      2  in    2 books  break-before avoid
 ```
 
 **Tests.**

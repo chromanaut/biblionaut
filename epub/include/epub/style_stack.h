@@ -49,7 +49,9 @@
 //     line-through accumulate through the elements that contain a piece of
 //     text. `vertical-align` on an inline element raises or lowers its
 //     text: `super`, `top`, `text-top` or a positive length raise it, and
-//     `sub`, `bottom`, `text-bottom` or a negative length lower it.
+//     `sub`, `bottom`, `text-bottom` or a negative length lower it. Any
+//     other value, `baseline` among them, leaves the text where the text
+//     around the element stands, raised, lowered or neither.
 //     `position: relative` then moves the text a step up or down, as its
 //     `top` (or, where `top` is `auto`, its `bottom`) says: text moved up
 //     is raised, unless it was lowered, which brings it back to the
@@ -236,10 +238,11 @@ struct ElementStyle {
   std::uint8_t borders = 0;
   std::uint8_t bordersFromBook = 0;
   StyleFloat floated = StyleFloat::kNone;
-  bool breakBefore = false;   // A page ends before it.
-  bool breakAfter = false;    // A page ends after it.
-  bool keepWithNext = false;  // No page ends between it and what follows.
-  bool keepTogether = false;  // No page ends inside it.
+  bool breakBefore = false;       // A page ends before it.
+  bool breakAfter = false;        // A page ends after it.
+  bool keepWithPrevious = false;  // No page ends between it and what precedes it.
+  bool keepWithNext = false;      // No page ends between it and what follows.
+  bool keepTogether = false;      // No page ends inside it.
   bool keepWithNextFromBook = false;
 
   // The text style of its first letter, as a rule declares it
@@ -261,13 +264,12 @@ struct ElementStyle {
 
 // What a StyleStack counts because it did not apply it as written.
 enum class StyleLeftOut : std::uint8_t {
-  kTooDeep,           // An element nested deeper than there is memory for: it gets what the deepest stored one passes.
-  kPageMargin,        // A margin or a padding of `html` or `body`.
-  kInheritOfOwn,      // `inherit` for a property that is an element's own.
-  kLanguage,          // A language tag that there was no room to keep, or that is longer than a tag may be.
-  kBreakAvoidBefore,  // "No page may end before this": nothing implements that.
-  kNotShown,          // Mathematics, or a ruby annotation: `display: none` by its element type, with all inside it.
-  kNowrap,            // `white-space: nowrap`: its lines still wrap, as they do with `normal`.
+  kTooDeep,       // An element nested deeper than there is memory for: it gets what the deepest stored one passes.
+  kPageMargin,    // A margin or a padding of `html` or `body`.
+  kInheritOfOwn,  // `inherit` for a property that is an element's own.
+  kLanguage,      // A language tag that there was no room to keep, or that is longer than a tag may be.
+  kNotShown,      // Mathematics, or a ruby annotation: `display: none` by its element type, with all inside it.
+  kNowrap,        // `white-space: nowrap`: its lines still wrap, as they do with `normal`.
 };
 
 inline constexpr std::size_t kStyleLeftOutKinds = std::size_t{std::to_underlying(StyleLeftOut::kNowrap)} + 1;

@@ -261,7 +261,7 @@ class Chapter:
                 links = [thing for thing in block["things"] if thing[0] in ("a", "/a")]
                 merged = dict(after, source=block["source"], ids=block["ids"] + inside + after["ids"],
                               things=links + after["things"], tags=[0] * len(links) + after["tags"],
-                              carried=picture)
+                              carried=picture, picture_kept=block["fact"]["keep_before"])
                 self.pictures_carried += 1
                 at += 1
                 put(merged)
@@ -915,14 +915,21 @@ class Chapter:
     def head(self, block: dict, dropped: int, alone: bool = False) -> str:
         """The line a block begins with: its kind, a heading's level, where it began, and its style's fields. A block
         that is not the first of its element (`rest`) has none of what only the first has: the space before it, the
-        page break before it, its marker and its indent."""
+        page break before it, its marker and its indent. It is kept with the one before it only where the element is
+        kept together. A paragraph that takes the picture before it as its drop cap stands where the picture stood, so
+        it is kept with the block before the picture where the picture was."""
         fact = block["fact"]
         container = fact["container"]
         rest = block.get("rest", False)
         fields = []
         breaking = (1 if fact["breaks"] else 0) | (16 if fact["floated"] else 0) | (32 if fact["note"] else 0) | \
             (64 if fact["centred"] else 0) | (min(dropped, 3) << 8)
-        own = keep_from_book = False
+        with_previous, previous_from_book = block.get("picture_kept", fact["keep_before"])
+        if rest:
+            with_previous = fact["together"]
+        breaking |= (2048 if with_previous else 0) | (4 if fact["together"] else 0)
+        own = with_previous and not previous_from_book
+        keep_from_book = False
         if container is not None:
             came = container.came
             lines, size = came["lines"], came["text"]
@@ -941,11 +948,10 @@ class Chapter:
                 fields.append("line=0,0,0,0*")
             if lines.indent is not None and not rest:
                 fields.append(f"indent={numbers(lines.indent)}{star(lines.indent_from_book)}")
-            breaking |= (2 if came["keep"] else 0) | (4 if came["keep_together"] else 0) | \
-                (8 if lines.spaces_as_written else 0)
+            breaking |= (2 if came["keep"] else 0) | (8 if lines.spaces_as_written else 0)
             keep_from_book = came["keep_from_book"]
             # The bits count as the book's unless one of them comes from the element itself.
-            own = (came["keep"] and not keep_from_book) or lines.spaces_as_written
+            own = own or (came["keep"] and not keep_from_book) or lines.spaces_as_written
             if fact["kind"] == "rule":
                 # A rule that the book shows as a line; a line for which the book set no border is the `hr`'s own.
                 (top, top_book), (bottom, bottom_book) = came["borders"]["top"], came["borders"]["bottom"]

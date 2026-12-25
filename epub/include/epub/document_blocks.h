@@ -82,8 +82,25 @@
 //     margins on either side of it. It adds the height that the book gave an
 //     empty element the same way. The record of the block below the space
 //     carries all of it, and no record carries a space below a block.
+//   - A block element with a width in percent and `auto` for both side margins
+//     is a column in the middle of the page, and the block elements inside it
+//     stand in that column: DocumentBlocks adds what is left beside the column,
+//     half to each side, to the sides of their blocks. It does not do so for a
+//     width in any other unit, for a table, or for anything inside a table. The
+//     record of a block directly inside the centered element has the width
+//     instead.
 //   - DocumentBlocks records a page break after a block as a page break before
 //     the block that follows.
+//   - A block's record says that it is kept with the block before it where CSS
+//     allows no page to end between the two: where an element that is kept
+//     with what follows it (`break-after: avoid`, or a heading) closed between
+//     them, where one that is kept with what precedes it (`break-before:
+//     avoid`) opened between them and has the block as its first, and where
+//     both are inside one element that is kept together (`break-inside:
+//     avoid`). The record of a block directly inside an element that is kept
+//     with what follows it says so itself, and then the next block's record
+//     does not repeat it. A block inside an element that is kept together is
+//     kept together too.
 //   - A block that begins inside a table cell (a `td` or a `th` that is a block
 //     element) records where the cell is. It records which table of the
 //     document the cell is in, counted from 0 in the order the tables open; its
@@ -197,7 +214,9 @@ struct BlockRecord {
   bool spaceBeforeFromBook = false;
 
   // Where a page may break, and the rest.
-  bool breakBefore = false;   // A page ends before it.
+  bool breakBefore = false;       // A page ends before it.
+  bool keepWithPrevious = false;  // No page ends between it and the block before, whose keepWithNext is false.
+  bool keepWithPreviousFromBook = false;
   bool keepWithNext = false;  // No page ends between it and what follows.
   bool keepWithNextFromBook = false;
   bool keepTogether = false;  // No page ends inside it.
@@ -282,8 +301,8 @@ struct BlockChange {
 //
 // One call does the work of the StyleStack's call for the element, reads each
 // byte of a text at most once, and where a block begins, looks once at each
-// kept open element. Nothing in a document or a sheet can make it do more than
-// MostWorkFor() returns.
+// kept open element, and once more at one of them. Nothing in a document or a
+// sheet can make it do more than MostWorkFor() returns.
 class DocumentBlocks final {
  public:
   // The memory for one open element: the StyleStack's part, and this class's.
@@ -362,11 +381,12 @@ class DocumentBlocks final {
   // what the StyleStack counts, each of these is one piece of work: an
   // attribute read for whether its element is a note, an attribute read for a
   // list's first number or an item's own number, a byte of text read, an open
-  // element examined where a block begins, and an open table or one of its
+  // element examined where a block begins, one of them examined again for
+  // whether the block before is inside it too, and an open table or one of its
   // columns examined.
   static constexpr std::uint32_t MostWorkFor(std::size_t attributes, std::size_t textBytes,
                                              std::size_t levels) noexcept {
-    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + (2 * attributes) + textBytes + levels +
+    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + (2 * attributes) + textBytes + levels + 1 +
                                       (2 * kMostTableColumns) + kMostOpenTables);
   }
   // The work the last call did.
@@ -447,8 +467,20 @@ class DocumentBlocks final {
   bool belowFromBook_ = false;
   bool zeroFromBook_ = false;  // A zero margin among them is the book's.
   bool breakPending_ = false;  // A page is to end before the next block.
+  // Whether a block has begun in the document. Whether an element that is kept
+  // with what follows it has closed since the last one began, and whether the
+  // book, not the element's type, says that of one that has.
+  bool anyBegun_ = false;
+  bool keepPending_ = false;
+  bool keepPendingFromBook_ = false;
 
   static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+  // How many of the open elements, from the outermost, the last block to begin
+  // is inside.
+  std::size_t begun_ = 0;
+  // The outermost open element that is kept with what precedes it and in which
+  // no block has begun.
+  std::size_t keepAt_ = kNone;
   // How many elements were open when a hidden element opened.
   std::size_t hiddenFrom_ = kNone;
   // How many elements were open when the outermost open drawing opened; and

@@ -65,7 +65,7 @@ UNDERLINED = {"ins", "u"}
 STRUCK = {"del", "s", "strike"}
 VERBATIM = {"listing", "plaintext", "pre", "xmp"}
 MONO = {"code", "kbd", "samp", "tt"} | VERBATIM
-CENTRED = {"caption", "center", "th"}
+CENTRED = {"caption", "center"}
 ALIGN_IS_NOT_OF_LINES = {"caption", "hr", "table"}
 BULLETED = {"dir", "menu", "ul"}
 NUMBERED = {"ol"}
@@ -300,13 +300,11 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
         text.set_bit(said["text-decoration"], True, True)
     where = said.get("vertical-align")
     if in_line and where is not None:
-        found = amount(where)
-        if found:
-            raised, lowered = found[0] > 0, found[0] < 0
-        elif where == "inherit":
+        shift = (amount(where) or (0, ""))[0]
+        raised = shift > 0 or where in ("super", "top", "text-top")
+        lowered = shift < 0 or where in ("sub", "bottom", "text-bottom")
+        if raised == lowered:  # Neither: on the baseline of the text around it, wherever that stands.
             raised, lowered = "raised" in outside.bits, "lowered" in outside.bits
-        else:
-            raised, lowered = where in ("super", "top", "text-top"), where in ("sub", "bottom", "text-bottom")
         text.set_bit("raised", raised, True)
         text.set_bit("lowered", lowered, True)
     # `position: relative` moves the text a step: `top` down, or where it is `auto`, `bottom` up. A percentage, and
@@ -452,7 +450,7 @@ class Styles:
         self.languages: list[str] = []
         self.root_size = 1000
         self.left_out = {"styles_too_deep": 0, "page_margins": 0, "inherits_of_own": 0, "languages_left_out": 0,
-                         "breaks_avoided_before": 0, "not_shown": 0, "nowraps_wrapped": 0}
+                         "not_shown": 0, "nowraps_wrapped": 0}
         for element in root:
             self.go(element, [], 0, False)
         if language is not None:
@@ -583,7 +581,7 @@ class Styles:
 
         # How a block's lines are laid out.
         now.align, now.align_from_book = outside.align, outside.align_from_book
-        if name in CENTRED:
+        if name in CENTRED or (name == "th" and outside.align in ("unset", "start")):
             now.align, now.align_from_book = "center", False
         if not in_line and name not in ALIGN_IS_NOT_OF_LINES and \
                 css.lower(attributes.get("align", "")) in ("left", "right", "center", "justify"):
@@ -596,6 +594,8 @@ class Styles:
             out.append(f"C align: {now.align}{book(now.align_from_book)}")
 
         now.indent, now.indent_from_book = outside.indent, outside.indent_from_book
+        if name == "table" and said.get("text-indent") != "inherit":
+            now.indent, now.indent_from_book = None, False
         if "text-indent" in said:
             asked = said["text-indent"]
             if amount(asked):
@@ -740,8 +740,6 @@ class Styles:
         before, after = said.get("break-before"), said.get("break-after")
         if before == "always":
             out.append("C break-before")
-        elif before == "avoid":
-            self.left_out["breaks_avoided_before"] += 1
         elif before == "inherit":
             self.left_out["inherits_of_own"] += 1
         if after == "inherit":
@@ -750,6 +748,8 @@ class Styles:
             if after == "always":
                 out.append("C break-after")
             keep, keep_from_book = after == "avoid", True
+        if before == "avoid":
+            out.append("C keep-with-previous")
         if keep or keep_from_book:
             out.append(("C keep-with-next" if keep else "C keep-with-next: no") + book(keep_from_book))
         if said.get("break-inside") == "avoid":
@@ -786,7 +786,8 @@ class Styles:
             out.extend(letter.lines("F", self.languages))
         element.came = {"display": display, "text": text, "lines": now, "space": space, "from_book": from_book,
                         "auto": is_auto, "sizes": sizes, "floated": said.get("float") in ("left", "right"),
-                        "break_before": before == "always", "break_after": after == "always", "keep": keep,
+                        "break_before": before == "always", "break_after": after == "always",
+                        "keep_before": before == "avoid", "keep": keep,
                         "keep_from_book": keep_from_book, "keep_together": said.get("break-inside") == "avoid",
                         "letter": letter, "letter_floated": floated, "borders": borders,
                         "before": generates["before"], "after": generates["after"], "no_quotes": now.no_quotes}

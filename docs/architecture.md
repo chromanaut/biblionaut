@@ -137,6 +137,7 @@ The T5's panel controller hands each refresh to its refresh task this way (`hw/t
 The panel drivers of the X4, the X3 and the Eegoread A4 pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
+The driver of the X4's controller also waits for each refresh to begin, and gives up a refresh that never does (`BusyWatch::AwaitBegin()`).
 The handler that claims the end also wakes the loop, which continues with the panel at once instead of at the end of its pause.
 The three drivers' handlers call one function for this (`hw/esp32/busy_end.h`), so none can leave out a step that another takes.
 

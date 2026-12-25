@@ -422,6 +422,35 @@ TEST(BookViewer, StartsThePanelAgainAtThePressAfterItFailsAndShowsThePageThatWas
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
 }
 
+TEST(BookViewer, StartsThePanelAgainAtThePressAfterARefreshThatNeverBegan) {
+  Fixture reference;
+  reference.Book("book", {LongChapter(), LongChapter()});
+  reference.Start();
+  reference.Settle();
+  reference.Go(Button::kDown);
+
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  // The viewer has written the page after ahead, so the press asks for its
+  // refresh at once, and the controller does not begin it.
+  fixture.display.beginsNoRefresh = true;
+  const std::uint64_t pressed = fixture.clock.now;
+  fixture.Go(Button::kDown);
+  EXPECT_LT(fixture.clock.now - pressed, bn::hw::kLongestBusyUs);
+  EXPECT_TRUE(fixture.Said("book: the panel failed: the next press starts it again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.display.Count(Op::kStop), 1U);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+
+  fixture.display.beginsNoRefresh = false;
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), reference.Where());
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
+}
+
 TEST(BookViewer, StartsThePanelAgainAtOnceForAPressMadeWhileARefreshNeverEnded) {
   Fixture reference;
   reference.Book("book", {LongChapter(), LongChapter()});

@@ -282,8 +282,14 @@ For a fast refresh, which needs only the new-image plane, the panel continues wr
 A half or full refresh needs the picture in both planes, so the panel stops writing it ahead and writes it again in full.
 The simulated panel keeps its planes the way its device's controller does, so the tests catch a mistake here.
 
-A controller can stop answering: its BUSY line never reports the end of a refresh, or it rejects a write.
+A controller can stop answering: it never begins a refresh, its BUSY line never reports the end of one, or it rejects a write.
 `PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than any driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
+On the X4 and the Metalio E-Ink 4, the driver also checks that the controller begins each refresh, each gray pass and each switch-off.
+A controller that works raises BUSY as it begins the command: an X4 does so within 2 ms at each step of its set-up.
+One that has no power, or is asleep, never raises it.
+If BUSY has not risen after 20 ms, the driver reports that the operation did not start, and `PlanePanel` fails at once.
+Nothing but the start of BUSY counts for this check, so it never rejects a refresh for being slow.
+The driver's test (`tests/unit/hw/ssd1677_test.cpp`) runs the driver on the desktop against a simulated controller, with stand-ins for the part of ESP-IDF that the driver calls (`tests/support/esp_idf/`).
 On the X3 and the Eegoread A4, the driver sends some commands after the refresh has started.
 If it cannot send one of them, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
 `PlanePanel` also treats a rejected sleep command as a failure.

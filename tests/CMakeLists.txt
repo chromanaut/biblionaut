@@ -268,6 +268,13 @@ bn_add_unit_test(thread_tests
   LIBS bn_hw
   LABELS threads)
 target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
+# The SSD1677's driver calls ESP-IDF. Its test compiles it with stand-ins for
+# ESP-IDF's headers, against a simulated controller. No firmware is built with
+# MSVC, so the driver need not compile with it.
+if(NOT MSVC)
+  target_sources(hw_tests PRIVATE unit/hw/ssd1677_test.cpp ${PROJECT_SOURCE_DIR}/hw/parts/ssd1677.cpp)
+  target_include_directories(hw_tests SYSTEM PRIVATE support/esp_idf)
+endif()
 
 # Keep the failure local to one viewer and out of firmware builds.
 target_compile_definitions(bn_reader PUBLIC BN_TEST_PAGE_RESTORE)

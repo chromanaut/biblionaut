@@ -27,9 +27,9 @@
 //
 // It serves one task and one interrupt handler, which on a chip with two
 // cores can run at the same moment, one on each core. The panels of the X4,
-// the X3 and the Eegoread A4 use it (x4/display.cpp, x3/display.cpp,
-// eegoreada4/display.cpp). Its tests race the two on two threads, under a
-// build with ThreadSanitizer (docs/checks.md).
+// the Metalio E-Ink 4, the X3 and the Eegoread A4 use it (parts/ssd1677.cpp,
+// x3/display.cpp, eegoreada4/display.cpp). Its tests race the two on two
+// threads, under a build with ThreadSanitizer (docs/checks.md).
 
 namespace bn::hw {
 
@@ -69,6 +69,31 @@ class BusyWatch {
     spell_ = spell;
     // Store this last: the handler reads the spell only after it sees this.
     state_.store(State::kExpecting, std::memory_order_release);
+  }
+
+  // For the task, once it has sent the command that begins the announced
+  // spell: waits for the spell to begin, and returns whether it did. A
+  // controller that does not act on the command never raises BUSY, so no end
+  // ever comes. `busy` returns whether BUSY shows the controller at work, and
+  // `delayUs` waits for the number of microseconds it is given. The spell has
+  // begun once BUSY shows it, or once the handler has taken its end: a spell
+  // can be over before a task that was kept from running looks. The look ends
+  // as soon as the spell has begun. After `mostUs` it gives the spell up, and
+  // nothing is expected any more. BUSY must have shown the controller idle
+  // before the command.
+  template <typename Busy, typename DelayUs>
+  bool AwaitBegin(std::uint32_t mostUs, Busy busy, DelayUs delayUs) noexcept {
+    constexpr std::uint32_t kLookEveryUs = 5;
+    std::uint32_t waited = 0;
+    while (!busy() && Now() == State::kExpecting) {
+      if (waited >= mostUs) {
+        // The handler may take the end even now. The spell then did begin.
+        return !StopExpecting();
+      }
+      delayUs(kLookEveryUs);
+      waited += kLookEveryUs;
+    }
+    return true;
   }
 
   // For the task: stops waiting for the spell's end, unless the handler has

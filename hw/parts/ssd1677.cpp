@@ -96,6 +96,15 @@ constexpr bool BorderChanges(const Ssd1677Panel& panel) noexcept {
 // If the panel has not reported back after this long, it never will.
 constexpr std::int64_t kMaxBusyUs = std::int64_t{kLongestBusyUs};
 
+// The longest that the driver waits for BUSY to rise after the command that
+// starts an activation. BUSY rises as the controller begins the first of the
+// steps, whichever they are, so this limit does not depend on how long a
+// refresh takes: a slow waveform, as on a cold panel, begins as soon as a fast
+// one. An X4 raises BUSY within 2 ms at every step of its set-up, which counts
+// them (SetUp()). Only a controller that does not act on the command costs the
+// whole wait, so the limit is far longer than BUSY needs.
+constexpr std::uint32_t kMostBeginUs = 20'000;
+
 // A pin's bit in a mask of pins. The pins are not constants here, so the
 // conversion cannot be checked as the code is compiled; a board states only
 // pins that exist.
@@ -349,14 +358,7 @@ bool Ssd1677::StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept 
     // that waveform.
     sent = sent && Command(kCmdBorderWaveform, panel_.border);
   }
-  sent = sent && Command(kCmdUpdateControl2, static_cast<std::uint8_t>(steps));
-  if (sent) {
-    ExpectBusy(span, powerOff ? 1 : 0);
-    sent = Command(kCmdActivate);
-    if (!sent) {
-      StopExpecting();
-    }
-  }
+  sent = sent && Command(kCmdUpdateControl2, static_cast<std::uint8_t>(steps)) && Activate(span, powerOff ? 1 : 0);
   spi_device_release_bus(device_);
   if (sent) {
     analogOn_ = !powerOff;
@@ -392,15 +394,8 @@ bool Ssd1677::StartWaveformRefresh(const Ssd1677Waveform& waveform, bool compare
   if (spi_device_acquire_bus(device_, portMAX_DELAY) != ESP_OK) {
     return false;
   }
-  bool sent = SendWaveform(waveform) && Command(kCmdUpdateControl1, compare ? kUseBothPlanes : kIgnoreOldPlane) &&
-              Command(kCmdUpdateControl2, static_cast<std::uint8_t>(steps));
-  if (sent) {
-    ExpectBusy(span, powerOff ? 1 : 0);
-    sent = Command(kCmdActivate);
-    if (!sent) {
-      StopExpecting();
-    }
-  }
+  const bool sent = SendWaveform(waveform) && Command(kCmdUpdateControl1, compare ? kUseBothPlanes : kIgnoreOldPlane) &&
+                    Command(kCmdUpdateControl2, static_cast<std::uint8_t>(steps)) && Activate(span, powerOff ? 1 : 0);
   spi_device_release_bus(device_);
   if (sent) {
     analogOn_ = !powerOff;
@@ -423,7 +418,9 @@ bool Ssd1677::SendWaveform(const Ssd1677Waveform& waveform) noexcept {
 
 bool Ssd1677::Busy() noexcept {
   // The handler is reporting an end, or an end is still expected and not
-  // overdue.
+  // overdue. The controller began every activation that is expected to end
+  // (Activate()), so if an end is overdue and BUSY is low, the controller has
+  // finished.
   if (watch_.Pending(esp_timer_get_time())) {
     return true;
   }
@@ -569,12 +566,8 @@ void Ssd1677::ReportSelf() noexcept {
 // activation with only the "off" steps set. The bus must be held.
 bool Ssd1677::SendPowerOff() noexcept {
   if (!Command(kCmdUpdateControl1, kIgnoreOldPlane) ||
-      !Command(kCmdUpdateControl2, static_cast<std::uint8_t>(kStepAnalogOff | kStepClockOff))) {
-    return false;
-  }
-  ExpectBusy(kSpanPanelPowerOff, 0);
-  if (!Command(kCmdActivate)) {
-    StopExpecting();
+      !Command(kCmdUpdateControl2, static_cast<std::uint8_t>(kStepAnalogOff | kStepClockOff)) ||
+      !Activate(kSpanPanelPowerOff, 0)) {
     return false;
   }
   analogOn_ = false;
@@ -773,6 +766,22 @@ bool Ssd1677::Receive(std::uint8_t command, std::size_t skip, std::span<std::uin
   }
   gpio_set_level(panel_.select, 1);
   return received;
+}
+
+// Starts the steps written to "update control 2", and has the interrupt record
+// `span` from now until BUSY falls. Returns false if the command could not be
+// sent, or if the controller did not go busy: a controller that has no power,
+// is asleep or is held in reset does not act on the command, and no end would
+// ever come. The bus must be held.
+bool Ssd1677::Activate(core::SpanId span, std::uint32_t argument) noexcept {
+  ExpectBusy(span, argument);
+  if (!Command(kCmdActivate)) {
+    StopExpecting();
+    return false;
+  }
+  return watch_.AwaitBegin(
+      kMostBeginUs, [this] { return gpio_get_level(panel_.busy) != 0; },
+      [](std::uint32_t us) { esp_rom_delay_us(us); });
 }
 
 // Call just before sending something that makes the controller busy: the

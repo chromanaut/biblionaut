@@ -25,4 +25,4 @@ A successful restart returns the destination and the press to the viewer and cle
 Sleep takes precedence over restarting the failed panel.
 
 The `PanelRecovery` tests check overlapping failures and the effect of a queued press.
-The `BookViewer` tests exercise the controller, a stalled refresh, imports, the menu and sleep.
+The `BookViewer` tests exercise the controller, a refresh that never begins, one that never ends, imports, the menu and sleep.

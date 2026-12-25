@@ -114,7 +114,7 @@ class FakeDisplay final : public hw::PlaneController {
   }
 
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override {
-    if (!started || busy) {
+    if (!started || busy || beginsNoRefresh) {
       ++refused;
       return false;
     }
@@ -151,7 +151,7 @@ class FakeDisplay final : public hw::PlaneController {
   // Records the call in `calls`, and the planes as they were at the call in
   // `newAtGray` and `oldAtGray`.
   [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override {
-    if (levels != 4 || !started || busy) {
+    if (levels != 4 || !started || busy || beginsNoRefresh) {
       ++refused;
       return false;
     }
@@ -253,6 +253,8 @@ class FakeDisplay final : public hw::PlaneController {
   bool failed = false;
   bool failSleep = false;
   bool failWrites = false;
+  // The controller acts on no command to refresh, and its driver reports that.
+  bool beginsNoRefresh = false;
   bool readable = true;  // ReadRows() works.
   int reads = 0;         // Bands read back.
   int refused = 0;

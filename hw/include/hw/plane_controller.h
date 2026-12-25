@@ -168,7 +168,8 @@ class PlaneController {
                                       std::span<std::uint8_t> rows) noexcept = 0;
 
   // Starts a refresh and returns at once; Busy() reports when it is over.
-  // Returns false, starting nothing, if the panel is not started or is busy.
+  // Returns false, starting nothing, if the panel is not started or is busy,
+  // or if the driver finds that the controller did not begin the refresh.
   [[nodiscard]] virtual bool StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept = 0;
 
   // Starts the gray pass, on a panel that shows grays, and returns at once;
@@ -182,7 +183,7 @@ class PlaneController {
   // not mark as it is. Afterwards the planes do not hold the picture; the
   // next full or half refresh shows black and white again, from what is
   // written for it. Returns false, and starts nothing, on a panel that shows
-  // no grays, or if the panel is not started or is busy.
+  // no grays, or in the cases where StartRefresh() does.
   [[nodiscard]] virtual bool StartGrayRefresh(AfterRefresh after) noexcept {
     static_cast<void>(after);
     return false;
@@ -200,7 +201,8 @@ class PlaneController {
   // the planes keep what they hold. On a panel that swaps them, they go back
   // to the roles they had before the voltages came on, so the old-image plane
   // may need to be written again (see the top of this file). Returns false if
-  // the panel is not started or is busy.
+  // the panel is not started or is busy, or if the driver finds that the
+  // controller did not begin to switch them off.
   [[nodiscard]] virtual bool PowerOff() noexcept = 0;
 
   // Puts the panel into its lowest-power state. The image stays on it, but

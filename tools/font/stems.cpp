@@ -5,7 +5,8 @@
 #include <cstddef>
 #include <cstdlib>
 #include <limits>
-#include <vector>
+
+#include "font/glyph_buffer.h"
 
 namespace bn::font_tool {
 
@@ -167,7 +168,7 @@ struct Area {
 // and odd, so that the line never passes through a point.
 struct Crossings {
   std::int32_t y = 0;
-  std::vector<std::int32_t>* found = nullptr;
+  GlyphBuffer<std::int32_t>* found = nullptr;
 
   [[nodiscard]] bool Below(Point32 point) const { return 2 * point.y < y; }
 
@@ -184,7 +185,7 @@ struct Crossings {
     const std::int64_t num = std::int64_t{y - ay} * (b.x - a.x);
     const std::int32_t along = num > -kNarrow && num < kNarrow ? Nearest(static_cast<std::int32_t>(num), by - ay)
                                                                : static_cast<std::int32_t>(NearestWide(num, by - ay));
-    found->push_back(a.x + along);
+    found->Append(a.x + along);
   }
   // A point that a curve is cut at is a weighted mean of its control points,
   // rounded, so it lies no higher than the highest of them and no lower than
@@ -220,7 +221,7 @@ struct Crossings {
 // runs of lines between points on the outline, each no more than kAcross
 // wide, all going the same direction. Each edge records the direction of the
 // outline along it.
-void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, std::vector<StemWork::Edge>& edges) {
+void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, GlyphBuffer<StemWork::Edge>& edges) {
   const std::size_t count = contour.size();
   if (count < 2) {
     return;
@@ -254,7 +255,7 @@ void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, std::v
   StemWork::Edge run;
   const auto close = [&]() {
     if (inRun && run.top - run.bottom >= longest) {
-      edges.push_back(run);
+      edges.Append(run);
     }
     inRun = false;
   };
@@ -345,10 +346,13 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
   const std::int32_t em = 64 * std::int32_t{size};
   const std::int32_t longest = em / 6;
   const std::int32_t widest = em / 6;
-  std::vector<StemWork::Edge>& edges = work.edges;
-  edges.clear();
+  work.edges.Clear();
   ForEachContour(outline, contourEnds,
-                 [&](std::span<const OutlinePoint> contour) { EdgesOf(contour, longest, edges); });
+                 [&](std::span<const OutlinePoint> contour) { EdgesOf(contour, longest, work.edges); });
+  if (work.edges.Overflowed()) {
+    return {.overflowed = true};
+  }
+  const auto edges = work.edges.Items();
   // A glyph with no straight vertical edge has no stem, and stays as it is:
   // most round and slanted letters end here.
   if (edges.empty()) {
@@ -363,17 +367,19 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
   }
   const bool clockwise = area.twice < 0;
 
-  std::vector<std::int32_t>& crossings = work.crossings;
-  std::vector<StemWork::Stem>& stems = work.stems;
-  stems.clear();
+  work.stems.Clear();
   for (const StemWork::Edge& edge : edges) {
     const bool inkRight = edge.up == clockwise;
     std::int32_t width = std::numeric_limits<std::int32_t>::max();
     for (const std::int32_t eighths : kHeightsInEighths) {
       const std::int32_t y = (2 * edge.bottom) + Nearest(2 * (edge.top - edge.bottom) * eighths, 8);
-      crossings.clear();
-      const Crossings line{.y = y % 2 == 0 ? y + 1 : y, .found = &crossings};
+      work.crossings.Clear();
+      const Crossings line{.y = y % 2 == 0 ? y + 1 : y, .found = &work.crossings};
       ForEachContour(outline, contourEnds, [&](std::span<const OutlinePoint> contour) { Walk(contour, line); });
+      if (work.crossings.Overflowed()) {
+        return {.overflowed = true};
+      }
+      const auto crossings = work.crossings.Items();
       std::sort(crossings.begin(), crossings.end());
       // The edge's own crossing, and the next one on the side of its ink.
       const auto own = std::min_element(crossings.begin(), crossings.end(), [&](std::int32_t a, std::int32_t b) {
@@ -392,22 +398,30 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
       continue;
     }
     const std::int32_t left = inkRight ? edge.x : edge.x - width;
-    stems.push_back({.left = left, .right = left + width, .move = 0});
+    work.stems.Append({.left = left, .right = left + width, .move = 0});
   }
+  if (work.stems.Overflowed()) {
+    return {.overflowed = true};
+  }
+  const auto stems = work.stems.Items();
   if (stems.empty()) {
     return lined;
   }
   std::sort(stems.begin(), stems.end(),
             [](const StemWork::Stem& a, const StemWork::Stem& b) { return a.left < b.left; });
-  std::vector<StemWork::Stem>& merged = work.merged;
-  merged.clear();
+  work.merged.Clear();
   for (const StemWork::Stem& stem : stems) {
+    const auto merged = work.merged.Items();
     if (!merged.empty() && stem.left <= merged.back().right) {
       merged.back().right = std::max(merged.back().right, stem.right);
     } else {
-      merged.push_back(stem);
+      work.merged.Append(stem);
+      if (work.merged.Overflowed()) {
+        return {.overflowed = true};
+      }
     }
   }
+  const auto merged = work.merged.Items();
   // Move the first stem to a pixel boundary, and each later stem to the
   // whole number of pixels from the first that is nearest its distance from
   // it, rounding halves to the left. The space between two stems of a letter
@@ -443,9 +457,11 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     }
   }
 
-  std::vector<std::int32_t>& moves = work.moves;
-  moves.clear();
-  moves.reserve(points.size());
+  if (!work.moves.Resize(points.size())) {
+    return {.overflowed = true};
+  }
+  const auto moves = work.moves.Items();
+  std::size_t at = 0;
   for (const OutlinePoint& point : points) {
     const std::int32_t x = point.x;
     std::int32_t move = merged.front().move;
@@ -465,7 +481,7 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
         }
       }
     }
-    moves.push_back(move);
+    moves[at++] = move;
   }
 
   // The picture may reach no further past the advance width, or before the

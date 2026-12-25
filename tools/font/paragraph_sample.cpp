@@ -10,21 +10,43 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <span>
 #include <vector>
 
 #include "core/endian.h"
+#include "core/utf8.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/kerning_table.h"
+#include "font/build.h"
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 
 namespace {
-using Checksums = std::array<std::uint32_t, bn::font_tool::kTrialPages>;
+namespace font = bn::font_tool;
+using Checksums = std::array<std::uint32_t, font::kDefaultPages>;
 
-bool Check(const bn::draw::FacePlan& plan, bool full, Checksums& sums) {
+font::Built Fallback(const char* path) {
+  font::Preset preset;
+  preset.ok = true;
+  preset.sizes = {31};
+  preset.faces.push_back({.role = bn::draw::FaceRole::kSans, .path = path});
+  std::set<std::uint32_t> codes{'-', 'x'};
+  for (std::size_t at = 0; at < font::kMixedText.size();) {
+    const auto ch = bn::core::CharacterAt(font::kMixedText, at);
+    codes.insert(ch.codePoint);
+    at += ch.bytes;
+  }
+  for (const auto code : codes) {
+    preset.characters.emplace_back(code, code);
+  }
+  return font::BuildImage(preset);
+}
+
+bool Check(const bn::draw::FacePlan& plan, bool full, bn::draw::Face fallback, std::span<std::uint32_t> sums,
+           bool bounded) {
   FT_Library library = nullptr;
   if (FT_Init_FreeType(&library) != 0) {
     return false;
@@ -32,15 +54,19 @@ bool Check(const bn::draw::FacePlan& plan, bool full, Checksums& sums) {
   FT_Face face = nullptr;
   bool ok = FT_New_Memory_Face(library, plan.Font().data(), static_cast<FT_Long>(plan.Font().size()), 0, &face) == 0;
   if (ok) {
-    bn::font_tool::ParagraphTrial trial;
+    font::ParagraphBuffers buffers;
+    font::ParagraphTrial trial;
+    if (bounded) {
+      buffers.Bind(trial);
+    }
     for (std::size_t step = 0; step < sums.size(); ++step) {
-      bn::font_tool::PageResult result;
-      const bool ready = trial.Page(face, plan, full, step, [] { return std::uint64_t{0}; }, result);
-      constexpr std::array<std::size_t, 3> kMeasured = {31, 8, 0};
-      const auto measured = full ? (step == 0 ? plan.Glyphs() : 0) : kMeasured[step];
-      if (!ready || result.measured != measured || (!full && sums[step] != result.checksum)) {
-        std::fprintf(stderr, "The %zu-glyph %s trial failed at step %zu.\n", plan.Glyphs(), full ? "full" : "paragraph",
-                     step);
+      font::PageResult result;
+      const bool ready = trial.Page(face, plan, full, fallback, step, [] { return std::uint64_t{0}; }, result);
+      const bool compare = bounded || (!full && step < font::kTrialPages);
+      if (!ready || !result.Matches(full, step) || (compare && sums[step] != result.checksum) ||
+          (step == font::kMixedStep + 1 && sums[font::kMixedStep - 1] != result.checksum)) {
+        std::fprintf(stderr, "The %zu-glyph %s trial failed at step %zu (measured %zu).\n", plan.Glyphs(),
+                     full ? "full" : "paragraph", step, result.measured);
         ok = false;
         break;
       }
@@ -57,13 +83,18 @@ int main(int argc, char** argv) {
   if (argc != 3) {
     return 1;
   }
-  namespace font = bn::font_tool;
   namespace draw = bn::draw;
   std::ifstream input(argv[1], std::ios::binary);
   const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
   constexpr std::array<font::CodePoints, 6> kSmall = {
       {{' ', '!'}, {',', '.'}, {'0', '9'}, {'A', 'P'}, {'V', 'V'}, {'a', 'z'}}};
   std::array<std::vector<std::uint8_t>, 2> images;
+  const auto built = Fallback(argv[1]);
+  draw::FontImage fallback;
+  if (!built.ok || fallback.Open(built.image) != draw::FontStatus::kOk) {
+    std::fprintf(stderr, "Cannot build the fallback face: %s\n", built.error.c_str());
+    return 1;
+  }
   Checksums sums{};
   for (std::size_t i = 0; i < images.size(); ++i) {
     const auto ranges = i == 0 ? std::span<const font::CodePoints>(kSmall)
@@ -79,8 +110,12 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "Invalid face plan for %s.\n", argv[1]);
       return 1;
     }
-    if ((i == 0 && !Check(plan, true, sums)) || !Check(plan, false, sums)) {
-      return 1;
+    const auto expected = std::span(sums).first(i == 0 ? font::kTrialPages : font::kDefaultPages);
+    for (const bool bounded : {false, true}) {
+      if ((i == 0 && !Check(plan, true, fallback.FaceAt(0), expected, bounded)) ||
+          !Check(plan, false, fallback.FaceAt(0), expected, bounded)) {
+        return 1;
+      }
     }
   }
 
@@ -98,7 +133,8 @@ int main(int argc, char** argv) {
   for (const auto& image : images) {
     write(image);
   }
-  std::array<std::uint8_t, sizeof(std::uint32_t) * bn::font_tool::kTrialPages> checks{};
+  write(built.image);
+  std::array<std::uint8_t, sizeof(std::uint32_t) * font::kDefaultPages> checks{};
   for (std::size_t i = 0; i < sums.size(); ++i) {
     bn::core::StoreLe32(checks, 4 * i, sums[i]);
   }

@@ -616,6 +616,14 @@ The output buffer has its own limit because the sizes of the kerning table and t
 These bounds cover selection and layout.
 FreeType, the working memory for aligning a glyph's stems, drawing and the picture store use separate memory.
 
+The [X4 paragraph check](render-check.md#the-x4-paragraph-check) also bounds the memory for a single glyph.
+The builder normally grows the arrays in `GlyphWork` and `Picture` as needed.
+Calling `GlyphBuffer::Bind()` supplies fixed storage for one array, which must remain available until the last use of that buffer.
+If the points or stem arrays fill up, alignment stops before moving any point.
+`MeasureGlyph()` and `DrawGlyph()` report `kTooLarge` if the outline exceeds these limits.
+`DrawGlyph()` also reports `kTooLarge` if the packed pixels do not fit.
+Discard the failed glyph before reusing the buffers.
+
 If `PrepareParagraph()` returns `kLimit`, finish using all local glyph indices before retrying with `SizeMetrics::Coverage::kReplace` as the fourth argument.
 This selects just the new paragraph and can change every local index.
 The mapped trial keeps FreeType open and reuses the measurements of any entries shared at the same size, by their indices in the plan.

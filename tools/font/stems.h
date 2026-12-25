@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
+
+#include "font/glyph_buffer.h"
 
 // Aligns a glyph's vertical stems with the pixel grid before the glyph is
 // rasterized.
@@ -99,8 +100,9 @@ inline constexpr std::int32_t kMostSideMove = 127;
 inline constexpr std::int32_t kMostStemCoordinate = 1048576;
 
 struct StemsLinedUp {
-  std::size_t stems = 0;  // Stems aligned, with stems that overlap horizontally counted once.
-  bool moved = false;     // Whether any point was moved.
+  bool overflowed = false;  // Caller storage ran out before any point moved.
+  std::size_t stems = 0;    // Stems aligned, with stems that overlap horizontally counted once.
+  bool moved = false;       // Whether any point was moved.
   // How far the points left of the first stem moved horizontally, and those
   // right of the last, in 64ths of a pixel: 0 where there are no stems.
   std::int8_t left = 0;
@@ -122,11 +124,11 @@ struct StemWork {
     std::int32_t right = 0;
     std::int32_t move = 0;
   };
-  std::vector<Edge> edges;
-  std::vector<std::int32_t> crossings;
-  std::vector<Stem> stems;
-  std::vector<Stem> merged;
-  std::vector<std::int32_t> moves;
+  GlyphBuffer<Edge> edges;
+  GlyphBuffer<std::int32_t> crossings;
+  GlyphBuffer<Stem> stems;
+  GlyphBuffer<Stem> merged;
+  GlyphBuffer<std::int32_t> moves;
 };
 
 // Moves the x coordinates of the points of an outline at `size` pixels per

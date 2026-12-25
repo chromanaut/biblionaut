@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "font/glyph_buffer.h"
 #include "font/stems.h"
 
 // Draws one glyph of a font file as a fonts image holds it: FreeType's light
@@ -31,7 +32,7 @@ struct Picture {
   std::uint8_t height = 0;
   std::int8_t left = 0;
   std::int8_t top = 0;
-  std::vector<std::uint8_t> bytes;  // Two bits for each pixel, as draw/font.h packs them.
+  GlyphBuffer<std::uint8_t> bytes;  // Two bits for each pixel, as draw/font.h packs them.
   bool stemsLinedUp = false;        // Whether its outline had stems, aligned with the pixel grid (font/stems.h).
   std::int8_t leftMoved = 0;        // How far that moved its sides, in 64ths of a pixel.
   std::int8_t rightMoved = 0;
@@ -42,7 +43,7 @@ enum class DrawStatus : std::uint8_t {
   kNotLoaded,    // FreeType could not load the glyph.
   kNotRendered,  // FreeType could not render it.
   kNotGray,      // FreeType did not render it in grays, as for a bitmap font.
-  kTooLarge,     // The picture does not fit a glyph's record at this size.
+  kTooLarge,     // The picture or the working data exceeds its limit.
 };
 
 // How long the steps of drawing took, added up over the glyphs drawn with
@@ -67,7 +68,7 @@ struct DrawTimes {
 struct GlyphWork {
   // Storage retained across glyphs for the outline and stem alignment.
   std::size_t Bytes() const noexcept;
-  std::vector<OutlinePoint> points;
+  GlyphBuffer<OutlinePoint> points;
   StemWork stems;
 };
 
@@ -116,6 +117,7 @@ class GlyphBatch {
  private:
   struct Kept {
     bool loaded = false;
+    bool tooLarge = false;  // The outline or its stems exceed the working memory.
     bool outline = false;
     bool fixedWidth = false;
     bool stemsLinedUp = false;

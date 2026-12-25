@@ -113,13 +113,20 @@ class ReaderWorkspace final {
   WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
   [[nodiscard]] bool PrepareDecoder() noexcept;
   WorkspaceRegion& Primary() noexcept { return first_; }
+  // Layout and the painter, or an import's buffers.
   WorkspaceRegion& Secondary() noexcept { return second_; }
+  // The buffers that a page's pictures are read and made with, while the workspace
+  // is for pages. They have a region of their own because the viewer frees them
+  // while the layout stays, and a region reuses its space only once all of it is
+  // free.
+  WorkspaceRegion& PictureBuffers() noexcept { return pictureBuffers_; }
   WorkspaceRegion& Check() noexcept { return check_; }
   WorkspaceRegion& Paths() noexcept { return paths_; }
 
  private:
   bool Empty() const noexcept {
-    return scratch_.Empty() && first_.Empty() && second_.Empty() && check_.Empty() && paths_.Empty();
+    return scratch_.Empty() && first_.Empty() && second_.Empty() && pictureBuffers_.Empty() && check_.Empty() &&
+           paths_.Empty();
   }
 
   std::unique_ptr<std::byte[]> primary_;
@@ -130,6 +137,7 @@ class ReaderWorkspace final {
   WorkspaceRegion scratch_;
   WorkspaceRegion first_;
   WorkspaceRegion second_;
+  WorkspaceRegion pictureBuffers_;
   WorkspaceRegion check_;
   WorkspaceRegion paths_;
 };

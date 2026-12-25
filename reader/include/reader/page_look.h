@@ -27,6 +27,12 @@ struct PageLook {
   static constexpr std::uint8_t kHintLineInk = 2;
   // And of the rest of a row's bar, whose first part is black.
   static constexpr std::uint8_t kBarRestInk = 1;
+  // And of the line around a row's picture, or around its room until it is ready.
+  static constexpr std::uint8_t kFrameInk = 1;
+  // A row's room for a picture is as tall as the row's content. These are its
+  // width and its height in parts, the proportions of most books' covers.
+  static constexpr std::int32_t kPictureWide = 2;
+  static constexpr std::int32_t kPictureHigh = 3;
 
   // The styles of a page's text: how the title, a row's text and an option in
   // force look.
@@ -83,6 +89,8 @@ struct PageLook {
   // The bar under a row's text: the space from the text to it, and its height.
   std::int32_t aboveBar;
   std::int32_t barHeight;
+  // The space from the picture at a row's start to its text.
+  std::int32_t besidePicture;
 
   // A slider: the space from the row's text to the knob, the knob's height and
   // half its width, and how thick the track is before the knob.

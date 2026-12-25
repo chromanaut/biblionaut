@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "reader/actions.h"
+#include "reader/row_picture.h"
 
 // A menu: nested lists of what a screen offers, navigated with the actions
 // (reader/actions.h). It is the same for every screen and knows nothing
@@ -83,6 +84,8 @@ struct MenuText {
   // How much of the row's bar is black, where MenuItem::bar is set. It has no bar
   // where that is not known, and is as high as with one.
   std::optional<std::uint8_t> percent = std::nullopt;
+  // A picture before the row's text, which does not make the row higher.
+  std::optional<RowPicture> picture = std::nullopt;
 };
 
 // The heading over an item's row, which begins a group of the list's items.

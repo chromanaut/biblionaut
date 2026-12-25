@@ -268,6 +268,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // there is no more.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
+  // Whether the picture that it is at comes from the EPUB, because the cache does
+  // not have it, or has a damaged copy.
+  bool AtEpub() const noexcept { return makingOn_ && making_ != Making::kRecord && making_ != Making::kOwnRows; }
 
   // For picture `index`: its number in the book, what happened to it, why
   // it is not shown if it is not, whether it was made just now (and not

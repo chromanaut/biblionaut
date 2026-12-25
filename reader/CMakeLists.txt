@@ -26,6 +26,7 @@ add_library(bn_reader STATIC
   src/contents_places.cpp
   src/controls.cpp
   src/controls_viewer.cpp
+  src/cover_search.cpp
   src/desk.cpp
   src/device_settings.cpp
   src/displayed_page.cpp
@@ -37,6 +38,7 @@ add_library(bn_reader STATIC
   src/import_memory.cpp
   src/import_ahead_chooser.cpp
   src/log_line.cpp
+  src/library_cover.cpp
   src/library_index.cpp
   src/library_screen.cpp
   src/title_reader.cpp

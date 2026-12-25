@@ -1,5 +1,5 @@
 screen menu-books --device x3 --margin 24 --size 34
-image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 260, checksum db5a6981
+image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 259, checksum ee66cbbb
 text 24 41 112 sans bold 30 |Books
 area 0 64 528 67 ink 3
 text 25 100 127 sans bold 22 |Continue
@@ -8,12 +8,17 @@ area 0 124 528 126 ink 3
 area 0 124 528 127 ink 3
 area 0 124 3 253 ink 3
 area 525 124 528 253 ink 3
-text 23 156 440 sans bold 22 |Alice's Adventures in Wonderland
-text 22 192 132 sans italic 22 |An Author
+area 24 144 91 146 ink 1
+area 24 144 26 233 ink 1
+area 24 144 91 233 own
+area 89 144 91 233 ink 1
+text 105 156 444 sans bold 22 |Alice's Adventures in Won…
+text 104 192 214 sans italic 22 |An Author
 text 460 192 504 sans regular 22 |42%
-text 25 222 330 sans italic 22 |Chapter VII. A Mad Tea-Party
-area 24 234 200 239 ink 3
-area 200 234 445 239 ink 1
+text 107 222 412 sans italic 22 |Chapter VII. A Mad Tea-Party
+area 24 231 91 233 ink 1
+area 106 234 248 239 ink 3
+area 248 234 445 239 ink 1
 area 0 250 528 253 ink 3
 area 0 251 528 253 ink 1
 text 23 286 140 sans bold 22 |All books

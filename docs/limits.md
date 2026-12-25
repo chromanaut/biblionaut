@@ -217,7 +217,7 @@ Each distinct picture and size also takes a place in the cache on the card.
 **The viewer does not show these at all**, whatever their size:
 
 - a drawing written in a chapter as an `svg` element, or a chapter that is an SVG file; the importer keeps only the pictures inside a drawing ([A document's blocks](document-blocks.md));
-- a cover that is an SVG file, on the sleep screen ([Page pictures](page-pictures.md));
+- a cover that is an SVG file, on the sleep screen or in the library ([Page pictures](page-pictures.md));
 - an interlaced PNG or GIF;
 - a JPEG in CMYK, with 12 bits a sample, or with arithmetic coding ([Pictures](pictures.md)).
 

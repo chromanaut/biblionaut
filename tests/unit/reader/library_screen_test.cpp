@@ -3,17 +3,24 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "bundle_builder.h"
+#include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/input.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
+#include "epub/bundle.h"
+#include "picture_books.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
@@ -22,8 +29,11 @@
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
 #include "reader/menu.h"
+#include "reader/page_memory.h"
+#include "reader/page_pictures.h"
 #include "reader/part_spots.h"
 #include "reader/reading_order.h"
+#include "reader/row_picture.h"
 #include "test_books.h"
 #include "viewer_fixture.h"
 
@@ -35,6 +45,8 @@ using bn::reader::BookProgress;
 using bn::reader::BookShelf;
 using bn::reader::LibraryScreen;
 using bn::reader::ListedBook;
+using bn::reader::RowPicture;
+using bn::reader::RowPictureSize;
 
 struct Library {
   Library() {
@@ -520,6 +532,332 @@ TEST(LibraryScreen, TakesAPressAndSleepBeforeItReadsMoreTitles) {
                                      [](const auto& read) { return read.path.starts_with("/books/"); }));
     EXPECT_EQ(library.device.storage.OpenCount(), 0);
   }
+}
+
+// A card of forty books with titles, and the open book, whose EPUB has a cover
+// `width` by `height`. Each read of an EPUB takes `readUs`.
+struct CoverLibrary : TitledLibrary {
+  explicit CoverLibrary(std::uint64_t readUs, bool cover = true, std::uint32_t width = 200, std::uint32_t height = 300)
+      : TitledLibrary(0) {
+    const std::vector<bn::test::PictureFile> files = {
+        {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(width, height), .cover = cover}};
+    const std::vector<bn::test::BookChapter> chapters = {
+        {.imported = true, .blocks = {bn::test::BookParagraph("text")}}};
+    EXPECT_TRUE(bn::test::PutPictureBook(device.storage, kOpen, "/open.bundle", files, chapters));
+    EXPECT_EQ(file.Open(device.storage, "/open.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
+    EXPECT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
+    pictures.Book(bundle, kOpen);
+    static_cast<void>(shelf.BeginOpen("Zuleika.epub"));
+    device.storage.onRead = [this, readUs](const auto& read) {
+      if (read.path.starts_with("/books/")) {
+        device.clock.now += readUs;
+        if (opened.empty() || opened.back() != read.path) {
+          opened.push_back(read.path);
+        }
+      }
+    };
+  }
+  // Comes to the library from the open book, as the shell does.
+  void Visit() { Visit(pictures); }
+  void Visit(bn::reader::PagePictures& with) {
+    opened.clear();
+    screen.Index().SetOpen({.name = "Zuleika.epub",
+                            .epub = {.bytes = bundle.Book().epubBytes},
+                            .row = {.known = true, .title = "Zuleika Dobson", .author = "Max Beerbohm"}});
+    screen.Cover().Forget();
+    screen.Cover().Use(bundle, with, bytes);
+    screen.Enter(true, 8, false, true);
+  }
+  // Runs turns, each refresh of the panel done at once, until the library has
+  // begun `count` refreshes.
+  void UntilRefreshes(std::size_t count) {
+    for (int turn = 0; turn < 10'000 && device.display.Count(bn::test::FakeDisplay::Op::kRefresh) < count; ++turn) {
+      device.display.busy = false;
+      screen.Tick();
+    }
+    EXPECT_EQ(device.display.Count(bn::test::FakeDisplay::Op::kRefresh), count);
+  }
+  // The picture in the first row as it was last drawn.
+  std::optional<RowPicture> Shown() const { return screen.List().Source().MenuTextAt(0, 0).picture; }
+
+  static constexpr const char* kOpen = "/books/Zuleika.epub";
+  std::array<std::uint8_t, 4096> buffer{};
+  bn::core::BlockFile file{buffer};
+  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
+  bn::epub::Bundle bundle{bundlePage};
+  bn::reader::PagePictures pictures{device.storage, device.clock, "/cache", 4, 240};
+  std::array<std::uint8_t, bn::reader::PageMemory::kLetterBytes> bytes{};
+  std::vector<std::string> opened;  // The EPUBs read, one after another.
+};
+
+constexpr std::optional<RowPicture> kFrame = RowPicture{};
+
+TEST(LibraryScreen, ShowsAFrameUntilTheOpenBooksCoverIsMadeAndDrawsThePageOnceMore) {
+  using Op = bn::test::FakeDisplay::Op;
+  CoverLibrary library(30'000);
+  auto& display = library.device.display;
+  library.Visit();
+  library.UntilRefreshes(1);
+  EXPECT_EQ(library.Shown(), kFrame);
+  const auto row = library.screen.Spots().parts.rows[0];
+  EXPECT_FALSE(library.device.Said("library: made the cover"));
+  const auto black = [&display] {
+    std::size_t pixels = 0;
+    for (const std::uint8_t byte : display.shown) {
+      pixels += static_cast<std::size_t>(8 - std::popcount(byte));
+    }
+    return pixels;
+  };
+  const std::size_t withoutCover = black();
+  library.UntilRefreshes(2);
+  const RowPictureSize size = library.screen.Cover().Size();
+  ASSERT_FALSE(size.Empty());
+  EXPECT_GT(black(), withoutCover + (std::size_t{size.width} * size.height / 8))
+      << "the panel shows the cover's pixels";
+  EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
+  EXPECT_EQ(library.screen.Spots().parts.rows[0].bottom, row.bottom) << "the row stays as it was";
+  library.Settle();
+  EXPECT_TRUE(library.device.Said("library: made the cover, " + std::to_string(size.width) + " by " +
+                                  std::to_string(size.height) + ", in "));
+  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
+  EXPECT_FALSE(library.screen.Index().SaveDue());
+
+  // The next visit finds it on the card. The frame comes first again, because the
+  // panel showed something else in the cover's place.
+  library.Visit();
+  library.UntilRefreshes(3);
+  EXPECT_EQ(library.Shown(), kFrame);
+  library.Settle();
+  EXPECT_EQ(display.Count(Op::kRefresh), 4U);
+  EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
+  EXPECT_TRUE(library.device.Said("library: found the cover, "));
+  EXPECT_TRUE(library.opened.empty()) << library.opened.front();
+}
+
+TEST(LibraryScreen, MakesTheCoverAfterThePagesTitlesAndBeforeThoseOfTheOtherBooks) {
+  CoverLibrary library(100);
+  library.Visit();
+  library.Settle();
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  ASSERT_GT(rows, 1U);
+  ASSERT_GT(library.opened.size(), rows);
+  std::vector<std::string> expected;
+  for (std::size_t at = 0; at + 1 < rows; ++at) {
+    expected.push_back("/books/" + library.names[at]);
+  }
+  expected.emplace_back(CoverLibrary::kOpen);
+  expected.push_back("/books/" + library.names[rows - 1]);
+  library.opened.resize(rows + 1);
+  EXPECT_EQ(library.opened, expected);
+}
+
+TEST(LibraryScreen, DrawsThePageBeforeItReadsACoverThatTheCardHas) {
+  CoverLibrary library(0);
+  library.Visit();
+  library.Settle();
+  bool readTheCover = false;
+  library.device.storage.onRead = [&readTheCover](const auto& read) {
+    readTheCover = readTheCover || read.path.starts_with("/cache/");
+  };
+  library.Visit();
+  library.UntilRefreshes(library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh) + 1);
+  EXPECT_EQ(library.Shown(), kFrame);
+  EXPECT_FALSE(readTheCover);
+  library.Settle();
+  EXPECT_TRUE(readTheCover);
+  EXPECT_FALSE(library.screen.Cover().Size().Empty());
+  EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = library.screen.Cover().Size()}));
+}
+
+TEST(LibraryScreen, DrawsTheFrameBeforeTheCoverWhereverThePanelShowedSomethingElse) {
+  CoverLibrary library(0);
+  const auto refreshes = [&library] { return library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh); };
+  library.Visit();
+  library.Settle();
+  const RowPicture cover{.at = 0, .size = library.screen.Cover().Size()};
+  ASSERT_FALSE(cover.size.Empty());
+  ASSERT_EQ(library.Shown(), cover);
+
+  // Over the rows of another page.
+  library.Press(Button::kRight);
+  library.Settle();
+  std::size_t before = refreshes();
+  library.Press(Button::kLeft);
+  library.UntilRefreshes(before + 1);
+  EXPECT_EQ(library.Shown(), kFrame);
+  library.Settle();
+  EXPECT_EQ(library.Shown(), cover);
+  EXPECT_EQ(refreshes(), before + 2);
+
+  // A press that comes before the second drawing brings the cover itself.
+  library.Press(Button::kRight);
+  library.Settle();
+  before = refreshes();
+  library.Press(Button::kLeft);
+  library.UntilRefreshes(before + 1);
+  ASSERT_EQ(library.Shown(), kFrame);
+  library.Press(Button::kDown);
+  library.UntilRefreshes(before + 2);
+  EXPECT_EQ(library.Shown(), cover);
+  library.Settle();
+  EXPECT_EQ(refreshes(), before + 2);
+
+  // The mark moves on a page that has the cover, which stays.
+  library.Press(Button::kUp);
+  library.UntilRefreshes(before + 3);
+  EXPECT_EQ(library.Shown(), cover);
+  library.Settle();
+  EXPECT_EQ(refreshes(), before + 3);
+
+  // A panel that starts again.
+  library.device.display.failWrites = true;
+  library.Press(Button::kDown);
+  for (int turn = 0; turn < 1000 && !library.device.Said("library: the panel failed"); ++turn) {
+    library.device.display.busy = false;
+    library.screen.Tick();
+  }
+  ASSERT_TRUE(library.device.Said("library: the panel failed"));
+  library.device.display.failWrites = false;
+  before = refreshes();
+  library.Press(Button::kDown);
+  library.UntilRefreshes(before + 1);
+  EXPECT_EQ(library.Shown(), kFrame);
+  library.Settle();
+  EXPECT_EQ(library.Shown(), cover);
+}
+
+TEST(LibraryScreen, DrawsThePageBeforeItMakesACoverThatTheCacheHasLost) {
+  using Op = bn::test::FakeDisplay::Op;
+  for (const bool newTitle : {false, true}) {
+    SCOPED_TRACE(newTitle);
+    CoverLibrary library(30'000);
+    library.Visit();
+    library.Settle();
+    const RowPictureSize size = library.screen.Cover().Size();
+    ASSERT_FALSE(size.Empty());
+    // Page pictures have taken the cover's place, and the device has started again.
+    std::erase_if(library.device.storage.entries, [](const auto& entry) { return entry.first.starts_with("/cache/"); });
+    bn::reader::PagePictures fresh(library.device.storage, library.device.clock, "/cache", 4, 240);
+    fresh.Book(library.bundle, CoverLibrary::kOpen);
+    if (newTitle) {
+      library.device.storage.Put("/books/Emma.epub", bn::test::EpubNamed("Another Emma", "Its Author"));
+    }
+    library.Visit(fresh);
+    library.UntilRefreshes(library.device.display.Count(Op::kRefresh) + 1);
+    EXPECT_EQ(library.Shown(), kFrame);
+    EXPECT_TRUE(std::ranges::find(library.opened, CoverLibrary::kOpen) == library.opened.end());
+    library.Settle();
+    EXPECT_EQ(library.opened.front(), newTitle ? "/books/Emma.epub" : CoverLibrary::kOpen);
+    EXPECT_EQ(library.Rows()[1], newTitle ? "Another Emma" : "The Emma.epub");
+    EXPECT_TRUE(library.screen.Cover().Made());
+    EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
+  }
+}
+
+TEST(LibraryScreen, DrawsTheFrameFirstWhereTheCoverIsReadyBeforeThePanelIs) {
+  CoverLibrary library(0);
+  library.Visit();
+  library.Settle();
+  std::size_t before = library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh);
+  // The panel still draws the menu as the library enters again.
+  library.desk.drawer.DrawBand("The menu", library.desk.panel, 8);
+  library.desk.panel.Show(bn::reader::GlyphPanel::Change::kTurn);
+  ++before;
+  for (int turn = 0; turn < 1000 && library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh) < before;
+       ++turn) {
+    static_cast<void>(library.desk.panel.Tick(library.device.clock.now + 20'000, false));
+  }
+  ASSERT_TRUE(library.device.display.busy);
+  library.Visit();
+  for (int turn = 0; turn < 1000 && library.screen.Cover().Size().Empty(); ++turn) {
+    library.screen.Tick();
+  }
+  ASSERT_FALSE(library.screen.Cover().Size().Empty());
+  ASSERT_EQ(library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh), before);
+  library.UntilRefreshes(before + 1);
+  EXPECT_EQ(library.Shown(), kFrame);
+  library.Settle();
+  EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = library.screen.Cover().Size()}));
+  EXPECT_EQ(library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh), before + 2);
+}
+
+TEST(LibraryScreen, MakesTheCoverAfterThePanelFailedAndStartedAgain) {
+  CoverLibrary library(30'000);
+  library.Visit();
+  library.UntilRefreshes(1);
+  ASSERT_EQ(library.Shown(), kFrame);
+  // The panel fails as the page is drawn again for a press.
+  library.device.display.failWrites = true;
+  library.Press(Button::kDown);
+  for (int turn = 0; turn < 1000 && !library.device.Said("library: the panel failed"); ++turn) {
+    library.device.display.busy = false;
+    library.screen.Tick();
+  }
+  ASSERT_TRUE(library.device.Said("library: the panel failed"));
+  ASSERT_FALSE(library.device.Said("library: made the cover"));
+  EXPECT_FALSE(library.screen.Cover().Working());
+  library.device.display.failWrites = false;
+  library.Press(Button::kDown);
+  library.Settle();
+  EXPECT_TRUE(library.device.Said("library: made the cover"));
+  EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = library.screen.Cover().Size()}));
+}
+
+TEST(LibraryScreen, GivesUpACoverForAPressOrSleepAndMakesItWhenItNextShowsTheRow) {
+  enum class Then : std::uint8_t { kNextPage, kMark, kChoose, kSleep };
+  for (const Then then : {Then::kNextPage, Then::kMark, Then::kChoose, Then::kSleep}) {
+    SCOPED_TRACE(int{std::to_underlying(then)});
+    CoverLibrary library(30'000);
+    library.Visit();
+    library.UntilRefreshes(1);
+    for (int turn = 0; turn < 1000 && (library.opened.empty() || library.opened.back() != CoverLibrary::kOpen);
+         ++turn) {
+      library.device.display.busy = false;
+      library.screen.Tick();
+    }
+    ASSERT_TRUE(library.screen.Cover().Working() && !library.screen.Cover().Searching());
+    if (then == Then::kSleep) {
+      library.screen.Sleep();
+    } else {
+      library.Press(then == Then::kNextPage ? Button::kRight : then == Then::kMark ? Button::kDown : Button::kConfirm);
+    }
+    library.Settle();
+    EXPECT_FALSE(library.screen.Cover().Working());
+    EXPECT_FALSE(library.pictures.Any());
+    EXPECT_EQ(library.device.storage.OpenCount(), 1) << "the bundle alone";
+    // The mark's move leaves the page as it is, so its cover goes on.
+    EXPECT_EQ(library.device.Said("library: made the cover"), then == Then::kMark);
+    EXPECT_EQ(library.screen.Resting(), then == Then::kSleep);
+    EXPECT_EQ(library.screen.Done(), then == Then::kChoose);
+    if (then == Then::kNextPage) {
+      EXPECT_TRUE(library.screen.Cover().Due());
+      library.Press(Button::kLeft);
+      library.Settle();
+      EXPECT_TRUE(library.device.Said("library: made the cover"));
+      const RowPictureSize size = library.screen.Cover().Size();
+      EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
+      // Once it is ready, turning the pages reads nothing more of it.
+      library.opened.clear();
+      library.device.storage.reads.clear();
+      library.Press(Button::kRight);
+      library.Settle();
+      library.Press(Button::kLeft);
+      library.Settle();
+      EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
+      EXPECT_FALSE(std::ranges::any_of(library.device.storage.reads,
+                                       [](const auto& read) { return read.path.starts_with("/cache/"); }));
+      EXPECT_TRUE(std::ranges::find(library.opened, CoverLibrary::kOpen) == library.opened.end());
+    }
+  }
+}
+
+TEST(LibraryScreen, LeavesNoRoomForTheCoverOfABookWithoutOne) {
+  CoverLibrary library(0, /*cover=*/false);
+  library.Visit();
+  library.Settle();
+  EXPECT_FALSE(library.Shown());
+  EXPECT_TRUE(library.device.Said("library: the open book has no cover that its row can show"));
+  EXPECT_TRUE(std::ranges::find(library.opened, CoverLibrary::kOpen) == library.opened.end());
 }
 
 TEST(LibraryScreen, KeepsNothingOfABookThatTheCardFailedToRead) {

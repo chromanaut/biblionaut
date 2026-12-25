@@ -113,6 +113,34 @@ TEST(ReaderWorkspace, CountsAndPicturesTakeTurnsWithoutGrowingTheReservation) {
   EXPECT_EQ(workspace.Bytes(), bytes);
 }
 
+TEST(ReaderWorkspace, ReusesThePicturesBuffersWhileTheLayoutStays) {
+  ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(480));
+  const auto layout = ArrayIn<std::byte>(&workspace.Secondary(), workspace.Secondary().Available());
+  ASSERT_NE(layout, nullptr);
+  for (int visit = 0; visit < 3; ++visit) {
+    const auto buffers = ArrayIn<std::byte>(&workspace.PictureBuffers(), workspace.PictureBuffers().Available());
+    ASSERT_NE(buffers, nullptr);
+    EXPECT_FALSE(ArrayIn<std::byte>(&workspace.PictureBuffers(), 1));
+    EXPECT_FALSE(workspace.SwitchTo(Use::kImport));
+  }
+}
+
+TEST(ReaderWorkspace, DividesTheSecondBlockIntoRegionsThatDoNotOverlap) {
+  for (const std::uint16_t width : {std::uint16_t{480}, std::uint16_t{528}, std::uint16_t{540}}) {
+    ReaderWorkspace workspace;
+    ASSERT_TRUE(workspace.Reserve(width));
+    const std::size_t layoutBytes = workspace.Secondary().Available();
+    const std::size_t pictureBytes = workspace.PictureBuffers().Available();
+    const auto layout = ArrayIn<std::byte>(&workspace.Secondary(), layoutBytes);
+    const auto pictures = ArrayIn<std::byte>(&workspace.PictureBuffers(), pictureBytes);
+    const auto check = ArrayIn<std::byte>(&workspace.Check(), workspace.Check().Available());
+    ASSERT_TRUE(layout && pictures && check);
+    EXPECT_EQ(layout.get() + layoutBytes, pictures.get()) << width;
+    EXPECT_EQ(pictures.get() + pictureBytes, check.get()) << width;
+  }
+}
+
 TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
   bn::test::FakeStorage storage;
   for (const auto width : std::array<std::uint16_t, 4>{480, 528, 792, 800}) {
@@ -275,6 +303,29 @@ TEST(ReaderWorkspace, DecodesPicturesAgainAfterEachImportAndRestore) {
     EXPECT_TRUE(fixture.Said("book: picture " + std::to_string(chapter + 1) + " of 200, 40x30: made from a PNG"))
         << fixture.AllLines();
     EXPECT_EQ(fixture.StateOf("book", chapter), bn::epub::ChapterState::kWhole);
+    EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
+  }
+}
+
+TEST(ReaderWorkspace, ShowsPicturesAgainAfterEachVisitToTheLibrary) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(3, 200));
+  fixture.Start();
+  fixture.Settle();
+  // An import returns all of the pages' memory, so every chapter is imported
+  // before the first visit.
+  fixture.Go(bn::core::Button::kRight);
+  fixture.Go(bn::core::Button::kRight);
+  ASSERT_EQ(fixture.viewer->ChaptersImported(), 3U);
+  for (int visit = 0; visit < 4; ++visit) {
+    SCOPED_TRACE(visit);
+    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_NE(fixture.shell->Library(), nullptr);
+    fixture.Go(bn::core::Button::kBack);
+    ASSERT_EQ(fixture.shell->Library(), nullptr);
+    fixture.Go(visit % 2 == 0 ? bn::core::Button::kLeft : bn::core::Button::kRight);
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), 3U);
     EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();
   }
 }

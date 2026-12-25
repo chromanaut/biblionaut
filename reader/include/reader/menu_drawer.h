@@ -13,6 +13,7 @@
 #include "reader/menu.h"
 #include "reader/page_parts.h"
 #include "reader/part_spots.h"
+#include "reader/row_picture.h"
 #include "reader/screen_text.h"
 
 namespace bn::reader {
@@ -159,6 +160,10 @@ class MenuDrawer final {
   // (Spots::room), without drawing anything: so a screen can find which page
   // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.
   MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
+  // The room for a picture in the row that Draw() draws for `item`
+  // (MenuText::picture), without drawing anything: so a screen can make the
+  // picture first.
+  RowPictureSize PictureRoom(const MenuItem& item, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
   using Hints = ButtonHints;
   // The hints of a page of controls (reader/controls.h). The minus is U+2212.

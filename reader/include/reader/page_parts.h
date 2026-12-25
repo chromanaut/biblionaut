@@ -11,6 +11,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/page_look.h"
 #include "reader/part_spots.h"
+#include "reader/row_picture.h"
 #include "reader/screen_text.h"
 
 // The parts that the reader's own pages are made of: tabs, a title bar, a
@@ -55,8 +56,9 @@ struct PageTitle {
 
 // A row of a page: its label, with a second and a third line under it where it
 // has them; its value at the right; how many levels it is nested under other
-// rows; a bar under its text; and a control, whose track is below all of that
-// where it is a slider. A row in force has its label in bold.
+// rows; a bar under its text; a picture before its text; and a control, whose
+// track is below all of that where it is a slider. A row in force has its label in
+// bold.
 struct PageRow {
   // The most levels that a row is indented by.
   static constexpr std::size_t kMostIndent = 5;
@@ -77,6 +79,9 @@ struct PageRow {
   // read of a book. It has none where that is not known.
   bool bar = false;
   std::optional<std::uint8_t> percent = std::nullopt;
+  // The row's picture, in the middle of the room for one (PicturePlaces). It does
+  // not make the row higher.
+  std::optional<RowPicture> picture = std::nullopt;
 
   // The row's control where that is a slider, or null.
   const Control* Slider() const noexcept {
@@ -155,6 +160,21 @@ struct BarPlaces {
 
   GlyphPanel::Area filled;
   GlyphPanel::Area rest;
+};
+
+// Where the picture at the start of a row goes, in the room for one whose top
+// left corner is at `left` and `top`, and where the row's text then begins.
+struct PicturePlaces {
+  PicturePlaces(const PageLook& look, const PageRow& row, std::int32_t left, std::int32_t top) noexcept;
+
+  // How large the room is, which does not depend on the row's text or on whether
+  // it has a picture: so a picture can be made for the row before it is drawn.
+  static RowPictureSize RoomIn(const PageLook& look, const PageRow& row) noexcept;
+
+  GlyphPanel::Area room;
+  // The picture, in the middle of the room, or all of the room until it is ready.
+  GlyphPanel::Area picture;
+  std::int32_t textLeft;
 };
 
 // Where the pieces of a slider go, in the room `across` the page and with its

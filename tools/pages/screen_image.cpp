@@ -31,6 +31,7 @@
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/part_spots.h"
+#include "reader/row_picture.h"
 #include "reader/screen_text.h"
 #include "reader/sleep_drawer.h"
 
@@ -140,6 +141,8 @@ struct Drawing {
   ImageDesk& desk;
   MenuDrawer& drawer;
   std::vector<TapArea>& taps;
+  // The bytes of the screen's own pictures, which it still needs after it is drawn.
+  std::vector<std::uint8_t>& own;
 };
 
 // Lists in `taps` what `does`, a function of a place on the page, returns for
@@ -259,6 +262,22 @@ void DrawText(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
+// A cover `size` large, as a glyph's picture holds one: a dark title and a gray
+// square on white, so that only the outline around it shows where it ends.
+std::vector<std::uint8_t> PlainCover(reader::RowPictureSize size) {
+  std::vector<std::uint8_t> bytes(draw::PictureBytes(size.width, size.height));
+  for (std::size_t y = 0; y < size.height; ++y) {
+    for (std::size_t x = 0; x < size.width; ++x) {
+      const bool across = x >= size.width / 4U && x < size.width - (size.width / 4U);
+      const std::size_t eighth = (y * 8) / size.height;
+      const unsigned ink = !across ? 0U : eighth == 1 ? 3U : eighth >= 3 && eighth < 6 ? 2U : 0U;
+      const std::size_t pixel = (y * size.width) + x;
+      bytes[pixel / 4] = static_cast<std::uint8_t>(bytes[pixel / 4] | (ink << (6 - ((pixel % 4) * 2))));
+    }
+  }
+  return bytes;
+}
+
 // The first page of the library, with a book open.
 void DrawBooks(const Drawing& drawing) {
   std::vector<reader::ListedBook> books;
@@ -287,6 +306,13 @@ void DrawBooks(const Drawing& drawing) {
   }
   list.UseRows(0, rows);
   list.UsePart("Chapter VII. A Mad Tea-Party");
+  // Not as high as its room, as where a book is wider than most.
+  reader::RowPictureSize size =
+      drawing.drawer.PictureRoom(list.MenuItemAt(0, 0), drawing.desk.Glyphs(), drawing.source.margin);
+  size.height = static_cast<std::uint8_t>(size.height - (size.height / 8));
+  drawing.own = PlainCover(size);
+  drawing.desk.Glyphs().UseOwnPictures(drawing.own);
+  list.UseCover(reader::RowPicture{.at = 0, .size = size});
   reader::Menu menu(list);
   menu.Open(0);
   DrawList(drawing, menu,
@@ -634,7 +660,8 @@ bool DrawScreen(const std::string& name, const ScreenSource& source, const Image
       return false;
     }
     MenuDrawer drawer(source.setting, source.measure);
-    screen.draw({.source = source, .desk = desk, .drawer = drawer, .taps = taps});
+    std::vector<std::uint8_t> own;
+    screen.draw({.source = source, .desk = desk, .drawer = drawer, .taps = taps, .own = own});
     return desk.Show(image, error);
   }
   error = "there is no screen named " + name + "; the screens are";

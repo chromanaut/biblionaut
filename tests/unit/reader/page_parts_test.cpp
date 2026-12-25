@@ -17,6 +17,7 @@
 #include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/page_look.h"
+#include "reader/row_picture.h"
 #include "reader/screen_text.h"
 #include "reader/shapes.h"
 
@@ -30,6 +31,9 @@ using bn::reader::HintPlaces;
 using bn::reader::PageFoot;
 using bn::reader::PageLook;
 using bn::reader::PageRow;
+using bn::reader::PicturePlaces;
+using bn::reader::RowPicture;
+using bn::reader::RowPictureSize;
 using bn::reader::RowPlaces;
 using bn::reader::ScreenText;
 using bn::reader::SliderPlaces;
@@ -253,6 +257,40 @@ TEST(PageParts, HasABarUnderARowsTextAndASliderUnderTheBar) {
   const RowPlaces both(look, barred, 100);
   EXPECT_EQ(both.knobTop, both.barTop + look.barHeight + look.aboveKnob);
   EXPECT_EQ(both.knobTop + look.knobHeight, both.contentTop + both.contentHeight);
+}
+
+TEST(PageParts, HasRoomForAPictureAsHighAsARowsContentAndTwoThirdsAsWide) {
+  const PageLook look = LookWith(24, 30);
+  PageRow row{.label = "a", .lines = 3, .bar = true};
+  const RowPictureSize room = PicturePlaces::RoomIn(look, row);
+  EXPECT_EQ(room.height, RowPlaces(look, row, 0).contentHeight);
+  EXPECT_EQ(room.width, room.height * 2 / 3);
+  // A picture makes no row higher, and the room does not depend on it.
+  row.picture = RowPicture{.at = 0, .size = {.width = 10, .height = 20}};
+  EXPECT_EQ(PicturePlaces::RoomIn(look, row), room);
+  EXPECT_EQ(RowPlaces(look, row, 0).contentHeight, room.height);
+  // Nor is a picture larger than the panel can place, in a row of large text.
+  EXPECT_EQ(PicturePlaces::RoomIn(LookWith(120, 130), row), (RowPictureSize{.width = 170, .height = 255}));
+}
+
+TEST(PageParts, PutsAPictureInTheMiddleOfItsRoomAndTheTextBesideTheRoom) {
+  const PageLook look = LookWith(24, 30);
+  PageRow row{.label = "a", .lines = 3};
+  const RowPictureSize room = PicturePlaces::RoomIn(look, row);
+  const auto same = [](const GlyphPanel::Area& a, const GlyphPanel::Area& b) {
+    return a.left == b.left && a.top == b.top && a.width == b.width && a.height == b.height;
+  };
+  row.picture = RowPicture{};
+  const PicturePlaces frame(look, row, 16, 50);
+  EXPECT_TRUE(same(frame.room, {.left = 16, .top = 50, .width = room.width, .height = room.height}));
+  EXPECT_TRUE(same(frame.picture, frame.room));
+  EXPECT_EQ(frame.textLeft, 16 + room.width + 12);
+  row.picture->size = {.width = static_cast<std::uint8_t>(room.width - 8),
+                       .height = static_cast<std::uint8_t>(room.height - 20)};
+  const PicturePlaces picture(look, row, 16, 50);
+  EXPECT_TRUE(same(picture.room, frame.room));
+  EXPECT_TRUE(same(picture.picture, {.left = 20, .top = 60, .width = room.width - 8, .height = room.height - 20}));
+  EXPECT_EQ(picture.textLeft, frame.textLeft);
 }
 
 TEST(PageParts, DividesABarAtItsPercentage) {

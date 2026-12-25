@@ -7,12 +7,16 @@
 #include <string>
 #include <vector>
 
+#include "bundle_builder.h"
 #include "core/byte_map.h"
 #include "core/input.h"
 #include "display_fakes.h"
 #include "epub/memory_budget.h"
+#include "picture_books.h"
 #include "reader/book_viewer.h"
+#include "reader/card_paths.h"
 #include "reader/screen.h"
+#include "test_books.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -221,6 +225,80 @@ TEST(Shell, TheLibraryOpensNoBookAgainWhoseEpubIsStillTheOneThatWasRead) {
   EXPECT_NE(row(1).value, "New");
   EXPECT_FALSE(
       std::ranges::any_of(fixture.storage.reads, [](const auto& read) { return read.path.starts_with("/books/"); }));
+}
+
+TEST(Shell, TheLibraryShowsTheOpenBooksCoverAndGivesTheViewerItsPicturesBack) {
+  // With and without the memory that the viewer shares with an import.
+  for (const bool shares : {false, true}) {
+    SCOPED_TRACE(shares);
+    Fixture fixture;
+    fixture.giveUpMemory = shares;
+    const std::vector<bn::test::PictureFile> files = {
+        {.name = "OEBPS/a.png", .bytes = bn::test::viewer::LevelsPng(40, 30)},
+        {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
+    const std::vector<bn::test::BookChapter> chapters(
+        3, {.imported = true, .blocks = {bn::test::BookPictureBlock(0, 40, 30)}});
+    ASSERT_TRUE(
+        bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
+    fixture.Start();
+    fixture.Settle();
+    for (int visit = 0; visit < 4; ++visit) {
+      SCOPED_TRACE(visit);
+      ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      const auto* library = fixture.shell->Library();
+      ASSERT_NE(library, nullptr);
+      const auto size = library->Cover().Size();
+      ASSERT_FALSE(size.Empty()) << fixture.AllLines();
+      EXPECT_EQ(library->Cover().Made(), visit == 0);
+      const auto picture = library->List().Source().MenuTextAt(0, 0).picture;
+      if (!picture) {
+        FAIL() << "the row shows the cover";
+      }
+      EXPECT_EQ(picture->size, size);
+      fixture.Go(Button::kBack);
+      ASSERT_EQ(fixture.shell->Library(), nullptr);
+      fixture.Go(visit % 2 == 0 ? Button::kRight : Button::kLeft);
+      EXPECT_GE(bn::test::viewer::PictureTop(fixture, kMargin, 40, 30), 0) << fixture.AllLines();
+    }
+    EXPECT_EQ(fixture.LinesThatBegin("library: made the cover").size(), 1U);
+    EXPECT_EQ(fixture.LinesThatBegin("library: found the cover").size(), 3U);
+  }
+}
+
+TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  const std::vector<bn::test::PictureFile> files = {
+      {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
+  const std::vector<bn::test::BookChapter> chapters = {Short(1)};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/a.epub", Fixture::BundleOf("a"), files, chapters));
+  // One new book on the first page, and another after it.
+  fixture.storage.Put("/books/b.epub", bn::test::EpubNamed("The Second", "Its Author"));
+  fixture.storage.Put("/books/c.epub", bn::test::EpubNamed("The Third", "Its Author"));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  const auto check = [&fixture](const std::string& title) {
+    const auto row = [&fixture](std::size_t at) { return fixture.shell->Library()->List().Source().MenuTextAt(0, at); };
+    EXPECT_TRUE(fixture.shell->Library()->Cover().Made());
+    EXPECT_FALSE(fixture.shell->Library()->Cover().Size().Empty()) << fixture.AllLines();
+    EXPECT_TRUE(row(0).picture.has_value());
+    EXPECT_EQ(row(1).label, title) << fixture.AllLines();
+    EXPECT_EQ(fixture.AllLines().find("no memory"), std::string::npos) << fixture.AllLines();
+  };
+  check("The Second");
+
+  // The library knows the cover's size now, but the cache has lost the cover, and
+  // another file has taken the second book's place.
+  fixture.Stop();
+  std::erase_if(fixture.storage.entries,
+                [](const auto& entry) { return entry.first.starts_with(bn::reader::kPictureCacheFolder); });
+  fixture.storage.Put("/books/b.epub", bn::test::EpubNamed("Another Second", "Its Author"));
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  check("Another Second");
 }
 
 TEST(Shell, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWrite) {

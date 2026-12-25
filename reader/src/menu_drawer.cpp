@@ -49,6 +49,14 @@ std::int32_t RowsBottom(const PageLook& look, const MenuDrawer::Frame& frame) no
   return frame.hints ? HintPlaces(look).top : look.height;
 }
 
+// The row of an item, without its text.
+PageRow RowOf(const MenuItem& item) noexcept {
+  return {.label = {},
+          .bold = item.kind == MenuItem::Kind::kOption && item.current,
+          .lines = 1 + (item.second ? 1 : 0) + (item.third ? 1 : 0),
+          .bar = item.bar};
+}
+
 // The room that a list's rows have on a page.
 MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
   const std::int32_t top = RowsTop(look, frame);
@@ -127,23 +135,26 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
           spots.parts);
     }
     const MenuText text = source.MenuTextAt(list, index);
-    top = parts.PlaceRow({.label = text.label,
-                          .second = item.second ? std::string_view(text.second) : std::string_view{},
-                          .third = item.third ? std::string_view(text.third) : std::string_view{},
-                          .value = text.value,
-                          .indent = text.indent,
-                          .bold = item.kind == MenuItem::Kind::kOption && item.current,
-                          .lines = 1 + (item.second ? 1 : 0) + (item.third ? 1 : 0),
-                          .secondItalic = text.secondItalic,
-                          .bar = item.bar,
-                          .percent = text.percent},
-                         top, frame.mark && index == menu.Mark(), false, spots.parts);
+    PageRow row = RowOf(item);
+    row.label = text.label;
+    row.second = item.second ? std::string_view(text.second) : std::string_view{};
+    row.third = item.third ? std::string_view(text.third) : std::string_view{};
+    row.value = text.value;
+    row.indent = text.indent;
+    row.secondItalic = text.secondItalic;
+    row.percent = text.percent;
+    row.picture = text.picture;
+    top = parts.PlaceRow(row, top, frame.mark && index == menu.Mark(), false, spots.parts);
   }
   return spots;
 }
 
 MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept {
   return RoomOn(PageLook(panel, text_, margin), frame);
+}
+
+RowPictureSize MenuDrawer::PictureRoom(const MenuItem& item, GlyphPanel& panel, std::uint16_t margin) noexcept {
+  return PicturePlaces::RoomIn(PageLook(panel, text_, margin), RowOf(item));
 }
 
 PartSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,

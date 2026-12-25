@@ -24,6 +24,7 @@
 #include "reader/menu.h"
 #include "reader/page_parts.h"
 #include "reader/part_spots.h"
+#include "reader/row_picture.h"
 #include "reader/screen_text.h"
 
 namespace {
@@ -39,6 +40,8 @@ using bn::reader::MenuText;
 using bn::reader::PartSpots;
 using Frame = MenuDrawer::Frame;
 using Placed = bn::reader::GlyphPanel::Placed;
+using bn::reader::RowPicture;
+using bn::reader::RowPictureSize;
 
 // A clock that advances a little each time it is read.
 class SteppingClock final : public bn::core::Clock {
@@ -432,6 +435,65 @@ TEST(MenuDrawer, KeepsTheHeightOfARowWhoseThirdLineAndPercentageAreNotKnown) {
   EXPECT_EQ(fixture.TextBetween(97, 98).size(), 6U);
   for (std::int32_t y = Fixture::kRowsTop + 9; y < spots.parts.rows[0].bottom - 9; ++y) {
     EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft, y, 1) || fixture.InkAlong(Fixture::kLeft, y, 1, 1)) << y;
+  }
+}
+
+TEST(MenuDrawer, DrawsAPictureOrItsEmptyFrameBeforeTheTextOfARow) {
+  // The room is as high as three lines and the bar with the space above it, and
+  // the text begins half a line after it.
+  constexpr std::int32_t kTop = Fixture::kRowsTop + 9;
+  constexpr RowPictureSize kRoom{.width = 53, .height = 80};
+  constexpr std::int32_t kText = Fixture::kLeft + kRoom.width + 12;
+  constexpr RowPictureSize kPicture{.width = 53, .height = 60};
+  Fixture fixture;
+  const std::vector<std::uint8_t> own(16 + bn::draw::PictureBytes(kPicture.width, kPicture.height), 0xFF);
+  for (const bool ready : {false, true}) {
+    SCOPED_TRACE(ready);
+    const RowPictureSize shown = ready ? kPicture : RowPictureSize{};
+    const std::int32_t top = ready ? kTop + 10 : kTop;
+    const std::int32_t bottom = ready ? top + kPicture.height : kTop + kRoom.height;
+    ListSource source("Books", {{.label = "Emma",
+                                 .second = "Austen",
+                                 .third = "Volume",
+                                 .value = "25%",
+                                 .percent = 25,
+                                 .picture = RowPicture{.at = 16, .size = shown}},
+                                {.label = "Walden"}});
+    source.current = 9;
+    source.progress = 0;
+    Menu menu(source);
+    menu.Open(0);
+    EXPECT_EQ(fixture.drawer.PictureRoom(source.MenuItemAt(0, 0), fixture.panel, Fixture::kMargin), kRoom);
+    fixture.panel.UseOwnPictures(own);
+    const MenuDrawer::Spots spots = fixture.Draw(menu);
+    EXPECT_EQ(spots.parts.rows[0].bottom, Fixture::kRowsTop + Fixture::kRow + (2 * 24) + 8) << "as without one";
+    for (const std::int32_t line : {61, 85, 109}) {
+      const std::vector<Placed> text = fixture.TextBetween(line, line + 1);
+      ASSERT_FALSE(text.empty());
+      EXPECT_EQ(std::ranges::min(text, {}, &Placed::x).x, kText);
+    }
+    EXPECT_EQ(fixture.TextOf(spots.parts, 1).front().x, Fixture::kLeft);
+    // The bar begins with the text, a quarter of the 263 pixels black.
+    EXPECT_TRUE(fixture.InkAlong(kText, kTop + 76, 65));
+    EXPECT_FALSE(fixture.InkAlong(kText - 1, kTop + 76, 1));
+
+    const auto isOwn = [](const Placed& piece) { return piece.kind == Placed::Kind::kOwn; };
+    ASSERT_EQ(std::ranges::count_if(fixture.panel.Glyphs(), isOwn), ready ? 1 : 0);
+    if (ready) {
+      const Placed picture = *std::ranges::find_if(fixture.panel.Glyphs(), isOwn);
+      EXPECT_EQ(picture.x, Fixture::kLeft);
+      EXPECT_EQ(picture.y, top);
+      EXPECT_EQ(picture.width, kPicture.width);
+      EXPECT_EQ(picture.height, kPicture.height);
+    }
+    // A light line around it, just inside its edges.
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft, top, kRoom.width, 1));
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft, bottom - 1, kRoom.width, 1));
+    EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft + 5, top - 1, 1, 1) ||
+                 fixture.InkAlong(Fixture::kLeft + 5, bottom, 1, 1));
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft, top + 9, 1, 1));
+    EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft + 5, top + 9, 1, 1));
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft + kRoom.width - 1, top + 9, 1, 1));
   }
 }
 

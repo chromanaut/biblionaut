@@ -179,7 +179,7 @@ bool PagePictures::ReadingMemory() noexcept {
   if (gather_) {
     return true;
   }
-  auto* buffers = workspace_ ? &workspace_->Secondary() : nullptr;
+  auto* buffers = workspace_ ? &workspace_->PictureBuffers() : nullptr;
   kept_ = ArrayIn<std::uint8_t>(buffers, pageWidth_);
   gather_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kGatherBytes);
   if (!kept_ || !gather_) {
@@ -205,7 +205,7 @@ bool PagePictures::MakingMemory() noexcept {
     return true;
   }
   auto* region = workspace_ ? &workspace_->Primary() : nullptr;
-  auto* buffers = workspace_ ? &workspace_->Secondary() : nullptr;
+  auto* buffers = workspace_ ? &workspace_->PictureBuffers() : nullptr;
   if (workspace_ && !workspace_->PrepareDecoder()) {
     return false;
   }

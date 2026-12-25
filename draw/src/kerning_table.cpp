@@ -85,9 +85,13 @@ std::uint32_t KerningTable::GlyphChecksum(std::span<const std::uint32_t> glyphs)
 }
 
 bool KerningTable::Open(Bytes bytes, std::uint32_t font, std::span<const std::uint32_t> glyphs) noexcept {
+  return OpenWithChecksum(bytes, font, GlyphChecksum(glyphs));
+}
+
+bool KerningTable::OpenWithChecksum(Bytes bytes, std::uint32_t font, std::uint32_t glyphChecksum) noexcept {
   *this = {};
   if (bytes.size() < kHeaderBytes + 4 || core::LoadLe32(bytes, 0) != kMagic || core::LoadLe32(bytes, 4) != font ||
-      core::LoadLe32(bytes, 8) != GlyphChecksum(glyphs) ||
+      core::LoadLe32(bytes, 8) != glyphChecksum ||
       core::LoadLe32(bytes, bytes.size() - 4) != core::Crc32(bytes.first(bytes.size() - 4))) {
     return false;
   }

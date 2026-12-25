@@ -3,11 +3,13 @@
 #include <ft2build.h>  // IWYU pragma: keep (defines FT_FREETYPE_H)
 #include FT_FREETYPE_H
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
+#include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/kerning_table.h"
 #include "font/kerning.h"
@@ -28,6 +30,33 @@ struct MeasurementPlan {
   KerningIndex kerning;
   draw::KerningTable mapped;
   std::span<std::uint8_t> work;
+  draw::FacePlan face;
+
+  // Use the same full-face indices whether the host owns the tables or
+  // borrows them. The latter path leaves the vectors empty.
+  const draw::KerningTable& MappedKerning() const { return face.IsBound() ? face.Kerning() : mapped; }
+  std::size_t Glyphs() const { return face.IsBound() ? face.Glyphs() : fontGlyphs.size(); }
+  // Zero for characters outside the configured coverage.
+  std::uint32_t Index(std::uint32_t code) const {
+    if (face.IsBound()) {
+      return face.Index(code);
+    }
+    const auto at = std::ranges::lower_bound(characters, code);
+    return at == characters.end() || *at != code ? 0 : static_cast<std::uint32_t>(at - characters.begin() + 1);
+  }
+  std::uint32_t FontGlyph(std::uint32_t index) const {
+    return face.IsBound() ? face.FontGlyph(index) : fontGlyphs[index];
+  }
+  std::uint32_t Character(std::uint32_t index) const {
+    if (face.IsBound()) {
+      return face.Character(index);
+    }
+    return index == 0 || index > characters.size() ? draw::FacePlan::kUnencoded : characters[index - 1];
+  }
+  std::size_t Ligatures() const { return face.IsBound() ? face.Ligatures() : ligatures.ligatures.size(); }
+  FaceLigature LigatureAt(std::size_t index) const {
+    return face.IsBound() ? face.LigatureAt(index) : ligatures.ligatures[index];
+  }
 };
 
 enum class KerningSource : std::uint8_t { kFont, kMapped };

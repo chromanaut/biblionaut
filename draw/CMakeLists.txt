@@ -7,6 +7,7 @@
 add_library(bn_draw STATIC
   src/dither.cpp
   src/drawing_maker.cpp
+  src/face_plan.cpp
   src/fill.cpp
   src/fixed.cpp
   src/flatten.cpp

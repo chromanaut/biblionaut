@@ -517,7 +517,7 @@ Only the metrics and glyph indices of that face are for use in layout.
 It excludes the font file, FreeType, the size-independent plan, temporary working memory and the cache.
 The plan still maps the whole requested character set to font glyphs.
 `PlanBytes()` counts the bytes in that mapping, the ligature records and any kerning index the trial owns.
-It excludes the read-only image and workspace a caller supplies for mapped kerning.
+It excludes fixed-size views, read-only images and the kerning workspace supplied by the caller.
 Neither count includes unused vector capacity or allocation overhead.
 
 For each selected row the trial reads the adjustments for the selected columns and rounds them to quarters of a pixel.
@@ -570,6 +570,29 @@ Four-byte indices give each row's first pair and the end of the last row.
 Each pair holds a two-byte column number and a signed four-byte adjustment in font units, in increasing column order within each row.
 A final CRC-32 covers all preceding bytes.
 
+### Reading a complete face plan
+
+Use `SizeMetrics::PlanImage()` on a host face opened without a mapped image to prepare the character map, font glyph numbers, ligatures and kerning together.
+Call `draw::FacePlan::Bind(font, image)` once for the built-in font.
+It checks both checksums, the order of the characters, the glyph and ligature records and the embedded kerning index.
+A failed bind clears the view.
+
+Pass the bound view, a face role and a writable kerning buffer to `SizeMetrics::OpenMapped()`.
+The trial copies the view and opens FreeType without repeating the checksum scans or building the tables again.
+Keep the font and image unchanged as long as any view or open face uses them.
+Keep the buffer available while the face is open.
+The selection and buffer limits are the same as for mapped kerning.
+The face still needs memory for FreeType, paragraph selection and layout.
+Reopening at a paragraph boundary clears the selection but keeps picture keys stable because they use the original font glyph numbers.
+
+The 20-byte little-endian header holds `BNP` and version 1, the font file's CRC-32 and three four-byte counts for characters, glyphs and ligatures.
+The sorted four-byte code points start at plan index one.
+The four-byte font glyph numbers start with the missing glyph at index zero, followed by one entry per character and then any unencoded ligature outputs.
+Each ligature holds four two-byte plan indices in substitution order, with three inputs and one output.
+A zero third input denotes a two-letter ligature.
+The complete kerning image follows, including its own checksums.
+A final CRC-32 covers all preceding bytes in the plan.
+
 ### Running the comparison
 
 Run the comparison with a host build that includes `bn-font`.
@@ -584,6 +607,7 @@ They compare line breaks, letter spacing, pair adjustments, ligatures, pen posit
 The XML records the table and image sizes and the number of draws on each pass.
 For the default character set it also records the bytes in the full pair list, the index, the mapped image, the remaining plan and the sample paragraph's kerning buffer.
 The tests compare both sets of class assignments and every adjustment in the resulting tables.
+The complete plan tests report the image size, the size of the bound view and the bytes in tables the trial owns.
 The paragraph tests also record how many entries each method measures for printable ASCII and for the default character set.
 They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.
 The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.

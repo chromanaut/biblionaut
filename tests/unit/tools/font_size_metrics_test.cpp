@@ -15,7 +15,10 @@
 #include <string_view>
 #include <vector>
 
+#include "core/checksum.h"
+#include "core/endian.h"
 #include "core/nor_flash.h"
+#include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "draw/kerning_table.h"
@@ -542,6 +545,171 @@ class NotoSans {
   FT_Library library_ = nullptr;
   FT_Face face_ = nullptr;
 };
+
+TEST(SizeMetrics, MapsEveryCharacterAndLigatureInTheOriginalOrder) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  const NotoSans fontFile;
+  ASSERT_NE(fontFile.Face(), nullptr);
+  for (const auto ranges : {std::span<const font_tool::CodePoints>(kAscii),
+                            std::span<const font_tool::CodePoints>(font_tool::DefaultCharacters())}) {
+    SCOPED_TRACE(ranges.size());
+    SizeMetrics host;
+    ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, ranges));
+    const auto reference = font_tool::PlanMeasurements(fontFile.Face(), ranges);
+    const auto image = host.PlanImage();
+    draw::FacePlan plan;
+    ASSERT_TRUE(plan.Bind(bytes, image));
+    EXPECT_EQ(plan.Font().data(), bytes.data());
+    EXPECT_EQ(plan.Checksum(), core::Crc32(bytes));
+    ASSERT_EQ(plan.Glyphs(), reference.fontGlyphs.size());
+    EXPECT_EQ(plan.Index(0x10FFFF), 0U);
+    for (std::uint32_t i = 0; i < plan.Glyphs(); ++i) {
+      EXPECT_EQ(plan.FontGlyph(i), reference.fontGlyphs[i]);
+      if (i != 0 && i <= reference.characters.size()) {
+        const auto code = reference.characters[i - 1];
+        EXPECT_EQ(plan.Index(code), i);
+        EXPECT_EQ(plan.Character(i), code);
+      } else {
+        EXPECT_EQ(plan.Character(i), draw::FacePlan::kUnencoded);
+      }
+    }
+    ASSERT_EQ(plan.Ligatures(), reference.ligatures.ligatures.size());
+    ASSERT_GT(plan.Ligatures(), 0U);
+    for (std::size_t i = 0; i < plan.Ligatures(); ++i) {
+      EXPECT_EQ(plan.LigatureAt(i), reference.ligatures.ligatures[i]);
+    }
+    RecordProperty(ranges.size() == 1 ? "ascii_image_bytes" : "default_image_bytes", static_cast<int>(image.size()));
+  }
+}
+
+TEST(SizeMetrics, ChoosesACompleteMappedFaceThatFitsTheWorkspace) {
+  constexpr std::array<font_tool::CodePoints, 4> kRanges = {{{' ', ' '}, {',', '.'}, {'A', 'V'}, {'a', 'z'}}};
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kRanges));
+  const auto image = host.PlanImage();
+  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  SizeMetrics mapped;
+  {
+    draw::FacePlan plan;
+    ASSERT_TRUE(plan.Bind(bytes, image));
+    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, work));
+  }
+  ASSERT_TRUE(host.Choose(kSize));
+  ASSERT_TRUE(mapped.Choose(kSize));
+  ASSERT_GT(host.Face().Ligatures(), 0U);
+  EXPECT_EQ(mapped.Face().Ligatures(), host.Face().Ligatures());
+  EXPECT_EQ(mapped.Face().Glyphs(), host.Face().Glyphs());
+  Paragraph expected;
+  Paragraph actual;
+  expected.Layout(host.Face(), 0);
+  actual.Layout(mapped.Face(), 0);
+  CompareLayout(expected, actual);
+}
+
+TEST(SizeMetrics, ReopensABoundFaceAndKeepsLayoutAndCachedPicturesAcrossGrowth) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, font_tool::DefaultCharacters()));
+  const auto image = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, image));
+  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  SizeMetrics mapped;
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
+  for (const std::uint16_t size : {kSize, std::uint16_t{30}}) {
+    SCOPED_TRACE(size);
+    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, work));
+    EXPECT_EQ(mapped.PlanBytes(), 0U);
+    EXPECT_TRUE(mapped.PlanImage().empty());
+    for (const auto text : {kText, std::string_view("!123 fjord été")}) {
+      ASSERT_EQ(host.PrepareParagraph(size, text, 64), Preparation::kReady);
+      ASSERT_EQ(mapped.PrepareParagraph(size, text, 64), Preparation::kReady);
+      EXPECT_EQ(mapped.LastMeasured(), host.LastMeasured());
+      EXPECT_EQ(mapped.TableBytes(), host.TableBytes());
+      Paragraph expected;
+      Paragraph actual;
+      expected.Layout(host.Face(), 0);
+      actual.Layout(mapped.Face(), 0);
+      CompareLayout(expected, actual);
+      for (const auto& glyph : actual.placed) {
+        draw::StoredGlyph picture;
+        ASSERT_NE(host.PictureFor(glyph.index, store, picture), Result::kFailed);
+        EXPECT_EQ(mapped.PictureFor(glyph.index, store, picture), Result::kHit);
+      }
+    }
+  }
+  RecordProperty("owned_plan_bytes", static_cast<int>(mapped.PlanBytes()));
+  RecordProperty("bound_view_bytes", static_cast<int>(sizeof(plan)));
+}
+
+TEST(SizeMetrics, KeepsUnencodedLigaturePicturesWhenStartingANewSelection) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+  const auto image = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, image));
+  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  SizeMetrics mapped;
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
+  draw::StoredGlyph picture;
+  std::uint32_t original = 0;
+  for (const auto text : {std::string_view("ffi"), std::string_view("!ffi")}) {
+    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, work));
+    ASSERT_EQ(mapped.PrepareParagraph(kSize, text, 64), Preparation::kReady);
+    const auto count = mapped.Face().Glyphs();
+    ASSERT_EQ(mapped.PrepareParagraph(kSize, "0123456789", count), Preparation::kLimit);
+    std::array<draw::Glyph, 3> letters;
+    ASSERT_TRUE(mapped.Face().Find('f', letters[0]));
+    letters[1] = letters[0];
+    ASSERT_TRUE(mapped.Face().Find('i', letters[2]));
+    draw::Glyph joined;
+    ASSERT_EQ(mapped.Face().Ligature(letters, joined), 3U);
+    EXPECT_NE(joined.index, original);
+    EXPECT_EQ(mapped.PictureFor(joined.index, store, picture), original == 0 ? Result::kDrawn : Result::kHit);
+    original = joined.index;
+  }
+}
+
+TEST(SizeMetrics, RejectsAPlanForAnotherFontOrInconsistentTables) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+  const auto image = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, image));
+  EXPECT_FALSE(plan.Bind(std::span(bytes).first(bytes.size() - 1), image));
+  EXPECT_FALSE(plan.IsBound());
+  // A failed open closes the face that was open before it.
+  ASSERT_EQ(host.PrepareParagraph(kSize, "AV", 64), Preparation::kReady);
+  ASSERT_TRUE(host.Face().Valid());
+  EXPECT_FALSE(host.OpenMapped(plan, draw::FaceRole::kSans, {}));
+  EXPECT_FALSE(host.Face().Valid());
+  const auto first = draw::FacePlan::kHeaderBytes;
+  const auto glyphs = first + std::size_t{4} * core::LoadLe32(image, 8);
+  const auto substitutions = glyphs + std::size_t{4} * core::LoadLe32(image, 12);
+  ASSERT_GT(core::LoadLe32(image, 16), 0U);
+  const auto kerning = substitutions + std::size_t{8} * core::LoadLe32(image, 16);
+  auto changed = image;
+  changed[first] ^= 1U;
+  EXPECT_FALSE(plan.Bind(bytes, changed));
+  for (const auto offset : {first, glyphs, glyphs + 4, substitutions, substitutions + 6, kerning}) {
+    SCOPED_TRACE(offset);
+    changed = image;
+    core::StoreLe16(changed, offset, UINT16_MAX);
+    core::StoreLe32(changed, changed.size() - 4, core::Crc32(std::span(changed).first(changed.size() - 4)));
+    EXPECT_FALSE(plan.Bind(bytes, changed));
+    EXPECT_EQ(plan.Glyphs(), 0U);
+    EXPECT_FALSE(plan.Kerning().IsOpen());
+  }
+}
 
 TEST(SizeMetrics, MatchesTheFullKerningTablesForTheDefaultCharacterSet) {
   const NotoSans fontFile;

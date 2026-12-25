@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/preset.h"
@@ -41,6 +42,11 @@ class SizeMetrics {
                           std::optional<MappedKerning> mapped = std::nullopt);
   // Build on the host after Open without a mapped image. Empty on failure.
   std::vector<std::uint8_t> KerningImage() const;
+  // Build the complete read-only plan, including the kerning image.
+  std::vector<std::uint8_t> PlanImage() const;
+  // The bound plan determines coverage. Keep its font and image and
+  // the separate writable workspace alive until the face closes.
+  [[nodiscard]] bool OpenMapped(const draw::FacePlan& plan, draw::FaceRole role, std::span<std::uint8_t> work);
   [[nodiscard]] bool Choose(std::uint16_t size);
   enum class Preparation : std::uint8_t { kReady, kLimit, kFailed };
   // Single-style UTF-8 text. The limit includes previously measured glyphs

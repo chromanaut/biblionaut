@@ -513,7 +513,7 @@ struct Fixture {
   void TouchItem(std::size_t index) {
     const bn::reader::MenuDrawer::Spots& spots =
         shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
-    const bn::reader::RowSpots::Row& row = spots.parts.rows.at(index - spots.first);
+    const bn::reader::PartSpots::Row& row = spots.parts.rows.at(index - spots.first);
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
   void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }

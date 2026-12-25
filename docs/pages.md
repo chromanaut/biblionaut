@@ -386,6 +386,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `menu-light` | The page for the front light, on a device that has one |
 | `list-first`, `list-middle` | The first page of a made-up list of two pages ([Menus](menus.md)), with plain rows, and the second page of a longer one, with a row of every kind |
 | `list-full`, `list-last` | A made-up list that just fills its one page, and the second page of a list with one row more |
+| `tabs-list`, `tabs-only` | A made-up list in groups under tabs, with a title bar and a foot, and a short one under tabs alone |
 | `controls` | A page of three sliders, an option and a sample of text ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |
 | `page-lines` | The lines above and below a page, on a page with no text |

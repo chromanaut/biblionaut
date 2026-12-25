@@ -30,7 +30,7 @@
 #include "reader/listed_book.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/screen_text.h"
 #include "reader/sleep_drawer.h"
 
@@ -196,6 +196,10 @@ void DrawList(const Drawing& drawing, const reader::Menu& menu, const MenuDrawer
         return "previous, item " + std::to_string(tap.index);
       case reader::MenuTap::Kind::kLater:
         return "next, item " + std::to_string(tap.index);
+      case reader::MenuTap::Kind::kTab:
+        return "tab " + std::to_string(tap.index);
+      case reader::MenuTap::Kind::kDetail:
+        return "detail, item " + std::to_string(tap.index);
     }
     return {};
   });
@@ -438,6 +442,62 @@ void DrawListLast(const Drawing& drawing) {
   DrawPageWith(drawing, list, last, MarkedFrame(drawing));
 }
 
+// The screens of a page with tabs, the last of them with a name too long for
+// its tab.
+constexpr std::array<std::string_view, 3> kTabs = {"Library", "Stats", "Settings and all the others"};
+
+// A list in groups of rows, each group with a heading over its first row: a
+// heading whose detail a finger acts on, and one too long to fit before a
+// detail that nothing acts on. Every row but the last few has two lines.
+class GroupedRows final : public reader::MenuSource {
+ public:
+  // The first heading is over the row `first`.
+  GroupedRows(std::size_t first, std::size_t count) : first_(first), count_(count) {}
+
+  std::string MenuTitle(std::uint16_t /*list*/) const override { return "Go on with the book that was last open"; }
+  std::string MenuDetail(std::uint16_t /*list*/) const override { return "12 books"; }
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
+  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return {.second = index < first_ + 2, .heading = index == first_ || index == first_ + 2};
+  }
+  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return {.label = "Row " + std::to_string(index), .second = "Its second line", .value = "Value"};
+  }
+  reader::MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override {
+    if (index == first_) {
+      return {.text = "All books", .detail = "Sort: Recent", .acts = true};
+    }
+    return {.text = "A heading that is too long to fit before its detail", .detail = "3 rows"};
+  }
+  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
+    return reader::MenuAfter::kStay;
+  }
+
+ private:
+  std::size_t first_;
+  std::size_t count_;
+};
+
+// The first page of a list under tabs, the first of them shown, with a title
+// bar that has a detail, one row before the first heading, and a foot.
+void DrawTabsList(const Drawing& drawing) {
+  GroupedRows list(1, 2 * reader::PartSpots::kMostRows);
+  MenuDrawer::Frame frame = MarkedFrame(drawing);
+  frame.back = false;
+  frame.tabs = {.names = kTabs, .shown = 0};
+  DrawPageWith(drawing, list, 0, frame);
+}
+
+// A short list under tabs, the last of them shown, with no title bar and a
+// heading over the marked first row.
+void DrawTabsOnly(const Drawing& drawing) {
+  GroupedRows list(0, 5);
+  MenuDrawer::Frame frame = MarkedFrame(drawing);
+  frame.tabs = {.names = kTabs, .shown = 2};
+  frame.title = false;
+  DrawPageWith(drawing, list, 0, frame);
+}
+
 // Light follows Contents, Text and Sleep screen.
 void DrawLight(const Drawing& drawing) {
   constexpr std::array<Action, 4> kActions = {Action::kNext, Action::kNext, Action::kNext, Action::kSelect};
@@ -448,7 +508,7 @@ void DrawLight(const Drawing& drawing) {
 // `controls` that the drawer drew at `spots`: goes back, takes hold of a
 // slider, or changes a control, with "nothing" for a step button of a slider
 // that is already at that end.
-std::string LandingOn(std::span<const reader::Control> controls, const reader::RowSpots& spots, std::int32_t x,
+std::string LandingOn(std::span<const reader::Control> controls, const reader::PartSpots& spots, std::int32_t x,
                       std::int32_t y) {
   std::array<reader::Control, reader::ControlPage::kMostControls> held{};
   std::ranges::copy(controls, held.begin());
@@ -492,7 +552,7 @@ void DrawControls(const Drawing& drawing) {
       "property "
       "of some one or other of their daughters.";
   SampleSetter setter(drawing.source.hyphenator);
-  const reader::RowSpots spots = drawing.drawer.DrawRows(
+  const reader::PartSpots spots = drawing.drawer.DrawRows(
       "Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
       {.touch = drawing.source.touch, .hints = drawing.source.buttonRow}, MenuDrawer::kControlHints,
       {.text = kSample, .page = setter.Page(), .margin = drawing.source.margin});
@@ -541,7 +601,7 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 14> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 16> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
@@ -550,6 +610,8 @@ constexpr std::array<Screen, 14> kScreens = {Screen{.name = "menu", .draw = Draw
                                              Screen{.name = "list-middle", .draw = DrawListMiddle},
                                              Screen{.name = "list-full", .draw = DrawListFull},
                                              Screen{.name = "list-last", .draw = DrawListLast},
+                                             Screen{.name = "tabs-list", .draw = DrawTabsList},
+                                             Screen{.name = "tabs-only", .draw = DrawTabsOnly},
                                              Screen{.name = "controls", .draw = DrawControls},
                                              Screen{.name = "note", .draw = DrawNote},
                                              Screen{.name = "page-lines", .draw = DrawPageLines},

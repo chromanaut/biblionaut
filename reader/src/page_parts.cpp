@@ -15,8 +15,7 @@ namespace {
 using Align = ScreenText::Align;
 using Room = ScreenText::Room;
 
-// The words of a title bar and of a foot.
-constexpr std::string_view kBackLabel = "Back";
+// The words of a foot.
 constexpr std::string_view kEarlierLabel = "\xE2\x80\xB9 Previous";
 constexpr std::string_view kLaterLabel = "Next \xE2\x80\xBA";
 
@@ -30,13 +29,50 @@ std::int32_t ContentHeight(const PageLook& look, const PageRow& row) noexcept {
   return TextHeight(look, row) + (row.Slider() != nullptr ? look.aboveKnob + look.knobHeight : 0);
 }
 
+// The column `which` of the `count` that a page `pageWidth` wide is divided
+// into.
+Room Column(std::int32_t pageWidth, std::size_t which, std::size_t count) noexcept {
+  const auto left = [pageWidth, count](std::size_t column) {
+    return static_cast<std::int32_t>((static_cast<std::size_t>(pageWidth) * column) / count);
+  };
+  return {.left = left(which), .right = left(which + 1)};
+}
+
+// The touch area of `part`, as wide as `across` and from `top` to `bottom`.
+PartSpots::Area AreaOf(PartSpots::Part part, std::size_t which, Room across, std::int32_t top,
+                       std::int32_t bottom) noexcept {
+  return {.part = part,
+          .which = static_cast<std::uint8_t>(which),
+          .left = static_cast<std::int16_t>(across.left),
+          .top = static_cast<std::int16_t>(top),
+          .right = static_cast<std::int16_t>(across.right),
+          .bottom = static_cast<std::int16_t>(bottom)};
+}
+
 }  // namespace
 
-TitleBarPlaces::TitleBarPlaces(const PageLook& look, std::int32_t lines) noexcept
-    : titleTop(look.aboveTitle),
-      backTop(titleTop + look.styles.title.baseline - look.styles.plain.baseline),
-      lineTop(titleTop + (lines * look.title) + look.belowTitle),
-      bottom(lineTop + look.thick) {}
+TabPlaces::TabPlaces(const PageLook& look) noexcept
+    : textTop(look.tabPad), lineTop(textTop + look.text + look.tabPad), bottom(lineTop + look.thick) {}
+
+TitlePlaces TitlePlaces::OfBar(const PageLook& look, std::int32_t top, std::int32_t lines) noexcept {
+  const std::int32_t textTop = top + look.aboveTitle;
+  const std::int32_t lineTop = textTop + (lines * look.title) + look.belowTitle;
+  return {.top = top,
+          .textTop = textTop,
+          .detailTop = textTop + look.styles.title.baseline - look.styles.plain.baseline,
+          .lineTop = lineTop,
+          .bottom = lineTop + look.thick};
+}
+
+TitlePlaces TitlePlaces::OfHeading(const PageLook& look, std::int32_t top) noexcept {
+  const std::int32_t textTop = top + look.aboveHeading;
+  const std::int32_t lineTop = textTop + look.text + look.belowHeading;
+  return {.top = top,
+          .textTop = textTop,
+          .detailTop = textTop + look.styles.bold.baseline - look.styles.plain.baseline,
+          .lineTop = lineTop,
+          .bottom = lineTop + look.thin};
+}
 
 RowPlaces::RowPlaces(const PageLook& look, const PageRow& row, std::int32_t rowTop) noexcept
     : top(rowTop),
@@ -84,33 +120,74 @@ FootPlaces::FootPlaces(const PageLook& look, std::int32_t bottom, bool touch) no
 HintPlaces::HintPlaces(const PageLook& look) noexcept
     : top(look.height - look.thick - look.text - (2 * look.hintPad)), textTop(top + look.thick + look.hintPad) {}
 
-std::int32_t PageParts::PlaceTitleBar(std::string_view title, bool back) noexcept {
-  const TitleBarPlaces places(look_);
-  Room room = look_.across.InBand(panel_, places.titleTop, look_.title);
-  if (back) {
-    const Room backRoom = look_.across.InBand(panel_, places.backTop, look_.text);
-    const Room word = text_.Place(panel_, kBackLabel, look_.styles.plain, backRoom, places.backTop, Align::kRight);
-    panel_.PlaceInk({.left = word.left,
-                     .top = places.backTop + look_.styles.plain.baseline + look_.belowBack,
-                     .width = word.right - word.left,
-                     .height = look_.thin});
-    room.right = std::max<std::int32_t>(word.left - look_.besideBack, room.left);
+std::int32_t PageParts::PlaceTabs(const PageTabs& tabs, PartSpots& spots) noexcept {
+  const TabPlaces places(look_);
+  PlaceLineAcross(panel_, places.lineTop, look_.thick);
+  const std::size_t count = std::min(tabs.names.size(), PartSpots::kMostTabs);
+  for (std::size_t tab = 0; tab < count; ++tab) {
+    const bool shown = tab == tabs.shown;
+    const ScreenText::Style& style = shown ? look_.styles.bold : look_.styles.plain;
+    const Room column = Column(look_.width, tab, count);
+    // Every name is on the same baseline.
+    PlaceInColumn(tabs.names[tab], style,
+                  {.left = column.left + look_.besideTab, .right = column.right - look_.besideTab},
+                  places.textTop + look_.styles.plain.baseline - style.baseline);
+    if (shown) {
+      panel_.Invert({.left = column.left, .top = 0, .width = column.right - column.left, .height = places.lineTop});
+    }
+    spots.Add(AreaOf(PartSpots::Part::kTab, tab, column, 0, places.bottom));
   }
-  text_.PlaceShortened(panel_, title, look_.styles.title, room, places.titleTop);
+  return places.bottom;
+}
+
+std::int32_t PageParts::PlaceTitleBar(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept {
+  const TitlePlaces places = TitlePlaces::OfBar(look_, top);
+  PlaceTitle(title, look_.styles.title, places, spots);
   PlaceLineAcross(panel_, places.lineTop, look_.thick);
   return places.bottom;
+}
+
+std::int32_t PageParts::PlaceHeading(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept {
+  const TitlePlaces places = TitlePlaces::OfHeading(look_, top);
+  PlaceTitle(title, look_.styles.bold, places, spots);
+  PlaceLineAcross(panel_, places.lineTop, look_.thin);
+  return places.bottom;
+}
+
+void PageParts::PlaceTitle(const PageTitle& title, const ScreenText::Style& style, const TitlePlaces& places,
+                           PartSpots& spots) noexcept {
+  Room room = look_.across.InBand(panel_, places.textTop, style.lineHeight);
+  const PageDetail& detail = title.detail;
+  if (!detail.text.empty()) {
+    const Room across = look_.across.InBand(panel_, places.detailTop, look_.text);
+    const Room word = text_.Place(panel_, detail.text, look_.styles.plain, across, places.detailTop, Align::kRight);
+    // A finger acts on it anywhere in the right half, or as far to the left as
+    // a longer one reaches.
+    const Room touched{.left = std::min(look_.width / 2, word.left), .right = look_.width};
+    if (detail.part != PartSpots::Part::kNothing &&
+        spots.Add(AreaOf(detail.part, detail.which, touched, places.top, places.bottom))) {
+      panel_.PlaceInk({.left = word.left,
+                       .top = places.detailTop + look_.styles.plain.baseline + look_.belowDetail,
+                       .width = word.right - word.left,
+                       .height = look_.thin});
+    }
+    room.right = std::max<std::int32_t>(word.left - look_.besideDetail, room.left);
+  }
+  text_.PlaceShortened(panel_, title.text, style, room, places.textTop);
 }
 
 std::int32_t PageParts::PlaceTitleLines(std::string_view title, std::int32_t bottom) noexcept {
-  const TitleBarPlaces places(
-      look_, text_.PlaceLines(panel_, title, look_.styles.title, look_.across, look_.aboveTitle, bottom));
+  const std::int32_t lines =
+      text_.PlaceLines(panel_, title, look_.styles.title, look_.across, look_.aboveTitle, bottom);
+  const TitlePlaces places = TitlePlaces::OfBar(look_, 0, lines);
   PlaceLineAcross(panel_, places.lineTop, look_.thick);
   return places.bottom;
 }
 
-RowSpots::Row PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool marked, bool steps) noexcept {
+std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool marked, bool steps,
+                                 PartSpots& spots) noexcept {
   const RowPlaces places(look_, row, top);
-  RowSpots::Row spot{.top = static_cast<std::int16_t>(places.top), .bottom = static_cast<std::int16_t>(places.bottom)};
+  PartSpots::Row spot{.top = static_cast<std::int16_t>(places.top), .bottom = static_cast<std::int16_t>(places.bottom)};
   const Room across = look_.across.InBand(panel_, places.contentTop, places.contentHeight);
   // The value at the right, and the label in the room before it.
   Room room = across;
@@ -144,7 +221,8 @@ RowSpots::Row PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mar
     const std::int32_t above = places.top - look_.thin;
     PlaceOutline(panel_, {.left = 0, .top = above, .width = look_.width, .height = places.bottom - above}, look_.thick);
   }
-  return spot;
+  spots.rows[spots.count++] = spot;
+  return places.bottom;
 }
 
 void PageParts::PlaceSlider(const SliderPlaces& slider) noexcept {
@@ -162,7 +240,7 @@ void PageParts::PlaceSlider(const SliderPlaces& slider) noexcept {
   panel_.PlaceInk(slider.knob);
 }
 
-std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom) noexcept {
+std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom, PartSpots& spots) noexcept {
   const FootPlaces places(look_, bottom, foot.touch);
   const ScreenText::Style& style = look_.styles.plain;
   PlaceLineAcross(panel_, places.top, look_.thin);
@@ -173,11 +251,15 @@ std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom) noe
     text_.Place(panel_, which.data(), style, room, places.textTop);
     return places.top;
   }
+  // A finger turns the page on the half of the foot that has the word.
+  using Part = PartSpots::Part;
   Room between = room;
   if (foot.HasEarlier()) {
+    spots.Add(AreaOf(Part::kEarlier, 0, Column(look_.width, 0, 2), places.top, bottom));
     between.left = text_.Place(panel_, kEarlierLabel, style, room, places.textTop).right + look_.besideFootText;
   }
   if (foot.HasLater()) {
+    spots.Add(AreaOf(Part::kLater, 0, Column(look_.width, 1, 2), places.top, bottom));
     between.right =
         text_.Place(panel_, kLaterLabel, style, room, places.textTop, Align::kRight).left - look_.besideFootText;
   }
@@ -191,21 +273,23 @@ std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom) noe
 
 std::int32_t PageParts::PlaceHints(const ButtonHints& hints) noexcept {
   const HintPlaces places(look_);
-  const Room safe = Room{.left = 0, .right = look_.width}.InBand(panel_, places.textTop, look_.text);
   PlaceLineAcross(panel_, places.top, look_.thick);
-  const auto column = [this, &hints](std::size_t which) {
-    return static_cast<std::int32_t>((static_cast<std::size_t>(look_.width) * which) / hints.size());
-  };
   for (std::size_t button = 0; button < hints.size(); ++button) {
-    const Room room{.left = column(button), .right = column(button + 1)};
+    const Room room = Column(look_.width, button, hints.size());
     if (button > 0) {
       panel_.PlaceInk({.left = room.left, .top = places.top, .width = look_.thin, .height = look_.height - places.top},
                       PageLook::kHintLineInk);
     }
-    const Room label{.left = std::max(room.left, safe.left), .right = std::min(room.right, safe.right)};
-    text_.PlaceShortened(panel_, hints[button], look_.styles.plain, label, places.textTop, Align::kCenter);
+    PlaceInColumn(hints[button], look_.styles.plain, room, places.textTop);
   }
   return places.top;
+}
+
+void PageParts::PlaceInColumn(std::string_view text, const ScreenText::Style& style, Room column,
+                              std::int32_t top) noexcept {
+  const Room safe = Room{.left = 0, .right = look_.width}.InBand(panel_, top, look_.text);
+  const Room room{.left = std::max(column.left, safe.left), .right = std::min(column.right, safe.right)};
+  text_.PlaceShortened(panel_, text, style, room, top, Align::kCenter);
 }
 
 }  // namespace bn::reader

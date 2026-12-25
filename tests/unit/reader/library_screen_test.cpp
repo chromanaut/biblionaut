@@ -22,7 +22,7 @@
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
 #include "reader/menu.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "test_books.h"
 #include "viewer_fixture.h"
 
@@ -295,7 +295,7 @@ TEST(LibraryScreen, ReadsTheTitlesOfTheOtherBooksItListedForTheNextPage) {
   library.screen.Enter(false, 8, false, true);
   library.Settle();
   const std::size_t rows = library.screen.List().ShownPage().count;
-  ASSERT_LE(2 * rows, bn::reader::RowSpots::kMostRows);
+  ASSERT_LE(2 * rows, bn::reader::PartSpots::kMostRows);
   EXPECT_EQ(library.Rows(), library.Titles(0, rows));
   EXPECT_TRUE(library.device.Said("library: read 24 titles in"));
   library.device.storage.reads.clear();
@@ -415,7 +415,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  EXPECT_TRUE(library.screen.Spots().parts.back);
+  EXPECT_TRUE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
@@ -423,7 +423,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
 
   library.screen.Enter(false, 8, true, false);
   library.Settle();
-  EXPECT_FALSE(library.screen.Spots().parts.back);
+  EXPECT_FALSE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Idle());
@@ -447,7 +447,7 @@ TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  ASSERT_TRUE(library.screen.Spots().parts.back);
+  ASSERT_TRUE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
   library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = 210});
   library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 600, .down = 220});
   library.Settle();
@@ -562,7 +562,7 @@ TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
     library.Settle();
     ASSERT_EQ(spots.first, first);
   }
-  ASSERT_FALSE(spots.parts.later);
+  ASSERT_FALSE(spots.parts.Has(bn::reader::PartSpots::Part::kLater));
   const auto last = spots.first;
   swipe(600, 300);
   library.Settle();

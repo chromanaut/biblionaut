@@ -4,17 +4,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "reader/controls.h"
 #include "reader/glyph_panel.h"
 #include "reader/page_look.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/screen_text.h"
 
-// The parts that the reader's own pages are made of: a title bar, a row, a
-// slider, the foot of a long list, and the hints over a row of buttons.
-// MenuDrawer (reader/menu_drawer.h) stacks them into a page.
+// The parts that the reader's own pages are made of: tabs, a title bar, a
+// heading, a row, a slider, the foot of a long list, and the hints over a row
+// of buttons. MenuDrawer (reader/menu_drawer.h) stacks them into a page.
 //
 // Each part works out where its pieces go once, in a struct of places, from the
 // page's look (reader/page_look.h) and from where the part itself goes. The
@@ -23,9 +24,34 @@
 // height before it draws the part, or without drawing it.
 //
 // PageParts draws the parts, with the shapes (reader/shapes.h) and the text of
-// a screen (reader/screen_text.h).
+// a screen (reader/screen_text.h). A part that a finger acts on adds its areas
+// to the page's (reader/part_spots.h) as it is drawn.
 
 namespace bn::reader {
+
+// The screens that a page is one of, as tabs across its top, with the one that
+// is shown in white on black. A page has at most PartSpots::kMostTabs, and
+// leaves out any more. The names outlast the page's drawing.
+struct PageTabs {
+  std::span<const std::string_view> names;
+  std::size_t shown = 0;
+};
+
+// What a title bar or a heading has at its right, such as Back or how a list is
+// sorted. Where a finger acts on it, it is underlined, and the page's areas have
+// it as `part` and `which`.
+struct PageDetail {
+  std::string_view text = "";
+  PartSpots::Part part = PartSpots::Part::kNothing;
+  std::size_t which = 0;
+};
+
+// A title, for a title bar or for a heading. One too long for the room before
+// its detail is cut short.
+struct PageTitle {
+  std::string_view text;
+  PageDetail detail = {};
+};
 
 // A row of a page: its label, with a second line under it where it has one;
 // its value at the right; how many levels it is nested under other rows; and
@@ -68,14 +94,28 @@ struct PageFoot {
 // What each of the four buttons below a page does there, from the left.
 using ButtonHints = std::array<std::string_view, 4>;
 
-// Where the pieces of a title bar go down the page, whose top is the bar's. A
-// note's title takes `lines` lines.
-struct TitleBarPlaces {
-  explicit TitleBarPlaces(const PageLook& look, std::int32_t lines = 1) noexcept;
+// Where the pieces of the tabs go down the page, at whose top they are.
+struct TabPlaces {
+  explicit TabPlaces(const PageLook& look) noexcept;
 
-  std::int32_t titleTop = 0;
-  std::int32_t backTop = 0;  // Back's line of text, on the title's baseline.
-  std::int32_t lineTop = 0;  // The line under the bar.
+  std::int32_t textTop = 0;
+  std::int32_t lineTop = 0;  // The line under the tabs.
+  std::int32_t bottom = 0;
+};
+
+// Where the pieces of a title go down the page: of a title bar, or of a
+// heading, whose top is `top`. The detail is on the title's baseline.
+struct TitlePlaces {
+  // A note's title takes `lines` lines.
+  static TitlePlaces OfBar(const PageLook& look, std::int32_t top, std::int32_t lines = 1) noexcept;
+  static TitlePlaces OfHeading(const PageLook& look, std::int32_t top) noexcept;
+
+  std::int32_t Height() const noexcept { return bottom - top; }
+
+  std::int32_t top = 0;
+  std::int32_t textTop = 0;
+  std::int32_t detailTop = 0;
+  std::int32_t lineTop = 0;  // The line under it.
   std::int32_t bottom = 0;
 };
 
@@ -145,22 +185,32 @@ class PageParts final {
 
   const PageLook& Look() const noexcept { return look_; }
 
-  // Places a title bar at the top of the page, with Back at its right if `back`
-  // is set. Returns where it ends.
-  std::int32_t PlaceTitleBar(std::string_view title, bool back) noexcept;
+  // Places the tabs at the top of the page. Returns where they end.
+  std::int32_t PlaceTabs(const PageTabs& tabs, PartSpots& spots) noexcept;
+  // Places a title bar whose top is `top`. Returns where it ends.
+  std::int32_t PlaceTitleBar(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept;
+  // Places a heading, whose top is `top`, over the rows under it. Returns where
+  // it ends.
+  std::int32_t PlaceHeading(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept;
   // Places a title of as many lines as it needs above `bottom`, with the line
   // under it, at the top of the page. Returns where that line ends.
   std::int32_t PlaceTitleLines(std::string_view title, std::int32_t bottom) noexcept;
   // Places a row whose top is `top`, with an outline if it is `marked`, and
   // with a minus and a plus beside its slider if `steps` is set. Returns where
-  // it is.
-  RowSpots::Row PlaceRow(const PageRow& row, std::int32_t top, bool marked, bool steps = false) noexcept;
+  // it ends. The page has fewer than PartSpots::kMostRows rows so far.
+  std::int32_t PlaceRow(const PageRow& row, std::int32_t top, bool marked, bool steps, PartSpots& spots) noexcept;
   // Places a foot that ends at `bottom`. Returns where it begins.
-  std::int32_t PlaceFoot(const PageFoot& foot, std::int32_t bottom) noexcept;
+  std::int32_t PlaceFoot(const PageFoot& foot, std::int32_t bottom, PartSpots& spots) noexcept;
   // Places the hints at the page's foot. Returns where they begin.
   std::int32_t PlaceHints(const ButtonHints& hints) noexcept;
 
  private:
+  // Places a title in `style`, with its detail.
+  void PlaceTitle(const PageTitle& title, const ScreenText::Style& style, const TitlePlaces& places,
+                  PartSpots& spots) noexcept;
+  // Places `text` in the middle of `column`, clear of the page's corners.
+  void PlaceInColumn(std::string_view text, const ScreenText::Style& style, ScreenText::Room column,
+                     std::int32_t top) noexcept;
   void PlaceSlider(const SliderPlaces& slider) noexcept;
 
   GlyphPanel& panel_;

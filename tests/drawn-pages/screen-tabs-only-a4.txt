@@ -1,0 +1,44 @@
+screen tabs-only --device a4 --margin 8 --size 30
+image screen-tabs-only-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 169, checksum 9777a638
+area 368 0 552 69 inverted
+text 57 45 141 sans regular 26 |Library
+text 247 45 306 sans regular 26 |Stats
+text 386 45 528 sans bold 26 |Settings…
+area 0 69 552 72 ink 3
+text 22 110 165 sans bold 26 |All books
+text 382 110 529 sans regular 26 |Sort: Recent
+area 381 114 529 116 ink 3
+area 0 138 552 140 ink 3
+area 0 138 552 141 ink 3
+area 0 138 3 240 ink 3
+area 549 138 552 240 ink 3
+text 25 182 96 sans regular 26 |Row 0
+text 462 199 529 sans regular 26 |Value
+text 23 217 200 sans regular 26 |Its second line
+area 0 237 552 240 ink 3
+area 0 238 552 240 ink 1
+text 25 282 92 sans regular 26 |Row 1
+text 462 299 529 sans regular 26 |Value
+text 23 317 200 sans regular 26 |Its second line
+area 0 338 552 340 ink 1
+text 22 378 406 sans bold 26 |A heading that is too l…
+text 450 378 529 sans regular 26 |3 rows
+area 0 406 552 408 ink 3
+text 25 450 96 sans regular 26 |Row 2
+text 462 450 529 sans regular 26 |Value
+area 0 471 552 473 ink 1
+text 25 515 96 sans regular 26 |Row 3
+text 462 515 529 sans regular 26 |Value
+area 0 536 552 538 ink 1
+text 25 580 96 sans regular 26 |Row 4
+text 462 580 529 sans regular 26 |Value
+area 0 601 552 603 ink 1
+tap 0 0 184 72 tab 0
+tap 184 0 368 72 tab 1
+tap 368 0 552 72 tab 2
+tap 276 72 552 140 detail, item 0
+tap 0 140 552 240 item 0
+tap 0 240 552 340 item 1
+tap 0 408 552 473 item 2
+tap 0 473 552 538 item 3
+tap 0 538 552 603 item 4

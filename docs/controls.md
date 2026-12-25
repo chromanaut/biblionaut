@@ -52,7 +52,7 @@ Devices with a physical button row keep the full-width track.
 The marked control's row has an outline, as a list's marked row has.
 Below the rows, a page may have a sample paragraph that shows what its controls choose (`reader::TextSample`), in as many lines as fit.
 The drawer leaves out a row that would not fit on the page.
-It returns where it drew each row and its track (`RowSpots`, `reader/row_spots.h`), from which the page finds the control a finger is on and the value under it.
+It returns where it drew each row and its track (`PartSpots`, [Where a finger acts](page-parts.md#where-a-finger-acts)), from which the page finds the control a finger is on and the value under it.
 
 ## The controls viewer
 

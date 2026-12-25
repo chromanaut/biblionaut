@@ -135,6 +135,8 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
   const std::size_t count = source_.MenuCount(level.list);
   switch (tap.kind) {
     case MenuTap::Kind::kNothing:
+    case MenuTap::Kind::kTab:
+    case MenuTap::Kind::kDetail:
       return Result::kNothing;
     case MenuTap::Kind::kItem: {
       if (tap.index >= count) {
@@ -187,8 +189,10 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     shown.after = shown.number + 1 == shown.pages ? 0 : shown.first + perPage;
     return shown;
   }
+  // A heading goes wherever the row under it does.
   const auto height = [this, list, &room](std::size_t index) {
-    return room.row + (source_.MenuItemAt(list, index).second ? room.second : 0);
+    const MenuItem item = source_.MenuItemAt(list, index);
+    return room.row + (item.second ? room.second : 0) + (item.heading ? room.heading : 0);
   };
   // One page without a foot, where every row fits in it.
   std::int64_t all = 0;

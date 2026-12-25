@@ -20,7 +20,7 @@
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/menu_session.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/screen_text.h"
 
 // The book viewer's menu (reader/book_viewer.h): what its lists hold, what
@@ -163,7 +163,8 @@ class BookMenu final : private MenuSource {
     if (!IsOpen()) {
       return {};
     }
-    return page_ == Page::kNone ? session_.Gestures() : MenuGestures{.leftEdge = pageSpots_.back};
+    return page_ == Page::kNone ? session_.Gestures()
+                                : MenuGestures{.leftEdge = pageSpots_.Has(PartSpots::Part::kBack)};
   }
 
   // Records that a finger has touched the panel: from then on the menu is
@@ -231,7 +232,7 @@ class BookMenu final : private MenuSource {
   std::size_t ShownMark() const noexcept { return page_ == Page::kNone ? TheMenu().Mark() : controlPage_.Mark(); }
   // Where Draw() last drew a list's parts, and a page's.
   const MenuDrawer::Spots& Spots() const noexcept { return session_.Spots(); }
-  const RowSpots& PageSpots() const noexcept { return pageSpots_; }
+  const PartSpots& PageSpots() const noexcept { return pageSpots_; }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position and warmth while it shows the light's.
   bool TextOpen() const noexcept { return page_ == Page::kText; }
@@ -314,7 +315,7 @@ class BookMenu final : private MenuSource {
   bool pageHeldChange_ = false;
   std::array<Control, kTextRows> controls_{};
   ControlPage controlPage_{std::span<Control>()};
-  RowSpots pageSpots_;
+  PartSpots pageSpots_;
   std::array<bool, kTextRows> textChosen_{};
 };
 

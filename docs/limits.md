@@ -277,6 +277,7 @@ The cache spares the reader that the second time, until 64 other pictures have b
 | Presses that wait | 16 | The press is lost | `BookViewer::kMostWaiting` |
 | A title in the line above or below a page | 160 bytes | It ends with an ellipsis, as it does where the line is too short | `ScreenText::kMostShortenedBytes` |
 | Levels that the contents indent | 5 | A deeper entry is indented as the fifth | `MenuDrawer::kMostIndent` |
+| Tabs at the top of a page | 4 | The drawer leaves out the rest | `PartSpots::kMostTabs` |
 | Entries searched under a heading that leads nowhere | 16 | Choosing the heading does nothing | `BookViewer::kMostUnderHeading` |
 | Chapters that fail to import ahead | 8 | The viewer imports each chapter when the reader reaches it | `ImportAheadChooser::kMostFailed` |
 

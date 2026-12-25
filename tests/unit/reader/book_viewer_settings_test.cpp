@@ -671,7 +671,7 @@ TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFinger
   fixture.Start();
   fixture.Settle();
   OpenLight(fixture);
-  const bn::reader::RowSpots::Row row = fixture.viewer->ShownPageSpots().rows[0];
+  const bn::reader::PartSpots::Row row = fixture.viewer->ShownPageSpots().rows[0];
   const std::int32_t y = (row.top + row.bottom) / 2;
   const std::size_t shown = fixture.LinesThatBegin("book: menu: Light").size();
 
@@ -729,7 +729,7 @@ TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   fixture.TouchItem(2);
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->LightOpen()) << fixture.AllLines();
-  EXPECT_TRUE(fixture.viewer->ShownPageSpots().back);
+  EXPECT_TRUE(fixture.viewer->ShownPageSpots().Has(bn::reader::PartSpots::Part::kBack));
 }
 
 TEST(BookViewer, SwipingBackAcrossBrightnessDoesNotPressMinusOrDragTheSlider) {

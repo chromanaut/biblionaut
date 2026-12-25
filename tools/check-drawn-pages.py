@@ -134,6 +134,10 @@ SCREENS = (
     *on_each("list-middle", 30),
     *on_each("list-full", 30),
     *on_each("list-last", 30),
+    # A list in groups under tabs, with a title bar and a foot; and one under
+    # tabs alone, with the last tab shown.
+    *on_each("tabs-list", 30),
+    *on_each("tabs-only", 30),
     # Sliders, an option and a sample of text.
     *on_each("controls", 30, "justified"),
     *on_each("note", 38),

@@ -507,7 +507,7 @@ TEST(BookMenu, NamesASizeThatTheImageLacksAsTheNearestItHas) {
 
 // The glyphs of text from the bottom of the Text page's last row down.
 std::vector<bn::reader::GlyphPanel::Placed> SampleOn(const Page& page, const BookMenu& menu) {
-  const bn::reader::RowSpots& rows = menu.PageSpots();
+  const bn::reader::PartSpots& rows = menu.PageSpots();
   const std::int32_t from = rows.rows.at(rows.count - 1).bottom;
   std::vector<bn::reader::GlyphPanel::Placed> found;
   for (const bn::reader::GlyphPanel::Placed& glyph : page.panel.Glyphs()) {
@@ -602,7 +602,7 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   ShowTextPage(fixture, page);
   // A finger drags Size from the middle to its end and back a little, and
   // lifts; and then touches Typeface twice.
-  const bn::reader::RowSpots::Row size = fixture.menu.PageSpots().rows[1];
+  const bn::reader::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((size.top + size.bottom) / 2);
   const auto finger = [&fixture](Kind kind, std::int32_t x, std::uint16_t y) {
     fixture.menu.TakeEvent({.kind = kind, .across = Page::Across(x), .down = y});
@@ -773,10 +773,10 @@ TEST(BookMenu, ActsOnATapOnWhatItDrewOnceAFingerHasTouchedThePanel) {
   fixture.menu.Open();
   page.Draw(fixture.menu);
   // Without a touch, the title bar has no Back.
-  EXPECT_FALSE(fixture.menu.Spots().parts.back);
+  EXPECT_FALSE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
   fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
-  EXPECT_TRUE(fixture.menu.Spots().parts.back);
+  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
   // The second row, Sleep screen. The second row of the list that it opens, which
   // has no second lines, is in the same place.
   const std::int32_t secondRow = fixture.menu.Spots().parts.rows[1].top + 4;
@@ -833,7 +833,7 @@ TEST(BookMenu, KeepsTheMarkThatAPressShowedWhereATouchWaitedBehindIt) {
   EXPECT_EQ(fixture.menu.Take(TouchAt(20, 590)), Took::kNothing);
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 3U);
-  EXPECT_TRUE(fixture.menu.Spots().parts.back);
+  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
 }
 
 TEST(BookMenu, TurnsAPageOfTheContentsWithoutVisitingEveryEntry) {
@@ -958,7 +958,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   EXPECT_FALSE(fixture.menu.TakesEvents());
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
-  const bn::reader::RowSpots::Row row = fixture.menu.PageSpots().rows[0];
+  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
   // A finger lands past the end of the track, and slides to before its start.
   fixture.menu.TakeEvent({.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.to + 2), .down = down});
@@ -980,7 +980,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   // a touch on it returns to the list.
   page.Draw(fixture.menu);
   EXPECT_FALSE(fixture.menu.RedrawDue());
-  EXPECT_TRUE(fixture.menu.PageSpots().back);
+  EXPECT_TRUE(fixture.menu.PageSpots().Has(bn::reader::PartSpots::Part::kBack));
   fixture.menu.TakeEvent(
       {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(390), .down = Page::Down(12)});
   EXPECT_FALSE(fixture.menu.LightOpen());
@@ -995,7 +995,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
-  const bn::reader::RowSpots::Row row = fixture.menu.PageSpots().rows[0];
+  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
   // The finger has lifted since, so the tap sets the slider and lets it go.
   EXPECT_EQ(fixture.menu.Take(TouchAt(row.to + 2, (row.top + row.bottom) / 2)), Took::kChanged);
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
@@ -1082,7 +1082,7 @@ TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLif
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
   ASSERT_EQ(fixture.menu.ShownCount(), 2U);
-  const bn::reader::RowSpots::Row row = fixture.menu.PageSpots().rows[1];
+  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
   // A finger lands before the start of the track.
   fixture.menu.TakeEvent(

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "reader/page_look.h"
@@ -13,10 +14,35 @@ namespace {
 using Align = ScreenText::Align;
 using Room = ScreenText::Room;
 
-// What the buttons below a list do, besides the list's own verb.
+// What Back is called in a title bar, and what the buttons below a list do,
+// besides the list's own verb.
 constexpr std::string_view kBackLabel = "Back";
 constexpr std::string_view kEarlierPage = "\xE2\x80\xB9 Page";
 constexpr std::string_view kLaterPage = "Page \xE2\x80\xBA";
+constexpr std::string_view kEarlierTab = "\xE2\x80\xB9 Tab";
+constexpr std::string_view kLaterTab = "Tab \xE2\x80\xBA";
+
+bool HasTabs(const MenuDrawer::Frame& frame) noexcept { return !frame.tabs.names.empty(); }
+
+// Where a page's rows begin: under its tabs and its title bar.
+std::int32_t RowsTop(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
+  const std::int32_t top = HasTabs(frame) ? TabPlaces(look).bottom : 0;
+  return frame.title ? TitlePlaces::OfBar(look, top).bottom : top;
+}
+
+// Places the tabs and the title bar, with Back in place of the title's detail
+// if `back` is set. Returns where they end, which is RowsTop().
+std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitle title, bool back,
+                      PartSpots& spots) noexcept {
+  const std::int32_t top = HasTabs(frame) ? parts.PlaceTabs(frame.tabs, spots) : 0;
+  if (!frame.title) {
+    return top;
+  }
+  if (back) {
+    title.detail = {.text = kBackLabel, .part = PartSpots::Part::kBack};
+  }
+  return parts.PlaceTitleBar(title, top, spots);
+}
 
 // Where a page's rows end: at the hints, or at the page's end.
 std::int32_t RowsBottom(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
@@ -25,14 +51,15 @@ std::int32_t RowsBottom(const PageLook& look, const MenuDrawer::Frame& frame) no
 
 // The room that a list's rows have on a page.
 MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
-  const std::int32_t top = TitleBarPlaces(look).bottom;
+  const std::int32_t top = RowsTop(look, frame);
   const std::int32_t bottom = RowsBottom(look, frame);
   const std::int32_t row = RowPlaces(look, {}, 0).Height();
   return {.whole = bottom - top,
           .footed = FootPlaces(look, bottom, frame.touch).top - top,
           .row = row,
           .second = RowPlaces(look, {.label = {}, .twoLines = true}, 0).Height() - row,
-          .most = RowSpots::kMostRows};
+          .heading = TitlePlaces::OfHeading(look, 0).Height(),
+          .most = PartSpots::kMostRows};
 }
 
 // Lines of text at the foot of a page, above its margin: the room across the
@@ -63,10 +90,10 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   Spots spots;
   spots.list = list;
   spots.depth = menu.Depth();
-  spots.parts.width = look.width;
-  spots.parts.back = frame.touch && frame.back;
-  std::int32_t top = parts.PlaceTitleBar(source.MenuTitle(list), spots.parts.back);
-  spots.parts.barBottom = top;
+  const std::string title = source.MenuTitle(list);
+  const std::string detail = source.MenuDetail(list);
+  std::int32_t top =
+      PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}}, frame.touch && frame.back, spots.parts);
 
   // The page of the list, in the room between the title bar and the hints.
   spots.room = RoomOn(look, frame);
@@ -75,30 +102,38 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   spots.before = page.before;
   spots.after = page.after;
   if (frame.hints) {
-    const bool turns = page.pages > 1;
-    parts.PlaceHints({frame.back ? kBackLabel : std::string_view{}, source.MenuVerb(list),
-                      turns ? kEarlierPage : std::string_view{}, turns ? kLaterPage : std::string_view{}});
+    ButtonHints hints = {frame.back ? kBackLabel : std::string_view{}, source.MenuVerb(list)};
+    if (HasTabs(frame)) {
+      hints[2] = kEarlierTab;
+      hints[3] = kLaterTab;
+    } else if (page.pages > 1) {
+      hints[2] = kEarlierPage;
+      hints[3] = kLaterPage;
+    }
+    parts.PlaceHints(hints);
   }
   if (page.pages > 1) {
-    const PageFoot foot{.number = page.number, .pages = page.pages, .touch = frame.touch};
-    spots.parts.footTop = parts.PlaceFoot(foot, RowsBottom(look, frame));
-    spots.parts.earlier = foot.HasEarlier();
-    spots.parts.later = foot.HasLater();
+    parts.PlaceFoot({.number = page.number, .pages = page.pages, .touch = frame.touch}, RowsBottom(look, frame),
+                    spots.parts);
   }
   for (std::size_t index = page.first; index < page.first + page.count; ++index) {
     const MenuItem item = source.MenuItemAt(list, index);
+    if (item.heading) {
+      const MenuHeading heading = source.MenuHeadingAt(list, index);
+      const PartSpots::Part part = frame.touch && heading.acts ? PartSpots::Part::kDetail : PartSpots::Part::kNothing;
+      top = parts.PlaceHeading(
+          {.text = heading.text, .detail = {.text = heading.detail, .part = part, .which = spots.parts.count}}, top,
+          spots.parts);
+    }
     const MenuText text = source.MenuTextAt(list, index);
-    const RowSpots::Row row =
-        parts.PlaceRow({.label = text.label,
-                        .second = item.second ? std::string_view(text.second) : std::string_view{},
-                        .value = text.value,
-                        .indent = text.indent,
-                        .bold = item.kind == MenuItem::Kind::kOption && item.current,
-                        .twoLines = item.second,
-                        .secondItalic = text.secondItalic},
-                       top, frame.mark && index == menu.Mark());
-    spots.parts.rows[spots.parts.count++] = row;
-    top = row.bottom;
+    top = parts.PlaceRow({.label = text.label,
+                          .second = item.second ? std::string_view(text.second) : std::string_view{},
+                          .value = text.value,
+                          .indent = text.indent,
+                          .bold = item.kind == MenuItem::Kind::kOption && item.current,
+                          .twoLines = item.second,
+                          .secondItalic = text.secondItalic},
+                         top, frame.mark && index == menu.Mark(), false, spots.parts);
   }
   return spots;
 }
@@ -107,26 +142,22 @@ MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Fra
   return RoomOn(PageLook(panel, text_, margin), frame);
 }
 
-RowSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
-                              std::uint16_t margin, const Frame& frame, const Hints& hints,
-                              const TextSample& sample) noexcept {
+PartSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
+                               std::uint16_t margin, const Frame& frame, const Hints& hints,
+                               const TextSample& sample) noexcept {
   panel.Clear();
   PageParts parts(panel, text_, margin);
   const PageLook& look = parts.Look();
-  RowSpots spots;
-  spots.width = look.width;
-  spots.back = frame.touch;
-  std::int32_t top = parts.PlaceTitleBar(title, frame.touch);
-  spots.barBottom = top;
+  PartSpots spots;
+  std::int32_t top = PlaceTop(parts, frame, {.text = title}, frame.touch, spots);
   const std::int32_t bottom = frame.hints ? parts.PlaceHints(hints) : look.height;
-  for (std::size_t index = 0; index < rows.size() && index < RowSpots::kMostRows; ++index) {
+  for (std::size_t index = 0; index < rows.size() && index < PartSpots::kMostRows; ++index) {
     if (RowPlaces(look, rows[index], top).bottom > bottom) {
       break;
     }
     // Devices without a physical button row need the buttons even before
     // the first touch brings up Back.
-    spots.rows[spots.count] = parts.PlaceRow(rows[index], top, frame.mark && index == mark, !frame.hints);
-    top = spots.rows[spots.count++].bottom;
+    top = parts.PlaceRow(rows[index], top, frame.mark && index == mark, !frame.hints, spots);
   }
   if (!sample.text.empty()) {
     const Room room = sample.margin ? Room{.left = *sample.margin, .right = look.width - *sample.margin} : look.across;
@@ -139,21 +170,29 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
   MenuTap tap;
   tap.list = list;
   tap.depth = depth;
-  const RowSpots::Hit hit = parts.At(x, y);
+  const PartSpots::Hit hit = parts.At(x, y);
   switch (hit.part) {
-    case RowSpots::Part::kNothing:
+    case PartSpots::Part::kNothing:
       break;
-    case RowSpots::Part::kBack:
+    case PartSpots::Part::kBack:
       tap.kind = MenuTap::Kind::kBack;
       break;
-    case RowSpots::Part::kRow:
+    case PartSpots::Part::kRow:
       tap.kind = MenuTap::Kind::kItem;
-      tap.index = first + hit.row;
+      tap.index = first + hit.which;
       break;
-    case RowSpots::Part::kEarlier:
+    case PartSpots::Part::kEarlier:
       return ForSwipe(Swipe::kDown);
-    case RowSpots::Part::kLater:
+    case PartSpots::Part::kLater:
       return ForSwipe(Swipe::kUp);
+    case PartSpots::Part::kTab:
+      tap.kind = MenuTap::Kind::kTab;
+      tap.index = hit.which;
+      break;
+    case PartSpots::Part::kDetail:
+      tap.kind = MenuTap::Kind::kDetail;
+      tap.index = first + hit.which;
+      break;
   }
   return tap;
 }
@@ -161,7 +200,7 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
 MenuTap MenuDrawer::Spots::ForSwipe(Swipe swipe) const noexcept {
   MenuTap tap{.list = list, .depth = depth};
   // Touch navigation stops at the ends, even though physical keys wrap.
-  if (swipe == Swipe::kRight && parts.back) {
+  if (swipe == Swipe::kRight && parts.Has(PartSpots::Part::kBack)) {
     tap.kind = MenuTap::Kind::kBack;
   } else if (swipe == Swipe::kUp && after != 0) {
     tap.kind = MenuTap::Kind::kLater;

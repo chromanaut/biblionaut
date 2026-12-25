@@ -186,7 +186,7 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
   const auto& spots = fixture.viewer->ShownMenuSpots();
-  ASSERT_TRUE(spots.parts.later);
+  ASSERT_TRUE(spots.parts.Has(bn::reader::PartSpots::Part::kLater));
   const auto next = spots.after;
 
   // No Previous on the first page, even when the swipe begins on a row.

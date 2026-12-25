@@ -98,7 +98,7 @@ struct Fixture {
   }
   // The middle of slider `index`'s row, down the page.
   std::int32_t RowMiddle(std::size_t index) const {
-    const bn::reader::RowSpots::Row& row = viewer->Spots().rows[index];
+    const bn::reader::PartSpots::Row& row = viewer->Spots().rows[index];
     return (row.top + row.bottom) / 2;
   }
 
@@ -145,7 +145,7 @@ TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingA
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
   ASSERT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5"}));
   // A finger holds Light where its value already is, halfway along its track.
-  const bn::reader::RowSpots::Row& light = fixture.viewer->Spots().rows[0];
+  const bn::reader::PartSpots::Row& light = fixture.viewer->Spots().rows[0];
   const std::int32_t middle = (light.from + light.to) / 2;
   fixture.Finger(InputEventKind::kTouch, middle, fixture.RowMiddle(0));
   ASSERT_EQ(fixture.viewer->Sliders()[0].value, 50);

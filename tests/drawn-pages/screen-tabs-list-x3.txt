@@ -1,0 +1,50 @@
+screen tabs-list --device x3 --margin 24 --size 30
+image screen-tabs-list-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 256, checksum 06d55044
+area 0 0 176 60 inverted
+text 42 39 133 sans bold 22 |Library
+text 239 39 289 sans regular 22 |Stats
+text 367 39 513 sans regular 22 |Settings and…
+area 0 60 528 63 ink 3
+text 25 104 365 sans bold 30 |Go on with the boo…
+text 412 104 504 sans regular 22 |12 books
+area 0 127 528 130 ink 3
+area 0 128 528 131 ink 3
+area 0 128 3 216 ink 3
+area 525 128 528 216 ink 3
+text 26 166 86 sans regular 22 |Row 0
+text 447 181 504 sans regular 22 |Value
+text 25 196 176 sans regular 22 |Its second line
+area 0 213 528 216 ink 3
+area 0 214 528 216 ink 1
+text 23 249 140 sans bold 22 |All books
+text 379 249 504 sans regular 22 |Sort: Recent
+area 0 273 528 275 ink 3
+text 26 311 82 sans regular 22 |Row 1
+text 447 326 504 sans regular 22 |Value
+text 25 341 176 sans regular 22 |Its second line
+area 0 359 528 361 ink 1
+text 26 397 86 sans regular 22 |Row 2
+text 447 412 504 sans regular 22 |Value
+text 25 427 176 sans regular 22 |Its second line
+area 0 445 528 447 ink 1
+text 23 480 401 sans bold 22 |A heading that is too long t…
+text 436 480 504 sans regular 22 |3 rows
+area 0 504 528 506 ink 3
+text 26 542 86 sans regular 22 |Row 3
+text 447 542 504 sans regular 22 |Value
+area 0 560 528 562 ink 1
+text 26 598 87 sans regular 22 |Row 4
+text 447 598 504 sans regular 22 |Value
+area 0 616 528 618 ink 1
+text 26 654 86 sans regular 22 |Row 5
+text 447 654 504 sans regular 22 |Value
+area 0 672 528 674 ink 1
+area 0 703 528 705 ink 3
+text 26 735 140 sans regular 22 |Page 1 of 6
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 160 780 236 sans regular 22 |Choose
+text 305 780 354 sans regular 22 |‹ Tab
+text 437 780 486 sans regular 22 |Tab ›

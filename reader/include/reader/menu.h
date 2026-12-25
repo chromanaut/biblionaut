@@ -31,7 +31,9 @@
 // (MenuDrawer::Spots::At()): a tap on an item marks the item and acts on it
 // as select does, a tap on the back mark in the title bar acts as back
 // does, and a tap on Previous or Next at the foot of a long list moves the
-// mark to the first item of the page before or after the one shown. A
+// mark to the first item of the page before or after the one shown. A tap on a
+// tab or on a heading's detail is the screen's to act on, and does nothing to
+// the menu. A
 // device with buttons and a touch screen has both. The book viewer
 // passes Tap() each touch in its menu on the T5, PaperS3 and Metalio
 // (reader/book_viewer.h).
@@ -61,6 +63,7 @@ struct MenuItem {
   std::uint16_t list = 0;  // kList: the list it opens.
   bool current = false;    // kOption: it is the one in force.
   bool second = false;     // Its row has a second line (MenuText::second).
+  bool heading = false;    // Its row has a heading over it (MenuSource::MenuHeadingAt()).
 };
 
 // The text that an item's row shows.
@@ -75,14 +78,23 @@ struct MenuText {
   bool secondItalic = false;
 };
 
+// The heading over an item's row, which begins a group of the list's items.
+struct MenuHeading {
+  std::string text;
+  std::string detail = "";  // At the heading's right, such as how the group is sorted.
+  // A finger acts on the detail (MenuTap::Kind::kDetail).
+  bool acts = false;
+};
+
 // The room that a list's rows have on a page, and how high they are, as the
 // drawer measures them (MenuDrawer). A menu divides a list into pages by it.
 struct MenuRoom {
-  std::int32_t whole = 0;   // For the rows of a list that fits on one page,
-  std::int32_t footed = 0;  // and of one that does not, whose page has a foot.
-  std::int32_t row = 1;     // A row with one line,
-  std::int32_t second = 0;  // and how much higher a second line makes it.
-  std::size_t most = 1;     // The most rows on a page.
+  std::int32_t whole = 0;    // For the rows of a list that fits on one page,
+  std::int32_t footed = 0;   // and of one that does not, whose page has a foot.
+  std::int32_t row = 1;      // A row with one line,
+  std::int32_t second = 0;   // and how much higher a second line makes it.
+  std::int32_t heading = 0;  // The heading over a row.
+  std::size_t most = 1;      // The most rows on a page.
 };
 
 // What a tap on a list that MenuDrawer drew landed on
@@ -95,6 +107,8 @@ struct MenuTap {
     kBack,     // The back mark in the title bar.
     kEarlier,  // Previous, at the foot of a long list: `index` is the first item of the page before the one shown.
     kLater,    // Next, at the foot: `index` is the first item of the page after it.
+    kTab,      // The tab `index`, at the top of the page.
+    kDetail,   // The detail of the heading over the item `index`.
   };
   Kind kind = Kind::kNothing;
   std::size_t index = 0;
@@ -107,16 +121,21 @@ struct MenuTap {
 class MenuSource {
  public:
   virtual std::string MenuTitle(std::uint16_t list) const = 0;
+  // What the title bar has at its right where it does not have Back.
+  virtual std::string MenuDetail(std::uint16_t /*list*/) const { return {}; }
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
   // The initial mark, by default the first current option or the first row.
   virtual std::size_t MenuMark(std::uint16_t list) const;
-  // A list of single-line rows can be divided into pages without visiting its items.
+  // A list of single-line rows with no headings can be divided into pages
+  // without visiting its items.
   virtual bool MenuSingleLine(std::uint16_t /*list*/) const { return false; }
-  // So can a list whose rows all have room for a second line.
+  // So can a list with no headings whose rows all have room for a second line.
   virtual bool MenuAllSecond(std::uint16_t /*list*/) const { return false; }
   // What an item is, and the text of a row the drawer shows.
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;
   virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;
+  // The heading over the row of an item that has one (MenuItem::heading).
+  virtual MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t /*index*/) const { return {}; }
   // What select does to the list's items, for the hint over its button.
   virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
   // Acts on a chosen option or action.

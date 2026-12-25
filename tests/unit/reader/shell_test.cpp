@@ -428,7 +428,7 @@ TEST(Shell, ATouchThatChoosesTheFirstBookAlsoEnablesBackInTheMenu) {
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->HasPage());
   fixture.Go(Button::kConfirm);
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.back);
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
 }
 
 }  // namespace

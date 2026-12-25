@@ -149,7 +149,7 @@ BookMenu::Took BookMenu::Take(const BookPress& press) noexcept {
   if (press.bezelTap) {
     return Took::kNothing;  // A queued bezel tap has already reached the menu.
   }
-  if (press.swipe == Swipe::kRight && page_ != Page::kNone && pageSpots_.back) {
+  if (press.swipe == Swipe::kRight && page_ != Page::kNone && pageSpots_.Has(PartSpots::Part::kBack)) {
     LogTouch(stream_, press, "in the menu", TapName(MenuTap::Kind::kBack));
     page_ = Page::kNone;
     return Took::kChanged;
@@ -319,6 +319,10 @@ const char* BookMenu::TapName(MenuTap::Kind kind) noexcept {
       return "previous items";
     case MenuTap::Kind::kLater:
       return "next items";
+    case MenuTap::Kind::kTab:
+      return "tab";
+    case MenuTap::Kind::kDetail:
+      return "detail";
   }
   return "?";
 }

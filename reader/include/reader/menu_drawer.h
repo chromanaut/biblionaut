@@ -12,7 +12,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/page_parts.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/screen_text.h"
 
 namespace bn::reader {
@@ -38,7 +38,13 @@ struct TextSample {
 //
 // A list and a page of controls are a title bar with rows below it:
 //
-//   - The title bar has the title in bold, and a line under it across the page.
+//   - A page that is one of several screens has their names in tabs above that
+//     (Frame::tabs), with the one shown in white on black. Such a page may do
+//     without the title bar (Frame::title).
+//   - The title bar has the title in bold, a detail at its right where the list
+//     has one, and a line under it across the page.
+//   - A heading over a list's row (MenuItem::heading) begins a group of rows. It
+//     has its text in bold, a detail at its right, and a line under it.
 //   - A row (PageRow) runs across the page, with a light line under it. It has its
 //     label at the left, a second line under the label where it has one, a value
 //     at the right, and a slider's track below them where it has a slider. The
@@ -48,15 +54,16 @@ struct TextSample {
 //     and ends with an ellipsis.
 //   - A list longer than the page has room for is shown a page at a time
 //     (Menu::PageIn()), with a foot under its rows that says which page it is.
-//   - For a finger (Frame::touch), the title bar has Back at its right, and the
-//     foot has Previous and Next.
+//   - For a finger (Frame::touch), the title bar has Back at its right, in place
+//     of the detail, and the foot has Previous and Next. What a finger acts on in
+//     a bar or a heading is underlined.
 //   - On a device with a row of buttons below the page (Frame::hints), a strip at
 //     the page's foot says what each button does, over the button.
 //   - A page of controls may have a sample of text below its rows (TextSample), laid
 //     out as a book's page is in the size, the typeface and the alignment that the
 //     reader chose, in as many lines as fit.
 //
-// Draw() and DrawRows() return where they drew each part (Spots, RowSpots), so
+// Draw() and DrawRows() return where they drew each part (Spots, PartSpots), so
 // that the screen can tell what a finger landed on. The drawer leaves out a row
 // that does not fit on the page.
 //
@@ -113,6 +120,12 @@ class MenuDrawer final {
     bool mark = true;
     // A list at startup has no previous screen to return to.
     bool back = true;
+    // The screens that the page is one of, if any. The last two buttons of a
+    // list then go from tab to tab, in place of its pages.
+    PageTabs tabs = {};
+    // Whether the page has a title bar, and with it Back. A page with tabs may
+    // do without one.
+    bool title = true;
   };
 
   using Row = PageRow;
@@ -121,7 +134,7 @@ class MenuDrawer final {
   // the item in the first row, and the first items of the pages before and
   // after; and the room that the page has for rows (Menu::UseRoom()).
   struct Spots {
-    RowSpots parts;
+    PartSpots parts;
     std::uint16_t list = 0;
     std::size_t depth = 0;
     std::size_t first = 0;
@@ -153,9 +166,9 @@ class MenuDrawer final {
   // Clears `panel` and draws a page of `rows` under `title`, as many as fit,
   // with the row `mark` marked, and `sample` in the room below them. Returns
   // where it drew the rows.
-  RowSpots DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
-                    std::uint16_t margin, const Frame& frame, const Hints& hints = {},
-                    const TextSample& sample = {}) noexcept;
+  PartSpots DrawRows(std::string_view title, std::span<const Row> rows, std::size_t mark, GlyphPanel& panel,
+                     std::uint16_t margin, const Frame& frame, const Hints& hints = {},
+                     const TextSample& sample = {}) noexcept;
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.

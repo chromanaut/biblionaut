@@ -1,0 +1,42 @@
+screen tabs-only --device x4 --margin 8 --size 30
+image screen-tabs-only-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 184, checksum 74c14e1b
+area 320 0 480 60 inverted
+text 45 39 116 sans regular 22 |Library
+text 215 39 265 sans regular 22 |Stats
+text 329 39 471 sans bold 22 |Settings a…
+area 0 60 480 63 ink 3
+text 19 96 136 sans bold 22 |All books
+text 335 96 460 sans regular 22 |Sort: Recent
+area 0 120 480 122 ink 3
+area 0 120 480 123 ink 3
+area 0 120 3 208 ink 3
+area 477 120 480 208 ink 3
+text 22 158 82 sans regular 22 |Row 0
+text 403 173 460 sans regular 22 |Value
+text 21 188 172 sans regular 22 |Its second line
+area 0 205 480 208 ink 3
+area 0 206 480 208 ink 1
+text 22 244 78 sans regular 22 |Row 1
+text 403 259 460 sans regular 22 |Value
+text 21 274 172 sans regular 22 |Its second line
+area 0 292 480 294 ink 1
+text 19 327 358 sans bold 22 |A heading that is too lon…
+text 392 327 460 sans regular 22 |3 rows
+area 0 351 480 353 ink 3
+text 22 389 82 sans regular 22 |Row 2
+text 403 389 460 sans regular 22 |Value
+area 0 407 480 409 ink 1
+text 22 445 82 sans regular 22 |Row 3
+text 403 445 460 sans regular 22 |Value
+area 0 463 480 465 ink 1
+text 22 501 83 sans regular 22 |Row 4
+text 403 501 460 sans regular 22 |Value
+area 0 519 480 521 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 142 788 218 sans regular 22 |Choose
+text 275 788 324 sans regular 22 |‹ Tab
+text 395 788 444 sans regular 22 |Tab ›

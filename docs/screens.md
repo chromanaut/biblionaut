@@ -101,7 +101,7 @@ The library logs how many titles it read and how long that took.
 
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
 Before it lists, it measures the room for rows (`MenuDrawer::ListRoom()`) and finds which page holds the mark (`Menu::PageIn()`).
-A listing keeps as many books as a page can have rows, 24 (`RowSpots::kMostRows`), so where a page has fewer rows, the library lists the folder only every few pages.
+A listing keeps as many books as a page can have rows, 24 (`PartSpots::kMostRows`), so where a page has fewer rows, the library lists the folder only every few pages.
 The page after the one shown begins after a book whose name the library holds, and the page before it ends before one, so the library lists the books after or before that name; the first and the last page need no name.
 As it enters, the library lists the 23 books before the open book and the 24 from it on, so that it holds every book of the page that holds the open book, whichever row that book is on.
 The mark starts on the open book or, when there is none or the card no longer holds it, on the first row.

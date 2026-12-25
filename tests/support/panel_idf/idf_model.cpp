@@ -1,0 +1,466 @@
+#include "idf_model.h"
+
+#include <driver/gpio.h>
+#include <driver/i2c_master.h>
+#include <driver/spi_master.h>
+#include <esp_err.h>
+#include <esp_heap_caps.h>
+#include <esp_lcd_io_i80.h>
+#include <esp_lcd_panel_io.h>
+#include <esp_rom_sys.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+
+#include <algorithm>
+#include <array>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <deque>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <span>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "esp32/bring_up.h"
+#include "esp32/loop.h"
+
+struct tskTaskControlBlock {
+  std::condition_variable turn;
+  // While the task waits: what it waits for, and until when.
+  bool waiting = false;
+  std::function<bool()> ready;
+  std::uint64_t deadlineUs = 0;
+  bool ended = false;
+  std::uint32_t notified = 0;
+  UBaseType_t priority = 1;
+  BaseType_t core = 0;
+};
+
+struct esp_lcd_i80_bus {};
+struct esp_lcd_panel_io {
+  esp_lcd_panel_io_color_trans_done_cb_t done;
+  void* context;
+  std::size_t depth;
+  std::deque<int> waiting;  // The rows behind the one going out.
+  bool sending = false;
+  std::size_t held = 0;      // The rows that the driver has not taken back.
+  std::size_t finished = 0;  // Those of them that are out.
+};
+
+namespace bn::test::idf {
+
+namespace {
+
+constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
+constexpr std::size_t kPins = 64;
+
+struct Event {
+  std::uint64_t atUs;
+  std::function<void()> run;
+};
+
+// The whole model. Only the task whose turn it is touches it. The mutex
+// orders the turns.
+struct Model {
+  std::mutex mutex;
+  std::vector<std::unique_ptr<tskTaskControlBlock>> tasks;
+  tskTaskControlBlock* current = nullptr;
+  std::uint64_t nowUs = 1'000'000;
+  std::vector<Event> events;
+  std::array<bool, kPins> driven{};
+  std::array<bool, kPins> outputs{};
+  std::array<std::pair<gpio_isr_t, void*>, kPins> handlers{};
+  Hardware hardware;
+  int awakeHolds = 0;
+  unsigned loopWakes = 0;
+};
+
+// Never destroyed: the drivers' tasks still wait for a turn as the program
+// ends.
+Model& Get() {
+  static Model& model = *[] {
+    auto* made = new Model;
+    made->tasks.push_back(std::make_unique<tskTaskControlBlock>());
+    made->current = made->tasks.back().get();  // The test's own task.
+    return made;
+  }();
+  return model;
+}
+
+std::uint64_t NextEventUs() {
+  std::uint64_t next = kNever;
+  for (const Event& event : Get().events) {
+    next = std::min(next, event.atUs);
+  }
+  return next;
+}
+
+// Counts the time up to `us`, and runs each event due by then at its time.
+void CountUpTo(std::uint64_t us) {
+  Model& model = Get();
+  for (std::uint64_t next = NextEventUs(); next <= us; next = NextEventUs()) {
+    const auto due = std::ranges::find(model.events, next, &Event::atUs);
+    const std::function<void()> run = std::move(due->run);
+    model.events.erase(due);
+    model.nowUs = std::max(model.nowUs, next);
+    run();
+  }
+  model.nowUs = std::max(model.nowUs, us);
+}
+
+// The task to run next, once the calling one waits or has ended. Of those
+// that are ready, the one of the highest priority.
+tskTaskControlBlock* NextTask() {
+  const Model& model = Get();
+  for (;;) {
+    tskTaskControlBlock* next = nullptr;
+    std::uint64_t soonest = NextEventUs();
+    for (const auto& task : model.tasks) {
+      if (task->ended || !task->waiting) {
+        continue;
+      }
+      if (task->ready() || model.nowUs >= task->deadlineUs) {
+        next = next == nullptr || task->priority > next->priority ? task.get() : next;
+      } else {
+        soonest = std::min(soonest, task->deadlineUs);
+      }
+    }
+    if (next != nullptr) {
+      return next;
+    }
+    if (soonest == kNever) {
+      std::abort();  // Every task waits for something that never comes.
+    }
+    CountUpTo(soonest);
+  }
+}
+
+// Waits until `ready` or `us` microseconds have passed.
+void Wait(std::uint64_t us, std::function<bool()> ready) {
+  Model& model = Get();
+  tskTaskControlBlock* const self = model.current;
+  self->ready = std::move(ready);
+  self->deadlineUs = us == kNever ? kNever : model.nowUs + us;
+  self->waiting = true;
+  tskTaskControlBlock* const next = NextTask();
+  if (next != self) {
+    std::unique_lock lock(model.mutex);
+    model.current = next;
+    next->turn.notify_one();
+    self->turn.wait(lock, [&model, self] { return model.current == self; });
+  }
+  self->waiting = false;
+}
+
+std::uint64_t TicksUs(TickType_t ticks) {
+  return ticks == portMAX_DELAY ? kNever : std::uint64_t{ticks} * portTICK_PERIOD_MS * 1000U;
+}
+
+void SendNextRow(esp_lcd_panel_io_handle_t io) {
+  if (io->sending || io->waiting.empty()) {
+    return;
+  }
+  const int us = io->waiting.front();
+  io->waiting.pop_front();
+  io->sending = true;
+  if (us == kRowNeverOut) {
+    return;
+  }
+  const bool reported = us != kRowNotReported;
+  After(reported ? static_cast<std::uint64_t>(us) : 15U, [io, reported] {
+    io->sending = false;
+    if (reported) {
+      esp_lcd_panel_io_event_data_t data;
+      (void)io->done(io, &data, io->context);
+      ++io->finished;
+    }
+    SendNextRow(io);
+  });
+}
+
+// Takes back a row that is out, or waits for one without a limit.
+void TakeRowBack(esp_lcd_panel_io_handle_t io) {
+  if (io->finished == 0) {
+    Wait(kNever, [io] { return io->finished > 0; });
+  }
+  --io->finished;
+  --io->held;
+}
+
+}  // namespace
+
+Hardware& Hw() { return Get().hardware; }
+std::uint64_t NowUs() { return Get().nowUs; }
+void WaitUs(std::uint64_t us) {
+  Wait(us, [] { return false; });
+}
+void After(std::uint64_t us, std::function<void()> event) {
+  Get().events.push_back({.atUs = Get().nowUs + us, .run = std::move(event)});
+}
+void Interrupt(int pin) {
+  const auto [handler, context] = Get().handlers.at(static_cast<std::size_t>(pin));
+  if (handler != nullptr) {
+    handler(context);
+  }
+}
+bool Driven(int pin) { return Get().driven.at(static_cast<std::size_t>(pin)); }
+bool IsOutput(int pin) { return Get().outputs.at(static_cast<std::size_t>(pin)); }
+int& AwakeHolds() { return Get().awakeHolds; }
+unsigned& LoopWakes() { return Get().loopWakes; }
+
+}  // namespace bn::test::idf
+
+using bn::test::idf::CountUpTo;
+using bn::test::idf::Get;
+using bn::test::idf::Model;
+using bn::test::idf::NextTask;
+using bn::test::idf::SendNextRow;
+using bn::test::idf::TakeRowBack;
+using bn::test::idf::TicksUs;
+using bn::test::idf::Wait;
+
+// FreeRTOS.
+
+int xPortGetCoreID() { return Get().current->core; }
+
+BaseType_t xTaskCreatePinnedToCore(TaskFunction_t code, const char* /*name*/, std::uint32_t /*stackBytes*/,
+                                   void* argument, UBaseType_t priority, TaskHandle_t* task, BaseType_t core) {
+  Model& model = Get();
+  model.tasks.push_back(std::make_unique<tskTaskControlBlock>());
+  tskTaskControlBlock* const made = model.tasks.back().get();
+  made->priority = priority;
+  made->core = core;
+  made->waiting = true;
+  made->ready = [] { return true; };
+  if (task != nullptr) {
+    *task = made;
+  }
+  std::thread([&model, made, code, argument] {
+    {
+      std::unique_lock lock(model.mutex);
+      made->turn.wait(lock, [&model, made] { return model.current == made; });
+    }
+    made->waiting = false;
+    code(argument);
+    made->ended = true;
+    tskTaskControlBlock* const next = NextTask();
+    const std::scoped_lock lock(model.mutex);
+    model.current = next;
+    next->turn.notify_one();
+  }).detach();
+  return pdPASS;
+}
+
+// The task ends when its function returns, which is at once afterward.
+void vTaskDelete(TaskHandle_t /*task*/) {}
+
+// Ends at a tick, as FreeRTOS's does.
+void vTaskDelay(TickType_t ticks) {
+  const std::uint64_t tickUs = TicksUs(1);
+  Wait(TicksUs(ticks) - (Get().nowUs % tickUs), [] { return false; });
+}
+
+UBaseType_t uxTaskPriorityGet(TaskHandle_t task) { return (task == nullptr ? Get().current : task)->priority; }
+TaskHandle_t xTaskGetCurrentTaskHandle() { return Get().current; }
+
+BaseType_t xTaskNotifyGive(TaskHandle_t task) {
+  ++task->notified;
+  return pdPASS;
+}
+
+std::uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t wait) {
+  tskTaskControlBlock* const self = Get().current;
+  Wait(TicksUs(wait), [self] { return self->notified > 0; });
+  const std::uint32_t count = self->notified;
+  self->notified = clear == pdTRUE || count == 0 ? 0 : count - 1;
+  return count;
+}
+
+SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t* memory) {
+  *memory = {};
+  return memory;
+}
+
+BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t wait) {
+  if (!semaphore->given && wait > 0) {
+    Wait(TicksUs(wait), [semaphore] { return semaphore->given; });
+  }
+  return std::exchange(semaphore->given, false) ? pdTRUE : pdFALSE;
+}
+
+BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t semaphore, BaseType_t* /*woken*/) {
+  semaphore->given = true;
+  return pdTRUE;
+}
+
+// The clock and memory.
+
+std::int64_t esp_timer_get_time() {
+  CountUpTo(Get().nowUs + 1);
+  return static_cast<std::int64_t>(Get().nowUs);
+}
+
+void esp_rom_delay_us(std::uint32_t us) { CountUpTo(Get().nowUs + us); }
+
+void* heap_caps_malloc(std::size_t bytes, std::uint32_t /*caps*/) { return ::operator new(bytes, std::nothrow); }
+void heap_caps_free(void* memory) { ::operator delete(memory); }
+
+// Pins.
+
+esp_err_t gpio_config(const gpio_config_t* config) {
+  for (std::size_t pin = 0; pin < Get().outputs.size(); ++pin) {
+    if ((config->pin_bit_mask >> pin & 1U) != 0) {
+      Get().outputs.at(pin) = config->mode == GPIO_MODE_OUTPUT;
+    }
+  }
+  return ESP_OK;
+}
+esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode) {
+  Get().outputs.at(static_cast<std::size_t>(pin)) = mode == GPIO_MODE_OUTPUT;
+  return ESP_OK;
+}
+
+esp_err_t gpio_set_level(gpio_num_t pin, std::uint32_t level) {
+  bool& driven = Get().driven.at(static_cast<std::size_t>(pin));
+  if (driven != (level != 0)) {
+    driven = level != 0;
+    if (Get().hardware.pinChanged) {
+      Get().hardware.pinChanged(pin, driven);
+    }
+  }
+  return ESP_OK;
+}
+
+int gpio_get_level(gpio_num_t pin) { return !Get().hardware.pinLevel || Get().hardware.pinLevel(pin) ? 1 : 0; }
+esp_err_t gpio_hold_en(gpio_num_t /*pin*/) { return ESP_OK; }
+esp_err_t gpio_hold_dis(gpio_num_t /*pin*/) { return ESP_OK; }
+esp_err_t gpio_install_isr_service(int /*flags*/) { return ESP_OK; }
+
+esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context) {
+  Get().handlers.at(static_cast<std::size_t>(pin)) = {handler, context};
+  return ESP_OK;
+}
+
+// I2C.
+
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t /*device*/, const std::uint8_t* bytes, std::size_t count,
+                              int /*timeoutMs*/) {
+  const auto& write = Get().hardware.i2cWrite;
+  return count == 2 && write && write(bytes[0], bytes[1]) ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t /*device*/, const std::uint8_t* bytes, std::size_t count,
+                                      std::uint8_t* out, std::size_t outCount, int /*timeoutMs*/) {
+  const auto& read = Get().hardware.i2cRead;
+  return count == 1 && outCount == 1 && read && read(bytes[0], out[0]) ? ESP_OK : ESP_FAIL;
+}
+
+// SPI.
+
+esp_err_t spi_bus_initialize(spi_host_device_t /*host*/, const spi_bus_config_t* /*config*/, int /*dma*/) {
+  return ESP_OK;
+}
+
+esp_err_t spi_bus_add_device(spi_host_device_t /*host*/, const spi_device_interface_config_t* /*config*/,
+                             spi_device_handle_t* device) {
+  static std::byte made{};
+  *device = reinterpret_cast<spi_device_handle_t>(&made);
+  return ESP_OK;
+}
+
+esp_err_t spi_device_acquire_bus(spi_device_handle_t /*device*/, TickType_t /*wait*/) { return ESP_OK; }
+void spi_device_release_bus(spi_device_handle_t /*device*/) {}
+
+esp_err_t spi_device_polling_transmit(spi_device_handle_t /*device*/, spi_transaction_t* transaction) {
+  const bool carriesData = (transaction->flags & SPI_TRANS_USE_TXDATA) != 0;
+  const auto* bytes = carriesData ? transaction->tx_data : static_cast<const std::uint8_t*>(transaction->tx_buffer);
+  if (Get().hardware.spiSent) {
+    Get().hardware.spiSent({bytes, transaction->length / 8});
+  }
+  return ESP_OK;
+}
+
+// The LCD unit's bus.
+
+esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t* /*config*/, esp_lcd_i80_bus_handle_t* bus) {
+  *bus = new esp_lcd_i80_bus;
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_del_i80_bus(esp_lcd_i80_bus_handle_t bus) {
+  delete bus;
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t /*bus*/, const esp_lcd_panel_io_i80_config_t* config,
+                                   esp_lcd_panel_io_handle_t* io) {
+  *io = new esp_lcd_panel_io{.done = config->on_color_trans_done,
+                             .context = config->user_ctx,
+                             .depth = config->trans_queue_depth,
+                             .waiting = {}};
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int /*command*/, const void* /*color*/,
+                                    std::size_t bytes) {
+  const auto& sent = Get().hardware.rowSent;
+  const int us = sent ? sent(bytes) : 15;
+  if (us == bn::test::idf::kRowRefused) {
+    return ESP_ERR_INVALID_SIZE;
+  }
+  if (io->held == io->depth) {
+    TakeRowBack(io);
+  }
+  ++io->held;
+  io->waiting.push_back(us);
+  SendNextRow(io);
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io) {
+  while (io->held > 0) {
+    TakeRowBack(io);
+  }
+  delete io;
+  return ESP_OK;
+}
+
+// The parts of hw/esp32 that the drivers use.
+
+namespace bn::hw {
+
+AwakeHold::AwakeHold(const char* /*name*/) noexcept {}
+
+// The model has no power management, so there are no locks to hold: it only
+// counts.
+void AwakeHold::Hold() noexcept {
+  test::idf::AwakeHolds() += held_ ? 0 : 1;
+  held_ = speed_ == nullptr && awake_ == nullptr;
+}
+
+void AwakeHold::Release() noexcept {
+  test::idf::AwakeHolds() -= held_ ? 1 : 0;
+  held_ = false;
+}
+
+void WakeLoop() noexcept { ++test::idf::LoopWakes(); }
+void WakeLoopFromIsr() noexcept { ++test::idf::LoopWakes(); }
+
+esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept { return gpio_config(&config); }
+
+bool AddI2cPart(i2c_master_bus_handle_t /*bus*/, std::uint8_t /*address*/, i2c_master_dev_handle_t& device) noexcept {
+  static std::byte made{};
+  device = reinterpret_cast<i2c_master_dev_handle_t>(&made);
+  return true;
+}
+
+}  // namespace bn::hw

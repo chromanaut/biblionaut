@@ -13,16 +13,14 @@ namespace {
 // The TPS65185 as a refresh uses it (t5/panel_controller.h).
 class T5PanelSupply final : public PanelSupply {
  public:
-  [[nodiscard]] bool Up() noexcept override {
-    report_ = {};
-    return power_.Up(report_);  // Up() switches everything off again when it fails.
-  }
+  // Switches everything off again when it fails.
+  [[nodiscard]] bool Up() noexcept override { return power_.Up(report_); }
   [[nodiscard]] bool Drive() noexcept override { return power_.SetOutputEnable(true) && power_.SetMode(true); }
   void StopDriving() noexcept override {
     (void)power_.SetMode(false);
     (void)power_.SetOutputEnable(false);
   }
-  void Down() noexcept override { (void)power_.Down(report_); }
+  [[nodiscard]] bool Down() noexcept override { return power_.Down(report_); }
 
  private:
   T5PanelPower power_{kT5VcomMv};

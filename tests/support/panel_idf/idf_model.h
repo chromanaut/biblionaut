@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <span>
+
+// The part of ESP-IDF that the panels' drivers call, for the desktop tests
+// that compile those drivers as the firmware does (panel_tests in
+// tests/CMakeLists.txt). The headers beside this one stand in for ESP-IDF's,
+// and declare only what the drivers name.
+//
+// Time is a number that the model counts up. Tasks are threads, but only one
+// runs at a time, and it runs until it waits: the model then runs a task that
+// is ready, or counts the time up to the next thing due. So a test's result
+// does not depend on the computer. It also means that these tests prove
+// nothing about two cores (thread_tests does that).
+//
+// A task that a driver starts never ends, so what it uses must live until the
+// program does.
+
+namespace bn::test::idf {
+
+// What the test puts behind the drivers. Each does nothing until it is set.
+struct Hardware {
+  // A pin that the processor drives has changed.
+  std::function<void(int pin, bool high)> pinChanged;
+  // The level of a pin that something else drives.
+  std::function<bool(int pin)> pinLevel;
+  // Bytes on the SPI bus.
+  std::function<void(std::span<const std::uint8_t> bytes)> spiSent;
+  // The registers of the one part on the I2C bus.
+  std::function<bool(std::uint8_t reg, std::uint8_t value)> i2cWrite;
+  std::function<bool(std::uint8_t reg, std::uint8_t& value)> i2cRead;
+  // A row on the bus of a panel with no controller. Returns how many
+  // microseconds the row takes to go out, once the rows before it have, or
+  // one of the three values below. The bus holds two rows; given a third, or
+  // freed, it waits for as long as they take, as ESP-IDF's does.
+  std::function<int(std::size_t bytes)> rowSent;
+};
+inline constexpr int kRowRefused = -1;      // The bus does not accept it.
+inline constexpr int kRowNeverOut = -2;     // It never goes out, nor does any after it.
+inline constexpr int kRowNotReported = -3;  // It goes out, but its interrupt never comes.
+Hardware& Hw();
+
+std::uint64_t NowUs();
+// Runs whatever is due while the calling task waits.
+void WaitUs(std::uint64_t us);
+// Calls `event` in `us` microseconds, as an interrupt handler.
+void After(std::uint64_t us, std::function<void()> event);
+// Calls the handler that a driver gave `pin`.
+void Interrupt(int pin);
+// The level that the processor last drove `pin` to, and whether it drives it.
+bool Driven(int pin);
+bool IsOutput(int pin);
+
+// How many AwakeHolds are held, and how often a driver has woken the loop.
+int& AwakeHolds();
+unsigned& LoopWakes();
+
+}  // namespace bn::test::idf

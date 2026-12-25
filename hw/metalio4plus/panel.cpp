@@ -21,7 +21,9 @@
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/panel_lines.h"
 #include "metalio4plus/vcom_readings.h"
+#include "parts/tps65185.h"
 #include "s3panel/panel_supply.h"
 
 namespace bn::hw {
@@ -39,34 +41,10 @@ constexpr S3PanelPins kPins{
 };
 
 // The panel's lines that the processor sets directly (panel.h).
-constexpr gpio_num_t kPinOutputEnable = GPIO_NUM_18;  // XOE.
-constexpr gpio_num_t kPinMode = GPIO_NUM_19;
+constexpr gpio_num_t kPinOutputEnable = kMetalio4PlusOutputEnable;
+constexpr gpio_num_t kPinMode = kMetalio4PlusMode;
 constexpr gpio_num_t kPinBorder = GPIO_NUM_37;
 
-// The TPS65185 on I2C, and its registers, as on the T5 (t5/panel_power.cpp).
-constexpr std::uint8_t kChip = 0x68;
-constexpr std::uint8_t kEnable = 0x01;
-constexpr std::uint8_t kVcom1 = 0x03;  // VCOM's low eight bits, in 10 mV.
-constexpr std::uint8_t kVcom2 = 0x04;  // VCOM's ninth bit, and the bits the firmware never sets.
-constexpr std::uint8_t kInterrupts1 = 0x07;
-constexpr std::uint8_t kInterrupts2 = 0x08;
-constexpr std::uint8_t kPowerGood = 0x0F;
-constexpr std::uint8_t kRevision = 0x10;
-constexpr std::uint8_t kEnableAll = 0x3F;   // ENABLE: V3P3_EN and every rail's.
-constexpr unsigned kVcom2Kept = 0x1EU;      // AVG and the unused bits; ACQ, PROG and HiZ cleared.
-constexpr unsigned kVcomHigh = 0x01U;       // VCOM2's VCOM[8].
-constexpr unsigned kVcomAcquire = 0x80U;    // VCOM2's ACQ: measure the kick-back voltage.
-constexpr unsigned kVcomFloat = 0x20U;      // VCOM2's HiZ.
-constexpr unsigned kVcomAverage = 0x18U;    // VCOM2's AVG: eight conversions.
-constexpr unsigned kVcomAcquired = 0x02U;   // INT1's ACQC.
-constexpr unsigned kEveryRailGood = 0xFAU;  // VB, VDDH, VN, VPOS, VEE and VNEG.
-constexpr std::array<std::uint8_t, 4> kRevisions = {0x45, 0x55, 0x65, 0x66};
-
-// The timeout for each wait, as on the T5.
-constexpr std::uint64_t kWakeUs = 50'000;
-constexpr std::uint64_t kRailsUpUs = 200'000;
-constexpr std::uint64_t kRailsDownUs = 400'000;
-constexpr std::uint32_t kPollUs = 1'000;
 // XOE falls at least 12 us before the rails go down (panel.h).
 constexpr std::uint32_t kDriversOffUs = 20;
 
@@ -81,6 +59,8 @@ constexpr unsigned kVcomSettledMv = 10;
 constexpr unsigned kVcomLeastMv = 500;
 constexpr unsigned kVcomMostMv = 3000;
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
+// How long the measurement waits before it tries a failed power-down again.
+constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(500);
 
 // Calls `each` with every pin of the panel's, those of its bus and those the
 // processor sets directly.
@@ -99,81 +79,13 @@ std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_t
 
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 
-// The TPS65185 as a refresh uses it (panel.h).
-class Metalio4PlusPanelSupply final : public PanelSupply {
+// The TPS65185 as a refresh uses it (panel.h), and as the measurement of
+// VCOM does.
+class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port {
  public:
-  [[nodiscard]] bool Up() noexcept override { return Up(true); }
-
-  // Brings the rails up, and drives VCOM unless it is to be measured
-  // (UpToMeasureVcom()).
-  [[nodiscard]] bool Up(bool driveVcom) noexcept {
-    ReleaseHolds();
-    HoldControlsLow();
-    if (!AddChip()) {
-      return Fail("adding the TPS65185 to the bus");
-    }
-    // Wake the chip with its rails off, so that its I2C answers.
-    if (!SetMetalio4PlusPanelLines(kTpsWakeUp)) {
-      return Fail("WAKEUP");
-    }
-    // Reads the chip's revision until it is one of a TPS65185's. On the
-    // device, one wake in about 200 answered with another byte at first, so
-    // a byte that is no revision is read again until the chip has had its
-    // time to wake.
-    std::uint8_t revision = 0;
-    bool answered = false;
-    const std::uint64_t woke = Now();
-    for (;;) {
-      if (Read(kRevision, revision)) {
-        answered = true;
-        if (std::ranges::contains(kRevisions, revision)) {
-          break;
-        }
-      }
-      if (Now() - woke > kWakeUs) {
-        if (answered) {
-          esp_rom_printf("Metalio 4 Plus: panel power: the chip at 0x68 gives revision %02X\n", revision);
-        }
-        return Fail(answered ? "waking: not a TPS65185" : "waking: no answer at 0x68");
-      }
-      esp_rom_delay_us(kPollUs);
-    }
-    // VCOM, in nine bits of 10 mV steps.
-    const unsigned steps = (unsigned{kMetalio4PlusVcomMv} + 5U) / 10U;
-    std::uint8_t vcom2 = 0;
-    if (!Write(kVcom1, static_cast<std::uint8_t>(steps & 0xFFU)) || !Read(kVcom2, vcom2) ||
-        !Write(kVcom2, static_cast<std::uint8_t>((Bits(vcom2) & kVcom2Kept) | ((steps >> 8U) & 1U)))) {
-      return Fail("setting VCOM");
-    }
-    if (!said_) {
-      said_ = true;
-      esp_rom_printf("Metalio 4 Plus: panel power: TPS65185 revision %02X, VCOM %u mV below 0\n", revision,
-                     unsigned{kMetalio4PlusVcomMv});
-    }
-    // Bring up the rails with a rising edge on PWRUP, and switch on the
-    // panel's 3.3 V and every rail's own enable, as on the T5 and as the
-    // maker's firmware does on this board.
-    if (!SetMetalio4PlusPanelLines(kTpsWakeUp | kTpsPowerUp)) {
-      return Fail("PWRUP");
-    }
-    const std::uint64_t raised = Now();
-    if (!Write(kEnable, kEnableAll)) {
-      return Fail("switching on the rails and the panel's 3.3 V");
-    }
-    std::uint8_t good = 0;
-    while (!Read(kPowerGood, good) || (Bits(good) & kEveryRailGood) != kEveryRailGood) {
-      if (Now() - raised > kRailsUpUs) {
-        return Fail("the rails did not come up");
-      }
-      esp_rom_delay_us(kPollUs);
-    }
-    if (driveVcom) {
-      if (!SetMetalio4PlusPanelLines(kTpsWakeUp | kTpsPowerUp | kTpsVcomControl)) {
-        return Fail("VCOM_CTRL");
-      }
-      esp_rom_delay_us(kPollUs);
-    }
-    return true;
+  [[nodiscard]] bool Up() noexcept override {
+    Tps65185::Report report;
+    return Prepare() && Say(chip_.Up(report), report);
   }
 
   [[nodiscard]] bool Drive() noexcept override {
@@ -188,86 +100,21 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
     esp_rom_delay_us(kDriversOffUs);
   }
 
-  void Down() noexcept override {
+  [[nodiscard]] bool Down() noexcept override {
     HoldControlsLow();
-    // Switch off VCOM, then the rails, which go down in the chip's fixed
-    // order.
-    (void)SetMetalio4PlusPanelLines(kTpsWakeUp | kTpsPowerUp);
-    (void)SetMetalio4PlusPanelLines(kTpsWakeUp);
-    const std::uint64_t lowered = Now();
-    std::uint8_t good = kEveryRailGood;
-    while (Now() - lowered <= kRailsDownUs) {
-      if (Read(kPowerGood, good) && (Bits(good) & kEveryRailGood) == 0) {
-        break;
-      }
-      esp_rom_delay_us(kPollUs);
-    }
-    // Stop VCOM floating, as the datasheet's calibration procedure ends.
-    if (floating_) {
-      std::uint8_t vcom2 = 0;
-      if (Read(kVcom2, vcom2)) {
-        (void)Write(kVcom2, static_cast<std::uint8_t>(Bits(vcom2) & (kVcom2Kept | kVcomHigh)));
-      }
-      floating_ = false;
-    }
-    // Put the chip to sleep, whatever the rails reported: asleep, it
-    // switches everything off itself.
-    if (!SetMetalio4PlusPanelLines(0)) {
-      esp_rom_delay_us(kPollUs);
-      (void)SetMetalio4PlusPanelLines(0);
-    }
+    Tps65185::Report report;
+    const bool down = chip_.Down(report);
+    SayChip();
+    return down;
   }
 
-  // VCOM measured by the chip (its datasheet, 8.3.7.1), as on the T5
-  // (t5/panel_power.h). UpToMeasureVcom() brings the rails up with VCOM
-  // floating. Then, while frames that drive no pixel scan the panel, the
-  // caller starts the chip's measurement and asks whether it is done. The
-  // code never sets VCOM2's PROG, which would store the result in the chip
-  // for good. Down() ends the measurement.
+  // VCOM measured by the chip (parts/tps65185.h).
   [[nodiscard]] bool UpToMeasureVcom() noexcept {
-    if (!Up(false)) {
-      return false;
-    }
-    floating_ = true;
-    std::uint8_t vcom2 = 0;
-    if (!Read(kVcom2, vcom2) || !Write(kVcom2, static_cast<std::uint8_t>((Bits(vcom2) & (kVcom2Kept | kVcomHigh)) |
-                                                                         kVcomFloat | kVcomAverage))) {
-      return Fail("letting VCOM float");
-    }
-    return true;
+    Tps65185::Report report;
+    return Prepare() && Say(chip_.UpToMeasureVcom(report), report);
   }
-
-  [[nodiscard]] bool StartVcomMeasurement() noexcept {
-    std::uint8_t flags = 0;
-    std::uint8_t vcom2 = 0;
-    // Reads INT1 first, which clears it, so that ACQC belongs to this
-    // measurement.
-    return floating_ && Read(kInterrupts1, flags) && Read(kVcom2, vcom2) &&
-           Write(kVcom2, static_cast<std::uint8_t>((Bits(vcom2) & (kVcom2Kept | kVcomHigh)) | kVcomFloat |
-                                                   kVcomAverage | kVcomAcquire));
-  }
-
-  // Sets `done` to whether the measurement has finished, and `mv` to its
-  // result in millivolts below 0 if it has. Returns false if the chip could
-  // not be read.
-  [[nodiscard]] bool VcomMeasured(bool& done, unsigned& mv) noexcept {
-    done = false;
-    std::uint8_t flags = 0;
-    std::uint8_t low = 0;
-    std::uint8_t high = 0;
-    if (!floating_ || !Read(kInterrupts1, flags)) {
-      return false;
-    }
-    if ((Bits(flags) & kVcomAcquired) == 0) {
-      return true;
-    }
-    if (!Read(kVcom1, low) || !Read(kVcom2, high)) {
-      return false;
-    }
-    mv = (((Bits(high) & kVcomHigh) << 8U) | Bits(low)) * 10U;
-    done = true;
-    return true;
-  }
+  [[nodiscard]] bool StartVcomMeasurement() noexcept { return chip_.StartVcomMeasurement(); }
+  [[nodiscard]] bool VcomMeasured(bool& done, std::uint16_t& mv) noexcept { return chip_.VcomMeasured(done, mv); }
 
  private:
   // The maker's firmware and this firmware's sleep (board.h,
@@ -294,49 +141,70 @@ class Metalio4PlusPanelSupply final : public PanelSupply {
     gpio_set_level(kPinBorder, 0);
   }
 
-  bool AddChip() noexcept {
-    if (chip_ != nullptr) {
+  // Everything that comes before the chip's first line rises.
+  bool Prepare() noexcept {
+    ReleaseHolds();
+    HoldControlsLow();
+    if (device_ != nullptr) {
       return true;
     }
     i2c_master_bus_handle_t bus = Metalio4PlusBus();
-    if (bus == nullptr) {
-      return false;
-    }
-    i2c_device_config_t config = {};
-    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    config.device_address = kChip;
-    config.scl_speed_hz = kBoardI2cHz;
-    if (i2c_master_bus_add_device(bus, &config, &chip_) != ESP_OK) {
-      chip_ = nullptr;
+    if (bus == nullptr || !AddI2cPart(bus, Tps65185::kAddress, device_)) {
+      device_ = nullptr;
+      esp_rom_printf("Metalio 4 Plus: panel power failed: adding the TPS65185 to the bus\n");
       return false;
     }
     return true;
   }
 
-  bool Read(std::uint8_t reg, std::uint8_t& value) noexcept {
-    return chip_ != nullptr && i2c_master_transmit_receive(chip_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
-  }
-
-  bool Write(std::uint8_t reg, std::uint8_t value) noexcept {
-    const std::array<std::uint8_t, 2> bytes = {reg, value};
-    return chip_ != nullptr && i2c_master_transmit(chip_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
-  }
-
-  // Logs the step that failed, with the chip's fault flags, switches
-  // everything off again, and returns false.
-  bool Fail(const char* step) noexcept {
-    std::uint8_t faults1 = 0;
-    std::uint8_t faults2 = 0;
-    (void)Read(kInterrupts1, faults1);
-    (void)Read(kInterrupts2, faults2);
-    esp_rom_printf("Metalio 4 Plus: panel power failed: %s (INT1 %02X, INT2 %02X)\n", step, faults1, faults2);
-    Down();
+  // Logs the step that failed, if one did, with the chip's fault flags. The
+  // voltages are down again by then. Returns `up`.
+  bool Say(bool up, const Tps65185::Report& report) noexcept {
+    if (up) {
+      revision_ = report.revision;
+      return true;
+    }
+    if (report.answered) {
+      esp_rom_printf("Metalio 4 Plus: panel power: the chip at 0x68 gives revision %02X\n", report.revision);
+    }
+    esp_rom_printf("Metalio 4 Plus: panel power failed: %s (INT1 %02X, INT2 %02X)\n", report.failed, report.faults1,
+                   report.faults2);
     return false;
   }
 
-  i2c_master_dev_handle_t chip_ = nullptr;
+  // Logs the chip's revision and the VCOM it was given, once, after the
+  // first power-down, so that no log line lengthens the time the voltages
+  // are up.
+  void SayChip() noexcept {
+    if (said_ || revision_ == 0) {
+      return;
+    }
+    said_ = true;
+    esp_rom_printf("Metalio 4 Plus: panel power: TPS65185 revision %02X, VCOM %u mV below 0\n", revision_,
+                   unsigned{chip_.Vcom()});
+  }
+
+  // The TPS65185's port: its lines are on the expander (board.h), and XOE
+  // and MODE are not.
+  bool SetLines(unsigned lines) noexcept override {
+    return SetMetalio4PlusPanelLines(((lines & Tps65185::kWakeUp) != 0 ? kTpsWakeUp : 0U) |
+                                     ((lines & Tps65185::kPowerUp) != 0 ? kTpsPowerUp : 0U) |
+                                     ((lines & Tps65185::kVcomControl) != 0 ? kTpsVcomControl : 0U));
+  }
+  bool Read(std::uint8_t reg, std::uint8_t& value) noexcept override {
+    return device_ != nullptr && i2c_master_transmit_receive(device_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
+  }
+  bool Write(std::uint8_t reg, std::uint8_t value) noexcept override {
+    const std::array<std::uint8_t, 2> bytes = {reg, value};
+    return device_ != nullptr && i2c_master_transmit(device_, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
+  }
+  std::uint64_t NowUs() noexcept override { return Now(); }
+  void WaitUs(std::uint32_t us) noexcept override { esp_rom_delay_us(us); }
+
+  Tps65185 chip_{*this, kMetalio4PlusVcomMv, {.readVcomBack = false, .readTemperature = false}};
+  i2c_master_dev_handle_t device_ = nullptr;
+  std::uint8_t revision_ = 0;  // As the chip gave it when it last came up.
   bool said_ = false;
-  bool floating_ = false;  // VCOM is floating, to be measured.
 };
 
 // The panel's one supply, which the display driver and the measurement of
@@ -360,9 +228,10 @@ struct VcomReadings {
 };
 
 // Sends frames that drive nothing for kVcomFloatUs, with the rails up and
-// VCOM floating, and takes a reading each second. Fails if the chip misses
-// a reading or stops answering. `idle` is a row of codes that drive nothing, which
-// serves for every row, because NoDriveRows changes none.
+// VCOM floating, and takes a reading each second. Fails if the bus fails, or
+// if the chip misses a reading or stops answering. `idle` is a row of codes
+// that drive nothing, which serves for every row, because NoDriveRows changes
+// none.
 bool FloatAndRead(Metalio4PlusPanelSupply& supply, S3PanelBus& bus, std::span<std::uint8_t> idle,
                   VcomReadings& readings) noexcept {
   NoDriveRows rows;
@@ -370,6 +239,9 @@ bool FloatAndRead(Metalio4PlusPanelSupply& supply, S3PanelBus& bus, std::span<st
   const std::uint64_t began = Now();
   for (;;) {
     (void)ClockFrame(bus, rows, kE0470a14af.rows, idle, idle, idle, kE0470a14af.timing);
+    if (bus.Failed()) {
+      return false;
+    }
     // Lets the idle task run, so that the watchdog does not fire.
     vTaskDelay(1);
     const std::uint64_t floated = Now() - began;
@@ -388,13 +260,13 @@ bool FloatAndRead(Metalio4PlusPanelSupply& supply, S3PanelBus& bus, std::span<st
         break;
       case VcomStep::kPoll: {
         bool done = false;
-        unsigned mv = 0;
+        std::uint16_t mv = 0;
         if (!supply.VcomMeasured(done, mv)) {
           return false;
         }
         if (done) {
           esp_rom_printf("Metalio 4 Plus: VCOM after %u ms floating: -%u mV\n", static_cast<unsigned>(floated / 1000),
-                         mv);
+                         unsigned{mv});
           readings.mv[readings.count] = mv;
           ++readings.count;
           measuring = false;
@@ -445,7 +317,9 @@ void MeasureMetalio4PlusVcom() noexcept {
   const std::span<std::uint8_t> idle(row, kE0470a14af.SentBytes());
   std::fill(idle.begin(), idle.end(), DriveByte(Drive::kNone));
   Metalio4PlusPanelSupply& supply = Supply();
-  S3PanelBus bus(kPins, kE0470a14af);
+  // Static, because it may have to keep a bus that has stopped, whose
+  // interrupt may still come (S3PanelBus::Reclaim()).
+  static S3PanelBus bus(kPins, kE0470a14af);
   VcomReadings readings;
   bool measured = false;
   if (supply.UpToMeasureVcom()) {
@@ -453,9 +327,16 @@ void MeasureMetalio4PlusVcom() noexcept {
                FloatAndRead(supply, bus, idle, readings);
     supply.StopDriving();
     bus.Stop();
-    supply.Down();
   }
-  heap_caps_free(row);
+  // No refresh follows to take down what stays up, even after a start that
+  // failed.
+  while (!supply.Down()) {
+    esp_rom_printf("Metalio 4 Plus: the panel's voltages may still be UP: cut the power if this line repeats\n");
+    vTaskDelay(kDownAgainTicks);
+  }
+  if (bus.Reclaim()) {
+    heap_caps_free(row);  // Otherwise the bus may still read it.
+  }
   if (!measured || readings.count < kVcomSettledReadings) {
     esp_rom_printf("Metalio 4 Plus: VCOM measurement FAILED after %u readings\n",
                    static_cast<unsigned>(readings.count));

@@ -25,6 +25,10 @@ namespace {
 // after this long is late, and the code stops waiting for it.
 constexpr std::uint64_t kShiftLimitUs = 1'000;
 
+// The rows that the bus's driver holds at once: one going out and one behind
+// it. Given another while both are outstanding, it waits without a limit.
+constexpr std::uint32_t kMostOutstanding = 2;
+
 // An interrupt from the bus counts as near the gate clock's fall from this
 // long before the end of a row's time.
 constexpr std::uint32_t kNearFallUs = 10;
@@ -78,6 +82,9 @@ void S3PanelBus::LetGo() const noexcept {
 }
 
 bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
+  if (!Reclaim()) {
+    return false;
+  }
   if (io_ != nullptr) {
     return true;
   }
@@ -127,6 +134,7 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   sent_ = 0;
   shifted_.store(0, std::memory_order_relaxed);
   lateShifts_ = 0;
+  refusedShifts_ = 0;
   return true;
 }
 
@@ -151,7 +159,7 @@ bool S3PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
   esp_lcd_panel_io_i80_config_t io = {};
   io.cs_gpio_num = pins_.sourceStart;  // Low while a row goes out.
   io.pclk_hz = clockHz;
-  io.trans_queue_depth = 2;
+  io.trans_queue_depth = kMostOutstanding;
   io.on_color_trans_done = &S3PanelBus::OnShifted;
   io.user_ctx = this;
   io.lcd_cmd_bits = 0;  // Data only, with no command before it.
@@ -181,6 +189,21 @@ void S3PanelBus::FreeBus() noexcept {
 }
 
 void S3PanelBus::Stop() noexcept {
+  if (io_ != nullptr) {
+    // The driver frees the bus only once every row it accepted is in, and
+    // waits for that without a limit. The panel's voltages are still up, so
+    // this waits for as long as those rows may take, and then goes on.
+    const std::uint64_t began = NowUs();
+    while (Outstanding() != 0 && NowUs() - began <= kMostOutstanding * kShiftLimitUs) {
+    }
+    kept_ = Outstanding() != 0;
+    if (kept_) {
+      // As inputs, the pins no longer follow the bus, whatever it does. They
+      // must not drive the panel while its supply goes down.
+      LetGo();
+      return;
+    }
+  }
   // Frees the bus on the core that created it, which owns its interrupt.
   if (otherCore_ >= 0 && (io_ != nullptr || bus_ != nullptr)) {
     (void)RunOnCore(otherCore_, [this] {
@@ -191,6 +214,13 @@ void S3PanelBus::Stop() noexcept {
   FreeBus();
   otherCore_ = -1;
   LetGo();
+}
+
+bool S3PanelBus::Reclaim() noexcept {
+  if (kept_ && Outstanding() == 0) {
+    Stop();
+  }
+  return !kept_;
 }
 
 bool S3PanelBus::OnShifted(esp_lcd_panel_io_handle_t /*io*/, esp_lcd_panel_io_event_data_t* /*data*/,
@@ -239,7 +269,8 @@ void S3PanelBus::Latch() noexcept {
 }
 
 void S3PanelBus::ShiftRow(std::span<const std::uint8_t> codes) noexcept {
-  if (io_ == nullptr) {
+  if (io_ == nullptr || Outstanding() >= kMostOutstanding) {
+    ++refusedShifts_;
     return;
   }
   // No command: the bus has no command bits.
@@ -247,23 +278,42 @@ void S3PanelBus::ShiftRow(std::span<const std::uint8_t> codes) noexcept {
   shiftBeganUs_ = static_cast<std::uint32_t>(began);
   if (esp_lcd_panel_io_tx_color(io_, -1, codes.data(), codes.size()) == ESP_OK) {
     ++sent_;
+  } else {
+    ++refusedShifts_;
   }
   times_.longestShiftCallUs = std::max(times_.longestShiftCallUs, static_cast<std::uint32_t>(NowUs() - began));
 }
 
-void S3PanelBus::WaitShifted() noexcept {
-  const std::uint64_t began = NowUs();
-  while (shifted_.load(std::memory_order_acquire) != sent_) {
+bool S3PanelBus::WaitShifted() noexcept {
+  if (Failed()) {
+    return false;
+  }
+  std::uint64_t began = NowUs();
+  bool late = false;
+  while (Outstanding() != 0) {
+    // The frame goes on without a late row, which may still come in: the
+    // next wait is for it as well. But the frame goes on only once the driver
+    // has room for the next row. The gate clock is low during this wait, so
+    // no row is driven, and it is high when the next row is sent.
+    if (late && Outstanding() < kMostOutstanding) {
+      return true;
+    }
     if (NowUs() - began > kShiftLimitUs) {
+      // Counts each further kShiftLimitUs as well, so that a row that never
+      // comes in ends the frame.
       ++lateShifts_;
-      shifted_.store(sent_, std::memory_order_relaxed);
-      return;
+      if (Failed()) {
+        return false;
+      }
+      late = true;
+      began = NowUs();
     }
   }
   const std::uint32_t tookUs = shiftEndedUs_.load(std::memory_order_relaxed) - shiftBeganUs_;
   times_.longestShiftUs = std::max(times_.longestShiftUs, tookUs);
   ++times_.shifts;
   times_.shiftsUs += tookUs;
+  return true;
 }
 
 std::uint64_t S3PanelBus::NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }

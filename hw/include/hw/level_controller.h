@@ -54,8 +54,15 @@ class LevelController {
   // is not known.
   virtual bool LastSent() const noexcept = 0;
 
+  // Whether every row of the last refresh reached the panel in time, once
+  // Busy() is false. If a few did not, the refresh still counts as sent, but
+  // those rows may show something other than the image, and a refresh that
+  // depends on what the panel shows would leave them wrong.
+  virtual bool LastExact() const noexcept { return true; }
+
   // Puts the panel into its lowest-power state. The images are discarded:
-  // Start() begins again with both white. Returns false if the panel is busy.
+  // Start() begins again with both white. Returns false if the panel is
+  // busy, or if its drive voltages could not be switched off.
   [[nodiscard]] virtual bool Sleep() noexcept = 0;
 
  protected:

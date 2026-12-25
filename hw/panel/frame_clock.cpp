@@ -33,7 +33,9 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
   // Drive nothing until the first row: latch codes that drive nothing, shift
   // the first row's codes in behind them, and make the second row's.
   lines.ShiftRow(idle);
-  lines.WaitShifted();
+  if (!lines.WaitShifted()) {
+    return 0;
+  }
   lines.Latch();
   if (rows > 0) {
     source.Row(0, codesOf(0));
@@ -54,7 +56,10 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
 
   std::uint32_t late = 0;
   for (std::uint16_t row = 0; row < rows; ++row) {
-    lines.WaitShifted();
+    // The gate clock is low here, so a frame that ends drives no row.
+    if (!lines.WaitShifted()) {
+      return late;
+    }
     lines.Latch();
     // This row's edge: the gate driver moves onto the row, which is driven
     // with the codes just latched while the next row is shifted in.
@@ -107,7 +112,9 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
   }
 
   // Drive nothing while the gate driver moves past the last row.
-  lines.WaitShifted();
+  if (!lines.WaitShifted()) {
+    return late;
+  }
   lines.Latch();
   GatePulse(lines, false, timing.gapUs, timing.gapUs);
   return late;

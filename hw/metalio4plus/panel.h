@@ -1,5 +1,7 @@
 #pragma once
 
+#include <driver/gpio.h>
+
 #include <cstdint>
 
 #include "s3panel/panel_bus.h"
@@ -29,16 +31,23 @@
 // UART. Every other pin of the chip is either the flash's (GPIO 26 to 32),
 // USB's (33 and 34) or wired to a part on this board.
 //
-// The panel's power follows the T5's (t5/panel_power.h) and the maker's
-// sequence for this board (THIRD_PARTY.md): WAKEUP, the TPS65185's revision,
-// VCOM, PWRUP, every rail's enable, the rails good in its power-good
-// register, then VCOM_CTRL. XOE and MODE rise once the bus drives the
+// The panel's power follows the TPS65185's datasheet (parts/tps65185.h) and
+// the maker's sequence for this board (THIRD_PARTY.md): WAKEUP, the
+// TPS65185's revision, VCOM, PWRUP, every rail's enable, the rails good in
+// its power-good register, then VCOM_CTRL. XOE and MODE rise once the bus
+// drives the
 // panel's lines, and fall before the rails go down: XOE at least 12 us
 // before them, as the maker's code cites the panel's datasheet (section
 // 6.1). Then PWRUP falls, the firmware waits for the rails to go down, and
 // WAKEUP falls, which puts the TPS65185 to sleep. The code is our own.
 
 namespace bn::hw {
+
+// The panel's output enable (XOE), which enables its drivers, and MODE. A
+// crash lowers them before it takes the panel's power down
+// (metalio4plus/board.cpp).
+inline constexpr gpio_num_t kMetalio4PlusOutputEnable = GPIO_NUM_18;
+inline constexpr gpio_num_t kMetalio4PlusMode = GPIO_NUM_19;
 
 // The E0470A14-AF, as the maker's firmware drives it on this board: 1216
 // pixels by 684 rows, at 20 MHz, with ten clocks that drive nothing after

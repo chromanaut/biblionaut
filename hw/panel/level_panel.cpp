@@ -155,6 +155,11 @@ bool LevelPanel::Sleep() noexcept {
   showing_ = nullptr;
   prepared_ = nullptr;
   shownKnown_ = false;
+  if (!slept) {
+    // The controller has already tried for as long as it can. The caller
+    // learns that the panel failed, and decides what else to switch off.
+    Fail();
+  }
   return slept;
 }
 
@@ -197,8 +202,10 @@ void LevelPanel::Tick(std::uint64_t untilUs) noexcept {
           return;
         }
         report_.shownAtUs = now;
-        // A half or full refresh makes known what the panel shows.
-        shownKnown_ = shownKnown_ || mode_ != core::RefreshMode::kFast;
+        // A half or full refresh makes known what the panel shows, unless
+        // some of its rows did not reach the panel. The next refresh then
+        // drives every pixel, whatever the panel shows.
+        shownKnown_ = controller_.LastExact() && (shownKnown_ || mode_ != core::RefreshMode::kFast);
         report_.grays = graysSeen_;
         phase_ = Phase::kIdle;
         if (showing_ != nullptr) {

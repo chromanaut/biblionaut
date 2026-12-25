@@ -25,6 +25,7 @@
 #include "esp32/busy_end.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
+#include "hw/platform.h"
 #include "hw/trace_ids.h"
 
 // The panel of the Eegoread A4 and A4 Lite: 768 x 552 pixels, black and white,
@@ -166,9 +167,14 @@ constexpr Bank kGrayBank = {.interval = kEdgeAlone,
 // for a refresh, one for switching the voltages on or off.
 constexpr std::int64_t kMaxRefreshUs = std::int64_t{kLongestBusyUs};
 constexpr std::int64_t kMaxPowerUs = 2'000'000;
-// How long Stop() waits for the voltages to be off: twice what it takes on an
-// A4 Lite.
+// Before a reset, how long the driver waits for the controller to finish what
+// it is doing, which is longer than any refresh takes and shorter than the
+// watchdog allows; how long it then waits for the voltages to be off, twice
+// what that takes on an A4 Lite; and how many times it tells the controller to
+// switch them off.
+constexpr std::int64_t kMostFinishingUs = 2'500'000;
 constexpr std::int64_t kMostStoppingUs = 100'000;
+constexpr int kSwitchOffTries = 3;
 // The longest a write waits for BUSY to be high again after its commands.
 constexpr std::int64_t kMaxSettleUs = 1'000'000;
 // How long the reset line stays low. FreeInk's notes say that the 2 ms which
@@ -285,6 +291,7 @@ class EegoreadA4Display final : public PlaneController {
       return true;
     }
     // The last spell is over: send the chain's next step, if there is one.
+    NoteSpellOver();
     if (next_ >= length_) {
       return false;
     }
@@ -332,12 +339,7 @@ class EegoreadA4Display final : public PlaneController {
       return;
     }
     StopExpecting();
-    // Nothing has shown what a reset does to this controller's voltages, so a
-    // controller at rest switches them off first, as FreeInk's driver has it do
-    // before every reset. One that stays busy accepts no command.
-    if (voltagesOn_ && gpio_get_level(kPinBusy) != 0) {
-      (void)SwitchOffAndWait(kMostStoppingUs);
-    }
+    SwitchOffBeforeReset();
     gpio_set_level(kPinReset, 0);
     SleepAtLeastMs(kResetMs);
     gpio_set_level(kPinReset, 1);
@@ -375,6 +377,32 @@ class EegoreadA4Display final : public PlaneController {
     ClearChain();
     started_ = false;
     voltagesOn_ = false;
+    switchingOff_ = false;
+  }
+
+  // Records that the controller has finished its last command. Only then are
+  // voltages off that it was told to switch off.
+  void NoteSpellOver() noexcept {
+    if (switchingOff_) {
+      switchingOff_ = false;
+      voltagesOn_ = false;
+    }
+  }
+
+  // Switches the voltages off, if they may be on, before the controller is
+  // reset: nothing has shown what a reset does to them, and FreeInk's driver
+  // switches them off before every reset. A controller at work accepts no
+  // command, so this waits for it to finish first. One that never finishes is
+  // reset as it is, because only a reset can still stop it.
+  void SwitchOffBeforeReset() noexcept {
+    std::int64_t mostUs = kMostFinishingUs;
+    for (int tried = 0; voltagesOn_ && tried < kSwitchOffTries && AwaitBusyHigh(mostUs); ++tried) {
+      NoteSpellOver();
+      if (voltagesOn_) {
+        (void)SwitchOffAndWait(kMostStoppingUs);
+      }
+      mostUs = kMostStoppingUs;
+    }
   }
 
   // Starts a refresh with `bank`: the voltages on first if they are off, and off
@@ -408,6 +436,9 @@ class EegoreadA4Display final : public PlaneController {
     switch (spell.step) {
       case Step::kPowerOn:
         command = kCmdPowerOn;
+        // From here on they may be on, even if the driver never sees the
+        // controller begin.
+        voltagesOn_ = true;
         break;
       case Step::kRefresh:
         sent = spell.bank != nullptr && SendBank(*spell.bank);
@@ -421,11 +452,7 @@ class EegoreadA4Display final : public PlaneController {
       ClearChain();
       return false;
     }
-    if (spell.step == Step::kPowerOn) {
-      voltagesOn_ = true;
-    } else if (spell.step == Step::kPowerOff) {
-      voltagesOn_ = false;
-    }
+    switchingOff_ = spell.step == Step::kPowerOff;
     return true;
   }
 
@@ -496,6 +523,10 @@ class EegoreadA4Display final : public PlaneController {
       return false;
     }
     attached_ = true;
+    // A run that crashed may have ended in a refresh, and the controller has
+    // kept its voltages on since: it does not restart with the processor.
+    const core::StartCause cause = WhyStarted();
+    voltagesOn_ = cause == core::StartCause::kCrash || cause == core::StartCause::kWatchdog;
     return true;
   }
 
@@ -507,9 +538,9 @@ class EegoreadA4Display final : public PlaneController {
       return false;
     }
     // Pulse the reset line. The pulse wakes the controller from deep sleep and
-    // stops whatever it was doing: the panel may be in the middle of a refresh
-    // that began before this processor last restarted.
+    // stops whatever it was doing, once its voltages are off.
     StopExpecting();
+    SwitchOffBeforeReset();
     Forget();
     gpio_set_level(kPinReset, 1);
     SleepAtLeastMs(20);
@@ -725,7 +756,12 @@ class EegoreadA4Display final : public PlaneController {
   bool attached_ = false;
   bool started_ = false;
   bool failed_ = false;
-  bool voltagesOn_ = false;  // The panel's drive voltages are up.
+  // The panel's drive voltages may be up: from just before the driver sends the
+  // command that switches them on until the controller has finished switching
+  // them off, or has been reset.
+  bool voltagesOn_ = false;
+  // The controller is switching them off (NoteSpellOver()).
+  bool switchingOff_ = false;
 
   // The steps of the refresh in progress, with the next one to send at `next_`:
   // at most the voltages on, the refresh and the voltages off.

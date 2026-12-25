@@ -292,6 +292,16 @@ The firmware run leaves device code out of this check, because device code is co
 It does not report an include that a file lacks, because that half of the check requires a direct include for every name of the standard library.
 A file that needs an include although it names nothing from it marks the line `// IWYU pragma: keep`, with the reason: `<new>` for placement new, and a header that only defines macros that later includes name.
 
+## The panels' drivers
+
+`panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's and the Eegoread A4's, and the refresh task that the first three share.
+Small headers stand in for the parts of ESP-IDF that these drivers call (`tests/support/panel_idf/`).
+Behind them is a model of a clock, pins, buses and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.
+Time in the model is a number, and one task runs at a time until it waits, so every run goes the same way, and the tests show nothing about two cores.
+They show the order of what a driver sends and what it does when a part does not answer, and not what the parts then do.
+They are a separate test program because the stand-ins define functions that the desktop port defines as well.
+No firmware is built with MSVC, so MSVC does not build them.
+
 ## Two tasks at once
 
 `thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.

@@ -20,6 +20,7 @@
 
 #include "core/checksum.h"
 #include "core/trace.h"
+#include "esp32/crash_action.h"
 #include "hw/platform.h"
 
 // Crash reports on the ESP32-C3 and the ESP32-S3.
@@ -29,8 +30,9 @@
 // which prints what it knows on the console and restarts the chip. The
 // firmware is linked so that calls to that handler come here first (the
 // linker's --wrap option, set where this component is registered). This code
-// copies what a report needs into RTC memory, which a restart leaves alone,
-// and then lets ESP-IDF's handler continue as usual.
+// first does what the board asks for in a crash (esp32/crash_action.h). It
+// then copies what a report needs into RTC memory, which a restart leaves
+// alone, and lets ESP-IDF's handler continue as usual.
 
 // The handler being wrapped and its replacement. The linker's --wrap option
 // fixes these names, underscores and all.
@@ -120,6 +122,9 @@ const char* firmwareVersion = nullptr;
 // and the panic handler reads it. On a chip with two cores, the handler may
 // run on the other core.
 std::atomic<bool> watchdogTimedOut{false};
+
+// What the board does first in a crash, from SetCrashAction().
+std::atomic<void (*)() noexcept> crashAction{nullptr};
 
 std::uint32_t ReportChecksum() noexcept {
   return core::Crc32({reinterpret_cast<const std::uint8_t*>(&saved.report), sizeof(saved.report)});
@@ -225,11 +230,19 @@ core::CrashStore& SystemCrashStore() noexcept {
   return instance;
 }
 
+void SetCrashAction(void (*action)() noexcept) noexcept { crashAction.store(action, std::memory_order_release); }
+
 }  // namespace bn::hw
 
 extern "C" void esp_task_wdt_isr_user_handler(void) { bn::hw::watchdogTimedOut.store(true, std::memory_order_release); }
 
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
+  // The exchange takes the action, so that it runs once at most, on one core.
+  // If it faults, the handler is entered again and goes straight on to the
+  // report.
+  if (const auto action = bn::hw::crashAction.exchange(nullptr, std::memory_order_acq_rel); action != nullptr) {
+    action();
+  }
   // Only the first entry saves a report. If saving faults, or something
   // later in the handler faults, the handler is entered again, and that
   // entry must neither loop nor replace the report of the original crash. On

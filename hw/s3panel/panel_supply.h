@@ -18,15 +18,19 @@ namespace bn::hw {
 class PanelSupply {
  public:
   // Switches on what the panel needs before its lines are driven. If a step
-  // fails, it switches everything off again and returns false.
+  // fails, it switches everything off again, as Down() does, and returns
+  // false. The refresh then calls Down() too, which returns whether
+  // everything is off.
   [[nodiscard]] virtual bool Up() noexcept = 0;
   // Readies the panel to be driven, once its lines are driven. Returns false
   // if a step fails; the refresh then calls StopDriving() and Down().
   [[nodiscard]] virtual bool Drive() noexcept = 0;
   // Undoes Drive(), while the lines are still driven.
   virtual void StopDriving() noexcept = 0;
-  // Switches off everything Up() switched on.
-  virtual void Down() noexcept = 0;
+  // Switches off everything Up() switched on, unless it is off already.
+  // Returns false if it could not: the panel's voltages may still be up, and
+  // the refresh task calls it again until it returns true.
+  [[nodiscard]] virtual bool Down() noexcept = 0;
 
  protected:
   ~PanelSupply() = default;  // Never destroyed through the interface.

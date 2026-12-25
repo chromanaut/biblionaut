@@ -10,9 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "esp32/bare_i2c_pins.h"
 #include "esp32/bring_up.h"
+#include "esp32/crash_action.h"
 #include "hw/platform.h"
+#include "parts/bare_i2c.h"
 #include "parts/gt911.h"
+#include "t5/expander_start.h"
 
 namespace bn::hw {
 
@@ -24,25 +28,11 @@ constexpr gpio_num_t kPinClock = GPIO_NUM_40;
 // line they log (esp32/bring_up.h).
 constexpr const char* kBoard = "T5";
 
-// The expander (TI's PCA9535): its registers, each a pair, for port 0 and
-// port 1.
+// The expander, whose registers and settings are in t5/expander_start.h.
 constexpr std::uint8_t kExpander = 0x20;
-constexpr std::uint8_t kExpanderInput0 = 0x00;
-constexpr std::uint8_t kExpanderOutput0 = 0x02;
-constexpr std::uint8_t kExpanderPolarity0 = 0x04;
-constexpr std::uint8_t kExpanderConfig0 = 0x06;
-// Port 0: IO0_0 switches on the rail for a radio, which the Lite does not
-// have; the rest are not connected. All stay as the expander starts them:
-// inputs.
-constexpr std::uint8_t kPort0Output = 0xFF;
-constexpr std::uint8_t kPort0Config = 0xFF;
-// Port 1: IO1_0 the panel's OE, IO1_1 its MODE, IO1_2 the user key (in),
-// IO1_3 the power chip's PWRUP, IO1_4 its VCOM_CTRL, IO1_5 its WAKEUP,
-// IO1_6 its PWR_GOOD (in), IO1_7 its INT (in). The outputs are all low,
-// which keeps the power chip asleep: it generates no voltage and does not
-// answer on I2C.
-constexpr std::uint8_t kPort1Output = 0x00;
-constexpr std::uint8_t kPort1Config = 0xC4;
+using t5::kExpanderConfig0;
+using t5::kExpanderInput0;
+using t5::kExpanderOutput0;
 
 // TI's BQ27220, as the X3 has. Its standard commands each read two bytes
 // (SLUUBD4A, chapter 2), and the gauge answers them whether or not it is
@@ -83,6 +73,10 @@ std::atomic<bool> looked{false};
 bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
 i2c_master_dev_handle_t expander = nullptr;
+// Whether any of the panel's outputs may be high: set before a change raises
+// one, and cleared once a change has lowered them all. A crash reads it, on
+// either core.
+std::atomic<bool> panelOutputsHigh{false};
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   return AddI2cPart(bus, address, device);
@@ -133,10 +127,21 @@ bool LooksLikeT5() noexcept { return ExpanderAnswers() && (GaugeAnswers() || Cha
 // Sets the expander's outputs to the state they keep while the panel is not
 // in use.
 bool HoldPanelOff() noexcept {
-  return AddDevice(kExpander, expander) && WriteExpander(kExpanderPolarity0, 0x00) &&
-         WriteExpander(kExpanderPolarity0 + 1, 0x00) && WriteExpander(kExpanderOutput0, kPort0Output) &&
-         WriteExpander(kExpanderOutput0 + 1, kPort1Output) && WriteExpander(kExpanderConfig0, kPort0Config) &&
-         WriteExpander(kExpanderConfig0 + 1, kPort1Config);
+  return AddDevice(kExpander, expander) && t5::HoldPanelOff(&WriteExpander, [] { esp_rom_delay_us(1000); });
+}
+
+// Lowers the panel's outputs in a crash (esp32/crash_action.h), if one may be
+// high: the expander keeps them through the restart, and the panel would stay
+// driven until the firmware starts again. One write lowers them all. The
+// drivers (OE) and VCOM go off at once, and the power chip then takes its
+// rails down in its own order, as whenever WAKEUP falls (parts/tps65185.h).
+void LowerPanelOutputsInCrash() noexcept {
+  if (!panelOutputsHigh.load(std::memory_order_acquire)) {
+    return;
+  }
+  constexpr std::uint8_t kWholePort = 0xFF;  // The port's only outputs are the panel's.
+  BareI2cPins pins(kPinData, kPinClock);
+  (void)BareI2c(pins).LowerLines(kExpander, kExpanderOutput0 + 1, kWholePort);
 }
 
 void Look() noexcept {
@@ -156,6 +161,7 @@ void Look() noexcept {
   if (!HoldPanelOff()) {
     esp_rom_printf("T5: the expander rejected the settings for the panel's power chip\n");
   }
+  SetCrashAction(&LowerPanelOutputsInCrash);
   found = true;
 }
 
@@ -287,7 +293,15 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept {
   if (!IsT5() || expander == nullptr) {
     return false;
   }
-  return WriteExpander(kExpanderOutput0 + 1, static_cast<std::uint8_t>(outputs & kT5PanelOutputs));
+  const auto levels = static_cast<std::uint8_t>(outputs & kT5PanelOutputs);
+  if (levels != 0) {
+    panelOutputsHigh.store(true, std::memory_order_release);
+  }
+  const bool set = WriteExpander(kExpanderOutput0 + 1, levels);
+  if (set && levels == 0) {
+    panelOutputsHigh.store(false, std::memory_order_release);
+  }
+  return set;
 }
 
 void SayT5Board() noexcept {

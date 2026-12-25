@@ -65,6 +65,9 @@ constexpr DriveTable kDriveToWhiteOnly{Drive::kNone, Drive::kWhite, Drive::kNone
 // it.
 constexpr int kPictureFrames = 4;
 
+// How long first light waits before it tries a failed power-down again.
+constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(500);
+
 constexpr gpio_num_t kPinBoot = GPIO_NUM_0;
 constexpr std::uint8_t kKeyBit = 0x04;
 
@@ -405,6 +408,7 @@ class FirstLight {
     PanelPowerReport report;
     const bool up = power_.UpToMeasureVcom(report);
     if (!SayUp(up, report)) {
+      UntilDown(report);
       return false;
     }
     bool sent = bus_.Start(kClockHz, InterruptCore::kOther) && power_.SetOutputEnable(true) && power_.SetMode(true);
@@ -479,14 +483,29 @@ class FirstLight {
   bool Up() noexcept {
     PanelPowerReport report;
     const bool up = power_.Up(report);
-    return SayUp(up, report);
+    if (!SayUp(up, report)) {
+      UntilDown(report);
+      return false;
+    }
+    return true;
   }
 
   void Down() noexcept {
     PanelPowerReport report;
-    const bool down = power_.Down(report);
+    UntilDown(report);
     esp_rom_printf("first light: voltages %s after %u us (rails 0x%02X); the chip is asleep\n",
-                   down ? "down" : "NOT seen down", static_cast<unsigned>(report.railsDownUs), report.powerGood);
+                   report.railsSeenDown ? "down" : "NOT seen down", static_cast<unsigned>(report.railsDownUs),
+                   report.powerGood);
+  }
+
+  // Takes the voltages down, and does not continue while the expander
+  // accepts no change that does so: the next step waits for a press, for as
+  // long as that takes.
+  void UntilDown(PanelPowerReport& report) noexcept {
+    while (!power_.Down(report)) {
+      esp_rom_printf("first light: the panel's voltages may still be UP: cut the power if this line repeats\n");
+      vTaskDelay(kDownAgainTicks);
+    }
   }
 
   // Brings the voltages up, drives the lines, then enables the panel's
@@ -542,6 +561,7 @@ class FirstLight {
   }
 
   // Sends `count` frames of `rows`, timing only the clocking of each frame.
+  // Returns false as soon as the bus fails.
   template <typename Rows>
   bool Frames(Rows rows, int count) noexcept {
     for (int frame = 0; frame < count; ++frame) {
@@ -550,6 +570,9 @@ class FirstLight {
                               std::span<std::uint8_t>(buffers_.second, kSentBytes),
                               std::span<const std::uint8_t>(buffers_.idle, kSentBytes), kTiming);
       clockedUs_ += Now() - began;
+      if (bus_.Failed()) {
+        return false;
+      }
       ++framesSent_;
       // Lets the idle task run, so that the watchdog does not fire.
       vTaskDelay(1);

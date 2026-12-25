@@ -9,12 +9,15 @@
 #include <span>
 #include <vector>
 
+#include "core/arena.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/kerning_table.h"
+#include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
 #include "font/preset.h"
+#include "font/size_metrics.h"
 
 // The parts of the font builder shared by offline images and the host
 // experiment that measures a new size without rasterizing its characters.
@@ -77,5 +80,19 @@ struct MeasuredFace {
 bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan,
                  std::span<const std::uint32_t> selected, const draw::Face& previous, std::uint16_t size,
                  MeasuredFace& result);
+
+// Build a single layout image directly in the caller's buffer. On a
+// limit the old image is untouched. At the same size, reuse measurements
+// by full plan index even when the new local order differs.
+struct ParagraphFace {
+  std::span<const std::uint32_t> selected;
+  draw::Face previous;
+  std::span<const std::uint32_t> previousIndices;
+  std::span<std::uint8_t> tables;
+  std::size_t measured = 0;
+};
+SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, const draw::FacePlan& plan,
+                                          std::uint16_t size, core::Arena& scratch, GlyphWork& work,
+                                          ParagraphFace& result);
 
 }  // namespace bn::font_tool

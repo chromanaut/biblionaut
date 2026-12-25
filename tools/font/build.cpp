@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "core/arena.h"
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/face_plan.h"
@@ -25,6 +27,7 @@
 #include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
+#include "font/size_metrics.h"
 #include "font/small_capitals.h"
 
 namespace bn::font_tool {
@@ -43,10 +46,10 @@ constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 2;
 
 // Writes the low 16 bits of `value`, or all 32, at `at` in `out`.
-void Put16(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
+void Put16(std::span<std::uint8_t> out, std::size_t at, std::uint32_t value) {
   core::StoreLe16(out, at, static_cast<std::uint16_t>(value));
 }
-void Put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) { core::StoreLe32(out, at, value); }
+void Put32(std::span<std::uint8_t> out, std::size_t at, std::uint32_t value) { core::StoreLe32(out, at, value); }
 // Pads `out` with zeros to a multiple of four bytes, and returns its new size.
 std::size_t Aligned(std::vector<std::uint8_t>& out) {
   out.resize((out.size() + 3) & ~std::size_t{3}, 0);
@@ -369,15 +372,16 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
                              std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
                              const std::string& what, std::vector<std::string>& warnings);
 
-void FaceMetrics(FT_Face face, const FaceFile& file, std::uint16_t size, DrawnFace& drawn) {
+BuiltFace FaceMetrics(FT_Face face, const FaceFile& file, std::uint16_t size) {
   const FT_Size_Metrics& metrics = face->size->metrics;
-  drawn.built = BuiltFace{.role = file.role,
-                          .style = file.style,
-                          .size = size,
-                          .ascent = static_cast<std::int16_t>((metrics.ascender + 63) / 64),
-                          .descent = static_cast<std::int16_t>((-metrics.descender + 63) / 64),
-                          .lineHeight = static_cast<std::uint16_t>((metrics.height + 32) / 64)};
-  LinesOf(face, size, drawn.built);
+  BuiltFace built{.role = file.role,
+                  .style = file.style,
+                  .size = size,
+                  .ascent = static_cast<std::int16_t>((metrics.ascender + 63) / 64),
+                  .descent = static_cast<std::int16_t>((-metrics.descender + 63) / 64),
+                  .lineHeight = static_cast<std::uint16_t>((metrics.height + 32) / 64)};
+  LinesOf(face, size, built);
+  return built;
 }
 
 // Rasterizes one face of the preset at one size: its characters, with
@@ -398,7 +402,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
       return false;
     }
   }
-  FaceMetrics(face, file, size, drawn);
+  drawn.built = FaceMetrics(face, file, size);
   // An italic face's stems slant, so the builder leaves them where they are.
   const bool lineUpStems = (file.style & draw::kItalic) == 0;
   GlyphWork work;
@@ -620,6 +624,153 @@ std::uint32_t LayoutChecksum(std::span<const std::uint8_t> image, std::size_t fa
   return core::Crc32(image.subspan(from), sum);
 }
 
+void PutHeader(std::span<std::uint8_t> image, std::size_t faces, std::size_t outlines) {
+  image[0] = 'B';
+  image[1] = 'N';
+  image[2] = 'F';
+  image[3] = 'N';
+  image[4] = kVersion;
+  image[5] = draw::kFontLayoutChecksum;
+  Put16(image, 6, static_cast<std::uint32_t>(faces));
+  Put16(image, 12, static_cast<std::uint32_t>(outlines));
+  Put16(image, 14, static_cast<std::uint32_t>(faces));
+}
+
+struct Range {
+  std::uint32_t first;
+  std::uint32_t count;
+  std::uint32_t glyph;
+};
+
+// Only consecutive characters with consecutive glyphs can share a range.
+void Ranges(std::size_t count, const auto& character, const auto& append) {
+  Range run{};
+  for (std::size_t i = 1; i < count; ++i) {
+    const auto code = character(i);
+    if (code == draw::FacePlan::kUnencoded) {
+      continue;
+    }
+    if (run.count && run.first + run.count == code && run.glyph + run.count == i) {
+      ++run.count;
+    } else {
+      if (run.count) {
+        append(run);
+      }
+      run = {code, 1, static_cast<std::uint32_t>(i)};
+    }
+  }
+  if (run.count) {
+    append(run);
+  }
+}
+
+// Both the offline writer and the bounded trial use this layout. Compute
+// all offsets before writing so a short buffer leaves the old face intact.
+struct FaceTables {
+  std::span<Range> ranges;
+  std::span<const FaceLigature> ligatures;
+  std::span<const std::uint8_t> firstOf;
+  std::span<const std::uint8_t> secondOf;
+  std::span<const std::byte> pairs;
+  std::size_t firsts;
+  std::size_t seconds;
+};
+
+struct FaceLayout {
+  bool moves;
+  std::size_t rangesAt;
+  std::size_t glyphsAt;
+  std::size_t kerningAt;
+  std::size_t ligaturesAt;
+  std::size_t picturesAt;
+
+  FaceLayout(std::size_t start, const FaceTables& tables, const auto& glyphs)
+      : moves(std::ranges::any_of(glyphs,
+                                  [](const auto& glyph) { return glyph.leftMoved != 0 || glyph.rightMoved != 0; })),
+        rangesAt(start),
+        glyphsAt(start + tables.ranges.size() * kRangeBytes),
+        kerningAt(glyphsAt + glyphs.size() * (moves ? kMovedGlyphBytes : kGlyphBytes)),
+        ligaturesAt(kerningAt + tables.pairs.size()),
+        picturesAt(ligaturesAt + tables.ligatures.size() * kLigatureBytes) {
+    // A later paragraph may add an earlier character. Sort the ranges
+    // without changing the glyph numbers.
+    std::ranges::sort(tables.ranges, {}, &Range::first);
+  }
+
+  void Put(std::span<std::uint8_t> image, std::size_t record, std::size_t lines, const BuiltFace& built,
+           const FaceTables& tables, const auto& glyphs, std::size_t blankBytes) const {
+    Put16(image, lines, static_cast<std::uint16_t>(built.underline));
+    Put16(image, lines + 2, built.underlineThickness);
+    Put16(image, lines + 4, static_cast<std::uint16_t>(built.strikeout));
+    Put16(image, lines + 6, built.strikeoutThickness);
+
+    for (std::size_t i = 0; i < tables.ranges.size(); ++i) {
+      const auto at = rangesAt + i * kRangeBytes;
+      const auto& range = tables.ranges[i];
+      Put32(image, at, range.first);
+      Put32(image, at + 4, range.count);
+      Put32(image, at + 8, range.glyph);
+    }
+    const bool kerned = built.kerned;
+    std::size_t picture = 0;
+    for (std::size_t g = 0; g < glyphs.size(); ++g) {
+      const auto& drawn = glyphs[g];
+      const auto at = glyphsAt + g * (moves ? kMovedGlyphBytes : kGlyphBytes);
+      Put16(image, at, drawn.advance);
+      image[at + 2] = drawn.width;
+      image[at + 3] = drawn.height;
+      image[at + 4] = static_cast<std::uint8_t>(drawn.left);
+      image[at + 5] = static_cast<std::uint8_t>(drawn.top);
+      image[at + 6] = kerned ? tables.firstOf[g] : 0;
+      image[at + 7] = kerned ? tables.secondOf[g] : 0;
+      Put32(image, at + 8, static_cast<std::uint32_t>(picture));
+      if (moves) {
+        image[at + 12] = static_cast<std::uint8_t>(drawn.leftMoved);
+        image[at + 13] = static_cast<std::uint8_t>(drawn.rightMoved);
+      }
+
+      if constexpr (requires { drawn.bytes; }) {
+        picture += drawn.bytes.size();
+      }
+    }
+    if (!tables.pairs.empty()) {
+      std::memcpy(image.data() + kerningAt, tables.pairs.data(), tables.pairs.size());
+    }
+    for (std::size_t i = 0; i < tables.ligatures.size(); ++i) {
+      const auto& ligature = tables.ligatures[i];
+      const auto at = ligaturesAt + i * kLigatureBytes;
+      Put16(image, at, ligature.first);
+      Put16(image, at + 2, ligature.second);
+      Put16(image, at + 4, ligature.third);
+      Put16(image, at + 6, ligature.glyph);
+    }
+    picture += blankBytes;
+    image[record] = std::to_underlying(built.role);
+    image[record + 1] = built.style;
+    Put16(image, record + 2, built.size);
+    Put16(image, record + 4, static_cast<std::uint16_t>(built.ascent));
+    Put16(image, record + 6, static_cast<std::uint16_t>(built.descent));
+    Put16(image, record + 8, built.lineHeight);
+    Put16(image, record + 10, built.xHeight);
+    Put32(image, record + 12, static_cast<std::uint32_t>(tables.ranges.size()));
+    Put32(image, record + 16, static_cast<std::uint32_t>(rangesAt));
+    Put32(image, record + 20, static_cast<std::uint32_t>(glyphs.size()));
+    Put32(image, record + 24, static_cast<std::uint32_t>(glyphsAt));
+    Put32(image, record + 28, static_cast<std::uint32_t>(picturesAt));
+    Put32(image, record + 32, static_cast<std::uint32_t>(picture));
+    if (kerned) {
+      Put32(image, record + 36, static_cast<std::uint32_t>(kerningAt));
+      image[record + 40] = static_cast<std::uint8_t>(tables.firsts);
+      image[record + 41] = static_cast<std::uint8_t>(tables.seconds);
+    }
+    if (!tables.ligatures.empty()) {
+      image[record + 42] = static_cast<std::uint8_t>(tables.ligatures.size());
+      Put32(image, record + 44, static_cast<std::uint32_t>(ligaturesAt));
+    }
+    image[record + 43] = moves ? 1 : 0;
+  }
+};
+
 // Writes the faces into an image, followed by the faces of outlines.
 bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& faces,
            std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image, std::string& error) {
@@ -638,12 +789,7 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
   const std::size_t linesAt = kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes);
   const std::size_t checksumAt = linesAt + (faces.size() * kLinesBytes);
   image.assign(checksumAt + 4, 0);
-  image[0] = 'B';
-  image[1] = 'N';
-  image[2] = 'F';
-  image[3] = 'N';
-  image[4] = kVersion;
-  image[5] = draw::kFontLayoutChecksum;
+  PutHeader(image, faces.size(), outlines.size());
   if (!families.empty()) {
     image[5] |= static_cast<std::uint8_t>(draw::kFontFamilies | (families.size() << 2U));
     for (const auto& face : faces) {
@@ -660,129 +806,30 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
       image.resize(at + draw::kFamilyRecordBytes, 0);
     }
   }
-  Put16(image, 6, static_cast<std::uint32_t>(faces.size()));
-  Put16(image, 12, static_cast<std::uint32_t>(outlines.size()));
-  Put16(image, 14, static_cast<std::uint32_t>(faces.size()));
   for (std::size_t i = 0; i < faces.size(); ++i) {
     const DrawnFace& face = faces[i];
     const std::size_t lines = linesAt + (i * kLinesBytes);
-    Put16(image, lines, static_cast<std::uint16_t>(face.built.underline));
-    Put16(image, lines + 2, face.built.underlineThickness);
-    Put16(image, lines + 4, static_cast<std::uint16_t>(face.built.strikeout));
-    Put16(image, lines + 6, face.built.strikeoutThickness);
-    // The ranges: runs of consecutive code points whose glyphs are also
-    // consecutive.
-    struct Range {
-      std::uint32_t first;
-      std::uint32_t count;
-      std::uint32_t glyph;
-    };
     std::vector<Range> ranges;
-    for (std::size_t c = 0; c < face.codePoints.size(); ++c) {
-      const auto codePoint = face.codePoints[c];
-      if (codePoint == draw::FacePlan::kUnencoded) {
-        continue;
-      }
-      const auto glyph = static_cast<std::uint32_t>(c + 1);
-      if (!ranges.empty() && ranges.back().first + ranges.back().count == codePoint &&
-          ranges.back().glyph + ranges.back().count == glyph) {
-        ++ranges.back().count;
-      } else {
-        ranges.push_back({codePoint, 1, glyph});
-      }
-    }
-    // The lookup table is sorted even when a later paragraph adds an
-    // earlier character. The glyph numbers themselves never move.
-    std::ranges::sort(ranges, {}, &Range::first);
-    const std::size_t rangesAt = Aligned(image);
-    for (const auto& [first, count, glyph] : ranges) {
-      const std::size_t at = image.size();
-      image.resize(at + kRangeBytes, 0);
-      Put32(image, at, first);
-      Put32(image, at + 4, count);
-      Put32(image, at + 8, glyph);
-    }
-    // A face stores its glyphs' moves only if one of them moved, so that an
-    // italic face, or a face of a font whose letters all have one width, uses
-    // no space for them.
-    const bool moves = std::ranges::any_of(
-        face.glyphs, [](const Picture& drawn) { return drawn.leftMoved != 0 || drawn.rightMoved != 0; });
-    const std::size_t each = moves ? kMovedGlyphBytes : kGlyphBytes;
-    const std::size_t glyphsAt = Aligned(image);
-    image.resize(glyphsAt + (face.glyphs.size() * each), 0);
-    const bool kerned = face.built.kerned;
-    const auto firstOf = face.mapped.firstOf.empty() ? std::span(face.kerning.firstOf) : face.mapped.firstOf;
-    const auto secondOf = face.mapped.secondOf.empty() ? std::span(face.kerning.secondOf) : face.mapped.secondOf;
-    std::size_t picture = 0;
-    for (std::size_t g = 0; g < face.glyphs.size(); ++g) {
-      const Picture& drawn = face.glyphs[g];
-      const std::size_t at = glyphsAt + (g * each);
-      Put16(image, at, drawn.advance);
-      image[at + 2] = drawn.width;
-      image[at + 3] = drawn.height;
-      image[at + 4] = static_cast<std::uint8_t>(drawn.left);
-      image[at + 5] = static_cast<std::uint8_t>(drawn.top);
-      image[at + 6] = kerned ? firstOf[g] : 0;
-      image[at + 7] = kerned ? secondOf[g] : 0;
-      Put32(image, at + 8, static_cast<std::uint32_t>(picture));
-      if (moves) {
-        image[at + 12] = static_cast<std::uint8_t>(drawn.leftMoved);
-        image[at + 13] = static_cast<std::uint8_t>(drawn.rightMoved);
-      }
-      picture += drawn.bytes.size();
-    }
-    // The kerning table lies between the glyphs' records and their pictures,
-    // so that it does not make the face's range of the image any longer.
-    const std::size_t kerningAt = image.size();
-    if (!face.mapped.table.empty()) {
-      image.insert(image.end(), face.mapped.table.begin(), face.mapped.table.end());
-    } else if (kerned) {
-      for (const std::int8_t quarters : face.kerning.table) {
-        image.push_back(static_cast<std::uint8_t>(quarters));
-      }
-    }
-    // The ligatures follow it, for the same reason.
-    const std::size_t ligaturesAt = image.size();
-    for (const FaceLigature& ligature : face.ligatures.ligatures) {
-      const std::size_t at = image.size();
-      image.resize(at + kLigatureBytes, 0);
-      Put16(image, at, ligature.first);
-      Put16(image, at + 2, ligature.second);
-      Put16(image, at + 4, ligature.third);
-      Put16(image, at + 6, ligature.glyph);
-    }
-    const std::size_t picturesAt = image.size();
+    Ranges(
+        face.codePoints.size() + 1, [&](std::size_t g) { return face.codePoints[g - 1]; },
+        [&](Range range) { ranges.push_back(range); });
+    const bool mapped = !face.mapped.firstOf.empty();
+    const FaceTables tables{ranges,
+                            face.ligatures.ligatures,
+                            mapped ? face.mapped.firstOf : std::span(face.kerning.firstOf),
+                            mapped ? face.mapped.secondOf : std::span(face.kerning.secondOf),
+                            !face.built.kerned ? std::span<const std::byte>{}
+                            : mapped           ? std::as_bytes(face.mapped.table)
+                                               : std::as_bytes(std::span(face.kerning.table)),
+                            face.kerning.firsts,
+                            face.kerning.seconds};
+    const FaceLayout layout(Aligned(image), tables, face.glyphs);
+    image.resize(layout.picturesAt, 0);
+    layout.Put(image, kHeaderBytes + i * kFaceBytes, lines, face.built, tables, face.glyphs, face.blankBytes);
     for (const Picture& drawn : face.glyphs) {
       image.insert(image.end(), drawn.bytes.begin(), drawn.bytes.end());
     }
-    if (face.blankBytes != 0) {
-      image.resize(image.size() + face.blankBytes, 0);
-      picture = face.blankBytes;
-    }
-    const std::size_t record = kHeaderBytes + (i * kFaceBytes);
-    image[record] = std::to_underlying(face.built.role);
-    image[record + 1] = face.built.style;
-    Put16(image, record + 2, face.built.size);
-    Put16(image, record + 4, static_cast<std::uint16_t>(face.built.ascent));
-    Put16(image, record + 6, static_cast<std::uint16_t>(face.built.descent));
-    Put16(image, record + 8, face.built.lineHeight);
-    Put16(image, record + 10, face.built.xHeight);
-    Put32(image, record + 12, static_cast<std::uint32_t>(ranges.size()));
-    Put32(image, record + 16, static_cast<std::uint32_t>(rangesAt));
-    Put32(image, record + 20, static_cast<std::uint32_t>(face.glyphs.size()));
-    Put32(image, record + 24, static_cast<std::uint32_t>(glyphsAt));
-    Put32(image, record + 28, static_cast<std::uint32_t>(picturesAt));
-    Put32(image, record + 32, static_cast<std::uint32_t>(picture));
-    if (kerned) {
-      Put32(image, record + 36, static_cast<std::uint32_t>(kerningAt));
-      image[record + 40] = static_cast<std::uint8_t>(face.kerning.firsts);
-      image[record + 41] = static_cast<std::uint8_t>(face.kerning.seconds);
-    }
-    if (!face.ligatures.ligatures.empty()) {
-      image[record + 42] = static_cast<std::uint8_t>(face.ligatures.ligatures.size());
-      Put32(image, record + 44, static_cast<std::uint32_t>(ligaturesAt));
-    }
-    image[record + 43] = moves ? 1 : 0;
+    image.resize(image.size() + face.blankBytes, 0);
   }
   for (std::size_t i = 0; i < outlines.size(); ++i) {
     WriteOutlines(outlines[i], kHeaderBytes + (faces.size() * kFaceBytes) + (i * kOutlineFaceBytes), image);
@@ -841,7 +888,7 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
   }
   std::vector<DrawnFace> faces(1);
   auto& drawn = faces.front();
-  FaceMetrics(face, file, size, drawn);
+  drawn.built = FaceMetrics(face, file, size);
   GlyphWork work;
   result.measured = 0;
   const bool canonical = selected.size() == plan.Glyphs() && std::ranges::is_sorted(selected);
@@ -925,6 +972,107 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
   std::vector<OutlinedFace> outlines;
   std::string error;
   return Write({}, faces, outlines, result.tables, error);
+}
+
+SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, const draw::FacePlan& plan,
+                                          std::uint16_t size, core::Arena& scratch, GlyphWork& work,
+                                          ParagraphFace& result) {
+  using Preparation = SizeMetrics::Preparation;
+  struct Metrics {
+    std::uint16_t advance;
+    std::uint8_t width;
+    std::uint8_t height;
+    std::int8_t left;
+    std::int8_t top;
+    std::int8_t leftMoved;
+    std::int8_t rightMoved;
+  };
+  const auto selected = result.selected;
+  const auto count = selected.size();
+  const auto numbers = scratch.AllocateArray<std::uint32_t>(count);
+  const auto ranges = scratch.AllocateArray<Range>(count);
+  const auto glyphs = scratch.AllocateArray<Metrics>(count);
+  const auto joins = scratch.AllocateArray<FaceLigature>(plan.Ligatures());
+  const auto buffer = scratch.AllocateArray<std::uint8_t>(draw::KerningTable::WorkBytes(count));
+  if (scratch.FailureCount() != 0 || buffer.empty()) {
+    return Preparation::kLimit;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    numbers[i] = plan.FontGlyph(selected[i]);
+  }
+  draw::KerningTable::Classes kern;
+  if (!plan.Kerning().Prepare(numbers, size, buffer, kern)) {
+    return Preparation::kFailed;
+  }
+  std::size_t runs = 0;
+  Ranges(
+      count, [&](std::size_t g) { return plan.Character(selected[g]); }, [&](Range range) { ranges[runs++] = range; });
+  // Preserve the plan's order. Zero as a third letter maps to zero.
+  const auto local = [&](std::uint16_t index) {
+    return static_cast<std::uint16_t>(std::ranges::find(selected, index) - selected.begin());
+  };
+  std::size_t kept = 0;
+  for (std::size_t i = 0; i < joins.size(); ++i) {
+    const auto row = plan.LigatureAt(i);
+    const FaceLigature join{local(row.first), local(row.second), local(row.third), local(row.glyph)};
+    if (join.first < count && join.second < count && join.third < count && join.glyph < count) {
+      joins[kept++] = join;
+    }
+  }
+
+  const auto oldSize = result.previous.Size();
+  if (oldSize != size && FT_Set_Pixel_Sizes(face, 0, size) != 0) {
+    return Preparation::kFailed;
+  }
+  auto built = FaceMetrics(face, file, size);
+  built.kerned = !kern.table.empty();
+  std::size_t blank = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto old = result.previousIndices;
+    const auto at = std::ranges::find(old, selected[i]);
+    auto& glyph = glyphs[i];
+    if (oldSize == size && at != old.end()) {
+      draw::Glyph previous;
+      if (!result.previous.GlyphAt(static_cast<std::uint32_t>(at - old.begin()), previous)) {
+        return Preparation::kFailed;
+      }
+      glyph = {previous.advance, previous.width,     previous.height,    previous.left,
+               previous.top,     previous.leftMoved, previous.rightMoved};
+    } else {
+      Picture measured;
+      if (MeasureGlyph(face, numbers[i], (file.style & draw::kItalic) == 0, measured, work) != DrawStatus::kDrawn) {
+        return Preparation::kFailed;
+      }
+      ++result.measured;
+      glyph = {measured.advance, measured.width,     measured.height,    measured.left,
+               measured.top,     measured.leftMoved, measured.rightMoved};
+    }
+    if (plan.Character(selected[i]) == 'x') {
+      built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(glyph.top)));
+    }
+    blank = std::max(blank, draw::PictureBytes(glyph.width, glyph.height));
+  }
+
+  constexpr auto kLinesAt = kHeaderBytes + kFaceBytes;
+  constexpr auto kChecksumAt = kLinesAt + kLinesBytes;
+  const FaceTables tables{ranges.first(runs),        joins.first(kept), kern.firstOf, kern.secondOf,
+                          std::as_bytes(kern.table), kern.firsts,       kern.seconds};
+  const FaceLayout layout(kChecksumAt + 4, tables, glyphs);
+  const auto bytes = layout.picturesAt + blank;
+  if (bytes > result.tables.size()) {
+    // The old image is intact. A cache miss must still draw at its size.
+    if (oldSize != 0 && oldSize != size && FT_Set_Pixel_Sizes(face, 0, oldSize) != 0) {
+      return Preparation::kFailed;
+    }
+    return Preparation::kLimit;
+  }
+  result.tables = result.tables.first(bytes);
+  std::ranges::fill(result.tables, std::uint8_t{0});
+  PutHeader(result.tables, 1, 0);
+  layout.Put(result.tables, kHeaderBytes, kLinesAt, built, tables, glyphs, blank);
+  Put32(result.tables, 8, static_cast<std::uint32_t>(bytes));
+  Put32(result.tables, kChecksumAt, LayoutChecksum(result.tables, 1, kChecksumAt));
+  return Preparation::kReady;
 }
 
 Built BuildImage(const Preset& preset) {

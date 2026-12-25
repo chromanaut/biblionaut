@@ -75,3 +75,4 @@ glyph_store         4096  -                bn_draw
 outline             4096  -                bn_draw
 drawing_maker       8192  svg              bn_draw
 library_index       8192  -                bn_reader bn_layout
+kerning_table       4096  -                bn_draw

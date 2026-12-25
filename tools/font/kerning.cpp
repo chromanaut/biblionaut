@@ -7,6 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/checksum.h"
+#include "core/endian.h"
+#include "draw/kerning_table.h"
 #include "font/opentype.h"
 
 namespace bn::font_tool {
@@ -417,6 +420,59 @@ KerningIndex KerningIndex::Read(std::span<const std::uint8_t> gpos, std::span<co
   FontKerning info;
   ReadPairs(gpos, gdef, glyphs, info, [&](KernedPair pair) { builder.Add(pair); });
   return builder.Finish();
+}
+
+std::vector<std::uint8_t> KerningIndex::Image(std::uint32_t font, std::span<const std::uint32_t> glyphs,
+                                              std::uint32_t unitsToTheEm) const {
+  using Mapped = draw::KerningTable;
+  const auto rows = starts_.empty() ? 0 : starts_.size() - 1;
+  if (firsts_.size() > UINT16_MAX || seconds_.size() > UINT16_MAX || unitsToTheEm == 0) {
+    return {};
+  }
+  std::vector<std::uint8_t> bytes(Mapped::kHeaderBytes, 0);
+  core::StoreLe32(bytes, 0, Mapped::kMagic);
+  core::StoreLe32(bytes, 4, font);
+  core::StoreLe32(bytes, 8, Mapped::GlyphChecksum(glyphs));
+  core::StoreLe16(bytes, 12, static_cast<std::uint16_t>(firsts_.size()));
+  core::StoreLe16(bytes, 14, static_cast<std::uint16_t>(seconds_.size()));
+  core::StoreLe16(bytes, 16, static_cast<std::uint16_t>(rows));
+  core::StoreLe16(bytes, 18, static_cast<std::uint16_t>(columnCount_));
+  core::StoreLe32(bytes, 20, unitsToTheEm);
+  // Pay for the full face's class limit here. The reader must never
+  // expand the full set just to decide whether a paragraph can kern.
+  for (std::uint16_t size = 1; size <= Mapped::kLargestSize; ++size) {
+    if (FitsAtEverySize() || ClassesFor(glyphs, size, unitsToTheEm).fits) {
+      const auto bit = size - 1U;
+      bytes[Mapped::kSizesAt + bit / 8] |= static_cast<std::uint8_t>(1U << (bit % 8));
+    }
+  }
+  const auto append16 = [&](std::uint16_t value) {
+    const auto at = bytes.size();
+    bytes.resize(at + 2);
+    core::StoreLe16(bytes, at, value);
+  };
+  const auto append32 = [&](std::uint32_t value) {
+    const auto at = bytes.size();
+    bytes.resize(at + 4);
+    core::StoreLe32(bytes, at, value);
+  };
+  for (const auto list : {std::span(firsts_), std::span(seconds_)}) {
+    for (const auto& member : list) {
+      append16(member.glyph);
+      append16(member.group);
+    }
+  }
+  // Also store the end of the last row, even for an empty table.
+  append32(0);
+  for (std::size_t i = 1; i < starts_.size(); ++i) {
+    append32(starts_[i]);
+  }
+  for (std::size_t i = 0; i < columns_.size(); ++i) {
+    append16(columns_[i]);
+    append32(static_cast<std::uint32_t>(units_[i]));
+  }
+  append32(core::Crc32(bytes));
+  return bytes;
 }
 
 std::size_t KerningIndex::Bytes() const {

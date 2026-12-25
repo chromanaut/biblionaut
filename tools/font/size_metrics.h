@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "draw/font.h"
 #include "draw/glyph_store.h"
@@ -25,9 +27,20 @@ class SizeMetrics {
   SizeMetrics(const SizeMetrics&) = delete;
   SizeMetrics& operator=(const SizeMetrics&) = delete;
 
-  // The bytes must stay readable and unchanged. Ranges are in increasing
-  // order without overlap. Role is serif or sans.
-  [[nodiscard]] bool Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges);
+  struct MappedKerning {
+    std::span<const std::uint8_t> image;
+    std::span<std::uint8_t> work;
+  };
+
+  // Keep the font and optional image readable and unchanged and the
+  // separate workspace writable. Ranges increase without overlap.
+  // The role must be serif or sans. A mapped face skips the font's
+  // kerning lookups. The workspace bounds
+  // both PrepareParagraph and Choose (draw::KerningTable::WorkBytes).
+  [[nodiscard]] bool Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges,
+                          std::optional<MappedKerning> mapped = std::nullopt);
+  // Build on the host after Open without a mapped image. Empty on failure.
+  std::vector<std::uint8_t> KerningImage() const;
   [[nodiscard]] bool Choose(std::uint16_t size);
   enum class Preparation : std::uint8_t { kReady, kLimit, kFailed };
   // Single-style UTF-8 text. The limit includes previously measured glyphs
@@ -40,7 +53,7 @@ class SizeMetrics {
   draw::Face Face() const;
   draw::FaceLines Lines() const;
   // Payload bytes in the shared plan and in the current size. Both
-  // exclude spare capacity, scratch space, FreeType and the glyph store.
+  // exclude borrowed data, spare capacity, scratch space, FreeType and the glyph store.
   std::size_t PlanBytes() const;
   std::size_t TableBytes() const;
 

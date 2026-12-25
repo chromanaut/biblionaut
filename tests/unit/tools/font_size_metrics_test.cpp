@@ -18,6 +18,7 @@
 #include "core/nor_flash.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "draw/kerning_table.h"
 #include "font/build.h"
 #include "font/face_plan.h"
 #include "font/kerning.h"
@@ -374,6 +375,110 @@ TEST(SizeMetrics, MatchesTheDefaultCharacterSetAcrossSizes) {
     draw::Glyph replacement;
     EXPECT_TRUE(font.Face().Find(0xFFFD, replacement));
   }
+}
+
+TEST(SizeMetrics, UsesAMappedTableForTheSameParagraphWithoutKeepingTheIndex) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  const auto& ranges = font_tool::DefaultCharacters();
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, ranges));
+  const auto image = host.KerningImage();
+  ASSERT_FALSE(image.empty());
+  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  SizeMetrics mapped;
+  ASSERT_TRUE(mapped.Open(bytes, draw::FaceRole::kSans, ranges, SizeMetrics::MappedKerning{image, work}));
+  EXPECT_TRUE(mapped.KerningImage().empty());
+  EXPECT_LT(mapped.PlanBytes(), host.PlanBytes());
+  RecordProperty("mapped_plan_bytes", static_cast<int>(mapped.PlanBytes()));
+  RecordProperty("mapped_image_bytes", static_cast<int>(image.size()));
+  for (const std::uint16_t size : {kSize, std::uint16_t{30}}) {
+    SCOPED_TRACE(size);
+    for (const auto text : {kText, std::string_view("!123 fjord")}) {
+      work.fill(0xAA);
+      ASSERT_EQ(host.PrepareParagraph(size, text, 64), Preparation::kReady);
+      ASSERT_EQ(mapped.PrepareParagraph(size, text, 64), Preparation::kReady);
+      EXPECT_EQ(mapped.LastMeasured(), host.LastMeasured());
+      EXPECT_EQ(mapped.TableBytes(), host.TableBytes());
+      const auto expected = host.Face();
+      const auto actual = mapped.Face();
+      ASSERT_EQ(expected.Glyphs(), actual.Glyphs());
+      const auto used = draw::KerningTable::WorkBytes(actual.Glyphs());
+      if (size == kSize && text == kText) {
+        RecordProperty("paragraph_work_bytes", static_cast<int>(used));
+      }
+      EXPECT_TRUE(std::ranges::all_of(std::span(work).subspan(used), [](auto b) { return b == 0xAA; }));
+      // The finished face no longer borrows the temporary class table.
+      work.fill(0xAA);
+      for (std::uint32_t i = 0; i < actual.Glyphs(); ++i) {
+        draw::Glyph a;
+        draw::Glyph b;
+        ASSERT_TRUE(expected.GlyphAt(i, a) && actual.GlyphAt(i, b));
+        EXPECT_EQ(a.kernFirst, b.kernFirst);
+        EXPECT_EQ(a.kernSecond, b.kernSecond);
+        for (std::uint32_t j = 0; j < actual.Glyphs(); ++j) {
+          draw::Glyph c;
+          draw::Glyph d;
+          ASSERT_TRUE(expected.GlyphAt(j, c) && actual.GlyphAt(j, d));
+          EXPECT_EQ(expected.Kern(a, c), actual.Kern(b, d));
+        }
+      }
+      Paragraph reference;
+      Paragraph paragraph;
+      reference.Layout(expected, 0);
+      paragraph.Layout(actual, 0);
+      CompareLayout(reference, paragraph);
+    }
+  }
+}
+
+TEST(SizeMetrics, PreservesThePreviousSizeWhenMappedKerningRunsOutOfSpace) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+  const auto image = host.KerningImage();
+  ASSERT_EQ(host.PrepareParagraph(kSize, kText, 64), Preparation::kReady);
+  const auto needed = draw::KerningTable::WorkBytes(host.Face().Glyphs());
+  ASSERT_GT(needed, 0U);
+  std::vector<std::uint8_t> work(needed - 1);
+  SizeMetrics mapped;
+  const SizeMetrics::MappedKerning input{image, work};
+  EXPECT_FALSE(mapped.Open(bytes, draw::FaceRole::kSans, font_tool::DefaultCharacters(), input));
+  ASSERT_TRUE(mapped.Open(bytes, draw::FaceRole::kSans, kAscii, input));
+  ASSERT_EQ(mapped.PrepareParagraph(30, "AV", 64), Preparation::kReady);
+  const auto count = mapped.Face().Glyphs();
+  const auto before = work;
+  EXPECT_EQ(mapped.PrepareParagraph(kSize, kText, 64), Preparation::kLimit);
+  EXPECT_EQ(mapped.Face().Size(), 30U);
+  EXPECT_EQ(mapped.Face().Glyphs(), count);
+  EXPECT_EQ(mapped.LastMeasured(), 0U);
+  EXPECT_EQ(before, work);
+  EXPECT_FALSE(mapped.Choose(kSize));
+  EXPECT_FALSE(mapped.Face().Valid());
+}
+
+TEST(SizeMetrics, KeepsTheFaceWhenAMappedSelectionNeedsMoreThanTheMostGlyphs) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+  const auto image = host.KerningImage();
+  // The workspace has room to spare, so only the limit can refuse a glyph.
+  constexpr auto kMost = draw::KerningTable::kMostGlyphs;
+  std::vector<std::uint8_t> work(2 * draw::KerningTable::WorkBytes(kMost));
+  SizeMetrics mapped;
+  ASSERT_TRUE(mapped.Open(bytes, draw::FaceRole::kSans, kAscii, SizeMetrics::MappedKerning{image, work}));
+  // These 61 characters, the missing glyph, the space and the hyphen.
+  constexpr std::string_view kFull = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678";
+  constexpr std::string_view kOver = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, kFull, 1000), Preparation::kReady);
+  ASSERT_EQ(mapped.Face().Glyphs(), kMost);
+  // Adding a glyph at this size, or needing too many at another size.
+  EXPECT_EQ(mapped.PrepareParagraph(kSize, "9", 1000), Preparation::kLimit);
+  EXPECT_EQ(mapped.PrepareParagraph(30, kOver, 1000), Preparation::kLimit);
+  EXPECT_EQ(mapped.LastMeasured(), 0U);
+  EXPECT_EQ(mapped.Face().Size(), kSize);
+  EXPECT_EQ(mapped.Face().Glyphs(), kMost);
+  EXPECT_EQ(mapped.PrepareParagraph(kSize, kFull, 1000), Preparation::kReady);
+  EXPECT_EQ(mapped.LastMeasured(), 0U);
 }
 
 TEST(SizeMetrics, AddsLigaturesForNewSequencesAndPrefersTheTypographicHyphen) {

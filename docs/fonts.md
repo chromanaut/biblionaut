@@ -516,7 +516,8 @@ Only the metrics and glyph indices of that face are for use in layout.
 `TableBytes()` counts these tables, the blank area and the mapping to the size-independent plan.
 It excludes the font file, FreeType, the size-independent plan, temporary working memory and the cache.
 The plan still maps the whole requested character set to font glyphs.
-`PlanBytes()` counts the bytes in that mapping, the kerning index and the ligature records.
+`PlanBytes()` counts the bytes in that mapping, the ligature records and any kerning index the trial owns.
+It excludes the read-only image and workspace a caller supplies for mapped kerning.
 Neither count includes unused vector capacity or allocation overhead.
 
 For each selected row the trial reads the adjustments for the selected columns and rounds them to quarters of a pixel.
@@ -533,17 +534,55 @@ On a miss the trial draws just that glyph, checks its metrics against the layout
 A full store still allows drawing from scratch memory.
 The caller controls eviction.
 
+### Reading kerning from a mapped image
+
+After opening a font on the host, call `SizeMetrics::KerningImage()` to build a read-only index for its character set.
+Pass that image and a separate writable buffer to another `SizeMetrics::Open()` as `SizeMetrics::MappedKerning`.
+Keep both buffers available while the face is open.
+The second trial still reads the font's glyph mapping and ligatures, but skips building the kerning index.
+It rejects an image for a different font or a different sequence of font glyph numbers.
+
+`draw::KerningTable` reads the image in place and allocates no memory.
+For `n` glyphs, including glyph zero, `WorkBytes(n)` gives the required buffer size of `n * (n + 2)` bytes.
+The trial caps the selection at 64 glyphs to bound the pair matrix and the work of comparing its rows and columns.
+At that limit the buffer occupies 4,224 bytes.
+The reader uses two bytes per glyph for the column lookup, then reuses them for the two class numbers.
+It scales the selected adjustments into a square matrix and compacts the distinct rows and columns in place.
+The host copies the resulting classes and table into the layout image before reusing the buffer.
+This bound covers only kerning.
+FreeType, the remaining plan and the layout builder use other memory.
+
+`PrepareParagraph()` returns `kLimit` before changing the face if the selection exceeds either the workspace or the glyph limit.
+`Choose()` still requests the full set, so it clears the size and returns false if the full set cannot fit.
+Opening without a mapped image retains the host trial's original limits.
+
+The image uses little-endian integers.
+The 36-byte header holds `BNK` and version 1, then CRC-32 values for the font file and the ordered list of four-byte font glyph numbers.
+Four two-byte counts give the number of first glyphs, second glyphs, rows and columns.
+The last fields are four bytes for units per em and a 12-byte mask for sizes 1 through 96.
+Bit zero of the first byte represents size 1.
+A set bit means the entire face fits the class limit at that size.
+The host computes these bits so the reader can decide whether to apply kerning without preparing the full face.
+
+The first and second glyph lists follow, each in increasing glyph order.
+Each entry holds a two-byte font glyph number and a two-byte row or column number, starting at zero.
+Four-byte indices give each row's first pair and the end of the last row.
+Each pair holds a two-byte column number and a signed four-byte adjustment in font units, in increasing column order within each row.
+A final CRC-32 covers all preceding bytes.
+
+### Running the comparison
+
 Run the comparison with a host build that includes `bn-font`.
 
 ```sh
 cmake --build --preset host --target tools_tests
-build/host/tests/tools_tests --gtest_filter='SizeMetrics.*' --gtest_output=xml:build/size-results.xml
+build/host/tests/tools_tests --gtest_filter='SizeMetrics.*:KerningTable.*' --gtest_output=xml:build/size-results.xml
 ```
 
 At 31 pixels per em the tests compare Noto Sans Regular against a separate image built at that size for printable ASCII.
 They compare line breaks, letter spacing, pair adjustments, ligatures, pen positions and placed glyph bytes with an empty store, on a second pass and after erasure.
 The XML records the table and image sizes and the number of draws on each pass.
-For the default character set it also records the bytes in the full pair list and the index.
+For the default character set it also records the bytes in the full pair list, the index, the mapped image, the remaining plan and the sample paragraph's kerning buffer.
 The tests compare both sets of class assignments and every adjustment in the resulting tables.
 The paragraph tests also record how many entries each method measures for printable ASCII and for the default character set.
 They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.

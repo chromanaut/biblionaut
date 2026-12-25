@@ -1,5 +1,5 @@
 screen menu-books --device t5 --margin 8 --size 34
-image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 263, checksum 03d74052
+image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 260, checksum cc37763e
 text 23 41 111 sans bold 30 |Books
 text 461 41 517 sans regular 26 |Back
 area 458 45 517 47 ink 3
@@ -7,12 +7,17 @@ area 0 64 540 67 ink 3
 text 24 105 149 sans bold 26 |Continue
 text 407 105 517 sans regular 26 |48 books
 area 0 133 540 135 ink 3
-text 22 170 438 sans bold 26 |Alice's Adventures in Won…
-text 21 212 152 sans italic 26 |An Author
+area 23 156 101 158 ink 1
+area 23 156 25 259 ink 1
+area 23 156 101 259 own
+area 99 156 101 259 ink 1
+text 117 170 421 sans bold 26 |Alice's Adventures…
+text 116 212 247 sans italic 26 |An Author
 text 467 212 517 sans regular 26 |42%
-text 24 247 383 sans italic 26 |Chapter VII. A Mad Tea-Party
-area 23 261 202 266 ink 3
-area 202 261 450 266 ink 1
+text 119 247 445 sans italic 26 |Chapter VII. A Mad Tea-P…
+area 23 257 101 259 ink 1
+area 118 261 257 266 ink 3
+area 257 261 450 266 ink 1
 area 0 280 540 282 ink 1
 text 22 320 165 sans bold 26 |All books
 text 379 320 517 sans regular 26 |Recent ﬁrst

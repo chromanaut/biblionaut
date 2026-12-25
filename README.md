@@ -106,6 +106,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Library and screens](docs/screens.md)
 - [Titles, authors and progress in the library](docs/library-index.md)
 - [The title of a book that has not been opened](docs/title-reader.md)
+- [The open book's cover in the library](docs/library-cover.md)
 - [Contents, text settings, lighting and sleep options](docs/book-menu.md)
 - [Saved settings](docs/settings.md)
 - [Reading positions](docs/place-file.md)

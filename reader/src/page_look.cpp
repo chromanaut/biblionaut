@@ -51,6 +51,7 @@ PageLook::PageLook(const Styles& pageStyles, std::int32_t pageWidth, std::int32_
       indent(text / 2),
       aboveBar(text / 5),
       barHeight(text / 6),
+      besidePicture(text / 2),
       aboveKnob(text / 3),
       knobHeight((text * 2) / 3),
       knobHalf(text / 4),

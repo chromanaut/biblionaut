@@ -8,6 +8,7 @@
 #include "core/clock.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
+#include "reader/cover_search.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu_drawer.h"
 #include "reader/page_pictures.h"
@@ -44,7 +45,7 @@ class SleepDrawer final {
   }
   // How many of the bundle's picture records a step reads as it looks for the
   // cover.
-  static constexpr std::size_t kCoverRecordsPerStep = 32;
+  static constexpr std::size_t kCoverRecordsPerStep = CoverSearch::kRecordsPerStep;
 
   // What it draws from and with, all of which the caller keeps: the book's
   // bundle, open or not; the chapter that is open, if one is; the page's
@@ -95,10 +96,9 @@ class SleepDrawer final {
   MenuDrawer& drawer_;
   GlyphPanel& panel_;
 
-  // Whether the cover is being made; before that, which picture's record the
-  // next step reads first.
+  // Whether the cover is being made; before that, the search for it.
   bool making_ = false;
-  std::size_t look_ = 0;
+  CoverSearch search_;
   // The cover among the page's pictures, and where the room for it ends.
   std::uint32_t index_ = PagePictures::kNone;
   std::int32_t bottom_ = 0;

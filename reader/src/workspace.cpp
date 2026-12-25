@@ -94,6 +94,7 @@ bool ReaderWorkspace::Unreserve() noexcept {
   scratch_.memory_ = {};
   first_.memory_ = {};
   second_.memory_ = {};
+  pictureBuffers_.memory_ = {};
   check_.memory_ = {};
   paths_.memory_ = {};
   primary_.reset();
@@ -115,7 +116,9 @@ bool ReaderWorkspace::SwitchTo(Use use) noexcept {
   scratch_.memory_ = {};
   first_.memory_ = primary.first(split);
   paths_.memory_ = primary.subspan(split);
-  second_.memory_ = secondary.first(secondaryBytes_ - tail);
+  const auto layout = use == Use::kPages ? LayoutBytes() : secondaryBytes_;
+  second_.memory_ = secondary.first(layout);
+  pictureBuffers_.memory_ = secondary.subspan(layout, secondaryBytes_ - layout - tail);
   check_.memory_ = secondary.last(tail);
   return true;
 }

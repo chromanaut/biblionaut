@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <string_view>
 
 #include "reader/shapes.h"
@@ -49,6 +50,18 @@ PartSpots::Area AreaOf(PartSpots::Part part, std::size_t which, Room across, std
           .top = static_cast<std::int16_t>(top),
           .right = static_cast<std::int16_t>(across.right),
           .bottom = static_cast<std::int16_t>(bottom)};
+}
+
+GlyphPanel::Area AreaOf(RowPictureSize size, std::int32_t left, std::int32_t top) noexcept {
+  return {.left = left, .top = top, .width = size.width, .height = size.height};
+}
+
+// The area of a picture `size` large in the middle of `room`, or all of the room
+// for one that is not ready.
+GlyphPanel::Area MiddleOf(const GlyphPanel::Area& room, RowPictureSize size) noexcept {
+  return size.Empty()
+             ? room
+             : AreaOf(size, room.left + ((room.width - size.width) / 2), room.top + ((room.height - size.height) / 2));
 }
 
 }  // namespace
@@ -97,6 +110,18 @@ BarPlaces::BarPlaces(const PageLook& look, std::uint8_t percent, ScreenText::Roo
   filled = {.left = across.left, .top = top, .width = black, .height = look.barHeight};
   rest = {.left = across.left + black, .top = top, .width = width - black, .height = look.barHeight};
 }
+
+RowPictureSize PicturePlaces::RoomIn(const PageLook& look, const PageRow& row) noexcept {
+  constexpr std::int32_t kLargest = std::numeric_limits<std::uint8_t>::max();
+  const std::int32_t height = std::min(ContentHeight(look, row), kLargest);
+  return {.width = static_cast<std::uint8_t>((height * PageLook::kPictureWide) / PageLook::kPictureHigh),
+          .height = static_cast<std::uint8_t>(height)};
+}
+
+PicturePlaces::PicturePlaces(const PageLook& look, const PageRow& row, std::int32_t left, std::int32_t top) noexcept
+    : room(AreaOf(RoomIn(look, row), left, top)),
+      picture(MiddleOf(room, row.picture ? row.picture->size : RowPictureSize{})),
+      textLeft(left + room.width + look.besidePicture) {}
 
 SliderPlaces::SliderPlaces(const PageLook& look, const Control& control, ScreenText::Room across, std::int32_t knobTop,
                            bool steps) noexcept
@@ -207,6 +232,16 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
     room.right = std::max<std::int32_t>(value.left - look_.besideValue, room.left);
   }
   room.left += static_cast<std::int32_t>(std::min(row.indent, PageRow::kMostIndent)) * look_.indent;
+  if (row.picture) {
+    const PicturePlaces picture(look_, row, room.left, places.contentTop);
+    const RowPictureSize size = row.picture->size;
+    if (!size.Empty()) {
+      panel_.PlaceOwn(row.picture->at, size.width, size.height, picture.picture.left, picture.picture.top);
+    }
+    // Around a picture too, whose own edges may be as white as the page.
+    PlaceOutline(panel_, picture.picture, look_.thin, PageLook::kFrameInk);
+    room.left = std::min(picture.textLeft, room.right);
+  }
   text_.PlaceShortened(panel_, row.label, row.bold ? look_.styles.bold : look_.styles.plain, room, places.labelTop);
   if (row.TextLines() > 1) {
     // Only a row that needs the italic asks for it, so that a menu without one

@@ -21,6 +21,7 @@
 #include "reader/log_line.h"
 #include "reader/menu.h"
 #include "reader/reading_order.h"
+#include "reader/row_picture.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::reader {
@@ -61,10 +62,12 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   input_.ClearQueue();
   rowsCount_ = 0;
   rowsDue_ = false;
-  EndTitles();
-  titlesNew_ = false;
+  EndExtras();
+  moreToShow_ = false;
+  coverPlaceClear_ = false;
   if (cardWarning_) {
     index_.Release();
+    cover_.Forget();
   }
   chosen_ = false;
   margin_ = margin;
@@ -97,6 +100,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
     drawDue_ = true;
     return;
   }
+  desk_.panel.UseOwnPictures(cover_.Bytes());
   // The shelf's name stays as it is until the library ends.
   order_.Begin(open ? std::string_view(shelf_.Name()) : std::string_view());
   index_.BeginOrder(order_);
@@ -118,7 +122,7 @@ void LibraryScreen::OrderRead() noexcept {
 }
 
 void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
-  EndTitles();
+  EndExtras();
   list_.Forget();
   rowsCount_ = 0;
   rowsDue_ = false;
@@ -197,13 +201,13 @@ void LibraryScreen::ShowMark() noexcept {
 }
 
 void LibraryScreen::BeginRows(const Menu::Page& page) noexcept {
-  EndTitles();
+  EndExtras();
   rowsFirst_ = page.first;
   rowsCount_ = page.count;
   list_.UseRows(0, {});
   index_.BeginRead(list_.Books(page.first, page.count));
   rowsDue_ = true;
-  titlesNew_ = false;
+  moreToShow_ = false;
 }
 
 void LibraryScreen::RowsRead() noexcept {
@@ -213,7 +217,53 @@ void LibraryScreen::RowsRead() noexcept {
   drawDue_ = true;
   titlesDue_ = true;
   titleAt_ = 0;
-  titleWaitUntil_ = clock_.NowUs() + kTitleWaitUs;
+  waitUntil_ = clock_.NowUs() + kTitleWaitUs;
+  BeginCover();
+}
+
+void LibraryScreen::BeginCover() noexcept {
+  if (!list_.OpenFirst() || rowsFirst_ != 0 || !cover_.Due()) {
+    return;
+  }
+  coverSince_ = clock_.NowUs();
+  cover_.Begin(desk_.drawer.PictureRoom(list_.MenuItemAt(0, 0), desk_.panel, margin_), index_.OpenCover());
+}
+
+bool LibraryScreen::CoverGoesFirst() const noexcept {
+  return cover_.Searching() || (cover_.Working() && !PageNeedsTitles());
+}
+
+void LibraryScreen::CoverTurn(std::uint64_t now) noexcept {
+  // The cover is made in the memory that titles are read in.
+  title_.Release();
+  const std::uint64_t until = now + kTitleTurnUs;
+  const bool searching = cover_.Searching();
+  while (cover_.Step()) {
+    // Once the cover is found, the page is drawn, and its titles come first.
+    if (clock_.NowUs() >= until || (searching && !cover_.Searching())) {
+      return;
+    }
+  }
+  CoverEnded();
+}
+
+void LibraryScreen::CoverEnded() noexcept {
+  LogLine line;
+  line.Text("library: ");
+  if (const RowPictureSize size = cover_.Size(); !size.Empty()) {
+    moreToShow_ = true;
+    index_.SetOpenCover(size);
+    line.Text(cover_.Made() ? "made the cover, " : "found the cover, ")
+        .Number(size.width)
+        .Text(" by ")
+        .Number(size.height);
+    line.Text(", in ").Number((clock_.NowUs() - coverSince_) / 1000).Text(" ms");
+  } else if (cover_.Why() != nullptr) {
+    line.Text("could not make the cover (").Text(cover_.Why()).Text(")");
+  } else {
+    line.Text("the open book has no cover that its row can show");
+  }
+  stream_.SendText(line.View());
 }
 
 std::optional<std::size_t> LibraryScreen::NextTitle() noexcept {
@@ -232,8 +282,9 @@ bool LibraryScreen::PageNeedsTitles() const noexcept {
   return titlesDue_ && std::ranges::any_of(index_.Rows(), &BookRow::NeedsTitle);
 }
 
-bool LibraryScreen::WaitsForTitles(std::uint64_t now) const noexcept {
-  return now < titleWaitUntil_ && input_.Empty() && sleep_ == SleepStage::kAwake && PageNeedsTitles();
+bool LibraryScreen::WaitsForMore(std::uint64_t now) const noexcept {
+  return now < waitUntil_ && input_.Empty() && sleep_ == SleepStage::kAwake &&
+         (PageNeedsTitles() || cover_.Searching());
 }
 
 void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
@@ -244,6 +295,9 @@ void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
         TitleRead();
       }
       continue;
+    }
+    if (cover_.Working() && !PageNeedsTitles()) {
+      return;  // The cover comes before the titles of the other books.
     }
     const std::optional<std::size_t> next = NextTitle();
     if (!next) {
@@ -281,7 +335,7 @@ void LibraryScreen::TitleRead() noexcept {
     line.Text("library: could not keep a title (").Text(core::StorageStatusName(status)).Text(")");
     stream_.SendText(line.View());
   }
-  titlesNew_ = titlesNew_ || titleAt_ < rowsCount_;
+  moreToShow_ = moreToShow_ || titleAt_ < rowsCount_;
   ++titlesRead_;
   ++titleAt_;
 }
@@ -299,6 +353,11 @@ void LibraryScreen::EndTitles() noexcept {
     stream_.SendText(line.View());
     titlesRead_ = 0;
   }
+}
+
+void LibraryScreen::EndExtras() noexcept {
+  EndTitles();
+  cover_.Stop();
 }
 
 void LibraryScreen::SaveOpenBook() noexcept {
@@ -340,6 +399,7 @@ MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
   text.second = std::string(row.author);
   if (openFirst_ && index == 0) {
     text.third = std::string(part_);
+    text.picture = cover_;
   }
   text.secondItalic = true;
   if (row.share) {
@@ -383,7 +443,14 @@ void LibraryScreen::DrawEmpty() noexcept {
 }
 
 void LibraryScreen::Draw() noexcept {
-  titlesNew_ = false;
+  moreToShow_ = false;
+  std::optional<RowPicture> cover = list_.OpenFirst() && rowsFirst_ == 0 ? cover_.Picture() : std::nullopt;
+  if (cover && !cover->size.Empty() && !coverPlaceClear_) {
+    cover = RowPicture{};
+    moreToShow_ = true;
+  }
+  coverPlaceClear_ = cover.has_value();
+  list_.UseCover(cover);
   if (list_.MenuCount(0) == 0) {
     menu_.ForgetDrawn();
     DrawEmpty();
@@ -429,7 +496,7 @@ bool LibraryScreen::Idle() const noexcept {
 
 bool LibraryScreen::WorkDue() const noexcept {
   return orderDue_ || listing_ || rowsDue_ || index_.Reading() || index_.SaveDue() || drawDue_ || titlesDue_ ||
-         titlesNew_ || !input_.Empty();
+         cover_.Working() || moreToShow_ || !input_.Empty();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
@@ -441,11 +508,11 @@ bool LibraryScreen::WorkWaiting() const noexcept {
 
 bool LibraryScreen::BackgroundDue() const noexcept {
   // A press and a sleep request wait for the index and the open book's row:
-  // without them the index would keep the book's older progress. Titles wait for
-  // both.
+  // without them the index would keep the book's older progress. The cover and
+  // titles wait for both.
   const bool awake = sleep_ == SleepStage::kAwake;
   return (index_.Reading() && (awake || index_.OpenUnsaved())) || (index_.SaveDue() && (!drawDue_ || !awake)) ||
-         (titlesDue_ && awake && input_.Empty());
+         ((titlesDue_ || cover_.Working()) && awake && input_.Empty());
 }
 
 void LibraryScreen::BackgroundTurn(std::uint64_t now) noexcept {
@@ -453,6 +520,8 @@ void LibraryScreen::BackgroundTurn(std::uint64_t now) noexcept {
     static_cast<void>(index_.ReadStep());
   } else if (index_.SaveDue() && (!drawDue_ || sleep_ != SleepStage::kAwake)) {
     SaveOpenBook();
+  } else if (CoverGoesFirst()) {
+    CoverTurn(now);
   } else {
     TitleTurn(now);
   }
@@ -462,8 +531,9 @@ void LibraryScreen::PanelFailed() noexcept {
   stream_.SendText("library: the panel failed, press a button to try again");
   down_ = true;
   showing_ = false;
-  EndTitles();
-  titlesNew_ = false;
+  EndExtras();
+  moreToShow_ = false;
+  coverPlaceClear_ = false;
   input_.ClearQueue();
 }
 
@@ -478,6 +548,7 @@ void LibraryScreen::Tick() noexcept {
       input_.ClearQueue();
       if (desk_.panel.StartAgain()) {
         down_ = false;
+        BeginCover();  // The failure ended one that was not ready.
         Draw();
       }
     }
@@ -486,7 +557,7 @@ void LibraryScreen::Tick() noexcept {
   const std::uint64_t now = clock_.NowUs();
   const bool awake = sleep_ == SleepStage::kAwake;
   if (!awake) {
-    EndTitles();
+    EndExtras();
   }
   if (showing_) {
     const bool hurry = sleep_ == SleepStage::kRequested || !input_.Empty();
@@ -532,17 +603,19 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // It draws a page once more when every title of it that can be read has come,
-  // before it reads those of the other books. A press comes before that drawing.
+  // It draws a page once more when every title of it that can be read has come, and
+  // the cover, before it reads the titles of the other books. A press comes before
+  // that drawing.
   const bool busy = desk_.panel.Busy(now);
-  const bool draws = drawDue_ ? !WaitsForTitles(now) : titlesNew_ && !PageNeedsTitles() && input_.Empty();
+  const bool draws =
+      drawDue_ ? !WaitsForMore(now) : moreToShow_ && !PageNeedsTitles() && !cover_.Working() && input_.Empty();
   if (draws && awake && !busy) {
     drawDue_ = false;
     Draw();
     return;
   }
   if (busy && desk_.panel.Failed()) {
-    EndTitles();
+    EndExtras();
   }
   if (BackgroundDue()) {
     BackgroundTurn(now);
@@ -603,7 +676,8 @@ void LibraryScreen::Take(const BookPress& press) noexcept {
       chosen_ = true;
     }
     desk_.Release();
-    EndTitles();
+    EndExtras();
+    cover_.Forget();
     list_.Clear();
     order_.Begin({});
     index_.Release();

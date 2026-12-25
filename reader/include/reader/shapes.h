@@ -16,7 +16,8 @@ void PlaceLineAcross(GlyphPanel& panel, std::int32_t top, std::int32_t thickness
                      std::uint8_t ink = GlyphPanel::kBlack) noexcept;
 
 // The edges of `area`, each `stroke` thick and inside it.
-void PlaceOutline(GlyphPanel& panel, const GlyphPanel::Area& area, std::int32_t stroke) noexcept;
+void PlaceOutline(GlyphPanel& panel, const GlyphPanel::Area& area, std::int32_t stroke,
+                  std::uint8_t ink = GlyphPanel::kBlack) noexcept;
 
 // A minus or a plus centered at `x` across and `y` down, which reaches `arm`
 // from there each way in strokes twice `half` thick. They are shapes, and not

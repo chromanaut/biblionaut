@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstdint>
+
+namespace bn::reader {
+
+// The size in pixels of a picture at the start of a row. Each side is at most
+// 255, as the panel places such a picture (GlyphPanel::PlaceOwn()).
+struct RowPictureSize {
+  std::uint8_t width = 0;
+  std::uint8_t height = 0;
+
+  bool Empty() const noexcept { return width == 0 || height == 0; }
+  bool operator==(const RowPictureSize&) const noexcept = default;
+};
+
+// A picture at the start of a row, such as a book's cover: where its bytes begin
+// among the page's own pictures (GlyphPanel::UseOwnPictures()), and its size.
+// With no size, the row has an empty frame in its place, for a picture that is
+// still being made.
+struct RowPicture {
+  std::uint32_t at = 0;
+  RowPictureSize size = {};
+
+  bool operator==(const RowPicture&) const noexcept = default;
+};
+
+}  // namespace bn::reader

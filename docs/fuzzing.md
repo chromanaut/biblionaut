@@ -289,6 +289,7 @@ For each target, the list below names the code that reads its input, and then wh
   Where the listing's EPUB has another size, the row shows nothing of the record.
   The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
   That holds from the moment that the index reports the rows as known.
+  The size of the open book's cover is the one in its record, if that is of an EPUB of the same size, and a new size that the library sets is in the record after the next save.
   Each write changes one record or adds one, and afterward nothing is left to save.
   The new index also tells an order when each book was read, in one pass of eight records to a step, and each listed book has the latest number of the records with its name and its size.
 

@@ -1,5 +1,5 @@
 screen menu-books --device metalio4 --margin 8 --size 34
-image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 222, checksum 9b84682b
+image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 219, checksum d8954e13
 text 20 35 98 sans bold 26 |Books
 text 413 35 460 sans regular 22 |Back
 area 411 39 460 41 ink 3
@@ -7,12 +7,17 @@ area 0 54 480 57 ink 3
 text 21 90 123 sans bold 22 |Continue
 text 366 90 460 sans regular 22 |48 books
 area 0 114 480 116 ink 3
-text 19 146 397 sans bold 22 |Alice's Adventures in Wonder…
-text 18 182 128 sans italic 22 |An Author
+area 20 134 87 136 ink 1
+area 20 134 22 223 ink 1
+area 20 134 87 223 own
+area 85 134 87 223 ink 1
+text 101 146 388 sans bold 22 |Alice's Adventures in…
+text 100 182 210 sans italic 22 |An Author
 text 416 182 460 sans regular 22 |42%
-text 21 212 326 sans italic 22 |Chapter VII. A Mad Tea-Party
-area 20 224 180 229 ink 3
-area 180 224 401 229 ink 1
+text 103 212 396 sans italic 22 |Chapter VII. A Mad Tea-Pa…
+area 20 221 87 223 ink 1
+area 102 224 227 229 ink 3
+area 227 224 401 229 ink 1
 area 0 241 480 243 ink 1
 text 19 276 136 sans bold 22 |All books
 text 342 276 460 sans regular 22 |Recent ﬁrst

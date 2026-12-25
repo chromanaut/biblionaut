@@ -4,8 +4,6 @@
 #include <array>
 #include <string>
 
-#include "epub/book_bundle.h"
-
 namespace bn::reader {
 
 bool SleepDrawer::BeginCover(const epub::Bundle& bundle) noexcept {
@@ -14,7 +12,7 @@ bool SleepDrawer::BeginCover(const epub::Bundle& bundle) noexcept {
     return false;
   }
   making_ = false;
-  look_ = 0;
+  search_.Begin();
   return true;
 }
 
@@ -26,20 +24,16 @@ SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noex
     } while (more && clock_.NowUs() < until);
     return more ? Drawn::kWorking : Drawn::kMade;
   }
-  const std::size_t pictures = page.bundle.Book().pictures;
-  for (std::size_t read = 0; read < kCoverRecordsPerStep && look_ < pictures; ++read, ++look_) {
-    epub::BundleFile file;
-    if (page.bundle.ReadPicture(look_, file) == epub::BundleStatus::kOk && (file.flags & epub::kBundleFileCover) != 0) {
-      if (BeginMaking(page, static_cast<std::uint16_t>(look_))) {
-        return Drawn::kWorking;
-      }
-      stream_.SendText("book: asleep: the page has no room for the cover, so the screen shows a plain page");
-      DrawPlain(page);
-      return Drawn::kPlain;
-    }
-  }
-  if (look_ < pictures) {
+  if (search_.Step(page.bundle)) {
     return Drawn::kWorking;
+  }
+  if (const std::optional<CoverSearch::Cover>& cover = search_.Found()) {
+    if (BeginMaking(page, cover->number)) {
+      return Drawn::kWorking;
+    }
+    stream_.SendText("book: asleep: the page has no room for the cover, so the screen shows a plain page");
+    DrawPlain(page);
+    return Drawn::kPlain;
   }
   stream_.SendText("book: asleep: the book has no cover, so the screen shows a plain page");
   DrawPlain(page);

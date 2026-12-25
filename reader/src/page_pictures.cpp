@@ -23,20 +23,21 @@ constexpr std::uint32_t kBandRows = GlyphPanel::kBandRows;
 
 }  // namespace
 
-PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::string_view cacheFolder,
-                           std::uint32_t levels, std::uint16_t pageWidth, ReaderWorkspace* workspace) noexcept
+PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::string_view folder, std::uint32_t levels,
+                           std::uint16_t pageWidth, ReaderWorkspace* workspace) noexcept
     : storage_(storage),
       clock_(clock),
       levels_(levels),
       pageWidth_(pageWidth),
       workspace_(workspace),
-      cache_(storage, cacheFolder),
+      cache_(storage),
       keptSink_(*this),
       recording_(*this) {
-  if (cacheFolder.size() <= draw::PictureCache::kLongestFolder) {
-    const auto suffix = std::copy(cacheFolder.begin(), cacheFolder.end(), scansPathBytes_.begin());
+  if (folder.size() <= kLongestFolder) {
+    const auto suffix = std::copy(folder.begin(), folder.end(), scansPathBytes_.begin());
     std::copy(kScansSuffix.begin(), kScansSuffix.end(), suffix);
-    scansPath_ = {scansPathBytes_.data(), cacheFolder.size() + kScansSuffix.size()};
+    scansPath_ = {scansPathBytes_.data(), folder.size() + kScansSuffix.size()};
+    folder_ = scansPath_.substr(0, folder.size());
   }
   // A panel of one level shows no ink at all.
   const std::uint32_t top = levels_ > 1 ? levels_ - 1 : 0;
@@ -47,8 +48,10 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
 
 void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) {
   Clear();
+  cache_.Close();
   bundle_ = &bundle;
   bookEpub_ = epubPath;
+  picturesPath_ = PicturesPath(folder_, epubPath);
   epub_ = Epub::kUnknown;
   epubPath_.clear();
   epubNote_ = nullptr;
@@ -59,6 +62,7 @@ void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) {
 
 void PagePictures::NoBook() noexcept {
   Clear();
+  cache_.Close();
   bundle_ = nullptr;
   epub_ = Epub::kUnknown;
   if (epubFile_) {
@@ -67,9 +71,11 @@ void PagePictures::NoBook() noexcept {
 }
 
 void PagePictures::Clear() noexcept {
-  // Closing the cache leaves a partly written picture without its header,
-  // and PagePictures makes it again when it next needs it.
-  cache_.Close();
+  // No search finds a partly written picture, so PagePictures makes it again
+  // when it next needs it. The file stays open for the next page's pictures,
+  // but not for writing: a card can jump about in a long file quickly only
+  // while it is open for reading (hw/esp32/sd_storage.cpp).
+  cache_.Settle();
   CloseScans();
   if (epub_ == Epub::kClosed) {
     epub_ = Epub::kUnknown;
@@ -309,7 +315,7 @@ bool PagePictures::Step() noexcept {
 }
 
 void PagePictures::Done(const char* why) noexcept {
-  cache_.Close();
+  cache_.End();
   CloseScans();
   Picture& picture = Current();
   picture.state = why == nullptr ? State::kKept : State::kNotShown;
@@ -380,20 +386,10 @@ void PagePictures::OwnRowStep() noexcept {
   }
 }
 
-void PagePictures::Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept {
-  // The box's width over the picture's, or its height over the picture's,
-  // whichever is less, so that a picture smaller than the box is enlarged.
-  const std::uint32_t boxWidth = picture.width;
-  const std::uint32_t boxHeight = picture.height;
-  std::uint32_t fitWidth = boxWidth;
-  std::uint32_t fitHeight =
-      static_cast<std::uint32_t>((std::uint64_t{height} * fitWidth) / std::max<std::uint32_t>(width, 1));
-  if (fitHeight > boxHeight) {
-    fitHeight = boxHeight;
-    fitWidth = static_cast<std::uint32_t>((std::uint64_t{width} * fitHeight) / std::max<std::uint32_t>(height, 1));
-  }
-  picture.width = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitWidth, 1));
-  picture.height = static_cast<std::uint16_t>(std::max<std::uint32_t>(fitHeight, 1));
+void PagePictures::Fit(Picture& picture, draw::PictureSize size) noexcept {
+  // Neither side is longer than the box's.
+  picture.width = static_cast<std::uint16_t>(size.width);
+  picture.height = static_cast<std::uint16_t>(size.height);
   picture.key.width = picture.width;
   picture.key.height = picture.height;
 }
@@ -403,8 +399,7 @@ void PagePictures::BeginEpub() noexcept {
     Done("no memory to make it in");
     return;
   }
-  Picture& picture = Current();
-  picture.made = !picture.fitted;
+  Current().made = true;
   making_ = Making::kEpub;
 }
 
@@ -418,17 +413,21 @@ bool PagePictures::OpenEntry() noexcept {
 }
 
 bool PagePictures::BeginWrite() noexcept {
-  // The panel reads boxes later. Even a cache hit can be the oldest picture
-  // in one of the next box's places. Keep every box already prepared.
-  static_assert(kMostPictures <= draw::PictureCache::kPlaces);
-  std::array<const draw::PictureKey*, kMostPictures> keep{};
+  // The panel reads the boxes later, so the cache must not write this picture
+  // over an unlisted copy that an earlier box shows.
+  std::array<std::uint32_t, kMostPictures> keep{};
   std::size_t needed = 0;
   for (std::size_t i = 0; ownCount_ + i < at_; ++i) {
     if (pictures_[i].state == State::kKept) {
-      keep[needed++] = &pictures_[i].key;
+      keep[needed++] = pictures_[i].mark.at;
     }
   }
-  return cache_.BeginWrite(Current().key, {keep.data(), needed}) == draw::PictureCacheStatus::kOk;
+  // A drawing has no size of its own that the cache could find it by.
+  draw::PictureSize original;
+  if (Current().fileKind != core::PictureKind::kSvg) {
+    original = {.width = Pictures().Width(), .height = Pictures().Height()};
+  }
+  return cache_.BeginWrite(Current().key, {keep.data(), needed}, original) == draw::PictureCacheStatus::kOk;
 }
 
 void PagePictures::MakeStep() noexcept {
@@ -485,9 +484,17 @@ void PagePictures::MakeStep() noexcept {
           .height = picture.height,
           .levels = static_cast<std::uint16_t>(levels_),
           .turn = 0,
+          .list = picture.number,
       };
-      // A fitted picture's size is known only once its header is read.
-      if (!picture.fitted && cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
+      const epub::BundleBook& book = bundle_->Book();
+      cache_.Use(picturesPath_, book.pictures, (std::uint64_t{book.epubDirectoryChecksum} << 32U) | book.epubBytes);
+      if (picture.fitted) {
+        if (cache_.BeginReadFitted(picture.key) == draw::PictureCacheStatus::kOk) {
+          Fit(picture, {.width = picture.key.width, .height = picture.key.height});
+          Stored(true);
+          return;
+        }
+      } else if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
         Stored(true);
         return;
       }
@@ -538,19 +545,15 @@ void PagePictures::MakeStep() noexcept {
       }
       picture.kind = maker.KindName();
       if (picture.fitted) {
-        Fit(picture, maker.Width(), maker.Height());
-        if (cache_.BeginRead(picture.key) == draw::PictureCacheStatus::kOk) {
-          Stored(true);
-          return;
-        }
-        picture.made = true;
+        const draw::PictureSize original{.width = maker.Width(), .height = maker.Height()};
+        Fit(picture, original.FittedTo({.width = picture.width, .height = picture.height}));
       }
       if (!OpenEntry()) {
         Done("the viewer cannot open its entry in the EPUB");
         return;
       }
-      // Reserve the cache's file first. If it takes the last handle, the
-      // picture maker can still read the first scan straight from the EPUB.
+      // Open the cache's file first. If it takes the last handle, the picture
+      // maker can still read the first scan straight from the EPUB.
       if (!BeginWrite()) {
         Done("the cache failed to store it");
         return;
@@ -713,8 +716,8 @@ bool PagePictures::OpenScans() noexcept {
 }
 
 void PagePictures::CopyStep() noexcept {
-  // BeginWrite has written the empty header. The cache needs its buffer
-  // again only when the first row arrives.
+  // The cache has begun the picture, and needs its buffer again only when the
+  // first row arrives.
   const std::span<std::uint8_t> block(gather_.get(), kGatherBytes);
   const std::ptrdiff_t read = entry_->Read(block.subspan(copyHeld_));
   // The ZIP reader can report a bad checksum alongside the last bytes.
@@ -729,9 +732,10 @@ void PagePictures::CopyStep() noexcept {
   }
   if (copyHeld_ > kMostCopyBytes - copied_ ||
       storage_.WriteAt(scansFile_, copied_, block.first(copyHeld_)) != core::StorageStatus::kOk) {
-    // Only the copy failed. Start the entry again for the first scan, and the
-    // cache's file too: a card that rejects a write finishes every file with
-    // anything unsynced (core/storage.h).
+    // Only the copy failed. Start the entry again for the first scan, and begin
+    // the picture in the cache again too: a card that rejects a write finishes
+    // every file with anything unsynced (core/storage.h), as a new book's file
+    // of pictures is here.
     Current().copyFailed = true;
     CloseScans();
     if (!OpenEntry()) {
@@ -871,7 +875,6 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
       draw::PictureCache::Mark& left = pictures_[reading_].mark;
       left = cache_.Where().value_or(left);
     }
-    cache_.Close();
     reading_ = kNone;
     draw::PictureCache::Mark mark = picture.mark;
     if (y < mark.rows) {
@@ -893,7 +896,7 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
   while (nextRow_ <= y) {
     const draw::PictureCacheStatus read = cache_.ReadRows(kept);
     if (read != draw::PictureCacheStatus::kOk) {
-      cache_.Close();
+      cache_.End();
       reading_ = kNone;
       picture.note = "the cache's copy of it is damaged";
       // Damage found at the last row changes nothing for the rest of this
@@ -909,7 +912,7 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
     ++nextRow_;
   }
   if (nextRow_ == picture.height) {
-    reading_ = kNone;  // The cache closes the file with its last row.
+    reading_ = kNone;  // The cache ends a read with the picture's last row.
   }
   const unsigned bits = draw::PictureCache::BitsFor(levels_);
   const unsigned mask = (1U << bits) - 1U;

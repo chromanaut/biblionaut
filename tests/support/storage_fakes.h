@@ -328,6 +328,9 @@ class FakeStorage final : public core::Storage {
     if (const core::StorageStatus status = Check(path, false); status != core::StorageStatus::kOk) {
       return status;
     }
+    if (!failStatOf.empty() && path == failStatOf) {
+      return core::StorageStatus::kFailed;
+    }
     const auto found = entries.find(std::string(path));
     if (found == entries.end()) {
       return core::StorageStatus::kNotFound;
@@ -515,6 +518,7 @@ class FakeStorage final : public core::Storage {
   // Empty: none.
   std::string refusedDirectory;
   core::StorageStatus refusedDirectoryStatus = core::StorageStatus::kFailed;
+  std::string failStatOf;  // Stat() fails for this path.
   bool failSyncs = false;
   bool failSize = false;
   bool failRemoves = false;

@@ -16,13 +16,11 @@ The cover is as large as fits there with its own proportions, in the middle of t
   `reader::CoverSearch` (`reader/cover_search.h`) reads those records, 32 in a step, until it finds that one.
   The [sleep screen](sleep-drawer.md) finds its cover in the same way.
 - **At the first visit**, `LibraryCover` has the viewer's [`PagePictures`](page-pictures.md) fit the cover to the room.
-  That opens the EPUB to read the picture's size, makes the picture, and stores it in the [picture cache](picture-cache.md).
-- **The size it has then** goes into the open book's record in the [library's index](library-index.md).
-- **At a later visit**, the library passes that size to `Begin()`, and the cover comes from the cache with a few reads of the card.
-  The EPUB stays closed.
+  That makes the picture from the EPUB, and stores it in the [picture cache](picture-cache.md).
+- **At a later visit**, `PagePictures` finds the picture for the room in the cache with a few reads of the card, and the EPUB stays closed.
 - **Where the cache has lost the cover**, `LibraryCover` makes it again as at the first visit.
-  The cache has 64 places, which the pictures of the books' pages use too, and gives up the picture that it stored longest ago.
-- **A size that does not fill the room** in one direction, such as one from a device with another panel, counts as unknown.
+  The cache keeps every picture of a book, so that happens only where the card has lost or damaged the book's file of pictures.
+- **A room of another size**, as on a device with another panel, has a picture of its own, and the cache keeps both.
 
 The cover is one of the page's own pictures (`PagePictures::AddOwn()`): its pixels are in memory, so the library draws the row again without a read of the card.
 
@@ -71,7 +69,7 @@ So the two take turns, and `LibraryCover` returns that memory as soon as the cov
 ## Tests
 
 `tests/unit/reader/library_cover_test.cpp` makes covers from books on a simulated card.
-It checks the size of covers of several shapes, that a cover whose size is known leaves the EPUB closed, that one that the cache has lost is made again, that the making ends where the card damages every copy, and what the row shows for a book without a cover, with a drawing or with a damaged file.
+It checks the size of covers of several shapes, that a cover that the cache has leaves the EPUB closed, that the cache keeps the covers for two rooms, that one that it has lost is made again, that the making ends where the card damages every copy, and what the row shows for a book without a cover, with a drawing or with a damaged file.
 It stops the making after every number of steps, and checks that the memory is free and that the cover can begin again.
 It also checks that each book gets its own cover, one book after another, and how many records a step of the search reads.
 

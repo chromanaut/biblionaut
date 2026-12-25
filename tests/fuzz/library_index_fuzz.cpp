@@ -19,7 +19,6 @@
 //            record was written from, one of another time, or one of another size
 //            bit 4: the open book's bundle records another time of its EPUB
 //            bit 5: the open book's bundle was built from another EPUB
-//            bit 6: the library makes the open book's cover at a size of its own
 //   the rest    the file's bytes
 //
 // What must hold, whatever the bytes are:
@@ -37,9 +36,6 @@
 //     another EPUB, and never for the open book's;
 //   - the open book's row shows what the viewer knew, and the share in the file
 //     where the viewer knew none and the EPUB has the record's size;
-//   - the size of the open book's cover is the record's, if that is written from an
-//     EPUB of the same size, until the library makes the cover at another, which
-//     the next save writes;
 //   - saving and adding each change one record of the file, or add one at its
 //     end. The rows show an added book at once, and a new title replaces the
 //     record of the EPUB before it. Reading again, with the same index or a new
@@ -61,7 +57,6 @@
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
-#include "reader/row_picture.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -72,7 +67,6 @@ using bn::reader::EpubStamp;
 using bn::reader::LibraryIndex;
 using bn::reader::ListedBook;
 using bn::reader::ReadingOrder;
-using bn::reader::RowPictureSize;
 using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -91,8 +85,6 @@ constexpr std::size_t kAtTitle = 264;
 constexpr std::size_t kAtAuthor = 384;
 constexpr std::size_t kAtEpubBytes = 448;
 constexpr std::size_t kAtEpubModified = 452;
-constexpr std::size_t kAtCoverWidth = 456;
-constexpr std::size_t kAtCoverHeight = 457;
 constexpr std::size_t kAtChecksum = 508;
 // The longest file the target uses: two steps' records, and part of another.
 constexpr std::size_t kMostBytes = (2 * kPerStep * kSlot) + 100;
@@ -104,7 +96,6 @@ struct Known {
   std::optional<BookProgress::Share> share;
   bool isNew = false;
   EpubStamp epub;
-  RowPictureSize cover = {};
   std::uint32_t read = 0;
 };
 
@@ -147,7 +138,6 @@ std::optional<Known> Load(const std::uint8_t* slot) {
               .share = std::nullopt,
               .isNew = Load32(slot + kAtRead) == 0,
               .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)},
-              .cover = {.width = slot[kAtCoverWidth], .height = slot[kAtCoverHeight]},
               .read = Load32(slot + kAtRead)};
   if (percent != 255) {
     known.share = BookProgress::Share{.percent = percent, .exact = slot[kAtExact] != 0};
@@ -360,22 +350,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   Read(storage, index, {.books = other, .open = open, .records = records}, choices >> 5U);
   Read(storage, index, page);
   BN_FUZZ_CHECK(open || !index.SaveDue(), "only an open book is saved");
-  // The library makes the cover once it knows the rows, at a size of its own or at
-  // the one that it had.
-  if (open) {
-    const Known* kept = Find(records, open->name);
-    const bool same = kept != nullptr && kept->epub.bytes == open->epub.bytes;
-    BN_FUZZ_CHECK(index.OpenCover() == (same ? kept->cover : RowPictureSize{}), "the open book's cover has its size");
-  } else {
-    BN_FUZZ_CHECK(index.OpenCover().Empty(), "only an open book has a cover");
-  }
-  if ((epubs & 64U) != 0) {
-    const RowPictureSize made{.width = percent, .height = static_cast<std::uint8_t>(choices | 1U)};
-    const bool changes = open && index.OpenCover() != made;
-    index.SetOpenCover(made);
-    BN_FUZZ_CHECK(index.OpenCover() == (open ? made : RowPictureSize{}), "the index keeps the cover's new size");
-    BN_FUZZ_CHECK(!changes || index.SaveDue(), "a new size is to be saved");
-  }
 
   const auto save = [&] {
     if (!open || !index.SaveDue()) {
@@ -386,8 +360,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     records = Written(storage, before);
     const Known* record = Find(records, open->name);
     BN_FUZZ_CHECK(record != nullptr && !record->isNew && record->title == open->title &&
-                      record->author == open->author && record->share == open->share && record->epub == open->epub &&
-                      record->cover == index.OpenCover(),
+                      record->author == open->author && record->share == open->share && record->epub == open->epub,
                   "the open book has a record");
   };
   const auto add = [&] {
@@ -422,10 +395,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // The index has kept up with its own writes.
   Read(storage, index, page);
-  const RowPictureSize cover = index.OpenCover();
   setOpen();
   Read(storage, index, page);
-  BN_FUZZ_CHECK(index.OpenCover() == cover, "the cover has its size again at the next visit");
   BN_FUZZ_CHECK(!index.SaveDue(), "nothing is left to save");
   index.Release();
   LibraryIndex later(storage);

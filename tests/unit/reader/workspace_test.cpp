@@ -174,7 +174,7 @@ void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   memory.GiveUpToImport();
   memory.FailWithWorkspace(failure);
   ASSERT_TRUE(memory.Allocate(desk.panel, finder, drawer, {}, fixture.storage, fixture.clock,
-                              bn::reader::kPictureCacheFolder, 4, &workspace));
+                              bn::reader::kPicturesFolder, 4, &workspace));
   EXPECT_FALSE(workspace.Reserved());
   EXPECT_EQ(memory.Letters().size(), bn::reader::PageMemory::kLetterBytes);
 

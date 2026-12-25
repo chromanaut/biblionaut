@@ -26,10 +26,7 @@ constexpr std::size_t kAtTitle = kAtName + kLibraryNameBytes;
 constexpr std::size_t kAtAuthor = kAtTitle + kLibraryTitleBytes;
 constexpr std::size_t kAtEpubBytes = kAtAuthor + kLibraryAuthorBytes;
 constexpr std::size_t kAtEpubModified = kAtEpubBytes + sizeof(std::uint32_t);
-// Zero in a record written before the library showed covers.
-constexpr std::size_t kAtCoverWidth = kAtEpubModified + sizeof(std::uint32_t);
-constexpr std::size_t kAtCoverHeight = kAtCoverWidth + 1;
-static_assert(kAtCoverHeight < core::kSlotAtChecksum);
+static_assert(kAtEpubModified + sizeof(std::uint32_t) <= core::kSlotAtChecksum);
 static_assert(LibraryIndex::kMostRecords - 1 <= std::numeric_limits<std::uint16_t>::max());
 static_assert(kLibraryNameBytes <= std::numeric_limits<std::uint8_t>::max());
 
@@ -73,7 +70,6 @@ struct LibraryIndex::Memory {
   Texts open{};
   std::array<char, kLibraryPartBytes> openPart{};
   std::size_t openPartBytes = 0;
-  RowPictureSize openCover{};
 };
 
 std::size_t LibraryIndex::MemoryBytes() noexcept { return sizeof(Memory) + alignof(Memory) - 1; }
@@ -98,8 +94,6 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
   Put(out, kAtAuthor, author);
   core::StoreLe32(out.subspan<kAtEpubBytes, 4>(), record.epub.bytes);
   core::StoreLe32(out.subspan<kAtEpubModified, 4>(), record.epub.modified);
-  out[kAtCoverWidth] = record.cover.width;
-  out[kAtCoverHeight] = record.cover.height;
   core::SealSlot(kKind, read, out);
 }
 
@@ -118,7 +112,6 @@ bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t&
   record.name = core::TextOf(in.subspan(kAtName, name));
   record.epub = {.bytes = core::LoadLe32(in.subspan<kAtEpubBytes, 4>()),
                  .modified = core::LoadLe32(in.subspan<kAtEpubModified, 4>())};
-  record.cover = {.width = in[kAtCoverWidth], .height = in[kAtCoverHeight]};
   record.row = {.known = true,
                 .isNew = read == 0,
                 .title = core::TextOf(in.subspan(kAtTitle, title)),
@@ -180,22 +173,8 @@ std::string_view LibraryIndex::OpenPart() const noexcept {
   return memory_ ? std::string_view(memory_->openPart.data(), memory_->openPartBytes) : std::string_view();
 }
 
-RowPictureSize LibraryIndex::OpenCover() const noexcept { return memory_ ? memory_->openCover : RowPictureSize{}; }
-
-void LibraryIndex::SetOpenCover(RowPictureSize cover) noexcept {
-  if (!memory_ || memory_->openNameBytes == 0 || memory_->openCover == cover) {
-    return;
-  }
-  memory_->openCover = cover;
-  openSame_ = false;
-  unsaved_ = true;
-  // While the index still reads, EndRead() finds the place for the record.
-  saveDue_ = saveDue_ || (!reading_ && PassDone());
-}
-
 void LibraryIndex::ForgetOpen() noexcept {
   if (memory_) {
-    memory_->openCover = {};
     memory_->openNameBytes = 0;
     memory_->openPartBytes = 0;
   }
@@ -384,12 +363,9 @@ void LibraryIndex::LookAtOpen(std::size_t at, const LibraryRecord& record, std::
     texts.percent = record.row.share->percent;
     texts.exact = record.row.share->exact;
   }
-  if (memory_->openCover.Empty() && record.epub.bytes == memory_->openEpub.bytes) {
-    memory_->openCover = record.cover;
-  }
   const BookRow now = RowOf(texts);
-  openSame_ = record.epub == memory_->openEpub && record.cover == memory_->openCover && now.title == record.row.title &&
-              now.author == record.row.author && now.share == record.row.share;
+  openSame_ = record.epub == memory_->openEpub && now.title == record.row.title && now.author == record.row.author &&
+              now.share == record.row.share;
 }
 
 void LibraryIndex::LookForRow(const ListedBook& book, std::size_t at, const LibraryRecord& record, std::uint32_t read,
@@ -480,12 +456,8 @@ core::StorageStatus LibraryIndex::Save() noexcept {
   saveDue_ = false;
   const std::size_t at = openAt_ ? *openAt_ : freeAt_ ? *freeAt_ : (records_ < kMostRecords ? records_ : oldestAt_);
   const std::uint32_t read = latestRead_ == std::numeric_limits<std::uint32_t>::max() ? latestRead_ : latestRead_ + 1;
-  const core::StorageStatus status = Write(at,
-                                           {.name = memory_->OpenName(),
-                                            .epub = memory_->openEpub,
-                                            .row = RowOf(memory_->open),
-                                            .cover = memory_->openCover},
-                                           read);
+  const core::StorageStatus status =
+      Write(at, {.name = memory_->OpenName(), .epub = memory_->openEpub, .row = RowOf(memory_->open)}, read);
   unsaved_ = status != core::StorageStatus::kOk;
   if (!unsaved_) {
     openAt_ = at;

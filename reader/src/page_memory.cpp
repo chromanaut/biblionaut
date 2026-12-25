@@ -18,7 +18,7 @@ namespace bn::reader {
 
 bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                           std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
-                          std::string_view cacheFolder, std::uint32_t levels, ReaderWorkspace* workspace) noexcept {
+                          std::string_view picturesFolder, std::uint32_t levels, ReaderWorkspace* workspace) noexcept {
   hyphenators_ = hyphenators;
   const auto start = [&]() {
     auto* layout = workspace_ ? &workspace_->Secondary() : nullptr;
@@ -40,7 +40,7 @@ bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
     }
 #endif
     pictures_.reset(new (std::nothrow)
-                        PagePictures(storage, clock, cacheFolder, levels, panel.PageWidth(), workspace_));
+                        PagePictures(storage, clock, picturesFolder, levels, panel.PageWidth(), workspace_));
     return pictures_ != nullptr;
   };
 

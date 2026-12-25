@@ -46,7 +46,7 @@ class PageMemory {
   // could not be allocated.
   [[nodiscard]] bool Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                               std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
-                              std::string_view cacheFolder, std::uint32_t levels,
+                              std::string_view picturesFolder, std::uint32_t levels,
                               ReaderWorkspace* workspace = nullptr) noexcept;
 
   // Whether the viewer frees its memory for an import, which a device without

@@ -24,8 +24,8 @@ constexpr bool IsBookName(std::string_view name) noexcept {
 }
 
 // The folder at the top of the card that holds the files that the reader
-// makes for itself: the books' bundles, where each book was left, the
-// picture cache and the drawing spool. Its name begins with a dot, so a
+// makes for itself: the books' bundles and pictures, where each book was left,
+// and the drawing viewer's files. Its name begins with a dot, so a
 // computer hides it, and code that lists a folder on the card skips it. The
 // code that writes a file in it creates the folders it needs first if they
 // are missing (core::MakeDirectories()).
@@ -51,9 +51,13 @@ inline constexpr std::string_view kPageIndexFolder = "/.biblionaut/page-counts";
 // (reader/library_index.h).
 inline constexpr std::string_view kLibraryIndexPath = "/.biblionaut/library";
 
-// The cache of the pictures that the book viewer and the drawing viewer
-// make, at the size shown and in the panel's levels (draw::PictureCache).
-inline constexpr std::string_view kPictureCacheFolder = "/.biblionaut/picture-cache";
+// The pictures that the book viewer has made for the books' pages, a file for
+// each book (draw::PictureCache, PicturesPath()).
+inline constexpr std::string_view kPicturesFolder = "/.biblionaut/pictures";
+
+// The file of the drawings and pictures that the drawing viewer has shown
+// (draw::PictureCache).
+inline constexpr std::string_view kDrawingPicturesPath = "/.biblionaut/drawing-pictures";
 
 // The file in which the drawing viewer records what the drawing it shows
 // draws (draw::SpoolWriter), rebuilt for each drawing.
@@ -72,7 +76,8 @@ static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderF
 static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
 static_assert(kPageIndexFolder.starts_with(kReaderFolder) && kPageIndexFolder[kReaderFolder.size()] == '/');
 static_assert(kLibraryIndexPath.starts_with(kReaderFolder) && kLibraryIndexPath[kReaderFolder.size()] == '/');
-static_assert(kPictureCacheFolder.starts_with(kReaderFolder) && kPictureCacheFolder[kReaderFolder.size()] == '/');
+static_assert(kPicturesFolder.starts_with(kReaderFolder) && kPicturesFolder[kReaderFolder.size()] == '/');
+static_assert(kDrawingPicturesPath.starts_with(kReaderFolder) && kDrawingPicturesPath[kReaderFolder.size()] == '/');
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
 static_assert(kSettingsPath.starts_with(kReaderFolder) && kSettingsPath[kReaderFolder.size()] == '/');
 
@@ -90,6 +95,15 @@ inline constexpr std::size_t kBundleNameStart = 64;
 // at most 80 bytes, and a bundle's path or a place's fits on the card
 // whatever the EPUB's name. An EPUB renamed or moved has another bundle.
 std::string BundleName(std::string_view epubPath);
+
+// The file in `folder` of the pictures of the EPUB at `epubPath` on the card,
+// named by the same eight digits as its bundle: "/.biblionaut/pictures/xxxxxxxx"
+// for the bundle "Dune~xxxxxxxx.bundle". So short a name takes one entry of a
+// FAT card's folder, and a card finds a file by reading the folder's entries
+// from the first.
+std::string PicturesPath(std::string_view folder, std::string_view epubPath);
+// The bytes that it adds to the folder's.
+inline constexpr std::size_t kPicturesNameBytes = 9;
 
 // The spine length determines how much space the directory needs.
 std::string PageIndexPath(std::string_view epubPath, std::uint16_t documents, std::uint32_t layout);

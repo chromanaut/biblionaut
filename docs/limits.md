@@ -203,7 +203,8 @@ If a book's paths leave too little room for the size reader in the [reader works
 | A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | A picture's rows | 65,535 | It is not shown | `PictureMaker::kMostRows` |
-| Pictures kept ready on the card | 64, for all books together | The viewer makes the picture again when its page is shown | `PictureCache::kSlots` |
+| A book's pictures kept ready on the card | 2 GB: more than 20,000 as large as an X4's page | The viewer empties the book's file, and makes each picture again when its page is shown | `PictureCache::kMostFileBytes` |
+| Sizes of one picture kept ready on the card | 8 | The viewer makes the older ones again when their pages are shown | `PictureCache::kLooks` |
 | What an SVG file draws, as recorded | 2 MB; an engraving of 3.5 MB records 0.86 MB | It is not shown | `DrawingMaker::kMostRecorded` |
 | The lines that an SVG file's curves and strokes become | 4,000,000; an engraving of 3.5 MB makes fewer than 600,000 | It is not shown | `DrawingMaker::kMostLines` |
 | What an SVG file defines for later use | 24,576 bytes | The parts that use the rest are not drawn | `DrawingMaker::kDefinitionBytes` |
@@ -213,7 +214,7 @@ If a book's paths leave too little room for the size reader in the [reader works
 The viewer stores a small picture once for each size on the page.
 Each occurrence takes one place in the glyph list.
 A picture wider or higher than 255 pixels needs a box, as does one whose pixels and record do not fit in the remaining bytes.
-Each distinct picture and size also takes a place in the cache on the card.
+Each distinct picture and size also takes space in the book's file of pictures on the card, 95 KB for one as large as an X4's page.
 
 **The viewer does not show these at all**, whatever their size:
 
@@ -247,7 +248,7 @@ Where those of another JPEG do not, such as one whose color is sampled once for 
 
 **Time is a limit too.**
 A photograph of 4 megapixels in a PNG takes 13 s to make on an X4 ([Making a picture](pictures.md#making-a-picture)).
-The cache spares the reader that the second time, until 64 other pictures have been shown.
+The cache spares the reader that the second time ([The picture cache](picture-cache.md)).
 
 ## Text and fonts
 

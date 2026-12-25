@@ -226,7 +226,7 @@ void LibraryScreen::BeginCover() noexcept {
     return;
   }
   coverSince_ = clock_.NowUs();
-  cover_.Begin(desk_.drawer.PictureRoom(list_.MenuItemAt(0, 0), desk_.panel, margin_), index_.OpenCover());
+  cover_.Begin(desk_.drawer.PictureRoom(list_.MenuItemAt(0, 0), desk_.panel, margin_));
 }
 
 bool LibraryScreen::CoverGoesFirst() const noexcept {
@@ -252,7 +252,6 @@ void LibraryScreen::CoverEnded() noexcept {
   line.Text("library: ");
   if (const RowPictureSize size = cover_.Size(); !size.Empty()) {
     moreToShow_ = true;
-    index_.SetOpenCover(size);
     line.Text(cover_.Made() ? "made the cover, " : "found the cover, ")
         .Number(size.width)
         .Text(" by ")

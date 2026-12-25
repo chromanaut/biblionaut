@@ -15,7 +15,6 @@
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
-#include "reader/row_picture.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -48,9 +47,6 @@ struct LibraryRecord {
   std::string_view name = "";  // The EPUB's file name in the books folder.
   EpubStamp epub = {};         // The file that the record was written from.
   BookRow row = {};
-  // The size that the book's cover last had in its row, or empty where none has
-  // been made.
-  RowPictureSize cover = {};
 };
 
 // The version of the format that this reads and writes.
@@ -138,11 +134,6 @@ class LibraryIndex final {
   // The part of the open book that SetOpen() was given, or nothing without an open
   // book. It is there until the next SetOpen(), ForgetOpen() or Release().
   std::string_view OpenPart() const noexcept;
-  // The size of the open book's cover (LibraryRecord::cover), once a pass over the
-  // file has found its record, if that is of an EPUB of the same size; or empty.
-  RowPictureSize OpenCover() const noexcept;
-  // Has Save() write another size, if it is one.
-  void SetOpenCover(RowPictureSize cover) noexcept;
 
   // Begins a pass over the file from its start, for no rows, which gives `order`
   // room and adds to it each book that has been read. The library lists the

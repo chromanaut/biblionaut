@@ -201,7 +201,7 @@ void PrintUsage(const char* program) {
                "--fonts, and the page is the device's panel less the margin, in place of --width\n"
                "and --height. The tool makes the book's pictures from its EPUB, the file beside\n"
                "the bundle with .epub in place of .bundle, and caches them in\n"
-               ".biblionaut/picture-cache beside the bundle.\n"
+               ".biblionaut/pictures beside the bundle.\n"
                "\n"
                "  --device NAME       the device to draw for, one of those that the desktop\n"
                "                      simulates: x4 (default), x3, t5, a4, a4lite or metalio4\n"

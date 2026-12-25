@@ -23,14 +23,18 @@ On the PaperS3, a short press wakes the device, so all three screens say `Press 
 The cover takes many turns, and the viewer calls the drawer once in each (`Step()`).
 
 The drawer first reads the bundle's records of the book's pictures to find the cover, 32 in a step (`kCoverRecordsPerStep`), with the same `CoverSearch` as the library ([The open book's cover in the library](library-cover.md#where-it-comes-from)).
-It then draws the line, and makes the cover at the size it is shown, as the viewer makes a page's pictures, or finds it in the cache ([Page pictures](page-pictures.md)).
+It then draws the line, and has `PagePictures` fit the cover to the room ([Page pictures](page-pictures.md)).
+The first time, that makes the cover from the EPUB and stores it in the [picture cache](picture-cache.md).
+At a later sleep the cover comes from the cache, and the EPUB stays closed.
+Another margin gives the cover another size, so the drawer makes the cover once for each margin at which the device sleeps, and the cache keeps them all.
 Once the cover is made, the viewer logs how, as it does for a page's pictures, and the drawer places the cover above the line (`PlaceCover()`).
 
 It draws the plain page instead, and logs why, where no book with pictures is open, the book has no cover, the page has no room for the cover, or the cover cannot be made.
 
 ## Its limits
 
-- **The cover's size** comes from its file each time, so `PagePictures` allocates the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)), even where the cache has the cover at that size.
+- **Making the cover** takes the memory for making a picture, about 106 KB ([Page pictures](page-pictures.md)).
+  A cover from the cache takes about 4.5 KB.
 - **Flash**: about 6 KB, as compiled for the device.
 
 ## Tests
@@ -42,6 +46,7 @@ It checks that:
 - on the panel, a wide cover and a tall one are each centered across the page and in the height above the line, and the tall one ends the gap's height above the line;
 - a step reads no more than 32 pictures' records, and the drawer finds a cover after them;
 - making the cover takes many steps with no time to spare, and one with enough time;
+- the drawer finds the cover of an earlier sleep, at each of two margins, and reads nothing of the EPUB for it;
 - the drawer begins no cover where no book is open or the book has no pictures;
 - it draws the plain page, and logs why, for a book with no cover, a cover that is not a picture, and a page with no room;
 - it looks for the cover from the first picture again at the next sleep, where another book is open;

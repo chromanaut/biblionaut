@@ -289,7 +289,6 @@ For each target, the list below names the code that reads its input, and then wh
   Where the listing's EPUB has another size, the row shows nothing of the record.
   The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
   That holds from the moment that the index reports the rows as known.
-  The size of the open book's cover is the one in its record, if that is of an EPUB of the same size, and a new size that the library sets is in the record after the next save.
   Each write changes one record or adds one, and afterward nothing is left to save.
   The new index also tells an order when each book was read, in one pass of eight records to a step, and each listed book has the latest number of the records with its name and its size.
 
@@ -608,19 +607,21 @@ For each target, the list below names the code that reads its input, and then wh
   - for a GIF, the two numbers after its signature;
   - for a drawing, its size as the renderer computes it, from its own reading of the file's tags but with the same `SvgSizeReader`.
 
-- `picture_cache` feeds its input to `draw::PictureCache`, which reads a file that the card holds, either as the picture that the file claims to be or as another, with its checksums repaired or not.
+- `picture_cache` feeds its input to `draw::PictureCache`, which reads a file that the card holds: a whole file, or pictures that the target puts a header and lists before, with their checksums repaired or not, looking for a picture that the file claims to have or for another.
 
-  Reading ends in a status, and leaves no file open.
-  Another picture can be stored among the same files and reads back the same, and about half of the time that picture has more rows than the cache has memory for.
-  When the cache stores the picture and reads it back, it writes and reads storage from the start of a sector and in whole sectors, except for the last of the rows.
-  The rest of the header's sector is zero, and a picture abandoned part way through is not found whole.
+  Reading ends in a status, and leaves at most the one file open.
+  A search finds a picture only where a second reading of the format, written in the target, finds it, and at the same position, and it reads no more headers than it may look at.
+  The same holds for a search for the picture that fits a box, which returns that picture's size, or leaves the caller's key as it was.
+  Another picture can be stored in the same file and reads back the same, and about half of the time that picture has more rows than the cache has memory for.
+  When the cache stores the picture and reads it back, it writes and reads whole sectors, and a picture abandoned part way through is not found.
+  The picture that the target looked for first is still there afterward, with the same rows.
   The memory that the cache gathers rows in is from one to eight sectors, and some of those sizes include part of one more sector.
   In some inputs, the target leaves each read after every call, looks for another picture, and resumes the read where it stood: the read resumes, continues from the row where it stood, and ends with the same rows and the same check of their checksum as a read that never stopped.
   The cache returns only whole rows, and no more rows than the picture has.
-  Once the cache has read a picture whose rows' checksum is wrong, no search finds that file again, and a mark taken at the picture's first row reads the same rows again.
+  Once the cache has read a picture whose rows' checksum is wrong, no search finds that copy again, and a mark taken at the picture's first row reads the same rows again.
   A picture stored unlisted is found by no search, and reads back the same from the mark that the cache returned.
   A picture read through without error has the file's own rows, is the picture requested, and has the checksum that its header records.
-  Stored again, it reads back the same.
+  Stored again, a picture takes the same place and reads back the same.
 
 - `scale` feeds its input to `draw::Scaler`, with sizes that the input specifies (zero sides and sides past the largest allowed among them) and pixels that the input provides.
   Sometimes the pixels are all one gray, and sometimes the target passes an old row out of turn.

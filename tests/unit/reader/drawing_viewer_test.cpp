@@ -17,6 +17,7 @@
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
 #include "jpeg_builder.h"
+#include "picture_files.h"
 #include "png_builder.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -854,18 +855,19 @@ TEST(DrawingViewer, FitsADrawingMillionsOfTimesLongerOneWayToTheWidthOfThePage) 
   }
 }
 
-TEST(DrawingViewer, CreatesTheFolderForItsRecordingWhereTheCacheCouldNotCreateIt) {
+TEST(DrawingViewer, CreatesTheFolderForItsRecordingWhereTheCacheHasNotCreatedIt) {
   // On a card without the hidden folder, the picture cache usually creates the
-  // folder before the viewer records a drawing in it. Where the card fails to
-  // create the cache's folder, the viewer creates the hidden folder itself,
-  // and still records the drawing.
+  // folder before the viewer records a drawing in it. Where the viewer cannot
+  // store the drawing in the cache, because the card does not say how long its
+  // file is, the viewer creates the folder itself, and still records the
+  // drawing.
   Fixture fixture;
-  fixture.storage.refusedDirectory = std::string(DrawingViewer::kCacheFolder);
+  fixture.storage.failStatOf = "/drawings/a.svg";
   fixture.Put("a.svg", Svg(40, 24, "<rect width='40' height='24'/>"));
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_FALSE(fixture.storage.Has(std::string(DrawingViewer::kCacheFolder)));
+  EXPECT_FALSE(fixture.storage.Has(std::string(DrawingViewer::kCachePath)));
   EXPECT_TRUE(fixture.storage.Has(std::string(DrawingViewer::kSpoolPath)));
   const std::vector<std::string> timed = fixture.Lines(true);
   ASSERT_EQ(timed.size(), 2U);
@@ -1351,15 +1353,12 @@ TEST(DrawingViewer, ReadsAPictureForAboutASliceEachTurnAndNoLonger) {
 // What the panel shows.
 std::vector<std::uint8_t> Shown(const Fixture& fixture) { return fixture.display.shown; }
 
-// The files of the cache.
-std::vector<std::string> CacheFiles(const Fixture& fixture) {
-  std::vector<std::string> files;
-  for (const auto& [path, entry] : fixture.storage.entries) {
-    if (path.starts_with(std::string(DrawingViewer::kCacheFolder) + "/")) {
-      files.push_back(path);
-    }
-  }
-  return files;
+// The bytes of the cache's file, and the pictures in it.
+std::vector<std::uint8_t>& CacheFile(Fixture& fixture) {
+  return fixture.storage.entries.at(std::string(DrawingViewer::kCachePath)).data;
+}
+std::vector<bn::test::StoredPicture> CachedPictures(Fixture& fixture) {
+  return bn::test::StoredPictures(CacheFile(fixture));
 }
 
 TEST(DrawingViewer, ShowsFromTheCacheExactlyWhatItShowedBefore) {
@@ -1385,7 +1384,7 @@ TEST(DrawingViewer, ShowsFromTheCacheExactlyWhatItShowedBefore) {
       fixture.Settle();
       ASSERT_EQ(fixture.viewer->Shown(), 1U);
       const std::vector<std::uint8_t> drawn = Shown(fixture);
-      ASSERT_EQ(CacheFiles(fixture).size(), 1U);
+      ASSERT_EQ(CachedPictures(fixture).size(), 1U);
       fixture.Press(bn::core::Button::kConfirm);
       fixture.Settle();
       ASSERT_EQ(fixture.viewer->Shown(), 2U);
@@ -1432,13 +1431,12 @@ TEST(DrawingViewer, RedrawsAndCachesAgainWhatTheCacheFindsDamaged) {
     fixture.Settle();
     const std::vector<std::uint8_t> drawn = Shown(fixture);
     // Change a byte of its last row, or cut the file short.
-    for (const std::string& path : CacheFiles(fixture)) {
-      bn::test::FakeStorage::Bytes& data = fixture.storage.entries.at(path).data;
-      if (cut) {
-        data.resize(data.size() - 3);
-      } else {
-        data.back() ^= 0x01U;
-      }
+    const std::vector<bn::test::StoredPicture> pictures = CachedPictures(fixture);
+    ASSERT_EQ(pictures.size(), 1U);
+    if (cut) {
+      CacheFile(fixture).resize(pictures[0].RowsEnd() - 3);
+    } else {
+      CacheFile(fixture)[pictures[0].RowsEnd() - 1] ^= 0x01U;
     }
     fixture.Press(bn::core::Button::kConfirm);
     fixture.Settle();
@@ -1510,10 +1508,12 @@ TEST(DrawingViewer, RedrawsADrawingItAbandonedBeforeCachingItInFull) {
   ASSERT_EQ(lines.size(), 2U);
   EXPECT_EQ(lines[1].find("drawing 1 of 2: a.svg, ok"), 0U) << lines[1];
   EXPECT_EQ(Shown(fixture), drawn);
-  // What it found from the first time was unfinished.
+  // What the first time left unfinished is not in the cache.
   const std::vector<std::string> cached = fixture.CacheLines();
   ASSERT_FALSE(cached.empty());
-  EXPECT_NE(cached.back().find(", after the cache reported its copy as damaged"), std::string::npos) << cached.back();
+  EXPECT_NE(cached.back().find(" cache: stored, "), std::string::npos) << cached.back();
+  EXPECT_EQ(cached.back().find("damaged"), std::string::npos) << cached.back();
+  EXPECT_EQ(CachedPictures(fixture).size(), 2U);
 }
 
 // ---- Grays ----
@@ -1636,15 +1636,15 @@ TEST(DrawingViewer, ShowsAPictureInFourLevelsAgainFromTheCacheJustAsItWas) {
     EXPECT_NE(fixture.Lines()[1].find(", from the cache, "), std::string::npos) << fixture.Lines()[1];
     EXPECT_EQ(fixture.display.shownLevels, levels) << int{std::to_underlying(turn)};
     EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << int{std::to_underlying(turn)};
-    // At two bits per pixel, the cache's file is its header and a row of
-    // (width * 2 + 7) / 8 bytes for each row shown.
-    const std::vector<std::string> files = CacheFiles(fixture);
-    ASSERT_EQ(files.size(), 1U);
+    // The cache has the picture at the size shown, and in two bits per pixel.
+    const std::vector<bn::test::StoredPicture> pictures = CachedPictures(fixture);
+    ASSERT_EQ(pictures.size(), 1U);
     const bool quarter = turn == bn::core::PanelTurn::kClockwise || turn == bn::core::PanelTurn::kAnticlockwise;
     const std::size_t shownWidth = quarter ? 24 : 40;
     const std::size_t shownHeight = ((18 * shownWidth) + 17) / 34;  // 9 rows for 17 across, rounded.
-    EXPECT_EQ(fixture.storage.entries.at(files[0]).data.size(),
-              bn::draw::PictureCache::kHeaderBytes + ((((shownWidth * 2) + 7) / 8) * shownHeight));
+    EXPECT_EQ(pictures[0].width, shownWidth);
+    EXPECT_EQ(pictures[0].height, shownHeight);
+    EXPECT_EQ(pictures[0].rowBytes, ((shownWidth * 2) + 7) / 8);
   }
 }
 
@@ -1804,11 +1804,9 @@ TEST(DrawingViewer, ShowsADrawingInFourLevelsAgainFromTheCacheJustAsItWas) {
     EXPECT_NE(fixture.Lines()[1].find(", from the cache, "), std::string::npos) << fixture.Lines()[1];
     EXPECT_EQ(fixture.display.shownLevels, levels) << int{std::to_underlying(turn)};
     EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << int{std::to_underlying(turn)};
-    const std::vector<std::string> files = CacheFiles(fixture);
-    ASSERT_EQ(files.size(), 1U);
-    const std::vector<std::uint8_t>& kept = fixture.storage.entries.at(files[0]).data;
-    ASSERT_GE(kept.size(), bn::draw::PictureCache::kHeaderBytes);
-    EXPECT_EQ(kept[6], 4);  // The key's levels.
+    const std::vector<bn::test::StoredPicture> pictures = CachedPictures(fixture);
+    ASSERT_EQ(pictures.size(), 1U);
+    EXPECT_EQ(pictures[0].levels, 4);
   }
 }
 

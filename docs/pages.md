@@ -317,7 +317,7 @@ Each value is a gap at a line's end that costs as much, in thousandths of the te
 Without them, the tool uses the application's defaults.
 
 The tool makes a book's pictures from its EPUB, the file beside the bundle with `.epub` in place of `.bundle`, and checks it as the viewer checks a book's EPUB on a card ([Page pictures](page-pictures.md)).
-It makes them at the size they are shown and in the panel's levels, and caches them in `.biblionaut/picture-cache` in the bundle's folder, where the viewer keeps them on the card.
+It makes them at the size they are shown and in the panel's levels, and caches them in a file for each book in `.biblionaut/pictures` in the bundle's folder, where the viewer keeps them on the card.
 Where the tool cannot obtain a picture, it leaves the picture out of the page, as a device does, and reports why.
 
 After the page, the tool prints a line for the image: its file, its size, the device, the margin and the levels, how many glyphs were placed, how many of the pictures on the page were shown, and a checksum of the image.

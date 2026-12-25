@@ -21,6 +21,7 @@
 #include "draw/spool.h"
 #include "epub/bundle.h"
 #include "epub/zip.h"
+#include "reader/card_paths.h"
 #include "reader/glyph_panel.h"
 #include "reader/workspace.h"
 
@@ -39,11 +40,14 @@ namespace bn::reader {
 // the checksum the bundle records (epub::ZipDirectorySum). PagePictures does
 // not open the EPUB for a book whose pictures the cache has.
 //
-// The cache knows a picture by what the bundle records about it: its
-// source is the checksum of its EPUB's directory and where its entry
-// begins, and its size and time are the entry's size and checksum. So a
-// picture made for one bundle serves every bundle of the same EPUB, and
-// PagePictures makes a picture again when its file changes.
+// Each book's pictures are in a file of their own (PicturesPath()), which
+// keeps every one that PagePictures has made for the book. The file belongs to
+// the EPUB, by its length and its directory's checksum, and not to the bundle.
+// So the pictures made for one bundle serve the next bundle of the same EPUB,
+// and once another EPUB takes the first one's place on the card, the cache
+// starts the file over. The cache knows a picture in the file by what the
+// bundle records about it: its number in the book, where its entry in the EPUB
+// begins, and the entry's size and checksum.
 //
 // A small picture, such as one among the words of a line, can instead be one
 // of the page's own pictures (AddOwn()): PagePictures makes and stores it as
@@ -74,7 +78,7 @@ namespace bn::reader {
 // the picture maker reads those scans in step, each from its own place in the
 // file (draw/jpeg.h). An entry of an EPUB is compressed, and can only be read
 // from its start. So PagePictures first copies a progressive JPEG out of the
-// EPUB into a file of its own on the card, `scans.tmp` in the cache's folder,
+// EPUB into a file of its own on the card, `scans.tmp` in the pictures' folder,
 // and the picture maker makes the picture from that file. PagePictures
 // removes the file once the picture is made, and a copy that a loss of power
 // leaves behind is overwritten by the next one. Where it cannot write the
@@ -108,8 +112,14 @@ namespace bn::reader {
 // glyph panel moves from one picture to another and back, as it does for
 // pictures that stand side by side, PagePictures continues the picture's
 // read from the row where it stood, rather than from the first row. Each
-// return to a picture costs an open of its file, a read of its header, and a
-// read of the whole sectors that hold the band's rows.
+// return to a picture costs a read of the whole sectors that hold the band's
+// rows. It also costs a read of the picture's header if the cache has opened
+// its file again since it found or stored the picture, as it does to store
+// another picture of the page.
+//
+// The cache keeps the book's file open from one page to the next. The file
+// takes one of the few that storage can have open (core::Storage::kMaxOpen),
+// until PagePictures gives its memory back or has another book.
 //
 // Memory. Reading a page's pictures from the cache uses about 4.5 KB, and
 // making one that the cache does not have about 106 KB more: the EPUB's
@@ -198,9 +208,12 @@ class PagePictures final : public GlyphPanel::PictureRows {
     const char* note = nullptr;
   };
 
-  // `storage` is the card, `cacheFolder` where the cache keeps pictures,
+  // The longest name of the folder of the books' pictures.
+  static constexpr std::size_t kLongestFolder = draw::PictureCache::kLongestPath - kPicturesNameBytes;
+
+  // `storage` is the card, `folder` where each book's pictures have a file,
   // `levels` the panel's. All outlast this.
-  PagePictures(core::Storage& storage, core::Clock& clock, std::string_view cacheFolder, std::uint32_t levels,
+  PagePictures(core::Storage& storage, core::Clock& clock, std::string_view folder, std::uint32_t levels,
                std::uint16_t pageWidth, ReaderWorkspace* workspace = nullptr) noexcept;
   static constexpr std::size_t kGatherBytes = 4096;
   // Recording a drawing can fill at most one gather buffer per step.
@@ -220,11 +233,13 @@ class PagePictures final : public GlyphPanel::PictureRows {
   void NoBook() noexcept;
 
   // Clears the page's pictures, and abandons whatever was being made or read.
+  // The book's file of pictures stays open only if it is open for reading.
   void Clear() noexcept;
-  // Releases the buffers and closes the EPUB. The next picture that needs
-  // them allocates them again and checks the EPUB again. Clears the page
-  // unless the caller keeps its own bytes and the page has only completed
-  // own pictures, whose records the viewer can still report.
+  // Releases the buffers and closes the EPUB and the file of pictures. The next
+  // picture that needs them allocates and opens them again, and checks the
+  // EPUB again. Clears the page unless the caller keeps its own bytes and the
+  // page has only completed own pictures, whose records the viewer can still
+  // report.
   void GiveBackMemory(bool keepOwn = false) noexcept;
   // Adds picture `number` of the book to the page, to be shown `width` by
   // `height`. Returns its index, which the glyph panel receives, or kNone if
@@ -233,11 +248,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   // Adds picture `number` of the book to the page, to be shown as large as
   // fits in a box `width` by `height` with its own proportions: scaled down
-  // or enlarged until it is as wide or as tall as the box. PagePictures reads
-  // the picture's size from its file in the EPUB, so it opens the EPUB even
-  // where the cache has the picture at that size; Width() and Height() return
-  // the size once the picture is made. It does not show a drawing. Returns
-  // kNone as Add() does.
+  // or enlarged until it is as wide or as tall as the box. The cache finds such
+  // a picture by the box, so the EPUB stays closed where the cache has it;
+  // Width() and Height() return the size once the picture is found or made. It
+  // does not show a drawing. Returns kNone as Add() does.
   std::uint32_t AddFitted(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   // Adds picture `number` of the book to the page as one of its own pictures,
   // `width` by `height`, which PagePictures makes in `own`, the page's own
@@ -268,9 +282,6 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // there is no more.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
-  // Whether the picture that it is at comes from the EPUB, because the cache does
-  // not have it, or has a damaged copy.
-  bool AtEpub() const noexcept { return makingOn_ && making_ != Making::kRecord && making_ != Making::kOwnRows; }
 
   // For picture `index`: its number in the book, what happened to it, why
   // it is not shown if it is not, whether it was made just now (and not
@@ -352,8 +363,8 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint16_t number = 0;
     std::uint16_t width = 0;
     std::uint16_t height = 0;
-    // AddFitted() added it: `width` and `height` are its box until its
-    // header is read.
+    // AddFitted() added it: `width` and `height` are its box until the cache
+    // finds it, or its header is read.
     bool fitted = false;
     State state = State::kWaiting;
     bool made = false;
@@ -374,10 +385,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint32_t scans = 0;
     std::uint32_t scansLeftOut = 0;
     Drawn drawn;
-    // For a box in the cache: where its rows begin, or where the read of them
-    // stood when the glyph panel last moved on to another picture. Each read
-    // begins from it, so PagePictures searches the cache for a picture once,
-    // however many passes the panel makes.
+    // For a box in the cache: where it is in the book's file, and where the read
+    // of its rows stood when the glyph panel last moved on to another picture.
+    // Each read begins from it, so PagePictures searches the cache for a
+    // picture once, however many passes the panel makes.
     draw::PictureCache::Mark mark;
   };
 
@@ -428,7 +439,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
   bool OpenEntry() noexcept;
   // Sets a fitted picture's size, and its key's, from its own size `width`
   // by `height`, within the box that its size holds until then.
-  static void Fit(Picture& picture, std::uint32_t width, std::uint32_t height) noexcept;
+  static void Fit(Picture& picture, draw::PictureSize size) noexcept;
   // Opens the file for scans, empty. False if it cannot.
   bool OpenScans() noexcept;
   // Begins making the current picture, a drawing whose entry is open; and
@@ -477,8 +488,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // is written and how much waits in memory.
   // Keep the path in this allocation so a failed startup can retry on the heap.
   static constexpr std::string_view kScansSuffix = "/scans.tmp";
-  std::array<char, draw::PictureCache::kLongestFolder + kScansSuffix.size()> scansPathBytes_{};
+  std::array<char, kLongestFolder + kScansSuffix.size()> scansPathBytes_{};
   std::string_view scansPath_;
+  std::string_view folder_;
+  std::string picturesPath_;  // The file of the book's pictures.
   core::FileHandle scansFile_ = core::kNoFile;
   std::optional<core::FileByteStore> scansStore_;
   std::uint32_t copied_ = 0;

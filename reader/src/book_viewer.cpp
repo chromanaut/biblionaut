@@ -101,8 +101,8 @@ void BookViewer::Start() noexcept {
     return;
   }
   diagnostics_.SampleMemory("before_allocate");
-  if (!memory_.Allocate(panel_, finder_, drawer_, {hyphenators_.get(), hyphenatorCount_}, storage_, clock_,
-                        kPictureCache, std::max<std::uint32_t>(display_.Levels(), 2), shelf_.Workspace())) {
+  if (!memory_.Allocate(panel_, finder_, drawer_, {hyphenators_.get(), hyphenatorCount_}, storage_, clock_, kPictures,
+                        std::max<std::uint32_t>(display_.Levels(), 2), shelf_.Workspace())) {
     diagnostics_.SampleMemory("allocate_failed");
     stream_.SendText("book: the viewer cannot allocate the memory to set the text");
     Fail();

@@ -293,7 +293,7 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   // another file has taken the second book's place.
   fixture.Stop();
   std::erase_if(fixture.storage.entries,
-                [](const auto& entry) { return entry.first.starts_with(bn::reader::kPictureCacheFolder); });
+                [](const auto& entry) { return entry.first.starts_with(bn::reader::kPicturesFolder); });
   fixture.storage.Put("/books/b.epub", bn::test::EpubNamed("Another Second", "Its Author"));
   fixture.StartAgain();
   ASSERT_TRUE(fixture.Choose({"Books"}, true));

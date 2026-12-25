@@ -281,6 +281,29 @@ TEST(SleepDrawer, CentersTheCoverInTheRoomAboveTheLineAndKeepsItOffTheLine) {
   }
 }
 
+TEST(SleepDrawer, FindsTheCoverOfAnEarlierSleepWithoutTheEpub) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.Open(CoverAfter(1, BlackPng(200, 100))));
+  const auto epubReads = [&fixture] {
+    return std::ranges::count_if(fixture.storage.reads,
+                                 [](const auto& read) { return read.path == "/pages/book.epub"; });
+  };
+  // Each margin leaves a room of its own, and the cache keeps the cover for both.
+  constexpr std::uint16_t kWider = 30;
+  for (const bool again : {false, true}) {
+    for (const std::uint16_t margin : {Fixture::kMargin, kWider}) {
+      fixture.pictures.GiveBackMemory();
+      fixture.storage.reads.clear();
+      ASSERT_TRUE(fixture.drawer.BeginCover(fixture.bundle));
+      ASSERT_EQ(fixture.Run(margin), Drawn::kMade);
+      EXPECT_TRUE(fixture.drawer.PlaceCover(fixture.Page(margin)));
+      EXPECT_EQ(fixture.pictures.Width(0), Fixture::kWidth - (2 * margin));
+      EXPECT_EQ(fixture.pictures.Made(0), !again);
+      EXPECT_EQ(epubReads() == 0, again) << margin;
+    }
+  }
+}
+
 TEST(SleepDrawer, ReadsABoundedNumberOfPicturesRecordsInAStep) {
   Fixture fixture;
   constexpr std::size_t kOthers = (2 * SleepDrawer::kCoverRecordsPerStep) + 3;

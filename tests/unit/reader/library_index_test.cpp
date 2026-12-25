@@ -19,7 +19,6 @@
 #include "reader/book_progress.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
-#include "reader/row_picture.h"
 #include "reader/workspace.h"
 #include "storage_fakes.h"
 
@@ -33,7 +32,6 @@ using bn::reader::LibraryIndex;
 using bn::reader::LibraryRecord;
 using bn::reader::ListedBook;
 using bn::reader::LoadLibraryRecord;
-using bn::reader::RowPictureSize;
 using bn::reader::StoreLibraryRecord;
 using Share = BookProgress::Share;
 using Bytes = std::vector<std::uint8_t>;
@@ -563,97 +561,6 @@ TEST(LibraryIndex, KeepsNoShareOfAnEpubThatTheOpenBookHasReplaced) {
   }
 }
 
-TEST(LibraryIndex, KeepsTheSizeOfTheOpenBooksCoverWhileItsEpubHasTheSameSize) {
-  constexpr RowPictureSize kSize{.width = 67, .height = 95};
-  Card card;
-  card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}, {"b.epub", {.bytes = 200, .modified = 1}}};
-  // Visits the library from the book, and returns the size it finds there.
-  const auto visit = [&card](const std::string& book) {
-    card.index.SetOpen({.name = book, .epub = card.epubs[book], .row = {.known = true, .title = "A"}});
-    card.Read({book});
-    return card.index.OpenCover();
-  };
-  EXPECT_TRUE(visit("a.epub").Empty());
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  EXPECT_FALSE(card.index.SaveDue());
-  card.index.SetOpenCover({});
-  EXPECT_FALSE(card.index.SaveDue()) << "it has none already";
-  card.index.SetOpenCover(kSize);
-  EXPECT_EQ(card.index.OpenCover(), kSize);
-  EXPECT_TRUE(card.index.SaveDue());
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  EXPECT_EQ(card.Records(), 1U);
-
-  card.Forget();
-  EXPECT_TRUE(card.index.OpenCover().Empty());
-  EXPECT_TRUE(visit("b.epub").Empty()) << "another book's";
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  card.Forget();
-  EXPECT_EQ(visit("a.epub"), kSize);
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk) << "it is the book read last again";
-  card.Forget();
-  EXPECT_EQ(visit("a.epub"), kSize);
-  EXPECT_FALSE(card.index.SaveDue()) << "the size is the one that the record has";
-  card.index.SetOpenCover(kSize);
-  EXPECT_FALSE(card.index.SaveDue());
-
-  // A copy of the same file keeps it, and another file does not.
-  card.Forget();
-  card.epubs["a.epub"].modified = 2;
-  EXPECT_EQ(visit("a.epub"), kSize);
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  card.Forget();
-  card.epubs["a.epub"].bytes = 101;
-  EXPECT_TRUE(visit("a.epub").Empty());
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  card.Forget();
-  EXPECT_TRUE(visit("a.epub").Empty());
-}
-
-TEST(LibraryIndex, WritesTheSizeOfACoverInItsTwoBytesOfTheRecord) {
-  Card card;
-  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
-  card.index.SetOpenCover({.width = 67, .height = 95});
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  const auto& record = card.storage.Contents(kFile);
-  ASSERT_EQ(record.size(), kRecord);
-  EXPECT_EQ(record[456], 67U);
-  EXPECT_EQ(record[457], 95U);
-}
-
-TEST(LibraryIndex, ForgetsTheSizeOfACoverWithItsBook) {
-  Card card;
-  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
-  card.index.SetOpenCover({.width = 67, .height = 95});
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  // Another book is open before the library has returned its memory.
-  card.index.ForgetOpen();
-  card.index.SetOpen({.name = "b.epub", .row = {.known = true, .title = "B", .author = "An Author"}});
-  card.Read({"b.epub"});
-  EXPECT_TRUE(card.index.OpenCover().Empty());
-}
-
-TEST(LibraryIndex, SavesTheSizeOfACoverThatIsReadyBeforeThePassOverTheFileEnds) {
-  constexpr RowPictureSize kSize{.width = 40, .height = 101};
-  Card card;
-  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
-  card.index.SetOpen({.name = "a.epub", .row = {.known = true, .title = "A", .author = "An Author"}});
-  card.Begin({"a.epub"});
-  card.index.SetOpenCover(kSize);
-  EXPECT_FALSE(card.index.SaveDue()) << "it does not know yet where the record goes";
-  while (card.index.ReadStep()) {
-  }
-  EXPECT_TRUE(card.index.SaveDue());
-  ASSERT_EQ(card.index.Save(), StorageStatus::kOk);
-  EXPECT_EQ(card.Records(), 1U);
-  card.Forget();
-  card.index.SetOpenCover(kSize);
-  EXPECT_FALSE(card.index.SaveDue()) << "no book is open";
-  card.index.SetOpen({.name = "a.epub", .row = {.known = true, .title = "A", .author = "An Author"}});
-  card.Read({"a.epub"});
-  EXPECT_EQ(card.index.OpenCover(), kSize);
-}
-
 TEST(LibraryIndex, UsesTheListingsTimeOfTheOpenBooksEpub) {
   // A bundle made on a computer records the computer's time of the EPUB.
   Card card;
@@ -720,6 +627,19 @@ TEST(LibraryIndex, RejectsARecordWhoseLengthsOrPercentageAreOutOfRange) {
   EXPECT_FALSE(loads(12, 249));
   EXPECT_FALSE(loads(13, 121));
   EXPECT_FALSE(loads(14, 65));
+}
+
+TEST(LibraryIndex, ReadsARecordWhateverItHoldsPastItsLastField) {
+  std::array<std::uint8_t, kRecord> slot{};
+  constexpr bn::core::SlotKind kKind = {.magic = {'B', 'N', 'L', 'B'}, .version = bn::reader::kLibraryFormat};
+  StoreLibraryRecord({.name = "a.epub", .row = {.known = true, .title = "A"}}, 1, slot);
+  std::fill(slot.begin() + 456, slot.begin() + 508, std::uint8_t{0x5A});
+  SealSlot(kKind, 1, slot);
+  LibraryRecord record;
+  std::uint32_t read = 0;
+  ASSERT_TRUE(LoadLibraryRecord(slot, record, read));
+  EXPECT_EQ(record.name, "a.epub");
+  EXPECT_EQ(record.row.title, "A");
 }
 
 TEST(LibraryIndex, BorrowsItsMemoryFromTheWorkspaceUntilItIsReleased) {

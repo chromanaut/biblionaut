@@ -347,7 +347,8 @@ TEST_F(PanelRefresh, SendsTheRestOfARefreshThatOneRowHeldUp) {
 TEST(S3PanelBus, RefusesARowThatItsDriverWouldWaitToTake) {
   idf::Hw() = {};
   idf::Hw().rowSent = [](std::size_t /*bytes*/) { return idf::kRowNeverOut; };
-  S3PanelBus& bus = *new S3PanelBus(kPins, kShape);
+  // Static, because it keeps a bus that never finishes (S3PanelBus::Reclaim()).
+  static S3PanelBus bus(kPins, kShape);
   ASSERT_TRUE(bus.Start(kShape.clockHz, S3PanelBus::InterruptCore::kThis));
   const std::vector<std::uint8_t> row(kShape.SentBytes());
   bus.ShiftRow(row);

@@ -52,7 +52,9 @@ struct esp_lcd_panel_io {
   std::size_t depth;
   std::deque<int> waiting;  // The rows behind the one going out.
   bool sending = false;
-  std::size_t held = 0;      // The rows that the driver has not taken back.
+  // The rows that the driver has not taken back. Their memory is not free: the
+  // bus may still read it.
+  std::deque<const void*> held;
   std::size_t finished = 0;  // Those of them that are out.
 };
 
@@ -193,7 +195,7 @@ void TakeRowBack(esp_lcd_panel_io_handle_t io) {
     Wait(kNever, [io] { return io->finished > 0; });
   }
   --io->finished;
-  --io->held;
+  io->held.pop_front();
 }
 
 }  // namespace
@@ -406,28 +408,29 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t /*bus*/, const esp_l
   *io = new esp_lcd_panel_io{.done = config->on_color_trans_done,
                              .context = config->user_ctx,
                              .depth = config->trans_queue_depth,
-                             .waiting = {}};
+                             .waiting = {},
+                             .held = {}};
   return ESP_OK;
 }
 
-esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int /*command*/, const void* /*color*/,
+esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int /*command*/, const void* color,
                                     std::size_t bytes) {
   const auto& sent = Get().hardware.rowSent;
   const int us = sent ? sent(bytes) : 15;
   if (us == bn::test::idf::kRowRefused) {
     return ESP_ERR_INVALID_SIZE;
   }
-  if (io->held == io->depth) {
+  if (io->held.size() == io->depth) {
     TakeRowBack(io);
   }
-  ++io->held;
+  io->held.push_back(color);
   io->waiting.push_back(us);
   SendNextRow(io);
   return ESP_OK;
 }
 
 esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io) {
-  while (io->held > 0) {
+  while (!io->held.empty()) {
     TakeRowBack(io);
   }
   delete io;

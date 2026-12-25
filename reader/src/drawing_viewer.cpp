@@ -162,6 +162,8 @@ void DrawingViewer::Start() noexcept {
     return;
   }
   cache_.GatherIn({cacheBuffer_.get(), kCacheBufferBytes});
+  // The drawings are nobody's but the card's.
+  cache_.Use(kCachePath, kMostDrawings, 0);
   renderer_->KeepDefinitionsIn({definitions_.get(), kDefinitionBytes});
   renderer_->SetThinnestStroke(kThinnestStroke);
   spool_.reset(new (std::nothrow) draw::SpoolWriter());
@@ -520,6 +522,7 @@ void DrawingViewer::TickSome() noexcept {
 }
 
 void DrawingViewer::Finished(std::uint64_t now) noexcept {
+  cache_.Close();  // The grays came from it. The viewer waits with no file open.
   const core::ShowReport& report = display_.LastShow();
   refreshUs_ = report.refreshUs;
   grayShown_ = report.grays;
@@ -760,13 +763,15 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     const std::string path = folder_ + "/" + names_[index];
     core::FileInfo info;
     known_ = storage_.Stat(path, info) == core::StorageStatus::kOk;
-    key_ = {.source = draw::PictureKey::PathHash(path),
+    const std::uint64_t source = draw::PictureKey::PathHash(path);
+    key_ = {.source = source,
             .sourceSize = info.size,
             .sourceModified = info.modified,
             .width = 0,
             .height = 0,
             .levels = static_cast<std::uint16_t>(levels_),
-            .turn = std::to_underlying(display_.ReadingTurn())};
+            .turn = std::to_underlying(display_.ReadingTurn()),
+            .list = static_cast<std::uint16_t>(source)};
     fromCache_ = false;
     caching_ = false;
     cacheKept_ = false;
@@ -1239,8 +1244,7 @@ void DrawingViewer::CloseFile() noexcept {
     storage_.Close(file_);
     file_ = core::kNoFile;
   }
-  // Closing the cache leaves a picture that it has not stored in full so that a
-  // later read finds it damaged.
+  // No search finds a picture that the cache has not stored in full.
   cache_.Close();
   caching_ = false;
   spoolStore_.Close();

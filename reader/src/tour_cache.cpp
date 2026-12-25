@@ -2,15 +2,10 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
-#include <memory>
-#include <new>
 #include <string>
 #include <string_view>
 
-#include "core/block_file.h"
-#include "draw/picture_cache.h"
-#include "epub/zip.h"
+#include "core/storage.h"
 #include "reader/card_paths.h"
 
 namespace bn::reader {
@@ -59,58 +54,28 @@ StorageStatus RemoveIndexes(core::Storage& storage, std::string_view bundle) noe
   }
 }
 
-// Recompute the picture identity from the EPUB even if its bundle is
-// missing or out of date. The viewer shares pictures across identical copies.
-struct Scratch {
-  alignas(4) std::array<std::uint8_t, 4096> block{};
-  alignas(4) std::array<std::uint8_t, 4096> page{};
-};
+// Removes the file at `path`, if there is one.
+StorageStatus RemoveFile(core::Storage& storage, const std::string& path) noexcept {
+  core::FileInfo info;
+  const StorageStatus found = storage.Stat(path, info);
+  if (found != StorageStatus::kOk) {
+    return found == StorageStatus::kNotFound ? StorageStatus::kOk : found;
+  }
+  return info.isDirectory ? StorageStatus::kFailed : storage.Remove(path);
+}
 
-StorageStatus ClearOne(core::Storage& storage, Scratch& scratch, const std::string& path) noexcept {
-  core::BlockFile file(scratch.block);
-  if (const StorageStatus opened = file.Open(storage, path, core::OpenMode::kRead); opened != StorageStatus::kOk) {
-    return opened;
-  }
-  epub::ZipArchive archive;
-  if (archive.Open(file) != epub::ZipStatus::kOk) {
-    return StorageStatus::kFailed;
-  }
-  epub::ZipDirectorySum sum;
-  sum.Begin(archive, file, scratch.page);
-  while (sum.Step()) {
-  }
-  file.Close();
-  if (sum.Status() != epub::ZipStatus::kOk) {
-    return StorageStatus::kFailed;
-  }
-
-  // PagePictures puts the directory checksum above the ZIP entry offset.
-  const std::uint64_t first = std::uint64_t{sum.Checksum()} << 32U;
-  draw::PictureCache pictures(storage, kPictureCacheFolder);
-  pictures.GatherIn(scratch.page);
-  if (pictures.DiscardSources(first, first | 0xFFFFFFFFULL) != draw::PictureCacheStatus::kOk) {
-    return StorageStatus::kFailed;
-  }
+StorageStatus ClearOne(core::Storage& storage, const std::string& path) noexcept {
   const std::string bundle = BundleName(path);
   if (const StorageStatus indexes = RemoveIndexes(storage, bundle); indexes != StorageStatus::kOk) {
     return indexes;
   }
   const std::string stored = std::string(kBundleFolder) + "/" + bundle;
-  core::FileInfo info;
-  const auto hints = stored + ".toc";
-  const auto cached = storage.Stat(hints, info);
-  if (cached == StorageStatus::kOk) {
-    if (info.isDirectory || storage.Remove(hints) != StorageStatus::kOk) {
-      return StorageStatus::kFailed;
+  for (const std::string& file : {PicturesPath(kPicturesFolder, path), stored + ".toc", stored}) {
+    if (const StorageStatus removed = RemoveFile(storage, file); removed != StorageStatus::kOk) {
+      return removed;
     }
-  } else if (cached != StorageStatus::kNotFound) {
-    return cached;
   }
-  const StorageStatus found = storage.Stat(stored, info);
-  if (found != StorageStatus::kOk) {
-    return found == StorageStatus::kNotFound ? StorageStatus::kOk : found;
-  }
-  return info.isDirectory ? StorageStatus::kFailed : storage.Remove(stored);
+  return StorageStatus::kOk;
 }
 
 }  // namespace
@@ -128,10 +93,6 @@ StorageStatus ClearTourCache(core::Storage& storage, std::string_view target) no
     }
   }
 
-  std::unique_ptr<Scratch> scratch(new (std::nothrow) Scratch());
-  if (!scratch) {
-    return StorageStatus::kFailed;
-  }
   core::DirectoryHandle directory = core::kNoDirectory;
   StorageStatus status = storage.OpenDirectory(kBooksFolder, directory);
   if (status != StorageStatus::kOk) {
@@ -151,7 +112,7 @@ StorageStatus ClearTourCache(core::Storage& storage, std::string_view target) no
       continue;
     }
     matched = true;
-    status = ClearOne(storage, *scratch, std::string(kBooksFolder) + "/" + std::string(book));
+    status = ClearOne(storage, std::string(kBooksFolder) + "/" + std::string(book));
     if (!all) {
       break;
     }

@@ -34,11 +34,10 @@ void LibraryCover::Forget() noexcept {
   bytes_ = {};
 }
 
-void LibraryCover::Begin(RowPictureSize room, RowPictureSize known) noexcept {
+void LibraryCover::Begin(RowPictureSize room) noexcept {
   room_ = room;
-  size_ = known;
+  size_ = {};
   made_ = false;
-  fitted_ = false;
   why_ = nullptr;
   search_.Begin();
   stage_ = Stage::kSearch;
@@ -64,13 +63,8 @@ bool LibraryCover::Step() noexcept {
                         .height = static_cast<std::uint8_t>(pictures_->Height(index_))});
     }
     case Stage::kRead: {
+      // PagePictures makes a cover whose rows are damaged again at once.
       if (pictures_->Step()) {
-        if (pictures_->AtEpub() && !fitted_) {
-          // The cache has lost it. PagePictures makes a copy that is damaged after
-          // this again at once.
-          pictures_->GiveBackMemory();
-          return BeginFit();
-        }
         return true;
       }
       const PagePictures::OwnPicture own = pictures_->Own(0);
@@ -95,11 +89,6 @@ std::optional<RowPicture> LibraryCover::Picture() const noexcept {
   return Making() || stage_ == Stage::kFailed ? std::optional(RowPicture{}) : std::nullopt;
 }
 
-bool LibraryCover::Fills(RowPictureSize size) const noexcept {
-  return !size.Empty() && ((size.width == room_.width && size.height <= room_.height) ||
-                           (size.height == room_.height && size.width <= room_.width));
-}
-
 void LibraryCover::Found() noexcept {
   const std::optional<CoverSearch::Cover>& cover = search_.Found();
   if (!cover || !CanBeFitted(cover->file) || room_.Empty()) {
@@ -107,11 +96,10 @@ void LibraryCover::Found() noexcept {
     return;
   }
   number_ = cover->number;
-  static_cast<void>(Fills(size_) ? BeginRead(size_) : BeginFit());
+  static_cast<void>(BeginFit());
 }
 
 bool LibraryCover::BeginFit() noexcept {
-  fitted_ = true;
   pictures_->Clear();
   index_ = pictures_->AddFitted(number_, room_.width, room_.height);
   if (index_ == PagePictures::kNone) {

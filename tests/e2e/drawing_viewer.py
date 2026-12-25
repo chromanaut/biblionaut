@@ -296,7 +296,7 @@ def main() -> int:
             for old in work.glob("panel-*.png"):
                 old.unlink()
             # Nothing kept from the previous attempt.
-            shutil.rmtree(work / "card" / ".biblionaut" / "picture-cache", ignore_errors=True)
+            (work / "card" / ".biblionaut" / "drawing-pictures").unlink(missing_ok=True)
             presses = ",".join(f"{seconds * 1000 * step}:down" for step in range(1, len(shown)))
             done = run_application(app, seconds * 1000 * len(shown), BN_STORAGE=work / "card", BN_DRAWINGS=1,
                                    BN_DISPLAY_OUT=work / "panel", BN_SERIAL_OUT=work / "serial.bin", BN_INPUT=presses)

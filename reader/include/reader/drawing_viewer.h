@@ -100,7 +100,7 @@ namespace bn::reader {
 // the file again for each band, and logs a line that states why.
 //
 // The viewer also stores what it shows in the picture cache on the card
-// (draw::PictureCache, in kCacheFolder), at the size shown and in the panel's
+// (draw::PictureCache, in the file kCachePath), at the size shown and in the panel's
 // levels, two bits per pixel for four levels. It stores a drawing in the
 // panel's orientation, in the order in which it writes the bands, and a picture
 // in the page's orientation, in the order in which its rows come (so the
@@ -168,9 +168,9 @@ class DrawingViewer final : public Screen {
   // chunk belongs to.
   static constexpr std::string_view kSpoolPath = kDrawingSpoolPath;
   static constexpr std::size_t kSpoolChunks = 4096;
-  // Where the viewer stores what it shows, to show it again: a folder in
+  // Where the viewer stores what it shows, to show it again: a file in
   // Biblionaut's hidden folder on the card.
-  static constexpr std::string_view kCacheFolder = kPictureCacheFolder;
+  static constexpr std::string_view kCachePath = kDrawingPicturesPath;
   // The most drawings the viewer shows from the folder, and the longest name.
   static constexpr std::size_t kMostDrawings = 256;
   static constexpr std::size_t kLongestName = 255;
@@ -554,7 +554,7 @@ class DrawingViewer final : public Screen {
 
   // The cache: the key it stores the current one under, where that lies on the
   // panel, its file's size and time, and what the cache has done with it.
-  draw::PictureCache cache_{storage_, kCacheFolder};
+  draw::PictureCache cache_{storage_};
   std::unique_ptr<std::uint8_t[]> cacheBuffer_;  // What it gathers rows in.
   std::unique_ptr<std::uint8_t[]> cacheRows_;    // Rows of it: a band of the panel's.
   std::size_t cacheRowsBytes_ = 0;

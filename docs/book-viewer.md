@@ -810,8 +810,7 @@ python tools/clear-tour-cache.py COM3 --all
 
 The first command takes the exact filename of one visible EPUB in `/books`, including its extension and case.
 The second visits every visible EPUB at the top of that folder.
-Each command removes the matching bundles, saved contents locations and page counts for every layout and empties the picture slots for those books.
-Identical copies share pictures, so clearing one copy can make another decode its pictures again.
+Each command removes the matching bundles, saved contents locations, page counts for every layout and [files of pictures](picture-cache.md).
 The EPUBs, saved reading positions, settings and unrelated files stay in place.
 
 The tool resets the reader, waits for the tour firmware to identify itself and asks it to clear the selected cache.

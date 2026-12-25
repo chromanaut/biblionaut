@@ -29,7 +29,6 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
   Where another EPUB has taken the book's place ([below](#an-epub-replaced-by-another)), the new title replaces the record.
   `MayHold()` tells the library, from the 16-bit numbers alone, which of the other books it listed have no record yet.
 - Where the viewer did not know how much had been read, the row and the record keep the percentage in the file.
-- The library asks for the size of the open book's cover at its last visit (`OpenCover()`), and passes the size that the cover has now (`SetOpenCover()`), which the next `Save()` writes if it is another ([The open book's cover in the library](library-cover.md)).
 - Where the card fails to read the file, the index saves nothing, because it might write a second record of the same book.
   The library then calls no book new: a row without a record has only the file name.
 - After a read or a write that fails, the index reads the file from its start again for the next page.
@@ -69,7 +68,6 @@ In a full file, the open book can have taken that place first, and the index the
 The open book's record names the EPUB that its bundle was built from.
 A bundle made on a computer records the computer's time of the file, so the index uses the listing's time where the size is the same.
 Where the viewer did not know how much had been read, the index keeps the percentage in the file only if that is of an EPUB of the same size.
-It keeps the size of the cover under the same condition.
 
 If the device loses power before the reader goes back to the library, the index keeps the older percentage until the next visit.
 The book itself still opens where it was left, because the [place file](place-file.md) is separate.
@@ -95,9 +93,7 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | 384 | 64 | the author |
 | 448 | 4 | the size of the EPUB, in bytes |
 | 452 | 4 | when the EPUB was last written, as the card records it |
-| 456 | 1 | the width of the book's cover in the library, or 0 where none has been made |
-| 457 | 1 | the height of that cover, or 0 |
-| 458 | 50 | zeros |
+| 456 | 52 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
@@ -136,7 +132,6 @@ It checks that a book never opened keeps its title and stays new until it is ope
 It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
 It checks that a pass tells the order when each book was read, and that the rows and the records written after that leave the order as it is.
 It checks that the index keeps the title of the open book's part until it forgets the book, cut at a character where it is too long.
-It checks that a record keeps the size of the book's cover while the EPUB has the same size, and that the index saves a size only where it changes.
 `tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.
 `tests/unit/reader/library_screen_test.cpp` checks what the rows show, that the library reads the title of a replaced EPUB once, and that it saves the open book's record before it sleeps.
 It also checks how many reads come before the first drawing.

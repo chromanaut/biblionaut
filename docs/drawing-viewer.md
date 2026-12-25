@@ -90,7 +90,7 @@ The viewer allocates about 100 KB when it starts:
 - 3 KB for a band going to or coming from the cache, at two bits per pixel;
 - 4 KB for the cache to gather such bands into whole sectors of the card.
 
-The viewer also stores what it shows in the picture cache on the card (`/.biblionaut/picture-cache`, [The picture cache](picture-cache.md)), at the size shown and in the panel's levels, two bits per pixel for the X4's four levels.
+The viewer also stores what it shows in the picture cache on the card (`/.biblionaut/drawing-pictures`, [The picture cache](picture-cache.md)), at the size shown and in the panel's levels, two bits per pixel for the X4's four levels.
 It stores a drawing in the panel's orientation, and a picture in the page's orientation, with the picture's rows in the order they came.
 When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel requests it, and draws nothing.
 It draws what the cache does not have, and stores it as it passes the strips to the panel.

@@ -57,4 +57,12 @@ TEST(BundleName, MakesAPathThatFitsOnTheCardWhateverTheEpubsName) {
   }
 }
 
+TEST(PicturesPath, IsNamedByTheChecksumInTheBundlesName) {
+  using bn::reader::PicturesPath;
+  EXPECT_EQ(PicturesPath("/.biblionaut/pictures", "/books/Dune.epub"), "/.biblionaut/pictures/5dc9a6b3");
+  EXPECT_EQ(PicturesPath("/p", "/BOOKS/dune.EPUB"), "/p/5dc9a6b3");
+  EXPECT_EQ(PicturesPath("/p", "/books/sf/Dune.epub"), "/p/256a2daf");
+  EXPECT_EQ(PicturesPath("", "/books/a.b.epub").size(), bn::reader::kPicturesNameBytes);
+}
+
 }  // namespace

@@ -21,7 +21,7 @@ namespace {
 constexpr std::size_t kOwnBytes = 16384;
 // Where the tool caches the pictures that it makes from the EPUB, under the
 // bundle's folder: where the book viewer caches them on the card.
-constexpr std::string_view kPictureCache = reader::kPictureCacheFolder;
+constexpr std::string_view kPictures = reader::kPicturesFolder;
 
 }  // namespace
 
@@ -47,7 +47,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
     error = "cannot read the folder " + folder.string();
     return false;
   }
-  reader::PagePictures pictures(storage, desk.Clock(), kPictureCache, panel.levels, glyphs.PageWidth());
+  reader::PagePictures pictures(storage, desk.Clock(), kPictures, panel.levels, glyphs.PageWidth());
   std::string epubName = bundlePath.filename().string();
   if (epubName.ends_with(".bundle")) {
     epubName.resize(epubName.size() - std::string_view(".bundle").size());

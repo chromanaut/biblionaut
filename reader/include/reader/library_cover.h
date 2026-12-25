@@ -17,11 +17,9 @@ namespace bn::reader {
 // while the library shows. The cover becomes one of the page's own pictures, so
 // drawing the page again reads nothing from the card.
 //
-// The cover's size on the page follows from its file, which PagePictures must open
-// the EPUB to read. So the library keeps that size in its index, and passes it to
-// Begin() at the next visit. The cover then comes from the picture cache, and the
-// EPUB stays closed. Where the cache has lost the cover, it is made again as at the
-// first visit.
+// PagePictures makes the cover from the EPUB at the first visit, and stores it in the
+// picture cache. At a later visit it finds the cover there, and the EPUB stays
+// closed. Where the cache has lost the cover, it is made again as at the first visit.
 //
 // Call Use(), then Begin() and Step() until it returns false. It borrows the
 // memory that PagePictures reads and makes pictures in from the first Step() that
@@ -41,10 +39,8 @@ class LibraryCover final {
 
   // Whether the book's cover has yet to be begun.
   bool Due() const noexcept { return pictures_ != nullptr && stage_ == Stage::kDue; }
-  // Begins the cover, as large as fits in `room`. `known` is the size that it had
-  // at an earlier visit, or empty. A size that does not fill `room` one way, such
-  // as another device's, counts as unknown. Only while Due().
-  void Begin(RowPictureSize room, RowPictureSize known) noexcept;
+  // Begins the cover, as large as fits in `room`. Only while Due().
+  void Begin(RowPictureSize room) noexcept;
   // Does one step: reads a few of the bundle's records, or does one step of
   // PagePictures. Returns false once the cover has ended.
   [[nodiscard]] bool Step() noexcept;
@@ -72,18 +68,15 @@ class LibraryCover final {
   enum class Stage : std::uint8_t {
     kDue,
     kSearch,  // Looking for the cover among the book's pictures.
-    kFit,     // Making it, or finding it in the cache, at a size not known before.
-    kRead,    // Reading it into the bytes, at a known size.
+    kFit,     // Finding it in the cache, or making it, which tells its size.
+    kRead,    // Reading it into the bytes.
     kReady,
     kFailed,
     kNone,  // The book has no cover, or one that is not a picture made of pixels.
   };
   bool Making() const noexcept { return stage_ == Stage::kFit || stage_ == Stage::kRead; }
-  // Whether a picture of that size is as large as fits in the room.
-  bool Fills(RowPictureSize size) const noexcept;
   void Found() noexcept;
-  // Has the cover made from its file, or found in the cache once the file has
-  // shown its size.
+  // Has the cover found in the cache, or made from its file.
   bool BeginFit() noexcept;
   // Has the cover read into the bytes, `size` large.
   bool BeginRead(RowPictureSize size) noexcept;
@@ -101,7 +94,6 @@ class LibraryCover final {
   const char* why_ = nullptr;
   Stage stage_ = Stage::kDue;
   bool made_ = false;
-  bool fitted_ = false;  // BeginFit() has begun.
 };
 
 }  // namespace bn::reader

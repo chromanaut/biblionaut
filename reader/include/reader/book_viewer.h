@@ -348,9 +348,8 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // named after its bundle. Its name begins with a dot, so the shelf skips it
   // when it lists the books.
   static constexpr std::string_view kPlaces = BookShelf::kPlaces;
-  // Where the viewer keeps the pictures that it has made for the books' pages:
-  // the same cache as the drawing viewer's.
-  static constexpr std::string_view kPictureCache = kPictureCacheFolder;
+  // Where the viewer keeps the pictures that it has made for the books' pages.
+  static constexpr std::string_view kPictures = kPicturesFolder;
 
   enum class State : std::uint8_t {
     kNotStarted,

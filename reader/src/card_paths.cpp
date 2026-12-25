@@ -20,6 +20,20 @@ void AppendHex(std::string& name, std::uint32_t value, unsigned bits) {
   }
 }
 
+// The checksum of `path` with A to Z in lower case, a piece at a time.
+std::uint32_t PathChecksum(std::string_view path) {
+  std::uint32_t sum = 0;
+  std::array<std::uint8_t, 64> piece{};
+  for (std::size_t at = 0; at < path.size(); at += piece.size()) {
+    const std::size_t count = std::min(piece.size(), path.size() - at);
+    for (std::size_t i = 0; i < count; ++i) {
+      piece[i] = static_cast<std::uint8_t>(core::AsciiLower(path[at + i]));
+    }
+    sum = core::Crc32(std::span<const std::uint8_t>(piece.data(), count), sum);
+  }
+  return sum;
+}
+
 }  // namespace
 
 std::string BundleName(std::string_view epubPath) {
@@ -34,21 +48,18 @@ std::string BundleName(std::string_view epubPath) {
   }
   // The start ends between two characters, not inside one.
   name = core::Part(name, 0, core::WholeCharacterBytes(name, kBundleNameStart));
-  // The checksum of the path in lower case, a piece at a time.
-  std::uint32_t sum = 0;
-  std::array<std::uint8_t, 64> piece{};
-  for (std::size_t at = 0; at < epubPath.size(); at += piece.size()) {
-    const std::size_t count = std::min(piece.size(), epubPath.size() - at);
-    for (std::size_t i = 0; i < count; ++i) {
-      piece[i] = static_cast<std::uint8_t>(core::AsciiLower(epubPath[at + i]));
-    }
-    sum = core::Crc32(std::span<const std::uint8_t>(piece.data(), count), sum);
-  }
   std::string bundle(name);
   bundle += '~';
-  AppendHex(bundle, sum, 32);
+  AppendHex(bundle, PathChecksum(epubPath), 32);
   bundle += kBundleEnding;
   return bundle;
+}
+
+std::string PicturesPath(std::string_view folder, std::string_view epubPath) {
+  std::string path(folder);
+  path += '/';
+  AppendHex(path, PathChecksum(epubPath), 32);
+  return path;
 }
 
 std::string PageIndexPath(std::string_view epubPath, std::uint16_t documents, std::uint32_t layout) {

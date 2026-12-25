@@ -209,7 +209,7 @@ def run_case(build: Path, output: Path, case: str, trial: int) -> list[dict]:
             for index, book in enumerate(books):
                 shutil.copyfile(ROOT / "corpus" / book, card / "books" / f"{index}.epub")
             if name == "pictures-warm":
-                for cache in ("bundles", "picture-cache", "page-counts"):
+                for cache in ("bundles", "pictures", "page-counts"):
                     source = Path(temporary) / "pictures-cold/.biblionaut" / cache
                     if source.exists():
                         shutil.copytree(source, card / ".biblionaut" / cache)

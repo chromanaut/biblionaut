@@ -2,15 +2,11 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "core/storage.h"
-#include "draw/picture_cache.h"
-#include "epub/bundle.h"
-#include "picture_books.h"
 #include "reader/card_paths.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -33,6 +29,8 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   const std::string index = bn::reader::PageIndexPath(first, 2, 17);
   const std::string otherLayout = bn::reader::PageIndexPath(first, 3, 42);
   const std::string otherBook = bn::reader::PageIndexPath(second, 2, 17);
+  const std::string pictures = bn::reader::PicturesPath(bn::reader::kPicturesFolder, first);
+  const std::string otherPictures = bn::reader::PicturesPath(bn::reader::kPicturesFolder, second);
   const auto epub = bn::test::Epub(bn::test::BookOfChapters(2, 3));
   storage.Put(first, epub);
   storage.Put(second, epub);
@@ -40,6 +38,8 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   storage.Put(Bundle(second), {2});
   storage.Put(Bundle(first) + ".toc", {4});
   storage.Put(Bundle(second) + ".toc", {4});
+  storage.Put(pictures, {9});
+  storage.Put(otherPictures, {9});
   storage.Put(index, {3});
   storage.Put(otherLayout, {4});
   storage.Put(otherBook, {5});
@@ -51,6 +51,8 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   EXPECT_FALSE(storage.Has(Bundle(first)));
   EXPECT_FALSE(storage.Has(Bundle(first) + ".toc"));
   EXPECT_TRUE(storage.Has(Bundle(second) + ".toc"));
+  EXPECT_FALSE(storage.Has(pictures));
+  EXPECT_TRUE(storage.Has(otherPictures));
   EXPECT_FALSE(storage.Has(index));
   EXPECT_FALSE(storage.Has(otherLayout));
   EXPECT_TRUE(storage.Has(Bundle(second)));
@@ -59,6 +61,7 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   ASSERT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kOk);
   EXPECT_FALSE(storage.Has(Bundle(second)));
   EXPECT_FALSE(storage.Has(Bundle(second) + ".toc"));
+  EXPECT_FALSE(storage.Has(otherPictures));
   EXPECT_FALSE(storage.Has(otherBook));
   EXPECT_TRUE(storage.Has(index + ".notes"));
   EXPECT_EQ(storage.Contents(first), epub);
@@ -69,29 +72,14 @@ TEST(TourCache, ClearsOnlyTheRequestedBookAndAllItsLayouts) {
   EXPECT_EQ(storage.ListedCount(), 0);
 }
 
-TEST(TourCache, FindsSharedPicturesEvenWithoutABundle) {
+TEST(TourCache, RemovesABooksPicturesEvenWithoutItsBundle) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), StorageStatus::kOk);
   storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfChapters(2, 3)));
-  bn::epub::BundleBook book;
-  std::vector<bn::epub::BundleFile> files;
-  ASSERT_TRUE(bn::test::DescribeEpub(storage, "/books/a.epub", {}, book, files));
-  bn::draw::PictureCache cache(storage, bn::reader::kPictureCacheFolder);
-  std::array<std::uint8_t, 512> buffer{};
-  cache.GatherIn(buffer);
-  const std::uint64_t source = std::uint64_t{book.epubDirectoryChecksum} << 32U;
-  const bn::draw::PictureKey key{.source = source | 123U, .width = 1, .height = 1, .levels = 2};
-  auto other = key;
-  other.source ^= (std::uint64_t{1} << 32U);
-  for (const auto& picture : {key, other}) {
-    ASSERT_EQ(cache.BeginWrite(picture), bn::draw::PictureCacheStatus::kOk);
-    ASSERT_EQ(cache.WriteRows(std::array<std::uint8_t, 1>{0}), bn::draw::PictureCacheStatus::kOk);
-    ASSERT_EQ(cache.FinishWrite(), bn::draw::PictureCacheStatus::kOk);
-  }
-  ASSERT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kOk);
-  EXPECT_NE(cache.BeginRead(key), bn::draw::PictureCacheStatus::kOk);
-  EXPECT_EQ(cache.BeginRead(other), bn::draw::PictureCacheStatus::kOk);
-  cache.Close();
+  const std::string pictures = bn::reader::PicturesPath(bn::reader::kPicturesFolder, "/books/a.epub");
+  storage.Put(pictures, {1});
+  ASSERT_EQ(ClearTourCache(storage, "BOOK a.epub"), StorageStatus::kOk);
+  EXPECT_FALSE(storage.Has(pictures));
 }
 
 TEST(TourCache, RejectsBadTargetsAndReportsErrorsWithoutClaimingAColdRun) {
@@ -108,14 +96,13 @@ TEST(TourCache, RejectsBadTargetsAndReportsErrorsWithoutClaimingAColdRun) {
   }
   EXPECT_EQ(ClearTourCache(storage, "BOOK missing.epub"), StorageStatus::kNotFound);
   EXPECT_EQ(ClearTourCache(storage, "BOOK folder.epub"), StorageStatus::kNotFound);
-  EXPECT_EQ(ClearTourCache(storage, "BOOK a.epub"), StorageStatus::kFailed);
-  EXPECT_TRUE(storage.Has(Bundle(path)));
-  storage.Put(path, bn::test::Epub(bn::test::BookOfChapters(2, 3)));
   bn::core::FileHandle held = bn::core::kNoFile;
   ASSERT_EQ(storage.Open(Bundle(path), bn::core::OpenMode::kRead, held), StorageStatus::kOk);
   EXPECT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kFailed);
   storage.Close(held);
+  // Nothing here reads the EPUB, which is not a ZIP file.
   EXPECT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kOk);
+  EXPECT_FALSE(storage.Has(Bundle(path)));
   EXPECT_EQ(storage.OpenCount(), 0);
   EXPECT_EQ(storage.ListedCount(), 0);
 }

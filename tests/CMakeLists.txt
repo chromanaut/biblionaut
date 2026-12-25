@@ -302,9 +302,11 @@ bn_add_unit_test(reader_tests
     unit/reader/book_viewer_text_test.cpp
     unit/reader/card_paths_test.cpp
     unit/reader/chapter_titles_test.cpp
+    unit/reader/control_session_test.cpp
     unit/reader/controls_test.cpp
     unit/reader/controls_viewer_test.cpp
     unit/reader/desk_test.cpp
+    unit/reader/device_menu_test.cpp
     unit/reader/displayed_page_test.cpp
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp

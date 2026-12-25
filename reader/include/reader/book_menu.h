@@ -14,7 +14,9 @@
 #include "layout/reading_choices.h"
 #include "reader/actions.h"
 #include "reader/book_input.h"
+#include "reader/control_session.h"
 #include "reader/controls.h"
+#include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
@@ -33,11 +35,9 @@
 //                       small, medium, large, largest
 //     Alignment         left, as in the book, justified
 //     Margins           a slider for the inset on all four sides, in pixels
-//   Sleep screen        the book's cover, a band over the page, a plain page
-//   Light               on a device with a front light: a page with a slider
-//                       for its brightness, and one for its warmth where the
-//                       light has two colors
-//   Vibration           on a device with a vibration motor: on, off
+//   Sleep screen, Light, Vibration
+//                       the device's settings, as far as it has them
+//                       (reader/device_menu.h)
 //   Books               opens the library
 //   Sleep               on a device whose power key can only wake it
 //
@@ -75,11 +75,9 @@ namespace bn::reader {
 
 class BookMenu final : private MenuSource {
  public:
-  // The menu's lists.
+  // The menu's own lists. The device's settings have others (DeviceMenu::List).
   enum List : std::uint8_t {
     kTop,
-    kSleep,
-    kVibration,
     kContents,
   };
 
@@ -157,14 +155,13 @@ class BookMenu final : private MenuSource {
   // Closes the list that the menu shows. ClosePage() also closes its page of
   // controls.
   void Close() noexcept { session_.TheMenu().Close(); }
-  void ClosePage() noexcept { page_ = Page::kNone; }
+  void ClosePage() noexcept { controls_.Close(); }
   bool IsOpen() const noexcept { return TheMenu().IsOpen(); }
   MenuGestures Gestures() const noexcept {
     if (!IsOpen()) {
       return {};
     }
-    return page_ == Page::kNone ? session_.Gestures()
-                                : MenuGestures{.leftEdge = pageSpots_.Has(PartSpots::Part::kBack)};
+    return controls_.IsOpen() ? controls_.Gestures() : session_.Gestures();
   }
 
   // Records that a finger has touched the panel: from then on the menu is
@@ -196,7 +193,7 @@ class BookMenu final : private MenuSource {
   // where its mark is, or what a page of controls shows.
   void LogShown() noexcept;
   // The panel has shown what Draw() drew.
-  void PanelShowed() noexcept { pageShown_ = pageShown_ || page_ != Page::kNone; }
+  void PanelShowed() noexcept { controls_.PanelShowed(); }
 
   // Passes the owner what the reader has chosen on the Text page since the last
   // call. Call only while the panel is at rest: the owner lays text out in other
@@ -212,11 +209,11 @@ class BookMenu final : private MenuSource {
   // count here. And whether such a change is due to be drawn, which waits
   // until no finger holds a slider.
   bool Dirty() const noexcept { return dirty_; }
-  bool RedrawDue() const noexcept { return dirty_ && (page_ == Page::kNone || !controlPage_.Held()); }
+  bool RedrawDue() const noexcept { return dirty_ && !controls_.Held(); }
 
   // Whether the menu takes each event as it comes (TakeEvent()): a page of
   // controls is open, and the panel has shown it.
-  bool TakesEvents() const noexcept { return page_ != Page::kNone && pageShown_; }
+  bool TakesEvents() const noexcept { return controls_.TakesEvents(); }
   // Passes an event to the page of controls, and sets the light if its slider
   // changed.
   void TakeEvent(const core::InputEvent& event) noexcept;
@@ -229,16 +226,16 @@ class BookMenu final : private MenuSource {
   std::size_t ShownCount() const;
   MenuText ShownText(std::size_t index) const;
   std::string ShownLabel(std::size_t index) const { return ShownText(index).label; }
-  std::size_t ShownMark() const noexcept { return page_ == Page::kNone ? TheMenu().Mark() : controlPage_.Mark(); }
+  std::size_t ShownMark() const noexcept { return controls_.IsOpen() ? controls_.Mark() : TheMenu().Mark(); }
   // Where Draw() last drew a list's parts, and a page's.
   const MenuDrawer::Spots& Spots() const noexcept { return session_.Spots(); }
-  const PartSpots& PageSpots() const noexcept { return pageSpots_; }
+  const PartSpots& PageSpots() const noexcept { return controls_.Spots(); }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position and warmth while it shows the light's.
-  bool TextOpen() const noexcept { return page_ == Page::kText; }
-  bool LightOpen() const noexcept { return page_ == Page::kLight; }
-  std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_[kBrightnessRow].value); }
-  std::uint8_t WarmthAt() const noexcept { return static_cast<std::uint8_t>(controls_[kWarmthRow].value); }
+  bool TextOpen() const noexcept { return controls_.Shows(kTextPage); }
+  bool LightOpen() const noexcept { return deviceMenu_.LightOpen(); }
+  std::uint8_t LightAt() const noexcept { return deviceMenu_.LightAt(); }
+  std::uint8_t WarmthAt() const noexcept { return deviceMenu_.WarmthAt(); }
 
   // A book's name as its owner named its file, without .epub, in any case:
   // how the Books list and the notes about a book name it.
@@ -256,46 +253,43 @@ class BookMenu final : private MenuSource {
   MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
-  // What each item of the top list is, where the book may have no table of
-  // contents and the device no light or vibration motor.
-  enum class TopItem : std::uint8_t { kContents, kText, kSleep, kLight, kToggleLight, kVibration, kBooks, kSleepNow };
-  TopItem TopItemAt(std::size_t index) const noexcept;
+  // What each row of the top list is. The device's settings are among them, and
+  // `setting` says which one (DeviceMenu::kSettings).
+  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kBooks, kSleepNow };
+  struct TopRow {
+    TopItem item = TopItem::kBooks;
+    std::size_t setting = 0;
+  };
+  TopRow TopRowAt(std::size_t index) const noexcept;
 
   static const char* TapName(MenuTap::Kind kind) noexcept;
 
-  // A page of controls in place of the menu's list, and the rows of the Text
-  // page and of the light's, which has Warmth only where the light has two
-  // colors.
-  enum class Page : std::uint8_t { kNone, kText, kLight };
+  // The Text page's number among the pages of controls, which the light's is
+  // not (DeviceMenu::kLightPage), and its rows.
+  static constexpr std::uint16_t kTextPage = 1;
   enum TextRow : std::uint8_t { kTypefaceRow, kSizeRow, kAlignmentRow, kMarginRow, kTextRows };
-  enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
-  // Opens `page`, with its first `count` controls.
-  void OpenPage(Page page, std::size_t count) noexcept;
-  // Sets the Text page's controls to what the owner has, and the light's to the
-  // light's position now.
-  void ReadText() noexcept;
-  void ReadLight() noexcept;
+  static_assert(std::size_t{kTextRows} <= ControlSession::kMostControls);
+  // The Text page's controls, set to what the owner has.
+  std::array<Control, kTextRows> TextControls() const noexcept;
   // The names of what the Text page's controls are set to.
   draw::FamilyId FamilyAt(std::uint16_t index) const noexcept;
   std::string FamilyLabel(draw::FamilyId family) const;
   std::string TypefaceName() const;
   std::string SizeName() const;
   std::string AlignmentName() const;
-  // Passes a finger's event to the page, or `action` where the event is not a
-  // finger's, sets the light if its slider changed, and returns what the page
-  // did. A finger's touch from the presses that waited is a tap (`tap`), which
-  // lifts where it landed.
-  ControlPage::Result PageEvent(const core::InputEvent& event, Action action, bool tap) noexcept;
-  // Sets the light after PageEvent(), its level or its warmth as the slider
-  // at `row` says: `result` is what the page did, and `released` whether a
-  // finger let the slider go.
-  void SetLight(ControlPage::Result result, bool byFinger, bool released, std::size_t row) noexcept;
+  // Acts on what a press or an event did on the page of controls, which was the
+  // light's if `light` is set: sets the light, or notes which of the Text page's
+  // controls changed.
+  void PageDid(const ControlSession::Done& done, bool light) noexcept;
 
   Owner& owner_;
-  DeviceSettings& device_;
   core::TraceStream& stream_;
-  // The lists, how their page is used, and what a press or a touch does there.
+  // The lists, how their page is used, and what a press or a touch does there;
+  // the page of controls that the menu shows in place of a list; and the
+  // device's settings, which are lists of the first and a page of the second.
   MenuSession session_{*this};
+  ControlSession controls_{session_};
+  DeviceMenu deviceMenu_;
   // The menu has changed since Draw().
   bool dirty_ = false;
   // Whether the top list has Contents, which Open() decides, so that the top
@@ -304,18 +298,8 @@ class BookMenu final : private MenuSource {
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
 
-  // The front light. The page of controls that the menu shows, if it shows one,
-  // whether the panel has shown it since it opened, and whether it changed while
-  // a finger held a slider; its controls, of which a page uses the first few,
-  // and where Draw() drew them; and which of the Text page's the reader has
-  // changed since the menu last passed the owner what it chose (Apply()).
-  std::uint16_t lightLevel_ = 0;
-  Page page_ = Page::kNone;
-  bool pageShown_ = false;
-  bool pageHeldChange_ = false;
-  std::array<Control, kTextRows> controls_{};
-  ControlPage controlPage_{std::span<Control>()};
-  PartSpots pageSpots_;
+  // Which of the Text page's controls the reader has changed since the menu last
+  // passed the owner what it chose (Apply()).
   std::array<bool, kTextRows> textChosen_{};
 };
 

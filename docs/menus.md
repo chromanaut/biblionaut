@@ -102,7 +102,7 @@ It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and 
 - **`NoteTouch()`** hides the mark and has the page drawn for a touch screen from then on.
   `Take()` does not call it, because the screens call it at different times: the book viewer when the finger lands, and the library when it acts on the touch.
 - **`PixelAt()`** converts a finger's place, which an event gives in thousandths of the page, to a pixel of the page.
-  The book viewer's menu also uses it for its pages of controls.
+  A page of controls in place of the list uses it too ([A page of controls on a screen](controls.md#a-page-of-controls-on-a-screen)).
 
 The screen keeps the presses that wait, decides when the panel is ready for one, and decides what to do about each result.
 

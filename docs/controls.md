@@ -54,6 +54,30 @@ Below the rows, a page may have a sample paragraph that shows what its controls 
 The drawer leaves out a row that would not fit on the page.
 It returns where it drew each row and its track (`PartSpots`, [Where a finger acts](page-parts.md#where-a-finger-acts)), from which the page finds the control a finger is on and the value under it.
 
+## A page of controls on a screen
+
+`reader::ControlSession` (`reader/control_session.h`) holds what a screen needs to show a page of controls in place of its menu's list, and to act on what the reader does there.
+It is to a page of controls what `MenuSession` is to a menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and it shares the menu session's page: a finger that touches either brings Back to both, and hides the mark until a button is pressed.
+The book viewer's menu has one, for its Text page and the light's.
+
+- **`Open()`** opens a page with its controls, at most four of them.
+  The screen gives each page a number, as it does each list, and asks which one is open with `Shows()`.
+- **`Take()`** acts on a press that waited for the panel ([Book input](book-input.md)).
+  A touch is then a tap, because the finger has lifted since.
+  A swipe to the right from the left edge leaves the page where Back is drawn.
+- **`TakeEvent()`** acts on an event as it comes, once the panel has shown the page (`TakesEvents()`), so that a slider follows a finger while the panel refreshes.
+- **`Draw()`** draws the page with the texts that the screen gives it, and keeps where its parts are.
+  A page of one control has no mark, and the strip has no hint for moving it.
+
+`Take()` and `TakeEvent()` return what happened (`ControlSession::Done`):
+
+- which control changed or was let go of, which is the slider that a finger holds even where a button has marked another;
+- whether the reader has left the control there (`settled`), which a slider under a finger is not until the finger lifts;
+- whether the page is due to be drawn again (`redraw`), which waits for the same lift.
+
+The screen decides what each control sets, when the panel is ready for a press, and when to draw.
+A session takes 392 bytes of memory, most of them for where the page's parts are, and about 1.6 KB of flash, as compiled for the device.
+
 ## The controls viewer
 
 The controls viewer shows a page of two sliders that set nothing, in place of the test pattern (`reader/controls_viewer.h`).
@@ -94,4 +118,7 @@ A drag on the simulated T5 from the middle of Light's row past the end of its tr
 A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go back to, and the page stays.
 
 `e2e.ControlsViewer` runs the viewer on the desktop as an X4, whose buttons step the sliders, and as a T5, whose finger drags and taps them, and checks the values that each logs and that its last page shows.
+`tests/unit/reader/control_session_test.cpp` draws a page of two sliders and an option on a simulated panel, and passes it presses and a finger's events.
+It checks that the page takes events only once the panel has shown it, that a drag is due to be drawn only once the finger lifts, and that the slider under a finger is the one that changes where a button marks another.
+It checks that a touch that waited lifts where it landed, that Back leaves the page, that a swipe does so only where Back is drawn, and that a page of one control has no mark and no hint to move it.
 `tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that Confirm changes the marked slider on a device without a row of buttons and marks the next one on a device with them, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

@@ -77,14 +77,14 @@ namespace bn::reader {
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
 // and shown with a fast refresh: a row for each item of the list shown, under
 // the list's title. The marked row has an outline around it, and the option
-// in force is in bold. reader::BookMenu holds its lists (Contents, Sleep
-// screen and Vibration) and its pages for the text and the front light, and
-// passes each choice to the viewer (BookMenu::Owner). The viewer applies a
-// chosen option at once, and shows the menu again with the new choice. The
-// menu passes on what the reader chooses on the Text page only while the
-// panel is at rest (BookMenu::Apply()), because the panel may be drawing from
-// the faces of the previous choice until then. Books closes the menu and asks
-// the shell to open the library.
+// in force is in bold. reader::BookMenu holds its lists and its page for the
+// text, and passes each choice to the viewer (BookMenu::Owner); the device's
+// settings among them are those of any screen (reader/device_menu.h). The viewer
+// applies a chosen option at once, and shows the menu again with the new
+// choice. The menu passes on what the reader chooses on the Text page only
+// while the panel is at rest (BookMenu::Apply()), because the panel may be
+// drawing from the faces of the previous choice until then. Books closes the
+// menu and asks the shell to open the library.
 //
 // Choosing an entry of the table of contents closes the menu and shows the
 // page where the entry begins. Contents has its mark on the entry that gives

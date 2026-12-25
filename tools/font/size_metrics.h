@@ -44,22 +44,36 @@ class SizeMetrics {
   std::vector<std::uint8_t> KerningImage() const;
   // Build the complete read-only plan, including the kerning image.
   std::vector<std::uint8_t> PlanImage() const;
-  // The bound plan determines coverage. Keep its font and image and
-  // the separate writable workspace alive until the face closes.
-  [[nodiscard]] bool OpenMapped(const draw::FacePlan& plan, draw::FaceRole role, std::span<std::uint8_t> work);
+  // Separate writable buffers. Preparation borrows scratch for one call
+  // and keeps the layout in tables. Keep both buffers, the font and the
+  // plan image alive until the face closes.
+  struct Workspace {
+    std::span<std::uint8_t> scratch;
+    std::span<std::uint8_t> tables;
+  };
+  [[nodiscard]] bool OpenMapped(const draw::FacePlan& plan, draw::FaceRole role, Workspace work);
+  // Bytes used in scratch by the last mapped preparation.
+  std::size_t ScratchBytes() const;
   [[nodiscard]] bool Choose(std::uint16_t size);
   enum class Preparation : std::uint8_t { kReady, kLimit, kFailed };
+  // Replace only at a paragraph boundary after consuming all local
+  // glyph indices. A successful replacement may renumber every glyph.
+  enum class Coverage : std::uint8_t { kExtend, kReplace };
   // Single-style UTF-8 text. The limit includes previously measured glyphs
-  // at the same size. Exceeding it leaves the old face and size intact.
-  [[nodiscard]] Preparation PrepareParagraph(std::uint16_t size, std::string_view text, std::size_t limit);
+  // at the same size unless replacing. A limit on glyphs or workspace
+  // leaves the old face and size intact. Fall back for the whole
+  // paragraph if even a replacement returns kLimit.
+  [[nodiscard]] Preparation PrepareParagraph(std::uint16_t size, std::string_view text, std::size_t limit,
+                                             Coverage coverage = Coverage::kExtend);
   // Successful calls to MeasureGlyph during the last preparation.
   std::size_t LastMeasured() const;
   // For measuring paragraphs only. The glyphs have real bounds but all
   // reference one blank area. Use PictureFor after shaping each line.
   draw::Face Face() const;
   draw::FaceLines Lines() const;
-  // Payload bytes in the shared plan and in the current size. Both
-  // exclude borrowed data, spare capacity, scratch space, FreeType and the glyph store.
+  // PlanBytes counts only owned tables. TableBytes counts the layout
+  // image and active indices, including a caller-supplied image. Neither
+  // includes spare capacity, scratch space, FreeType or the glyph store.
   std::size_t PlanBytes() const;
   std::size_t TableBytes() const;
 

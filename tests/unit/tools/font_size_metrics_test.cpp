@@ -39,6 +39,7 @@ namespace font_tool = bn::font_tool;
 namespace layout = bn::layout;
 using font_tool::SizeMetrics;
 using Preparation = SizeMetrics::Preparation;
+using Coverage = SizeMetrics::Coverage;
 using Result = SizeMetrics::Result;
 using StoreStatus = draw::GlyphStoreStatus;
 
@@ -588,7 +589,9 @@ TEST(SizeMetrics, ChoosesACompleteMappedFaceThatFitsTheWorkspace) {
   SizeMetrics host;
   ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kRanges));
   const auto image = host.PlanImage();
-  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, 4096> tables{};
+  const SizeMetrics::Workspace work{scratch, tables};
   SizeMetrics mapped;
   {
     draw::FacePlan plan;
@@ -614,7 +617,9 @@ TEST(SizeMetrics, ReopensABoundFaceAndKeepsLayoutAndCachedPicturesAcrossGrowth) 
   const auto image = host.PlanImage();
   draw::FacePlan plan;
   ASSERT_TRUE(plan.Bind(bytes, image));
-  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, 4096> tables{};
+  const SizeMetrics::Workspace work{scratch, tables};
   SizeMetrics mapped;
   std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
   core::MemoryNorFlash flash(memory);
@@ -646,26 +651,34 @@ TEST(SizeMetrics, ReopensABoundFaceAndKeepsLayoutAndCachedPicturesAcrossGrowth) 
   RecordProperty("bound_view_bytes", static_cast<int>(sizeof(plan)));
 }
 
-TEST(SizeMetrics, KeepsUnencodedLigaturePicturesWhenStartingANewSelection) {
+TEST(SizeMetrics, ReusesUnencodedLigaturesWhenReplacingASelectionWithoutReopening) {
   const auto bytes = ReadFont("NotoSans-Regular.ttf");
   SizeMetrics host;
   ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
   const auto image = host.PlanImage();
   draw::FacePlan plan;
   ASSERT_TRUE(plan.Bind(bytes, image));
-  std::array<std::uint8_t, draw::KerningTable::WorkBytes(64)> work{};
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, 4096> tables{};
+  const SizeMetrics::Workspace work{scratch, tables};
   SizeMetrics mapped;
   std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
   core::MemoryNorFlash flash(memory);
   draw::GlyphStore store;
   ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
   draw::StoredGlyph picture;
+  ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, work));
   std::uint32_t original = 0;
-  for (const auto text : {std::string_view("ffi"), std::string_view("!ffi")}) {
-    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, work));
-    ASSERT_EQ(mapped.PrepareParagraph(kSize, text, 64), Preparation::kReady);
-    const auto count = mapped.Face().Glyphs();
-    ASSERT_EQ(mapped.PrepareParagraph(kSize, "0123456789", count), Preparation::kLimit);
+  for (const auto text : {std::string_view("9ffi"), std::string_view("!? ffi")}) {
+    if (original != 0) {
+      EXPECT_EQ(mapped.PrepareParagraph(kSize, text, mapped.Face().Glyphs()), Preparation::kLimit);
+    }
+    ASSERT_EQ(mapped.PrepareParagraph(kSize, text, 64, Coverage::kReplace), Preparation::kReady);
+    if (original != 0) {
+      EXPECT_EQ(mapped.LastMeasured(), 2U);
+      draw::Glyph dropped;
+      EXPECT_FALSE(mapped.Face().Find('9', dropped));
+    }
     std::array<draw::Glyph, 3> letters;
     ASSERT_TRUE(mapped.Face().Find('f', letters[0]));
     letters[1] = letters[0];
@@ -675,6 +688,134 @@ TEST(SizeMetrics, KeepsUnencodedLigaturePicturesWhenStartingANewSelection) {
     EXPECT_NE(joined.index, original);
     EXPECT_EQ(mapped.PictureFor(joined.index, store, picture), original == 0 ? Result::kDrawn : Result::kHit);
     original = joined.index;
+  }
+}
+
+TEST(SizeMetrics, ReplacesAFullSelectionAndDeclinesAnOversizedParagraph) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, font_tool::DefaultCharacters()));
+  const auto image = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, image));
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, 4096> tables{};
+  SizeMetrics mapped;
+  ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, {scratch, tables}));
+  constexpr std::string_view kFull = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678";
+  const auto over = std::string(kFull) + "9";
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, kFull, 1000), Preparation::kReady);
+  ASSERT_EQ(mapped.Face().Glyphs(), 64U);
+  RecordProperty("full_selection_scratch", static_cast<int>(mapped.ScratchBytes()));
+  RecordProperty("full_selection_tables", static_cast<int>(mapped.TableBytes()));
+  EXPECT_EQ(mapped.PrepareParagraph(kSize, kText, 1000), Preparation::kLimit);
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, kText, 1000, Coverage::kReplace), Preparation::kReady);
+  EXPECT_LT(mapped.LastMeasured(), mapped.Face().Glyphs());
+  RecordProperty("replacement_measured", static_cast<int>(mapped.LastMeasured()));
+  RecordProperty("replacement_scratch", static_cast<int>(mapped.ScratchBytes()));
+  RecordProperty("replacement_tables", static_cast<int>(mapped.TableBytes()));
+  const auto before = tables;
+  EXPECT_EQ(mapped.PrepareParagraph(kSize, over, 1000, Coverage::kReplace), Preparation::kLimit);
+  EXPECT_EQ(mapped.LastMeasured(), 0U);
+  EXPECT_EQ(tables, before);
+  scratch.fill(0xAA);
+  ASSERT_EQ(host.PrepareParagraph(kSize, kText, 64), Preparation::kReady);
+  Paragraph expected;
+  Paragraph actual;
+  expected.Layout(host.Face(), 0);
+  actual.Layout(mapped.Face(), 0);
+  CompareLayout(expected, actual);
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, std::string(10000, 'A'), 5, Coverage::kReplace), Preparation::kReady);
+  EXPECT_EQ(mapped.Face().Glyphs(), 5U);
+  EXPECT_EQ(mapped.LastMeasured(), 0U);
+}
+
+TEST(SizeMetrics, PreservesDrawingAtTheOldSizeWhenEitherBufferIsOneByteShort) {
+  const auto bytes = ReadFont("NotoSans-Regular.ttf");
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+  const auto image = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, image));
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, 4096> tables{};
+  SizeMetrics mapped;
+  ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, {scratch, tables}));
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, kText, 64), Preparation::kReady);
+  const auto scratchBytes = mapped.ScratchBytes();
+  const auto layoutBytes = mapped.TableBytes() - sizeof(std::uint32_t) * mapped.Face().Glyphs();
+  ASSERT_GT(scratchBytes, 1U);
+  ASSERT_GT(layoutBytes, 1U);
+  for (const bool shortScratch : {true, false}) {
+    SCOPED_TRACE(shortScratch);
+    const SizeMetrics::Workspace small{std::span(scratch).first(scratchBytes - (shortScratch ? 1 : 0)),
+                                       std::span(tables).first(layoutBytes - (shortScratch ? 0 : 1))};
+    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, small));
+    ASSERT_EQ(mapped.PrepareParagraph(20, "AV", 64), Preparation::kReady);
+    const auto before = tables;
+    EXPECT_EQ(mapped.PrepareParagraph(kSize, kText, 64, Coverage::kReplace), Preparation::kLimit);
+    EXPECT_EQ(mapped.Face().Size(), 20);
+    EXPECT_EQ(tables, before);
+    EXPECT_EQ(mapped.LastMeasured() == 0, shortScratch);
+    std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+    core::MemoryNorFlash flash(memory);
+    draw::GlyphStore store;
+    ASSERT_EQ(store.Open(flash), StoreStatus::kOk);
+    draw::Glyph a;
+    ASSERT_TRUE(mapped.Face().Find('A', a));
+    draw::StoredGlyph picture;
+    EXPECT_EQ(mapped.PictureFor(a.index, store, picture), Result::kDrawn);
+  }
+  ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans,
+                                {std::span(scratch).first(scratchBytes), std::span(tables).first(layoutBytes)}));
+  ASSERT_EQ(mapped.PrepareParagraph(kSize, kText, 64), Preparation::kReady);
+}
+
+TEST(SizeMetrics, MatchesAFreshFaceWhenReplacingAcrossSizesInUprightAndItalic) {
+  struct Step {
+    std::uint16_t size;
+    std::string_view text;
+  };
+  // The same text at a second size, then other text at that size.
+  constexpr std::array<Step, 4> kSteps = {{{20, "AV office"}, {kSize, "AV office"}, {kSize, "fleet, Ax!"}, {20, "AV"}}};
+  for (const std::string name : {"NotoSans-Regular.ttf", "NotoSerif-Italic.ttf"}) {
+    SCOPED_TRACE(name);
+    const auto bytes = ReadFont(name);
+    SizeMetrics host;
+    ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
+    const auto image = host.PlanImage();
+    draw::FacePlan plan;
+    ASSERT_TRUE(plan.Bind(bytes, image));
+    std::array<std::uint8_t, 8192> scratch{};
+    std::array<std::uint8_t, 4096> tables{};
+    SizeMetrics mapped;
+    ASSERT_TRUE(mapped.OpenMapped(plan, draw::FaceRole::kSans, {scratch, tables}));
+    for (const auto& step : kSteps) {
+      SCOPED_TRACE(step.text);
+      SizeMetrics fresh;
+      ASSERT_TRUE(fresh.Open(bytes, draw::FaceRole::kSans, kAscii));
+      ASSERT_EQ(fresh.PrepareParagraph(step.size, step.text, 64), Preparation::kReady);
+      for (auto* font : {&host, &mapped}) {
+        SCOPED_TRACE(font == &mapped);
+        ASSERT_EQ(font->PrepareParagraph(step.size, step.text, 64, Coverage::kReplace), Preparation::kReady);
+        ASSERT_EQ(font->Face().Size(), step.size);
+        ASSERT_EQ(font->Face().Glyphs(), fresh.Face().Glyphs());
+        EXPECT_EQ(font->Face().XHeight(), fresh.Face().XHeight());
+        EXPECT_EQ(font->Lines().underline, fresh.Lines().underline);
+        for (std::uint32_t i = 0; i < fresh.Face().Glyphs(); ++i) {
+          draw::Glyph expected;
+          draw::Glyph actual;
+          ASSERT_TRUE(fresh.Face().GlyphAt(i, expected) && font->Face().GlyphAt(i, actual));
+          EXPECT_EQ(actual.advance, expected.advance);
+          EXPECT_EQ(actual.width, expected.width);
+          EXPECT_EQ(actual.height, expected.height);
+          EXPECT_EQ(actual.left, expected.left);
+          EXPECT_EQ(actual.top, expected.top);
+          EXPECT_EQ(actual.leftMoved, expected.leftMoved);
+          EXPECT_EQ(actual.rightMoved, expected.rightMoved);
+        }
+      }
+    }
   }
 }
 

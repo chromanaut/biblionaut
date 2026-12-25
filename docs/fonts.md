@@ -502,7 +502,7 @@ This costs a pass over the chosen character set even for a short paragraph.
 For a single style, `PrepareParagraph(size, text, limit)` prepares the entries needed by a UTF-8 paragraph.
 It includes the missing glyph, space, x for the x-height and the hyphen the layout uses (U+2010 if available, otherwise U+002D).
 It keeps two- and three-letter substitutions in the font's order, including shorter ones that can occur at a line break.
-At the same size it appends new entries, so a later paragraph can introduce an earlier character without changing any existing glyph index.
+By default, at the same size it appends new entries, so a later paragraph can introduce an earlier character without changing any existing glyph index.
 Only the new entries need hinting and alignment, though growth rebuilds the layout tables.
 Reacquire the face after each call.
 The limit counts all entries at this size, up to 65,536.
@@ -577,13 +577,12 @@ Call `draw::FacePlan::Bind(font, image)` once for the built-in font.
 It checks both checksums, the order of the characters, the glyph and ligature records and the embedded kerning index.
 A failed bind clears the view.
 
-Pass the bound view, a face role and a writable kerning buffer to `SizeMetrics::OpenMapped()`.
+Pass the bound view, a face role and a `SizeMetrics::Workspace` to `SizeMetrics::OpenMapped()`.
 The trial copies the view and opens FreeType without repeating the checksum scans or building the tables again.
 Keep the font and image unchanged as long as any view or open face uses them.
-Keep the buffer available while the face is open.
-The selection and buffer limits are the same as for mapped kerning.
-The face still needs memory for FreeType, paragraph selection and layout.
-Reopening at a paragraph boundary clears the selection but keeps picture keys stable because they use the original font glyph numbers.
+Supply two separate writable buffers, both outside the font and its image, for the lifetime of the face.
+The trial uses `scratch` during preparation and keeps the current layout in `tables`.
+The caller can reuse the contents of `scratch` between calls.
 
 The 20-byte little-endian header holds `BNP` and version 1, the font file's CRC-32 and three four-byte counts for characters, glyphs and ligatures.
 The sorted four-byte code points start at plan index one.
@@ -592,6 +591,39 @@ Each ligature holds four two-byte plan indices in substitution order, with three
 A zero third input denotes a two-letter ligature.
 The complete kerning image follows, including its own checksums.
 A final CRC-32 covers all preceding bytes in the plan.
+
+### Fitting a paragraph in the workspace
+
+The mapped trial selects up to 64 glyphs, including the missing glyph.
+It reserves 256 bytes in the open face for their indices in the plan.
+`TableBytes()` counts only the used entries in that array plus the occupied bytes in `tables`.
+The trial calculates the whole image size, including the shared blank area, before writing any part of it.
+It writes the same ranges, metrics, kerning and ligatures as the offline builder.
+
+`ScratchBytes()` reports how much of `scratch` the last preparation used.
+For a successful build, let `c` be the smallest of the requested limit, 64 and the number of glyphs in the plan.
+For `n` selected entries and `l` ligatures in the complete plan, allow the following space.
+
+| Temporary data | Bytes |
+|---|---:|
+| Candidate indices | `4 * c` |
+| Original glyph numbers, character ranges and measurements | `24 * n` |
+| Ligature records | `8 * l` |
+| Kerning | `n * (n + 2)` |
+
+An 8 KiB scratch buffer fits the maximum of 64 entries and 255 ligatures, including up to three bytes for alignment.
+The output buffer has its own limit because the sizes of the kerning table and the largest blank picture depend on the face and size.
+These bounds cover selection and layout.
+FreeType, the working memory for aligning a glyph's stems, drawing and the picture store use separate memory.
+
+If `PrepareParagraph()` returns `kLimit`, finish using all local glyph indices before retrying with `SizeMetrics::Coverage::kReplace` as the fourth argument.
+This selects just the new paragraph and can change every local index.
+The mapped trial keeps FreeType open and reuses the measurements of any entries shared at the same size, by their indices in the plan.
+Picture keys still use the original font glyph numbers.
+Reacquire the face on success.
+If even the replacement exceeds the glyph limit or either buffer, the old face remains usable at its previous size.
+Use the installed font for the entire new paragraph in that case.
+Splitting the paragraph or changing fonts midway can change kerning, ligatures and line breaks.
 
 ### Running the comparison
 
@@ -610,6 +642,8 @@ The tests compare both sets of class assignments and every adjustment in the res
 The complete plan tests report the image size, the size of the bound view and the bytes in tables the trial owns.
 The paragraph tests also record how many entries each method measures for printable ASCII and for the default character set.
 They check that growing the face keeps the first paragraph's glyph indices and reuses its pictures.
+They report scratch usage and the number of new measurements when one paragraph replaces a full selection.
+They check that a short buffer leaves the previous face usable even for a picture that the cache lacks.
 The tests also draw Noto Serif Italic through a one-slot store and check reuse after changing the character set or size.
 One test draws a space after a letter whose stems moved, because the trial draws every glyph into the same picture.
 

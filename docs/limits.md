@@ -173,8 +173,9 @@ So the size of a book's sheets has no limit of its own.
 
 A row with a table inside one of its cells also has its cells one below another.
 So does a row with a picture wider than its cell, such as a plate beside its caption, so that the picture has the page's width.
+A row with a word or a number too wide for its cell also has its cells one below another, so that the reader does not see the word in two pieces.
 
-A column is at least twice as wide as the text size, with half that size between two columns.
+The columns, if they were even, would each be at least twice as wide as the text size, with half that size between two columns.
 So these are the most columns that a row has side by side (measured on the desktop, in pages with the viewer's margin of 8 pixels):
 
 | Text size | X4 | X3 | T5 |

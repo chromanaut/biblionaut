@@ -39,8 +39,8 @@ struct BlockMeasures {
   // Where the block's lines after its first begin, measured from the side
   // of the page that lines are measured from, in the measure's unit; and,
   // for the first block of a row of a table, the gap between the row's
-  // columns and how narrow a column may be before the pager lays out the
-  // row in order.
+  // columns and how narrow the columns may be, if they were even, before the
+  // pager lays out the row in order.
   std::uint16_t left = 0;
   std::uint16_t columnGap = 0;
   std::uint16_t narrowestColumn = 0;
@@ -48,8 +48,10 @@ struct BlockMeasures {
   // block with no margins. A table's columns share this width.
   std::uint16_t pageWidth = 0;
   // For the first block of a row of a table: the approximate width of a
-  // character of the text, in the measure's unit. The table's columns are
-  // measured in characters (epub::SegmentColumn). 0 shares them evenly.
+  // character of the reader's text, in the measure's unit. The table's columns
+  // are measured in characters (epub::SegmentColumn). It is the same for every
+  // block in a cell, whatever the block's size: with another width, a row would
+  // have other columns than the rows around it. 0 shares the columns evenly.
   std::uint16_t characterWidth = 0;
 };
 

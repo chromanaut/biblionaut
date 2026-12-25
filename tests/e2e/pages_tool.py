@@ -256,20 +256,26 @@ def table_of(blocks: list[dict], first: int) -> int:
     return columns
 
 
-def column_edges(columns: int, said: list | None, width: int, gap: int) -> list | None:
+def column_edges(columns: int, said: list | None, width: int, gap: int) -> tuple[list, list, int] | None:
     """Where each of a row's columns begins, and where the last ends plus a gap, on a page whose text has the given
     width. The widths come from what the writer measured of the table's columns (`said`: each column's longest word
     and longest block, in characters). Each character counts as wide as the made-up face's average over
     `etaoinshrdlu`, and a word's characters half as wide again. Each column is at least as wide as its longest word
     and a tenth of the page, and at most as wide as its longest block. Where all the columns fit at their most, the
     room left over goes to them in proportion to their most; otherwise it goes in proportion to how much each one's
-    most exceeds its least. The columns are even where the table has no columns page, has more than sixteen columns,
-    or the least widths do not fit. Returns None where even columns would be too narrow."""
+    most exceeds its least. Where the least widths do not fit, a column needs its longest word's width, of which nine
+    characters count, each nine eighths as wide as a character, and at least a twentieth of the page. Where those do
+    not fit either, the gap is halved. The room left over then goes in proportion to how much each one's least exceeds
+    its need; or, where the needs still do not fit, the columns that need the most are as wide as each other, and the
+    others have what they need. The columns are even where the table has no columns page or has more
+    than sixteen columns. Also returns each column's least width, which is the narrowest a column may be where nothing
+    says what its cells need, and the gap. Returns None where even columns would be too narrow."""
     room = width - gap * (columns - 1)
     narrowest = max(width // 10, 1)
     letter = (sum(character_width(byte, 0) for byte in b"etaoinshrdlu") + 6) // 12
+    least = [narrowest] * columns
     if said and columns <= MOST_COLUMNS:
-        least, most = [], []
+        least, most, need = [], [], []
         for i in range(columns):
             word, line = said[i] if i < len(said) else (0, 0)
             if i == columns - 1:
@@ -277,6 +283,7 @@ def column_edges(columns: int, said: list | None, width: int, gap: int) -> list 
                     word, line = max(word, further[0]), max(line, further[1])
             least.append(max(narrowest, word * letter * 3 // 2))
             most.append(max(least[-1], line * letter))
+            need.append(max(narrowest // 2, min(word, 9) * letter * 9 // 8))
         if sum(least) <= room:
             at_most = sum(most) <= room
             over = room - (sum(most) if at_most else sum(least))
@@ -285,11 +292,64 @@ def column_edges(columns: int, said: list | None, width: int, gap: int) -> list 
             for i in range(columns):
                 share = most[i] if at_most else most[i] - least[i]
                 edges.append(edges[-1] + (most[i] if at_most else least[i]) + over * share // shares + gap)
-            return edges
+            return edges, least, gap
     column = room // columns
     if column < narrowest:
         return None
-    return [i * (column + gap) for i in range(columns + 1)]
+    if not said or columns > MOST_COLUMNS:
+        return [i * (column + gap) for i in range(columns + 1)], least, gap
+    if sum(need) > room:
+        gap //= 2
+        room = width - gap * (columns - 1)
+    parts = [max(a, b) - b for a, b in zip(least, need)]
+    if sum(need) > room:
+        # From the column that needs the least, each has what it needs while the rest could have as much.
+        parts = [0] * columns
+        left = room
+        for done, each in enumerate(sorted(need)):
+            if each * (columns - done) > left:
+                need = [min(one, left // (columns - done)) for one in need]
+                break
+            left -= each
+    over = room - sum(need)
+    edges = [0]
+    for i in range(columns):
+        edges.append(edges[-1] + need[i] + over * parts[i] // max(sum(parts), 1) + gap)
+    return edges, least, gap
+
+
+def in_cell(left: int, right: int, beside: tuple, gap: int, spare: int) -> tuple[int, int]:
+    """What a block's margins come to inside its cell. Where there is another column on a side (`beside`), the margin
+    on that side is at most two gaps. The two share, in proportion, what the cell's columns have beyond their least
+    widths (`spare`) where they would take more."""
+    left, right = (min(margin, 2 * gap) if other else margin for margin, other in zip((left, right), beside))
+    spare = max(spare, 0)
+    if left + right <= spare:
+        return left, right
+    left = left * spare // (left + right)
+    return left, spare - left
+
+
+def stretches(block: dict) -> list[int]:
+    """The widths of the stretches of a block's characters in which no line may end without cutting a word: its words,
+    but that a line may end on either side of a picture or of a Chinese character. The words that this test writes have
+    no hyphen or address in them."""
+    widths = [0]
+    for byte, style in zip(block["characters"], block["styles"]):
+        if byte in b" \t\r\n" or byte == PICTURE or 0xE3 <= byte <= 0xE9:
+            widths.append(0)
+        else:
+            widths[-1] += character_width(byte, style)
+    return widths
+
+
+def cuts_a_word(characters: bytes, end: int) -> bool:
+    """Whether a line that ends at `end` cuts one of those words."""
+    if end == len(characters) or characters[end] in b" \t\r\n":
+        return False
+    before = characters[:end].decode(errors="replace")[-1:]
+    after = characters[end:end + 4].decode(errors="replace")[:1]
+    return not any(one == chr(PICTURE) or 0x3000 <= ord(one) < 0xA000 for one in (before, after))
 
 
 def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset(),
@@ -299,7 +359,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
     laid out that way, except for the rows whose first blocks are in `in_order` and the rows that hold a picture wider
     than its cell. Each block of such a row is in its
     cell's columns, which are as many as its table's first row has and share the page's text less 32 between each
-    two, as column_edges() works them out. The block's own margins are inside its cell unless they leave no room, and
+    two, as column_edges() works them out. The block's own margins are inside its cell, as in_cell() works out, and
     the block has no drop cap."""
     blocks: list[dict] = []
     block = None
@@ -448,9 +508,10 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         if row["deeper"] or columns == 0 or row["first"] in in_order or gap * (columns - 1) >= width:
             continue
         first = blocks[row["first"]]
-        edges = column_edges(columns, said.get(row["table"]), width, gap)
-        if edges is None:
+        shared = column_edges(columns, said.get(row["table"]), width, gap)
+        if shared is None:
             continue
+        edges, least, between = shared
         row["side"] = True
         from_right = "direction" in first["style"] and first["style"]["direction"][0][0] != 0
         for number in range(row["first"], row["last"] + 1):
@@ -458,14 +519,16 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             _, _, _, at, span = table_place(block)
             at = min(at, columns - 1)
             span = min(span, columns - at)
-            cell = edges[at + span] - edges[at] - gap
+            cell = edges[at + span] - edges[at] - between
             start = edges[at]
             cell_left = width - start - cell if from_right else start
-            # The block's own margins, its cell's padding included, are inside its cell unless they leave no room.
-            margins = width - block["rest"]
-            own_left = held(block["left"], 0, margins)
-            room = cell - margins if margins < cell else cell
-            block["cell"] = (cell_left + own_left if margins < cell else cell_left, room)
+            own_left = held(block["left"], 0, width - block["rest"])
+            # The sides of the cell where there is another column: before it and after it, in the row's direction.
+            beside = (at > 0, at + span < columns)
+            left, right = in_cell(own_left, width - block["rest"] - own_left, beside[::-1] if from_right else beside,
+                                  between, cell - sum(least[at:at + span]) - between * (span - 1))
+            room = cell - left - right
+            block["cell"] = (cell_left + left, room)
             indent = block["rest"] - block["first"] if block["first"] < block["rest"] else 0
             block["rest"] = room
             block["first"] = room - indent if indent < room else room
@@ -713,6 +776,10 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             in_row = "cell" in block and not (index == 0 and block["row"]["first"] == number)
             expect(line["row"] == in_row, f"{here}: bn-pages marks wrongly whether the line counts as one with the "
                    "row's first")
+            # A row with a word that its cell would show in two pieces is laid out in order instead.
+            expect("cell" not in block or block["rest"] >= block["page_rest"] or
+                   not cuts_a_word(characters, line["end"]), f"{here}: the line cuts a word in a cell of a row laid "
+                   "out side by side")
             # A block's second line and its last line are kept with the line before, so that no page ends after
             # the block's first line or begins with its last. Where a block continues the one before or continues
             # in the next, this applies to the paragraph: its second line may be in the block before, and its
@@ -793,21 +860,28 @@ def units_of(lines: list[dict], blocks: list[dict]) -> list[dict]:
 
 
 def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, width: int, height: int,
-            what: str, limits: tuple = LIMITS) -> list[dict]:
+            what: str, limits: tuple = LIMITS, counts: list | None = None) -> list[dict]:
     """The chapter's blocks, with the rows that the made-up rules would lay out side by side but bn-pages laid out in
-    order. Each such row must be higher than the page, or have more lines than bn-pages has records for on a page.
-    The function checks that from the row's lines on the highest page there may be, where the row is laid out side by
-    side and its lines hold the same characters, taking each line as high as its block's lines are on this page, and
-    a picture that stands on a line of its own as high as its line is on this page."""
+    order. Each such row must hold a word too wide for a line of its cell, be higher than the page, or have more lines
+    than bn-pages has records for on a page. The function checks the last two from the row's lines on the highest page
+    there may be, where the row is laid out side by side and its lines hold the same characters, taking each line as
+    high as its block's lines are on this page, and a picture that stands on a line of its own as high as its line is
+    on this page. `counts` receives how many of the rows hold such a word."""
     blocks = blocks_of(chapter, width, height, limits=limits)
     rows = {block["row"]["first"]: block["row"] for block in blocks if "row" in block and block["row"]["side"]}
     in_order = frozenset(first for first in rows if printed[first][1][0]["cell"] == (0, 0))
     if not in_order:
         return blocks
+    # The rows with a word wider than the narrowest line of its cell, where the block's lines are wider on the page.
+    long_words = frozenset(first for first in in_order if any(
+        block["rest"] < block["page_rest"] and max(stretches(block)) > min(block["first"], block["rest"])
+        for block in blocks[first:rows[first]["last"] + 1]))
+    if counts is not None:
+        counts.append(len(long_words))
     tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST, *spacing(limits)])
     tall_blocks = blocks_of(chapter, width, TALLEST, limits=limits)
     too_tall = frozenset(first for first in in_order if tall_printed[first][1][0]["cell"] == (0, 0))
-    for first in sorted(too_tall):
+    for first in sorted(too_tall - long_words):
         # Laid out in order on the highest page as well: each block of the row has at least as many lines as the
         # widths of its characters, spaces aside, fill in its cell, or in its widest word where that is wider, and a
         # line for each picture that stands on a line of its own.
@@ -829,7 +903,7 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
                f"{high} high on a page of {height}, in at least {least_lines} lines")
     tall_blocks = blocks_of(chapter, width, TALLEST, too_tall, limits)
     tall = check_lines(f"{what} on a page as high as there may be", tall_printed, tall_blocks)
-    for first in sorted(in_order - too_tall):
+    for first in sorted(in_order - too_tall - long_words):
         row = rows[first]
         records = [line for line in tall if row["first"] <= line["block"] <= row["last"]]
         high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["lone"][line["begin"]]
@@ -1416,6 +1490,7 @@ def main() -> int:
         capitals = [0, 0, 0]
         inlines = [0, 0]  # Pictures among the words drawn in their lines, and those of them in cells.
         rows = [0, 0]  # Rows laid out side by side, and those of more than one line.
+        long_words: list[int] = []  # Rows laid out in order that hold a word too wide for its cell.
         for number, chapter in chapters.items():
             # On the smaller page, no limit applies to a book's spacing.
             for smaller, geometry, (width, height), limits in (
@@ -1425,7 +1500,7 @@ def main() -> int:
                     continue
                 what = f"chapter {number}" + (" on a smaller page" if smaller else "")
                 printed = lines_printed(tool, bundle, number, geometry)
-                blocks = settled(tool, bundle, number, chapter, printed, width, height, what, limits)
+                blocks = settled(tool, bundle, number, chapter, printed, width, height, what, limits, long_words)
                 lines = check_lines(what, printed, blocks)
                 units = units_of(lines, blocks)
                 for unit in units:
@@ -1477,6 +1552,8 @@ def main() -> int:
         # Rows laid out side by side, and some of more than one line.
         expect(rows[0] >= 10 and rows[1] >= 4, f"only {rows[0]} rows are laid out side by side in the chapters that "
                f"this test writes, {rows[1]} of them of more than one line")
+        expect(sum(long_words) >= 2, f"only {sum(long_words)} rows are laid out in order for a word too wide for its "
+               "cell in the chapters that this test writes")
 
         # The entry of the table of contents: the page entered at its id.
         what = "the chapter an entry leads to"

@@ -350,6 +350,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `paragraph` feeds its input to `layout::ParagraphSetter`: a paragraph's text in runs of up to seven styles, with line ends requested in it, on lines from 1 to 30,000 wide, measured in four ways.
 
+  A line that is said to cut a word shows no hyphen, has more of the word after it, and comes only from a paragraph in which the setter ended a line as a last resort.
   The setter finishes a paragraph in a number of calls that depends only on the paragraph's length.
   No call does more than `MostWorkFor()` allows, passes the line breaker more than one item, passes the hyphenator more than one word, or passes the measure more than a word's worth of bytes.
   The lines hold all the text, once and in order.

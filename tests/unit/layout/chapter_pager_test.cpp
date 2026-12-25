@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -375,16 +376,17 @@ HandBlock HandBlockOf(const TestBlock& block) {
 
 // Every line of a chapter, as the reference works them out. A block in `cells`
 // is as wide as its cell, and has no drop cap. `wide` receives each block in
-// `cells` that holds a picture wider than its cell.
+// `cells` that holds a picture wider than its cell, and `cut` each whose lines
+// are narrower than on the page and cut a word.
 Lines LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, const Cells& cells = {},
-                  std::map<std::uint32_t, bool>* wide = nullptr) {
+                  std::map<std::uint32_t, bool>* wide = nullptr, std::set<std::uint32_t>* cut = nullptr) {
   std::vector<HandBlock> blocks;
   blocks.reserve(chapter.size());
   for (const TestBlock& block : chapter) {
     blocks.push_back(HandBlockOf(block));
   }
   Lines all;
-  EXPECT_TRUE(bn::test::LinesByHand(blocks, sizes, rules, LineBreaker::kUsualNodes, cells, all, wide))
+  EXPECT_TRUE(bn::test::LinesByHand(blocks, sizes, rules, LineBreaker::kUsualNodes, cells, all, wide, cut))
       << "the setter would not begin a block";
   return all;
 }
@@ -966,7 +968,8 @@ struct ByHand {
   std::vector<Lines> records;
   std::vector<std::uint32_t> lastBlocks;  // The last block of each.
   Lines all;                              // Every line, as the pager passes a block's lines.
-  std::size_t wideRows = 0;               // Rows laid out in order for a picture wider than its cell.
+  std::size_t wideRows = 0;               // Rows laid out in order for a picture wider than its cell,
+  std::size_t cutRows = 0;                // and only because a cell cuts a word.
 
   // The line, as the page chooser sees lines, that holds a place.
   std::size_t Holding(ChapterPlace place) const {
@@ -1013,22 +1016,32 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
       const int cell = (span * column) + ((span - 1) * first.columnGap);
       const int from = at * (column + first.columnGap);
       const int cellLeft = head.style.direction != 0 ? rules.width - from - cell : from;
-      // The block's own margins inside its cell, unless they leave no room.
+      // The block's own margins inside its cell: on a side where there is
+      // another column, no more than two gaps, and together no more than what
+      // each column the cell spans has beyond the narrowest it may be.
       SegmentBlock own;
       own.style = style;
       BlockMeasures measures;
       rules.MeasureBlock(own, measures);
-      const int margins = rules.width - measures.restWidth;
-      const bool inside = margins < cell;
-      const int left = cellLeft + (inside ? std::min<int>(measures.left, margins) : 0);
-      const int room = inside ? cell - margins : cell;
-      cells[b] = {.left = static_cast<std::uint16_t>(left), .room = static_cast<std::uint16_t>(room)};
+      int left = std::min<int>(measures.left, rules.width - measures.restWidth);
+      int right = rules.width - measures.restWidth - left;
+      const bool leftmost = head.style.direction != 0 ? at + span == columns : at == 0;
+      const bool rightmost = head.style.direction != 0 ? at == 0 : at + span == columns;
+      left = leftmost ? left : std::min<int>(left, 2 * first.columnGap);
+      right = rightmost ? right : std::min<int>(right, 2 * first.columnGap);
+      const int spare = span * (column - std::max<int>(first.narrowestColumn, 1));
+      if (left + right > spare) {
+        left = left * spare / (left + right);
+        right = spare - left;
+      }
+      cells[b] = {.left = static_cast<std::uint16_t>(cellLeft + left),
+                  .room = static_cast<std::uint16_t>(cell - left - right)};
     }
   }
   // Each row's cells, with each cell's blocks one under another, and how high
   // the highest cell stands. A row higher than the page, with more lines than
-  // a page has records for, or with a picture wider than its cell, is laid
-  // out in order.
+  // a page has records for, with a picture wider than its cell, or with a cell
+  // that cuts a word, is laid out in order.
   const auto rowOf = [&rows](std::uint32_t block) {
     for (std::size_t r = 0; r < rows.size(); ++r) {
       if (block >= rows[r].first && block <= rows[r].last) {
@@ -1076,9 +1089,11 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     return laid;
   };
   std::map<std::uint32_t, bool> wide;
-  Lines all = LinesByHand(chapter, sizes, rules, cells, &wide);
+  std::set<std::uint32_t> cut;
+  Lines all = LinesByHand(chapter, sizes, rules, cells, &wide, &cut);
   bool changed = false;
   std::size_t wideRows = 0;
+  std::size_t cutRows = 0;
   for (std::size_t r = 0; r < rows.size(); ++r) {
     if (!side[r]) {
       continue;
@@ -1087,7 +1102,11 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     const auto widePicture = wide.lower_bound(rows[r].first);
     const bool holdsWide = widePicture != wide.end() && widePicture->first <= rows[r].last;
     wideRows += holdsWide ? 1U : 0U;
-    if (laid.height > pageHeight || laid.lines.size() > recordCount || holdsWide) {
+    const auto cutBlock = cut.lower_bound(rows[r].first);
+    const bool cuts = cutBlock != cut.end() && *cutBlock <= rows[r].last;
+    const bool high = laid.height > pageHeight || laid.lines.size() > recordCount;
+    cutRows += cuts && !high && !holdsWide ? 1U : 0U;
+    if (high || holdsWide || cuts) {
       side[r] = false;
       changed = true;
       for (std::uint32_t b = rows[r].first; b <= rows[r].last; ++b) {
@@ -1102,6 +1121,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   ByHand made;
   made.all = all;
   made.wideRows = wideRows;
+  made.cutRows = cutRows;
   for (std::size_t i = 0; i < all.size();) {
     const std::size_t r = rowOf(all[i].block);
     if (r == rows.size() || !side[r]) {
@@ -1735,8 +1755,9 @@ struct PagesCase {
   // Some of its paragraphs cut into blocks that continue them.
   bool carried = false;
   // In a chapter with tables, the least number of rows laid out in order for
-  // a picture wider than its cell.
+  // a picture wider than its cell, and only because a cell cuts a word.
   std::size_t wideRows = 0;
+  std::size_t cutRows = 0;
 };
 
 class ChapterPagerPages : public testing::TestWithParam<PagesCase> {};
@@ -1908,6 +1929,7 @@ TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) 
   }
   ASSERT_GT(sideBySide, 3U);
   ASSERT_GE(hand.wideRows, given.wideRows);
+  ASSERT_GE(hand.cutRows, given.cutRows);
 
   // Every block's lines, as the pager passes them a block at a time.
   for (std::uint32_t block = 0; block < blocks; ++block) {
@@ -2007,7 +2029,7 @@ TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) 
 INSTANTIATE_TEST_SUITE_P(
     MadeUp, ChapterPagerTables,
     testing::Values(PagesCase{.seed = 21, .blocks = 80, .pageHeight = 400, .width = 1200},
-                    PagesCase{.seed = 22, .blocks = 120, .pageHeight = 760, .width = 1760, .wideRows = 1},
+                    PagesCase{.seed = 22, .blocks = 120, .pageHeight = 760, .width = 1760, .wideRows = 1, .cutRows = 1},
                     PagesCase{.seed = 23, .blocks = 60, .pageHeight = 300, .width = 900, .wideRows = 2}));
 
 TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
@@ -2052,25 +2074,28 @@ TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
 
 TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {
   PagerFixture f;
-  f.rules.width = 1220;  // 1210 for the columns, and a gap of 10.
-  f.rules.columnGap = 10;
-  f.rules.characterWidth = 10;
+  f.rules.width = 3904;  // 3872 for the columns, and a gap of 32.
+  f.rules.columnGap = 32;
+  f.rules.narrowestColumn = 320;
+  f.rules.characterWidth = 32;
   // Three tables of two columns, where the pager counts a word as one and a
   // half times as wide as its characters. In the first, the second column's
   // longest block is far wider than there is room for. Each column receives its
-  // least width, its longest word (12 characters, 180) or the narrowest a
-  // column may be (100), and the second column receives the rest, 930 more. In
-  // the second table, both columns fit at their widest: the first at 100 (its
+  // least width, its longest word (12 characters, 576) or the narrowest a
+  // column may be (320), and the second column receives the rest, 2976 more. In
+  // the second table, both columns fit at their widest: the first at 320 (its
   // longest block, of 2 characters, is narrower than the narrowest column) and
-  // the second at 210. The 900 left over goes in proportion to those, giving
-  // 290 and 609. In the third, a word of 150 characters is wider than the page,
-  // and the columns are even, 605.
+  // the second at 672. The 2880 left over goes in proportion to those, giving
+  // 929 and 1950. In the third, a word of 90 characters would need more than
+  // the page. The columns have what 9 characters and 5 need, 324 and 180. Their
+  // least widths are 3996 and 140 more than that, and the 3368 left over goes in
+  // proportion to those, 3253 and 114. The word needs 3240, and has 3577.
   std::string speech;
   for (int i = 0; i < 40; ++i) {
     speech += "words ";
   }
   f.Write({Cell("GUILDENSTERN", 0, 0), Cell(speech, 0, 1), Paragraph("Between."), Cell("ab", 0, 0),
-           Cell("abcdefghij klmnopqrst", 0, 1), Paragraph("Between."), Cell(std::string(150, 'w'), 0, 0),
+           Cell("abcdefghij klmnopqrst", 0, 1), Paragraph("Between."), Cell(std::string(90, 'a'), 0, 0),
            Cell("short", 0, 1)});
   struct Want {
     std::uint32_t block;
@@ -2078,7 +2103,7 @@ TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {
     std::uint16_t room;
   };
   const std::array<Want, 6> want = {
-      {{0, 0, 180}, {1, 190, 1030}, {3, 0, 390}, {4, 400, 819}, {6, 0, 605}, {7, 615, 605}}};
+      {{0, 0, 576}, {1, 608, 3296}, {3, 0, 1249}, {4, 1281, 2622}, {6, 0, 3577}, {7, 3609, 294}}};
   for (const Want& cell : want) {
     PagerFixture::Got got = f.Down({.block = cell.block, .into = 0});
     ASSERT_EQ(got.status, PagerStatus::kOk) << cell.block;
@@ -2091,11 +2116,43 @@ TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
 }
 
+TEST(ChapterPager, KeepsANumberOnOneLineInATableInsideAQuotation) {
+  PagerFixture f;
+  f.rules.width = 1220;
+  f.rules.columnGap = 10;
+  f.rules.characterWidth = 32;
+  // Every cell has the margins of the quotation around the table, 150 on each
+  // side. The number needs 234 in the made-up face, and its column has 336: one
+  // and a half times 7 characters of 32.
+  const BlockStyle quoted = StyleThat({.left = 150, .right = 150});
+  std::string goods;
+  for (int i = 0; i < 8; ++i) {
+    goods += "pounds of beef ";
+  }
+  f.Write({Cell("400,000", 0, 0, 1, quoted), Cell(goods, 0, 1, 1, quoted), Cell("60,000", 1, 0, 1, quoted),
+           Cell(goods, 1, 1, 1, quoted)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(f.pager.RowsSideBySide(), 2U);
+  for (const std::uint32_t number : {0U, 2U}) {
+    EXPECT_EQ(std::count_if(got.lines.begin(), got.lines.end(),
+                            [number](const ChapterLine& line) { return line.block == number; }),
+              1)
+        << number;
+  }
+  // The row ends where the quotation does.
+  const auto beside =
+      std::find_if(got.lines.begin(), got.lines.end(), [](const ChapterLine& line) { return line.block == 1; });
+  ASSERT_NE(beside, got.lines.end());
+  EXPECT_EQ(beside->left, 336 + 10 + 20);
+  EXPECT_EQ(beside->left + beside->room, 1220 - 150);
+}
+
 TEST(ChapterPager, SharesATablesColumnsEvenlyWithNoCharacterWidthFromTheSetting) {
   PagerFixture f;
   f.rules.width = 1220;
   f.rules.columnGap = 10;
-  f.Write({Cell("GUILDENSTERN", 0, 0), Cell("a speech of words " + std::string(190, 'y'), 0, 1)});
+  f.Write({Cell("GUILDENSTERN", 0, 0), Cell("a speech of words and then of more words", 0, 1)});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   ASSERT_EQ(got.status, PagerStatus::kOk);
   ASSERT_GE(got.lines.size(), 2U);
@@ -2360,6 +2417,55 @@ TEST(ChapterPager, LaysOutARowInOrderWhereACellHoldsAPictureWiderThanTheCell) {
   const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, f.pageHeight, f.records.size());
   EXPECT_EQ(hand.wideRows, 2U);
   ExpectRowPage(got, hand, 0, hand.units.size(), true, f.Blocks(), "the page");
+}
+
+TEST(ChapterPager, LaysOutARowInOrderWhereACellIsTooNarrowForAWord) {
+  PagerFixture f;
+  f.rules.width = 1220;
+  f.pageHeight = 1000;
+  // Two even columns of 600, with their gap of 20. A word of 17 letters is 612
+  // wide, and one of 16 is 576. A page is wide enough for either, and 40
+  // Chinese characters, 1600 wide, run over lines of the cell or the page.
+  std::string chinese;
+  for (int i = 0; i < 40; ++i) {
+    chinese += "\xE6\xBC\xA2";
+  }
+  const Chapter chapter = {Cell("one", 0, 0), Cell("before " + std::string(17, 'a') + " after", 0, 1),
+                           Cell("two", 1, 0), Cell("before " + std::string(16, 'a') + " after", 1, 1),
+                           Cell("three", 2, 0), Cell(chinese, 2, 1), Cell(std::string(17, 'a'), 3, 0),
+                           Cell("four", 3, 1),
+                           // A cell across both columns is as wide as the page, so the word is
+                           // in two pieces either way.
+                           Cell(std::string(40, 'a'), 4, 0, 2)};
+  f.Write(chapter);
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  std::map<std::uint32_t, std::uint16_t> rooms;
+  std::map<std::uint32_t, int> lines;
+  for (const ChapterLine& line : got.lines) {
+    rooms[line.block] = line.room;
+    ++lines[line.block];
+  }
+  EXPECT_EQ(rooms, (std::map<std::uint32_t, std::uint16_t>{
+                       {0, 0}, {1, 0}, {2, 600}, {3, 600}, {4, 600}, {5, 600}, {6, 0}, {7, 0}, {8, 1220}}));
+  EXPECT_EQ(lines[1], 1);
+  EXPECT_EQ(lines[6], 1);
+  EXPECT_EQ(lines[8], 2);
+  EXPECT_EQ(f.pager.RowsInOrder(), 2U);
+  EXPECT_EQ(f.pager.RowsSideBySide(), 3U);
+  // As the reference works the rows out, from every place in them.
+  const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, f.pageHeight, f.records.size());
+  EXPECT_EQ(hand.cutRows, 2U);
+  ExpectRowPage(got, hand, 0, hand.units.size(), true, f.Blocks(), "the page");
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    const std::size_t asked = hand.Holding({.block = block, .into = 0});
+    PagerFixture fresh;
+    fresh.rules.width = 1220;
+    fresh.pageHeight = 1000;
+    fresh.Write(chapter);
+    ExpectRowPage(fresh.Down({.block = block, .into = 0}), hand, asked, hand.units.size(), true, f.Blocks(),
+                  "the page from block " + std::to_string(block));
+  }
 }
 
 TEST(ChapterPager, KeepsAPictureThatBeginsALaterCellOfARowLaidOutInOrderWithTheCellBefore) {

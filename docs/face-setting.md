@@ -88,8 +88,10 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   A block that is wider than the room keeps the margins it has.
   Only a block's own element counts: the blocks inside a centered `div` have the `div`'s column in their own margins, where its width is a percentage ([A document's blocks](document-blocks.md)).
 - **A row of a table** that the pager lays out side by side ([The chapter pager](chapter-pager.md)) has a gap of half the reader's size between its columns.
-  No column may be narrower than twice the reader's size, or the pager lays out the table in order.
-  A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.
+  If even columns would be narrower than twice the reader's size, the pager lays out the table in order.
+  A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the reader's size, or as half that size where the face has none of those letters or the image cannot hold the face.
+  The block's own size does not count, so that a row whose text is smaller or larger has the same columns as the rows around it.
+  The setting works the width out at the first block in a cell after `Choose()`, for which it holds the face, and keeps it until the next `Choose()`, so that the width does not depend on which faces are held.
   The pager works out the widths of a table's columns from that width and the characters in their cells.
 - **A line's height is what its block specifies**: a multiple of the step at which the block's text is laid out, or a length, limited as described below.
   Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the family the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
@@ -384,6 +386,7 @@ The tests check each behavior described above:
 - lengths at their largest and below zero
 - the hyphenator of a run's language given to the run, none to a run in a language that no hyphenator serves, and none to a heading
 - the widths, heights, spaces and pictures of blocks
+- the width of a character for a block in a cell, the same for blocks of two sizes, whichever faces are held, and with no room to hold one
 - a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
 - a small picture among the words, sized by the face of the text around it, standing on the baseline or reaching down from the line's top, held to the line's height, to the narrower of the block's first line and its other lines, and to its cell's room less the indent
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal

@@ -147,16 +147,17 @@
 //     row reaches, counting spans. A block after the first row records that
 //     number (epub::BlockStyle::tableColumns), and for the first row the
 //     pager reads the row's heads before laying it out. The columns share
-//     the page's text width (BlockMeasures::pageWidth) evenly, less a gap
-//     between each two (BlockMeasures::columnGap), and the pager places a
-//     cell further over in the last column. The pager lays out each block in
-//     its cell's columns, with the block's own margins (including its cell's
-//     padding) inside them unless they leave no room, and the blocks of a
-//     cell stand one below another in it. To a page, a row is one line, as
-//     high as its highest cell, with the space above it and the keep and
-//     page-start flags of its first block's first line. A page breaks
-//     between rows, and a page's records hold every line of every cell of
-//     the rows on it. Each record holds where its block's lines are in its
+//     the page's text width (BlockMeasures::pageWidth), less a gap between
+//     each two (BlockMeasures::columnGap), by what their cells need or evenly
+//     (ShareColumns()), and the pager places a cell further over in the last
+//     column. The pager lays out each block in its cell's columns, with as
+//     much of the block's own margins (which include its cell's padding)
+//     inside them as leaves room for the columns' longest words (PlaceCell()),
+//     and the blocks of a cell stand one below another in it. To a page, a row
+//     is one line, as high as its highest cell, with the space above it and
+//     the keep and page-start flags of its first block's first line. A page
+//     breaks between rows, and a page's records hold every line of every cell
+//     of the rows on it. Each record holds where its block's lines are in its
 //     cell (ChapterLine::left, room), and the pager marks each record except
 //     the row's first kLineSameRow. The pager drops no capital in a row laid
 //     out side by side.
@@ -165,13 +166,14 @@
 //     other blocks, where its columns would be narrower than the setting's
 //     narrowestColumn, where a table is inside one of its cells, where the
 //     row is higher than the page, where it has more lines than there are
-//     records for a page, or where one of its cells holds a picture that is
+//     records for a page, where one of its cells holds a picture that is
 //     wider than the cell, so that the cell would show it smaller than the
-//     page would (DeclaredPicture::cellRoom). That picture is in a picture
-//     block, or among the words on a line of its own. The pager sizes a
-//     picture that fits its cell as on the page. It also lays out in order a
-//     block in a cell that
-//     does not record where its row begins. Only the row itself, together with
+//     page would (DeclaredPicture::cellRoom), or where a line in one of its
+//     cells cuts a word (TextLine::cut) and the block's lines are wider on the
+//     page than in the cell. That picture is in a picture block, or among the
+//     words on a line of its own. The pager sizes a picture that fits its cell
+//     as on the page. It also lays out in order a block in a cell that does
+//     not record where its row begins. Only the row itself, together with
 //     what its blocks record about their table's first row, decides which way
 //     the pager lays it out, so that every way of reaching a page agrees. If
 //     the pager has begun a row side by side and must lay it out in order
@@ -708,12 +710,13 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,
   std::uint16_t rowGap_ = 0;      // the space above it,
   std::uint8_t rowFlags_ = 0;     // and the flags it keeps from its first line.
-  bool rowGoesInOrder_ = false;   // It is too high (RowTooHigh()), or a picture is wider than its cell.
+  bool rowGoesInOrder_ = false;   // It is too high (RowTooHigh()), or a cell cuts a word.
   std::uint16_t cellColumn_ = 0;  // The current cell: its column,
   bool cellFirst_ = false;        // whether the current block is its first,
   std::uint32_t cellHeight_ = 0;  // and how far down its lines reach so far.
   std::uint16_t cellLeft_ = 0;    // Where the current block's lines are, and how wide.
   std::uint16_t cellRoom_ = 0;    //
+  bool cellNarrows_ = false;      // They are narrower than on the page.
   bool rowSeeking_ = false;       // The work was seeking a place when it reached the row,
   bool rowGivenFirst_ = false;    // or, going up, the row is the first block passed;
   std::uint32_t toGive_ = 0;      // and how many of its blocks remain to be passed with no line.

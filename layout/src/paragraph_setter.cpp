@@ -1,6 +1,7 @@
 #include "layout/paragraph_setter.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 #include "core/metrics.h"
@@ -17,12 +18,41 @@ core::Counter wordsCut{"words_cut"};
 core::Counter linesCutShort{"lines_cut_short"};
 
 // A record is where in the text its item begins, with the kind of item in
-// the two bits above.
-constexpr std::uint32_t kKindShift = 30;
+// the three bits above.
+constexpr std::uint32_t kKindShift = 29;
 constexpr std::uint32_t kPlaceMask = (1U << kKindShift) - 1U;
 static_assert(ParagraphSetter::kMaxText <= kPlaceMask);
 
 constexpr std::uint32_t kWidestItem = 0xFFFF;
+
+// The Unicode blocks of the scripts whose lines may end between any two
+// characters, or that are written without spaces between words, so that no
+// character shows where a line may end.
+struct Block {
+  std::uint32_t first = 0;
+  std::uint32_t last = 0;
+};
+constexpr std::array<Block, 12> kBlocksWithoutSpaces = {{
+    {.first = 0x0E00, .last = 0x109F},    // Thai, Lao, Tibetan and Burmese
+    {.first = 0x1100, .last = 0x11FF},    // Korean letters
+    {.first = 0x1780, .last = 0x17FF},    // Khmer
+    {.first = 0x2E80, .last = 0xA4CF},    // Chinese, Japanese, Korean letters, and Yi
+    {.first = 0xA960, .last = 0xA97F},    // More Korean letters
+    {.first = 0xA980, .last = 0xA9FF},    // Javanese, and more Burmese
+    {.first = 0xAA60, .last = 0xAA7F},    // More Burmese
+    {.first = 0xAC00, .last = 0xD7FF},    // Korean syllables
+    {.first = 0xF900, .last = 0xFAFF},    // More Chinese
+    {.first = 0xFE30, .last = 0xFE4F},    // Forms for vertical Chinese and Japanese
+    {.first = 0xFF00, .last = 0xFFEF},    // Full-width and half-width forms
+    {.first = 0x20000, .last = 0x3FFFF},  // More Chinese
+}};
+
+constexpr bool WrittenWithoutSpaces(std::uint32_t character) noexcept {
+  return character >= kBlocksWithoutSpaces.front().first &&
+         std::ranges::any_of(kBlocksWithoutSpaces, [character](const Block& block) {
+           return character >= block.first && character <= block.last;
+         });
+}
 
 constexpr std::uint8_t Byte(char ch) noexcept { return static_cast<std::uint8_t>(ch); }
 
@@ -453,6 +483,7 @@ bool ParagraphSetter::Step() noexcept {
   if (wordCut_) {
     partLast_ = word_[wordSize_ - 1];
     partBeforeLast_ = wordSize_ >= 2 ? word_[wordSize_ - 2] : '\0';
+    partEndsFreely_ = LinesEndFreelyBefore(wordSize_);
   }
   wordGoesOn_ = wordCut_;
   wordSize_ = 0;
@@ -490,6 +521,27 @@ std::uint16_t ParagraphSetter::StyleAt(std::size_t at) const noexcept {
     ++which;
   }
   return styles_[which];
+}
+
+bool ParagraphSetter::CutsWordAt(std::size_t at) const noexcept {
+  // Before the first byte of the rest of a run comes the part before.
+  const bool freelyBefore = at == 0 ? wordGoesOn_ && partEndsFreely_ : LinesEndFreelyBefore(at);
+  return !freelyBefore && !LinesEndFreelyAt(at);
+}
+
+bool ParagraphSetter::LinesEndFreelyAt(std::size_t at) const noexcept {
+  return at < wordSize_ && (IsPictureStyle(StyleAt(at)) ||
+                            WrittenWithoutSpaces(core::CharacterAt({word_.data(), wordSize_}, at).codePoint));
+}
+
+bool ParagraphSetter::LinesEndFreelyBefore(std::size_t at) const noexcept {
+  // A character has four bytes at most.
+  for (std::size_t back = 1; back <= 4 && back <= at; ++back) {
+    if (!core::ContinuesCharacter(word_[at - back])) {
+      return LinesEndFreelyAt(at - back);
+    }
+  }
+  return false;
 }
 
 void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& next, After& after) noexcept {
@@ -891,7 +943,7 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t
       breaker_.AddBreak(lineEnd, hyphenPenalty_);
       break;
     case After::kLastResort:
-      Remember(Kind::kOther, at);
+      Remember(CutsWordAt(at - wordAt_) ? Kind::kCut : Kind::kOther, at);
       breaker_.AddBreak(lineEnd, kLastResortPenalty);
       ++lastResortCuts_;
       wordsCut.Add();
@@ -927,6 +979,7 @@ void ParagraphSetter::OnLine(const Line& line) noexcept {
   text.hyphen = !atEnd && KindOf(line.endItem) == Kind::kHyphen;
   text.last = line.last;
   text.overfull = line.overfull;
+  text.cut = !atEnd && KindOf(line.endItem) == Kind::kCut;
   std::uint32_t spaces = 0;
   for (std::uint32_t item = line.firstItem; item < line.endItem; ++item) {
     spaces += KindOf(item) == Kind::kSpace ? 1U : 0U;

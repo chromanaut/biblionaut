@@ -227,6 +227,12 @@ struct TextLine {
   bool last = false;
   // It is wider than the line allows.
   bool overfull = false;
+  // It ends inside a word, with no hyphen shown, because the word was too wide
+  // for the paragraph's narrowest line and had no better place to end a line
+  // there: the reader sees a word or a number in two pieces. A line that ends
+  // beside a picture, or beside a character of a script whose lines may end
+  // between any two characters, such as Chinese or Thai, cuts no word.
+  bool cut = false;
 };
 
 // Receives a paragraph's lines as the setter emits them.
@@ -297,7 +303,7 @@ class ParagraphSetter final : private LineSink {
   static constexpr std::size_t kMaxStyles = 8;
   // The most text a paragraph may have, in bytes. The setter drops any text
   // after that.
-  static constexpr std::uint32_t kMaxText = (1U << 30U) - 1U;
+  static constexpr std::uint32_t kMaxText = (1U << 29U) - 1U;
   // The cost of ending a line at a place made as a last resort: more than
   // the square of any gap on a line 4,000 wide.
   static constexpr std::uint32_t kLastResortPenalty = 1U << 24U;
@@ -408,7 +414,7 @@ class ParagraphSetter final : private LineSink {
   };
 
   // What kind of item a record is for.
-  enum class Kind : std::uint8_t { kBox = 0, kSpace = 1, kHyphen = 2, kOther = 3 };
+  enum class Kind : std::uint8_t { kBox = 0, kSpace = 1, kHyphen = 2, kOther = 3, kCut = 4 };
 
   // What the setter does when the records have run out, one step per call.
   enum class Room : std::uint8_t { kSettle, kEndLine, kGiveOut };
@@ -459,6 +465,15 @@ class ParagraphSetter final : private LineSink {
   void FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept;
   // The style of byte `at` of the current word.
   std::uint16_t StyleAt(std::size_t at) const noexcept;
+  // Whether a line that ends before byte `at` of the current word cuts a word
+  // (TextLine::cut).
+  bool CutsWordAt(std::size_t at) const noexcept;
+  // Whether the character that begins at byte `at` of the current word, and
+  // whether the one that ends before it, is a picture or belongs to a script
+  // whose lines may end between any two characters: a line that ends on either
+  // side of such a character cuts no word.
+  bool LinesEndFreelyAt(std::size_t at) const noexcept;
+  bool LinesEndFreelyBefore(std::size_t at) const noexcept;
   // Whether there is a record free for one more item, with one to spare. If
   // not, does one step of making room and returns false.
   bool Ready() noexcept;
@@ -524,6 +539,7 @@ class ParagraphSetter final : private LineSink {
   // cut into parts.
   char partLast_ = 0;
   char partBeforeLast_ = 0;
+  bool partEndsFreely_ = false;  // LinesEndFreelyBefore() the end of that part.
   // Where its styles change: the first byte in each, and which style.
   std::array<std::uint8_t, kMaxStyles> styleFrom_{};
   std::array<std::uint16_t, kMaxStyles> styles_{};

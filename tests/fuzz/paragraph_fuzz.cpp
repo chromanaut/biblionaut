@@ -255,12 +255,17 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
     before = line.end;
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
     if (on.empty()) {
-      BN_FUZZ_CHECK(line.width == 0 && line.spaces == 0 && !line.hyphen && line.last,
+      BN_FUZZ_CHECK(line.width == 0 && line.spaces == 0 && !line.hyphen && line.last && !line.cut,
                     "an empty line is said to have something on it, or not to be a last line");
       continue;
     }
     BN_FUZZ_CHECK(!IsBetweenWords(on.front()) && !IsBetweenWords(on.back()), "a line begins or ends with a space");
     BN_FUZZ_CHECK(on.find('\n') == std::string_view::npos, "a line has a line feed on it");
+    // A line that cuts a word has more of the word after it, shows no hyphen,
+    // and does not end what the text ends.
+    BN_FUZZ_CHECK(
+        !line.cut || (!line.hyphen && !line.last && line.end < text.size() && !IsBetweenWords(text[line.end])),
+        "a line that ends outside a word is said to cut one");
 
     // The line's width, added up from its bytes. A run of spaces is one
     // space as wide as all of them together, and no wider than an item can
@@ -510,6 +515,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(!wholeCharacters || !measure.cutInsideACharacter,
                 "the measure was given a piece that begins inside a character");
   CheckLines(lines, text, styles, how, measure);
+  BN_FUZZ_CHECK(forced || std::none_of(lines.begin(), lines.end(), [](const TextLine& line) { return line.cut; }),
+                "a line cuts a word where the setter ended none as a last resort");
   const bool takenWhole = !forced && WordsAreTakenWhole(text, styles);
   std::vector<bool> breaks;
   const std::vector<WordOf> words = WordsOf(text, asked, breaks);
@@ -528,7 +535,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     for (std::size_t i = 0; i < lines.size(); ++i) {
       BN_FUZZ_CHECK(whole[i].begin == lines[i].begin && whole[i].end == lines[i].end &&
                         whole[i].width == lines[i].width && whole[i].hyphen == lines[i].hyphen &&
-                        whole[i].last == lines[i].last,
+                        whole[i].last == lines[i].last && whole[i].cut == lines[i].cut,
                     "a paragraph has other lines when its text is offered at once");
     }
   }

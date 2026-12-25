@@ -44,7 +44,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   The caller that creates a pager passes it a `BlockSetting`, which the pager queries.
   The `BlockSetting` reports:
   - how wide a block's lines may be, how high they are, the space above the block and after it, what a hyphen costs, and where its lines begin;
-  - for a row of a table, the gap between columns, the narrowest a column may be, and how wide a character of its text is;
+  - for a row of a table, the gap between columns, the narrowest a column may be, and how wide a character of the reader's text is;
   - for each run of text, the measure's number for its style and the hyphenator that breaks its words;
   - how high the lines of a block that is a picture are;
   - and how large the block's drop cap is, whether it is letters or a picture.
@@ -138,32 +138,56 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - A table has as many columns as the furthest that any cell of its first row reaches, counting spans.
     A block after the first row records that number, so a page opened anywhere in a table needs nothing from the table's start.
     For the first row itself, the pager reads the heads of the row's own blocks before laying it out, and it remembers the result for four tables.
-    The columns share the page's text width (`BlockMeasures::pageWidth`), less the setting's gap between each two columns, according to what their cells need, whichever cell a row begins with.
+    The columns share the page's text width (`BlockMeasures::pageWidth`), less the setting's gap between each two columns, according to what their cells need.
+    Nothing that a row's own cells say changes the widths, whichever cell the row begins with and whatever its text's size, so the columns stand in the same places in every row of the table that reads in the same direction.
     The pager places a cell further over than the last column in the last column.
   - **What the cells need** comes from the table's columns page ([Segments](segment.md)): each column's longest word and longest block, in characters, which the pager converts to widths by the setting's width of a character (`BlockMeasures::characterWidth`).
+    That width is the same for every block, so a table whose text is smaller than the reader's receives more width for its words than they need, and one whose text is larger receives less.
     A column is at least as wide as its longest word and as the narrowest width the setting allows, and at most as wide as its longest block.
     A column for which the columns page holds nothing needs nothing, and what the page holds for columns past the row's last column counts for the last column.
     The pager counts a word as one and a half times as wide as the same number of average characters, to allow for the capitals and wide letters it may have, so that the setter does not break a name in its column.
     A block's letters even out, so the pager uses the block's width as it is.
     If every column fits at its widest, the pager divides the width left over among the columns in proportion to their widest.
-    Otherwise the pager sets each column to its narrowest, and divides the width left over in proportion to how much wider each column's widest is.
-    The pager makes the columns even if the narrowest widths do not fit, if the chapter has no columns page for the table, if the table has more columns than the columns page has room for (16), or if the setting returns no width for a character.
+    If the narrowest widths fit, the pager sets each column to its narrowest, and divides the width left over in proportion to how much wider each column's widest is.
+    The pager makes the columns even if the chapter has no columns page for the table, if the table has more columns than the columns page has room for (16), or if the setting returns no width for a character.
+  - **Where the narrowest widths do not fit**, the pager gives each column what its longest word needs with little to spare.
+    So a column of long numbers has more of the page than a column of short ones.
+    - At most nine characters of a word count (`kMostWordCharacters`).
+      A number up to 9,999,999 has no more with its separators, and a longer word is nearly always one of letters, which can be broken with a hyphen.
+    - Each of them counts as nine eighths of the setting's width of a character (`kTightCharacterEighths`), because a figure is a little wider than the average letter.
+    - A column may be half as wide as the narrowest width that the setting allows, so a column of one or two figures leaves its room to the others.
+    - If these widths do not fit either, the gap between columns is half as wide.
+    - If they then fit, the pager divides the width left over in proportion to how much wider each column's narrowest width is.
+      Otherwise it makes the widest columns narrower, all of them equally wide, until the columns fit, and the others keep the width that their words need.
+      A short word or number has no place to be broken, and a long word usually has.
+
+    The setting's narrowest width still decides how many columns fit: the pager lays out the row in order if even columns would be narrower than that.
+  - **How the pager reads the columns page.**
     The pager reads the columns page in one step when it first lays out a row of the table, using the table's entry that the segment reader kept when it opened the chapter, and reads nothing for a table that has no entry.
     It remembers what the columns page holds for four tables, and also remembers that a table has none.
-    The pager lays out each block in its cell's columns, with the block's own margins inside them (a cell's padding is among a block's margins, as a book's style sheets specify it) unless the margins leave no room, and with its first line narrower by its indent as before.
-    The pager also applies a margin outside the table, such as that of a quotation around it, inside each cell.
-    Two functions of `layout/table_columns.h` do this arithmetic: `ShareColumns()` shares the width among a row's columns, and `PlaceCell()` places a block's lines in its cell.
+  - **A block's own margins are inside its cell.**
+    They are the sum of the cell's padding and of every margin around the table, such as that of a quotation, and the block's record does not show how much each contributes.
+    - On a side of the cell where the row has another column, the pager counts at most two of the setting's gaps of the margin (`kMostMarginBetweenColumns`), which in both settings is the reader's text size.
+      So the row has a margin around the table once, at each of its two ends, and not once for each of its cells.
+    - The margins never make the text narrower than the least width of the cell's columns, so they do not cause the setter to break a column's longest word.
+      Where the margins need more than the columns have beyond that, they share what there is, in proportion.
+      Where the columns' narrowest widths do not fit, a column that is narrower than its own leaves no room for margins, and its text has the whole cell.
+      The least width of a column for which the pager has no needs is the narrowest the setting allows.
+    - The block's first line is narrower than the rest by its indent, as before.
+  - Two functions of `layout/table_columns.h` do this arithmetic: `ShareColumns()` shares the width among a row's columns, and `PlaceCell()` places a block's lines in its cell.
     The blocks of a cell stand one below another in it, with the space between two of them above the second, and no space above the cell's first block.
     The pager drops no capital in such a row.
   - To the page chooser, the row is one line, as high as its highest cell, with the space above the row's first block and the keep and page-start flags of the row's first line.
     A page breaks between rows, never inside one.
     A page's records hold every line of every cell of its rows, in the blocks' order.
     Each record states where its block's lines begin in its cell and how wide they may be (`ChapterLine::left`, `room`, in the measure's unit), its `top` is where it stands on the page, and the pager marks each record except the row's first `kLineSameRow`.
-  - The pager lays out a row in order, one block below another as with any other blocks, in five cases: where its columns would be narrower than the setting allows, where a table is inside one of its cells, where the row is higher than the page, where it has more lines than a page has records, or where one of its cells holds a picture wider than the cell.
+  - The pager lays out a row in order, one block below another as with any other blocks, in six cases: where its columns would be narrower than the setting allows, where a table is inside one of its cells, where the row is higher than the page, where it has more lines than a page has records, where one of its cells holds a picture wider than the cell, or where one of its cells is too narrow for a word.
     Only the row itself, together with what its blocks record about the table's first row, decides which way it is laid out, so every way of reaching a page agrees.
     The pager remembers a row laid out in order as such, and it remembers four rows.
     A row's highest cell and its count of lines only grow as the pager lays out more of the row.
     So the pager finds that a row is higher than the page, or has more lines than a page has records for, at the line that makes it so, and stops laying the row out side by side there, however much of the row is left.
+    It finds a cell too narrow for a word at the first line that cuts a word (`TextLine::cut`, [The paragraph setter](paragraph-setter.md)), if the block's lines are wider on the page than in the cell, and stops there too.
+    So the reader never sees a number in two pieces in a table's cell when the page is wide enough for it, and the rows around that one stay side by side.
     It finds a picture wider than its cell where it sizes the picture: in a block that is a picture, or among the words on a line of its own.
     The setting measures the picture once at page width and compares its width at the final line height, rounded to whole pixels, with the room in its cell (`DeclaredPicture::cellRoom`).
     The pager stops laying out the row side by side if the picture would be wider.
@@ -294,14 +318,15 @@ The tests of `layout/capital_gatherer.h` check the gatherer without a pager: a b
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.
 The unit tests find the rows by those marks over the whole chapter, and each table's columns by its first row.
 They work out where each cell of a row laid out side by side goes, and take the lines of the cell's blocks, as wide as the cell, from the second implementation.
-They make each such row one line as high as its highest cell, and lay out a row in order in the five cases listed above.
-The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, rows higher than the page, and pictures wider than their cells) in this way.
+They make each such row one line as high as its highest cell, and lay out a row in order in the six cases listed above.
+The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, rows higher than the page, and pictures and words wider than their cells) in this way.
 The tests compare every block's lines, every page going down, the page above each of those and above eighty places inside and outside rows, and the page about 120 places together with the page going down from each.
 Other tests check the pager on:
 - a row's cells placed side by side, and from the right in a row that reads from the right;
 - a cell further over than the first row's columns;
 - a page that breaks only between rows;
-- a row laid out in order for each of the five reasons;
+- a row laid out in order for each of the six reasons;
+- a word one letter too wide for its cell, whose row the pager lays out in order from whichever block it reaches the row, and three that leave their rows side by side: a word that just fits, Chinese text, and a word too wide for the page in a cell as wide as the page;
 - a picture that fits its cell, which stays side by side and as high as on the page, and one wider than its cell, among the words or as a block that is a picture, whose row the pager lays out in order;
 - such a picture that goes to the next page together with its caption in either order;
 - a cell that does not record where its row begins;
@@ -310,10 +335,18 @@ Other tests check the pager on:
 - a row of sixty blocks started again in order with no lookup in the index;
 - and a row of two hundred blocks, reached going down, going up and at a place inside it, laid out side by side only until it is higher than the page.
 
-The tests check how the pager shares out the columns of three tables against shares worked out by hand: one with a column at its narrowest and the other column taking what is left over, one with both columns fitting at their widest, and one with a word wider than the page, which leaves the columns even.
+The tests check how the pager shares out the columns of three tables against shares worked out by hand: one with a column at its narrowest and the other column taking what is left over, one with both columns fitting at their widest, and one with a word whose narrowest width is more than the page has.
 With a setting that returns no width for a character, the pager shares the columns evenly.
 The tests of `layout/table_columns.h` check the same shares directly, and also what the columns page holds past the row's last column, a column it holds nothing for, more columns than it has room for, and columns that are too narrow.
-They check where a cell goes in a row that reads from the right, where a cell further over than the last column or with a span past the row's end goes, and where a block's margins and indent go in its cell.
+Where the narrowest widths do not fit, they check columns whose words fit, columns whose words fit only with half the gap, and columns whose words do not fit even then.
+They check where a cell goes in a row that reads from the right, and where a cell further over than the last column or with a span past the row's end goes.
+For a block's margins and indent, they check:
+- margins that fit in the cell beside the longest word;
+- margins that need part of the word's width, all of it or more than the cell, in a column that has its narrowest width and in columns that are narrower than their words;
+- a margin around the table, counted at the row's two ends, in a row that reads from the left and in one that reads from the right;
+- and a cell that spans columns.
+
+A test of the pager lays out a table in a quotation, and checks that a number that its column has room for stays on one line.
 
 The fuzz target (`fuzz_chapter_pager`, [Fuzzing](fuzzing.md)) either writes a chapter from the input and makes the same comparison, with as little memory for the pager as the input specifies, or reads the input's bytes as a segment.
 In the second case every piece of work has to end in a status, and every page returned has to be lines that follow one another down the page, where the lines of a row laid out side by side count as one.

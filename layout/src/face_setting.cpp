@@ -68,6 +68,7 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
   choices_.kind = family_.kind;
   choices_.pageWidth = std::min<std::uint16_t>(choices_.pageWidth, FaceMeasure::kMostPixels);
   itemIn_ = 0;
+  characterWidth_ = 0;
   Forget();
 
   stepCount_ = family.kind == FaceRole::kSerif || family.kind == FaceRole::kSans ? catalog_.Sizes(family, steps_) : 0;
@@ -303,7 +304,7 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
       static_cast<std::uint16_t>(std::min<std::int64_t>(std::int64_t{size_} * 2, 1000) * FaceMeasure::kUnitsToAPixel);
   measures.pageWidth = static_cast<std::uint16_t>(choices_.pageWidth * FaceMeasure::kUnitsToAPixel);
   if ((said.has & epub::kBlockTable) != 0) {
-    measures.characterWidth = CharacterWidth(said);
+    measures.characterWidth = CharacterWidth();
   }
 
   measures.lineHeight = LineHeightOf(said);
@@ -456,24 +457,29 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
   measures.style = Take(number);
 }
 
-std::uint16_t FaceSetting::CharacterWidth(const epub::BlockStyle& said) const noexcept {
-  // The average advance of the letters most used in English, in the block's
-  // face; half the step where the face has none of them.
+std::uint16_t FaceSetting::CharacterWidth() noexcept {
+  if (characterWidth_ != 0) {
+    return characterWidth_;
+  }
+  // The average advance of the letters most used in English, in the face of a
+  // book's unstyled text; half the reader's size where the face has none of
+  // them, or where the image cannot hold it.
   constexpr std::string_view kLetters = "etaoinshrdlu";
-  const std::uint16_t step = StepFor(said.size, 1000);
-  const draw::Face face = catalog_.Find({family_, 0}, step);
+  draw::Face face = catalog_.Find({family_, 0}, size_);
+  const bool held = face.Valid() && image_.Hold(face);
   std::uint32_t advances = 0;
   std::uint32_t found = 0;
   draw::Glyph glyph;
   for (const char letter : kLetters) {
-    if (face.Valid() && face.Find(static_cast<std::uint8_t>(letter), glyph) && glyph.index != 0) {
+    if (held && face.Find(static_cast<std::uint8_t>(letter), glyph) && glyph.index != 0) {
       advances += glyph.advance;
       ++found;
     }
   }
   const std::uint32_t width =
-      found != 0 ? (advances + (found / 2)) / found : (std::uint32_t{step} * FaceMeasure::kUnitsToAPixel) / 2U;
-  return static_cast<std::uint16_t>(std::clamp<std::uint32_t>(width, 1, 65535));
+      found != 0 ? (advances + (found / 2)) / found : (std::uint32_t{size_} * FaceMeasure::kUnitsToAPixel) / 2U;
+  characterWidth_ = static_cast<std::uint16_t>(std::clamp<std::uint32_t>(width, 1, 65535));
+  return characterWidth_;
 }
 
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {

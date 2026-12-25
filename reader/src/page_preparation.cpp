@@ -63,8 +63,8 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
       if (display.Busy()) {
         return true;
       }
-      // Not for a page that the cadence shows with a half refresh, which writes
-      // both planes whatever they held before.
+      // The panel declines the page where it could not show it correctly by a
+      // fast refresh (core::Display::Prepare()).
       ahead_.written = panel.Prepare();
       drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
       return true;

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -152,6 +153,16 @@ class PlanePanelTest : public ::testing::Test {
       }
     }
     return ::testing::AssertionSuccess();
+  }
+
+  // Counts the strips written into `plane` from call `from` onward, before the
+  // next refresh.
+  std::size_t WrittenBeforeARefresh(DisplayPlane plane, std::size_t from) const {
+    std::size_t count = 0;
+    for (std::size_t i = from; i < fake.calls.size() && fake.calls[i].op != Op::kRefresh; ++i) {
+      count += fake.calls[i].op == Op::kWrite && fake.calls[i].plane == plane ? 1 : 0;
+    }
+    return count;
   }
 
   std::size_t Refreshes(core::RefreshMode mode) const {
@@ -313,6 +324,30 @@ TEST_F(PlanePanelTest, QueuedTurnUsesTheShownPlaneWithoutSwitchingOffOrRereading
   EXPECT_FALSE(panel.WaitingForTurn());
   EXPECT_FALSE(fake.powered);
   EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, QueuedTurnShownByAHalfRefreshIsWrittenIntoTheNewImagePlaneAlone) {
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    SCOPED_TRACE(int{std::to_underlying(keeping)});
+    Picture first(2, Squares);
+    Picture next(4, Bands);
+    ASSERT_NO_FATAL_FAILURE(QueueTurn(first, next, keeping));
+    // The voltages are up from the fast refresh, and go off after this one.
+    const std::size_t from = fake.calls.size();
+    ASSERT_TRUE(panel.Show(first, core::RefreshMode::kHalf, 0));
+    RunOut();
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kNew, from), 3U);
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kOld, from), 0U);
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+    EXPECT_FALSE(fake.powered);
+    EXPECT_TRUE(Shows(Squares, 2));
+
+    // The next picture follows with a fast refresh.
+    ASSERT_TRUE(panel.Show(next, core::RefreshMode::kFast, 0));
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+    EXPECT_TRUE(Shows(Bands, 4));
+  }
 }
 
 TEST_F(PlanePanelTest, ExpiredTurnReleasesPowerAndFallsBackToAHalfRefresh) {
@@ -810,24 +845,235 @@ TEST_F(PlanePanelTest, ShowsTheGraysThatAPictureHadInTheStripsWrittenAheadOfItsS
   EXPECT_TRUE(Shows(topGrays, 4));
 }
 
-TEST_F(PlanePanelTest, WritesAPictureItIsWritingAheadAgainInFullWhenItIsShownByAHalfRefresh) {
-  fake.keeping = PlaneKeeping::kCopying;
-  ASSERT_TRUE(panel.Start());
-  Picture squares(2, Squares);
-  Picture stripes(2, Stripes);
-  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
-  RunOut();
-  ASSERT_TRUE(panel.Prepare(stripes));
-  panel.Tick(clock.now);
-  ASSERT_EQ(stripes.asked, 1);
-  // A half refresh needs the picture in both planes, so the panel stops
-  // writing it ahead and writes it from its first strip.
-  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kHalf, 0));
-  RunOut();
-  EXPECT_EQ(stripes.order, (std::vector<std::size_t>{0, 0, 1, 2}));
-  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
-  EXPECT_EQ(Refreshes(core::RefreshMode::kHalf), 2U);
-  EXPECT_TRUE(Shows(Stripes, 2));
+TEST_F(PlanePanelTest, StartsTheHalfRefreshOfAPictureWrittenAheadAtOnce) {
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    SCOPED_TRACE(int{std::to_underlying(keeping)});
+    fake.keeping = keeping;
+    ASSERT_TRUE(panel.Start());
+    Picture squares(2, Squares);
+    Picture stripes(2, Stripes);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+    RunOut();
+    ASSERT_TRUE(panel.Prepare(stripes));
+    RunOut();
+    ASSERT_EQ(stripes.asked, 3);
+
+    const std::size_t from = fake.calls.size();
+    ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kHalf, 0));
+    ASSERT_EQ(fake.calls.size(), from + 1);
+    EXPECT_EQ(fake.calls[from].op, Op::kRefresh);
+    EXPECT_EQ(fake.calls[from].mode, core::RefreshMode::kHalf);
+    EXPECT_EQ(stripes.refreshes, 1);
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+    EXPECT_EQ(panel.LastShow().writeUs, 0U);
+    EXPECT_TRUE(Shows(Stripes, 2));
+
+    // The next picture follows with a fast refresh.
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+    EXPECT_TRUE(Shows(Squares, 2));
+  }
+}
+
+TEST_F(PlanePanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShownByAHalfRefresh) {
+  UseLevels(4);
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    SCOPED_TRACE(int{std::to_underlying(keeping)});
+    fake.keeping = keeping;
+    ASSERT_TRUE(panel.Start());
+    Picture squares(2, Squares);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+    RunOut();
+    // Grays in the first strip only, which the panel writes ahead.
+    const auto topGrays = [](std::size_t x, std::size_t y) { return y < 16 ? Bands(x, y) : 3 * Squares(x, y); };
+    Picture picture(4, topGrays);
+    const std::size_t from = fake.calls.size();
+    ASSERT_TRUE(panel.Prepare(picture));
+    panel.Tick(clock.now);
+    ASSERT_EQ(picture.asked, 1);
+
+    // The panel writes the other two strips, into the new-image plane alone,
+    // and refreshes. The gray pass shows the grays of the first strip.
+    ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kHalf, 0));
+    StepWhile([&picture] { return picture.refreshes == 0; });
+    EXPECT_EQ(picture.order, (std::vector<std::size_t>{0, 1, 2}));
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kNew, from), 3U);
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kOld, from), 0U);
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+    EXPECT_TRUE(panel.LastShow().grays);
+    EXPECT_TRUE(Shows(topGrays, 4));
+  }
+}
+
+TEST_F(PlanePanelTest, WritesTheOldImagePlaneBeforeARefreshOnlyIfAPanelThatSwapsIsToKeepItsVoltagesUp) {
+  constexpr std::uint64_t kRestUs = 1'000'000;
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    for (const core::RefreshMode mode :
+         {core::RefreshMode::kFull, core::RefreshMode::kHalf, core::RefreshMode::kFast}) {
+      for (const std::uint64_t restUs : {std::uint64_t{0}, kRestUs}) {
+        SCOPED_TRACE(::testing::Message() << "keeping " << int{std::to_underlying(keeping)} << ", mode "
+                                          << int{std::to_underlying(mode)} << ", rest " << restUs);
+        fake.keeping = keeping;
+        ASSERT_TRUE(panel.Start());
+        Picture squares(2, Squares);
+        Picture stripes(2, Stripes);
+        ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+        RunOut();
+        const std::size_t from = fake.calls.size();
+        ASSERT_TRUE(panel.Show(stripes, mode, restUs));
+        StepWhile([this] { return panel.Busy(); });
+        const bool both = keeping == PlaneKeeping::kSwapping && mode != core::RefreshMode::kFast && restUs != 0;
+        EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kNew, from), 3U);
+        EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kOld, from), both ? 3U : 0U);
+        EXPECT_EQ(fake.powered, restUs != 0);
+        EXPECT_TRUE(Shows(Stripes, 2));
+
+        // A fast refresh can follow, while the voltages are up or once they
+        // are off.
+        ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+        RunOut();
+        EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+        EXPECT_TRUE(Shows(Squares, 2));
+      }
+    }
+  }
+}
+
+TEST_F(PlanePanelTest, WritesAPictureWrittenAheadAgainIfItMustBeInBothPlanes) {
+  // Before the picture is shown, the panel has written one of its three
+  // strips ahead, or all of them.
+  for (const int strips : {1, 3}) {
+    SCOPED_TRACE(strips);
+    fake.keeping = PlaneKeeping::kSwapping;
+    ASSERT_TRUE(panel.Start());
+    Picture squares(2, Squares);
+    Picture stripes(2, Stripes);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+    RunOut();
+    ASSERT_TRUE(panel.Prepare(stripes));
+    StepWhile([&stripes, strips] { return stripes.asked < strips; });
+    ASSERT_EQ(stripes.asked, strips);
+
+    // A half refresh that keeps the voltages up needs the picture in both
+    // planes for the fast refresh that may follow.
+    const std::size_t from = fake.calls.size();
+    ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kHalf, 1'000'000));
+    StepWhile([this] { return panel.Busy(); });
+    EXPECT_EQ(stripes.asked, strips + 3);
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kNew, from), 3U);
+    EXPECT_EQ(WrittenBeforeARefresh(DisplayPlane::kOld, from), 3U);
+    EXPECT_TRUE(Shows(Stripes, 2));
+    ASSERT_TRUE(fake.powered);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+    EXPECT_TRUE(Shows(Squares, 2));
+  }
+}
+
+TEST_F(PlanePanelTest, CanMakeAFastRefreshAfterAPictureThatItGaveUpBeforeAHalfRefresh) {
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    SCOPED_TRACE(int{std::to_underlying(keeping)});
+    fake.keeping = keeping;
+    ASSERT_TRUE(panel.Start());
+    Picture squares(2, Squares);
+    Picture stripes(2, Stripes);
+    Picture white(2, [](std::size_t, std::size_t) { return 1U; });
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+    RunOut();
+    ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kHalf, 0));
+    panel.Tick(clock.now);
+    ASSERT_EQ(stripes.asked, 1);
+    ASSERT_TRUE(panel.Abandon());
+    ASSERT_TRUE(panel.LastShow().givenUp);
+
+    // The strip written went into the new-image plane, and the old-image
+    // plane still holds what the panel shows.
+    ASSERT_TRUE(panel.Show(white, core::RefreshMode::kFast, 0));
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+    EXPECT_TRUE(Shows([](std::size_t, std::size_t) { return 1U; }, 2));
+  }
+}
+
+TEST_F(PlanePanelTest, ShowsEachPictureWhateverItWasDoingBefore) {
+  // Random requests: pictures written ahead, whole or in part, shown by each
+  // refresh with the voltages kept up or not, hurried and abandoned. Once the
+  // panel has shown a picture, every pixel is right, and both planes hold what
+  // the panel believes they hold.
+  UseLevels(4);
+  panel.CheckPlanes();
+  const auto inverted = [](std::size_t x, std::size_t y) { return 3 - Bands(x, y); };
+  const auto down = [](std::size_t, std::size_t y) { return static_cast<std::uint32_t>(y / 10); };
+  const std::array<std::pair<std::uint32_t, Picture::Level>, 5> kinds{
+      {{2, Squares}, {2, Stripes}, {4, Bands}, {4, inverted}, {4, down}}};
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same requests every run, so that a failure can be found again.
+  std::mt19937 random(20);
+  const auto draw = [&random](std::size_t below) { return static_cast<std::size_t>(random()) % below; };
+  std::array<std::size_t, 3> shownBy{};
+  std::size_t startedAtOnce = 0;
+  for (const PlaneKeeping keeping : {PlaneKeeping::kSwapping, PlaneKeeping::kCopying}) {
+    fake.keeping = keeping;
+    ASSERT_TRUE(panel.Start());
+    for (int round = 0; round < 600; ++round) {
+      SCOPED_TRACE(::testing::Message() << "keeping " << int{std::to_underlying(keeping)} << ", round " << round);
+      const auto& [levels, level] = kinds.at(draw(kinds.size()));
+      Picture picture(levels, level);
+      const bool ahead = draw(3) != 0;
+      if (ahead && panel.Prepare(picture)) {
+        const auto strips = static_cast<int>(draw(4));
+        StepWhile([this, &picture, strips] { return panel.Busy() && picture.asked < strips; });
+      }
+      const auto mode = static_cast<core::RefreshMode>(draw(3));
+      const std::uint64_t restUs = draw(2) == 0 ? 0 : 500'000;
+      const std::size_t refreshes = fake.Count(Op::kRefresh);
+      ASSERT_TRUE(panel.Show(picture, mode, restUs));
+      startedAtOnce += fake.Count(Op::kRefresh) - refreshes;
+      const std::size_t steps = draw(12);
+      for (std::size_t step = 0; step < steps; ++step) {
+        panel.Tick(clock.now);
+        fake.busy = false;
+      }
+      const std::size_t then = draw(8);
+      if (then == 0) {
+        panel.Hurry();
+      } else if (then == 1) {
+        panel.Abandon();
+      } else if (then == 2) {
+        panel.HurryForTurn();
+      }
+      // Until the panel is at rest, or has released the picture as well.
+      const bool toRest = draw(2) == 0;
+      StepWhile([this] { return panel.Busy(); });
+      if (toRest) {
+        RunOut(100'000);
+        panel.Tick(clock.now + 1'000'000);
+      }
+      ASSERT_FALSE(panel.Failed());
+      if (!panel.LastShow().givenUp) {
+        ++shownBy.at(std::to_underlying(panel.LastShow().mode));
+        const bool black = panel.LastShow().graysLeftOut;
+        const auto wanted = [&level, black, top = levels - 1](std::size_t x, std::size_t y) {
+          const std::uint32_t is = level(x, y);
+          return black && is != top ? 0U : is;
+        };
+        ASSERT_TRUE(Shows(wanted, levels));
+      }
+      ASSERT_EQ(panel.PlanesUnexpected(), 0U);
+      // The picture goes away, so the panel must not ask it for anything more.
+      panel.Abandon();
+      StepWhile([this] { return panel.Busy(); });
+    }
+  }
+  EXPECT_EQ(fake.refused, 0);
+  EXPECT_GT(panel.PlanesChecked(), 100U);
+  EXPECT_GT(startedAtOnce, 50U);
+  for (const std::size_t shown : shownBy) {
+    EXPECT_GT(shown, 50U);
+  }
 }
 
 TEST_F(PlanePanelTest, GivesAPictureWrittenAheadAGrayPassOnlyIfItHasGrays) {

@@ -260,13 +260,13 @@ namespace bn::reader {
 // shown. Once the panel has released that page, and the page after is laid out,
 // the viewer draws that page ahead too, in the same turns, into the list that
 // the page shown no longer needs. It places the page's glyphs
-// (reader/page_drawer.h) and makes its pictures. Where the next page turned
-// would be shown with a fast refresh, the panel also writes the page before
-// showing it (GlyphPanel::Prepare()). Down then only has to start the refresh,
-// or to continue from where the work on the page after stopped. Any other
-// request discards what was laid out or drawn ahead, and so does anything that
-// changes how pages are laid out: the viewer draws into the list again, and the
-// panel writes the page that the viewer then shows as it writes any other.
+// (reader/page_drawer.h) and makes its pictures. The panel then writes the page
+// before showing it (GlyphPanel::Prepare()). Down then only has to start the
+// refresh, or to continue from where the work on the page after stopped. Any
+// other request discards what was laid out or drawn ahead, and so does anything
+// that changes how pages are laid out: the viewer draws into the list again,
+// and the panel writes the page that the viewer then shows as it writes any
+// other.
 //
 // The footer uses the section that supplies the title. SectionPages
 // combines document counts and trims them at the entries of the contents.

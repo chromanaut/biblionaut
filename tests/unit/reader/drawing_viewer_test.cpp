@@ -286,21 +286,19 @@ TEST(DrawingViewer, SortsOnlyTheFirstMatchingFilesUpToTheLimit) {
   EXPECT_NE(fixture.Lines().back().find("1001.svg, ok"), std::string::npos);
 }
 
-TEST(DrawingViewer, WritesEachBandToBothPlanes) {
+TEST(DrawingViewer, WritesEachBandToTheNewImagePlaneAlone) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
   fixture.Start();
   fixture.Settle();
-  // Two bands, of 16 rows and 8, each written to the new-image plane and to the
-  // old one for the refresh.
+  // Two bands, of 16 rows and 8, each written to the new-image plane for the
+  // refresh. After it, the panel writes the old-image plane.
   std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> writes;
   for (const FakeDisplay::Call& call : Writes(fixture.display)) {
     writes.emplace_back(call.plane, call.firstRow);
   }
   const std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> expected = {{bn::hw::DisplayPlane::kNew, 0},
-                                                                                {bn::hw::DisplayPlane::kOld, 0},
-                                                                                {bn::hw::DisplayPlane::kNew, 16},
-                                                                                {bn::hw::DisplayPlane::kOld, 16}};
+                                                                                {bn::hw::DisplayPlane::kNew, 16}};
   EXPECT_EQ(writes, expected);
   EXPECT_EQ(fixture.display.memory[0], fixture.display.memory[1]);
   for (std::size_t y = 0; y < 24; ++y) {
@@ -1010,24 +1008,24 @@ TEST(DrawingViewer, PassesThePanelNoBandBeforeDrawingIt) {
   Fixture fixture;
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
   fixture.Start();
-  for (int turn = 0; turn < 1000 && Writes(fixture.display).size() < 2; ++turn) {
+  for (int turn = 0; turn < 1000 && Writes(fixture.display).empty(); ++turn) {
     fixture.viewer->Tick();
   }
-  ASSERT_EQ(Writes(fixture.display).size(), 2U) << "the first band, to both planes";
+  ASSERT_EQ(Writes(fixture.display).size(), 1U) << "the first band";
   for (int turn = 0; turn < 10; ++turn) {
     fixture.planes.Tick(fixture.clock.now + 100'000);
   }
-  EXPECT_EQ(Writes(fixture.display).size(), 2U);
+  EXPECT_EQ(Writes(fixture.display).size(), 1U);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 0U);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_EQ(Writes(fixture.display).size(), 4U);
+  EXPECT_EQ(Writes(fixture.display).size(), 2U);
 }
 
-TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
+TEST(DrawingViewer, WritesAPictureEightRowsAtATime) {
   // A panel of 400 rows, black down to the middle and white below: the viewer
   // reads the picture once and writes it as it comes, in strips of eight rows,
-  // each to both planes, every row once.
+  // every row once, to the new-image plane.
   Fixture fixture;
   fixture.display.Resize({.width = 40, .height = 400});
   fixture.storage.Put("/drawings/p.png", GrayPng(4, 40, [](auto, std::uint32_t y) { return y < 20 ? 0 : 255; }));
@@ -1044,10 +1042,10 @@ TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
   }
   // Each strip is whole rows of the panel, written as rows.
   const std::vector<FakeDisplay::Call> writes = Writes(fixture.display);
-  ASSERT_EQ(writes.size(), 100U);
+  ASSERT_EQ(writes.size(), 50U);
   for (std::size_t at = 0; at < writes.size(); ++at) {
-    EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::hw::DisplayPlane::kNew : bn::hw::DisplayPlane::kOld);
-    EXPECT_EQ(writes[at].firstRow, (at / 2) * 8);
+    EXPECT_EQ(writes[at].plane, bn::hw::DisplayPlane::kNew);
+    EXPECT_EQ(writes[at].firstRow, at * 8);
     EXPECT_EQ(writes[at].rowCount, 8U);
   }
 }
@@ -1055,7 +1053,8 @@ TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
 TEST(DrawingViewer, WritesAPictureToARotatedPanelOneColumnAByteWideAtATime) {
   // On a panel turned a quarter, eight of the page's rows are a column of the
   // panel one byte wide and the panel's height. The viewer writes them as they
-  // come, each to both planes, every column once, and keeps none of the panel.
+  // come, every column once, to the new-image plane, and keeps none of the
+  // panel.
   for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
     Fixture fixture;
     fixture.display.turn = turn;
@@ -1065,18 +1064,18 @@ TEST(DrawingViewer, WritesAPictureToARotatedPanelOneColumnAByteWideAtATime) {
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 1U);
     const std::vector<FakeDisplay::Call> writes = Writes(fixture.display);
-    ASSERT_EQ(writes.size(), 20U);
+    ASSERT_EQ(writes.size(), 10U);
     std::vector<int> columns(10, 0);
-    for (std::size_t at = 0; at < writes.size(); ++at) {
-      const bn::hw::DisplayWindow& window = writes[at].window;
-      EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::hw::DisplayPlane::kNew : bn::hw::DisplayPlane::kOld);
+    for (const FakeDisplay::Call& write : writes) {
+      const bn::hw::DisplayWindow& window = write.window;
+      EXPECT_EQ(write.plane, bn::hw::DisplayPlane::kNew);
       EXPECT_EQ(window.firstRow, 0U);
       EXPECT_EQ(window.rows, 24U);
       EXPECT_EQ(window.bytes, 1U);
       ASSERT_LT(window.firstByte, 10U);
       ++columns[window.firstByte];
     }
-    EXPECT_EQ(columns, std::vector<int>(10, 2));
+    EXPECT_EQ(columns, std::vector<int>(10, 1));
     // The page's top, black, is the panel's left turned clockwise, and its
     // right turned anticlockwise.
     const bool clockwise = turn == bn::core::PanelTurn::kClockwise;

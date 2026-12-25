@@ -26,11 +26,15 @@ namespace bn::hw {
 //    a requested fast one; a half refresh drives every pixel by the
 //    new-image plane alone.
 //  - The panel writes a picture in black and white, with every pixel that
-//    is not white as black, into the new-image plane, and for a half or full
-//    refresh into the old-image plane too. On a panel that shows four
-//    levels, the panel then writes a picture that has grays a second time,
-//    as the marks of its grays, and the gray pass shows them
-//    (PlaneController::StartGrayRefresh()).
+//    is not white as black, into the new-image plane, which is all that a
+//    refresh of it needs. It writes the picture into the old-image plane too
+//    in one case: before a half or full refresh that keeps the drive
+//    voltages up, on a panel that swaps its planes. Such a refresh leaves the
+//    old-image plane as it was, and a fast refresh may follow before the
+//    voltages go off.
+//  - On a panel that shows four levels, the panel then writes a picture that
+//    has grays a second time, as the marks of its grays, and the gray pass
+//    shows them (PlaneController::StartGrayRefresh()).
 //  - Once the picture is shown and the drive voltages are switched off, if
 //    the old-image plane may not hold the picture in black and white, the
 //    panel writes the picture into it once more, so that it can show the
@@ -42,11 +46,11 @@ namespace bn::hw {
 //    alone; with a half or full refresh among them, reading the planes back
 //    found them elsewhere. So this class treats what either plane holds as
 //    not known, and writes a picture written ahead again.
-//  - A picture written ahead (Prepare()) goes into the new-image plane alone,
-//    which is all that a fast refresh of it needs. A Show() of it by a fast
-//    refresh while the panel is still writing it continues the writing from
-//    the strip it had reached. A half or full refresh needs the picture in
-//    both planes, so the panel then writes it again in full.
+//  - A picture written ahead (Prepare()) goes into the new-image plane alone.
+//    A Show() of it while the panel is still writing it continues the writing
+//    from the strip it had reached, by any refresh. In the one case above, in
+//    which the picture must go into both planes, the panel writes it again in
+//    full instead, whether or not it had finished writing it ahead.
 //
 // The panel converts a picture's pixels, at any of its levels, into the
 // planes' bits through a lookup table for each byte, kChunkBytes of each
@@ -167,6 +171,9 @@ class PlanePanel final : public core::Display {
   std::size_t OldIs() const noexcept { return newIs_ ^ 1U; }
   // Whether the old-image plane holds what the panel shows.
   bool FastRight() const noexcept { return shown_ >= kBlank && memory_.at(OldIs()) == shown_; }
+  // Whether the picture being shown must be in both planes before its
+  // refresh, rather than in the new-image plane alone.
+  bool NeedsBothPlanes() const noexcept;
   // Starts a pass of `picture`'s strips.
   void BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, bool toOld) noexcept;
   // Whether the pass's next strip can be written now: the picture has it

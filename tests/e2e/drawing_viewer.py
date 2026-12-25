@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests'
 
 import gif_tool  # noqa: E402  (found through the path set just above)
 import jpeg_tool  # noqa: E402
-from support import Failure, expect, log_lines, run, run_application  # noqa: E402
+from support import Failure, expect, log_lines, run, run_application, without_battery  # noqa: E402
 
 
 # The X4's panel, in its own orientation, and the page in its reading
@@ -269,7 +269,7 @@ def viewer_lines(bn_trace: str, capture: Path, kind: str = "what") -> list[str]:
     def kind_of(line: str) -> str:
         return "timed" if " timed: " in line else "cache" if " cache: " in line else "what"
 
-    return [line for line in log_lines(bn_trace, capture) if kind_of(line) == kind]
+    return [line for line in without_battery(log_lines(bn_trace, capture)) if kind_of(line) == kind]
 
 
 def main() -> int:

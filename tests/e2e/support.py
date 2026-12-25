@@ -67,6 +67,12 @@ def log_lines(trace_tool: str | Path, capture: Path, start: str = "") -> list[st
     return [match.group(1) for match in matches if match and match.group(1).startswith(start)]
 
 
+def without_battery(lines: list[str]) -> list[str]:
+    """The log lines but for those of the battery's level, which the application logs itself in every run, beside what
+    a check or a viewer logs."""
+    return [line for line in lines if not line.startswith("battery: ")]
+
+
 def run_check(app: str | Path, trace_tool: str | Path, capture: Path, last: str, seconds: int = 600,
               **settings: object) -> list[str]:
     """Runs a device check in the desktop application, and returns the lines it logged.
@@ -94,4 +100,4 @@ def run_check(app: str | Path, trace_tool: str | Path, capture: Path, last: str,
         errors = application.communicate()[1]
     expect(finished, f"the check had not logged its last line, {last!r}, after {time.monotonic() - began:.0f} s; the "
            f"application exited with {application.returncode} and printed {errors[-400:]!r}")
-    return log_lines(trace_tool, capture)
+    return without_battery(log_lines(trace_tool, capture))

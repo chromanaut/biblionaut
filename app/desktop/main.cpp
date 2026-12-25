@@ -82,8 +82,8 @@ void PrintUsage(const char* program) {
                "off for pages without the book's title above and the chapter's below.\n"
                "BN_BOOK_SLEEP_MS sets how long after the last press the device goes to\n"
                "sleep by itself when BN_ON_BATTERY is set (600000; 0 for never).\n"
-               "The line above shows the battery's charge when BN_ON_BATTERY and\n"
-               "BN_BATTERY_MA are set (below): 86%% at the default 4000 mV.\n"
+               "The line above shows the battery's charge when BN_ON_BATTERY is set\n"
+               "(below): 86%% at the default 4000 mV.\n"
                "Set BN_POWER_CHECK to awake, light or clock to record in that folder what\n"
                "uses the battery (BN_BATTERY_MV sets the battery's voltage in millivolts,\n"
                "BN_ON_BATTERY simulates running on the battery, and BN_BATTERY_MA gives\n"
@@ -94,7 +94,9 @@ void PrintUsage(const char* program) {
                "(60000), BN_POWER_CHECK_STOP_MV the voltage below which it switches the\n"
                "device off (3400), BN_POWER_CHECK_TURN_MS how often it turns a page in\n"
                "every other phase (0, never), and BN_POWER_CHECK_PHASE_MS how long each\n"
-               "phase lasts (900000).\n",
+               "phase lasts (900000). BN_POWER_CHECK_BUSY_LINES has it alternate, on the\n"
+               "battery, that many lines for which a device keeps its processor busy (0,\n"
+               "never) with BN_POWER_CHECK_IDLE_LINES lines for which it does not (5).\n",
                program);
 }
 
@@ -135,10 +137,15 @@ bool PowerCheckSettings(const char* mode, bn::checks::PowerCheck::Settings& sett
   std::uint64_t stopMv = 0;
   std::uint64_t turnMs = 0;
   std::uint64_t phaseMs = 0;
+  std::uint64_t busyLines = 0;
+  std::uint64_t idleLines = 0;
+  constexpr std::uint64_t kMostLines = 10'000;
   if (!NumberFrom("BN_POWER_CHECK_LINE_MS", 60'000, lineMs) || lineMs == 0 ||
       !NumberFrom("BN_POWER_CHECK_AWAKE_MS", 60'000, awakeMs) || !NumberFrom("BN_POWER_CHECK_STOP_MV", 3400, stopMv) ||
       stopMv > 10'000 || !NumberFrom("BN_POWER_CHECK_TURN_MS", 0, turnMs) ||
-      !NumberFrom("BN_POWER_CHECK_PHASE_MS", 900'000, phaseMs) || phaseMs == 0) {
+      !NumberFrom("BN_POWER_CHECK_PHASE_MS", 900'000, phaseMs) || phaseMs == 0 ||
+      !NumberFrom("BN_POWER_CHECK_BUSY_LINES", 0, busyLines) || busyLines > kMostLines ||
+      !NumberFrom("BN_POWER_CHECK_IDLE_LINES", 5, idleLines) || idleLines > kMostLines) {
     return false;
   }
   settings.lineUs = lineMs * 1000;
@@ -146,6 +153,9 @@ bool PowerCheckSettings(const char* mode, bn::checks::PowerCheck::Settings& sett
   settings.stopMillivolts = static_cast<std::uint32_t>(stopMv);
   settings.turnEveryUs = turnMs * 1000;
   settings.phaseUs = phaseMs * 1000;
+  settings.keepBusy = &bn::hw::KeepProcessorBusy;
+  settings.busyLines = static_cast<std::uint32_t>(busyLines);
+  settings.idleLines = static_cast<std::uint32_t>(idleLines);
   return true;
 }
 

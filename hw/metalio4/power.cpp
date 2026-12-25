@@ -14,6 +14,7 @@
 #include "esp32/usb_wait.h"
 #include "metalio4/board.h"
 #include "parts/bq27220.h"
+#include "parts/gauge_charge.h"
 
 // The power of the Metalio E-Ink 4.
 //
@@ -24,7 +25,8 @@
 // The chip's USB unit can tell whether a computer is at the other end of the
 // cable, and the gauge measures a current into the battery while it charges,
 // so the port counts either as USB power. With a full battery on a wall
-// charger it therefore reports none.
+// charger it therefore reports none. While the battery charges, the gauge
+// also shows when the charge is done (parts/gauge_charge.h).
 //
 // The board's own switch keeps its power on, and a train of pulses on the
 // expander's P13 makes the switch cut it (PulseMetalio4Off(),
@@ -42,6 +44,19 @@ constexpr std::int64_t kAskGaugeEveryUs = 250'000;
 
 // How long the card gets to finish its last command before the power goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
+
+// An estimate, not a measurement (docs/battery-calibration.md): the E-Ink 4
+// Plus's table, because the maker charges both to 4.4 V and gives both the
+// same curve, and 97% of the 1,000 mAh that the maker's firmware states.
+constexpr core::BatteryModel kMetalio4Battery = {
+    .capacityMah = 970,
+    .millivoltsAtTenths = {3400, 3580, 3665, 3725, 3765, 3810, 3870, 3950, 4050, 4190, 4370},
+};
+// The least that the full battery reads while USB power runs the device. The
+// charger keeps the settings that the maker's firmware gave it, which charge
+// to 4.4 V: an E-Ink 4 read 4,383 mV with 20 mA still going in. A battery that
+// rests lower was not charged that far, and is not full by the model above.
+constexpr std::uint16_t kFullMv = 4300;
 
 class Metalio4PowerPortImpl final : public core::Power {
  public:
@@ -95,9 +110,8 @@ class Metalio4PowerPortImpl final : public core::Power {
 
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return !ExternalPower(); }
 
-  // The gauge's current shows only whether the battery charges.
-  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
-  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] bool ChargeDone() noexcept override { return ready_ && charge_.Done(gauge_); }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
@@ -149,6 +163,7 @@ class Metalio4PowerPortImpl final : public core::Power {
   }
 
   Bq27220 gauge_;
+  GaugeCharge charge_{kFullMv};
   bool ready_ = false;
   bool asked_ = false;
   bool charging_ = false;

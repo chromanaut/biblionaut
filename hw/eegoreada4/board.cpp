@@ -96,19 +96,25 @@ void Look() noexcept {
 }
 
 void SayPower() noexcept {
-  if (gaugeState == Gauge::kAbsent) {
-    esp_rom_printf("%s: battery: no gauge answers at 0x62: an older unit, whose battery this firmware does not read\n",
-                   kBoard);
-    return;
-  }
+  const bool older = gaugeState == Gauge::kAbsent;
   core::Power& power = EegoreadA4PowerPort();
   if (!power.Start()) {
-    esp_rom_printf("%s: battery: %s\n", kBoard,
-                   gaugeState == Gauge::kPresent ? "the CW2015 could not be started"
-                                                 : "could not tell whether a gauge is present");
+    const char* why = "could not tell whether a gauge is present";
+    if (gaugeState == Gauge::kPresent) {
+      why = "the CW2015 could not be started";
+    } else if (older) {
+      why = "an older unit, without a gauge, whose analog pin could not be set up";
+    }
+    esp_rom_printf("%s: battery: %s\n", kBoard, why);
     return;
   }
   const core::BatteryReading battery = power.Battery();
+  if (older) {
+    esp_rom_printf("%s: battery: %u mV (%u to %u) on GPIO10, of an older unit without a gauge; %s\n", kBoard,
+                   unsigned{battery.millivolts}, unsigned{battery.least}, unsigned{battery.most},
+                   gpio_get_level(kEegoreadA4Charging) != 0 ? "charging" : "not charging");
+    return;
+  }
   const EegoreadA4Gauge gauge = EegoreadA4ReadGauge();
   esp_rom_printf("%s: battery: ", kBoard);
   if (battery.ok) {

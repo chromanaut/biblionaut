@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 // The device's power: how much charge its battery holds, whether it also has
 // external power, how it spends idle time, putting it to sleep, and
@@ -70,8 +71,10 @@ struct BatteryCurrent {
   std::int16_t countedOutMah = 0;
 };
 
-// What a port knows about its device's battery from measuring it, for
-// working out the share of its charge that is left (reader/battery_level.h).
+// What a port knows about its device's battery, for working out the share of
+// its charge that is left (reader/battery_level.h). The values come from a
+// measured discharge, or, until there has been one, from an estimate; the
+// port says which (docs/battery-calibration.md).
 struct BatteryModel {
   // The charge the battery gives from full until its voltage reaches
   // millivoltsAtTenths[0].
@@ -119,15 +122,22 @@ class Power {
   // shutdown. Return true only for a fresh reading that shows no USB power.
   [[nodiscard]] virtual bool ConfirmOnBattery() noexcept { return false; }
 
-  // Whether the charger reports that it has finished charging the battery,
-  // which is then full. False without external power, and on a device
-  // whose charger does not report it.
+  // Whether the charge has finished, so that the battery is full. The
+  // charger reports it, or the port works it out where its charger does not
+  // (hw/charge_end.h). False without external power, and on a device whose
+  // port can tell neither way.
   [[nodiscard]] virtual bool ChargeDone() noexcept = 0;
 
   // What the port knows about the device's battery; null if it knows
-  // nothing, or the device has no gauge to count its charge. It needs no
-  // Start().
+  // nothing. It needs no Start().
   [[nodiscard]] virtual const BatteryModel* Model() noexcept = 0;
+
+  // The percentage of the battery's charge that is left, from a gauge that
+  // was given a profile of this battery and works the percentage out by
+  // itself. Nothing on a device without such a gauge, and when it could not
+  // be read. BatteryCurrent::percent is not such a percentage: it depends on
+  // a capacity that a board's maker may never have set.
+  [[nodiscard]] virtual std::optional<std::uint8_t> GaugePercent() noexcept { return std::nullopt; }
 
   // The battery's voltage, in millivolts, under which the application
   // switches the device off by itself (reader/app.h); 0 where it does not.

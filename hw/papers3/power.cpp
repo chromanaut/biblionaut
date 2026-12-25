@@ -7,6 +7,7 @@
 #include <esp_err.h>
 #include <esp_rom_sys.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "hw/charge_end.h"
 #include "papers3/board.h"
 
 // The PaperS3's power, as M5Stack's schematic for the board shows it
@@ -34,9 +36,12 @@
 // between the two.
 //
 // The charger, an LGS4056H, pulls GPIO4 low while it charges; a resistor
-// pulls the pin high otherwise.
+// pulls the pin high otherwise. So the charge is done once USB power is
+// present, the charger no longer charges, and the battery reads close to the
+// 4.2 V it is charged to (hw/charge_end.h).
 //
-// The board has no battery gauge, so the port reports no current.
+// The board has no battery gauge, so the port reports no current, and the
+// battery's level comes from its voltage alone (reader/battery_level.h).
 //
 // The PaperS3 runs at full speed between turns and sleeps by switching
 // off on battery. Its button belongs to the PMS150G, which also accepts
@@ -66,6 +71,23 @@ constexpr int kUsbReadings = 8;
 // setting.
 constexpr int kNominalFullScaleMv = 3100;
 constexpr int kFullReading = 4095;
+
+// An estimate, not a measurement (docs/battery-calibration.md): a published
+// curve of a battery at rest (THIRD_PARTY.md, FreeInk, for the batteries),
+// 15 mV lower for the load of a device that is awake, down to 3,400 mV. A full
+// PaperS3 on USB power read 4,130 mV. The capacity is 97% of the rated
+// 1,800 mAh.
+constexpr core::BatteryModel kPaperS3Battery = {
+    .capacityMah = 1750,
+    .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3905, 3965, 4045, 4130},
+};
+// The least that the full battery reads while USB power runs the device. The
+// charger begins again once a full battery has fallen to 4.0 V (its
+// datasheet).
+constexpr std::uint16_t kFullMv = 4050;
+// The power check asks whether the charge is done at every turn of the loop,
+// but the port measures only this often.
+constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
 
 class PaperS3PowerPort final : public core::Power {
  public:
@@ -153,10 +175,20 @@ class PaperS3PowerPort final : public core::Power {
     return true;
   }
 
-  // The charger's line shows only whether it charges, and without a gauge
-  // the port has nothing to count the battery's charge with.
-  [[nodiscard]] bool ChargeDone() noexcept override { return false; }
-  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] bool ChargeDone() noexcept override {
+    const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
+    if (!ready_ || (lookedAtCharge_ && now - lookedAtChargeUs_ < kLookAtChargeEveryUs)) {
+      return charge_.Done();
+    }
+    lookedAtCharge_ = true;
+    lookedAtChargeUs_ = now;
+    if (Charging() || !ExternalPower()) {
+      return charge_.Update(false, 0, now);
+    }
+    const core::BatteryReading battery = Battery();
+    return battery.ok ? charge_.Update(true, battery.millivolts, now) : charge_.Done();
+  }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kPaperS3Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
@@ -263,6 +295,10 @@ class PaperS3PowerPort final : public core::Power {
   adc_oneshot_unit_handle_t adc_ = nullptr;
   adc_cali_handle_t calibration_ = nullptr;
   bool ready_ = false;
+  // Whether the charge is done, and when the port last looked.
+  ChargeEnd charge_{kFullMv};
+  bool lookedAtCharge_ = false;
+  std::uint64_t lookedAtChargeUs_ = 0;
 };
 
 PaperS3PowerPort& Port() noexcept {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string_view>
 #include <utility>
 
 #include "core/metrics.h"
@@ -50,6 +51,23 @@ core::Gauge inputOk{"input_ok"};
 // 1 if storage is ready for use, 0 if not: no card, or none that can be
 // read.
 core::Gauge storageOk{"storage_ok"};
+
+// What the log says of where the battery's level comes from.
+std::string_view BasisText(BatteryLevel::Basis basis) noexcept {
+  switch (basis) {
+    case BatteryLevel::Basis::kNone:
+      return "nothing";
+    case BatteryLevel::Basis::kVoltage:
+      return "the voltage at the start";
+    case BatteryLevel::Basis::kFull:
+      return "the last full charge";
+    case BatteryLevel::Basis::kVoltageAlone:
+      return "the voltage alone";
+    case BatteryLevel::Basis::kGauge:
+      return "the gauge";
+  }
+  return "?";
+}
 
 // Measure active work only. A device may sleep indefinitely between turns.
 // Keep the same unsigned microsecond arithmetic as the trace clock.
@@ -159,7 +177,7 @@ void App::Start() noexcept {
   }
   inputOk.Set(services_.input.Start() ? 1 : 0);
   if (const core::BatteryModel* model = services_.power.Model()) {
-    // Only a port that knows its battery is started here: on another
+    // Only a port that has a battery model is started here: on another
     // device, starting the power port could change how it detects USB
     // power, for no use.
     battery_ = BatteryLevel(model);
@@ -459,15 +477,15 @@ void App::GoToSleep() noexcept {
 }
 
 void App::ReadBattery() noexcept {
+  // A device with no gauge, or whose gauge measures no current, has only the
+  // voltage, and perhaps the gauge's percentage.
   const core::BatteryCurrent current = services_.power.Current();
   const core::BatteryReading voltage = services_.power.Battery();
-  if (!current.ok || !voltage.ok) {
+  if (!voltage.ok) {
     return;
   }
-  battery_.Update({.countedOutMah = current.countedOutMah,
-                   .millivolts = voltage.millivolts,
-                   .external = services_.power.ExternalPower(),
-                   .chargeDone = services_.power.ChargeDone()});
+  battery_.Update(BatteryLevel::ReadingOf(voltage, current, services_.power.GaugePercent(),
+                                          services_.power.ExternalPower(), services_.power.ChargeDone()));
   const std::optional<std::uint8_t> percent = battery_.Percent();
   const BatteryLevel::Basis from = battery_.From();
   if (batteryLogged_ && percent == batteryLoggedPercent_ && from == batteryLoggedFrom_) {
@@ -482,12 +500,17 @@ void App::ReadBattery() noexcept {
   if (!percent) {
     line.Text("no level until the charge is done or USB power goes");
   } else {
-    line.Number(*percent).Text(" percent, from ");
-    line.Text(from == BatteryLevel::Basis::kFull ? "the last full charge" : "the voltage at the start");
-    line.Text("; ").Number(battery_.UsedMah()).Text(" mAh used since full");
+    line.Number(*percent).Text(" percent, from ").Text(BasisText(from));
+    if (battery_.Counts()) {
+      line.Text("; ").Number(battery_.UsedMah()).Text(" mAh used since full");
+    }
   }
-  line.Text("; a count of ").Signed(current.countedOutMah).Text(" mAh, ").Number(voltage.millivolts).Text(" mV");
-  line.Text("; the gauge reports ").Number(current.percent).Text(" percent");
+  if (current.ok) {
+    line.Text("; a count of ").Signed(current.countedOutMah).Text(" mAh, ").Number(voltage.millivolts).Text(" mV");
+    line.Text("; the gauge reports ").Number(current.percent).Text(" percent");
+  } else {
+    line.Text("; ").Number(voltage.millivolts).Text(" mV");
+  }
   (void)stream_.SendText(line.View());
 }
 

@@ -144,6 +144,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Display, buttons and desktop simulation](docs/panel-and-buttons.md)
 - [SD card, file access and storage checks](docs/storage.md)
 - [Battery, sleep and power checks](docs/power.md)
+- [Calibrating the battery gauges](docs/battery-calibration.md)
 - [LilyGo T5 S3 Pro Lite](docs/t5.md)
 - [M5Stack PaperS3](docs/papers3.md)
 - [Metalio E-Ink 4 Plus](docs/metalio4plus.md)

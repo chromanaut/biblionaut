@@ -1,7 +1,7 @@
 # Power
 
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
-It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
+It reports the battery's voltage, the current through the battery where a gauge measures it, the percentage left where a gauge works that out, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
 It also puts the device to sleep when the reader holds Power, chooses Sleep or leaves the device idle, and switches the device off when its battery is low.
 
@@ -43,9 +43,9 @@ After each probe it releases both pins.
 Only on an X3 does it reopen the bus to read the battery gauge (`hw/x3/power.cpp`).
 
 The X3 logs voltage, current and the gauge's charge estimate on the console at startup.
-The reader has no battery model for the X3, so it leaves the percentage off the page.
-The firmware cannot detect USB power on the X3 or put the device to sleep or switch it off.
-Current alone cannot distinguish a full battery on USB power from a battery under a small load.
+The firmware cannot put the X3 to sleep or switch it off, and no pin is known that shows whether USB power is present, so the port reports none.
+The battery's level does not need that pin.
+A current into the battery shows that it charges, and no current at all shows that USB power runs the device, because an X3 that is awake draws more than the gauge's dead band (below).
 
 The X3, T5 (`hw/t5/power.cpp`), Metalio E-Ink 4 Plus and Metalio E-Ink 4 read TI's BQ27220 gauge over I2C (`hw/parts/bq27220.h`).
 Each power port checks that the gauge answers by reading its voltage.
@@ -81,29 +81,40 @@ Switching it off ends the program.
 It has a gauge only if `BN_BATTERY_MA` sets the current the gauge measures, in milliamps, negative for a battery that is discharging.
 That gauge counts 1,000 mAh remaining of the 2,000 mAh it counts a full battery as holding, 50 percent, and counts nothing out of the battery.
 The stand-in's battery has a made-up model: 2,000 mAh, and a voltage that rises evenly from 3,400 mV empty to 4,100 mV full.
-So with a gauge, on the battery, the application works out a level on the desktop from the voltage at the start (below): 84% at 3,987 mV, and 86% at 4,000 mV.
+So on the battery, the application works out a level on the desktop (below): 84% at 3,987 mV, and 86% at 4,000 mV.
+With a gauge it counts from that level, and without one it follows the voltage.
 
 ## How much charge is left
 
-On a device whose power port knows its battery (`core::Power::Model()`), the application works out how much of the battery's charge is left (`reader/battery_level.h`).
-So far only the T5's port knows its battery, apart from the desktop's stand-in (above).
+The application works out how much of the battery's charge is left (`reader/battery_level.h`) on a device whose power port has a model of its battery (`core::Power::Model()`): the battery's capacity, and its voltage at each tenth of the charge.
+Every port has one.
+Only the T5's was measured on the device.
+The others are estimates, which can be far off ([Calibrating the battery gauges](battery-calibration.md) gives their sources and describes how to measure them).
 
-The T5's gauge has TI's default settings.
-It reckons against a battery of 3,000 mAh, where the T5's gives about 1,460 mAh down to 3.4 V, and its end-of-discharge thresholds are set for a different cell.
+The application works out the level in one of three ways, by what the device has:
+
+- **It counts the charge** where a gauge measures the current: on the T5, the X3, the Metalio E-Ink 4 and the Metalio E-Ink 4 Plus.
+- **It takes the gauge's percentage** where the gauge works that out from a profile of this battery (`core::Power::GaugePercent()`): on the Eegoread A4 and A4 Lite.
+- **It follows the voltage** where nothing measures the charge: on the X4, the PaperS3 and the older Eegoread units without a gauge.
+
+### Counting the charge
+
+The T5's gauge has TI's default settings, and the gauges of the two Metalios have at least TI's default capacity.
+The gauge reckons against a battery of 3,000 mAh, where the T5's gives about 1,460 mAh down to 3.4 V, and its end-of-discharge thresholds are set for a different cell.
 So its own percentage is wrong from full to empty.
 On the run described below it read 57% with the battery full, fell from 32% to 7% within a quarter of an hour with 46% of the charge left, and read 0% for the last seven hours.
 The current that the gauge measures, and the charge that it counts from that current, depend on none of those settings.
 So the application counts the charge itself, and uses the gauge only as a meter.
 
-The level is 100% when the charger reports the charge done.
+The level is 100% when the port reports the charge done ([The end of a charge](#the-end-of-a-charge)).
 From then on, it falls by the charge that the gauge counts out of the battery (TI's `RawCoulombCount()`), as a share of the battery's capacity, and rises by the charge that the gauge counts back in.
 TI's reference describes that count as unsigned, cleared whenever the gauge counts the battery as full.
 The T5's gauge never counts its battery as full, so the count is never cleared, and it runs below zero once more charge has gone in than came out.
 After a run and a charge it read 63,812 on a T5, which is -1,724 in 16 bits.
 So the firmware reads the count as signed, and the level follows its change from one reading to the next, which stays correct when the count wraps.
-Until the charger first reports the charge done, the level starts from the battery's voltage, by a table of the voltage at each tenth of the charge, and counts from there.
-It does not start from the voltage while USB power is present, because a battery that is charging reads a higher voltage than its charge gives.
-Until the charge is done or the power goes, there is then no level.
+Until the port first reports the charge done, the level starts from the battery's voltage, by a table of the voltage at each tenth of the charge, and counts from there.
+It does not start from the voltage while USB power is present or a current goes into the battery, because a battery that is charging reads a higher voltage than its charge gives.
+Until the charge is done or the battery no longer charges, there is then no level.
 If the gauge counts less out of the battery than it had counted when the battery was full, the level is 100% again.
 Either the gauge has counted the battery as full by itself and cleared its count, or the battery took more charge than a start from the voltage assumed.
 A clear moves a count below zero up instead, so the level is also 100% again after the count moves by more than a quarter of the capacity between two readings.
@@ -120,17 +131,57 @@ The voltage at each tenth of that charge, under a load of 66 to 70 mA:
 
 So 0% is the power check's stop at 3.4 V, not the end of the cell, which has more charge below that voltage.
 
+### Following the voltage
+
+Where nothing counts the charge, the level is what the model's table gives for the battery's voltage.
+A refresh or a write to the card lowers the voltage for a moment, so the application uses the median of its last five readings, which are a minute apart.
+The level falls with that median, and rises only when the median gives at least 5% more, so that it does not go up and down with the noise of the readings.
+While the battery charges, its voltage gives no level, and there is none until the charge is done.
+The X4 cannot tell when that is, so it shows no level on USB power.
+
+This level is rougher than a counted one.
+The voltage hardly changes in the middle of a discharge, where 3 mV are 1% by the estimated tables, and it also depends on the load and the temperature.
+
+### The gauge's percentage
+
+The Eegoread's CW2015 measures no current.
+It works out the percentage from the voltage and a profile of the battery, which the maker's firmware gave it, and the level is that percentage.
+A value over 100 is no reading.
+Once a gauge has given a level, by its count or its percentage, the level stays as it was while the gauge does not answer.
+
+### The end of a charge
+
+The T5's charger reports that the charge is done, and the Metalio E-Ink 4 Plus's port works it out from what its charger reports ([Power](metalio4plus.md#power)).
+The X3, the Metalio E-Ink 4, the PaperS3 and the Eegoread infer it (`hw/charge_end.h`): the battery has rested on USB power for 10 s at a voltage close to the one it is charged to.
+"Rested" means that USB power runs the device and no charge goes into the battery.
+
+| Device | How the port tells that the battery rests | At least |
+|---|---|---|
+| X3 | Its gauge measures no current | 4,050 mV |
+| Metalio E-Ink 4 | Its gauge measures no current | 4,300 mV |
+| PaperS3 | USB power is present, and the charger's pin shows that it does not charge | 4,050 mV |
+| Eegoread A4 | A computer is connected, and the charger's pin shows that it does not charge | 4,050 mV |
+
+The charge stays done until the battery charges again or USB power goes.
+No charge has been watched to its end on any of these devices.
+
+### The log line
+
 The application reads the battery once a minute, and logs the level whenever it, or where it counts from, changes.
-The line also gives the gauge's count, the voltage and the gauge's own percentage, so that the level can be checked against them.
+The line also gives the voltage and, where a gauge counts the charge, its count and its own percentage, so that the level can be checked against them.
+On a device that follows the voltage, it reads `battery: 70 percent, from the voltage alone; 4070 mV`.
 
-The level has these limits:
+### Its limits
 
+- **All the models but the T5's are estimates.**
+  Until a device's battery has been measured, its level can be tens of percent off ([How far off an estimate can be](battery-calibration.md#how-far-off-an-estimate-can-be)).
 - **It lives in memory only.**
-  After a restart it starts from the voltage again, or, on USB power, has none until the next full charge.
+  After a restart, a counted level starts from the voltage again, or, while the battery charges, there is none until the next full charge.
+  The T5, the PaperS3, the X4, the Eegoread and both Metalios restart whenever they wake from [sleep](#sleep-when-nobody-uses-the-device).
 - **The capacity is fixed.**
   The level does not learn the capacity again as the battery ages.
-- **The table comes from one run, at one load and at room temperature.**
-  A start from the voltage is only as close as the battery's voltage at that moment is to the table's.
+- **The T5's table comes from one run, at one load and at room temperature.**
+  A level from the voltage is only as close as the battery's voltage at that moment is to the table's.
 - **Only the book viewer shows the level on the screen**, at the top right of each page ([The book viewer](book-viewer.md)).
   The diagnostic stream carries it too.
 
@@ -276,12 +327,38 @@ tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake -D
   -DBN_POWER_CHECK_TURN_S=10 build
 ```
 
+### Draining the battery faster
+
+A run that measures a battery ([below](#measuring-a-battery)) takes up to two days, because an awake device draws little while its processor waits.
+`-DBN_POWER_CHECK_BUSY=ON` shortens it: while the battery powers the device, the check keeps every core of the processor busy (`hw::KeepProcessorBusy()`) for 25 of every 30 lines.
+By Espressif's datasheets, that adds about 60 mA on an ESP32-S3 and 7 mA on an ESP32-C3; it has not been measured on a device.
+
+A heavier load lowers the battery's voltage, so the check leaves the processor idle for the other five lines, whose voltages are those of a device in normal use.
+It begins with those five, because the first lines after a charge give the voltage of a full battery.
+It changes over just after it writes a line, so that each line covers one load only, and records each change:
+
+```
+power check: on the battery, in turn 5 lines with the processor idle and 25 with it kept busy
+...
+t=300 the check keeps the processor busy from now
+...
+t=1800 the check leaves the processor idle from now
+```
+
+The first line under the stop voltage ends the busy phases for the rest of the run, and only lines with the processor idle count toward switching the device off.
+On USB power the check leaves the processor idle, so that the charge ends as it does without the option.
+On a device that cannot tell whether USB power is present, it does so while the gauge measures no current out of the battery.
+The option needs `awake`, and does not combine with page turns.
+
+### The record
+
 The record is a text file on the card, `/biblionaut-power/0001.log` and so on.
 The check creates a new file at each start, with the first number that no file on the card has.
 It keeps the record on the card and not on the diagnostic stream, because a device on USB is charging, and the USB port does not work while the chip sleeps.
 The check writes and flushes every line as soon as it produces it, so a run that ends without warning loses at most one line.
 On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the folder that stands for the card, `BN_POWER_CHECK_LINE_MS=1000` for a line every second instead of every minute, `BN_DISPLAY_SPEED=20` for a panel twenty times faster than the X4's, and `BN_BATTERY_MA=-38` for a gauge.
 `BN_POWER_CHECK_TURN_MS` and `BN_POWER_CHECK_PHASE_MS` set how often the check turns a page and how long each phase lasts.
+`BN_POWER_CHECK_BUSY_LINES` and `BN_POWER_CHECK_IDLE_LINES` set for how many lines the processor is busy and idle in turn; the desktop only records the changes.
 With a page turned every 500 ms in phases of a second, and two buttons pressed:
 
 ```
@@ -321,13 +398,16 @@ On a device whose battery has a gauge, the check follows each of these lines wit
 The check queries the gauge once a second.
 That line reports the current the gauge measured since the last such line: the mean of its readings in milliamps, negative while the battery is discharging, with the lowest and highest of them.
 It also reports how many readings there were, and, from the last of them, the charge the gauge counts as remaining and as a full battery's, in milliamp hours, the percentage it reports, and the charge it has counted out of the battery (`counted_mah`).
-On a device whose port knows its battery, it ends with the level that the application works out (`level`, How much charge is left, above), and `level=-` where there is none.
+On a device whose port has a battery model, it ends with the level that the application works out (`level`, [How much charge is left](#how-much-charge-is-left)), and `level=-` where there is none.
 A run on battery from full to the stop voltage shows how much charge the battery really gave, summed from the current, against what the gauge counted, the percentages it reported and the levels on the way.
 `gauge unread` means the check queried the gauge and the gauge did not answer.
 The check writes the gauge's data on its own line because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
 
+On a device whose battery has no gauge that measures the current, the line after each interval's begins with the time and `battery`, and gives only the level: `t=60 battery level=70`.
+Where a gauge works out the percentage, the line gives that too, as it does on the Eegoread: `t=60 battery percent=41 level=41`.
+
 The check writes each button event on its own line, with how long the loop took to receive the event after the reading that first showed it.
-It writes each refresh on its own line too, with how long the refresh took, and does the same when USB power arrives or goes away, and when the charger reports the charge done.
+It writes each refresh on its own line too, with how long the refresh took, and does the same when USB power arrives or goes away, and when the port reports the charge done (`the charger reports the charge done`, on every device).
 The check writes lines during its own turn, after the application has acted on a press, so that writing to the card does not delay the response to the press.
 
 The check does three things for the device's sake and its owner's:
@@ -359,13 +439,9 @@ It tests the record the check keeps, which part of the previous record the check
 
 ### Measuring a battery
 
-One run of the power check gives a port what it knows of its battery (`core::BatteryModel`), from which the application works out the level ([How much charge is left](#how-much-charge-is-left)).
-The device needs a gauge and a card.
-
-1. Build the check with `-DBN_POWER_CHECK=awake` for the device's board, and flash it.
-2. Leave the device on USB power until the record has the line `the charger reports the charge done`.
-3. Unplug it, and leave it until it switches itself off.
-4. Copy the record from `/biblionaut-power` on the card, and give it to `tools/battery-model.py`:
+One run of the power check from a full battery to the stop voltage gives a port the model of its battery (`core::BatteryModel`).
+[Calibrating the battery gauges](battery-calibration.md) describes the run for each device, and the tests to make before and after it.
+This section describes the script that reads the run's record:
 
 ```
 tools/battery-model.py 0001.log
@@ -373,12 +449,23 @@ tools/battery-model.py 0001.log
 
 The script prints the battery's capacity and its voltage at each tenth of the charge, as the port's code has them.
 It takes the charge from the gauge's count, and each voltage from the median of five lines of the record.
+If the record has the level that the application worked out, the script also prints how far that level was from the charge left, at worst.
+
+For a device whose gauge counts no charge, or that has no gauge, `--capacity` gives the battery's capacity in milliamp hours.
+The script then takes the charge to fall evenly with time, which holds only at a steady load, so it rejects a record of a device that slept.
+A record with page turns does not have a steady load either, and the script cannot tell.
+
+From a record of a check that keeps the processor busy, the script takes only the voltages of lines at least two minutes after the processor became idle, and interpolates between them.
+Where the charge comes from the time, the last lines, with the processor idle, count for more than the charge they use, which makes the table slightly less accurate ([The full discharge](battery-calibration.md#3-the-full-discharge)).
+The script does not compare a level that comes from the voltage alone in such a run, because the busy processor lowers it.
+
 It fails, and says why, if the record does not show a run from a full battery to the stop voltage, if the voltage does not fall with the charge, or if the gauge's count and the sum of its currents are more than 5% apart.
 The script checks for USB power in both connection events and interval lines, even when the gauge missed a reading.
-The first and last intervals on the battery must each have a voltage and a gauge reading with the same timestamp.
+On a device that cannot tell whether USB power is present, it takes the run to begin with the first current out of the battery, and a later current into the battery to mean that the power came back.
+The first and last intervals on the battery must each have a voltage, and a gauge reading with the same timestamp where the script uses the gauge's count.
 If the device started again during the run, give the script each file, in order.
 The final file must name a positive stop voltage and end with a battery reading below it.
-For a charger that does not report the charge done, `--from-start` takes the record's first line on the battery as full.
+Where the record does not have `the charger reports the charge done`, `--from-start` takes its first line on the battery as full.
 
 Check that the device can switch itself off before leaving it to discharge, since even a sleeping device still draws some current.
 On a board where that has not been tried, try it first, with a check whose stop voltage is above any the battery reads (`-DBN_POWER_CHECK_STOP_MV=5000`): unplugged within two minutes of its start, the device switches itself off at the check's third line, three minutes after the start.

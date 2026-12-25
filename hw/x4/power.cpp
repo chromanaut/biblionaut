@@ -64,6 +64,17 @@ constexpr int kLowSpeedMhz = 10;
 // goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
+// An estimate, not a measurement of a whole discharge
+// (docs/battery-calibration.md). From 60% to 90%, the voltages are those of an
+// X4 that ran for 12.8 hours at a steady load, from 4,060 to 3,823 mV, if it
+// began with 97% of its charge and used 3.3% an hour, or 21 mA. A full X4
+// read 4,110 mV. Below 60% they follow a published curve (THIRD_PARTY.md,
+// FreeInk, for the batteries). The capacity is 97% of the rated 650 mAh.
+constexpr core::BatteryModel kX4Battery = {
+    .capacityMah = 630,
+    .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3920, 3985, 4025, 4110},
+};
+
 // How often X4ConfirmPowerOn() looks at the Power button.
 constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
 
@@ -186,7 +197,7 @@ class X4PowerPort final : public core::Power {
 
   // The firmware reads no charging status on the X4, which has no gauge.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
-  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kX4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override {

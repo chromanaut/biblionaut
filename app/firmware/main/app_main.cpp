@@ -283,6 +283,11 @@ extern "C" void app_main() {
   power.mode = static_cast<bn::core::PowerMode>(BN_POWER_CHECK);
   power.stopMillivolts = BN_POWER_CHECK_STOP_MV;
   power.turnEveryUs = std::uint64_t{BN_POWER_CHECK_TURN_S} * 1'000'000;
+#ifdef BN_POWER_CHECK_BUSY
+  esp_rom_printf(
+      "On the battery, the check keeps the processor busy most of the time, so that the battery drains faster.\n");
+  power.keepBusy = &bn::hw::KeepProcessorBusy;
+#endif
   if (bn::checks::CheckPower(app, power) == nullptr) {
     esp_rom_printf("There is not enough memory for the power check, so it will not run.\n");
   }

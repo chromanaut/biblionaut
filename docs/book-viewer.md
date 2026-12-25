@@ -185,8 +185,8 @@ There, an entry that the viewer did place, such as one with no id, titles the pa
 A document can have any number of entries, so the viewer keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
 The window serves every page whose title it decides, so the viewer finds the titles again only for a page outside it: at or past the first entry after the page that it left out, or before the first entry that it kept at or before the page, where it left out earlier ones.
 
-The battery's charge is the level that the application works out on a device whose power port knows its battery ([Power](power.md), How much charge is left).
-The viewer leaves the top right corner empty when the application has no battery level.
+The battery's charge is the level that the application works out ([Power](power.md#how-much-charge-is-left)).
+The viewer leaves the top right corner empty when the application has no battery level, as while the battery charges.
 
 The viewer looks for a [saved count](page-index.md) before drawing the first footer in a spine document.
 Each count covers one document, the same unit as the chapter buttons.
@@ -847,8 +847,8 @@ The clearing work runs in a separate boot and does not enter the measured trace.
     A card read failure during the initial count leaves the chapter without numbers until the viewer counts it again.
     If a read fails while the viewer fills a gap, it keeps the total and the numbers it already knows.
   - A chapter that uses more faces than the fonts image holds at once shows no number: more than sixteen, or fewer at large sizes on a device, where they fill its room for mapping the image ([Fonts on a device](fonts.md#fonts-on-a-device)).
-  - Only the T5's power port knows its battery, so the line shows the battery's charge on no other device ([Power](power.md)).
-    The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` and `BN_BATTERY_MA` are set.
+  - The battery's charge comes from an estimated model on every device but the T5 and the Eegoread, so it can be far off until someone measures the battery ([Calibrating the battery gauges](battery-calibration.md)).
+    The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` is set.
   - A page shows the title of the part that its first line is in, even where another part begins further down the page.
   - Each time the viewer finds the titles around a page, it places every entry of the chapter's document, and the page waits for that work.
     In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.

@@ -160,6 +160,14 @@ bool HasButtonRow() noexcept;
 // that can sleep may then do so, and waits longer if that lets it sleep.
 void WaitForTurn(bool idle) noexcept;
 
+// Keeps every core of the processor busy from now on, or, with `busy` false,
+// leaves them idle again, so that a device drains its battery faster. The
+// power check uses it (checks/power_check.h). The application's loop goes on
+// meanwhile, and may wait a tick longer for its turns. Returns false if the
+// port cannot do it. Call it from one task. On the desktop, which has no
+// battery to drain, it does nothing.
+[[nodiscard]] bool KeepProcessorBusy(bool busy) noexcept;
+
 // Short name of the port, for the boot banner and diagnostics: on a device,
 // the device found (DeviceFound()).
 const char* PortName() noexcept;

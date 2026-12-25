@@ -96,7 +96,7 @@ class App {
   // Does the application's periodic work: it handles the buttons, records
   // a heartbeat in the trace every second, sends the metrics (with fresh
   // heap and stack levels) every five seconds, and moves buffered trace
-  // records to the serial line. On a device whose port knows its battery
+  // records to the serial line. On a device whose port has a battery model
   // (core::Power::Model()), it also reads the battery once a minute, works
   // out how much charge is left (reader/battery_level.h), and logs the
   // level whenever it changes. Call it often; it never waits.
@@ -108,7 +108,7 @@ class App {
   // off, so that a moment of heavy load does not.
   static constexpr int kLowReadings = 3;
   // How much charge the battery has left; never a level on a device whose
-  // port does not know its battery.
+  // port has no battery model.
   const BatteryLevel& Battery() const noexcept { return battery_; }
 
   // Returns how long the loop should pause before the next Tick(). That is
@@ -287,7 +287,7 @@ class App {
   // itself, such as one on USB power.
   std::uint64_t usedAtUs_ = 0;
   // The battery's level, and the reading of it: started only on a device
-  // whose port knows its battery.
+  // whose port has a battery model.
   BatteryLevel battery_;
   bool powerStarted_ = false;  // The power port's Start() has been called,
   bool powerReady_ = false;    // and returned this.

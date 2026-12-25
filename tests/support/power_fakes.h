@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "core/power.h"
@@ -43,6 +45,8 @@ class FakePower final : public core::Power {
 
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return model; }
 
+  [[nodiscard]] std::optional<std::uint8_t> GaugePercent() noexcept override { return gaugePercent; }
+
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return switchOffUnderMv; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeping; }
@@ -66,6 +70,7 @@ class FakePower final : public core::Power {
   core::BatteryCurrent current;  // No gauge, unless a test provides one.
   bool chargeDone = false;
   const core::BatteryModel* model = nullptr;  // None, unless a test provides one.
+  std::optional<std::uint8_t> gaugePercent;   // None, unless a test provides one.
   std::uint16_t switchOffUnderMv = 0;         // Never, unless a test sets one.
   core::SleepStats sleeping;
   bool canSleep = false;

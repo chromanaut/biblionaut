@@ -148,7 +148,8 @@ When the firmware starts, before the startup report, the port sets the CX25601N 
 It turns off the charger's detection of the adapter on D+ and D-, which would limit the charging current to 500 mA on a computer's port.
 It takes the input out of high impedance, and turns off the charger's I2C watchdog, which would otherwise return every register to its default.
 It writes three private registers after the charger's unlock sequence, sets five more fields whose meaning is not documented, and enables charging.
-It leaves the charging voltage and currents at the charger's own defaults, where the maker's firmware sets 4.4 V and 500 mA.
+It does not set the charging voltage and currents, where the maker's firmware sets 4.4 V and 500 mA, so the charger uses the last ones it was given, or its own defaults after a reset.
+The model of the battery is for a charge to 4.4 V ([Calibrating the battery gauges](battery-calibration.md#2-the-end-of-a-charge)).
 
 The port reads whether USB power is present from bit 7 of the charger's register 0x1F, which the charger sets while no USB power reaches it.
 On the device the register reads 0x80 on the battery and 0x00 on a computer's port; the maker's driver does not read it.
@@ -230,9 +231,10 @@ The port reports the charge done when USB power is present, the charger has repo
 The charger has no state that means only "done", and 200 mV is how far the BQ25620 lets a full battery fall before it charges it again, with the setting that the maker gives register 0x14.
 No charge to the end has been watched on the device, so this rule rests on the BQ25620's datasheet.
 
-The port does not know its battery yet (`core::Power::Model()`), so the application shows no battery level.
-The maker's firmware has a table of the voltage at each tenth of the charge, but measured while the battery gave about 1,000 mA, many times what this firmware draws, so the table would read too low here.
-[Measuring a battery](power.md#measuring-a-battery) describes the run that gives the port its own.
+The application counts the charge itself from what the gauge measures ([How much charge is left](power.md#how-much-charge-is-left)), by an estimated model of the battery.
+The model comes from the maker's table of the voltage at each tenth of the charge.
+The maker measured it while the battery gave about 1,000 mA, many times what this firmware draws, so the model is higher.
+[Calibrating the battery gauges](battery-calibration.md) gives the figures, and describes the run that replaces them.
 
 While it is awake, the device stays at full speed.
 

@@ -38,21 +38,27 @@ namespace bn::checks {
 //     buttons were read and the longest gap between two readings, how
 //     many changes one reading showed that the readings after it did not
 //     confirm, and how many button events and refreshes there were;
-//   - on a device whose battery has a gauge (core::Power::Current()), a
-//     line after each of those with the current that the gauge measured,
-//     which the check reads once a second: the mean of its readings since
-//     the last line, the least and the most of them, how many there were;
-//     and, from the last reading, the charge the gauge counts as remaining,
-//     the charge it counts a full battery as holding, the percentage it
-//     reports, and the charge it has counted out of the battery; and, on a
-//     device whose port knows its battery (core::Power::Model()), the
-//     level that the application works out (reader/battery_level.h);
+//   - on a device whose battery has a gauge that measures its current
+//     (core::Power::Current()), a line after each of those with that
+//     current, which the check reads once a second: the mean of its readings
+//     since the last line, the least and the most of them, how many there
+//     were; and, from the last reading, the charge the gauge counts as
+//     remaining, the charge it counts a full battery as holding, the
+//     percentage it reports, and the charge it has counted out of the
+//     battery; and, on a device whose port has a battery model
+//     (core::Power::Model()), the level that the application works out
+//     (reader/battery_level.h);
+//   - on another device whose port has a battery model, a line after each
+//     interval's with that level, and with the percentage that the
+//     battery's gauge works out, if it has such a gauge
+//     (core::Power::GaugePercent());
 //   - a line for each button event when it happens, with how long after
 //     the reading that first showed the event the application received it;
 //   - a line for each refresh, with how long it took;
 //   - a line when USB power is connected or disconnected, and when the
 //     charger reports the charge done;
-//   - with page turns (below), a line at the start of each phase.
+//   - with page turns or a busy processor (below), a line at the start of
+//     each phase.
 //
 // With page turns in its settings, the check alternates two phases of the
 // same length for as long as it runs: one in which it turns no page, and
@@ -60,6 +66,18 @@ namespace bn::checks {
 // (PatternViewer::Turn()). It begins with a phase without page turns. The
 // difference between the current the gauge measures in the two kinds of
 // phase is what the refreshes cost, and one firmware measures both.
+//
+// Given a way to keep the processor busy (Settings::keepBusy), the check
+// drains the battery faster, for a run that measures the battery
+// (docs/battery-calibration.md). A battery reads a lower voltage under a
+// heavier load, so the check keeps the processor busy for some lines and
+// then leaves it idle for a few, whose voltages are those of a device in
+// normal use. It does so only while the battery powers the device, and
+// begins with the idle lines, so that the first voltages of a full battery
+// are among them. It changes from one to the other just after it writes a
+// line, so that each line covers only one of the two. The first line under
+// the stop voltage ends the busy phases for the rest of the run, so that the
+// last voltages are normal ones too.
 //
 // The check writes and syncs each line as it makes it, so a run that ends
 // without warning loses at most one interval. The same lines go out on
@@ -76,6 +94,7 @@ namespace bn::checks {
 // When the battery has read under the stop voltage for three lines in a
 // row, the check records that in the file, closes the file and switches
 // the device off, so that a run that nobody ends does not drain the cell.
+// A line written while the check keeps the processor busy does not count.
 // Where the panel works, the check first has the viewer show a screen all
 // black (PatternViewer::Close()), which stays on the panel without power,
 // so that anyone can see that the run has ended.
@@ -99,6 +118,14 @@ class PowerCheck final : public reader::DeviceCheck {
     std::uint64_t turnEveryUs = 0;
     // How long each phase lasts.
     std::uint64_t phaseUs = 900'000'000;
+    // Keeps the processor busy, or leaves it idle again, and returns false
+    // if it cannot (hw::KeepProcessorBusy()). Null: the check never keeps it
+    // busy.
+    bool (*keepBusy)(bool busy) noexcept = nullptr;
+    // How many lines the check leaves the processor idle for, and then keeps
+    // it busy for, in turn. No busy lines: it never keeps it busy.
+    std::uint32_t idleLines = 5;
+    std::uint32_t busyLines = 25;
   };
 
   enum class State : std::uint8_t {
@@ -169,10 +196,15 @@ class PowerCheck final : public reader::DeviceCheck {
   void SwitchOff() noexcept;
   // Starts a phase when one is due, and turns a page when one is due.
   void TurnPages(std::uint64_t now) noexcept;
+  // After each interval line: chooses whether the processor is busy until
+  // the next one.
+  void ChooseLoad(std::uint64_t now) noexcept;
   // Reads the gauge, if there is one, and adds its reading to the counts.
   void ReadCurrent() noexcept;
-  // After the interval line, on a device that has a gauge.
+  // After the interval line: one of these on a device whose gauge measures
+  // the current, and the other on any other device.
   void WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept;
+  void WriteLevelLine(std::uint64_t now, const core::BatteryReading& battery) noexcept;
   // Writes a line to the file, if there is one, and sends it on the stream.
   void Put(std::string_view line) noexcept;
   // Sends a line on the stream only.
@@ -204,6 +236,9 @@ class PowerCheck final : public reader::DeviceCheck {
   int lowLines_ = 0;      // Consecutive lines with the battery under the stop voltage.
   bool turning_ = false;  // In a phase of page turns.
   std::uint64_t nextTurnUs_ = 0;
+  bool busy_ = false;                 // The check keeps the processor busy.
+  bool nearlyEmpty_ = false;          // The battery has read low, which ends the busy phases.
+  std::uint32_t linesOnBattery_ = 0;  // Consecutive lines with the battery powering the device.
   std::uint64_t closingSinceUs_ = 0;
 
   // Since the last line.
@@ -217,14 +252,10 @@ class PowerCheck final : public reader::DeviceCheck {
   std::uint32_t currentReadings_ = 0;  // Of those requests, the ones the gauge answered.
   std::int16_t leastMilliamps_ = 0;
   std::int16_t mostMilliamps_ = 0;
-  // From the last reading.
-  std::uint16_t remainingMah_ = 0;
-  std::uint16_t fullMah_ = 0;
-  std::uint16_t percent_ = 0;
-  std::int16_t countedOutMah_ = 0;
+  core::BatteryCurrent lastCurrent_;  // The last of them.
   // The level, as the application works it out.
   reader::BatteryLevel level_;
-  bool hasGauge_ = false;  // The gauge has returned a reading since the start.
+  bool hasGauge_ = false;  // The gauge has returned a current since the start.
   std::uint64_t nextCurrentUs_ = 0;
   // Their values at the last line, or when the check last looked.
   core::SleepStats sleepBefore_;

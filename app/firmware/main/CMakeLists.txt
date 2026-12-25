@@ -314,6 +314,10 @@ if(BN_POWER_CHECK)
   if(NOT BN_POWER_CHECK_TURN_S MATCHES "^[0-9]+$")
     message(FATAL_ERROR "BN_POWER_CHECK_TURN_S must be a number of seconds, not '${BN_POWER_CHECK_TURN_S}'")
   endif()
+  if(BN_POWER_CHECK_BUSY AND NOT (BN_POWER_CHECK STREQUAL "awake" AND BN_POWER_CHECK_TURN_S EQUAL 0))
+    message(FATAL_ERROR "BN_POWER_CHECK_BUSY drains the battery faster at a load that it alternates itself: configure "
+                        "with BN_POWER_CHECK=awake and BN_POWER_CHECK_TURN_S=0.")
+  endif()
   if(BN_DRAWING_VIEWER OR BN_TEXT_VIEWER OR BN_CONTROLS_VIEWER OR BN_BOOK_VIEWER)
     message(FATAL_ERROR "BN_POWER_CHECK records the test pattern's refreshes, and a viewer takes the test pattern's "
                         "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER, BN_CONTROLS_VIEWER and "
@@ -339,6 +343,9 @@ if(BN_POWER_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_POWER_CHECK=${bn_power_kind} "BN_POWER_CHECK_NAME=\"${BN_POWER_CHECK}\""
     BN_POWER_CHECK_STOP_MV=${BN_POWER_CHECK_STOP_MV} BN_POWER_CHECK_TURN_S=${BN_POWER_CHECK_TURN_S})
+  if(BN_POWER_CHECK_BUSY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_POWER_CHECK_BUSY)
+  endif()
 elseif(CONFIG_PM_ENABLE AND NOT BN_BOARD STREQUAL "xteink")
   message(FATAL_ERROR "This build directory's settings have power management, which on this board only the "
                       "power check's builds use. Build the ordinary firmware in its own directory, or delete the "

@@ -345,8 +345,9 @@ class PictureCache {
   // fails.
   bool Write(std::uint32_t at, std::span<const std::uint8_t> bytes) noexcept;
   bool Sync() noexcept;
-  // Reads the header of the picture at `at`.
-  Held Look(std::uint32_t at) noexcept;
+  // Reads the header of the picture at `at`. The picture is damaged unless it
+  // ends at `end` or before. Reads nothing if it does not begin before that.
+  Held Look(std::uint32_t at, std::uint32_t end) noexcept;
   // Which picture a search looks for: the one of a key, or the one of a key whose
   // width and height are those of a box that the picture fits in.
   enum class Wanted : std::uint8_t { kExact, kFitted };

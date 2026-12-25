@@ -173,23 +173,21 @@ std::optional<std::size_t> Find(const Bytes& file, const PictureKey& key, bool f
     return std::nullopt;
   }
   std::size_t at = Get32(file, EntryOf(key));
+  std::size_t end = size;  // Where the picture after it in its list begins.
   for (std::size_t look = 0; look < PictureCache::kLooks && at != 0; ++look) {
-    if (at % kSector != 0 || at < kFirst || at >= size || !Begins(file, at, "BNPC") || Get16(file, at + 4) != 1 ||
+    if (at % kSector != 0 || at < kFirst || at >= end || !Begins(file, at, "BNPC") || Get16(file, at + 4) != 1 ||
         Get32(file, at + kHeaderChecked) != Sum(file, at, kHeaderChecked)) {
       return std::nullopt;
     }
     const PictureKey held = KeyAt(file, at);
-    if (at + kSector + WholeSectors(RowsOf(held)) > size) {
+    if (at + kSector + WholeSectors(RowsOf(held)) > end) {
       return std::nullopt;
     }
     if (IsWanted(file, at, key, fitted) && file[at + 13] == 0) {
       return at;
     }
-    const std::size_t before = Get32(file, at + 36);
-    if (before >= at) {
-      return std::nullopt;
-    }
-    at = before;
+    end = at;
+    at = Get32(file, at + 36);
   }
   return std::nullopt;
 }

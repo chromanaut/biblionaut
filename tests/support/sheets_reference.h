@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,8 +25,8 @@
 // returns.
 //
 // It reads the whole of the document's head into lists, then descends from each
-// link by calling itself. It reads a sheet again for its imports every time it
-// reaches the sheet, and keeps every name as a string. It shares with
+// link by calling itself, along every chain of imports, however often the chains
+// lead to the same sheet. It keeps every name as a string. It shares with
 // DocumentSheets the XmlParser and the CssReader that report the files'
 // contents to both, the resolution of a path, and the rule for a medium. Its
 // XmlParser has as much memory as the one that DocumentSheets uses. It
@@ -40,6 +40,10 @@
 // path for any other case of its ASCII letters in a map of paths in small
 // letters.
 //
+// The chains can be a million where sheets import one another many times over.
+// So the descent stops when it has come to a sheet kMostGiven times, and the
+// reference then has no list to compare.
+//
 // It does not compute what DocumentSheets leaves out for lack of room (a sheet
 // or an import beyond what it keeps), because its own book can be as large as a
 // test likes. A test that compares the two uses only books where DocumentSheets
@@ -50,6 +54,7 @@ namespace bn::test {
 // What a document should receive.
 struct SheetsExpected {
   bool document = false;  // The book has the document.
+  bool whole = true;      // The descent went to its end: if not, the rest means nothing.
   // The paths of its sheets, in the list's order, with kOwnStyle for the sheet
   // of its own `<style>` rules.
   std::vector<std::string> sheets;
@@ -62,6 +67,8 @@ struct SheetsExpected {
 class SheetsReference {
  public:
   static constexpr std::string_view kOwnStyle = "<style>";
+  // The most times that the descent for one document comes to a sheet.
+  static constexpr std::size_t kMostGiven = 5000;
 
   // `styleBytes` is how much room the document's `<style>` text has.
   // `parserBytes` is how much memory the XML parser of the DocumentSheets under
@@ -75,12 +82,14 @@ class SheetsReference {
 
   // Starts a book, in which no sheet has been read yet.
   void BeginBook() {
-    read_.clear();
+    imports_.clear();
     named_.clear();
   }
 
   SheetsExpected For(std::string_view document) {
     expected_ = {};
+    nearest_.clear();
+    given_ = 0;
     if (document.empty() || document.size() > epub::kMaxBookPath || !book_.Has(document)) {
       return expected_;
     }
@@ -109,7 +118,21 @@ class SheetsReference {
       }
     }
     for (const std::string& path : followed) {
-      Give(path, false, false, {});
+      if (!book_.Has(path)) {
+        Count(epub::SheetLeftOut::kLinkNotInBook);
+        continue;
+      }
+      Give(path, {});
+    }
+    // An import counts once, however many chains lead to the sheet that names
+    // it: for what becomes of it at the end of the shortest of them, and of the
+    // last of several as short.
+    for (const auto& [name, chain] : nearest_) {
+      for (const Import& import : imports_[name]) {
+        if (const std::optional<epub::SheetLeftOut> why = LeavesOut(import, chain)) {
+          Count(*why);
+        }
+      }
     }
 
     // Its own rules: each `<style>` that fits in what is left of the room.
@@ -145,6 +168,9 @@ class SheetsReference {
     }
     return expected_;
   }
+
+  // How often the descent for the last document came to a sheet.
+  std::size_t Given() const { return given_; }
 
   // The number of rules in a document's own `<style>` texts: each text read to
   // its end, into one sheet of a rules table with room for all of them.
@@ -351,39 +377,61 @@ class SheetsReference {
   // link or import that named it, in any case of its ASCII letters.
   const std::string& Known(const std::string& path) { return named_.try_emplace(Lowered(path), path).first->second; }
 
-  // Adds a sheet that a link or an import names: first the sheets it imports,
-  // and then the sheet itself. `within` holds the sheets on the way down to it.
+  // An import: the path of its sheet, or what the sheet writes where that names
+  // no file of the book.
+  struct Import {
+    std::string name;
+    bool nowhere = false;
+  };
+
+  // Why the list leaves out an import that the last sheet of `chain` names;
+  // nothing if it does not.
+  std::optional<epub::SheetLeftOut> LeavesOut(const Import& import, const std::vector<std::string>& chain) const {
+    if (chain.size() > epub::DocumentSheets::kMaxDepth) {
+      return epub::SheetLeftOut::kImportTooDeep;
+    }
+    if (!import.nowhere && std::find(chain.begin(), chain.end(), import.name) != chain.end()) {
+      return epub::SheetLeftOut::kImportLoop;
+    }
+    if (import.nowhere || !book_.Has(import.name)) {
+      return epub::SheetLeftOut::kImportNotInBook;
+    }
+    return std::nullopt;
+  }
+
+  // Adds a sheet of the book that a link or an import names: first the sheets
+  // that it imports, and then the sheet itself. `within` holds the sheets on the
+  // way down to it.
   // NOLINTNEXTLINE(misc-no-recursion): the plain way, which goes no deeper than DocumentSheets::kMaxDepth.
-  void Give(const std::string& name, bool nowhere, bool isImport, const std::vector<std::string>& within) {
-    if (isImport && within.size() > epub::DocumentSheets::kMaxDepth) {
-      Count(epub::SheetLeftOut::kImportTooDeep);
+  void Give(const std::string& name, const std::vector<std::string>& within) {
+    if (++given_ > kMostGiven) {
+      expected_.whole = false;
       return;
     }
-    if (isImport && !nowhere && std::find(within.begin(), within.end(), name) != within.end()) {
-      Count(epub::SheetLeftOut::kImportLoop);
-      return;
+    const auto [known, first] = imports_.try_emplace(name);
+    if (first) {
+      const std::string_view contents = book_.Contents(name);
+      const std::size_t failAfter = book_.FailsAfter(name);
+      // A sheet whose file fails is counted once for the book, when it is first
+      // read.
+      if (failAfter <= contents.size()) {
+        Count(epub::SheetLeftOut::kSheetNotRead);
+      }
+      // All of its imports are named before any of them is read.
+      for (const std::string& url : ImportsOf(contents, failAfter, book_.pieceBytes)) {
+        const std::string path = Resolved(epub::BookDirectory(name), url);
+        known->second.push_back({.name = path.empty() ? url : Known(path), .nowhere = path.empty()});
+      }
     }
-    if (nowhere || !book_.Has(name)) {
-      Count(isImport ? epub::SheetLeftOut::kImportNotInBook : epub::SheetLeftOut::kLinkNotInBook);
-      return;
+    std::vector<std::string> chain = within;
+    chain.push_back(name);
+    if (const auto nearest = nearest_.find(name); nearest == nearest_.end() || chain.size() <= nearest->second.size()) {
+      nearest_[name] = chain;
     }
-    const std::string_view contents = book_.Contents(name);
-    const std::size_t failAfter = book_.FailsAfter(name);
-    // A sheet whose file fails is counted once for the book, when it is first
-    // read.
-    if (read_.insert(name).second && failAfter <= contents.size()) {
-      Count(epub::SheetLeftOut::kSheetNotRead);
-    }
-    std::vector<std::string> inside = within;
-    inside.push_back(name);
-    // All of its imports are named before any of them is read.
-    std::vector<std::pair<std::string, bool>> imports;
-    for (const std::string& url : ImportsOf(contents, failAfter, book_.pieceBytes)) {
-      const std::string path = Resolved(epub::BookDirectory(name), url);
-      imports.emplace_back(path.empty() ? url : Known(path), path.empty());
-    }
-    for (const auto& [imported, isNowhere] : imports) {
-      Give(imported, isNowhere, true, inside);
+    for (const Import& import : known->second) {
+      if (!LeavesOut(import, chain)) {
+        Give(import.name, chain);
+      }
     }
     // A sheet that was named before counts at the place where it is named last.
     std::erase(expected_.sheets, name);
@@ -394,9 +442,14 @@ class SheetsReference {
   std::size_t styleBytes_;
   // The parser's memory: as much as the parser under comparison has.
   std::vector<std::uint8_t> memory_;
-  std::set<std::string> read_;
-  std::map<std::string, std::string> named_;  // Known(), by the path in small letters.
+  std::map<std::string, std::vector<Import>> imports_;  // Of each sheet that the book's documents have reached.
+  std::map<std::string, std::string> named_;            // Known(), by the path in small letters.
   SheetsExpected expected_;
+  // For each sheet that this document reaches, the last of the shortest chains
+  // that lead to it, with the sheet itself at its end; and how often the descent
+  // has come to a sheet.
+  std::map<std::string, std::vector<std::string>> nearest_;
+  std::size_t given_ = 0;
 };
 
 }  // namespace bn::test

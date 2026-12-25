@@ -150,10 +150,12 @@ struct Walked {
   std::string lines;
   std::uint32_t tooDeep = 0;
   std::uint32_t tooManyClasses = 0;
+  std::uint32_t tooManyTests = 0;
   std::uint64_t mostWork = 0;
-  std::uint64_t mostAllowed = 0;  // The most that MostWorkFor() allowed any element.
+  std::uint64_t mostAllowed = 0;  // The most that MostWorkFor() allowed any element,
+  std::uint64_t mostLooks = 0;    // and the most that it allowed apart from comparing bytes.
   std::size_t levelBytes = 0;
-  bool agreed = true;  // The reference implementation agreed on every element.
+  bool agreed = true;  // The reference implementation agreed on every element that the two compare.
 };
 
 // Walks through `document` with a cascade over the book's rules, given
@@ -169,23 +171,32 @@ Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_vie
       CssStyle style;
       CssStyle firstLetter;
       cascade_.Open(name, attributes, style, firstLetter);
-      walked_.mostAllowed =
-          std::max(walked_.mostAllowed, CssCascade::MostWorkFor(book_.rules.Names(), book_.rules.Nodes(),
-                                                                book_.rules.Selectors(), attributes.Count(), depth));
-      EXPECT_LE(cascade_.Work(), CssCascade::MostWorkFor(book_.rules.Names(), book_.rules.Nodes(),
-                                                         book_.rules.Selectors(), attributes.Count(), depth));
 
       std::vector<std::pair<std::string, std::string>> pairs;
       pairs.reserve(attributes.Count());
+      std::size_t bytes = name.size();
       for (std::size_t i = 0; i < attributes.Count(); ++i) {
         pairs.emplace_back(attributes.Name(i), attributes.Value(i));
+        bytes += attributes.Name(i).size() + attributes.Value(i).size();
       }
+      const auto most = [this, &attributes, depth](std::size_t compared) {
+        return CssCascade::MostWorkFor(book_.rules.Names(), book_.rules.Nodes(), book_.rules.Selectors(),
+                                       attributes.Count(), compared, depth);
+      };
+      EXPECT_LE(cascade_.Work(), most(bytes));
+      walked_.mostAllowed = std::max(walked_.mostAllowed, most(bytes));
+      walked_.mostLooks = std::max(walked_.mostLooks, most(0));
+
       CssStyle plain;
       CssStyle plainFirstLetter;
       book_.reference.Open(name, pairs, plain, plainFirstLetter);
-      // The two can be compared only if the table holds every rule.
-      if (book_.Whole() && (!bn::test::CssReference::Same(style, plain) ||
-                            !bn::test::CssReference::Same(firstLetter, plainFirstLetter))) {
+      // The two can be compared only if the table holds every rule. The reference
+      // implementation makes every test, however much work that is, so they can
+      // differ on an element for which the cascade does not, and on every
+      // element after that one, whose rules may test it.
+      if (book_.Whole() && cascade_.TooManyTests() == 0 &&
+          (!bn::test::CssReference::Same(style, plain) ||
+           !bn::test::CssReference::Same(firstLetter, plainFirstLetter))) {
         walked_.agreed = false;
         ADD_FAILURE() << "for <" << name << "> at depth " << depth << " the cascade has {" << StyleText(style)
                       << "} first-letter {" << StyleText(firstLetter) << "}, and the reference implementation has {"
@@ -229,6 +240,7 @@ Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_vie
   EXPECT_EQ(cascade.Depth(), 0U);
   walked.tooDeep = cascade.TooDeep();
   walked.tooManyClasses = cascade.TooManyClasses();
+  walked.tooManyTests = cascade.TooManyTests();
   walked.mostWork = cascade.MostWork();
   return walked;
 }
@@ -693,9 +705,235 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanMostWorkForAllows) {
   const Walked walked = Walk(book, {number}, document);
   EXPECT_TRUE(walked.agreed);
   // The bound that MostWorkFor() states is within twice what such a document
-  // needs, so it is not so loose that it means nothing.
+  // needs, so it is not so loose that it means nothing. That is the bound
+  // without the bytes: the tests compare hardly any here.
   EXPECT_LE(walked.mostWork, walked.mostAllowed);
-  EXPECT_GT(walked.mostWork * 2, walked.mostAllowed);
+  EXPECT_GT(walked.mostWork * 2, walked.mostLooks);
+}
+
+TEST(CssCascade, ComparesNoMoreBytesOfAnElementThanMostWorkForAllows) {
+  // Rules that each look eight times for a value of 111 a's and a b in every
+  // attribute named `t`, with any prefix or none, and an element with three
+  // such attributes: two of a's alone, and one that ends as the rules ask. The
+  // value matches as far as its last byte at every place in the first two.
+  const std::string asked = std::string(111, 'a') + "b";
+  const auto rules = [](const std::string& test, int count) {
+    std::string sheet;
+    for (int i = 0; i < count; ++i) {
+      for (int j = 0; j < 8; ++j) {
+        sheet += test;
+      }
+      sheet += " { float: left }\n";
+    }
+    return sheet;
+  };
+  const auto document = [](std::size_t length) {
+    const std::string as(length, 'a');
+    return "<d xmlns:u='u' xmlns:v='v'><p t='" + as + "c' u:t='" + as + "c' v:t='" + as + "b'/></d>";
+  };
+  for (const char* const anyCase : {"", " i"}) {
+    Book book;
+    const std::uint8_t number = book.Sheet(rules("[*|t*=" + asked + anyCase + "]", 12));
+    ASSERT_TRUE(book.Whole());
+    // An element with values about as long as the rules ask for: the bound is
+    // within three times what it needs.
+    const Walked close = Walk(book, {number}, document(130));
+    EXPECT_EQ(close.lines, "d\n p {float: left}\n");
+    EXPECT_GT(close.mostWork * 3, close.mostAllowed);
+    // Each value nine times as long: less than nine times the work.
+    const Walked wide = Walk(book, {number}, document(1170));
+    EXPECT_EQ(wide.lines, "d\n p {float: left}\n");
+    EXPECT_LT(wide.mostWork, close.mostWork * 9);
+    EXPECT_EQ(wide.tooManyTests, 0U);
+  }
+  // The other tests, for the same value and in a value of such words.
+  std::string words;
+  for (int i = 0; i < 9; ++i) {
+    words += std::string(111, 'a') + "c ";
+  }
+  const std::string last = words + asked;
+  const std::string dashed = asked + "-" + words;
+  for (const char* const test : {"", "~", "|", "^", "$"}) {
+    Book book;
+    const std::uint8_t number = book.Sheet(rules(std::string("[*|t") + test + "=" + asked + " i]", 40));
+    EXPECT_TRUE(Walk(book, {number}, document(111)).agreed) << test;
+    EXPECT_TRUE(Walk(book, {number}, "<p t='" + last + "'/>").agreed) << test;
+    EXPECT_TRUE(Walk(book, {number}, "<p t='" + words + "'/>").agreed) << test;
+    EXPECT_TRUE(Walk(book, {number}, "<p t='" + dashed + "'/>").agreed) << test;
+  }
+  // And names that are alike as far as their last letters: an element's, its
+  // id, its classes and its attributes'.
+  std::string sheet;
+  for (char letter = 'a'; letter <= 'z'; ++letter) {
+    const std::string name = std::string(60, 'n') + letter;
+    for (const char* const before : {"", ", #", ", .", ", ["}) {
+      sheet += before;
+      sheet += name;
+    }
+    sheet += "] { float: left }\n";
+  }
+  Book book;
+  const std::uint8_t number = book.Sheet(sheet);
+  const std::string name = std::string(60, 'n') + "y";
+  EXPECT_EQ(
+      Walk(book, {number}, "<" + name + " id='" + name + "' class='" + name + " " + name + "' " + name + "=''/>").lines,
+      name + " {float: left}\n");
+}
+
+// Rules that each make eight long searches of an element's attributes named `t`,
+// with any prefix, all of which match in Searched().
+std::string Searches(std::size_t rules, std::string_view after) {
+  std::string sheet;
+  for (std::size_t rule = 0; rule < rules; ++rule) {
+    for (int test = 0; test < 7; ++test) {
+      sheet += "[*|t*=" + std::string(100, 'a') + "b]";
+    }
+    // A selector that no other rule has, so that each has a node of its own.
+    sheet += "[*|t^=" + std::string(rule + 1, 'a') + "]";
+    sheet += after;
+    sheet += '\n';
+  }
+  return sheet;
+}
+
+// An element's attributes that Searches() asks for: two of a's alone, and one
+// that ends as the rules ask.
+std::string Searched() {
+  const std::string as(900, 'a');
+  return " t='" + as + "' u:t='" + as + "' v:t='" + as + "b'";
+}
+
+TEST(CssCascade, MakesNoMoreTestsOfAnElementsAttributesAfterTheMostWorkTheyMayDo) {
+  // The cascade tries the rule written last first, so the tests of the rules
+  // written first come after all the searches.
+  const std::string first =
+      "[*|t] { float: left } * { height: 1px } p { width: 1px } .c { line-height: 1 } "
+      "#i { font-size: 2em } p::first-letter { float: right }\n";
+  const std::string element = "<p" + Searched() + " class='c' id='i' style='text-indent: 0'/>";
+  const std::string document = "<d xmlns:u='u' xmlns:v='v'>" + element + "<p t=''/>" + element + "</d>";
+  const auto walk = [&](std::size_t searches) {
+    Book book;
+    const std::uint8_t number = book.Sheet(first + Searches(searches, " { margin-top: 1em }"));
+    EXPECT_TRUE(book.Whole());
+    return Walk(book, {number}, document);
+  };
+  // The fewest searches after which the cascade makes no other test. A walk with
+  // one is a little more work than one adds, so the first count tried is less.
+  std::size_t searches = CssCascade::kMostTestWork / walk(1).mostWork;
+  Walked before;
+  Walked after = walk(searches);
+  while (after.tooManyTests == 0 && searches < 100) {
+    before = after;
+    after = walk(++searches);
+  }
+
+  // With one fewer, every rule applies, and the reference implementation agrees.
+  const std::string last = " p {float: left; width: 1px; height: 1px} first-letter {float: right}\n";
+  const std::string all =
+      " p {font-size: 2em; line-height: 1; text-indent: 0px; margin-top: 1em; float: left; width: 1px; height: 1px} "
+      "first-letter {float: right}\n";
+  EXPECT_EQ(before.tooManyTests, 0U);
+  EXPECT_TRUE(before.agreed);
+  EXPECT_GT(before.mostWork, CssCascade::kMostTestWork * 9 / 10);
+  EXPECT_EQ(before.lines, "d {height: 1px}\n" + all + last + all);
+
+  // That counts only the tests of the element's own attributes. Four hundred
+  // more selectors, which look for seven elements around a paragraph at each of
+  // thirty depths, bring the whole of its work past the most for the tests, and
+  // every test is still made.
+  std::string around;
+  for (int rule = 0; rule < 400; ++rule) {
+    around += "x > a > a > a > a > a > a p { margin: 0 }\n";
+  }
+  Book deep;
+  const std::uint8_t deepSheet = deep.Sheet(first + around + Searches(searches - 1, " { margin-top: 1em }"));
+  ASSERT_TRUE(deep.Whole());
+  std::string nested = "<d xmlns:u='u' xmlns:v='v'>";
+  for (int i = 0; i < 30; ++i) {
+    nested += "<a>";
+  }
+  nested += element;
+  for (int i = 0; i < 30; ++i) {
+    nested += "</a>";
+  }
+  nested += "</d>";
+  const Walked inside = Walk(deep, {deepSheet}, nested);
+  EXPECT_GT(inside.mostWork, CssCascade::kMostTestWork);
+  EXPECT_EQ(inside.tooManyTests, 0U);
+  EXPECT_TRUE(inside.agreed);
+
+  // With that many, the rule whose test comes last does not apply to the two
+  // elements that have the long attributes, and applies to the one between
+  // them. Every rule that tests no attribute applies to all three.
+  const std::string most =
+      " p {font-size: 2em; line-height: 1; text-indent: 0px; margin-top: 1em; width: 1px; height: 1px} "
+      "first-letter {float: right}\n";
+  EXPECT_EQ(after.tooManyTests, 2U);
+  EXPECT_EQ(after.lines, "d {height: 1px}\n" + most + last + most);
+
+  // Many times as many cost hardly more: Walk() checks each element's work
+  // against MostWorkFor(), and that is little more than the most for the tests.
+  const Walked many = walk(300);
+  EXPECT_EQ(many.tooManyTests, 2U);
+  EXPECT_EQ(many.lines, after.lines);
+  EXPECT_GE(many.mostWork, CssCascade::kMostTestWork);
+  EXPECT_LT(many.mostWork, CssCascade::kMostTestWork * 11 / 10);
+  EXPECT_LT(many.mostAllowed, CssCascade::kMostTestWork * 5 / 4);
+
+  // A test that compares only the last byte of a value reads all of the value to
+  // find that byte, and that is work too: these compare 2,400 bytes and read
+  // two million.
+  std::string ends;
+  for (int rule = 0; rule < 100; ++rule) {
+    ends += "[*|t$=b][*|t$=b][*|t$=b][*|t$=b][*|t$=b][*|t$=b][*|t$=b][*|t$=b] { margin-top: 1em }\n";
+  }
+  Book book;
+  const std::uint8_t number = book.Sheet(first + ends);
+  ASSERT_TRUE(book.Whole());
+  const Walked read = Walk(book, {number}, document);
+  EXPECT_EQ(read.tooManyTests, 2U);
+  EXPECT_EQ(read.lines, after.lines);
+
+  // So is reading an attribute's name, whatever a test asks for.
+  std::string names;
+  for (int rule = 0; rule < 400; ++rule) {
+    names += "[z] { margin-top: 1em }\n";
+  }
+  Book named;
+  const std::uint8_t namedSheet = named.Sheet(names);
+  ASSERT_TRUE(named.Whole());
+  const std::string longName(3000, 'n');
+  EXPECT_EQ(Walk(named, {namedSheet}, "<p " + longName + "='' z=''/>").tooManyTests, 1U);
+}
+
+TEST(CssCascade, TestsWhatAnElementIsToOthersOnlyWithTheWorkItsOwnRulesLeave) {
+  // Rules for a `q` that each make the searches of an element around it, after
+  // two that ask less of that element.
+  const std::string sheet = "[*|t] { float: left } d q { width: 1px } [*|t] q { height: 1px }\n";
+  const std::string document = "<r xmlns:u='u' xmlns:v='v'><d" + Searched() + "><q/></d></r>";
+  Book few;
+  const std::uint8_t fewSheet = few.Sheet(sheet + Searches(20, " q { margin-top: 1em }"));
+  ASSERT_TRUE(few.Whole());
+  const Walked before = Walk(few, {fewSheet}, document);
+  EXPECT_EQ(before.tooManyTests, 0U);
+  EXPECT_EQ(before.lines, "r\n d {float: left}\n  q {margin-top: 1em; width: 1px; height: 1px}\n");
+
+  // Past the most work, the `d` counts as an element with no attributes for the
+  // rules left, and the rule that asks only for its name still applies. The
+  // `d` itself loses nothing, because its own rules come first.
+  Book many;
+  const std::uint8_t manySheet = many.Sheet(sheet + Searches(60, " q { margin-top: 1em }"));
+  ASSERT_TRUE(many.Whole());
+  const Walked after = Walk(many, {manySheet}, document);
+  EXPECT_EQ(after.tooManyTests, 1U);
+  EXPECT_EQ(after.lines, "r\n d {float: left}\n  q {margin-top: 1em; width: 1px}\n");
+  EXPECT_LT(after.mostWork, CssCascade::kMostTestWork * 11 / 10);
+
+  // So an element's own rules are the same where it is too deep to keep.
+  const Walked deep = Walk(many, {manySheet}, document, 0);
+  EXPECT_EQ(deep.tooDeep, 3U);
+  EXPECT_EQ(deep.tooManyTests, 0U);
+  EXPECT_EQ(deep.lines, "r\n d {float: left}\n  q\n");
 }
 
 TEST(CssRules, StoresEachNameOnceAndCountsWhatItContains) {

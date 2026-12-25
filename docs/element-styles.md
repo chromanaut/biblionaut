@@ -199,7 +199,7 @@ C after: close-quote
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 
 ```
-styles 102c8947 elements=8 lines=62 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
+styles 102c8947 elements=8 lines=62 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0 nowraps_wrapped=0
 ```
 
 `tools/check-books.py --css-report` totals what the stack reports over the first documents of each book in a folder.

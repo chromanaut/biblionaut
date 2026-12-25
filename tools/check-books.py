@@ -743,7 +743,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
                 problems.append(f"bn-css document: {name!r}: exited with {result.returncode}: {result.stderr[-120:]!r}")
                 continue
             took = {key: int(value) for key, value in (item.split("=") for item in said[2:])}
-            if took["left_out"] or took["too_deep"]:
+            if took["left_out"] or took["too_deep"] or took["too_many_tests"]:
                 figures["cascade_not_compared"] = figures.get("cascade_not_compared", 0) + 1
                 continue
             expected, counted = reference.css_cascade.cascade_lines(sheets, document, known_families(tool))
@@ -1969,7 +1969,8 @@ def main() -> int:
               "element was nested deeper than the tool keeps.")
     if totals.get("cascade_not_compared"):
         print(f"{totals['cascade_not_compared']} documents were not compared with the second computation of the "
-              "cascade: the tool left out a rule, or an element was nested too deep.")
+              "cascade: the tool left out a rule, or an element was nested too deep or had too many tests of its "
+              "attributes.")
     if totals.get("not_xml"):
         print(f"{totals['not_xml']} documents are not XML, by the tools and by Python's expat alike.")
     if listed:

@@ -42,9 +42,23 @@
 - **The work is bounded.**
   The table finds a name by binary search.
   The cascade tests an element only against the selectors indexed under the element's id, its classes or its name, and against the selectors indexed under none of those.
-  `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes and the number of elements open.
+  A rule can ask for a long value in an attribute (`[title*="..."]`), and the bytes that such a test reads and compares count as work.
+  The cascade finds a value inside another with a search that compares each byte of the attribute at most 6 times, however long the value is that it looks for (`core/text_search.h`).
+  So a value that nearly matches at every place of an attribute costs no more, in proportion to the attribute's length, than one that matches nowhere.
+  `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes, the length of its name and attributes, and the number of elements open.
   The tests and the fuzz target check every element against that bound.
-  In the documents of `corpus/` that the report below covers, the most expensive element costs 150 units of work.
+  In the documents of `corpus/` that the report below covers, the most expensive element costs 810 units of work, most of them bytes read or compared.
+- **The tests of one element's attributes have a limit of their own**: 1,000,000 units of work (`kMostTestWork`).
+  Nothing divides the work of one element between two steps of the importer, and in a book made to be slow, hundreds of rules can each search a dozen long attributes of one element.
+  Once the tests have done that much work, no further test of an attribute passes for that element, so a rule that still needs one does not apply to it.
+  Rules that test no attribute apply as before, and so does the element's own `style` attribute.
+  The cascade counts the element (`TooManyTests()`), and the importer adds it to what was left out of the chapter.
+  The cascade tests the element against the selectors that could style it before it tests what the element is to the elements inside it and after it.
+  So the rules that apply to the element itself depend only on the element, the table and the document's sheets, and not on how deeply it is nested.
+  With the memory that an X4 gives an import, the costliest element that we could construct costs 1.12 million units (counted on the desktop).
+  A comparison that ignores case is 18 instructions in the firmware's code, and reading a byte is two.
+  If every unit were such a comparison, that element would be 20 million instructions, which an X4 executes in 0.13 seconds at one instruction a cycle (calculated).
+  Even at four cycles an instruction it would need only half a second, and the watchdog stops the firmware after five.
 
 `bn-css cascade` runs the cascade on a document with the sheets that apply to it:
 
@@ -105,7 +119,7 @@ The second paragraph has no indent because of its class, and its top margin come
 With `--sum`, the tool prints a single line instead: the checksum of those lines, and figures for what the table and the cascade used.
 
 ```
-cascade 85c143af elements=8 lines=47 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20
+cascade 85c143af elements=8 lines=47 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73
 ```
 
 **How much memory.**
@@ -115,13 +129,13 @@ For `corpus/`:
 
 ```
 A table of all a book's rules, in the 28 books with style sheets:
-  bytes: 2172 at the median, 4090 for nine in ten, 4564 at the most
-  rules kept: 43 at the median, 88 for nine in ten, 105 at the most
-  nodes: 7 at the median, 42 for nine in ten, 51 at the most
+  bytes: 2191 at the median, 4516 for nine in ten, 4939 at the most
+  rules kept: 44 at the median, 96 for nine in ten, 106 at the most
+  nodes: 7 at the median, 42 for nine in ten, 54 at the most
   books whose table is over 8 KB, 12 KB, 16 KB, 20 KB and 24 KB: 0, 0, 0, 0, 0
   rules left out of a table of 64 KB: 0
   bytes stored for each open element, in the documents that the script compared: 2 at the median, 10 for nine in ten, 14 at the most
-  the most work for one element: 42 at the median, 119 for nine in ten, 150 at the most
+  the most work for one element: 137 at the median, 311 for nine in ten, 810 at the most
 ```
 
 **How it is tested.**
@@ -129,6 +143,8 @@ The unit tests pass the cascade sheets and documents written to exercise each ca
 They also run a second implementation of the same rules (`tests/support/css_reference.h`), which keeps the whole document as a tree and tries every selector on every element.
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
 For each of those documents, a table that holds only the selectors that the document's names may match must agree with the reference implementation too, which has every rule.
+The reference implementation makes every test of an element's attributes, so the tests do not compare the two from the first element that has more tests than the cascade makes.
+The search is tested by itself against the standard library's, on every short text of two and of three letters and on long texts that repeat themselves (`tests/unit/core/text_search_test.cpp`).
 `e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/reference/css_cascade.py`).
 That implementation reads its rules with the second CSS parser, the Python one in `tests/e2e/reference/css.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
 `tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.

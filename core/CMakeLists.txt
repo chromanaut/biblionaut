@@ -19,6 +19,7 @@ add_library(bn_core STATIC
   src/slot_file.cpp
   src/start.cpp
   src/storage.cpp
+  src/text_search.cpp
   src/trace.cpp
   src/trace_stream.cpp)
 target_include_directories(bn_core PUBLIC include)

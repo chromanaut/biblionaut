@@ -224,6 +224,61 @@ TEST(DocumentSheets, ListsEachImportedSheetBeforeTheSheetThatImportsIt) {
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
+TEST(DocumentSheets, GoesThroughEachSheetAFewTimesHoweverManyWaysLeadToIt) {
+  // Eight links to one sheet, and four sheets that each name the next 16
+  // times: half a million chains of imports that lead to the last sheet.
+  Fixture f;
+  std::string links;
+  for (std::size_t i = 0; i < DocumentSheets::kMaxLinks; ++i) {
+    links += LinkTo("s0.css");
+  }
+  f.book.Put("page.xhtml", Page(links));
+  for (int sheet = 0; sheet < 4; ++sheet) {
+    std::string imports;
+    for (int i = 0; i < 16; ++i) {
+      imports += "@import 's" + std::to_string(sheet + 1) + ".css';";
+    }
+    f.book.Put("s" + std::to_string(sheet) + ".css", imports);
+  }
+  f.book.Put("s4.css", "@import 'gone.css'; p { margin-left: 0 }");
+  EXPECT_EQ(f.Find("page.xhtml"), (Paths{"s4.css", "s3.css", "s2.css", "s1.css", "s0.css"}));
+  // Opening the page, reading its head and going from sheet to sheet, now that
+  // the sheets are read.
+  f.sheets.Begin("page.xhtml");
+  std::size_t steps = 1;
+  while (steps < 1000000 && f.sheets.Step()) {
+    ++steps;
+  }
+  EXPECT_LE(steps, DocumentSheets::kMostMoves + 5);
+  EXPECT_EQ(f.Listed(), (Paths{"s4.css", "s3.css", "s2.css", "s1.css", "s0.css"}));
+}
+
+TEST(DocumentSheets, CountsAnImportOnceForADocumentHoweverManyWaysLeadToIt) {
+  Fixture f;
+  f.book.Put("page.xhtml", Page(LinkTo("a.css") + LinkTo("b.css") + LinkTo("gone.css") + LinkTo("gone.css")));
+  f.book.Put("a.css", "@import 'shared.css'; p { margin-left: 0 }");
+  f.book.Put("b.css", "@import 'shared.css'; p { margin-left: 0 }");
+  f.book.Put("shared.css", "@import 'lost.css'; @import 'lost.css'; @import 'shared.css'; p { margin-left: 0 }");
+  EXPECT_EQ(f.Find("page.xhtml"), (Paths{"a.css", "shared.css", "b.css"}));
+  // Each link and each import that a sheet writes counts once.
+  EXPECT_EQ(f.told.leftOut,
+            (Paths{"link to a file not in the book: gone.css", "link to a file not in the book: gone.css",
+                   "import of a file not in the book: lost.css", "import of a file not in the book: lost.css",
+                   "circular import: shared.css"}));
+
+  // A sheet four imports below the first link, and one below the second: its own
+  // import is not too deep.
+  f.book.Put("far.xhtml", Page(LinkTo("s0.css") + LinkTo("near.css")));
+  for (int i = 0; i < 4; ++i) {
+    f.book.Put("s" + std::to_string(i) + ".css", "@import 's" + std::to_string(i + 1) + ".css'; p { margin-left: 0 }");
+  }
+  f.book.Put("near.css", "@import 's4.css'; p { margin-left: 0 }");
+  f.book.Put("s4.css", "@import 'deep.css'; p { margin-left: 0 }");
+  f.book.Put("deep.css", "p { margin-left: 0 }");
+  EXPECT_EQ(f.Find("far.xhtml"), (Paths{"s3.css", "s2.css", "s1.css", "s0.css", "deep.css", "s4.css", "near.css"}));
+  EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportTooDeep), 0U);
+}
+
 TEST(DocumentSheets, DoesNotFollowAnImportForAnotherMedium) {
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css")));
@@ -1251,6 +1306,78 @@ TEST(DocumentSheets, AgreesWithTheReferenceImplementationOnRandomBooks) {
   EXPECT_GT(listed, 500U);
   EXPECT_GT(leftOut, 300U);
   EXPECT_GT(ownRules, 100U);
+}
+
+TEST(DocumentSheets, ListsWhatGoingAlongEveryChainOfImportsLists) {
+  // Books whose sheets import one another in every way: again and again, in
+  // rings, and further down than imports are followed. The reference goes along
+  // every chain of imports from every link, and DocumentSheets through a sheet
+  // only a few times, and their lists must be the same.
+  std::mt19937 random(20261223);  // NOLINT(bugprone-random-generator-seed): the same run every time.
+  const auto pick = [&](int below) { return static_cast<int>(random() % static_cast<unsigned>(below)); };
+  Fixture f;
+  bn::test::SheetsReference reference(f.book, DocumentSheets::kStyleBytes, f.parserMemory.size());
+  std::array<std::uint32_t, bn::epub::kSheetLeftOutKinds> leftOut{};
+  std::size_t compared = 0;
+  std::size_t mostListed = 0;
+  std::size_t mostGiven = 0;
+  for (int book = 0; book < 1500; ++book) {
+    // Each book has a folder of its own, and imports reach nothing outside it.
+    const std::string folder = std::to_string(book) + "/";
+    const auto path = [&folder](int sheet) { return folder + "s" + std::to_string(sheet) + ".css"; };
+    f.sheets.BeginBook();
+    reference.BeginBook();
+    const int sheets = 2 + pick(10);
+    // The most imports that a sheet has, and how far on a sheet's imports lead:
+    // in a quarter of the books any sheet may import any other, and in the rest
+    // most imports lead to a later sheet, so that chains are long.
+    const int mostImports = 1 + pick(8);
+    const bool anyway = pick(4) == 0;
+    for (int sheet = 0; sheet < sheets; ++sheet) {
+      std::string text;
+      for (int imports = pick(mostImports + 1); imports > 0; --imports) {
+        const int back = pick(12);
+        const int ahead = 1 + pick(3);
+        const int other = pick(sheets + 1);
+        text += "@import 's" + std::to_string(anyway || back == 0 ? other : sheet + ahead) + ".css';";
+      }
+      f.book.Put(path(sheet), text + "p { margin-left: 0 }");
+    }
+    std::string links;
+    for (int link = 1 + pick(4); link > 0; --link) {
+      links += LinkTo("s" + std::to_string(pick(sheets)) + ".css");
+    }
+    f.book.Put(folder + "page.xhtml", Page(links));
+    const bn::test::SheetsExpected expected = reference.For(folder + "page.xhtml");
+    mostGiven = std::max(mostGiven, reference.Given());
+    if (!expected.whole) {
+      continue;
+    }
+    ++compared;
+    const auto written = [&] {
+      std::string text = links;
+      for (int sheet = 0; sheet < sheets; ++sheet) {
+        text += "\n" + path(sheet) + ": " + std::string(f.book.Contents(path(sheet)));
+      }
+      return text;
+    };
+    ASSERT_EQ(f.Find(folder + "page.xhtml"), expected.sheets) << written();
+    mostListed = std::max(mostListed, expected.sheets.size());
+    for (std::size_t kind = 0; kind < leftOut.size(); ++kind) {
+      const auto what = static_cast<SheetLeftOut>(kind);
+      ASSERT_EQ(f.LeftOut(what), expected.leftOut[kind]) << bn::epub::SheetLeftOutName(what) << ":\n" << written();
+      leftOut[kind] += expected.leftOut[kind];
+    }
+  }
+  // The books were worth making: nearly all could be compared, some of them had
+  // many more chains than sheets, and every reason to leave an import out came up.
+  EXPECT_GT(compared, 1400U);
+  EXPECT_GE(mostListed, 10U);
+  EXPECT_GT(mostGiven, 1000U);
+  for (const SheetLeftOut what :
+       {SheetLeftOut::kImportNotInBook, SheetLeftOut::kImportTooDeep, SheetLeftOut::kImportLoop}) {
+    EXPECT_GT(leftOut[std::to_underlying(what)], 100U) << bn::epub::SheetLeftOutName(what);
+  }
 }
 
 }  // namespace

@@ -254,6 +254,28 @@ def make() -> None:
     # Even the largest table runs out of nodes at the 256th distinct ancestor.
     ancestors = "".join(f"a{n} p {{ margin-top: 1px }}\n" for n in range(256))
     seed("more-than-255-nodes", "<p>Text.</p>", choices=0x10, sheets=ancestors)
+    # Each paragraph has long attributes from the document type, and the rules
+    # search them for so long that a paragraph ends a step.
+    long = "a" * 900
+    seed("elements-that-are-each-a-steps-work", "",
+         document=f"<!DOCTYPE html [<!ATTLIST p a:t CDATA '{long}' b:t CDATA '{long}' c:t CDATA '{long}b'>]>"
+                  "<html><head><link rel='stylesheet' href='book.css'/></head><body>"
+                  "<p>One <i>and</i><p/><p>two<p>three<br/></p></p></p></body></html>",
+         sheets=("[*|t*=" + "a" * 100 + "b]") * 8 + "{ margin-top: 1em }\n" + (("[*|t*=" + "a" * 100 + "b]") * 8 + "{}\n") * 4 +
+                (("[*|t*=" + "a" * 100 + "b]") * 8 + "{ text-indent: 0 }\n") * 5)
+    # A paragraph with more tests of its attributes than the cascade makes. In
+    # the second book, all of them are for rules that the document cannot use,
+    # and the table has no room for every rule: the cascade makes other tests
+    # with the rules that the document can use than with all of them.
+    attributes = (f"<!DOCTYPE html [<!ATTLIST p a:t CDATA '{long}' b:t CDATA '{long}' c:t CDATA '{long}b'>]>"
+                  "<html><head><link rel='stylesheet' href='book.css'/></head><body>"
+                  "<p>One <q>and</q></p><div>two</div></body></html>")
+    seed("more-tests-of-an-element-than-are-made-for-rules-it-cannot-use", "", choices=0x10, document=attributes,
+         sheets="[*|t] q { font-style: italic }\n" + unused +
+                "".join("[*|t*=aab]" * 7 + f"[*|t^={'a' * (n + 1)}] .u{n} {{ margin-top: 1em }}\n" for n in range(60)))
+    seed("more-tests-of-an-element-than-are-made", "", document=attributes,
+         sheets="[*|t] { text-indent: 0 } p { text-align: center }\n" + ("[*|t*=aab]" * 8 + "{ margin-top: 1em }\n") * 60 +
+                ("[*|t*=aab]" * 8 + " q { font-style: italic }\n") * 2)
     seed("not-xml-at-all", "", document="This is not XML at all. <")
     seed("nothing-in-it", " <div> <p></p> </div> ")
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")

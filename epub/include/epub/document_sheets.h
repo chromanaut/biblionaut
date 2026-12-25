@@ -66,6 +66,10 @@
 //   - A link after the first kMaxLinks of a document.
 //   - An import more than kMaxDepth sheets below its link, and an import of
 //     a sheet that is already on the chain of imports that leads to it.
+//     DocumentSheets counts such an import, or one of a file that the book does
+//     not have, once for a document, however many chains lead to the sheet that
+//     names it. The shortest chain decides whether the import is too deep or
+//     circular, and, of several of the same length, the last named.
 //   - A sheet for which there is no room: the book already has kMaxSheets
 //     known sheets, or the caller's memory for their names is full, or the
 //     table holds as many sheets as it can (CssRules::kMaxSheets). Also an
@@ -119,11 +123,13 @@
 // step of opening a file of the book (BookFiles::StepOpen()), or has the XML
 // parser read one chunk of the document (XmlParser::kChunkBytes), or has the
 // CSS reader read one chunk of a sheet (CssReader::kChunkBytes), or makes one
-// move in computing the list, which examines at most kMaxSheets sheets. A
+// move from sheet to sheet along the imports, or computes the list, which looks
+// at each import that DocumentSheets remembers at most kMaxDepth + 1 times. A
 // step never does two of these, so it reads at most kMostBytesPerStep bytes
 // of the book's files, or what one step of opening a file reads. The book
 // decides how many steps finding a file takes, and does not decide how long
-// a step takes.
+// a step takes. However the sheets import one another, a document's sheets
+// take at most kMostMoves moves.
 //
 // The document and the sheets are untrusted: whatever their bytes, every
 // document ends with a list and the counts of what was left out.
@@ -197,6 +203,12 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // The most imports that DocumentSheets remembers across all of a book's
   // sheets. The most in one sheet is 2.
   static constexpr std::size_t kMaxImports = 64;
+  // The most steps that move from sheet to sheet, for one document. Two for
+  // each link and one at the end; and, since DocumentSheets goes through a sheet
+  // again only where fewer imports lead to it than before, for each depth at
+  // most two for each import and one for each sheet.
+  static constexpr std::size_t kMostMoves =
+      1 + (2 * kMaxLinks) + (2 * kMaxDepth * kMaxImports) + ((kMaxDepth + 1) * kMaxSheets);
   // The recommended sizes of the caller's buffers: for the names of a
   // book's sheets (the longest name in the books is 74 bytes, and a book
   // has up to 18 sheets), and for a document's `<style>` text (the most in
@@ -316,7 +328,8 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
     std::uint8_t firstImport = 0;  // Its imports, in imports_.
     std::uint8_t imports = 0;
   };
-  // A sheet on the chain of imports below a link, and its next import.
+  // A sheet on the chain of imports below a link, and how many of its imports
+  // the walk has taken.
   struct Level {
     std::uint8_t sheet = 0;
     std::uint8_t next = 0;
@@ -326,7 +339,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
     kOpening,          // About to open the document.
     kFindingDocument,  // Finding the document among the book's files.
     kHead,             // Parsing its head.
-    kWalking,          // Computing the list from the links.
+    kWalking,          // Going from the links along the imports, and then computing the list.
     kFindingSheet,     // Finding a sheet among the book's files.
     kSheet,            // Reading a sheet of the book.
     kOwnStyle,         // Reading the document's own `<style>` text.
@@ -353,7 +366,20 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   void ForgetSheets() noexcept;
   void Link(const XmlAttributes& attributes) noexcept;
   void StepHead() noexcept;
+  // Makes a move of the walk that reads the document's sheets, in the order in
+  // which the links and the imports name them, and records in nearest_ how few
+  // imports lead to each. After the last move, computes the list.
   void StepWalk() noexcept;
+  // Computes the list, and counts the imports that it leaves out.
+  void ListSheets() noexcept;
+  // Puts the sheet on the chain of imports, unless it has not been read, or
+  // `entered` has it entered through as few imports as are on the chain now.
+  // Returns whether this is the first time that it is entered.
+  bool Enter(std::uint8_t index, std::span<std::uint8_t, kMaxSheets> entered) noexcept;
+  // Whether the sheet is no file of the book, or one the book does not have.
+  bool NotInBook(std::uint8_t index) const noexcept;
+  // Whether the sheet is on the chain of imports.
+  bool OnTheWay(std::uint8_t index) const noexcept;
   void StepSheet() noexcept;
   void StepOwnStyle() noexcept;
   // Begins parsing the head of the document that `source` returns; or ends
@@ -377,8 +403,6 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // kNone if there is no room for another.
   std::uint8_t Know(std::string_view name, Known as) noexcept;
   std::string_view NameOf(const Sheet& sheet) const noexcept;
-  // Appends a sheet to the list, and removes it from its earlier place.
-  void List(std::uint8_t number) noexcept;
   void Leave(SheetLeftOut what, std::string_view text) noexcept;
 
   BookFiles& files_;
@@ -428,7 +452,9 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::array<Level, kMaxDepth + 1> way_{};
   std::size_t depth_ = 0;
   std::uint8_t pending_ = kNone;
-  bool pendingIsImport_ = false;
+  // For each sheet, the fewest imports that lead to it from one of the
+  // document's links; kNone for a sheet that the document has not reached.
+  std::array<std::uint8_t, kMaxSheets> nearest_{};
 
   // The sheet being found or read, and the table's place before it.
   std::uint8_t reading_ = kNone;

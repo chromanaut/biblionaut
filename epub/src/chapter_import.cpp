@@ -337,6 +337,7 @@ bool ChapterImporter::Step() noexcept {
   // Each step is a span in the trace, named for what it did, and the last step
   // ends the chapter's span.
   const std::uint32_t began = BN_TRACE_NOW();
+  stepWork_ = 0;
   bool more = false;
   switch (stage_) {
     case Stage::kSheets:
@@ -553,7 +554,7 @@ bool ChapterImporter::StepDocument() noexcept {
   // had no picture.
   writer_.CountLeftOut(blocks_.Styles().LeftOut(StyleLeftOut::kTooDeep) +
                        blocks_.Styles().LeftOut(StyleLeftOut::kLanguage) + cascade_.TooDeep() +
-                       blocks_.DrawingsLeftOut() + rulesLeftOut_);
+                       cascade_.TooManyTests() + blocks_.DrawingsLeftOut() + rulesLeftOut_);
   if (!Wrote(writer_.BeginEndBlocks())) {
     return End(status_);
   }
@@ -1225,6 +1226,10 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   CssStyle style;
   CssStyle firstLetter;
   cascade_.Open(name, attributes, style, firstLetter);
+  stepWork_ += cascade_.Work();
+  if (stepWork_ >= kCascadeWorkPerStep) {
+    parser_->PauseAfterTag();
+  }
   ElementStyle said;
   const BlockChange change = blocks_.Open(name, attributes, style, firstLetter, said);
   if (change.ends) {

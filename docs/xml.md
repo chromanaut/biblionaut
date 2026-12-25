@@ -20,6 +20,8 @@
   Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
   The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)), and the table of contents reader sets one that depends on the number of files in the book ([The table of contents](toc.md)).
   No other caller sets one.
+  A handler can also end the step itself, after the tag that it is receiving (`PauseAfterTag()`): the parser then pauses there as it does at the limit.
+  The importer does so when the styles of the step's elements have taken as much work as a step may do.
 - **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
   Neither the parser nor expat allocates anything from the general heap.
   After a document ends or fails, `ScratchAfterDocument()` can free expat and lend the caller one allocation until the next `Begin()` or the parser's destruction.

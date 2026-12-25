@@ -95,7 +95,9 @@ For each target, the list below names the code that reads its input, and then wh
 
   The table stays inside its memory.
   If the table left no rule out, the cascade assigns every element, with what its `::before` and `::after` generate, and every first letter, exactly what a simple reference computation of the same rules assigns it (`tests/support/css_reference.h`).
-  No element needs more work than `MostWorkFor()` allows.
+  The reference makes every test of an element's attributes, so from the first element for which the cascade does not (`TooManyTests()`), the target no longer compares the two.
+  No element needs more work than `MostWorkFor()` allows, and that work includes the bytes that the tests of its attributes read and compare.
+  `TooManyTests()` counts an element at most once, and only if its tests did `kMostTestWork`.
   A rolled-back table has the size it had before, and produces for the document the same result as a table that never read the last sheet.
   Reading the last sheet into it again brings it to the same result as the first time.
 
@@ -143,13 +145,14 @@ For each target, the list below names the code that reads its input, and then wh
   It may abandon the first document part way through and start it again, and at the end it finds the first document's sheets again.
   The book takes from one to four steps to open a file, as the input chooses.
 
-  Every document ends with a list of sheets.
+  Every document ends with a list of sheets, in a number of steps that the length of the book's files and `kMostMoves` bound.
   A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, and never does both.
   A list has no sheet twice.
   Every sheet in a list is in the table, and every sheet except the document's own is a file of the book.
   The table holds the sheets that were read and no others.
   What `DocumentSheets` reports as left out matches its counts.
   Until something is left out for lack of room, the list and the counts match a simple reference computation (`tests/support/sheets_reference.h`).
+  The reference goes along every chain of imports, and gives up on a book whose sheets import one another so often that there are thousands of chains; the target then compares neither the lists nor the counts for the rest of that book.
   Until something is left out for lack of room, and where the table kept every rule it was given, the document's own rules are as many as its `<style>` texts contain, each read to its own end.
   Where nothing was left out for lack of room, a document found a second time has the same list, and `DocumentSheets` opens nothing for it except the document itself.
   No file except a document is opened twice for the book, in whatever case the book names it, apart from the sheet that was being read when a document was abandoned.
@@ -163,6 +166,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   The import ends.
   A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
+  The cascade's work in a step is less than `kCascadeWorkPerStep` and the work of the costliest element.
   Once the import has ended, a step does nothing.
   Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused.
   A chapter is whole only if the importer read the document to its end.
@@ -181,7 +185,7 @@ For each target, the list below names the code that reads its input, and then wh
   Each block's position in the source is within the document as the parser repaired it, and not before the previous block's position.
 
   Where the importer kept only the rules that the document can use, the target compares the chapter with one imported using the largest table.
-  It compares them only if the larger table held every rule, the smaller one held every rule the chapter could use and neither cascade ran out of room for open elements.
+  It compares them only if the larger table held every rule, the smaller one held every rule the chapter could use, neither cascade ran out of room for open elements, and both made every test of every element's attributes.
   Even the largest table can run out of nodes for selectors.
 
   A link starts inside no other link, has text, a style item or a picture after its start, and ends before its block does.

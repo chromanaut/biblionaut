@@ -6,6 +6,7 @@
 
 #include "core/metrics.h"
 #include "core/text.h"
+#include "core/text_search.h"
 #include "names.h"
 
 namespace bn::epub {
@@ -97,41 +98,60 @@ bool TestBit(std::span<const std::uint8_t> bits, std::size_t number) noexcept {
 }
 
 // Compares `text` with `table` in the order of the table's names, and
-// treats uppercase letters in `text` as lowercase if `lowered`.
-int Compare(std::string_view text, bool lowered, std::string_view table) noexcept {
+// treats uppercase letters in `text` as lowercase if `lowered`. Adds to `work`
+// the number of bytes of `text` that it compared, as the functions below do.
+int Compare(std::string_view text, bool lowered, std::string_view table, std::uint64_t& work) noexcept {
   const std::size_t shared = std::min(text.size(), table.size());
   for (std::size_t i = 0; i < shared; ++i) {
     const auto mine = static_cast<unsigned char>(lowered ? AsciiLower(text[i]) : text[i]);
     const auto theirs = static_cast<unsigned char>(table[i]);
     if (mine != theirs) {
+      work += i + 1;
       return mine < theirs ? -1 : 1;
     }
   }
+  work += shared;
   if (text.size() == table.size()) {
     return 0;
   }
   return text.size() < table.size() ? -1 : 1;
 }
 
-bool Same(std::string_view a, std::string_view b, bool anyCase) noexcept {
-  return anyCase ? SameButForCase(a, b) : a == b;
+bool Same(std::string_view a, std::string_view b, bool anyCase, std::uint64_t& work) noexcept {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  std::size_t alike = 0;
+  while (alike < a.size() && (anyCase ? AsciiLower(a[alike]) == AsciiLower(b[alike]) : a[alike] == b[alike])) {
+    ++alike;
+  }
+  work += std::min(alike + 1, a.size());
+  return alike == a.size();
 }
 
-// Whether the attribute's value `is` passes the test against `asked`.
-bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, bool anyCase) noexcept {
+// Whether the attribute's value `is` passes the test against `asked`. Compares
+// each byte of `is` at most core::kMostComparedPerByte times, however long
+// `asked` is.
+bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, bool anyCase,
+           std::uint64_t& work) noexcept {
   switch (test) {
     case CssAttributeTest::kPresent:
       return true;
     case CssAttributeTest::kEquals:
-      return Same(is, asked, anyCase);
+      return Same(is, asked, anyCase, work);
     case CssAttributeTest::kWord: {
-      if (asked.empty() || std::any_of(asked.begin(), asked.end(), core::IsAsciiSpace)) {
+      if (asked.empty() || asked.size() > is.size()) {
+        return false;
+      }
+      // Each byte of the two, to find the white space.
+      work += asked.size() + is.size();
+      if (std::any_of(asked.begin(), asked.end(), core::IsAsciiSpace)) {
         return false;
       }
       std::size_t start = 0;
       for (std::size_t i = 0; i <= is.size(); ++i) {
         if (i == is.size() || core::IsAsciiSpace(is[i])) {
-          if (i - start == asked.size() && Same(core::Part(is, start, i), asked, anyCase)) {
+          if (i - start == asked.size() && Same(core::Part(is, start, i), asked, anyCase, work)) {
             return true;
           }
           start = i + 1;
@@ -141,25 +161,17 @@ bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, b
     }
     case CssAttributeTest::kDash:
       if (is.size() == asked.size()) {
-        return Same(is, asked, anyCase);
+        return Same(is, asked, anyCase, work);
       }
       return is.size() > asked.size() && is[asked.size()] == '-' &&
-             Same(core::Part(is, 0, asked.size()), asked, anyCase);
+             Same(core::Part(is, 0, asked.size()), asked, anyCase, work);
     case CssAttributeTest::kBegins:
-      return !asked.empty() && is.size() >= asked.size() && Same(core::Part(is, 0, asked.size()), asked, anyCase);
+      return !asked.empty() && is.size() >= asked.size() && Same(core::Part(is, 0, asked.size()), asked, anyCase, work);
     case CssAttributeTest::kEnds:
       return !asked.empty() && is.size() >= asked.size() &&
-             Same(core::Part(is, is.size() - asked.size(), is.size()), asked, anyCase);
+             Same(core::Part(is, is.size() - asked.size(), is.size()), asked, anyCase, work);
     case CssAttributeTest::kContains:
-      if (asked.empty() || is.size() < asked.size()) {
-        return false;
-      }
-      for (std::size_t at = 0; at + asked.size() <= is.size(); ++at) {
-        if (Same(core::Part(is, at, at + asked.size()), asked, anyCase)) {
-          return true;
-        }
-      }
-      return false;
+      return !asked.empty() && core::ContainsText(is, asked, anyCase, work);
   }
   return false;
 }
@@ -228,16 +240,14 @@ std::string_view CssRules::NameAt(std::uint16_t name) const noexcept {
 }
 
 std::uint16_t CssRules::Find(std::string_view text, bool lowered, std::size_t& index,
-                             std::uint32_t* probes) const noexcept {
+                             std::uint64_t& work) const noexcept {
   std::size_t low = 0;
   std::size_t high = names_;
   while (low < high) {
     const std::size_t middle = low + ((high - low) / 2);
     const std::uint16_t name = Load(IndexAt(middle));
-    if (probes != nullptr) {
-      ++*probes;
-    }
-    const int order = Compare(text, lowered, NameAt(name));
+    ++work;
+    const int order = Compare(text, lowered, NameAt(name), work);
     if (order == 0) {
       index = middle;
       return name;
@@ -254,7 +264,8 @@ std::uint16_t CssRules::Find(std::string_view text, bool lowered, std::size_t& i
 
 std::uint16_t CssRules::Intern(std::string_view text) noexcept {
   std::size_t index = 0;
-  if (const std::uint16_t name = Find(text, false, index, nullptr); name != 0) {
+  std::uint64_t work = 0;  // Counted only for the cascade.
+  if (const std::uint16_t name = Find(text, false, index, work); name != 0) {
     return name;
   }
   if (!Fits(kNameHead + text.size() + 2)) {
@@ -663,6 +674,7 @@ void CssCascade::Begin(std::span<const std::uint8_t> sheets) noexcept {
   depth_ = 0;
   tooDeep_ = 0;
   tooManyClasses_ = 0;
+  tooManyTests_ = 0;
   work_ = 0;
   mostWork_ = 0;
 }
@@ -676,16 +688,25 @@ std::span<std::uint8_t> CssCascade::LastChild(std::size_t level) noexcept {
 }
 
 bool CssCascade::Asks(std::size_t at, const XmlAttributes& attributes) noexcept {
+  if (testWork_ >= kMostTestWork) {
+    testsLeftOut_ = true;
+    return false;
+  }
   const std::string_view name = rules_.NameAt(rules_.Load(at));
   const std::string_view asked = rules_.NameAt(rules_.Load(at + 2));
   const std::uint8_t how = rules_.memory_[at + 4];
   const auto test = static_cast<CssAttributeTest>(how & kTestMask);
   const bool anyPrefix = (how & kAnyPrefix) != 0;
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    ++work_;
+    // Finding where a name or a value ends reads each of its bytes.
     const std::string_view written = attributes.Name(i);
-    if ((SameButForCase(written, name) || (anyPrefix && SameButForCase(XmlLocalName(written), name))) &&
-        Holds(test, attributes.Value(i), asked, (how & kAnyCase) != 0)) {
+    testWork_ += 1 + written.size();
+    if (!Same(written, name, true, testWork_) && !(anyPrefix && Same(XmlLocalName(written), name, true, testWork_))) {
+      continue;
+    }
+    const std::string_view value = attributes.Value(i);
+    testWork_ += value.size();
+    if (Holds(test, value, asked, (how & kAnyCase) != 0, testWork_)) {
       return true;
     }
   }
@@ -863,17 +884,18 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   style.set = 0;
   firstLetter.set = 0;
   work_ = 0;
+  testWork_ = 0;
+  testsLeftOut_ = false;
 
   // The element's name, its id and its classes, as the places of those
   // names in the table: a name that the table does not have is in no rule.
   Element element;
   element.attributes = &attributes;
-  std::uint32_t probes = 0;
   std::size_t index = 0;
-  element.name = rules_.Find(name, true, index, &probes);
+  element.name = rules_.Find(name, true, index, work_);
   std::string_view value;
   if (attributes.Find("id", value)) {
-    element.id = rules_.Find(value, false, index, &probes);
+    element.id = rules_.Find(value, false, index, work_);
   }
   if (attributes.Find("class", value)) {
     std::size_t words = 0;
@@ -888,40 +910,13 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
           break;
         }
         ++words;
-        const std::uint16_t place = rules_.Find(core::Part(value, start, i), false, index, &probes);
+        const std::uint16_t place = rules_.Find(core::Part(value, start, i), false, index, work_);
         if (place != 0) {
           element.classes[element.classCount++] = place;
         }
       }
       start = i + 1;
     }
-  }
-  work_ += probes;
-
-  // Which nodes the element matches: each one whose compound matches it,
-  // where the element before it matched the node's `before` node.
-  const bool kept = depth_ < levels_;
-  const bool parentKept = depth_ > 0 && depth_ - 1 < levels_;
-  if (kept && maskBytes_ != 0) {
-    const std::span<std::uint8_t> self = Self(depth_);
-    std::fill(self.begin(), self.end(), std::uint8_t{0});
-    const std::span<std::uint8_t> last = LastChild(depth_);
-    std::fill(last.begin(), last.end(), std::uint8_t{0});
-    for (std::uint16_t place = rules_.newestNode_; place != 0; place = rules_.Older(place)) {
-      const std::size_t number = rules_.memory_[place + 2U];
-      if (place >= top_ || number >= nodes_) {
-        continue;  // Added since the document began.
-      }
-      ++work_;
-      const std::uint8_t before = rules_.memory_[place + 3U];
-      std::size_t length = 0;
-      if (Matches(place + kNodeHead, element, length) &&
-          (before == kNoNode || (parentKept && TestBit(LastChild(depth_ - 1), before)))) {
-        self[number / 8] = static_cast<std::uint8_t>(self[number / 8] | (1U << (number % 8)));
-      }
-    }
-  } else if (!kept) {
-    ++tooDeep_;
   }
 
   // The selectors that could apply to it: those indexed under its id, each
@@ -946,6 +941,34 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
     Try(rules_.Load(under[i]), element, style, ranks, firstLetter, firstLetterRanks);
   }
   Try(rules_.keyless_, element, style, ranks, firstLetter, firstLetterRanks);
+
+  // Which nodes the element matches: each one whose compound matches it,
+  // where the element before it matched the node's `before` node. The cascade
+  // tests them after the selectors, so that whether it keeps the element does
+  // not change how many of the selectors' tests kMostTestWork allows.
+  const bool kept = depth_ < levels_;
+  const bool parentKept = depth_ > 0 && depth_ - 1 < levels_;
+  if (kept && maskBytes_ != 0) {
+    const std::span<std::uint8_t> self = Self(depth_);
+    std::fill(self.begin(), self.end(), std::uint8_t{0});
+    const std::span<std::uint8_t> last = LastChild(depth_);
+    std::fill(last.begin(), last.end(), std::uint8_t{0});
+    for (std::uint16_t place = rules_.newestNode_; place != 0; place = rules_.Older(place)) {
+      const std::size_t number = rules_.memory_[place + 2U];
+      if (place >= top_ || number >= nodes_) {
+        continue;  // Added since the document began.
+      }
+      ++work_;
+      const std::uint8_t before = rules_.memory_[place + 3U];
+      std::size_t length = 0;
+      if (Matches(place + kNodeHead, element, length) &&
+          (before == kNoNode || (parentKept && TestBit(LastChild(depth_ - 1), before)))) {
+        self[number / 8] = static_cast<std::uint8_t>(self[number / 8] | (1U << (number % 8)));
+      }
+    }
+  } else if (!kept) {
+    ++tooDeep_;
+  }
 
   // Its own `style` attribute, which wins over all of those except their
   // important declarations.
@@ -984,6 +1007,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   }
 
   ++depth_;
+  tooManyTests_ += testsLeftOut_ ? 1 : 0;
+  work_ += testWork_;
   mostWork_ = std::max(mostWork_, work_);
 }
 

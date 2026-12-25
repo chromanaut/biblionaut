@@ -91,6 +91,7 @@ bn_add_unit_test(core_tests
     unit/core/region_heap_test.cpp
     unit/core/slot_file_test.cpp
     unit/core/storage_test.cpp
+    unit/core/text_search_test.cpp
     unit/core/text_test.cpp
     unit/core/trace_level0_test.cpp
     unit/core/trace_level1_test.cpp

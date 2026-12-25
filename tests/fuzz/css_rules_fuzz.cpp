@@ -29,8 +29,12 @@
 //     holds: no more nodes or sheets than its header allows;
 //   - if the table left no rule out, the cascade assigns every element, and
 //     its first letter, exactly what the reference assigns, however little
-//     memory the cascade has;
-//   - no element requires more work than MostWorkFor() allows;
+//     memory the cascade has. That holds up to the first element that has more
+//     tests of its attributes than the cascade makes: the reference makes them
+//     all;
+//   - no element requires more work than MostWorkFor() allows, the bytes
+//     that its attributes' tests compare included, and TooManyTests() counts an
+//     element once, and only if its tests did kMostTestWork;
 //   - every value set names a property, a keyword and a unit that exist,
 //     and has a number within kCssMaxNumber;
 //   - a table that was rolled back is as it was: it has the same size, and
@@ -621,13 +625,21 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       given.emplace_back(attributes.Name(i), attributes.Value(i));
     }
     const std::size_t open = cascade.Depth();
+    const std::uint32_t tooManyTests = cascade.TooManyTests();
     CssStyle style;
     CssStyle firstLetter;
     cascade.Open(step.name, attributes, style, firstLetter);
     BN_FUZZ_CHECK(cascade.Depth() == open + 1, "an element opened and the cascade does not count it open");
+    std::size_t bytes = step.name.size();
+    for (const auto& [name, value] : given) {
+      bytes += name.size() + value.size();
+    }
     BN_FUZZ_CHECK(cascade.Work() <= CssCascade::MostWorkFor(rules.Names(), rules.Nodes(), rules.Selectors(),
-                                                            attributes.Count(), open),
+                                                            attributes.Count(), bytes, open),
                   "an element took more work than the most there can be");
+    BN_FUZZ_CHECK(cascade.TooManyTests() == tooManyTests ||
+                      (cascade.TooManyTests() == tooManyTests + 1 && cascade.Work() >= CssCascade::kMostTestWork),
+                  "an element is counted for tests not made that its tests' work allows, or is counted twice");
     CheckValues(style);
     CheckValues(firstLetter);
     said.Add(style);
@@ -725,9 +737,13 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       CssStyle plain;
       CssStyle plainFirstLetter;
       reference->Open(step.name, given, plain, plainFirstLetter);
-      BN_FUZZ_CHECK(bn::test::CssReference::Same(style, plain),
+      // The reference makes every test of an element's attributes. Where the
+      // cascade does not, the two can differ on that element and on every
+      // element after it, whose rules may test it.
+      const bool alike = cascade.TooManyTests() == 0;
+      BN_FUZZ_CHECK(!alike || bn::test::CssReference::Same(style, plain),
                     "the cascade gives an element something else than the plain working-out does");
-      BN_FUZZ_CHECK(bn::test::CssReference::Same(firstLetter, plainFirstLetter),
+      BN_FUZZ_CHECK(!alike || bn::test::CssReference::Same(firstLetter, plainFirstLetter),
                     "the cascade gives a first letter something else than the plain working-out does");
     }
   }

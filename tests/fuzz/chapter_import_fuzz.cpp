@@ -22,7 +22,8 @@
 //   - the import ends, in a number of steps that the book's size bounds;
 //   - a step does at most one step of opening a file, reads at most
 //     kMostBytesPerStep bytes of the book, and never does both, and it
-//     writes at most kMostPagesPerStep pages;
+//     writes at most kMostPagesPerStep pages. The cascade's work in it is
+//     less than kCascadeWorkPerStep and the work of the costliest element;
 //   - once the import has ended, a step does nothing;
 //   - if storage did not fail, the import ends successfully, with a chapter
 //     that is whole, cut short or refused. A chapter is whole only if the
@@ -556,6 +557,8 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
     BN_FUZZ_CHECK(opened == 0 || read == 0, "a step did a step of opening a file and read from one");
     BN_FUZZ_CHECK(storage.written.size() - written <= ChapterImporter::kMostPagesPerStep,
                   "a step wrote more pages than a step may");
+    BN_FUZZ_CHECK(importer.CascadeWorkOfStep() < ChapterImporter::kCascadeWorkPerStep + importer.MostCascadeWork(),
+                  "a step went on after the cascade had done the work of one");
   }
   BN_FUZZ_CHECK(ended, "importing did not end in any number of steps");
   const std::size_t writes = storage.written.size();
@@ -565,7 +568,11 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   outcome.chapter = importer.Chapter();
   outcome.reason = importer.Reason();
   outcome.choseRules = importer.ChoseRules();
-  outcome.styledWhole = importer.RulesLeftOut() == 0 && importer.CascadeTooDeep() == 0;
+  // Which tests of an element's attributes the cascade makes, where it does not
+  // make them all, depends on the rules in the table, so such a chapter cannot
+  // be compared with one from a table of other rules.
+  outcome.styledWhole =
+      importer.RulesLeftOut() == 0 && importer.CascadeTooDeep() == 0 && importer.CascadeTooManyTests() == 0;
   if (storage.failWrites != StorageStatus::kOk) {
     BN_FUZZ_CHECK(outcome.status == ImportStatus::kStoreFailed || outcome.status == ImportStatus::kOk,
                   "storage failed, and importing ended some other way");

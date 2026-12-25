@@ -27,10 +27,10 @@
 // that knows where a book's documents are does. What has to hold, whatever
 // the bytes:
 //
-//   - the search for every document ends with a list, in a number of steps
-//     that the book's size bounds, except for a document whose path is
-//     longer than a book's path may be (kMaxBookPath), which names no
-//     document;
+//   - the search for every document ends with a list, except for a document
+//     whose path is longer than a book's path may be (kMaxBookPath), which
+//     names no document. It takes no more steps than reading the book's bytes
+//     one at a time and opening every sheet would take, and kMostMoves;
 //   - a step does at most one step of opening a file, reads at most
 //     kMostBytesPerStep bytes of the book, and never does both;
 //   - a list holds no sheet twice, every sheet in it is in the rule table,
@@ -41,7 +41,8 @@
 //     sheets' names occupy no more memory than the target provided for them;
 //   - what DocumentSheets reports as left out, kind by kind, matches its
 //     counts;
-//   - as long as DocumentSheets has left nothing out for lack of room, the
+//   - as long as DocumentSheets has left nothing out for lack of room, and
+//     the reference has not met more chains of imports than it goes along, the
 //     list and the counts match the reference's. Where the table had room
 //     for every rule it received, so does the number of rules in the
 //     document's own `<style>` elements;
@@ -91,8 +92,8 @@ constexpr std::array<std::size_t, 4> kStyleBytes = {4096, 64, 8, 0};
 constexpr std::array<std::size_t, 4> kTableBytes = {65535, 2048, 200, 40};
 constexpr std::array<std::size_t, 4> kPieceBytes = {FakeBook::kNever, 300, 7, 1};
 constexpr std::size_t kMostFiles = 8;
-// More steps than any book of eight files of this size can take.
-constexpr std::size_t kMostSteps = 400000;
+// The most steps that opening one file takes: see byte 2.
+constexpr std::size_t kMostStepsToOpen = 4;
 
 using Counts = std::array<std::uint32_t, bn::epub::kSheetLeftOutKinds>;
 
@@ -121,9 +122,18 @@ Counts CountsOf(const DocumentSheets& sheets) {
   return counts;
 }
 
-// Runs the steps of finding a document's sheets, and checks that each step
-// does only what a step may do.
-void Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
+// The most steps that one search may take in a book of `size` bytes: each of
+// the document's bytes, of a sheet's and of a `<style>`'s in a step of its own,
+// with a step to begin and to end each file and each `<style>`, which take more
+// bytes than that to write; the opening of the document and of every sheet that
+// the book may name; and the moves from sheet to sheet.
+constexpr std::size_t MostStepsFor(std::size_t size) {
+  return (2 * size) + (kMostStepsToOpen * (DocumentSheets::kMaxSheets + 1)) + DocumentSheets::kMostMoves;
+}
+
+// Runs at most `most` steps of finding a document's sheets, and checks that
+// each step does only what a step may do. Returns whether the search ended.
+bool Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
   for (std::size_t steps = 0; steps < most; ++steps) {
     const std::size_t opens = book.openSteps;
     const std::uint64_t bytes = book.bytesRead;
@@ -134,10 +144,10 @@ void Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
     BN_FUZZ_CHECK(read <= DocumentSheets::kMostBytesPerStep, "a step read more of the book than a step may");
     BN_FUZZ_CHECK(opened == 0 || read == 0, "a step did a step of opening a file and read from one");
     if (!more) {
-      return;
+      return true;
     }
   }
-  BN_FUZZ_CHECK(most != kMostSteps, "a document's sheets were not found in any number of steps");
+  return false;
 }
 
 // Returns the document's list as paths, and checks what any list must be.
@@ -195,7 +205,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     book.FailAfter(paths[failing & 7U], std::size_t{failing >> 3U} * 8);
   }
   book.pieceBytes = kPieceBytes[(choices >> 6U) & 3U];
-  book.stepsToOpen = 1 + (givenUpAfter & 3U);
+  book.stepsToOpen = 1 + (givenUpAfter % kMostStepsToOpen);
 
   // Far more than a head of this size needs, and little enough to clear
   // for every input.
@@ -231,7 +241,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   book.opened.clear();
 
   // Whether the results of DocumentSheets can still be compared with the
-  // reference: not once it has had no room for something, and not its
+  // reference: not once it has had no room for something, or the reference has
+  // not gone to the end of a document's chains of imports, and not its
   // count of damaged sheets once the target has abandoned a document part
   // way, since it may have counted a damaged sheet then.
   bool comparable = true;
@@ -253,7 +264,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::string& document = order[turn];
     if (turn == 0 && givenUpAfter != 0) {
       sheets.Begin(document);
-      Run(sheets, book, givenUpAfter);
+      static_cast<void>(Run(sheets, book, givenUpAfter));
       gaveUp = true;
     }
     const Counts before = CountsOf(sheets);
@@ -267,7 +278,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     } else {
       sheets.Begin(document);
     }
-    Run(sheets, book, kMostSteps);
+    BN_FUZZ_CHECK(Run(sheets, book, MostStepsFor(size)), "finding a document's sheets took more steps than it may");
     digest.Add(document, sheets);
     lines += "D " + document + "\n";
     if (document.size() > bn::epub::kMaxBookPath) {
@@ -292,8 +303,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     comparable = comparable && sheets.LeftOut(SheetLeftOut::kSheetTooMany) == 0 &&
                  sheets.LeftOut(SheetLeftOut::kImportTooMany) == 0;
     std::optional<std::uint32_t> ownRules;
+    bn::test::SheetsExpected expected;
     if (comparable) {
-      const bn::test::SheetsExpected expected = reference.For(document);
+      expected = reference.For(document);
+      comparable = expected.whole;
+    }
+    if (comparable) {
       ownRules = bn::test::SheetsReference::OwnRules(expected);
       BN_FUZZ_CHECK(expected.document, "the plain working-out has no such document");
       BN_FUZZ_CHECK(listed == expected.sheets, "the list is not the one the plain working-out gives");

@@ -245,6 +245,13 @@ class XmlParser {
   // end of an element written as one tag whose start the handler was receiving.
   void Stop() noexcept;
 
+  // Ends the current step after the tag that the handler is receiving, as if
+  // the step had reached its limit on tags: the next step resumes there. A
+  // handler calls it while it receives a start tag or an end tag, when its work
+  // for the tag has used up the time of a step. Called between steps, it does
+  // nothing.
+  void PauseAfterTag() noexcept;
+
   XmlStatus Status() const noexcept { return status_; }
   // Whether the parser read the document to its end and found it to be XML.
   bool Finished() const noexcept { return finished_; }
@@ -303,10 +310,12 @@ class XmlParser {
   bool finished_ = false;
   bool inHandler_ = false;  // One of the handler's functions is running.
   bool stopped_ = false;    // A handler has stopped the parser: it reports nothing more.
-  bool paused_ = false;     // Expat is paused partway through a piece, at the tag limit.
+  bool paused_ = false;     // Expat is paused partway through a piece, after a tag.
   bool lastPiece_ = false;  // The current piece ends the document.
   std::size_t tagsPerStep_ = kAllTags;
-  std::size_t tagsTold_ = 0;  // Tags that the current step has reported.
+  // Tags that the current step has reported; or one fewer than the limit,
+  // where a handler has asked for a pause.
+  std::size_t tagsTold_ = 0;
   int errorCode_ = 0;
   std::uint32_t line_ = 0;
   std::uint32_t byteOffset_ = 0;

@@ -1,148 +1,199 @@
 standard-ebooks/william-shakespeare_hamlet.epub: page 4 block 40 --device x4 --margin 8 --justify ragged --size 30
-page chapter 4 from 38+0 to 46+0 lines 17 height 634 down
-38 0 9 688 41 30 l cell 0+838 |marcellus
-39 0 12 636 41 30 r cell 1138+718 |O, farewell,
-39 13 23 624 41 0 hr cell 1138+718 |honest sol
-39 23 28 256 41 0 lr cell 1138+718 |dier:
-40 0 8 556 41 0 r cell 1138+718 |Who hath
-40 9 17 444 41 0 r cell 1138+718 |relieved
-40 18 22 260 41 0 lr cell 1138+718 |you?
-41 0 9 664 41 30 l cell 0+838 |francisco
-42 0 8 540 41 30 r cell 1138+718 |Bernardo
-42 9 15 404 41 0 r cell 1138+718 |has my
-42 16 22 336 41 0 lr cell 1138+718 |place.
-43 0 8 484 41 0 r cell 1138+718 |Give you
-43 9 20 660 41 0 r cell 1138+718 |good night.
-43 21 26 256 41 0 lr cell 1138+718 |Exit.
-44 0 9 688 41 30 l cell 0+838 |marcellus
-45 0 6 328 41 30 r cell 1018+838 |Holla!
-45 7 16 572 41 0 lr cell 1018+838 |Bernardo!
-image hamlet-table.png: 480x800, x4, margin 8, 4 levels: glyphs 128, pictures 0 of 0, checksum 2398623c
-glyph 48 18 22 22 serif regular 30 U+004D
-glyph 73 18 20 22 serif regular 30 U+0041
-glyph 95 18 16 22 serif regular 30 U+0052
-glyph 112 18 18 22 serif regular 30 U+0043
-glyph 133 18 12 22 serif regular 30 U+0045
-glyph 150 18 13 22 serif regular 30 U+004C
-glyph 166 18 13 22 serif regular 30 U+004C
-glyph 181 18 17 22 serif regular 30 U+0055
-glyph 201 18 15 22 serif regular 30 U+0053
-glyph 293 18 21 22 serif regular 30 U+004F
-glyph 315 36 5 8 serif regular 30 U+002C
-glyph 330 16 12 24 serif regular 30 U+0066
-glyph 341 23 14 17 serif regular 30 U+0061
-glyph 360 23 10 17 serif regular 30 U+0072
-glyph 370 23 15 17 serif regular 30 U+0065
-glyph 386 23 24 17 serif regular 30 U+0077
-glyph 411 23 15 17 serif regular 30 U+0065
-glyph 430 17 3 23 serif regular 30 U+006C
-glyph 438 17 3 23 serif regular 30 U+006C
-glyph 444 36 5 8 serif regular 30 U+002C
-glyph 295 58 14 23 serif regular 30 U+0068
-glyph 312 64 16 17 serif regular 30 U+006F
-glyph 332 64 14 17 serif regular 30 U+006E
-glyph 349 64 15 17 serif regular 30 U+0065
-glyph 366 64 13 17 serif regular 30 U+0073
-glyph 379 60 11 21 serif regular 30 U+0074
-glyph 399 64 13 17 serif regular 30 U+0073
-glyph 413 64 16 17 serif regular 30 U+006F
-glyph 433 58 3 23 serif regular 30 U+006C
-glyph 439 71 8 3 serif regular 30 U+2010
-glyph 293 99 15 23 serif regular 30 U+0064
-glyph 312 99 4 23 serif regular 30 U+0069
-glyph 319 105 15 17 serif regular 30 U+0065
-glyph 338 105 10 17 serif regular 30 U+0072
-glyph 350 105 4 17 serif regular 30 U+003A
-glyph 292 141 28 22 serif regular 30 U+0057
-glyph 323 140 14 23 serif regular 30 U+0068
-glyph 340 146 16 17 serif regular 30 U+006F
-glyph 368 140 14 23 serif regular 30 U+0068
-glyph 385 146 14 17 serif regular 30 U+0061
-glyph 401 142 11 21 serif regular 30 U+0074
-glyph 415 140 14 23 serif regular 30 U+0068
-glyph 294 187 10 17 serif regular 30 U+0072
-glyph 304 187 15 17 serif regular 30 U+0065
-glyph 323 181 3 23 serif regular 30 U+006C
-glyph 330 181 4 23 serif regular 30 U+0069
-glyph 337 187 15 17 serif regular 30 U+0065
-glyph 353 187 16 17 serif regular 30 U+0076
-glyph 369 187 15 17 serif regular 30 U+0065
-glyph 386 181 15 23 serif regular 30 U+0064
-glyph 292 228 16 24 serif regular 30 U+0079
-glyph 308 228 16 17 serif regular 30 U+006F
-glyph 328 228 14 17 serif regular 30 U+0075
-glyph 344 223 13 22 serif regular 30 U+003F
-glyph 54 294 12 22 serif regular 30 U+0046
-glyph 70 294 16 22 serif regular 30 U+0052
-glyph 86 294 20 22 serif regular 30 U+0041
-glyph 108 294 17 22 serif regular 30 U+004E
-glyph 128 294 18 22 serif regular 30 U+0043
-glyph 147 294 9 22 serif regular 30 U+0049
-glyph 158 294 15 22 serif regular 30 U+0053
-glyph 175 294 18 22 serif regular 30 U+0043
-glyph 194 294 21 22 serif regular 30 U+004F
-glyph 295 294 15 22 serif regular 30 U+0042
-glyph 313 299 15 17 serif regular 30 U+0065
-glyph 332 299 10 17 serif regular 30 U+0072
-glyph 345 299 14 17 serif regular 30 U+006E
-glyph 362 299 14 17 serif regular 30 U+0061
-glyph 381 299 10 17 serif regular 30 U+0072
-glyph 392 293 15 23 serif regular 30 U+0064
-glyph 410 299 16 17 serif regular 30 U+006F
-glyph 295 334 14 23 serif regular 30 U+0068
-glyph 312 340 14 17 serif regular 30 U+0061
-glyph 329 340 13 17 serif regular 30 U+0073
-glyph 353 340 23 17 serif regular 30 U+006D
-glyph 378 340 16 24 serif regular 30 U+0079
-glyph 295 381 15 24 serif regular 30 U+0070
-glyph 314 375 3 23 serif regular 30 U+006C
-glyph 320 381 14 17 serif regular 30 U+0061
-glyph 337 381 13 17 serif regular 30 U+0063
-glyph 352 381 15 17 serif regular 30 U+0065
-glyph 370 393 4 5 serif regular 30 U+002E
-glyph 293 417 19 22 serif regular 30 U+0047
-glyph 315 416 4 23 serif regular 30 U+0069
-glyph 321 422 16 17 serif regular 30 U+0076
-glyph 337 422 15 17 serif regular 30 U+0065
-glyph 361 422 16 24 serif regular 30 U+0079
-glyph 377 422 16 17 serif regular 30 U+006F
-glyph 397 422 14 17 serif regular 30 U+0075
-glyph 293 463 15 24 serif regular 30 U+0067
-glyph 311 463 16 17 serif regular 30 U+006F
-glyph 329 463 16 17 serif regular 30 U+006F
-glyph 348 457 15 23 serif regular 30 U+0064
-glyph 376 463 14 17 serif regular 30 U+006E
-glyph 394 457 4 23 serif regular 30 U+0069
-glyph 402 463 15 24 serif regular 30 U+0067
-glyph 422 457 14 23 serif regular 30 U+0068
-glyph 438 459 11 21 serif regular 30 U+0074
-glyph 451 475 4 5 serif regular 30 U+002E
-glyph 291 499 21 22 serif italic 30 U+0045
-glyph 310 504 18 17 serif italic 30 U+0078
-glyph 329 497 8 24 serif italic 30 U+0069
-glyph 339 500 10 21 serif italic 30 U+0074
-glyph 348 516 5 5 serif italic 30 U+002E
-glyph 48 570 22 22 serif regular 30 U+004D
-glyph 73 570 20 22 serif regular 30 U+0041
-glyph 95 570 16 22 serif regular 30 U+0052
-glyph 112 570 18 22 serif regular 30 U+0043
-glyph 133 570 12 22 serif regular 30 U+0045
-glyph 150 570 13 22 serif regular 30 U+004C
-glyph 166 570 13 22 serif regular 30 U+004C
-glyph 181 570 17 22 serif regular 30 U+0055
-glyph 201 570 15 22 serif regular 30 U+0053
-glyph 265 570 17 22 serif regular 30 U+0048
-glyph 286 575 16 17 serif regular 30 U+006F
-glyph 306 569 3 23 serif regular 30 U+006C
-glyph 314 569 3 23 serif regular 30 U+006C
-glyph 320 575 14 17 serif regular 30 U+0061
-glyph 338 570 4 22 serif regular 30 U+0021
-glyph 265 611 15 22 serif regular 30 U+0042
-glyph 283 616 15 17 serif regular 30 U+0065
-glyph 302 616 10 17 serif regular 30 U+0072
-glyph 315 616 14 17 serif regular 30 U+006E
-glyph 332 616 14 17 serif regular 30 U+0061
-glyph 351 616 10 17 serif regular 30 U+0072
-glyph 362 610 15 23 serif regular 30 U+0064
-glyph 380 616 16 17 serif regular 30 U+006F
-glyph 399 611 4 22 serif regular 30 U+0021
+page chapter 4 from 38+0 to 51+0 lines 18 height 653 down
+38 0 9 688 41 30 l cell 0+731 |marcellus
+39 0 19 1060 41 30 r cell 791+1064 |O, farewell, honest
+39 20 28 416 41 0 lr cell 791+1064 |soldier:
+40 0 17 1032 41 0 r cell 791+1064 |Who hath relieved
+40 18 22 260 41 0 lr cell 791+1064 |you?
+41 0 9 664 41 30 l cell 0+731 |francisco
+42 0 15 976 41 30 r cell 791+1064 |Bernardo has my
+42 16 22 336 41 0 lr cell 791+1064 |place.
+43 0 13 808 41 0 r cell 791+1064 |Give you good
+43 14 26 624 41 0 lr cell 791+1064 |night. Exit.
+44 0 9 688 41 30 l cell 0+731 |marcellus
+45 0 16 932 41 30 lr cell 791+1064 |Holla! Bernardo!
+46 0 8 648 41 30 l cell 0+731 |bernardo
+47 0 4 220 41 30 lr cell 791+1064 |Say,
+48 0 16 912 41 0 r cell 791+1064 |What, is Horatio
+48 17 23 356 41 0 lr cell 791+1064 |there?
+49 0 7 532 41 30 l cell 0+731 |horatio
+50 0 15 844 41 30 lr cell 791+1064 |A piece of him.
+image hamlet-table.png: 480x800, x4, margin 8, 4 levels: glyphs 178, pictures 0 of 0, checksum 45186bbc
+glyph 21 18 22 22 serif regular 30 U+004D
+glyph 46 18 20 22 serif regular 30 U+0041
+glyph 68 18 16 22 serif regular 30 U+0052
+glyph 85 18 18 22 serif regular 30 U+0043
+glyph 106 18 12 22 serif regular 30 U+0045
+glyph 123 18 13 22 serif regular 30 U+004C
+glyph 139 18 13 22 serif regular 30 U+004C
+glyph 154 18 17 22 serif regular 30 U+0055
+glyph 174 18 15 22 serif regular 30 U+0053
+glyph 206 18 21 22 serif regular 30 U+004F
+glyph 228 36 5 8 serif regular 30 U+002C
+glyph 243 16 12 24 serif regular 30 U+0066
+glyph 254 23 14 17 serif regular 30 U+0061
+glyph 273 23 10 17 serif regular 30 U+0072
+glyph 283 23 15 17 serif regular 30 U+0065
+glyph 299 23 24 17 serif regular 30 U+0077
+glyph 324 23 15 17 serif regular 30 U+0065
+glyph 343 17 3 23 serif regular 30 U+006C
+glyph 351 17 3 23 serif regular 30 U+006C
+glyph 357 36 5 8 serif regular 30 U+002C
+glyph 375 17 14 23 serif regular 30 U+0068
+glyph 392 23 16 17 serif regular 30 U+006F
+glyph 412 23 14 17 serif regular 30 U+006E
+glyph 429 23 15 17 serif regular 30 U+0065
+glyph 446 23 13 17 serif regular 30 U+0073
+glyph 459 19 11 21 serif regular 30 U+0074
+glyph 206 64 13 17 serif regular 30 U+0073
+glyph 220 64 16 17 serif regular 30 U+006F
+glyph 240 58 3 23 serif regular 30 U+006C
+glyph 246 58 15 23 serif regular 30 U+0064
+glyph 265 58 4 23 serif regular 30 U+0069
+glyph 272 64 15 17 serif regular 30 U+0065
+glyph 291 64 10 17 serif regular 30 U+0072
+glyph 303 64 4 17 serif regular 30 U+003A
+glyph 205 100 28 22 serif regular 30 U+0057
+glyph 236 99 14 23 serif regular 30 U+0068
+glyph 253 105 16 17 serif regular 30 U+006F
+glyph 281 99 14 23 serif regular 30 U+0068
+glyph 298 105 14 17 serif regular 30 U+0061
+glyph 314 101 11 21 serif regular 30 U+0074
+glyph 328 99 14 23 serif regular 30 U+0068
+glyph 354 105 10 17 serif regular 30 U+0072
+glyph 364 105 15 17 serif regular 30 U+0065
+glyph 383 99 3 23 serif regular 30 U+006C
+glyph 390 99 4 23 serif regular 30 U+0069
+glyph 397 105 15 17 serif regular 30 U+0065
+glyph 413 105 16 17 serif regular 30 U+0076
+glyph 429 105 15 17 serif regular 30 U+0065
+glyph 446 99 15 23 serif regular 30 U+0064
+glyph 205 146 16 24 serif regular 30 U+0079
+glyph 221 146 16 17 serif regular 30 U+006F
+glyph 241 146 14 17 serif regular 30 U+0075
+glyph 257 141 13 22 serif regular 30 U+003F
+glyph 27 212 12 22 serif regular 30 U+0046
+glyph 43 212 16 22 serif regular 30 U+0052
+glyph 59 212 20 22 serif regular 30 U+0041
+glyph 81 212 17 22 serif regular 30 U+004E
+glyph 101 212 18 22 serif regular 30 U+0043
+glyph 120 212 9 22 serif regular 30 U+0049
+glyph 131 212 15 22 serif regular 30 U+0053
+glyph 148 212 18 22 serif regular 30 U+0043
+glyph 167 212 21 22 serif regular 30 U+004F
+glyph 208 212 15 22 serif regular 30 U+0042
+glyph 226 217 15 17 serif regular 30 U+0065
+glyph 245 217 10 17 serif regular 30 U+0072
+glyph 258 217 14 17 serif regular 30 U+006E
+glyph 275 217 14 17 serif regular 30 U+0061
+glyph 294 217 10 17 serif regular 30 U+0072
+glyph 305 211 15 23 serif regular 30 U+0064
+glyph 323 217 16 17 serif regular 30 U+006F
+glyph 351 211 14 23 serif regular 30 U+0068
+glyph 368 217 14 17 serif regular 30 U+0061
+glyph 385 217 13 17 serif regular 30 U+0073
+glyph 409 217 23 17 serif regular 30 U+006D
+glyph 434 217 16 24 serif regular 30 U+0079
+glyph 208 258 15 24 serif regular 30 U+0070
+glyph 227 252 3 23 serif regular 30 U+006C
+glyph 233 258 14 17 serif regular 30 U+0061
+glyph 250 258 13 17 serif regular 30 U+0063
+glyph 265 258 15 17 serif regular 30 U+0065
+glyph 283 270 4 5 serif regular 30 U+002E
+glyph 206 294 19 22 serif regular 30 U+0047
+glyph 228 293 4 23 serif regular 30 U+0069
+glyph 234 299 16 17 serif regular 30 U+0076
+glyph 250 299 15 17 serif regular 30 U+0065
+glyph 274 299 16 24 serif regular 30 U+0079
+glyph 290 299 16 17 serif regular 30 U+006F
+glyph 310 299 14 17 serif regular 30 U+0075
+glyph 335 299 15 24 serif regular 30 U+0067
+glyph 353 299 16 17 serif regular 30 U+006F
+glyph 371 299 16 17 serif regular 30 U+006F
+glyph 390 293 15 23 serif regular 30 U+0064
+glyph 208 340 14 17 serif regular 30 U+006E
+glyph 226 334 4 23 serif regular 30 U+0069
+glyph 234 340 15 24 serif regular 30 U+0067
+glyph 254 334 14 23 serif regular 30 U+0068
+glyph 270 336 11 21 serif regular 30 U+0074
+glyph 283 352 4 5 serif regular 30 U+002E
+glyph 296 335 21 22 serif italic 30 U+0045
+glyph 315 340 18 17 serif italic 30 U+0078
+glyph 334 333 8 24 serif italic 30 U+0069
+glyph 344 336 10 21 serif italic 30 U+0074
+glyph 353 352 5 5 serif italic 30 U+002E
+glyph 21 406 22 22 serif regular 30 U+004D
+glyph 46 406 20 22 serif regular 30 U+0041
+glyph 68 406 16 22 serif regular 30 U+0052
+glyph 85 406 18 22 serif regular 30 U+0043
+glyph 106 406 12 22 serif regular 30 U+0045
+glyph 123 406 13 22 serif regular 30 U+004C
+glyph 139 406 13 22 serif regular 30 U+004C
+glyph 154 406 17 22 serif regular 30 U+0055
+glyph 174 406 15 22 serif regular 30 U+0053
+glyph 208 406 17 22 serif regular 30 U+0048
+glyph 229 411 16 17 serif regular 30 U+006F
+glyph 249 405 3 23 serif regular 30 U+006C
+glyph 257 405 3 23 serif regular 30 U+006C
+glyph 263 411 14 17 serif regular 30 U+0061
+glyph 281 406 4 22 serif regular 30 U+0021
+glyph 298 406 15 22 serif regular 30 U+0042
+glyph 316 411 15 17 serif regular 30 U+0065
+glyph 335 411 10 17 serif regular 30 U+0072
+glyph 348 411 14 17 serif regular 30 U+006E
+glyph 365 411 14 17 serif regular 30 U+0061
+glyph 384 411 10 17 serif regular 30 U+0072
+glyph 395 405 15 23 serif regular 30 U+0064
+glyph 413 411 16 17 serif regular 30 U+006F
+glyph 432 406 4 22 serif regular 30 U+0021
+glyph 31 477 15 22 serif regular 30 U+0042
+glyph 51 477 12 22 serif regular 30 U+0045
+glyph 68 477 16 22 serif regular 30 U+0052
+glyph 87 477 17 22 serif regular 30 U+004E
+glyph 106 477 20 22 serif regular 30 U+0041
+glyph 128 477 16 22 serif regular 30 U+0052
+glyph 147 477 18 22 serif regular 30 U+0044
+glyph 167 477 21 22 serif regular 30 U+004F
+glyph 206 477 15 22 serif regular 30 U+0053
+glyph 222 482 14 17 serif regular 30 U+0061
+glyph 238 482 16 24 serif regular 30 U+0079
+glyph 253 495 5 8 serif regular 30 U+002C
+glyph 205 518 28 22 serif regular 30 U+0057
+glyph 236 517 14 23 serif regular 30 U+0068
+glyph 253 523 14 17 serif regular 30 U+0061
+glyph 269 519 11 21 serif regular 30 U+0074
+glyph 281 536 5 8 serif regular 30 U+002C
+glyph 298 517 4 23 serif regular 30 U+0069
+glyph 305 523 13 17 serif regular 30 U+0073
+glyph 329 518 17 22 serif regular 30 U+0048
+glyph 350 523 16 17 serif regular 30 U+006F
+glyph 370 523 10 17 serif regular 30 U+0072
+glyph 380 523 14 17 serif regular 30 U+0061
+glyph 396 519 11 21 serif regular 30 U+0074
+glyph 409 517 4 23 serif regular 30 U+0069
+glyph 416 523 16 17 serif regular 30 U+006F
+glyph 205 560 11 21 serif regular 30 U+0074
+glyph 219 558 14 23 serif regular 30 U+0068
+glyph 236 564 15 17 serif regular 30 U+0065
+glyph 255 564 10 17 serif regular 30 U+0072
+glyph 265 564 15 17 serif regular 30 U+0065
+glyph 281 559 13 22 serif regular 30 U+003F
+glyph 60 630 17 22 serif regular 30 U+0048
+glyph 81 630 21 22 serif regular 30 U+004F
+glyph 106 630 16 22 serif regular 30 U+0052
+glyph 122 630 20 22 serif regular 30 U+0041
+glyph 139 630 17 22 serif regular 30 U+0054
+glyph 156 630 9 22 serif regular 30 U+0049
+glyph 167 630 21 22 serif regular 30 U+004F
+glyph 205 630 20 22 serif regular 30 U+0041
+glyph 235 635 15 24 serif regular 30 U+0070
+glyph 253 629 4 23 serif regular 30 U+0069
+glyph 260 635 15 17 serif regular 30 U+0065
+glyph 277 635 13 17 serif regular 30 U+0063
+glyph 292 635 15 17 serif regular 30 U+0065
+glyph 317 635 16 17 serif regular 30 U+006F
+glyph 335 628 12 24 serif regular 30 U+0066
+glyph 356 629 14 23 serif regular 30 U+0068
+glyph 374 629 4 23 serif regular 30 U+0069
+glyph 383 635 23 17 serif regular 30 U+006D
+glyph 410 647 4 5 serif regular 30 U+002E

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -92,12 +93,15 @@ using HandCells = std::map<std::uint32_t, HandCell>;
 // cap. Where `wide` is given, it receives each block in `cells` that holds a
 // picture wider than its cell: a picture that the block is, or one among its
 // words on a line of its own. The value says whether the picture starts
-// the block, for keeping a caption on the second pass. Returns false, with
-// the lines so far, if the setter refused to begin a block.
+// the block, for keeping a caption on the second pass. Where `cut` is given,
+// it receives each block in `cells` whose lines are narrower than on the page
+// and of which one cuts a word (layout::TextLine::cut). Returns false, with the
+// lines so far, if the setter refused to begin a block.
 [[nodiscard]] inline bool LinesByHand(const std::vector<HandBlock>& chapter, const HandSizes& sizes,
                                       layout::BlockSetting& rules, std::size_t nodes, const HandCells& cells,
                                       std::vector<layout::ChapterLine>& all,
-                                      std::map<std::uint32_t, bool>* wide = nullptr) {
+                                      std::map<std::uint32_t, bool>* wide = nullptr,
+                                      std::set<std::uint32_t>* cut = nullptr) {
   class Gathered final : public layout::TextLineSink {
    public:
     void OnLine(const layout::TextLine& line) noexcept override { text.push_back(line); }
@@ -122,6 +126,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     std::uint16_t lineHeight = measures.lineHeight;
     const auto cell = cells.find(number);
     const bool inCell = cell != cells.end();
+    const bool narrowed = inCell && cell->second.room < measures.restWidth;
     if (inCell) {
       const int indent = measures.firstWidth < measures.restWidth ? measures.restWidth - measures.firstWidth : 0;
       measures.restWidth = cell->second.room;
@@ -318,6 +323,11 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     // A block that the next block continues ends no paragraph: the setter lays
     // out its last line as it lays out any other.
     while (!setter.Finish(block.carriedOn)) {
+    }
+    if (cut != nullptr && narrowed &&
+        std::any_of(gathered.text.begin(), gathered.text.end(),
+                    [](const layout::TextLine& line) { return line.cut; })) {
+      cut->insert(number);
     }
     if (gathered.text.empty()) {
       gathered.text.push_back(layout::TextLine{.last = !block.carriedOn});

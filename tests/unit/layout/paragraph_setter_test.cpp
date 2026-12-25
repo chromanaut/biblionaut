@@ -675,6 +675,120 @@ TEST(ParagraphSetter, CountsWhatALineThatEndsAfterADashOrInsideAnAddressGainsAtI
   EXPECT_EQ(space.lines[0].width, 60U);
 }
 
+// Which of a paragraph's lines cut a word.
+std::vector<bool> Cuts(const Set& set) {
+  std::vector<bool> cuts;
+  cuts.reserve(set.lines.size());
+  for (const TextLine& line : set.lines) {
+    cuts.push_back(line.cut);
+  }
+  return cuts;
+}
+
+TEST(ParagraphSetter, SaysWhichLinesCutAWord) {
+  TestMeasure measure = Tens();
+  // A number with nowhere to end a line, on lines of five. The line that ends at
+  // a space, and the paragraph's last, cut nothing.
+  Set set = SetText("aa 1234567 bb", measure, {.width = 50});
+  EXPECT_EQ(set.shown, (Shown{"aa 12", "34567", "bb"}));
+  EXPECT_EQ(Cuts(set), (std::vector<bool>{true, false, false}));
+  // The same a byte at a time.
+  EXPECT_EQ(Cuts(SetText("aa 1234567 bb", measure, {.width = 50, .atATime = 1})),
+            (std::vector<bool>{true, false, false}));
+  // A line that shows a hyphen cuts nothing, and one that has no room for the
+  // hyphen does.
+  BetweenAAndB language;
+  set = SetText("aaaabbb", measure, {.width = 50, .hyphenator = language.Get()});
+  EXPECT_EQ(set.shown, (Shown{"aaaa-", "bbb"}));
+  EXPECT_EQ(Cuts(set), (std::vector<bool>{false, false}));
+  set = SetText("aaaaabbb", measure, {.width = 50, .hyphenator = language.Get()});
+  EXPECT_EQ(set.shown, (Shown{"aaaaa", "bbb"}));
+  EXPECT_EQ(Cuts(set), (std::vector<bool>{true, false}));
+  // Neither does one that ends after a dash, inside an address, or where the
+  // text has a line end.
+  EXPECT_EQ(Cuts(SetText("aaa-bbbb", measure, {.width = 50})), (std::vector<bool>{false, false}));
+  EXPECT_EQ(Cuts(SetText("www.ab.cd", measure, {.width = 60})), (std::vector<bool>{false, false}));
+  EXPECT_EQ(Cuts(SetText("aaaaa\nbbb", measure, {.width = 50})), (std::vector<bool>{false, false}));
+}
+
+TEST(ParagraphSetter, CutsNoWordBesideACharacterWhoseLinesMayEndAnywhere) {
+  TestMeasure measure = Tens();
+  const auto repeated = [](std::string_view character, int times) {
+    std::string text;
+    for (int i = 0; i < times; ++i) {
+      text += character;
+    }
+    return text;
+  };
+  // Lines of five characters: Thai, Tibetan, Burmese, Khmer, kana, Chinese (of
+  // three bytes and of four), Korean, and full-width letters.
+  for (const std::string_view character :
+       {"\xE0\xB8\x81", "\xE0\xBD\x80", "\xE1\x80\x80", "\xE1\x9E\x80", "\xE3\x81\x82", "\xE6\xBC\xA2",
+        "\xF0\xA0\x80\x80", "\xEA\xB0\x80", "\xEF\xBC\xA1"}) {
+    const Set set = SetText(repeated(character, 12), measure, {.width = 50});
+    ASSERT_EQ(set.lines.size(), 3U) << character;
+    EXPECT_GT(set.lastResortCuts, 0U) << character;
+    EXPECT_EQ(Cuts(set), (std::vector<bool>{false, false, false})) << character;
+  }
+  // Greek, Cyrillic, Arabic and accented letters are of words, and so are bytes
+  // that are no characters.
+  for (const std::string_view character :
+       {"\xCE\xB1", "\xD0\xB0", "\xD8\xA8", "\xC3\xA9", "\xE1\xBC\x80", "\xEF\xAC\x81", "\xFF"}) {
+    const Set set = SetText(repeated(character, 12), measure, {.width = 50});
+    ASSERT_EQ(set.lines.size(), 3U) << character;
+    EXPECT_EQ(Cuts(set), (std::vector<bool>{true, true, false})) << character;
+  }
+  // One such character is enough, on either side of the line's end.
+  EXPECT_EQ(Cuts(SetText("aaaa\xE6\xBC\xA2"
+                         "aaa",
+                         measure, {.width = 50})),
+            (std::vector<bool>{false, false}));
+  EXPECT_EQ(Cuts(SetText("aaaaa\xE6\xBC\xA2"
+                         "aa",
+                         measure, {.width = 50})),
+            (std::vector<bool>{false, false}));
+  EXPECT_EQ(Cuts(SetText("\xE6\xBC\xA2"
+                         "aaaaaaa",
+                         measure, {.width = 50})),
+            (std::vector<bool>{true, false}));
+}
+
+TEST(ParagraphSetter, SaysWhetherALineCutsAWordWhereARunIsTooLongToBeOneWord) {
+  TestMeasure measure = Tens();
+  // The setter splits a run after 252 bytes: 84 Chinese characters. On lines of
+  // one character, a line ends where the second part begins.
+  std::string chinese;
+  for (int i = 0; i < 84; ++i) {
+    chinese += "\xE6\xBC\xA2";
+  }
+  std::vector<bool> want(84, false);
+  want.insert(want.end(), {true, true, false});
+  EXPECT_EQ(Cuts(SetText(chinese + "aaa", measure, {.width = 10})), want);
+  // With letters on both sides of that place, that line cuts a word too.
+  const std::string letters(252, 'a');
+  want.assign(254, true);
+  want.push_back(false);
+  EXPECT_EQ(Cuts(SetText(letters + "aaa", measure, {.width = 10})), want);
+  // What one run ended with says nothing of the next.
+  want.assign(84, false);
+  want.push_back(false);
+  want.insert(want.end(), 254, true);
+  want.push_back(false);
+  EXPECT_EQ(Cuts(SetText(chinese + "a " + letters + "aaa", measure, {.width = 10})), want);
+}
+
+TEST(ParagraphSetter, CutsNoWordBesideAPicture) {
+  TestMeasure measure = Tens();
+  const std::uint16_t picture = bn::layout::PictureStyle(10);
+  const auto cuts = [&measure](const Runs& runs) { return Cuts(SetRuns(runs, measure, {.width = 50})); };
+  EXPECT_EQ(cuts({{.text = "aaaaa", .style = 0}, {.text = "\x1A", .style = picture}, {.text = "aa", .style = 0}}),
+            (std::vector<bool>{false, false}));
+  EXPECT_EQ(cuts({{.text = "aaaa", .style = 0}, {.text = "\x1A", .style = picture}, {.text = "aa", .style = 0}}),
+            (std::vector<bool>{false, false}));
+  EXPECT_EQ(cuts({{.text = "aaaaaaa", .style = 0}, {.text = "\x1A", .style = picture}}),
+            (std::vector<bool>{true, false}));
+}
+
 TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatMustStayWithWhatFollows) {
   TestMeasure measure = Tens();
 

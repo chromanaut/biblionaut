@@ -712,6 +712,14 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   if (stop_) {
     return;
   }
+  if (line.cut && inRow_ && cellNarrows_ && job_ != Job::kNone) {
+    // The cell is too narrow for a word or a number, and shows it in two
+    // pieces. The pager stops the block here, and BlockOver() lays out the row
+    // in order, where the block's lines are wider.
+    rowGoesInOrder_ = true;
+    stop_ = true;
+    return;
+  }
   ChapterLine made;
   made.block = block_;
   made.begin = line.begin + droppedBytes_;
@@ -876,7 +884,8 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
 void ChapterPager::BlockOver(bool whole) noexcept {
   if (inRow_ && job_ != Job::kNone) {
     if (rowGoesInOrder_) {
-      // The row grew too high. Lay it out in order from the block that led to it.
+      // The row grew too high, or one of its cells cuts a word. Lay it out in
+      // order from the block that led to it.
       RowInOrder();
       return;
     }

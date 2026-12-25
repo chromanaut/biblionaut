@@ -13,7 +13,7 @@ namespace bn::reader {
 // Raise this when a change to measurement, line breaking or paging can move a
 // page boundary with all the inputs below unchanged. A firmware release alone
 // leaves the rules unchanged.
-inline constexpr std::uint32_t kPaginationRules = 2;
+inline constexpr std::uint32_t kPaginationRules = 3;
 
 // Both parts must match to reuse the count of a chapter. The layout is shared
 // by a book's chapters. Each chapter also depends on its imported content and

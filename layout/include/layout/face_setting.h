@@ -577,9 +577,13 @@ class FaceSetting final : public BlockSetting {
   std::int64_t DropPicture(const DeclaredPicture& picture, std::uint16_t step, DroppedCapital& dropped) const noexcept;
   // How high a block's lines are, in pixels, and a pixel at the least.
   std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
-  // The approximate width of a character of a block's text, in the measure's
-  // unit, which the pager measures a table's columns in.
-  std::uint16_t CharacterWidth(const epub::BlockStyle& said) const noexcept;
+  // The approximate width of a character at the reader's size, in the
+  // measure's unit, which the pager measures a table's columns in. It is the
+  // same for every block, whatever the block's size, so that the rows of a
+  // table have the same columns. The setting works it out at the first block in
+  // a cell after Choose(), which holds the face, and keeps it when the image's
+  // faces are released.
+  std::uint16_t CharacterWidth() noexcept;
 
   // The step nearest a size in thousandths of a pixel; 0 with no steps.
   std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;
@@ -605,6 +609,8 @@ class FaceSetting final : public BlockSetting {
   // How far the lines of the block that MeasureBlock() measured last are moved
   // in for its marker.
   std::uint16_t itemIn_ = 0;
+  // CharacterWidth(), or 0 until a block in a cell needs it.
+  std::uint16_t characterWidth_ = 0;
   ChapterHyphenators hyphenators_;
   std::uint32_t clock_ = 0;
   std::uint32_t facesSet_ = 0;

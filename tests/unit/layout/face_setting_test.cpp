@@ -23,6 +23,7 @@
 #include "layout/chapter_hyphenators.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
+#include "layout/table_columns.h"
 #include "outline_image.h"
 
 namespace {
@@ -863,6 +864,38 @@ TEST_F(FaceSettingTest, ForgetsThePreviousChoicesFacesWhenChoosingAgain) {
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSans, kRegular, 30));
 }
 
+// A block in a cell of a table, in text of `size` thousandths of the reader's.
+SegmentBlock CellOfSize(std::uint16_t size) {
+  SegmentBlock block = BlockOfSize(size);
+  block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockTable);
+  block.style.tableDepth = 1;
+  return block;
+}
+
+TEST_F(FaceSettingTest, GivesTheRowsOfATableTheSameColumnsWhateverTheSizeOfTheirText) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  // An a of the reader's face, the only letter of the test's image that counts.
+  const auto letter = static_cast<std::uint16_t>(WidthIn(kSerif, kRegular, 20) * 4);
+  // A row in the reader's size, and one that begins with a cell in larger text.
+  const BlockMeasures plain = BlockOf(CellOfSize(1000));
+  const BlockMeasures large = BlockOf(CellOfSize(1500));
+  EXPECT_EQ(plain.characterWidth, letter);
+  EXPECT_EQ(large.characterWidth, letter);
+  EXPECT_NE(plain.lineHeight, large.lineHeight);
+  const std::array<bn::epub::SegmentColumn, 2> needs = {{{.word = 5, .line = 12}, {.word = 4, .line = 9}}};
+  bn::layout::RowColumns plainRow;
+  bn::layout::RowColumns largeRow;
+  ASSERT_TRUE(bn::layout::ShareColumns(2, plain, needs, plainRow));
+  ASSERT_TRUE(bn::layout::ShareColumns(2, large, needs, largeRow));
+  EXPECT_TRUE(plainRow.shared);
+  EXPECT_TRUE(plainRow == largeRow);
+  // A block in no cell has no such width.
+  EXPECT_EQ(BlockOf(BlockOfSize(1000)).characterWidth, 0);
+  // The width is that of the reader's choices.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 30)));
+  EXPECT_EQ(BlockOf(CellOfSize(1000)).characterWidth, WidthIn(kSans, kRegular, 30) * 4);
+}
+
 // ---- Faces of an image that is read a face at a time ----
 
 // How many bytes a map uses to hold the test image's header and the faces in
@@ -876,6 +909,39 @@ std::size_t RoomFor(const std::vector<std::uint8_t>& image, const std::vector<Fa
     EXPECT_TRUE(fonts.Hold(face));
   }
   return map.MappedBytes();
+}
+
+TEST_F(FaceSettingTest, MeasuresATablesCharactersTheSameWhicheverFacesAreHeld) {
+  bn::test::CopyingByteMap map(image_);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const std::uint32_t letter = WidthIn(kSerif, kRegular, 20) * 4;
+  // Nothing is held when the chapter's first block is in a cell.
+  BlockMeasures first;
+  setting.MeasureBlock(CellOfSize(1000), first);
+  EXPECT_EQ(first.characterWidth, letter);
+  // Nor is anything held after the image's faces are released.
+  fonts.ReleaseFaces();
+  setting.Forget();
+  BlockMeasures later;
+  setting.MeasureBlock(CellOfSize(1000), later);
+  EXPECT_EQ(later.characterWidth, letter);
+
+  // An image with no room for a face: half the reader's size, for every block.
+  bn::test::CopyingByteMap full(image_, RoomFor(image_, {}));
+  FontImage none;
+  ASSERT_EQ(none.Open(full), FontStatus::kOk);
+  FaceMeasure noMeasure;
+  FaceSetting without(none, noMeasure);
+  ASSERT_TRUE(without.Choose(Choices(FaceRole::kSerif, 20)));
+  for (const std::uint16_t size : {std::uint16_t{1000}, std::uint16_t{1500}}) {
+    BlockMeasures measures;
+    without.MeasureBlock(CellOfSize(size), measures);
+    EXPECT_EQ(measures.characterWidth, 40) << size;
+  }
 }
 
 TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCountsIt) {

@@ -83,12 +83,16 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   It does the same with a run of bytes too long for it to accept as one word (252 bytes), which is how text in a script written without spaces comes out as full lines.
   A line may also end without a hyphen at a place where a word could be broken, if the narrowest line has no room for the hyphen.
   Only a character that is itself wider than a line makes a line too wide.
+- **A line that cuts a word.**
+  The setter reports whether a line that ended as a last resort shows the reader a word or a number in two pieces (`TextLine::cut`).
+  The pager uses this to find a table's cell that is too narrow for a word ([The chapter pager](chapter-pager.md)).
+  A line that ends beside a picture cuts no word, and neither does one that ends beside a character of a script whose lines may end between any two characters: Chinese, Japanese, Korean, Yi, Thai, Lao, Tibetan, Burmese, Khmer or Javanese.
 - **Memory** is the caller's.
   The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line that the setter has passed to the caller's `TextLineSink`.
   768 records (3 KB) are a sensible number for 256 nodes.
   When the records run out, the setter has the breaker settle lines early and pass them on.
   The setter object itself is about 1 KB, most of it for the word it is working on.
-- **Flash**: 8.2 KB, as compiled for the device, of which recognizing addresses and finding where they may be broken occupies 2.5 KB.
+- **Flash**: 8.6 KB, as compiled for the device, of which recognizing addresses and finding where they may be broken occupies 2.5 KB.
 - **One call's work**: a paragraph needs many calls, and a call need not accept all the text it is offered.
   Each call looks at no more than a word's worth of bytes (255), passes the hyphenator one word at most, has the measure read a word's worth of bytes at most, and passes the breaker one item at most (`ParagraphSetter::MostWorkFor`).
   The setter scans a word once, a byte at a time, for soft hyphens and for whether it is an address, in the call that first cuts the word into pieces.
@@ -136,6 +140,7 @@ They also compare the setter with a second way of making a paragraph's items, wr
 The comparison runs on 600 made-up paragraphs, half of them with addresses among their words, and on 600 more made mostly of addresses and address-like words, on lines that hold one or two of them.
 The second way recognizes an address with its own parser (`tests/support/address_reading.h`), which splits a word with the standard library's search functions and shares nothing with the setter's single scan over the bytes.
 Another 400 paragraphs, with lines as narrow as a letter, little memory, and text offered a byte or a few bytes at a time, must come out as lines that hold all the text exactly once and whose widths add up.
+The tests check which lines cut a word: beside letters of several scripts, beside characters whose lines may end anywhere, beside a picture, and where the setter splits a run too long to be one word.
 For a paragraph that continues, the tests check that its last line is balanced against the line before it and is not reported as the last line.
 The tests check that every call stays within the bound on one call's work, including on text made to be awkward: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens in a row, 700 line feeds, and a word that changes style at every other letter.
 

@@ -302,6 +302,7 @@ bool ChapterPager::MeasureCell() noexcept {
   }
   cellLeft_ = lines.left;
   cellRoom_ = lines.restWidth;
+  cellNarrows_ = lines.restWidth < measures_.restWidth;
   measures_.restWidth = lines.restWidth;
   measures_.firstWidth = lines.firstWidth;
   return true;

@@ -18,6 +18,7 @@
 #include "core/storage.h"
 #include "reader/book_progress.h"
 #include "reader/listed_book.h"
+#include "reader/reading_order.h"
 #include "reader/workspace.h"
 #include "storage_fakes.h"
 
@@ -95,6 +96,48 @@ TEST(LibraryIndex, ShowsWhatWasKnownOfABookWhenItWasLeft) {
   EXPECT_EQ(row.title, "Moby-Dick");
   EXPECT_EQ(row.author, "Herman Melville");
   EXPECT_EQ(row.share, (Share{.percent = 42, .exact = false}));
+}
+
+TEST(LibraryIndex, TellsTheOrderWhenEachBookWasRead) {
+  Card card;
+  card.epubs = {{"a.epub", {.bytes = 10}}, {"b.epub", {.bytes = 20}}, {"new.epub", {.bytes = 30}}};
+  bn::reader::ReadingOrder order;
+  const auto read = [&card, &order] {
+    order.Begin({});
+    card.index.BeginOrder(order);
+    std::size_t steps = 1;
+    while (card.index.ReadStep()) {
+      ++steps;
+    }
+    return steps;
+  };
+  read();
+  EXPECT_EQ(order.Count(), 0U) << "the card has no index yet";
+  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
+  ASSERT_EQ(card.Leave("b.epub", "B", std::nullopt), StorageStatus::kOk);
+  card.Read({"new.epub"});
+  ASSERT_EQ(card.index.Add({.name = "new.epub", .epub = {.bytes = 30}, .row = {.title = "New"}}), StorageStatus::kOk);
+
+  // A pass that has been made already does not keep the order from its books.
+  EXPECT_EQ(read(), 1U);
+  EXPECT_EQ(order.Count(), 2U) << "a book never opened is not among them";
+  EXPECT_LT(order.ReadOf("a.epub", 10), order.ReadOf("b.epub", 20));
+  EXPECT_GT(order.ReadOf("a.epub", 10), 0U);
+  EXPECT_EQ(order.ReadOf("new.epub", 30), 0U);
+
+  // The rows then cost a read each, and leave the order as it is.
+  card.index.ForgetOpen();
+  read();
+  card.storage.reads.clear();
+  card.Read({"a.epub", "b.epub"});
+  EXPECT_EQ(card.storage.reads.size(), 2U);
+  EXPECT_EQ(card.index.Rows()[1].title, "B");
+  EXPECT_EQ(order.Count(), 2U);
+  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
+  EXPECT_LT(order.ReadOf("a.epub", 10), order.ReadOf("b.epub", 20));
+  read();
+  EXPECT_GT(order.ReadOf("a.epub", 10), order.ReadOf("b.epub", 20));
+  EXPECT_EQ(card.storage.OpenCount(), 0);
 }
 
 TEST(LibraryIndex, KnowsNothingOfABookThatWasNeverOpened) {

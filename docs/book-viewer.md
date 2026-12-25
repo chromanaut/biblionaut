@@ -11,6 +11,7 @@ For board-specific options, see [Other boards](building.md#other-boards).
    The library shows each book's title and author, and marks a book that you have never opened as "New".
    It shows a book that names no title by its filename, without the `.epub` extension.
    Once you have opened a book, the library also shows how much of it you have read.
+   The book that is open comes first, under "Continue", and then the others that you have read, with the last one first.
    The first time you open a book, the reader prepares it on the card.
 3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size or alignment under **Text**, or return to the library with **Books**.
 

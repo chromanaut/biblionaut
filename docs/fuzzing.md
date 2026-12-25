@@ -285,6 +285,7 @@ For each target, the list below names the code that reads its input, and then wh
   The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
   That holds from the moment that the index reports the rows as known.
   Each write changes one record or adds one, and afterward nothing is left to save.
+  The new index also tells an order when each book was read, in one pass of eight records to a step, and each listed book has the latest number of the records with its name and its size.
 
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.

@@ -14,6 +14,7 @@
 #include "reader/book_progress.h"
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
+#include "reader/reading_order.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -81,10 +82,10 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // row keeps what the record has. Both rows are `changed` until Add() has their
 // title, which then replaces the record.
 //
-// One pass over the file finds the records of the first page's rows and the
-// place of the open book's record, and keeps a number of 16 bits for the name in
-// each record. The rows of each later page then cost a read of one sector for
-// each book, however many records the file has. ReadStep() makes one read of at
+// One pass over the file finds the place of the open book's record, and when each
+// book was read, by which the library lists the books (BeginOrder()). It keeps a
+// number of 16 bits for the name in each record. The rows of each page then cost
+// a read of one sector for each book, however many records the file has. ReadStep() makes one read of at
 // most kRecordsPerStep records. Save() and Add() write one record and sync.
 //
 // Each record is a slot (core/slot_file.h) in a sector of its own, so a power
@@ -127,6 +128,13 @@ class LibraryIndex final {
   void SetOpen(const LibraryRecord& record) noexcept;
   // Forgets the open book, saved or not: the card has changed.
   void ForgetOpen() noexcept;
+
+  // Begins a pass over the file from its start, for no rows, which gives `order`
+  // room and adds to it each book that has been read. The library lists the
+  // books in that order, so it does this first. `order` must outlast the reading.
+  // Where the card fails, or there is no memory, `order` has only the books read
+  // until then.
+  void BeginOrder(ReadingOrder& order) noexcept;
 
   // Begins reading the records of `books`, the first kMostRows at most.
   // `books` must stay as they are while Add() or, until RowsKnown(),
@@ -231,6 +239,8 @@ class LibraryIndex final {
   std::size_t records_ = 0;
   std::unique_ptr<std::uint16_t[]> tags_;
   std::size_t tagRoom_ = 0;
+  // Where the pass adds the books that have been read, if it does.
+  ReadingOrder* order_ = nullptr;
   // Which of the records read before BeginRead() come next, up to which.
   std::size_t lookAt_ = 0;
   std::size_t lookEnd_ = 0;

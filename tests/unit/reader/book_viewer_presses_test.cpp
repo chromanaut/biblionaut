@@ -1164,26 +1164,29 @@ TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 40U);
   EXPECT_EQ(fixture.shell->Library()->List().Mark(), 0U);  // The book open.
-  // The first page of them.
-  const std::size_t rows = fixture.shell->Library()->Spots().parts.count;
-  ASSERT_GT(rows, 2U);
-  ASSERT_LT(rows, 40U);
+  // The first page of them. It has less room for rows than the others, because
+  // the open book and the books after it each have a heading.
+  const std::size_t first = fixture.shell->Library()->Spots().parts.count;
+  ASSERT_GT(first, 2U);
   EXPECT_EQ(fixture.shell->Library()->Spots().first, 0U);
   // Right turns to the next page, twice before the panel shows the first of
   // them, and Left back again.
   fixture.Press(Button::kRight);
   fixture.Press(Button::kRight);
   fixture.Settle();
-  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 2 * rows);
-  EXPECT_EQ(fixture.shell->Library()->Spots().first, 2 * rows);
+  const std::size_t rows = fixture.shell->Library()->Spots().parts.count;
+  ASSERT_GT(rows, first);
+  ASSERT_LT(first + rows, 40U);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), first + rows);
+  EXPECT_EQ(fixture.shell->Library()->Spots().first, first + rows);
   fixture.Go(Button::kLeft);
-  EXPECT_EQ(fixture.shell->Library()->List().Mark(), rows);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), first);
   fixture.Go(Button::kLeft);
   // Up, around to the last book, shows the last page of them.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.shell->Library()->List().Mark(), 39U);
   EXPECT_TRUE(fixture.Said("library: 40 books, the mark on 40"));
-  EXPECT_EQ(fixture.shell->Library()->Spots().first, 39U - (39U % rows));
+  EXPECT_EQ(fixture.shell->Library()->Spots().first, 39U - ((39U - first) % rows));
   // Choosing the last book opens it and closes the menu.
   fixture.Go(Button::kConfirm);
   EXPECT_FALSE(fixture.viewer->MenuOpen());

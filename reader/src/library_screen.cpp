@@ -20,10 +20,18 @@
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
 #include "reader/menu.h"
-#include "reader/part_spots.h"
+#include "reader/reading_order.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::reader {
+namespace {
+
+// A listing keeps the most rows that a page can have.
+constexpr std::size_t kRows = LibraryScreen::kMostListed;
+
+using From = BookShelf::Window::From;
+
+}  // namespace
 
 LibraryScreen::LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
                              core::TraceStream& stream) noexcept
@@ -43,9 +51,11 @@ void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
 
 void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
   showing_ = false;
+  orderDue_ = false;
   listing_ = false;
   entering_ = false;
   list_.Clear();
+  order_.Begin({});
   menu_.ForgetDrawn();
   menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
   input_.ClearQueue();
@@ -87,16 +97,24 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
     drawDue_ = true;
     return;
   }
-  // The books of the page that holds the open book, whichever of its rows
-  // the book is in, or of the first page.
-  using From = BookShelf::Window::From;
-  constexpr std::size_t kRows = PartSpots::kMostRows;
+  // The shelf's name stays as it is until the library ends.
+  order_.Begin(open ? std::string_view(shelf_.Name()) : std::string_view());
+  index_.BeginOrder(order_);
+  orderDue_ = true;
+  listingSince_ = clock_.NowUs();
+}
+
+void LibraryScreen::OrderRead() noexcept {
+  orderDue_ = false;
+  LogLine line;
+  line.Text("library: found when ")
+      .Count(order_.Count(), " book was", " books were")
+      .Text(" read in ")
+      .Number((clock_.NowUs() - listingSince_) / 1000)
+      .Text(" ms");
+  stream_.SendText(line.View());
   entering_ = true;
-  if (open && !shelf_.Name().empty()) {
-    BeginListing({.from = From::kName, .name = shelf_.Name(), .before = kRows - 1, .after = kRows});
-  } else {
-    BeginListing({.from = From::kStart, .after = kRows});
-  }
+  BeginListing({.from = From::kStart, .after = kRows});
 }
 
 void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
@@ -104,7 +122,7 @@ void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
   list_.Forget();
   rowsCount_ = 0;
   rowsDue_ = false;
-  shelf_.BeginList(window);
+  shelf_.BeginList(window, &order_);
   listing_ = true;
   listingSince_ = clock_.NowUs();
   ++listings_;
@@ -121,7 +139,11 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   const std::vector<ListedBook>& books = shelf_.Listed();
-  list_.Set(shelf_.Books(), shelf_.ListedFirst(), books, shelf_.OpenPlace());
+  // Only a listing from the first book on says whether that is the open one.
+  const std::size_t first = shelf_.ListedFirst();
+  const bool openFirst =
+      first != 0 || books.empty() ? list_.OpenFirst() : books.front().read >= ReadingOrder::kOpenInOtherCase;
+  list_.Set(shelf_.Books(), first, books, openFirst);
   LogLine line;
   line.Text("library: listed ");
   if (shelf_.Books() == 0) {
@@ -129,7 +151,7 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
   } else if (books.empty()) {
     line.Text("none of ").Number(shelf_.Books()).Text(" books");
   } else {
-    line.Text("books ").Number(shelf_.ListedFirst() + 1).Text(" to ").Number(shelf_.ListedFirst() + books.size());
+    line.Text("books ").Number(first + 1).Text(" to ").Number(first + books.size());
     line.Text(" of ").Number(shelf_.Books());
   }
   line.Text(" in ").Number((clock_.NowUs() - listingSince_) / 1000).Text(" ms");
@@ -156,19 +178,17 @@ void LibraryScreen::ShowMark() noexcept {
     }
     return;
   }
-  // Each listing keeps the most rows that a page can have. The pages before
-  // and after the one shown begin next to a book whose name the list holds.
-  using From = BookShelf::Window::From;
-  constexpr std::size_t kRows = PartSpots::kMostRows;
+  // The pages before and after the one shown begin next to a book whose name the
+  // list holds.
   const std::size_t end = page.first + page.count;
   if (page.first == 0) {
     BeginListing({.from = From::kStart, .after = kRows});
   } else if (end >= list_.MenuCount(0)) {
     BeginListing({.from = From::kEnd, .before = kRows});
-  } else if (const std::string_view before = list_.NameAt(page.first - 1); !before.empty()) {
-    BeginListing({.from = From::kPastName, .name = before, .after = kRows});
-  } else if (const std::string_view after = list_.NameAt(end); !after.empty()) {
-    BeginListing({.from = From::kName, .name = after, .before = kRows});
+  } else if (const ListedBook* before = list_.At(page.first - 1); before != nullptr) {
+    BeginListing({.from = From::kPastName, .name = before->name, .read = before->read, .after = kRows});
+  } else if (const ListedBook* after = list_.At(end); after != nullptr) {
+    BeginListing({.from = From::kName, .name = after->name, .read = after->read, .before = kRows});
   } else {
     // Only where the books changed while the library listed them.
     menu_.TheMenu().MarkAt(0);
@@ -294,7 +314,17 @@ void LibraryScreen::SaveOpenBook() noexcept {
 }
 
 MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
-  return {.kind = MenuItem::Kind::kOption, .current = current_ == index, .second = true};
+  return {.kind = MenuItem::Kind::kOption,
+          .current = openFirst_ && index == 0,
+          .second = true,
+          .heading = openFirst_ && index < 2};
+}
+
+MenuHeading LibraryList::MenuHeadingAt(std::uint16_t, std::size_t index) const {
+  if (index == 0) {
+    return {.text = "Continue", .detail = std::to_string(books_) + (books_ == 1 ? " book" : " books")};
+  }
+  return {.text = "All books", .detail = "Recent first"};
 }
 
 MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
@@ -386,8 +416,8 @@ bool LibraryScreen::Idle() const noexcept {
 }
 
 bool LibraryScreen::WorkDue() const noexcept {
-  return listing_ || rowsDue_ || index_.Reading() || index_.SaveDue() || drawDue_ || titlesDue_ || titlesNew_ ||
-         !input_.Empty();
+  return orderDue_ || listing_ || rowsDue_ || index_.Reading() || index_.SaveDue() || drawDue_ || titlesDue_ ||
+         titlesNew_ || !input_.Empty();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
@@ -458,7 +488,16 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // The library lists the books while the panel refreshes.
+  // The library reads the order and lists the books while the panel refreshes. As
+  // it sleeps it needs no order, but for an open book the index goes on to read
+  // the file (BackgroundDue()), to find the place of that book's record.
+  orderDue_ = orderDue_ && awake;
+  if (orderDue_) {
+    if (!index_.ReadStep()) {
+      OrderRead();
+    }
+    return;
+  }
   if (listing_ && !awake) {
     shelf_.CancelList();
     listing_ = false;
@@ -554,6 +593,7 @@ void LibraryScreen::Take(const BookPress& press) noexcept {
     desk_.Release();
     EndTitles();
     list_.Clear();
+    order_.Begin({});
     index_.Release();
     shelf_.ForgetListed();
     done_ = true;

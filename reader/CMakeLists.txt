@@ -61,6 +61,7 @@ add_library(bn_reader STATIC
   src/part_spots.cpp
   src/pattern_viewer.cpp
   src/reader_settings.cpp
+  src/reading_order.cpp
   src/reading_progress.cpp
   src/screen_text.cpp
   src/settings_file.cpp

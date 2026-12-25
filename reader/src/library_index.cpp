@@ -186,6 +186,7 @@ void LibraryIndex::ForgetPass() noexcept {
   saveDue_ = false;
   tags_.reset();
   tagRoom_ = 0;
+  order_ = nullptr;
 }
 
 bool LibraryIndex::BeginPass() noexcept {
@@ -211,6 +212,15 @@ bool LibraryIndex::BeginPass() noexcept {
   tags_.reset(new (std::nothrow) std::uint16_t[tagRoom_]);
   passBegun_ = true;
   return true;
+}
+
+void LibraryIndex::BeginOrder(ReadingOrder& order) noexcept {
+  ForgetPass();
+  BeginRead({});
+  if (reading_) {
+    order.MakeRoom(records_);
+    order_ = &order;
+  }
 }
 
 void LibraryIndex::BeginRead(std::span<const ListedBook> books) noexcept {
@@ -306,6 +316,9 @@ void LibraryIndex::Look(std::size_t at, core::ConstSlot slot) noexcept {
     }
     return;
   }
+  if (order_ != nullptr) {
+    order_->Add(record.name, record.epub.bytes, read);
+  }
   latestRead_ = std::max(latestRead_, read);
   if (read < oldestRead_) {
     oldestRead_ = read;
@@ -375,6 +388,7 @@ void LibraryIndex::SettleRows(bool whole) noexcept {
 void LibraryIndex::EndRead(bool whole) noexcept {
   file_.Close();
   reading_ = false;
+  order_ = nullptr;
   SettleRows(whole);
   if (!whole) {
     ForgetPass();

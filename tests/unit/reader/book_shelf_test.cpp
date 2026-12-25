@@ -24,6 +24,7 @@
 #include "reader/book_importer.h"
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
+#include "reader/reading_order.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -120,8 +121,9 @@ struct Fixture {
 
   // Lists the books for `window`, by default the first that a listing keeps,
   // and keeps the names listed in `names`.
-  bn::core::StorageStatus List(const BookShelf::Window& window = {.after = BookShelf::kMostListed}) {
-    shelf->BeginList(window);
+  bn::core::StorageStatus List(const BookShelf::Window& window = {.after = BookShelf::kMostListed},
+                               const bn::reader::ReadingOrder* order = nullptr) {
+    shelf->BeginList(window, order);
     for (;;) {
       if (const auto status = shelf->ListStep()) {
         names.clear();
@@ -315,8 +317,6 @@ TEST(BookShelf, KeepsAWindowOfBooksWhoseNamesMixCapitalsAndSmallLetters) {
     // A book has the name, or none has.
     const std::string name = newName();
     const bool past = Below(random, 2) == 1;
-    const std::string open = newName();
-    static_cast<void>(fixture.shelf->BeginOpen(open));
     ASSERT_EQ(fixture.List({.from = past ? From::kPastName : From::kName, .name = name, .before = 10, .after = 10}),
               bn::core::StorageStatus::kOk);
 
@@ -330,10 +330,6 @@ TEST(BookShelf, KeepsAWindowOfBooksWhoseNamesMixCapitalsAndSmallLetters) {
     }
     EXPECT_EQ(fixture.names, expected) << "trial " << trial << " from " << name;
     EXPECT_EQ(fixture.shelf->ListedFirst(), first) << "trial " << trial << " from " << name;
-    if (fixture.storage.Has("/books/" + open)) {
-      const auto place = std::ranges::lower_bound(sorted, keyOf(open)) - sorted.begin();
-      EXPECT_EQ(fixture.shelf->OpenPlace(), static_cast<std::size_t>(place)) << open;
-    }
   }
 }
 
@@ -400,28 +396,47 @@ TEST(BookShelf, KeepsTheWindowOfBooksItIsAskedForWhateverOrderTheFolderListsThem
   }
 }
 
-TEST(BookShelf, FindsTheOpenBooksPlaceAmongTheBooksInEachListing) {
+TEST(BookShelf, ListsTheOpenBookThenTheBooksReadLastThenTheOthersByName) {
   Fixture fixture;
-  for (const char* name : {"c.epub", "a.epub", "d.epub", "b.epub"}) {
+  for (const char* name : {"c.epub", "a.epub", "d.epub", "b.epub", "e.epub", "f.epub"}) {
     fixture.storage.Put(std::string("/books/") + name, {1});
   }
-  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kStart, .after = 1}), bn::core::StorageStatus::kOk);
-  EXPECT_FALSE(fixture.shelf->OpenPlace()) << "no book is open";
+  bn::reader::ReadingOrder order;
+  order.Begin("d.epub");
+  order.MakeRoom(4);
+  order.Add("b.epub", 1, 3);
+  order.Add("d.epub", 1, 4);
+  order.Add("e.epub", 1, 8);
+  order.Add("a.epub", 2, 9);  // Another EPUB has this name now.
+  const std::vector<std::string> all = {"d.epub", "e.epub", "b.epub", "a.epub", "c.epub", "f.epub"};
+  for (const bool backwards : {false, true}) {
+    fixture.storage.listBackwards = backwards;
+    ASSERT_EQ(fixture.List({.after = 6}, &order), bn::core::StorageStatus::kOk);
+    EXPECT_EQ(fixture.names, all);
+    const std::vector<ListedBook> books = fixture.shelf->Listed();
+    EXPECT_EQ(books[0].read, bn::reader::ReadingOrder::kOpen);
+    EXPECT_EQ(books[1].read, 8U);
+    EXPECT_EQ(books[3].read, 0U);
 
-  static_cast<void>(fixture.shelf->BeginOpen("c.epub"));
-  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kStart, .after = 1}), bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.names, (std::vector<std::string>{"a.epub"}));
-  EXPECT_EQ(fixture.shelf->OpenPlace(), 2U);
-  ASSERT_EQ(fixture.List({.from = BookShelf::Window::From::kPastName, .name = "c.epub", .after = 1}),
-            bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.names, (std::vector<std::string>{"d.epub"}));
-  EXPECT_EQ(fixture.shelf->ListedFirst(), 3U);
-
-  // Once its EPUB is gone, the book has no place.
-  ASSERT_EQ(fixture.storage.Remove("/books/c.epub"), bn::core::StorageStatus::kOk);
-  ASSERT_EQ(fixture.List(), bn::core::StorageStatus::kOk);
-  EXPECT_EQ(fixture.shelf->Books(), 3U);
-  EXPECT_FALSE(fixture.shelf->OpenPlace());
+    // The books before and after each of them, by its name and its number.
+    using From = BookShelf::Window::From;
+    for (std::size_t at = 0; at < all.size(); ++at) {
+      ASSERT_EQ(
+          fixture.List({.from = From::kPastName, .name = books[at].name, .read = books[at].read, .after = 2}, &order),
+          bn::core::StorageStatus::kOk);
+      const auto from = all.begin() + static_cast<std::ptrdiff_t>(at) + 1;
+      const auto end = all.begin() + static_cast<std::ptrdiff_t>(std::min(at + 3, all.size()));
+      EXPECT_EQ(fixture.names, std::vector<std::string>(from, end)) << "after " << all[at];
+      EXPECT_EQ(fixture.shelf->ListedFirst(), at + 1);
+      ASSERT_EQ(
+          fixture.List({.from = From::kName, .name = books[at].name, .read = books[at].read, .before = 6}, &order),
+          bn::core::StorageStatus::kOk);
+      EXPECT_EQ(fixture.names, std::vector<std::string>(all.begin(), from - 1)) << "before " << all[at];
+    }
+  }
+  // Without the order, their names decide.
+  ASSERT_EQ(fixture.List({.after = 2}), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.names, (std::vector<std::string>{"a.epub", "b.epub"}));
 }
 
 TEST(BookShelf, ReportsThatABookWithNoBundleNeedsOneMade) {

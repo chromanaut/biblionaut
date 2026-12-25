@@ -20,24 +20,27 @@
 #include "reader/menu_drawer.h"
 #include "reader/menu_session.h"
 #include "reader/part_spots.h"
+#include "reader/reading_order.h"
 #include "reader/title_reader.h"
 
 namespace bn::reader {
 
 // The list of books that the library shows, which the desktop's preview of
 // the library shows too: how many books there are, those whose rows it holds,
-// from the place `first` in the order of names, and the place of the open book,
-// if any. A row whose book it does not hold has no label.
+// from the place `first` in the library's order (reader/reading_order.h), and
+// whether the first book of all is the open one. That book then has a heading of
+// its own, and the others are under a second one. A row whose book it does not
+// hold has no label.
 class LibraryList final : public MenuSource {
  public:
-  void Set(std::size_t books, std::size_t first, std::span<const ListedBook> held,
-           std::optional<std::size_t> current) noexcept {
+  void Set(std::size_t books, std::size_t first, std::span<const ListedBook> held, bool openFirst) noexcept {
     books_ = books;
     first_ = first;
     held_ = held;
-    current_ = current;
+    openFirst_ = openFirst;
     chosen_.reset();
   }
+  bool OpenFirst() const noexcept { return openFirst_; }
   // Whether it holds the `count` books from the place `first`.
   bool Holds(std::size_t first, std::size_t count) const noexcept {
     return first >= first_ && first + count <= first_ + held_.size();
@@ -55,9 +58,12 @@ class LibraryList final : public MenuSource {
     rowsFirst_ = first;
     rows_ = rows;
   }
-  // The name of the book at `index`, or nothing where it does not hold it.
+  // The book at `index`, or null where it does not hold it; and its name, or
+  // nothing.
+  const ListedBook* At(std::size_t index) const noexcept { return Holds(index, 1) ? &held_[index - first_] : nullptr; }
   std::string_view NameAt(std::size_t index) const noexcept {
-    return Holds(index, 1) ? std::string_view(held_[index - first_].name) : std::string_view();
+    const ListedBook* book = At(index);
+    return book == nullptr ? std::string_view() : std::string_view(book->name);
   }
   // The place of the book chosen, if any.
   std::optional<std::size_t> Chosen() const noexcept { return chosen_; }
@@ -67,14 +73,15 @@ class LibraryList final : public MenuSource {
     rows_ = {};
   }
   void Clear() noexcept {
-    Set(0, 0, {}, std::nullopt);
+    Set(0, 0, {}, false);
     rows_ = {};
   }
   std::string MenuTitle(std::uint16_t) const override { return "Books"; }
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
-  std::size_t MenuMark(std::uint16_t) const override { return current_.value_or(0); }
-  bool MenuAllSecond(std::uint16_t) const override { return true; }
+  std::size_t MenuMark(std::uint16_t) const override { return 0; }
+  bool MenuAllSecond(std::uint16_t) const override { return !openFirst_; }
   MenuItem MenuItemAt(std::uint16_t, std::size_t index) const override;
+  MenuHeading MenuHeadingAt(std::uint16_t, std::size_t index) const override;
   MenuText MenuTextAt(std::uint16_t, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t) const override { return "Open"; }
   MenuAfter MenuChoose(std::uint16_t, std::size_t index) override;
@@ -83,13 +90,16 @@ class LibraryList final : public MenuSource {
   std::size_t books_ = 0;
   std::size_t first_ = 0;
   std::span<const ListedBook> held_;
-  std::optional<std::size_t> current_;
+  bool openFirst_ = false;
   std::optional<std::size_t> chosen_;
   std::size_t rowsFirst_ = 0;
   std::span<const BookRow> rows_;
 };
 
-// The books on the card, one page at a time. The library keeps only the
+// The books on the card, one page at a time: the open book, then the others that
+// have been read, the one read last first, and then those that have not, by their
+// names. As the library enters, it reads from its index when each book was read,
+// and keeps that order until it ends. The library keeps only the
 // names of the books on the page it shows, or about to show: for each other
 // page, it lists the books folder again (BookShelf::BeginList()), and draws
 // the page once the listing ends. It frees the names as it ends. The caller
@@ -111,9 +121,8 @@ class LibraryScreen final {
   // How long it works on titles in one turn, but for the end of the last step.
   static constexpr std::uint64_t kTitleTurnUs = 20'000;
 
-  // The most books that the library lists at once: a page's on either side
-  // of the open book as it enters.
-  static constexpr std::size_t kMostListed = (2 * PartSpots::kMostRows) - 1;
+  // The most books that the library lists at once.
+  static constexpr std::size_t kMostListed = PartSpots::kMostRows;
   static_assert(kMostListed <= BookShelf::kMostListed);
 
   LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
@@ -122,9 +131,9 @@ class LibraryScreen final {
   LibraryScreen& operator=(const LibraryScreen&) = delete;
   ~LibraryScreen() = default;
 
-  // The desk has started. The mark begins on the book that the shelf has
-  // open, if any, and otherwise on the first book. Without an open book there
-  // is no Back action.
+  // The desk has started. The mark begins on the first book, which is the one
+  // that the shelf has open, if any. Without an open book there is no Back
+  // action.
   void Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept;
   // What the rows show of each book. The shell tells it which book is open
   // before the library enters.
@@ -154,6 +163,8 @@ class LibraryScreen final {
   const Menu& List() const noexcept { return menu_.TheMenu(); }
   const LibraryList& Books() const noexcept { return list_; }
   const MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
+  // The order that it lists the books in, whose memory it frees as it ends.
+  const ReadingOrder& Order() const noexcept { return order_; }
   // How many times the library has listed the books folder since it entered.
   std::size_t Listings() const noexcept { return listings_; }
 
@@ -161,6 +172,8 @@ class LibraryScreen final {
   // Draws the page that holds the mark if the list holds its books, and
   // otherwise begins listing them.
   void ShowMark() noexcept;
+  // The index has read when each book was read.
+  void OrderRead() noexcept;
   void BeginListing(const BookShelf::Window& window) noexcept;
   void Listed(core::StorageStatus status) noexcept;
   // Reads what is known of the books on `page`, whose names the list holds, and
@@ -197,6 +210,7 @@ class LibraryScreen final {
   core::Clock& clock_;
   core::TraceStream& stream_;
   LibraryList list_;
+  ReadingOrder order_;
   LibraryIndex index_;
   // The books on the page whose rows it has read, or is reading.
   std::size_t rowsFirst_ = 0;
@@ -218,9 +232,10 @@ class LibraryScreen final {
   // name from the start, so that the library allocates it only once.
   bool chosen_ = false;
   std::string name_;
-  // A listing is under way, and whether it is the first since the library
-  // entered, which places the mark; when it began, and how many there have
-  // been.
+  // The index is reading the order of the books; a listing is under way, and
+  // whether it is the first since the library entered, which places the mark;
+  // when either began, and how many listings there have been.
+  bool orderDue_ = false;
   bool listing_ = false;
   bool entering_ = false;
   std::uint64_t listingSince_ = 0;

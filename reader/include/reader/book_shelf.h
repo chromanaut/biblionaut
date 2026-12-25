@@ -18,6 +18,7 @@
 #include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
+#include "reader/reading_order.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -30,7 +31,8 @@ namespace bn::reader {
 // The books are the EPUBs in the folder (names that end in .epub, in any
 // case), in the order of their names, however many the folder holds. That
 // order takes a capital letter of ASCII as the small one, and orders names
-// that differ in nothing else by their bytes. The
+// that differ in nothing else by their bytes. The library lists the books read
+// last before the others (ReadingOrder). The
 // shelf keeps none of their names but those of the book that is open and of
 // the books that the last listing kept: a listing reads the whole folder,
 // and keeps at most kMostListed names, those of a window of the books in
@@ -110,9 +112,9 @@ class BookShelf final {
   BookShelf(const BookShelf&) = delete;
   BookShelf& operator=(const BookShelf&) = delete;
 
-  // Which books a listing keeps, in the order of their names: the last
-  // `before` of the books that come before `from`, and the first `after` of
-  // the others. Together they are kMostListed at most.
+  // Which books a listing keeps, in the listing's order: the last `before` of
+  // the books that come before `from`, and the first `after` of the others.
+  // Together they are kMostListed at most.
   struct Window {
     enum class From : std::uint8_t {
       kStart,     // Every book comes after it.
@@ -122,34 +124,31 @@ class BookShelf final {
     };
     From from = From::kStart;
     std::string_view name = "";  // The shelf copies it.
+    std::uint32_t read = 0;      // The number that the order gives that book (ListedBook::read).
     std::size_t before = 0;
     std::size_t after = 0;
   };
   // BeginList() discards what the last listing kept and begins listing the
-  // books for `window`. ListStep() opens the folder on the first call and
+  // books for `window`: in the order of their names or, given `order`, those
+  // with higher numbers in it first, and books of the same number in the order of
+  // their names. `order` must outlast the listing. ListStep() opens the folder on the first call and
   // reads at most one entry per call. It returns nothing while the listing
   // continues. At the end it closes the folder and returns kOk or the
   // storage error. Only a listing that returns kOk keeps names.
   // CancelList() closes the folder and discards the work.
-  void BeginList(const Window& window) noexcept;
+  void BeginList(const Window& window, const ReadingOrder* order = nullptr) noexcept;
   [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
   // One turn counts skipped entries too and checks the deadline between
   // reads. As with ListStep(), no status means the listing continues.
   [[nodiscard]] std::optional<core::StorageStatus> ListTurn() noexcept;
   void CancelList() noexcept;
   // What the last listing found, once it has returned kOk: the names of the
-  // books it kept, each with its file's size and time, in the order of their
-  // names; the place of the first of them among all the books in that order,
-  // from 0; how many books the folder holds; and the place of the book that is
-  // open, if the folder holds it.
+  // books it kept, each with its file's size and time, in the listing's order;
+  // the place of the first of them among all the books in that order, from 0; and
+  // how many books the folder holds.
   const std::vector<ListedBook>& Listed() const noexcept { return listed_; }
   std::size_t ListedFirst() const noexcept { return listedFirst_; }
   std::size_t Books() const noexcept { return books_; }
-  // Where the folder has no book of exactly that name, but one whose name
-  // differs from it only in ASCII case, that is the open book, if the listing
-  // kept its name. A window from the open book's name on, with a book before
-  // it, keeps it: no other name comes between the two.
-  std::optional<std::size_t> OpenPlace() const noexcept { return openPlace_; }
   // Frees the names that the last listing kept, so that they leave no small
   // blocks in the heap where an import needs large ones.
   void ForgetListed() noexcept;
@@ -271,28 +270,23 @@ class BookShelf final {
   core::Clock& clock_;
   core::TraceStream& stream_;
 
-  // The listing under way: whether it has found the open book; the window
-  // it is for, with its own copy of the name, which has room for the longest
-  // name from the start; the names it keeps so far, of the books before the
-  // window's start and of those from it on, each in order; and how many books
-  // it has found, in all, before the window's start, and before the open
-  // book.
+  // The listing under way: the window it is for, with its own copy of the name,
+  // which has room for the longest name from the start; its order, if it has one
+  // besides that of the names; the names it keeps so far, of the books before the
+  // window's start and of those from it on, each in order; and how many books it
+  // has found, in all and before the window's start.
   core::DirectoryHandle directory_ = core::kNoDirectory;
-  bool foundOpen_ = false;
-  bool ambiguous_ = false;
-  std::string otherSpelling_;
   Window window_;
   std::string from_;
+  const ReadingOrder* order_ = nullptr;
   std::vector<ListedBook> before_;
   std::vector<ListedBook> after_;
   std::size_t found_ = 0;
   std::size_t foundBefore_ = 0;
-  std::size_t foundBeforeOpen_ = 0;
   // What the last listing found (Listed()).
   std::vector<ListedBook> listed_;
   std::size_t listedFirst_ = 0;
   std::size_t books_ = 0;
-  std::optional<std::size_t> openPlace_;
   // The book that is open, or was last chosen. Its name has room for the
   // longest name from the start, so that the shelf allocates it only once.
   std::size_t book_ = 0;

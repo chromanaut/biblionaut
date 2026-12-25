@@ -216,15 +216,16 @@ class Display {
   [[nodiscard]] virtual bool Show(PanelPicture& picture, RefreshMode mode, std::uint64_t restAfterUs) noexcept = 0;
 
   // Writes `picture` into the panel ahead of time, where the panel can keep
-  // it without showing it. A later Show() of it by a fast refresh then
-  // starts the refresh at once, if nothing else is shown or prepared first,
-  // and if the picture is the same object, unchanged since it was prepared.
-  // A Show() of it while the panel is still writing it continues the writing
-  // (Show()). The panel accepts the picture, and Tick() does the work, only
-  // when the panel is not busy and could make a fast refresh correctly; a
-  // panel that cannot keep a picture this way accepts none. Returns whether
-  // the panel accepted the picture. The panel does not hold the picture: it
-  // asks for the strips now, and again only if the picture is shown.
+  // it without showing it. A later Show() of it then starts the refresh at
+  // once, if the refresh needs no more than what the panel wrote ahead, if
+  // nothing else is shown or prepared first, and if the picture is the same
+  // object, unchanged since it was prepared. A Show() of it while the panel is
+  // still writing it continues the writing (Show()). The panel accepts the
+  // picture, and Tick() does the work, only when the panel is not busy and
+  // could make a fast refresh correctly; a panel that cannot keep a picture
+  // this way accepts none. Returns whether the panel accepted the picture. The
+  // panel does not hold the picture: it asks for the strips now, and again
+  // only if the picture is shown.
   [[nodiscard]] virtual bool Prepare(PanelPicture& picture) noexcept {
     static_cast<void>(picture);
     return false;

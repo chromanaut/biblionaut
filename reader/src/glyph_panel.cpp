@@ -298,9 +298,7 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
 }
 
 bool GlyphPanel::Prepare() noexcept {
-  // Only a page that the next turn shows with a fast refresh is worth writing
-  // ahead: a half or full refresh writes both planes, whatever went before.
-  if (phase_ != Phase::kIdle || firstRefresh_ || sinceHalf_ + 1 >= kHalfEvery) {
+  if (phase_ != Phase::kIdle || firstRefresh_) {
     return false;
   }
   ResolveGlyphs();

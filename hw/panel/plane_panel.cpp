@@ -106,11 +106,12 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   }
   mode_ = mode;
   report_.mode = mode;
+  const bool both = NeedsBothPlanes();
   if (ahead) {
     prepared_ = nullptr;
-    if (mode == core::RefreshMode::kFast) {
-      // A fast refresh needs the picture in the new-image plane alone, which
-      // is where the panel is writing it. The rest of the pass becomes the
+    if (!both) {
+      // The refresh needs the picture in the new-image plane alone, which is
+      // where the panel is writing it. The rest of the pass becomes the
       // strips for the refresh, timed from now, and keeps the grays found in
       // the strips already written.
       BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, std::uint32_t{std::to_underlying(Pass::kPrepare)});
@@ -121,11 +122,11 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
       phase_ = Phase::kWriting;
       return true;
     }
-    // A half or full refresh needs the picture in both planes, so the panel
-    // stops writing it ahead and writes it in full, below.
+    // The picture must go into both planes, so the panel stops writing it
+    // ahead and writes it in full, below.
   }
   graysSeen_ = false;
-  if (mode == core::RefreshMode::kFast && prepared_ == &picture && memory_.at(newIs_) == preparedContent_) {
+  if (!both && prepared_ == &picture && memory_.at(newIs_) == preparedContent_) {
     showingContent_ = preparedContent_;
     graysSeen_ = preparedGrays_;
     prepared_ = nullptr;
@@ -134,9 +135,16 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   }
   prepared_ = nullptr;
   showingContent_ = nextContent_++;
-  BeginPass(picture, Pass::kRefresh, true, mode != core::RefreshMode::kFast);
+  BeginPass(picture, Pass::kRefresh, true, both);
   phase_ = Phase::kWriting;
   return true;
+}
+
+bool PlanePanel::NeedsBothPlanes() const noexcept {
+  // A fast refresh swaps the planes itself, and a panel that copies its
+  // planes copies them in every refresh. Once the voltages are off, a panel
+  // that swaps has its old-image plane written again (AtRest()).
+  return mode_ != core::RefreshMode::kFast && restAfterUs_ > 0 && controller_.PlanesKept() == PlaneKeeping::kSwapping;
 }
 
 bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {

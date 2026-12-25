@@ -34,14 +34,13 @@ namespace bn::reader {
 // two, a pixel with two or three levels of ink is black.
 //
 // While no page is being shown, the panel can write a page ahead of showing it
-// (Prepare(), core::Display::Prepare()), so that when the page is shown as a
-// page turned, its refresh starts at once. This applies only to a page that the
-// cadence below would show with a fast refresh. A page turned to while the
-// panel is still writing it ahead is not written again: the panel continues
-// from the strip it had reached. The panel treats a page written ahead as the
-// picture it wrote until it shows that page; if the list changes before then,
-// this class passes the list as another picture, which the panel writes like
-// any other.
+// (Prepare(), core::Display::Prepare()), so that when the page is shown, its
+// refresh starts at once, whichever refresh the cadence below shows it with. A
+// page shown while the panel is still writing it ahead is not written again:
+// the panel continues from the strip it had reached. The panel treats a page
+// written ahead as the picture it wrote until it shows that page; if the list
+// changes before then, this class passes the list as another picture, which the
+// panel writes like any other.
 //
 // The first page is shown with a full refresh. A page turned (Change::kTurn) is
 // shown with a fast refresh, which drives only the pixels that change. Every
@@ -296,15 +295,12 @@ class GlyphPanel {
   void Show(Change change, Press press) noexcept;
   void Show(Change change) noexcept { Show(change, Press{}); }
   // Writes the page in the list into the panel ahead of showing it, so that
-  // Show() of it as a page turned starts the refresh at once. It does so only
-  // if no page is being shown, the next page turned would be shown with a fast
-  // refresh, and the panel accepts it. The panel writes its strips in the
-  // following turns (Tick(), WorkWaiting()). A Show() of the page as a page
-  // turned while the panel writes them continues that writing, and the refresh
-  // starts once the last strip is written. A Show() of it anew has a half
-  // refresh, for which a panel that keeps two planes, such as the X4's or the
-  // X3's, writes the page again in full, into both; the T5's panel continues
-  // the writing for any refresh. True if the panel accepted it.
+  // Show() of it starts the refresh at once, as a page turned or anew. It does
+  // so only if a page has been shown, none is being shown, and the panel
+  // accepts it. The panel writes its strips in the following turns (Tick(),
+  // WorkWaiting()). A Show() of the page while the panel writes them continues
+  // that writing, and the refresh starts once the last strip is written. True
+  // if the panel accepted it.
   [[nodiscard]] bool Prepare() noexcept;
   // Whether the page in the list has been given to the panel to write ahead,
   // and has not changed or been shown since.

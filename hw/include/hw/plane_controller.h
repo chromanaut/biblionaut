@@ -58,8 +58,11 @@
 //    write the old-image plane with what the panel shows before the next
 //    fast refresh, and write again anything written ahead of time. On one
 //    that copies, there is nothing to do.
-//  - A full or half refresh ignores the old-image plane. Writing both
-//    planes before one leaves both planes correct on either kind of panel.
+//  - A full or half refresh ignores the old-image plane: write the new-image
+//    plane alone before one. On a panel that copies, the refresh then leaves
+//    both planes correct. On one that swaps, it leaves the old-image plane as
+//    it was, so write both planes first if a fast refresh is to follow before
+//    the voltages are switched off.
 
 namespace bn::hw {
 
@@ -167,9 +170,11 @@ class PlaneController {
   [[nodiscard]] virtual bool ReadRows(DisplayPlane plane, std::uint16_t firstRow,
                                       std::span<std::uint8_t> rows) noexcept = 0;
 
-  // Starts a refresh and returns at once; Busy() reports when it is over.
-  // Returns false, starting nothing, if the panel is not started or is busy,
-  // or if the driver finds that the controller did not begin the refresh.
+  // Starts a refresh and returns at once; Busy() reports when it is over. A
+  // full or half refresh shows the new image whatever the old-image plane
+  // holds. Returns false, starting nothing, if the panel is not started or is
+  // busy, or if the driver finds that the controller did not begin the
+  // refresh.
   [[nodiscard]] virtual bool StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept = 0;
 
   // Starts the gray pass, on a panel that shows grays, and returns at once;

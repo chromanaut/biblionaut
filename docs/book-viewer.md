@@ -516,12 +516,12 @@ During the delay before an import, the device can sleep lightly.
 [Page preparation](page-preparation.md) keeps the drawing in progress and the chapter count together so that a new page number can invalidate the drawing.
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
-Once the panel is at rest, if the next page turned would be shown with a fast refresh, the viewer has the panel write it into its new-image plane before it is shown ([The text viewer](text-viewer.md)).
+Once the panel is at rest, the viewer has the panel write the next page into its new-image plane before it is shown ([The text viewer](text-viewer.md)).
 Down then only has to start the refresh, or to continue the work on the page after from where that work stopped.
 Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures and writing its planes all happen while the reader reads the page shown.
 A press waits behind at most one 5 ms turn of this work and one step of the pager, the drawer or the picture maker, or one band of the panel.
 If laying out the page ahead would release the faces held, the viewer waits until the panel has released the page shown, whose glyphs are in those faces.
-The viewer shows the fifteenth page turned with a half refresh, which writes both planes whatever they held, and it draws that page ahead but does not write it ahead.
+The viewer does all of this for every fifteenth page turned too, which it shows with a half refresh.
 Any other request, and any change to how pages are laid out, discards what was laid out or drawn ahead.
 The viewer draws the list again for the request, and if the panel is still writing the page after, the panel stops writing it and writes the requested page like any other.
 The viewer does not lay out ahead the first page of the next chapter, or any page after a note.
@@ -1049,7 +1049,7 @@ The tests of pages drawn ahead check that:
 - when a second Down skips a page that the first Down claimed from the work ahead while the viewer was still drawing it, the log line of the page after it does not report `drawn ahead in`;
 - Up while the panel writes the page after ahead stops that writing, and the viewer writes and shows the page before as it would with nothing written ahead;
 - Down while the panel writes the page after ahead continues that writing: the panel writes each band of the page once, shows it with a fast refresh, and the page's log line reports `written ahead in`;
-- the viewer draws the fifteenth page turned ahead, but does not write it ahead;
+- the viewer writes every page turned ahead, the fifteenth, which it shows with a half refresh, included, and after each press the panel shows the same pixels as with nothing drawn ahead;
 - the viewer logs a page's pictures when it uses the page, before the page's own line, and not when it abandons the page;
 - pages turned through chapters that the viewer imports as the reader reaches them, freeing all the memory it can for each import, match the pages with nothing drawn ahead;
 - a tour requests each page once the viewer has drawn the page after ahead;

@@ -8,12 +8,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bundle_builder.h"
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "epub/segment.h"
+#include "hw/plane_controller.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "viewer_fixture.h"
@@ -806,28 +808,40 @@ TEST(BookViewer, ShowsThePageBeforeForAnUpPressedAtAnyStageOfLayingItOutAhead) {
   EXPECT_EQ(depths, (std::set<std::string>{"not set", "set"}));
 }
 
-TEST(BookViewer, DrawsAheadButDoesNotWriteAheadThePageTheCadenceShowsByAHalfRefresh) {
-  Fixture fixture;
-  fixture.drawAhead = true;
-  fixture.Book("book", {Short(200)});
-  fixture.Start();
-  fixture.Settle();
+TEST(BookViewer, WritesAheadThePageTheCadenceShowsByAHalfRefreshToo) {
   // The first page with a full refresh, the fourteen turned after it with fast
-  // ones, and the fifteenth with a half one.
-  for (std::uint32_t turn = 1; turn <= bn::reader::GlyphPanel::kHalfEvery; ++turn) {
-    fixture.Go(Button::kDown);
-  }
-  const std::vector<RefreshMode> modes = fixture.Refreshes();
-  ASSERT_EQ(modes.size(), bn::reader::GlyphPanel::kHalfEvery + 1);
-  EXPECT_EQ(modes.back(), RefreshMode::kHalf);
-  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
-  const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
-  ASSERT_EQ(pages.size(), modes.size());
-  ASSERT_EQ(panel.size(), modes.size());
-  for (std::size_t page = 1; page < modes.size(); ++page) {
-    EXPECT_NE(pages[page].find(" (drawn ahead in "), std::string::npos) << pages[page];
-    EXPECT_EQ(panel[page].find(" (written ahead in ") != std::string::npos, modes[page] == RefreshMode::kFast)
-        << panel[page];
+  // ones, the fifteenth with a half one, and the next with a fast one: first
+  // with nothing drawn ahead, and then with every page after the first written
+  // ahead. The panel shows the same after each press, whichever way it keeps
+  // its planes.
+  constexpr std::size_t kTurns = bn::reader::GlyphPanel::kHalfEvery + 1;
+  for (const bn::hw::PlaneKeeping keeping : {bn::hw::PlaneKeeping::kSwapping, bn::hw::PlaneKeeping::kCopying}) {
+    SCOPED_TRACE(int{std::to_underlying(keeping)});
+    std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
+    for (std::size_t run = 0; run < 2; ++run) {
+      Fixture fixture;
+      fixture.display.keeping = keeping;
+      fixture.drawAhead = run == 1;
+      fixture.Book("book", {Short(200)});
+      fixture.Start();
+      fixture.Settle();
+      for (std::size_t turn = 1; turn <= kTurns; ++turn) {
+        fixture.Go(Button::kDown);
+        glass[run].push_back(fixture.display.shownLevels);
+      }
+      const std::vector<RefreshMode> modes = fixture.Refreshes();
+      ASSERT_EQ(modes.size(), kTurns + 1);
+      const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+      ASSERT_EQ(panel.size(), modes.size());
+      for (std::size_t turn = 1; turn <= kTurns; ++turn) {
+        EXPECT_EQ(modes[turn], turn == bn::reader::GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast)
+            << turn;
+        EXPECT_EQ(panel[turn].find("planes 0 ms (written ahead in ") != std::string::npos, run == 1) << panel[turn];
+      }
+    }
+    for (std::size_t turn = 0; turn < kTurns; ++turn) {
+      EXPECT_TRUE(glass[1][turn] == glass[0][turn]) << "after press " << turn + 1;
+    }
   }
 }
 

@@ -79,12 +79,11 @@ Only then is the panel free for the next page.
 If the viewer must show a page before then, the panel shows it with a half refresh.
 
 Once the panel has finished showing a page, the glyph panel can pass the panel a page to write into the new-image plane before the page's refresh (`GlyphPanel::Prepare()`, through `core::Display::Prepare()`), so that when the viewer turns to that page, its refresh starts at once with nothing to write first.
-The glyph panel passes the panel nothing to write ahead of the first page, or of a page that the cadence shows with a half refresh, which writes both planes anyway.
+The glyph panel passes the panel nothing to write ahead of the first page.
+A page that the cadence shows with a half refresh is written ahead like any other, since a half refresh needs only the new-image plane.
 The panel treats a page written ahead as a fixed picture until it shows that page.
 If the list changes before then, the glyph panel passes the panel the new list as another picture, which the panel writes like any other, so the panel never shows what it wrote ahead for a different page.
-If the viewer requests a page as a page turned while the panel writes it ahead, the panel continues the writing from the band it had reached, starts the refresh after the last band, and writes no band twice.
-A page requested anew has a half refresh, which on a panel that keeps two planes, such as the X4's or the X3's, needs the page in both, so that panel writes it again in full.
-The T5's panel continues the writing for any refresh, since every refresh shows the image it is writing ([The T5](t5.md)).
+If the viewer requests a page while the panel writes it ahead, as a page turned or anew, the panel continues the writing from the band it had reached, starts the refresh after the last band, and writes no band twice.
 `GiveBackMemory()` frees the list, its bands and a picture's row, once the caller has waited until the panel is not writing a page from them.
 A page whose refresh has already started finishes without them.
 `TakeMemoryBack()` allocates them again.
@@ -163,14 +162,15 @@ The glyph panel's tests run its refreshes through `hw::PlanePanel`, on a simulat
 They check that:
 
 - a fast refresh turns a page after writing only the new-image plane;
-- a half refresh, with both planes written, shows a page anew and shows every fifteenth page turned;
+- a half refresh shows a page anew, and every fifteenth page turned, after writing only the new-image plane;
 - turning a page leaves no trace of the previous page after a gray pass, after the drive voltages switch off at the end of a fast refresh, and after a page whose grays were skipped;
 - a half refresh shows a page correctly when the old-image plane was emptied before the panel wrote it again;
 - the panel reports the times measured from a button press;
 - a page written ahead starts its refresh first, with nothing written before it;
 - a page turned to before the panel has written any of it ahead, part way through, or after its last band, is written once, into the new-image plane alone, and the panel times only the bands it writes after the request;
-- a page requested anew part way through writing it ahead is written again in full, into both planes;
+- a page requested anew part way through writing it ahead is written once too, into the new-image plane alone;
+- the panel writes ahead the page turn that the cadence shows with a half refresh, and starts that refresh first;
 - when the list changes after a page was written ahead, the panel writes the page again and shows the list as it now is;
 - when the list changes while the panel writes a page ahead, the panel writes no more of that page;
 - `GiveBackMemory()` frees the memory once a page's refresh has started, the page finishes without it, and `TakeMemoryBack()` allocates it again to show another page;
-- the panel writes nothing ahead of the first page, while another page is being shown, or for the page turn that the cadence shows with a half refresh.
+- the panel writes nothing ahead of the first page, or while another page is being shown.

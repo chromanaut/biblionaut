@@ -86,13 +86,80 @@ TEST(BusyWatch, ReportsASpellPendingUntilItsEndIsReportedOrItIsOverdue) {
   EXPECT_FALSE(watch.Pending(9'000));
 }
 
+// A BUSY line and the time, for a task that looks for a spell's beginning. Time
+// passes only while the task waits.
+struct Line {
+  std::uint32_t nowUs = 0;
+  std::uint32_t risesAtUs = 0;
+
+  bool AwaitBegin(BusyWatch& watch, std::uint32_t mostUs) {
+    return watch.AwaitBegin(mostUs, [this] { return nowUs >= risesAtUs; }, [this](std::uint32_t us) { nowUs += us; });
+  }
+};
+
+TEST(BusyWatch, WaitsForASpellToBeginNoLongerThanTheSpellTakesTo) {
+  BusyWatch watch;
+  // BUSY shows the controller at work at the first look, soon after, and at
+  // the last look of all.
+  for (const std::uint32_t rises : {0U, 12U, 1'000U}) {
+    watch.Expect(SpellOf(1));
+    Line line{.nowUs = 0, .risesAtUs = rises};
+    EXPECT_TRUE(line.AwaitBegin(watch, 1'000)) << rises;
+    EXPECT_LT(line.nowUs, rises + 10) << rises;
+    // The spell's end is still to come.
+    EXPECT_EQ(watch.Now(), State::kExpecting) << rises;
+  }
+}
+
+TEST(BusyWatch, GivesUpASpellThatNeverBegins) {
+  BusyWatch watch;
+  watch.Expect(SpellOf(1));
+  Line line{.nowUs = 0, .risesAtUs = 5'000};
+  EXPECT_FALSE(line.AwaitBegin(watch, 1'000));
+  EXPECT_EQ(line.nowUs, 1'000U);
+  EXPECT_EQ(watch.Now(), State::kNone);
+  BusySpell taken;
+  EXPECT_FALSE(watch.TakeEnd(taken));
+}
+
+TEST(BusyWatch, CountsASpellWhoseEndTheHandlerTookAsBegun) {
+  BusyWatch watch;
+  BusySpell taken;
+  // The whole spell passed before the task looked, and the handler has
+  // reported its end, or is reporting it.
+  for (const bool reported : {true, false}) {
+    watch.Expect(SpellOf(1));
+    ASSERT_TRUE(watch.TakeEnd(taken));
+    if (reported) {
+      watch.Reported();
+    }
+    Line line{.nowUs = 0, .risesAtUs = 5'000};
+    EXPECT_TRUE(line.AwaitBegin(watch, 1'000));
+    EXPECT_EQ(line.nowUs, 0U);
+    if (!reported) {
+      watch.Reported();
+    }
+  }
+  // The spell passes between two looks.
+  watch.Expect(SpellOf(2));
+  EXPECT_TRUE(watch.AwaitBegin(
+      1'000, [] { return false; },
+      [&watch, &taken](std::uint32_t us) {
+        static_cast<void>(us);
+        EXPECT_TRUE(watch.TakeEnd(taken));
+        watch.Reported();
+      }));
+}
+
 // The panel's driver and its BUSY interrupt's handler on two threads, as on a
 // chip with two cores. The driver announces spell after spell, and then
-// continues in one of the three ways a driver does. It gives up waiting as soon
+// continues in one of the four ways a driver does. It gives up waiting as soon
 // as it has announced the spell, racing the handler for its end, and continues
 // without the handler's signal if the handler has the end, as WaitUntilIdle()
 // does. Or it waits for the handler's signal, as for the semaphore. Or it polls
-// the watch until the end has been reported, as Busy() does. The handler takes
+// the watch until the end has been reported, as Busy() does. Or it looks for
+// the spell to begin and never sees BUSY show it, so that only the handler can
+// tell it that the spell began. The handler takes
 // every end it can, signals with the spell it took, and releases the end.
 // Exactly one of the two must take each spell's end, the handler must read each
 // spell whole, and the driver must never mistake a signal for one spell for
@@ -148,7 +215,7 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
     signal.store(0, std::memory_order_relaxed);
     watch.Expect(SpellOf(id));
     const auto lostAt = std::chrono::steady_clock::now() + kLostAfter;
-    switch (id % 3) {
+    switch (id % 4) {
       case 0:
         // Given up at once, unless the handler already has the end.
         stopped[id] = watch.StopExpecting() ? 1 : 0;
@@ -163,6 +230,10 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
         wrongSignals += got == id || lost ? 0 : 1;
         break;
       }
+      case 2:
+        // Given up after a few looks, unless the handler has the end by then.
+        stopped[id] = watch.AwaitBegin(20, [] { return false; }, [](std::uint32_t) {}) ? 0 : 1;
+        break;
       default:
         // Waits until the watch alone shows the end reported.
         while (!lost && watch.Now() != State::kNone) {

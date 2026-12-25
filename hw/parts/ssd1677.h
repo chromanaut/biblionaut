@@ -2,7 +2,7 @@
 
 #include <driver/gpio.h>
 #include <driver/spi_master.h>
-#include <freertos/FreeRTOS.h>
+#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
 #include <freertos/semphr.h>
 
 #include <array>
@@ -182,6 +182,7 @@ class Ssd1677 final : public PlaneController {
   bool SendData(std::span<const std::uint8_t> data) noexcept;
   bool Receive(std::uint8_t command, std::size_t skip, std::span<std::uint8_t> out) noexcept;
 
+  bool Activate(core::SpanId span, std::uint32_t argument) noexcept;
   void ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept;
   bool StopExpecting() noexcept { return watch_.StopExpecting(); }
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept;

@@ -465,7 +465,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_LAYOUT_CHECK=ON` | Times the layout code, and lays out the text of real books | [Timing layout on a device](layout-check.md) |
 | `-DBN_PAGES_CHECK=ON` | Lays out the chapters of the bundles on the card in pages, in each way a reader can reach one, and times them | [Timing pages on a device](pages-check.md) |
 | `-DBN_IMPORT_CHECK=ON`, plus `-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles` to make the bundles in a folder other than `/imported` | Makes a bundle of every book on the card, imports its chapters, writes each bundle to the card, and reports what that cost | [Importing books on a device](import-check.md) |
-| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in its own build directory | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
+| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in its own build directory, plus `-DBN_POWER_CHECK_BUSY=ON` to drain the battery faster | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |

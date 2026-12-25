@@ -361,7 +361,7 @@ Only the packed controller program ships in the Eegoread application.
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).
 
-- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7 and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; and the light driver's enable on GPIO12.
+- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7 and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; the light driver's enable on GPIO12; and, on units without a gauge, the battery's voltage on GPIO10 through a divider of 1.559.
   What the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite agrees on every one of these that it names, and adds the touch controller's interrupt on GPIO9.
   How to drive the panel: its SPI bus and its 20 MHz clock; a reset held low for 10 ms, and the waits around it; the set-up sequence and the values it sends, which FreeInk took from the maker's firmware; the partial window's commands and its last byte; the "VCOM and data interval" byte for each kind of refresh; and switching the drive voltages off before a reset.
   The waveform tables of the half and the fast refresh, which FreeInk states it took from the maker's firmware V1.0.3.
@@ -386,13 +386,14 @@ Only the packed controller program ships in the Eegoread application.
   How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE and MODE, and XOE low at least 12 us before the rails go down.
   How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
   How it parks the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): the expander's lines made outputs at low, and the panel's pins held low, while the chip sleeps.
+  The battery's voltage at each tenth of its charge, which the maker measured at about 1,000 mA after a charge to 4.3 V (`config.h`, as of commit `8c3359f4`): the estimated battery models of the E-Ink 4 Plus and the E-Ink 4 begin from it (`docs/battery-calibration.md`).
   How long it buzzes the vibration motor on the expander's P03 at a touch (`main/boards/common/haptics/vibration.cc`, and `BOARD_VIBRATION_FEEDBACK_PULSE_MS` in `config.h`): at its weakest, 35 ms of 50 Hz pulses at 70%.
   How it drives the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN` and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz whose duty it caps at 10%, and how it mixes the two colors by warmth.
 - **License**: MIT.
   Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
 - **How it is obtained**: Nothing is downloaded or copied.
   The pins, addresses and values, and the method, are written into `hw/metalio4plus`, which is our own code.
-- **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware.
+- **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware; the battery's values also in the E-Ink 4's.
 
 ### Metalio's firmware for the E-Ink 4, for its wiring and its panel
 
@@ -424,6 +425,18 @@ Only the packed controller program ships in the Eegoread application.
   Copyright (c) 2026 FreeInk.
 - **How it is obtained**: Nothing is downloaded or copied.
 - **Shipped in firmware**: Yes (as those facts), in the E-Ink 4's firmware.
+
+### FreeInk, for the batteries
+
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its battery monitor (`libs/hardware/BatteryMonitor/src/BatteryMonitor.cpp`), as of commit `4aee76c9` (24 December 2026).
+
+- **Used for**: The voltage of a battery at rest that is charged to 4.2 V, at each tenth of its charge (`LIION_NOTCH_MV`).
+  The estimated battery models of the X4, the X3, the PaperS3 and the Eegoread A4 begin from it (`docs/battery-calibration.md`).
+- **License**: MIT.
+  Copyright (c) 2026 FreeInk.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values, changed as that document describes, are written into each port's `power.cpp`, which is our own code.
+- **Shipped in firmware**: Yes (as those values), in the firmware of those four devices.
 
 ## Methods, standards and values taken from elsewhere
 

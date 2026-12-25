@@ -1515,7 +1515,52 @@ TEST(App, SaysTheBatteryHasNoLevelWhileItChargesBeforeItsFirstFullCharge) {
                                      "mAh, 4000 mV; the gauge reports 33 percent"});
 }
 
-TEST(App, LeavesTheBatteryAloneOnADeviceWhosePortDoesNotKnowIt) {
+TEST(App, WorksOutTheBatterysLevelFromItsVoltageOnADeviceWithoutAGauge) {
+  AppFixture fixture;
+  fixture.power.model = &kTestBattery;
+  fixture.power.external = false;
+  fixture.power.battery.millivolts = 4070;
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::optional<std::uint8_t>{70});
+  EXPECT_EQ(BatteryLines(fixture), std::vector<std::string>{"battery: 70 percent, from the voltage alone; 4070 mV"});
+
+  // On USB power the voltage says nothing, until the charge is done.
+  fixture.power.external = true;
+  fixture.power.battery.millivolts = 4095;
+  fixture.RunFor(60'000'000);
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::nullopt);
+  fixture.power.chargeDone = true;
+  fixture.RunFor(60'000'000);
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::optional<std::uint8_t>{100});
+  const std::vector<std::string> lines = BatteryLines(fixture);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_EQ(lines[1], "battery: no level until the charge is done or USB power goes; 4095 mV");
+  EXPECT_EQ(lines[2], "battery: 100 percent, from the last full charge; 4095 mV");
+}
+
+TEST(App, ShowsThePercentageOfAGaugeThatKnowsItsBattery) {
+  AppFixture fixture;
+  fixture.power.model = &kTestBattery;
+  fixture.power.gaugePercent = 41;
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::optional<std::uint8_t>{41});
+  EXPECT_EQ(BatteryLines(fixture), std::vector<std::string>{"battery: 41 percent, from the gauge; 4000 mV"});
+}
+
+TEST(App, HasNoBatteryLevelWhileTheVoltageCannotBeRead) {
+  AppFixture fixture;
+  fixture.power.model = &kTestBattery;
+  fixture.power.external = false;
+  fixture.power.battery = {};
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_EQ(fixture.app.Battery().Percent(), std::nullopt);
+  EXPECT_TRUE(BatteryLines(fixture).empty());
+}
+
+TEST(App, LeavesTheBatteryAloneOnADeviceWhosePortHasNoModelOfIt) {
   AppFixture fixture;
   fixture.power.current = CountedOut(500);
   fixture.app.Start();

@@ -76,7 +76,7 @@ constexpr bn::core::BatteryModel kBatteryModel = {
 };
 bn::reader::BatteryLevel HalfFull() {
   bn::reader::BatteryLevel level(&kBatteryModel);
-  level.Update({.countedOutMah = 0, .millivolts = 4055, .external = false, .chargeDone = false});
+  level.Update({.countedOutMah = 0, .millivolts = 4055, .charging = false, .chargeDone = false});
   return level;
 }
 

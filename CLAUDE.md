@@ -34,7 +34,7 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
-| The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md` |
+| The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md`, `docs/battery-calibration.md` |
 | The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | How much a card, a book or a page can hold, and what the reader sees past it | `docs/limits.md` |

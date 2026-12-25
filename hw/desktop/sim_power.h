@@ -25,9 +25,9 @@ namespace bn::hw {
 //
 // Its battery has a made-up model (Model()): 2,000 mAh, and a voltage that
 // rises evenly from 3,400 mV empty to 4,100 mV full. So the application
-// works out a level on the desktop when the stand-in has a gauge and runs on
-// the battery, from the voltage at the start: 84% at 3,987 mV, and 86% at
-// the default 4,000 mV.
+// works out a level on the desktop when the stand-in runs on the battery: 84%
+// at 3,987 mV, and 86% at the default 4,000 mV. With a gauge it counts from
+// that level, and without one it follows the voltage.
 class SimPower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override;

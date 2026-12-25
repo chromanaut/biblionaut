@@ -1,8 +1,11 @@
 #include "reader/battery_level.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
 
 namespace bn::reader {
 
@@ -51,31 +54,66 @@ std::uint8_t BatteryLevel::PercentAtVoltage(const core::BatteryModel& model, std
   return 100;
 }
 
+BatteryLevel::Reading BatteryLevel::ReadingOf(const core::BatteryReading& voltage, const core::BatteryCurrent& current,
+                                              std::optional<std::uint8_t> gaugePercent, bool externalPower,
+                                              bool chargeDone) noexcept {
+  Reading reading{.gaugePercent = gaugePercent,
+                  .millivolts = voltage.millivolts,
+                  .charging = externalPower || (current.ok && current.milliamps > 0),
+                  .chargeDone = chargeDone};
+  if (current.ok) {
+    reading.countedOutMah = current.countedOutMah;
+  }
+  return reading;
+}
+
 void BatteryLevel::Update(const Reading& reading) noexcept {
   if (model_ == nullptr || model_->capacityMah == 0) {
     return;
   }
+  if (reading.countedOutMah) {
+    Count(*reading.countedOutMah, reading);
+    return;
+  }
+  if (counting_) {
+    return;  // The gauge did not answer.
+  }
+  if (reading.gaugePercent) {
+    basis_ = Basis::kGauge;
+    percent_ = std::min<std::uint8_t>(*reading.gaugePercent, 100);
+    return;
+  }
+  if (basis_ != Basis::kGauge) {
+    FollowVoltage(reading);
+  }
+}
+
+void BatteryLevel::Count(std::int16_t countedOutMah, const Reading& reading) noexcept {
   const std::int32_t capacity = model_->capacityMah;
-  const std::int32_t moved = counting_ ? CountMoved(lastCountMah_, reading.countedOutMah) : 0;
-  countedMah_ = counting_ ? countedMah_ + moved : reading.countedOutMah;
+  if (!counting_) {
+    // A level that came from the voltage alone, before the gauge answered,
+    // ends here.
+    basis_ = Basis::kNone;
+  }
+  const std::int32_t moved = counting_ ? CountMoved(lastCountMah_, countedOutMah) : 0;
+  countedMah_ = counting_ ? countedMah_ + moved : countedOutMah;
   counting_ = true;
-  lastCountMah_ = reading.countedOutMah;
+  lastCountMah_ = countedOutMah;
   const std::int32_t counted = countedMah_;
-  if (reading.chargeDone) {
+  // A move this large is the gauge counting the battery full and clearing its
+  // count, which moves a count below zero up, not down.
+  const bool cleared = std::abs(moved) > capacity / kClearedShare;
+  if (reading.chargeDone || cleared) {
     basis_ = Basis::kFull;
     fullAtMah_ = counted;
   } else if (basis_ == Basis::kNone) {
-    if (reading.external) {
+    if (reading.charging) {
       return;  // A battery that is charging reads higher than its charge gives.
     }
     const std::int32_t percent = PercentAtVoltage(*model_, reading.millivolts);
     const std::int32_t used = (((100 - percent) * capacity) + 50) / 100;
     basis_ = Basis::kVoltage;
     fullAtMah_ = counted - used;
-  } else if (std::abs(moved) > capacity / kClearedShare) {
-    // The gauge has counted the battery full and cleared its count, which
-    // moves a count below zero up, not down.
-    fullAtMah_ = counted;
   }
   usedMah_ = counted - fullAtMah_;
   if (usedMah_ < 0) {
@@ -85,9 +123,37 @@ void BatteryLevel::Update(const Reading& reading) noexcept {
   }
 }
 
+void BatteryLevel::FollowVoltage(const Reading& reading) noexcept {
+  if (reading.chargeDone || reading.charging) {
+    basis_ = reading.chargeDone ? Basis::kFull : Basis::kNone;
+    percent_ = 100;
+    voltages_.fill(0);
+    voltageCount_ = 0;
+    nextVoltage_ = 0;
+    return;
+  }
+  voltages_[nextVoltage_] = reading.millivolts;
+  nextVoltage_ = (nextVoltage_ + 1) % voltages_.size();
+  voltageCount_ = std::min<std::size_t>(voltageCount_ + 1, voltages_.size());
+  // The median, or the higher of the two in the middle: a load lowers the
+  // voltage, so the higher one is the closer to the battery at rest. The
+  // places not filled yet hold 0, and so come before every voltage.
+  std::array<std::uint16_t, kVoltages> sorted = voltages_;
+  std::sort(sorted.begin(), sorted.end());
+  const std::size_t unfilled = sorted.size() - voltageCount_;
+  const std::uint8_t percent = PercentAtVoltage(*model_, sorted[unfilled + (voltageCount_ / 2)]);
+  if (basis_ == Basis::kNone || percent < percent_ || percent >= percent_ + kLeastRise) {
+    percent_ = percent;
+  }
+  basis_ = Basis::kVoltageAlone;
+}
+
 std::optional<std::uint8_t> BatteryLevel::Percent() const noexcept {
   if (basis_ == Basis::kNone || model_ == nullptr || model_->capacityMah == 0) {
     return std::nullopt;
+  }
+  if (!counting_) {
+    return percent_;
   }
   const std::int32_t capacity = model_->capacityMah;
   const std::int32_t left = std::max<std::int32_t>(capacity - usedMah_, 0);

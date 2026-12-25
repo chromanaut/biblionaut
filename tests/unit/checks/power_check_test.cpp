@@ -346,6 +346,51 @@ TEST(PowerCheck, WritesTheLevelTheApplicationWorksOutAndWhenTheChargerReportsThe
   EXPECT_EQ(std::count(lines.begin(), lines.end(), "t=61 the charger reports the charge done"), 1);
 }
 
+TEST(PowerCheck, WritesTheLevelFromTheVoltageOnADeviceWithoutAGauge) {
+  constexpr bn::core::BatteryModel kBattery = {
+      .capacityMah = 1000,
+      .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
+  };
+  PowerFixture fixture;
+  fixture.power.model = &kBattery;
+  fixture.power.external = false;
+  fixture.power.battery.millivolts = 4070;
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.TickAfter(kMinute);
+  std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_EQ(lines.size(), 3U);
+  EXPECT_TRUE(lines[1].starts_with("t=60 usb=0 mv=4070 "));
+  EXPECT_EQ(lines[2], "t=60 battery level=70");
+  EXPECT_EQ(fixture.Said().back(), "power: " + lines[2]);
+
+  // A voltage that could not be read leaves the level as it was.
+  fixture.power.battery = {};
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(), "t=120 battery level=70");
+
+  // On USB power there is none.
+  fixture.power.battery = {.ok = true, .calibrated = true, .millivolts = 4095, .least = 4095, .most = 4095};
+  fixture.power.external = true;
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(), "t=180 battery level=-");
+}
+
+TEST(PowerCheck, WritesThePercentageOfAGaugeThatKnowsItsBattery) {
+  constexpr bn::core::BatteryModel kBattery = {
+      .capacityMah = 1000,
+      .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
+  };
+  PowerFixture fixture;
+  fixture.power.model = &kBattery;
+  fixture.power.external = false;
+  fixture.power.gaugePercent = 41;
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(), "t=60 battery percent=41 level=41");
+}
+
 TEST(PowerCheck, WritesNoGaugeLineOnADeviceWithoutAGauge) {
   PowerFixture fixture;
   fixture.Make();
@@ -480,6 +525,182 @@ TEST(PowerCheck, TurnsNoPagesWithoutThemInItsSettings) {
   EXPECT_EQ(fixture.viewer.Refreshes(), 1U);
   for (const std::string& line : fixture.FileLines("/biblionaut-power/0001.log")) {
     EXPECT_EQ(line.find("page"), std::string::npos) << line;
+  }
+}
+
+// Stands for the port's way to keep the processor busy, and records what the
+// check asked of it.
+struct FakeLoad {
+  static inline bool works = true;
+  static inline bool busy = false;
+  static inline int calls = 0;
+  static bool Keep(bool wanted) noexcept {
+    ++calls;
+    busy = wanted && works;
+    return works;
+  }
+  static void Reset() {
+    works = true;
+    busy = false;
+    calls = 0;
+  }
+};
+
+// The lines of the record that say when the load changes, and the times of
+// the interval lines written while the processor was busy.
+struct Loads {
+  explicit Loads(const std::vector<std::string>& lines) {
+    bool busy = false;
+    for (const std::string& line : lines) {
+      if (line.find(" from now") != std::string::npos) {
+        changes.push_back(line);
+        busy = line.find("keeps the processor busy") != std::string::npos;
+      } else if (busy && line.find(" usb=") != std::string::npos) {
+        busyLines.push_back(line.substr(0, line.find(' ')));
+      }
+    }
+  }
+  std::vector<std::string> changes;
+  std::vector<std::string> busyLines;
+};
+
+TEST(PowerCheck, KeepsTheProcessorBusyForMostLinesOnTheBatteryAndIdleForAFew) {
+  FakeLoad::Reset();
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 2, .busyLines = 3});
+  fixture.check->Begin();
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
+            "power check: on the battery, in turn 2 lines with the processor idle and 3 with it kept busy");
+  for (int line = 1; line <= 11; ++line) {
+    fixture.TickAfter(kMinute);
+    EXPECT_EQ(FakeLoad::busy, line % 5 >= 2) << line;
+  }
+  // It changes over just after a line, and calls the port only then.
+  const Loads loads(fixture.FileLines("/biblionaut-power/0001.log"));
+  EXPECT_EQ(loads.changes, (std::vector<std::string>{"t=120 the check keeps the processor busy from now",
+                                                     "t=300 the check leaves the processor idle from now",
+                                                     "t=420 the check keeps the processor busy from now",
+                                                     "t=600 the check leaves the processor idle from now"}));
+  EXPECT_EQ(loads.busyLines, (std::vector<std::string>{"t=180", "t=240", "t=300", "t=480", "t=540", "t=600"}));
+  EXPECT_EQ(FakeLoad::calls, 4);
+}
+
+TEST(PowerCheck, LeavesTheProcessorIdleUnlessTheBatteryPowersTheDevice) {
+  FakeLoad::Reset();
+  PowerFixture fixture;  // On USB power.
+  fixture.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 1, .busyLines = 4});
+  fixture.check->Begin();
+  for (int line = 0; line < 6; ++line) {
+    fixture.TickAfter(kMinute);
+  }
+  EXPECT_EQ(FakeLoad::calls, 0);
+
+  // Unplugged, it begins with its idle line; plugged in again, it stops at
+  // the next line.
+  fixture.power.external = false;
+  fixture.TickAfter(kMinute);
+  EXPECT_TRUE(FakeLoad::busy);
+  fixture.TickAfter(kMinute);
+  EXPECT_TRUE(FakeLoad::busy);
+  fixture.power.external = true;
+  fixture.TickAfter(kMinute);
+  EXPECT_FALSE(FakeLoad::busy);
+
+  // A device that cannot tell whether USB power is present rests on it with
+  // no current through its battery, and charges with a current into it.
+  FakeLoad::Reset();
+  PowerFixture unseen;
+  unseen.power.external = false;
+  unseen.power.current = {.ok = true, .milliamps = 0, .remainingMah = 600, .fullMah = 600, .percent = 100};
+  unseen.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 1, .busyLines = 4});
+  unseen.check->Begin();
+  unseen.TickAfter(kMinute);
+  unseen.power.current.milliamps = 200;
+  unseen.TickAfter(kMinute);
+  EXPECT_EQ(FakeLoad::calls, 0);
+  unseen.power.current.milliamps = -21;
+  unseen.TickAfter(kMinute);
+  EXPECT_TRUE(FakeLoad::busy);
+  unseen.power.current.milliamps = 0;
+  unseen.TickAfter(kMinute);
+  EXPECT_FALSE(FakeLoad::busy);
+}
+
+TEST(PowerCheck, EndsTheBusyPhasesAtTheFirstLowLineAndDoesNotCountALineOfABusyProcessor) {
+  FakeLoad::Reset();
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 1, .busyLines = 4});
+  fixture.check->Begin();
+  fixture.TickAfter(kMinute);
+  ASSERT_TRUE(FakeLoad::busy);
+  // The load brings the voltage under the stop voltage.
+  fixture.power.battery.millivolts = 3395;
+  fixture.TickAfter(kMinute);
+  EXPECT_FALSE(FakeLoad::busy);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
+            "t=120 the check leaves the processor idle from now");
+  // Without it the battery lasts a while longer, for all of which the
+  // processor stays idle.
+  fixture.power.battery.millivolts = 3405;
+  for (int line = 0; line < 10; ++line) {
+    fixture.TickAfter(kMinute);
+  }
+  EXPECT_FALSE(FakeLoad::busy);
+  fixture.power.battery.millivolts = 3399;
+  fixture.TickAfter(kMinute);
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.power.switchedOff, 0);
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_FALSE(FakeLoad::busy);
+  EXPECT_EQ(FakeLoad::calls, 2);
+
+  // A low line that comes while the processor is idle counts, and ends them
+  // too.
+  FakeLoad::Reset();
+  PowerFixture idle;
+  idle.power.external = false;
+  idle.power.battery.millivolts = 3399;
+  idle.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 1, .busyLines = 4});
+  idle.check->Begin();
+  for (int line = 0; line < PowerCheck::kStopAfterLines; ++line) {
+    idle.TickAfter(kMinute);
+  }
+  EXPECT_EQ(idle.power.switchedOff, 1);
+  EXPECT_EQ(FakeLoad::calls, 0);
+}
+
+TEST(PowerCheck, RecordsThatItCannotKeepTheProcessorBusyAndDoesNotTryAgain) {
+  FakeLoad::Reset();
+  FakeLoad::works = false;
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.Make({.keepBusy = &FakeLoad::Keep, .idleLines = 1, .busyLines = 1});
+  fixture.check->Begin();
+  fixture.TickAfter(kMinute);
+  EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
+            "t=60 the check cannot keep the processor busy, so it leaves it idle");
+  for (int line = 0; line < 5; ++line) {
+    fixture.TickAfter(kMinute);
+  }
+  EXPECT_EQ(FakeLoad::calls, 1);
+  EXPECT_TRUE(Loads(fixture.FileLines("/biblionaut-power/0001.log")).changes.empty());
+}
+
+TEST(PowerCheck, NeverKeepsTheProcessorBusyWithNoBusyLines) {
+  FakeLoad::Reset();
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.Make({.keepBusy = &FakeLoad::Keep, .busyLines = 0});
+  fixture.check->Begin();
+  for (int line = 0; line < 40; ++line) {
+    fixture.TickAfter(kMinute);
+  }
+  EXPECT_EQ(FakeLoad::calls, 0);
+  for (const std::string& line : fixture.FileLines("/biblionaut-power/0001.log")) {
+    EXPECT_EQ(line.find("processor"), std::string::npos) << line;
   }
 }
 

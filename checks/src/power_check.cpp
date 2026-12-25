@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <optional>
 #include <span>
 
 #include "added.h"
@@ -71,6 +72,16 @@ void AddDuration(reader::LogLine& line, std::uint64_t us) noexcept {
     line.Number(us / 1'000'000).Text(" s");
   } else {
     line.Number(us / 1000).Text(" ms");
+  }
+}
+
+// Adds the level that the application works out, or a dash while there is
+// none.
+void AddLevel(reader::LogLine& line, const reader::BatteryLevel& level) noexcept {
+  if (const std::optional<std::uint8_t> percent = level.Percent()) {
+    line.Text(" level=").Number(*percent);
+  } else {
+    line.Text(" level=-");
   }
 }
 
@@ -179,6 +190,15 @@ void PowerCheck::Begin() noexcept {
     AddDuration(line, settings_.phaseUs);
     line.Text(" with a page turned every ");
     AddDuration(line, settings_.turnEveryUs);
+    Put(line.View());
+  }
+  if (settings_.keepBusy != nullptr && settings_.busyLines != 0) {
+    line.Clear();
+    line.Text("power check: on the battery, in turn ")
+        .Number(settings_.idleLines)
+        .Text(" lines with the processor idle and ")
+        .Number(settings_.busyLines)
+        .Text(" with it kept busy");
     Put(line.View());
   }
   if (!started) {
@@ -425,6 +445,36 @@ void PowerCheck::TurnPages(std::uint64_t now) noexcept {
   }
 }
 
+void PowerCheck::ChooseLoad(std::uint64_t now) noexcept {
+  if (settings_.keepBusy == nullptr || settings_.busyLines == 0) {
+    return;
+  }
+  // Where a gauge measures the current, that shows whether the battery powers
+  // the device, even on a device that cannot tell whether USB power is
+  // present.
+  bool busy = false;
+  if (external_ || (hasGauge_ && lastCurrent_.milliamps >= 0)) {
+    linesOnBattery_ = 0;
+    nearlyEmpty_ = false;
+  } else {
+    ++linesOnBattery_;
+    busy = !nearlyEmpty_ && linesOnBattery_ % (settings_.idleLines + settings_.busyLines) >= settings_.idleLines;
+  }
+  if (busy == busy_) {
+    return;
+  }
+  reader::LogLine line;
+  line.Text("t=").Number(Seconds(now));
+  if (!settings_.keepBusy(busy) && busy) {
+    settings_.keepBusy = nullptr;
+    line.Text(" the check cannot keep the processor busy, so it leaves it idle");
+  } else {
+    busy_ = busy;
+    line.Text(busy ? " the check keeps the processor busy from now" : " the check leaves the processor idle from now");
+  }
+  Put(line.View());
+}
+
 void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   const core::BatteryReading battery = power_.Battery();
   const core::SleepStats sleeping = power_.Sleeping();
@@ -448,7 +498,11 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     line.Text(" uncalibrated");
   }
   Put(line.View());
-  WriteGaugeLine(now, battery);
+  if (hasGauge_) {
+    WriteGaugeLine(now, battery);
+  } else {
+    WriteLevelLine(now, battery);
+  }
 
   ++lines_;
   lastLineUs_ = now;
@@ -467,8 +521,12 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   const std::uint32_t stop = settings_.stopMillivolts;
   const bool low = battery.ok && stop != 0 &&
                    (external_ ? battery.millivolts + kStopWhateverUnderMv < stop : battery.millivolts < stop);
-  lowLines_ = low ? lowLines_ + 1 : 0;
+  nearlyEmpty_ = nearlyEmpty_ || low;
+  // The load of a busy processor lowers the voltage, so such a line does not
+  // count.
+  lowLines_ = low && !busy_ ? lowLines_ + 1 : 0;
   if (lowLines_ < kStopAfterLines) {
+    ChooseLoad(now);
     return;
   }
   // A panel that works shows the screen all black first.
@@ -521,15 +579,12 @@ void PowerCheck::ReadCurrent() noexcept {
   mostMilliamps_ = first ? current.milliamps : std::max(mostMilliamps_, current.milliamps);
   currentSum_ += current.milliamps;
   ++currentReadings_;
-  remainingMah_ = current.remainingMah;
-  fullMah_ = current.fullMah;
-  percent_ = current.percent;
-  countedOutMah_ = current.countedOutMah;
+  lastCurrent_ = current;
 }
 
 void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept {
-  if (!hasGauge_ || currentAsks_ == 0) {
-    return;  // No gauge, none that has answered yet, or no request to it since the last line.
+  if (currentAsks_ == 0) {
+    return;  // No request to the gauge since the last line.
   }
   reader::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" gauge");
@@ -540,25 +595,35 @@ void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& b
     const auto count = static_cast<std::int64_t>(currentReadings_);
     const std::int64_t mean = (currentSum_ >= 0 ? currentSum_ + (count / 2) : currentSum_ - (count / 2)) / count;
     line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
-    line.Text(" readings=").Number(currentReadings_).Text(" mah=").Number(remainingMah_);
-    line.Text(" full_mah=").Number(fullMah_).Text(" percent=").Number(percent_);
-    line.Text(" counted_mah=").Signed(countedOutMah_);
+    line.Text(" readings=").Number(currentReadings_).Text(" mah=").Number(lastCurrent_.remainingMah);
+    line.Text(" full_mah=").Number(lastCurrent_.fullMah).Text(" percent=").Number(lastCurrent_.percent);
+    line.Text(" counted_mah=").Signed(lastCurrent_.countedOutMah);
     if (battery.ok) {
-      level_.Update({.countedOutMah = countedOutMah_,
-                     .millivolts = battery.millivolts,
-                     .external = external_,
-                     .chargeDone = chargeDone_});
+      level_.Update(reader::BatteryLevel::ReadingOf(battery, lastCurrent_, std::nullopt, external_, chargeDone_));
     }
-    if (const std::optional<std::uint8_t> level = level_.Percent()) {
-      line.Text(" level=").Number(*level);
-    } else {
-      line.Text(" level=-");
-    }
+    AddLevel(line, level_);
   }
   Put(line.View());
   currentSum_ = 0;
   currentAsks_ = 0;
   currentReadings_ = 0;
+}
+
+void PowerCheck::WriteLevelLine(std::uint64_t now, const core::BatteryReading& battery) noexcept {
+  const std::optional<std::uint8_t> gaugePercent = power_.GaugePercent();
+  if (power_.Model() == nullptr && !gaugePercent) {
+    return;
+  }
+  if (battery.ok) {
+    level_.Update(reader::BatteryLevel::ReadingOf(battery, {}, gaugePercent, external_, chargeDone_));
+  }
+  reader::LogLine line;
+  line.Text("t=").Number(Seconds(now)).Text(" battery");
+  if (gaugePercent) {
+    line.Text(" percent=").Number(*gaugePercent);
+  }
+  AddLevel(line, level_);
+  Put(line.View());
 }
 
 void PowerCheck::Put(std::string_view line) noexcept {

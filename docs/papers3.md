@@ -51,6 +51,7 @@ On a PaperS3, touches near the four corners read (60, 37) at the top left, (519,
 ## Power
 
 The board has no battery gauge: the power port reads the battery's voltage, and reports no current (`hw/papers3/power.cpp`).
+So the battery's level comes from its voltage alone, by an [estimated table](battery-calibration.md) ([How much charge is left](power.md#how-much-charge-is-left)).
 If the converter or either channel fails to start, the port retries once.
 A later start can try again, keeping the converter if only a channel failed.
 The startup report takes the USB voltage and the presence of USB power from the same samples.
@@ -61,6 +62,8 @@ If all samples of either voltage fail, the report marks that reading as unavaila
   The schematic's divider would put 2.5 V on the pin, but a PaperS3 measured about 290 mV with USB power present and 0 mV without, and M5Stack's pin map counts USB as present above 200 mV.
   A digital read of the pin always returns low, so the port measures its voltage with the converter.
 - The charger, an LGS4056H, pulls GPIO4 low while it charges.
+  The port takes the charge to be done once USB power is present, the charger has not charged for 10 s, and the battery reads at least 4,050 mV.
+  The charger begins again when the battery has fallen to 4.0 V (its datasheet).
 
 On battery, choose [Sleep](book-menu.md#its-lists) in the book menu or leave the book or library idle for ten minutes.
 The reader checks for USB power before saving the page and putting the panel to sleep.

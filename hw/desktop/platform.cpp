@@ -63,6 +63,8 @@ void WaitForTurn(bool /*idle*/) noexcept {
   }
 }
 
+bool KeepProcessorBusy(bool /*busy*/) noexcept { return true; }
+
 const char* PortName() noexcept { return "desktop"; }
 
 void BringUpBoard() noexcept {}

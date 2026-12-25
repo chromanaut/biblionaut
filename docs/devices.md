@@ -37,6 +37,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes | Yes, in SPI mode on its SDMMC wires |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Not tried | Yes | Not tried |
 | The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge | Its voltage and current, from its gauge |
+| The battery's charge left, in percent ([Power](power.md#how-much-charge-is-left)) | Estimated, from its voltage | Counted, from an estimated model | Counted, from a measured model | Estimated, from its voltage | Counted, from an estimated model | From its gauge | Counted, from an estimated model |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer | While it charges, or from a computer |
 | Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery | Built, not tried |
 | Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No | No |
@@ -117,7 +118,7 @@ Biblionaut loads its own program into the GSLX680 touch controller at every star
 On both models, tapping the center of the bottom bezel opens the reader menu.
 Only the A4 marks the spot, and holding it for 0.6 s toggles the [front light](eegoreada4.md#the-front-light).
 Up, Down and Power are each on their own pin.
-On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage, which the firmware does not read.
+On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage on an analog pin.
 Its card is on SPI, on its own bus.
 The A4's light is warm and cool, driven by an LM3630A.
 Its maker's firmware is derived from CrossPoint, and the device accepts other firmware over USB.

@@ -9,11 +9,11 @@ test reads back the record that the check leaves with code that shares
 none of the check's: it parses the file's lines with regular expressions,
 and compares what the stream carried with them.
 
-Three runs on the same card: a run with buttons pressed, which makes the
+Four runs on the same card: a run with buttons pressed, which makes the
 first file; a second run, which makes the next file and sends the end of
-the first on the stream; and one with page turns in every other phase and
-a battery that reads low, which shows a black screen and switches itself
-off.
+the first on the stream; one with page turns in every other phase and a
+battery that reads low, which shows a black screen and switches itself off;
+and one that alternates lines with the processor idle and busy.
 
 usage: power_check.py APP BN_TRACE WORK_DIR
 """
@@ -39,6 +39,7 @@ EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|do
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
 GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+) full_mah=(\d+) "
                    r"percent=(\d+) counted_mah=(-?\d+) level=(-|\d+)$")
+LOAD = re.compile(r"t=(\d+) the check (keeps the processor busy|leaves the processor idle) from now$")
 PHASE = re.compile(r"t=(\d+) the check turns (a page every 250 ms|no pages) from now$")
 
 
@@ -163,6 +164,11 @@ def main() -> int:
         low = [line for line in third if INTERVAL.match(line)]
         expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low),
                f"the third file should have three interval lines at 3350 mV:\n{third}")
+        # Without a gauge, the level comes from the voltage alone, which is under the model's lowest here.
+        for line in low:
+            after = third[third.index(line) + 1]
+            expect(after == f"t={INTERVAL.match(line)[1]} battery level=0",
+                   f"the battery's level should follow {line!r}, not {after!r}")
         phases = [PHASE.match(line) for line in third if PHASE.match(line)]
         expect(len(phases) >= 2 and all(phase[2] == ("a page every 250 ms" if at % 2 == 0 else "no pages")
                                         for at, phase in enumerate(phases)) and
@@ -176,12 +182,31 @@ def main() -> int:
                         r"switches the device off$", third[-1]) is not None,
                f"the third file's last line should report the black screen and the switch-off: {third[-1]!r}")
 
+        # A line with the processor idle, and one with it busy, in turn. The desktop only records them.
+        fourth: list[str] = []
+        for milliseconds in (3_500, 12_000, 40_000):
+            (folder / "0004.log").unlink(missing_ok=True)
+            code, _, _ = run_power_check(app, card, capture, milliseconds, BN_POWER_CHECK="awake", BN_ON_BATTERY="1",
+                                         BN_POWER_CHECK_BUSY_LINES="1", BN_POWER_CHECK_IDLE_LINES="1")
+            expect(code == 0, f"the run with a busy processor exited with {code}")
+            fourth = file_lines(folder / "0004.log")
+            if sum(1 for line in fourth if INTERVAL.match(line)) >= 3:
+                break
+        expect(fourth[1] == "power check: on the battery, in turn 1 lines with the processor idle and 1 with it kept "
+                            "busy", f"the fourth file's second line should describe the load:\n{fourth}")
+        changes = [LOAD.match(line) for line in fourth if LOAD.match(line)]
+        intervals_read = [INTERVAL.match(line)[1] for line in fourth if INTERVAL.match(line)]
+        expect(len(changes) >= 3 and [change[1] for change in changes] == intervals_read and
+               all(change[2] == ("keeps the processor busy" if at % 2 == 0 else "leaves the processor idle")
+                   for at, change in enumerate(changes)),
+               f"the fourth file should record a change of the load at each interval line:\n{fourth}")
+
         # The check rejects settings that it cannot parse, before it does anything.
         code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"the application should exit with 2 for an unknown mode, not {code}")
         code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")
         expect(code == 2, f"the application should exit with 2 for a stop voltage that is not a number, not {code}")
-        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log", "0003.log"],
+        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log", "0003.log", "0004.log"],
                "a rejected run should write no file")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)

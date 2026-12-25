@@ -45,6 +45,7 @@ On other pins:
 | 8 | Power, high while the key is down |
 | 6 | The card's power, on while low; on an older unit, the battery's divider ([Two kinds of unit](#two-kinds-of-unit)) |
 | 38, 39, 40, 47 | The card's SPI bus: MOSI, the clock, MISO and select |
+| 10 | The battery's voltage, divided, on a unit without a gauge |
 | 11 | High while the battery charges |
 | 12 | High enables the light's driver |
 | 3, 9 | The touch controller's reset and its interrupt |
@@ -60,8 +61,8 @@ The firmware uses both probes of the gauge from [board detection](#detecting-the
 If the gauge answers either time, the firmware drives GPIO6 low.
 It drives GPIO6 high only if both probes get a negative acknowledgement.
 If a bus error leaves the result uncertain, GPIO6 stays low to power a newer unit's card.
-On an older unit that leaves the unused battery divider off.
-The firmware does not read an older unit's battery, and no older unit has run it.
+On an older unit that leaves the battery's divider off, and the firmware does not read the battery.
+No older unit has run the firmware.
 
 ## Detecting the board
 
@@ -136,10 +137,16 @@ Unless both probes found the gauge absent, the port tries to start it and retrie
 A later call to `Start()` can try again after a failure.
 The gauge also works out how much of the battery's charge is left, from the voltage and a profile of the battery that the maker's firmware gave it; the startup report shows the percentage.
 It measures no current, so the port reports none.
+The battery's level is the gauge's percentage ([How much charge is left](power.md#the-gauges-percentage)).
+Nobody has compared that percentage with a whole discharge yet ([Calibrating the battery gauges](battery-calibration.md#the-eegoread)).
+
+On an older unit, which has no gauge, the port measures the battery's voltage on GPIO10, as the mean of 64 readings, and takes the battery's voltage to be 1.559 times the pin's (`THIRD_PARTY.md`).
+The level then comes from that voltage, by an estimated table.
 
 No pin is known that shows whether USB power is present.
 The port counts USB power as present while the battery charges (GPIO11), or while a computer is at the other end of the cable, which the chip's own USB unit can tell.
 So with a full battery on a wall charger, it reports none.
+The port takes the charge to be done once a computer is connected, the battery has not charged for 10 s, and it reads at least 4,050 mV.
 
 GPIO4 keeps the board's power on while it is high.
 The port switches the device off by pulling the pin low, as the maker's firmware does when the battery is empty, and the Power key then starts it again.
@@ -260,7 +267,6 @@ Turning the light off or putting the reader to sleep lowers GPIO12 even when USB
 
 ## What the firmware does not drive
 
-- The battery of an older unit ([Two kinds of unit](#two-kinds-of-unit)).
 - The ways of using idle time: the processor stays awake and at full speed.
 - The clock, beyond the startup report.
 
@@ -272,7 +278,7 @@ It prints:
 
 - which addresses answer on I2C;
 - the clock's first sixteen registers;
-- the battery's voltage and charge, the gauge's version, and whether the battery is charging;
+- the battery's voltage and charge, the gauge's version, and whether the battery is charging; on an older unit, only the voltage on GPIO10 and whether it is charging;
 - whether the light's driver answers, for which the firmware raises the driver's enable pin for a moment; the light stays off;
 - which keys are down;
 - the levels of the two power pins;

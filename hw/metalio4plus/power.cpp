@@ -82,6 +82,18 @@ constexpr unsigned kChargeVoltageStepMv = 10;
 constexpr unsigned kIdleAsks = 40;
 constexpr unsigned kRechargeMv = 200;
 
+// An estimate, not a measurement (docs/battery-calibration.md): the maker's
+// table, measured on this battery at about 1,000 mA from a charge to 4.3 V
+// (THIRD_PARTY.md, Metalio's firmware for the E-Ink 4 Plus), raised by 95 mV
+// for this firmware's much lighter load and stretched to the 4.4 V that the
+// maker charges to. The capacity is 97% of the rated 2,000 mAh. This port does
+// not set the charging voltage (below), so the model is wrong for a charger
+// that has gone back to a lower default.
+constexpr core::BatteryModel kMetalio4PlusBattery = {
+    .capacityMah = 1950,
+    .millivoltsAtTenths = {3400, 3580, 3665, 3725, 3765, 3810, 3870, 3950, 4050, 4190, 4370},
+};
+
 // The battery voltage under which the application switches the device off.
 // The maker's firmware counts 3,300 mV as empty, from a discharge at about
 // 1,000 mA. An awake device draws far less, so its battery reads higher at
@@ -256,8 +268,7 @@ class Metalio4PlusPowerPort final : public core::Power {
     }
     return chargeDone_;
   }
-  // No run has measured the battery yet (docs/metalio4plus.md, Power).
-  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return nullptr; }
+  [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4PlusBattery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }

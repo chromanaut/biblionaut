@@ -229,6 +229,7 @@ bn_add_unit_test(hw_tests
   SOURCES
     unit/hw/card_compatibility_test.cpp
     unit/hw/card_writes_test.cpp
+    unit/hw/charge_end_test.cpp
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
     unit/hw/drive_codes_test.cpp

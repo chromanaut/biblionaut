@@ -12,6 +12,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
+  "${bn_root}/hw/esp32/keep_busy.cpp"
   "${bn_root}/hw/esp32/loop.cpp"
   "${bn_root}/hw/esp32/memory_probe.cpp"
   "${bn_root}/hw/esp32/polled_input.cpp"

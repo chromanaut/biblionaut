@@ -223,10 +223,14 @@ The [storage check](storage.md#the-storage-check), which writes to the card, has
 
 A BQ27220 gauge measures the battery: its voltage, the current through it, and the charge it counts as left (`hw/metalio4/power.cpp`, `hw/parts/bq27220.h`).
 The gauge on the device counts a full battery as 3,000 mAh, which is the default of TI's settings for it, so the charge and the percentage that it reports may not be the battery's.
+The application counts the charge itself from what the gauge measures, by an [estimated model](battery-calibration.md) of the battery ([How much charge is left](power.md#how-much-charge-is-left)).
 
 The port reads no pin or register that shows whether USB power is present.
 It counts USB power as present while the gauge measures a current into the battery, or while a computer is at the other end of the cable, which the chip's own USB unit can tell.
 So with a full battery on a wall charger, it reports none.
+
+The port takes the charge to be done once the gauge has measured no current for 10 s and the battery reads at least 4,300 mV.
+The firmware leaves the charger's settings as the maker's firmware made them, which charge the battery to 4.4 V: an E-Ink 4 has read 4,383 mV while it charged.
 
 The board's own switch keeps its power on.
 The port switches the device off as the maker's firmware does: it switches both rails on and sends pulses on the expander's P13, high for 100 ms and low for 100 ms, until the switch cuts the power.

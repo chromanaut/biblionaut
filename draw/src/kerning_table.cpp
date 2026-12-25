@@ -144,7 +144,7 @@ bool KerningTable::Prepare(std::span<const std::uint32_t> selected, std::uint16_
   // matrix is complete. The size mask reflects the entire face.
   const auto numbers = work.first(n * 2);
   const auto matrix = work.subspan(n * 2, n * n);
-  std::ranges::fill(matrix, 0);
+  std::ranges::fill(matrix, std::uint8_t{0});
   const auto bit = size - 1U;
   if ((sizes_[bit / 8] & (1U << (bit % 8))) != 0) {
     for (std::size_t j = 1; j < n; ++j) {

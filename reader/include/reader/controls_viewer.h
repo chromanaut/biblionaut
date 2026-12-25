@@ -92,7 +92,7 @@ class ControlsViewer final : public Screen {
   // How many pages have been shown, and where the last one drawn put its
   // rows.
   std::size_t Shown() const noexcept { return shown_; }
-  const RowSpots& Spots() const noexcept { return spots_; }
+  const PartSpots& Spots() const noexcept { return spots_; }
   // The page laid out last.
   std::span<const GlyphPanel::Placed> Glyphs() const noexcept { return desk_.panel.Glyphs(); }
 
@@ -128,7 +128,7 @@ class ControlsViewer final : public Screen {
   std::array<Control, 2> sliders_{Control{.value = 50, .most = 100, .step = 5},
                                   Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page_{sliders_, ControlPage::Select::kChange};  // As for a device without a row of buttons.
-  RowSpots spots_;
+  PartSpots spots_;
   MenuFinger finger_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the page drawn last.
 };

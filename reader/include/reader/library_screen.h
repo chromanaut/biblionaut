@@ -19,7 +19,7 @@
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/menu_session.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/title_reader.h"
 
 namespace bn::reader {
@@ -113,7 +113,7 @@ class LibraryScreen final {
 
   // The most books that the library lists at once: a page's on either side
   // of the open book as it enters.
-  static constexpr std::size_t kMostListed = (2 * RowSpots::kMostRows) - 1;
+  static constexpr std::size_t kMostListed = (2 * PartSpots::kMostRows) - 1;
   static_assert(kMostListed <= BookShelf::kMostListed);
 
   LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,

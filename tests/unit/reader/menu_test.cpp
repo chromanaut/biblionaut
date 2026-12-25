@@ -155,6 +155,44 @@ TEST(Menu, PagesOfRowsWithSecondLinesMatchMeasuredPagesWithoutReadingItems) {
   }
 }
 
+TEST(Menu, KeepsAHeadingOnThePageOfTheRowUnderIt) {
+  FakeSource source;
+  auto& items = source.lists[FakeSource::kSize];
+  items[0].item.heading = true;
+  items[2].item.heading = true;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  // Two headings and five rows: 64 in all.
+  menu.MarkAt(0);
+  EXPECT_EQ(menu.PageIn({.whole = 64, .footed = 40, .row = 10, .heading = 7, .most = 9}).pages, 1U);
+  // The first page has room for a heading and two rows, 27, and for the second
+  // heading, but not for the row under it, which takes its heading along.
+  const MenuRoom room{.whole = 63, .footed = 43, .row = 10, .heading = 7, .most = 9};
+  const Menu::Page first = menu.PageIn(room);
+  EXPECT_EQ(first.count, 2U);
+  EXPECT_EQ(first.pages, 2U);
+  EXPECT_EQ(first.after, 2U);
+  menu.MarkAt(4);
+  const Menu::Page last = menu.PageIn(room);
+  EXPECT_EQ(last.first, 2U);
+  EXPECT_EQ(last.count, 3U);
+  // One more pixel, and the row and its heading fit.
+  menu.MarkAt(0);
+  EXPECT_EQ(menu.PageIn({.whole = 63, .footed = 44, .row = 10, .heading = 7, .most = 9}).count, 3U);
+}
+
+TEST(Menu, LeavesATapOnATabOrOnAHeadingsDetailToItsScreen) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  menu.MarkAt(2);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kTab, 1)), Result::kNothing);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kDetail, 1)), Result::kNothing);
+  EXPECT_EQ(menu.Mark(), 2U);
+  EXPECT_EQ(menu.Depth(), 1U);
+  EXPECT_TRUE(source.chosen.empty());
+}
+
 TEST(Menu, MovesTheMarkAroundTheListInEitherDirection) {
   FakeSource source;
   Menu menu(source);

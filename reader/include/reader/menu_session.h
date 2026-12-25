@@ -8,6 +8,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/part_spots.h"
 
 namespace bn::reader {
 
@@ -65,14 +66,12 @@ class MenuSession final {
   const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
 
   // The pixel of the page that a finger `across` and `down` it, in thousandths,
-  // is on. The page is the one that `panel` had at the last Draw() or
-  // UsePage(), which a screen calls before it draws a page of its own in place
-  // of the list.
-  struct Pixel {
-    std::int32_t x = 0;
-    std::int32_t y = 0;
-  };
-  Pixel PixelAt(std::uint16_t across, std::uint16_t down) const noexcept;
+  // is on (PixelUnder()). The page is the one that `panel` had at the last
+  // Draw() or UsePage(), which a screen calls before it draws a page of its own
+  // in place of the list.
+  PagePixel PixelAt(std::uint16_t across, std::uint16_t down) const noexcept {
+    return PixelUnder(across, down, pageWidth_, pageHeight_);
+  }
   void UsePage(const GlyphPanel& panel) noexcept {
     pageWidth_ = panel.PageWidth();
     pageHeight_ = panel.PageHeight();

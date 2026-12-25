@@ -7,6 +7,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
+#include "reader/part_spots.h"
 
 namespace bn::reader {
 
@@ -14,7 +15,7 @@ MenuTap MenuSession::TapOf(const BookPress& touch) const noexcept {
   if (touch.swipe != Swipe::kNone) {
     return spots_.ForSwipe(touch.swipe);
   }
-  const Pixel pixel = PixelAt(touch.across, touch.down);
+  const PagePixel pixel = PixelAt(touch.across, touch.down);
   return spots_.At(pixel.x, pixel.y);
 }
 
@@ -32,11 +33,6 @@ void MenuSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t marg
   UsePage(panel);
   spots_ = drawer.Draw(menu_, panel, margin, frame_);
   menu_.UseRoom(spots_.room);
-}
-
-MenuSession::Pixel MenuSession::PixelAt(std::uint16_t across, std::uint16_t down) const noexcept {
-  constexpr std::int32_t kWhole = 1000;
-  return {.x = across * std::int32_t{pageWidth_} / kWhole, .y = down * std::int32_t{pageHeight_} / kWhole};
 }
 
 }  // namespace bn::reader

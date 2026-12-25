@@ -645,7 +645,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // Where the menu last drawn has its parts, and where its page of controls
   // last drawn has its rows.
   const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
-  const RowSpots& ShownPageSpots() const noexcept { return menu_.PageSpots(); }
+  const PartSpots& ShownPageSpots() const noexcept { return menu_.PageSpots(); }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position while it shows the light's.
   bool TextOpen() const noexcept { return menu_.TextOpen(); }

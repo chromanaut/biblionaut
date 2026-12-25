@@ -59,7 +59,7 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
     return;
   }
-  const auto gesture = finger_.Read(input, {.leftEdge = spots_.back});
+  const auto gesture = finger_.Read(input, {.leftEdge = spots_.Has(PartSpots::Part::kBack)});
   if (!gesture) {
     return;
   }
@@ -73,8 +73,7 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
       touched_ = true;
       changed_ = true;  // The title bar gains Back.
     }
-    const std::int32_t x = (std::int32_t{event.across} * desk_.panel.PageWidth()) / 1000;
-    const std::int32_t y = (std::int32_t{event.down} * desk_.panel.PageHeight()) / 1000;
+    const auto [x, y] = PixelUnder(event.across, event.down, desk_.panel.PageWidth(), desk_.panel.PageHeight());
     result = page_.Finger(event, x, y, spots_);
     if (input.kind == core::InputEventKind::kTouchLift && event.kind == core::InputEventKind::kTouch && page_.Held()) {
       static_cast<void>(page_.Finger(input, x, y, spots_));

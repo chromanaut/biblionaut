@@ -7,13 +7,13 @@
 
 #include "core/input.h"
 #include "reader/actions.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 
 // A page of controls, each on a row of its own: sliders, and options that are
 // chosen in place. A screen shows it as it shows a menu's lists
 // (reader/menu.h). The page knows nothing about drawing.
 // MenuDrawer::DrawRows() draws it and returns where it drew each part
-// (reader/row_spots.h), and the page acts on the actions (reader/actions.h) and
+// (reader/part_spots.h), and the page acts on the actions (reader/actions.h) and
 // on a finger's events on what was drawn.
 //
 //   previous, next            mark the control above or below, wrapping around:
@@ -79,7 +79,7 @@ class ControlPage {
   // Acts on a finger's event (core::IsFinger()) at `x` across and `y` down,
   // in the page's pixels, on the page that `spots` describes. Any other
   // event does nothing.
-  Result Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y, const RowSpots& spots) noexcept;
+  Result Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y, const PartSpots& spots) noexcept;
 
   // The controls, the marked one, and the slider a finger holds, if one does.
   std::span<Control> Controls() const noexcept { return controls_; }

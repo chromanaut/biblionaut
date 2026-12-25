@@ -71,11 +71,11 @@ ControlPage::Result ControlPage::Act(Action action) noexcept {
 }
 
 ControlPage::Result ControlPage::Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y,
-                                        const RowSpots& spots) noexcept {
+                                        const PartSpots& spots) noexcept {
   switch (event.kind) {
     case core::InputEventKind::kTouch: {
       held_.reset();
-      if (spots.At(x, y).part == RowSpots::Part::kBack) {
+      if (spots.At(x, y).part == PartSpots::Part::kBack) {
         return Result::kLeft;
       }
       const std::optional<std::size_t> row = spots.RowAt(y);

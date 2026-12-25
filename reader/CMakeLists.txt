@@ -58,10 +58,10 @@ add_library(bn_reader STATIC
   src/page_route.cpp
   src/pagination_key.cpp
   src/panel_recovery.cpp
+  src/part_spots.cpp
   src/pattern_viewer.cpp
   src/reader_settings.cpp
   src/reading_progress.cpp
-  src/row_spots.cpp
   src/screen_text.cpp
   src/settings_file.cpp
   src/settings_keeper.cpp

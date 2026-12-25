@@ -57,13 +57,21 @@ struct PageLook {
   // The space at the page's foot below a note's text or a sample.
   std::int32_t footSpace;
 
+  // The tabs: the space above and below their names, and the least space from a
+  // name to either side of its tab.
+  std::int32_t tabPad;
+  std::int32_t besideTab;
+
   // The title bar: the space above the title, and from the title to the line
-  // under the bar; the least space from the title to Back; and how far the
-  // line under Back is below Back's baseline.
+  // under the bar. The same two of a heading.
   std::int32_t aboveTitle;
   std::int32_t belowTitle;
-  std::int32_t besideBack;
-  std::int32_t belowBack;
+  std::int32_t aboveHeading;
+  std::int32_t belowHeading;
+  // The detail at the right of either, such as Back: the least space from the
+  // title to it, and how far the line under it is below its baseline.
+  std::int32_t besideDetail;
+  std::int32_t belowDetail;
 
   // A row: the space above and below its text; the least space from its label
   // to its value; and what each level of nesting indents it by.

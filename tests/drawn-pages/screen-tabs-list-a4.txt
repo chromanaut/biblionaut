@@ -1,0 +1,48 @@
+screen tabs-list --device a4 --margin 8 --size 30
+image screen-tabs-list-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 210, checksum c6d0796a
+area 0 0 184 69 inverted
+text 39 45 151 sans bold 26 |Library
+text 247 45 306 sans regular 26 |Stats
+text 377 45 531 sans regular 26 |Settings an…
+area 0 69 552 72 ink 3
+text 24 113 382 sans bold 30 |Go on with the book…
+text 420 113 529 sans regular 26 |12 books
+area 0 136 552 139 ink 3
+area 0 137 552 140 ink 3
+area 0 137 3 239 ink 3
+area 549 137 552 239 ink 3
+text 25 181 96 sans regular 26 |Row 0
+text 462 198 529 sans regular 26 |Value
+text 23 216 200 sans regular 26 |Its second line
+area 0 236 552 239 ink 3
+area 0 237 552 239 ink 1
+text 22 277 165 sans bold 26 |All books
+text 382 277 529 sans regular 26 |Sort: Recent
+area 381 281 529 283 ink 3
+area 0 305 552 307 ink 3
+text 25 349 92 sans regular 26 |Row 1
+text 462 366 529 sans regular 26 |Value
+text 23 384 200 sans regular 26 |Its second line
+area 0 405 552 407 ink 1
+text 25 449 96 sans regular 26 |Row 2
+text 462 466 529 sans regular 26 |Value
+text 23 484 200 sans regular 26 |Its second line
+area 0 505 552 507 ink 1
+text 22 545 406 sans bold 26 |A heading that is too l…
+text 450 545 529 sans regular 26 |3 rows
+area 0 573 552 575 ink 3
+text 25 617 96 sans regular 26 |Row 3
+text 462 617 529 sans regular 26 |Value
+area 0 638 552 640 ink 1
+area 0 685 552 687 ink 3
+text 244 738 310 sans regular 26 |1 of 7
+text 459 738 529 sans regular 26 |Next ›
+tap 0 0 184 72 tab 0
+tap 184 0 368 72 tab 1
+tap 368 0 552 72 tab 2
+tap 0 139 552 239 item 0
+tap 276 239 552 307 detail, item 1
+tap 0 307 552 407 item 1
+tap 0 407 552 507 item 2
+tap 0 575 552 640 item 3
+tap 276 685 552 768 next, item 4

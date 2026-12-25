@@ -1,0 +1,60 @@
+screen tabs-list --device t5 --margin 8 --size 30
+image screen-tabs-list-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 244, checksum 0befa676
+area 0 0 180 69 inverted
+text 34 45 146 sans bold 26 |Library
+text 241 45 300 sans regular 26 |Stats
+text 373 45 527 sans regular 26 |Settings an…
+area 0 69 540 72 ink 3
+text 24 113 364 sans bold 30 |Go on with the boo…
+text 408 113 517 sans regular 26 |12 books
+area 0 136 540 139 ink 3
+area 0 137 540 140 ink 3
+area 0 137 3 239 ink 3
+area 537 137 540 239 ink 3
+text 25 181 96 sans regular 26 |Row 0
+text 450 198 517 sans regular 26 |Value
+text 23 216 200 sans regular 26 |Its second line
+area 0 236 540 239 ink 3
+area 0 237 540 239 ink 1
+text 22 277 165 sans bold 26 |All books
+text 370 277 517 sans regular 26 |Sort: Recent
+area 369 281 517 283 ink 3
+area 0 305 540 307 ink 3
+text 25 349 92 sans regular 26 |Row 1
+text 450 366 517 sans regular 26 |Value
+text 23 384 200 sans regular 26 |Its second line
+area 0 405 540 407 ink 1
+text 25 449 96 sans regular 26 |Row 2
+text 450 466 517 sans regular 26 |Value
+text 23 484 200 sans regular 26 |Its second line
+area 0 505 540 507 ink 1
+text 22 545 374 sans bold 26 |A heading that is too…
+text 438 545 517 sans regular 26 |3 rows
+area 0 573 540 575 ink 3
+text 25 617 96 sans regular 26 |Row 3
+text 450 617 517 sans regular 26 |Value
+area 0 638 540 640 ink 1
+text 25 682 96 sans regular 26 |Row 4
+text 450 682 517 sans regular 26 |Value
+area 0 703 540 705 ink 1
+text 25 747 96 sans regular 26 |Row 5
+text 450 747 517 sans regular 26 |Value
+area 0 768 540 770 ink 1
+text 25 812 96 sans regular 26 |Row 6
+text 450 812 517 sans regular 26 |Value
+area 0 833 540 835 ink 1
+area 0 877 540 879 ink 3
+text 238 930 304 sans regular 26 |1 of 5
+text 447 930 517 sans regular 26 |Next ›
+tap 0 0 180 72 tab 0
+tap 180 0 360 72 tab 1
+tap 360 0 540 72 tab 2
+tap 0 139 540 239 item 0
+tap 270 239 540 307 detail, item 1
+tap 0 307 540 407 item 1
+tap 0 407 540 507 item 2
+tap 0 575 540 640 item 3
+tap 0 640 540 705 item 4
+tap 0 705 540 770 item 5
+tap 0 770 540 835 item 6
+tap 270 877 540 960 next, item 7

@@ -32,7 +32,8 @@ using bn::reader::PageRow;
 using bn::reader::RowPlaces;
 using bn::reader::ScreenText;
 using bn::reader::SliderPlaces;
-using bn::reader::TitleBarPlaces;
+using bn::reader::TabPlaces;
+using bn::reader::TitlePlaces;
 using Pixel = std::pair<std::int32_t, std::int32_t>;
 
 class StillClock final : public bn::core::Clock {
@@ -143,13 +144,38 @@ TEST(PageLook, DrawsLinesNoThinnerAndNoThickerThanItsLimits) {
   EXPECT_EQ(largest.thick, 6);
 }
 
-TEST(PageParts, KeepsBackOnTheTitlesBaselineAndMakesRoomForEachLineOfATitle) {
+TEST(PageParts, KeepsADetailOnItsTitlesBaselineAndMakesRoomForEachLineOfATitle) {
   const PageLook look = LookWith(24, 30);
-  const TitleBarPlaces bar(look);
-  EXPECT_EQ(bar.backTop + look.styles.plain.baseline, bar.titleTop + look.styles.title.baseline);
-  EXPECT_EQ(bar.lineTop, bar.titleTop + look.title + look.belowTitle);
+  const TitlePlaces bar = TitlePlaces::OfBar(look, 0);
+  EXPECT_EQ(bar.textTop, look.aboveTitle);
+  EXPECT_EQ(bar.detailTop + look.styles.plain.baseline, bar.textTop + look.styles.title.baseline);
+  EXPECT_EQ(bar.lineTop, bar.textTop + look.title + look.belowTitle);
   EXPECT_EQ(bar.bottom, bar.lineTop + look.thick);
-  EXPECT_EQ(TitleBarPlaces(look, 3).bottom, bar.bottom + (2 * look.title));
+  EXPECT_EQ(TitlePlaces::OfBar(look, 0, 3).bottom, bar.bottom + (2 * look.title));
+}
+
+TEST(PageParts, MakesATitleAsHighWhereverItIsAndAHeadingLowerThanATitleBar) {
+  const PageLook look = LookWith(24, 30);
+  const TitlePlaces bar = TitlePlaces::OfBar(look, 100);
+  EXPECT_EQ(bar.top, 100);
+  EXPECT_EQ(bar.textTop, 100 + look.aboveTitle);
+  EXPECT_EQ(bar.Height(), TitlePlaces::OfBar(look, 0).bottom);
+  const TitlePlaces heading = TitlePlaces::OfHeading(look, 100);
+  EXPECT_EQ(heading.top, 100);
+  EXPECT_EQ(heading.textTop, 100 + look.aboveHeading);
+  EXPECT_EQ(heading.detailTop, heading.textTop);
+  EXPECT_EQ(heading.lineTop, heading.textTop + look.text + look.belowHeading);
+  EXPECT_EQ(heading.bottom, heading.lineTop + look.thin);
+  EXPECT_EQ(heading.Height(), TitlePlaces::OfHeading(look, 0).bottom);
+  EXPECT_LT(heading.Height(), bar.Height());
+}
+
+TEST(PageParts, CentersTheTabsNamesAboveTheirLine) {
+  const PageLook look = LookWith(24, 30);
+  const TabPlaces tabs(look);
+  EXPECT_EQ(tabs.textTop, look.tabPad);
+  EXPECT_EQ(tabs.lineTop - (tabs.textTop + look.text), tabs.textTop);
+  EXPECT_EQ(tabs.bottom, tabs.lineTop + look.thick);
 }
 
 TEST(PageParts, MakesARowAsHighAsItsPiecesWhereverItIs) {

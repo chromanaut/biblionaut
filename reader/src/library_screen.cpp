@@ -20,7 +20,7 @@
 #include "reader/glyph_panel.h"
 #include "reader/log_line.h"
 #include "reader/menu.h"
-#include "reader/row_spots.h"
+#include "reader/part_spots.h"
 #include "reader/sleep_drawer.h"
 
 namespace bn::reader {
@@ -90,7 +90,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   // The books of the page that holds the open book, whichever of its rows
   // the book is in, or of the first page.
   using From = BookShelf::Window::From;
-  constexpr std::size_t kRows = RowSpots::kMostRows;
+  constexpr std::size_t kRows = PartSpots::kMostRows;
   entering_ = true;
   if (open && !shelf_.Name().empty()) {
     BeginListing({.from = From::kName, .name = shelf_.Name(), .before = kRows - 1, .after = kRows});
@@ -159,7 +159,7 @@ void LibraryScreen::ShowMark() noexcept {
   // Each listing keeps the most rows that a page can have. The pages before
   // and after the one shown begin next to a book whose name the list holds.
   using From = BookShelf::Window::From;
-  constexpr std::size_t kRows = RowSpots::kMostRows;
+  constexpr std::size_t kRows = PartSpots::kMostRows;
   const std::size_t end = page.first + page.count;
   if (page.first == 0) {
     BeginListing({.from = From::kStart, .after = kRows});

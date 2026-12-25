@@ -230,8 +230,10 @@
 // The marker before an item of a list (Markers()) stands outside the item, as a
 // CSS marker does by default: it ends one space of the block's own face before
 // the start of the item's first line, or, in a block read from right to left,
-// begins one space after the end of that line. Where the block is also the
-// first block of items around the item (epub::OuterMarker), each of their
+// begins one space after the end of that line. Where the item begins with a
+// drop cap, the capital takes the place of the first line's indent, and the
+// marker stands that far outside the capital instead. Where the block is also
+// the first block of items around the item (epub::OuterMarker), each of their
 // markers stands on the same line, outside its own item: it ends one space
 // before the item's start side, where the setting holds the item's margin as
 // it holds the block's (HeldSides()), or one space before the marker inside it
@@ -483,11 +485,12 @@ class FaceSetting final : public BlockSetting {
   // list item, and where each goes: the item's own, then those of the items
   // around it whose first block the block also is, from the nearest outward.
   // `style` is the measure's number for the block's own face, which the pager
-  // gave the run whose style specifies nothing. Fills `markers` and returns how
+  // gave the run whose style specifies nothing, and `besideCapital` is true
+  // where the block's drop cap is dropped. Fills `markers` and returns how
   // many it filled, leaving out each marker that is none or not known: none
   // for a block whose record has no marker, or when there are no steps. It
   // assigns the measure no face, and measures the markers' text.
-  std::size_t Markers(const epub::SegmentBlock& block, std::uint16_t style,
+  std::size_t Markers(const epub::SegmentBlock& block, std::uint16_t style, bool besideCapital,
                       std::span<ListMarker, kMostMarkers> markers) noexcept;
 
   // The line that a rule is drawn as, in the rule's line, which is `lineHeight`

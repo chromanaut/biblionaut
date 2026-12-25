@@ -346,22 +346,31 @@ SegmentStatus SegmentReader::BeginReadColumns(std::uint32_t table) noexcept {
   if (!open_ || job_ != Job::kNone) {
     return SegmentStatus::kMisused;
   }
-  if (tables_ == 0) {
-    return Done(SegmentStatus::kOk);
-  }
-  // The tables' entries are in the chapter's order, which is their first
-  // blocks' order.
-  const std::span<const std::uint8_t> entries = std::span(tableEntries_).first(tables_ * kTableEntry);
-  const std::size_t found = LastAtOrBefore(entries, tables_, kTableEntry, 0, table);
-  if (Get32(entries, found * kTableEntry) != table) {
+  const std::size_t found = TableEntryOf(table);
+  if (found == tables_) {
     return Done(SegmentStatus::kOk);  // No page for that table.
   }
+  const std::span<const std::uint8_t> entries = std::span(tableEntries_).first(tables_ * kTableEntry);
   entry_.offset = Get32(entries, (found * kTableEntry) + 4);
   entry_.checksum = Get32(entries, (found * kTableEntry) + 8);
   job_ = Job::kReadColumns;
   stage_ = Stage::kPage;
   status_ = SegmentStatus::kOk;
   return status_;
+}
+
+std::size_t SegmentReader::TableEntryOf(std::uint32_t table) const noexcept {
+  // The tables' entries are in the chapter's order, which is their first
+  // blocks' order.
+  const std::span<const std::uint8_t> entries = std::span(tableEntries_).first(tables_ * kTableEntry);
+  const std::size_t found = LastAtOrBefore(entries, tables_, kTableEntry, 0, table);
+  return tables_ != 0 && Get32(entries, found * kTableEntry) == table ? found : tables_;
+}
+
+bool SegmentReader::MayHaveColumns(std::uint32_t table) const noexcept {
+  // Once the directory is full, the writer leaves out the pages of the
+  // tables after that.
+  return tables_ == kSegmentTables || TableEntryOf(table) != tables_;
 }
 
 void SegmentReader::StepColumns() noexcept {

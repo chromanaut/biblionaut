@@ -184,6 +184,7 @@ bundle.Commit(chapter, writer.Chapter())
   These are counts of characters, not widths measured in a face, so they are the same whatever face the book is laid out in.
   The page has as many columns as the measured columns reach, and a column with no block measured holds nothing.
   A table whose measured columns reach no further than the first column has no page.
+  So `SegmentReader::MayHaveColumns()` answers from the directory alone, with no read, whether a table may have a cell that spans one column and is past the first: such a table has a page, unless the directory was full.
 
 ## Reading a segment
 

@@ -242,3 +242,16 @@ def make() -> None:
                                        "sizes": {}, "things": things})
     segment, record = write_segment(inside, 1)
     given("a-table-inside-a-cell", segment, record["directory_bytes"], places=0x0201)
+    # Tables whose first row no columns page describes: one of a single long cell, one whose other cells all span
+    # columns, and one like it that begins with a picture.
+    plate = [("block", 1, 0, 0, {"table": ((2, 0, 0, 1, 1, 0, 1), False)}), ("picture", 1, 0, (0, 0, 0), (0, 0, 0), b""),
+             ("end",)]
+    things = plain(b"Above.")
+    for _ in range(20):
+        things += cell(words * 2, 0, 0, 0)
+    things += plain(b"Between.") + cell(words, 1, 0, 0) + cell(words, 1, 0, 0) + cell(words * 2, 1, 0, 1, 2)
+    things += plain(b"Below.") + plate + cell(words, 2, 0, 0) + cell(words * 2, 2, 0, 1, 3)
+    unmeasured = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],
+                                           "sizes": {1: (300, 100)}, "things": things})
+    segment, record = write_segment(unmeasured, 1)
+    given("tables-with-no-columns-page", segment, record["directory_bytes"], height=400, places=0x0503)

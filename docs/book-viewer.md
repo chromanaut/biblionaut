@@ -953,6 +953,7 @@ The tests of the suite `BookViewer` check:
 - the count of a chapter's pages: a page's number from where the counted pages begin, no number before the count is done or for another chapter, and no count for a page that does not move on, for more pages than it counts, or for a page that begins too far into the chapter to keep;
 - in chapters of 1 to 15,360 pages, exact numbers for the next page and those just before it, at most two stretches of work after a jump, and no second layout when Down supplies the next start;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
+- that the marker of an item with a drop cap stands a space outside the capital, whatever the item's indent, at either margin;
 - that the markers of outer items stand on the item's first line, each outside its own item and the marker inside it;
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;

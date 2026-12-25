@@ -27,13 +27,14 @@ def make() -> None:
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
               left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
               heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False,
-              outer: tuple = ()) -> bytes:
+              outer: tuple = (), drop_cap: bool = False) -> bytes:
         """`marker` is the marker as a record stores it, or None for no marker. `outer` holds the markers of the
-        items around the block's own, nearest first, each as its marker, its number and its length."""
+        items around the block's own, nearest first, each as its marker, its number and its length. `drop_cap` is
+        true for a block whose record marks a drop cap."""
         form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
                 | (4 if heading else 0) | ((marker + 1) << 3 if marker is not None else 0)
                 | (0x80 if from_right else 0))
-        written = bytes([0]) + struct.pack("<H", size) + bytes([form])
+        written = bytes([16 if drop_cap else 0]) + struct.pack("<H", size) + bytes([form])
         written += struct.pack("<H", multiple) if multiple is not None else b""
         for one in (line or b"", indent, left, right, before, after):
             written += one or length()
@@ -121,6 +122,19 @@ def make() -> None:
                          for side, marker, number, outer in nested)
               + b"".join(block(right=side, marker=marker, number=number, outer=outer, from_right=True) + run(0)
                          for side, marker, number, outer in nested))
+    # Items that begin with a drop cap, which takes the place of the first line's indent: an indented first line,
+    # and one that reaches out, read from left to right and from right to left, with an outer item's marker and
+    # without one. With as much room beside the page as any marker needs, and with 8 pixels.
+    for beside, name in ((0, "any-room"), (2, "8-pixels")):
+        write("face_setting", f"markers-of-items-with-drop-caps-with-{name}-beside-the-page",
+              head(size=30, beside=beside)
+              + b"".join(block(left=side, right=side, indent=indent, marker=marker, number=number, outer=outer,
+                               from_right=from_right, drop_cap=True) + run(0)
+                         for from_right in (False, True)
+                         for side, indent, marker, number, outer in (
+                             (b"", length(0, 24), 4, 3, ()), (length(0, 24), length(0, -24), 4, 3, ()),
+                             (length(0, 40), length(1), 8, 1994, ((4, 12, length(0, 40)),)),
+                             (length(0, 0, 45), length(0, 24), 8, 3888, ()))))
     write("face_setting", "margins-and-an-indent",
           head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
           + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))

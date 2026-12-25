@@ -2284,10 +2284,12 @@ TEST(SegmentWriter, MeasuresEachTablesColumnsSoThatTheSegmentReaderReturnsThem) 
     ASSERT_EQ(f.reader.ReadColumns(table.first, columns, count), SegmentStatus::kOk);
     ASSERT_EQ(count, table.columns.size());
     EXPECT_TRUE(std::equal(table.columns.begin(), table.columns.end(), columns.begin()));
+    EXPECT_TRUE(f.reader.MayHaveColumns(table.first)) << table.first;
   }
   for (const std::uint32_t none : {0U, 2U, 8U, 11U, 400U}) {
     ASSERT_EQ(f.reader.ReadColumns(none, columns, count), SegmentStatus::kOk);
     EXPECT_EQ(count, 0U) << none;
+    EXPECT_FALSE(f.reader.MayHaveColumns(none)) << none;
   }
   ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
   for (const WantBlock& block : want.blocks) {
@@ -2316,6 +2318,7 @@ TEST(SegmentWriter, MeasuresEachTablesColumnsSoThatTheSegmentReaderReturnsThem) 
   EXPECT_EQ(count, 2U);
   ASSERT_EQ(f.reader.ReadColumns(128, columns, count), SegmentStatus::kOk);
   EXPECT_EQ(count, 0U) << "the sixty-fifth table";
+  EXPECT_TRUE(f.reader.MayHaveColumns(128)) << "its page is among those left out";
 }
 
 TEST(SegmentWriter, WritesAnIndexPageAfterEvery256BlocksAndLeavesBlocksPast65536OutOfTheIndex) {

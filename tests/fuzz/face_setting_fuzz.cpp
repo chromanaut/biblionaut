@@ -40,11 +40,13 @@
 //        how many, in the low two bits of a byte (1), and for each its marker
 //        in the low four bits of a byte (1), its number (2) and its offset
 //        (3). When the query byte's third bit is set, the book centers the
-//        block at the width of its space after, and when its fourth bit is
-//        set, the book justifies the block. Right after the record, the
-//        target queries the run whose style specifies nothing, as the pager
-//        does, and then the block's markers. Before the first record, the
-//        target queries a block whose record specifies nothing.
+//        block at the width of its space after, when its fourth bit is set,
+//        the book justifies the block, and when its fifth bit is set, the
+//        record marks a drop cap. Right after the record, the target queries
+//        the run whose style specifies nothing, as the pager does, and then
+//        the block's markers, both in the first line and beside a drop cap.
+//        Before the first record, the target queries a block whose record
+//        specifies nothing.
 //     1  a run of the block: its bits (1), its class in the low three bits
 //        of a byte and its letter spacing in the other five (1), its size
 //        (2); and its language, the number in the query byte's upper six
@@ -815,13 +817,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // Where the setting places those markers, as wide as `got` says each is,
   // with the lines moved in by `in` from `sides`: each a space beyond the
-  // start of the first line, of the marker before it, or of its item,
-  // whichever is furthest out.
+  // start of the first line (or of the later lines, beside a drop cap), of the
+  // marker before it, or of its item, whichever is furthest out.
   const auto plainPens = [&](const std::vector<WantedMarker>& wanted, std::span<const ListMarker> got,
-                             const PlainSides& sides, std::int64_t in) {
+                             const PlainSides& sides, std::int64_t in, bool besideCapital) {
     const bool fromRight = block.style.direction != 0;
     const std::int64_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
-    std::int64_t side = fromRight ? sides.firstLeft + sides.first - in : sides.firstLeft + in;
+    const std::int64_t left = besideCapital ? sides.restLeft : sides.firstLeft;
+    const std::int64_t width = besideCapital ? sides.rest : sides.first;
+    std::int64_t side = fromRight ? left + width - in : left + in;
     std::vector<std::int64_t> pens;
     for (std::size_t i = 0; i < wanted.size() && i < got.size(); ++i) {
       if (!wanted[i].own) {
@@ -840,43 +844,52 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // indent leave them: by as much as the room beside the page falls short of
   // the marker that reaches furthest (measured in the number that the
   // block's run whose style specifies nothing received), but no further than
-  // leaves the lines a tenth of the page.
+  // leaves the lines a tenth of the page. Where the record marks a drop cap, the
+  // markers have room both in the first line and beside the capital.
   const auto movedIn = [&](const PlainSides& sides, std::int64_t marginLeft, std::int64_t marginRight) {
     std::array<ListMarker, bn::layout::kMostMarkers> got;
-    const std::size_t count = setting.Markers(block, lastStyle, got);
+    const std::size_t count = setting.Markers(block, lastStyle, false, got);
     const std::vector<WantedMarker> wanted = wantedMarkers(marginLeft, marginRight);
     if (margin == bn::layout::kAnyMargin || count == 0 || count != wanted.size()) {
       return std::int64_t{0};
     }
-    const std::vector<std::int64_t> pens = plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, 0);
     const bool fromRight = block.style.direction != 0;
     std::int64_t lacks = 0;
-    for (std::size_t i = 0; i < count; ++i) {
-      lacks = std::max(lacks, fromRight ? pens[i] + got.at(i).advance - page - margin : -pens[i] - margin);
+    for (const bool besideCapital : {false, true}) {
+      if (besideCapital && (block.style.breaking & bn::epub::kBreakDropped) == 0) {
+        continue;
+      }
+      const std::vector<std::int64_t> pens =
+          plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, 0, besideCapital);
+      for (std::size_t i = 0; i < count; ++i) {
+        lacks = std::max(lacks, fromRight ? pens[i] + got.at(i).advance - page - margin : -pens[i] - margin);
+      }
     }
     return std::clamp<std::int64_t>(std::min(lacks, std::min(sides.rest, sides.first) - (page / 10)), 0, page);
   };
 
   // Queries the current block's markers, in the number that the block's run
   // whose style specifies nothing received, where its lines were moved in by
-  // `in` from `sides`.
+  // `in` from `sides`: beside a drop cap, or in the first line.
   const auto askMarkers = [&](const PlainSides& sides, std::int64_t marginLeft, std::int64_t marginRight,
-                              std::int64_t in) {
+                              std::int64_t in, bool besideCapital) {
     std::array<ListMarker, bn::layout::kMostMarkers> got;
-    const std::size_t count = setting.Markers(block, lastStyle, got);
+    const std::size_t count = setting.Markers(block, lastStyle, besideCapital, got);
     const std::vector<WantedMarker> wanted = wantedMarkers(marginLeft, marginRight);
     BN_FUZZ_CHECK(count == wanted.size(), "a block has markers otherwise than its record and the image say");
     if (count == 0 || count != wanted.size()) {
       return;
     }
-    const std::vector<std::int64_t> pens = plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, in);
+    const std::vector<std::int64_t> pens =
+        plainPens(wanted, std::span<const ListMarker>(got).first(count), sides, in, besideCapital);
     const bn::layout::BlockPlace place = setting.PlaceOf(block);
     for (std::size_t i = 0; i < count; ++i) {
       const ListMarker& marker = got.at(i);
       BN_FUZZ_CHECK(marker.Text() == wanted[i].text && marker.style == lastStyle,
                     "a marker is not its record's, or not in the block's own face");
       BN_FUZZ_CHECK(marker.pen == pens[i],
-                    "a marker does not stand a space beyond the first line, the marker before it or its item");
+                    "a marker does not stand a space beyond the first line or the drop cap, the marker before it or "
+                    "its item");
       if (margin != bn::layout::kAnyMargin) {
         const std::int64_t past =
             block.style.direction != 0 ? std::int64_t{marker.pen} + marker.advance - page : -std::int64_t{marker.pen};
@@ -1112,6 +1125,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           block.style.breaking = bn::epub::kBreakCentred;
           block.style.width = block.style.spaceAfter;
         }
+        const bool dropCap = (what & 16U) != 0;
+        if (dropCap) {
+          block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockBreaking);
+          block.style.breaking =
+              static_cast<std::uint16_t>(std::uint32_t{block.style.breaking} | (1U << bn::epub::kBreakDroppedShift));
+        }
         if (((formBits >> 3U) & 15U) != 0) {
           block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarker);
           block.style.marker = static_cast<std::uint8_t>(((formBits >> 3U) & 15U) - 1U);
@@ -1191,7 +1210,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                           measures.hyphenCosts.beforeLastLine == SquareOfGap(gaps.beforeLastLine, step),
                       "a block's costs of hyphens are not the squares of the gaps chosen for its alignment, at its "
                       "step");
-        askMarkers(sides, marginLeft, marginRight, in);
+        askMarkers(sides, marginLeft, marginRight, in, false);
+        if (dropCap) {
+          askMarkers(sides, marginLeft, marginRight, in, true);
+        }
         askRule();
         break;
       }

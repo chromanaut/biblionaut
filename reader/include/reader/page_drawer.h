@@ -251,8 +251,8 @@ class PageDrawer final : private layout::GlyphSink {
   void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
   // Places the markers of a list item before the item's first line, which the
-  // drawer is opening.
-  void PlaceMarkers() noexcept;
+  // drawer is opening, or before the drop cap that the line stands beside.
+  void PlaceMarkers(bool besideCapital) noexcept;
   void PlaceMarker(const layout::ListMarker& marker) noexcept;
   // Draws the line of a rule that the book shows as a line, in its `line`,
   // whose top is `top` pixels down the page's text. In a row of a table laid

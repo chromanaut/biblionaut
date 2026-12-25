@@ -463,10 +463,10 @@ For each target, the list below names the code that reads its input, and then wh
   A block has a marker where its record specifies a known marker, and one for each of its outer items' markers that is known, in the record's order.
   The marker is either text or a shape.
   Marker text is set in the number that its own run received, and is as wide as its text measures.
-  The block's own marker ends a space of that face before the first line.
+  The block's own marker ends a space of that face before the first line, or before the block's later lines where the target queries it beside a drop cap, as it does for a block whose record marks one.
   Each outer marker ends a space before its item's start side, with the item's margin limited as the block's is, or a space before the marker inside it, whichever is further out.
   In a block read from right to left, each begins a space after them.
-  The setting moves the block in for whichever marker reaches furthest past the room beside the page.
+  The setting moves the block in for whichever marker reaches furthest past the room beside the page, in the first line or, where the record marks a drop cap, beside the capital.
   A marker is a shape's picture exactly where the face itself has no glyph for the marker, whatever the fallback face has.
   A block that is not a horizontal rule has no rule line.
   When the target queries a block again as a rule shown as a line, between its sides and in any columns of a table row, the block has one.

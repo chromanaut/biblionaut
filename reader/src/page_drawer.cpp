@@ -509,7 +509,7 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   // its text at its top.
   baseline_ = top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
-    PlaceMarkers();
+    PlaceMarkers(beside);
   }
   if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kRule)) {
     PlaceRule(line, top);
@@ -518,9 +518,9 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   lineOpen_ = true;
 }
 
-void PageDrawer::PlaceMarkers() noexcept {
+void PageDrawer::PlaceMarkers(bool besideCapital) noexcept {
   std::array<layout::ListMarker, layout::kMostMarkers> markers;
-  const std::size_t count = setting_.Markers(head_, ownStyle_, markers);
+  const std::size_t count = setting_.Markers(head_, ownStyle_, besideCapital, markers);
   for (std::size_t i = 0; i < count; ++i) {
     PlaceMarker(markers[i]);
   }

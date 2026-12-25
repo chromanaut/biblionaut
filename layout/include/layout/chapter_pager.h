@@ -187,6 +187,18 @@
 //     its cell, the next block stays with it too. In a row laid out side by
 //     side, only the row's first line keeps its flags.
 //
+//     The pager reads the heads of a first row's blocks before laying the row
+//     out only where the row may have several columns. Where the chapter's
+//     directory shows that no cell of the table spans one column and is past
+//     the first (epub::SegmentReader::MayHaveColumns()), the pager lays the
+//     row out as one column, and counts the columns only if it comes to a cell
+//     that spans several, or if the row begins with a picture. So a chapter
+//     that stands inside one cell costs its first page no more reading than the
+//     page holds. The pager also reads no more heads than one for each record
+//     for a line, and one more: a row of more blocks than that has more lines
+//     than there are records, and is laid out in order however many columns it
+//     has.
+//
 // The pager returns a page as its lines, in records that the caller
 // provides (layout/chapter_lines.h), and not as their text: the code that
 // draws the page reads the text again. A page has no more lines than there
@@ -504,15 +516,24 @@ class ChapterPager final : private TextLineSink {
   // how far its cells reach. `inHand` is true where the pager holds the
   // first block's head and lays out the row from it.
   void StartRow(std::uint32_t first, std::uint16_t columns, bool inHand) noexcept;
+  // The part of StartRow() that begins with the row's first block, called
+  // again where the row is laid out again (CountColumns()).
+  void LayOutRow(std::uint32_t first, std::uint16_t columns, bool inHand) noexcept;
   // Called once the pager has read a block's head while laying out a row
   // side by side. Returns false if the block belongs in a cell of the row,
   // and true if the row ended before it or must be laid out in order.
   bool RowHead() noexcept;
-  // Reads the heads of the table's first row, to where the row ends, to find
-  // how far its cells reach; and then lays out the row.
+  // Reads the heads of the table's first row, to where the row ends or has
+  // more blocks than there are records for lines, to find how far its cells
+  // reach; and then lays out the row. `whole` is true where the row ended.
   void PassRowBlock() noexcept;
   void StepRowHead() noexcept;
-  void RowScanned() noexcept;
+  void RowScanned(bool whole) noexcept;
+  // Counts the columns of a row that the pager took to have one, and lays out
+  // the row again. Called where the number matters: at a cell that reaches
+  // further, and at a picture that the row begins with, which keeps the next
+  // block with it if it is wider than its cell.
+  void CountColumns() noexcept;
   void RowInOrder() noexcept;
   // For a block of the row being laid out side by side: works out how wide
   // the current block's lines are, and where (PlaceCell()). Returns false if
@@ -696,6 +717,7 @@ class ChapterPager final : private TextLineSink {
   // The row laid out side by side that the current block belongs to.
   bool inRow_ = false;
   Row row_;
+  bool columnAssumed_ = false;    // The pager took it to have one column, and has not counted its columns.
   bool rowScanning_ = false;      // The pager is reading its heads for how far its cells reach,
   std::uint32_t rowAt_ = 0;       // the block whose head it is reading.
   bool headAfterRow_ = false;     // The held head is that of the block after the row.

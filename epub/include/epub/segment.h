@@ -817,6 +817,11 @@ class SegmentReader {
 
   // How many tables have a columns page.
   std::size_t Tables() const noexcept { return tables_; }
+  // Whether the table whose first block is `table` may have a cell that spans
+  // one column and is past the first column. It has none where the chapter has
+  // no page for the table, unless the directory is full, so that the writer may
+  // have left the page out. Reads nothing.
+  bool MayHaveColumns(std::uint32_t table) const noexcept;
   // Begins reading the columns page of the table whose first block is
   // `table`; then Step(), and Columns(). The segment reader kept the tables'
   // entries when it opened the segment. A step reads the columns page into
@@ -955,6 +960,9 @@ class SegmentReader {
   void StepOpen() noexcept;
   void StepFind() noexcept;
   void StepColumns() noexcept;
+  // Which of the tables' entries is that of the table whose first block is
+  // `table`: tables_, where none is.
+  std::size_t TableEntryOf(std::uint32_t table) const noexcept;
   void StepCharacters() noexcept;
   // `kept` holds the directory's bytes from `begin` on. Copies into `kept`
   // whichever of those bytes the piece just read holds.

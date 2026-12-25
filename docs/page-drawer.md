@@ -42,7 +42,7 @@ For each page, the viewer passes it the segment reader with the chapter open, th
   The drawer places the picture only where the block's first line is on the page.
   It takes one of the page's eight picture boxes, and the drawer counts it as not placed if all eight boxes are in use.
 - **The drawer places the marker before a list item** with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([The face setting](face-setting.md#a-lists-marker)).
-  It sits one space before the start of the line, on the line's baseline.
+  It sits one space before the start of the line, on the line's baseline, or one space before the item's drop cap if the line stands beside one.
   Where the block is also the first block of items around the item, the drawer places those items' markers on the same line, each outside its own item.
   It may reach into the margin as far as the panel's edge, and no further.
   The face setting knows the margin, and where an item's marker would reach past the panel's edge, it moves the item's lines inward by as far as the marker would reach past that edge.

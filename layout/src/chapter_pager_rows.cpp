@@ -100,10 +100,16 @@ bool ChapterPager::EnterRow() noexcept {
   }
   // How many columns: as many as when the pager last laid out the row; or as
   // many as the block records for its table's first row; or, in the first
-  // row, as many as the pager found its cells to reach before, or finds now.
+  // row, as many as the pager found its cells to reach before; or one, where
+  // the chapter has no page of the table's columns, until a cell that spans
+  // several shows otherwise (RowHead()); or as many as the pager finds now.
   std::uint16_t columns = kept != nullptr ? kept->columns : head_.style.tableColumns;
   if (columns == 0 && row == table) {
     columns = FirstRowColumns(table);
+  }
+  columnAssumed_ = columns == 0 && row == table && !reader_.MayHaveColumns(table);
+  if (columnAssumed_) {
+    columns = 1;
   }
   if (columns == 0 && row != table) {
     return false;  // A table whose first row has no cell of its own.
@@ -132,8 +138,12 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   hasFromBefore_ = before != nullptr;
   fromBefore_ = before != nullptr ? *before : Remembered{};
   inRow_ = true;
-  row_ = Row{.known = true, .sideBySide = true, .first = first, .last = first, .columns = columns};
   rowRecord_ = count_;
+  LayOutRow(first, columns, inHand);
+}
+
+void ChapterPager::LayOutRow(std::uint32_t first, std::uint16_t columns, bool inHand) noexcept {
+  row_ = Row{.known = true, .sideBySide = true, .first = first, .last = first, .columns = columns};
   rowLines_ = 0;
   rowHeight_ = 0;
   rowGap_ = 0;
@@ -172,13 +182,30 @@ bool ChapterPager::RowHead() noexcept {
     RowInOrder();  // A table inside a cell.
     return true;
   }
+  if (columnAssumed_ && Reach(head_.style) > row_.columns) {
+    CountColumns();
+    return true;
+  }
   return false;
+}
+
+void ChapterPager::CountColumns() noexcept {
+  columnAssumed_ = false;
+  LayOutRow(row_.first, 0, false);
 }
 
 void ChapterPager::PassRowBlock() noexcept {
   row_.last = rowAt_;
   if (rowAt_ + 1 >= reader_.Blocks()) {
-    RowScanned();
+    RowScanned(true);
+    return;
+  }
+  if (rowAt_ - row_.first >= lines_.size()) {
+    // A block has a line at least, so the row has more lines than there are
+    // records for. The pager still begins it side by side, and lays it out in
+    // order once the records run out: a picture that is wider than its cell
+    // keeps the next block with it (EnterRow()).
+    RowScanned(false);
     return;
   }
   cursor_.PassRestOf(rowAt_);
@@ -201,7 +228,7 @@ void ChapterPager::StepRowHead() noexcept {
   cursor_.HeadRead(head);
   if (!InRowInHand(head, rowAt_)) {
     row_.last = rowAt_ - 1;
-    RowScanned();
+    RowScanned(true);
     return;
   }
   if (PlaceInTable(head) != InTable::kOuter) {
@@ -221,12 +248,12 @@ std::uint16_t ChapterPager::FirstRowColumns(std::uint32_t table) const noexcept 
   return 0;
 }
 
-void ChapterPager::RowScanned() noexcept {
+void ChapterPager::RowScanned(bool whole) noexcept {
   if (row_.columns != 0) {
     firstRows_[firstRowNext_] = FirstRow{.first = row_.first, .columns = row_.columns};
     firstRowNext_ = (firstRowNext_ + 1) % firstRows_.size();
   }
-  if (row_.columns == 0 || row_.last < rowFrom_) {
+  if (row_.columns == 0 || (whole && row_.last < rowFrom_)) {
     RowInOrder();
     return;
   }

@@ -1074,6 +1074,10 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
   BN_FUZZ_CHECK((looked == SegmentStatus::kOk || looked == SegmentStatus::kDamaged) &&
                     reader.Columns().size() <= bn::epub::kSegmentTableColumns,
                 "a table's columns, looked for, ended in a status or a count they should not");
+  BN_FUZZ_CHECK(
+      looked != SegmentStatus::kOk ||
+          reader.MayHaveColumns(block) == (!reader.Columns().empty() || reader.Tables() == bn::epub::kSegmentTables),
+      "a table may have several columns otherwise than its page and the directory's room say");
   for (std::size_t i = 0; i <= reader.Languages() + 1; ++i) {
     const std::string_view tag = reader.Language(i);
     BN_FUZZ_CHECK(tag.empty() == (i == 0 || i > reader.Languages()) && tag.size() <= bn::epub::kSegmentMostLanguage,

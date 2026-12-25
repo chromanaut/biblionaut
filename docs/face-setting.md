@@ -263,6 +263,8 @@ Where the block is also the first block of items around the item, as in a list n
   The setting returns no marker for a record with no marker, or with a marker that is none of these.
 - **It stands outside the item**, as a CSS marker does by default: it ends one space of the block's own face before the start of the item's first line, or, in a block read from right to left, it begins one space after the end of that line.
   So numbers of different lengths line up on their periods.
+  Where the item begins with a drop cap, the capital takes the place of the first line's indent and stands where the item's later lines begin, and the marker is one space outside the capital instead.
+  The code that draws the page tells `Markers()` whether the capital is dropped.
 - **The markers of outer items stand on the same line**, as a browser draws them, each outside its own item.
   Each ends one space before its item's start side, which is as far out from the block's start side as the record says, with the item's margin limited as the block's is ([A book's spacing on a small page](#a-books-spacing-on-a-small-page)).
   Where the marker inside it reaches further out than that, it ends one space before that marker instead, so that no two markers overlap.
@@ -274,6 +276,7 @@ Where the block is also the first block of items around the item, as in a list n
   So the first item of a list nested directly in an item with a long number can begin further in than the items after it.
   The setting works this out when the pager requests the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and assigns that face its number at that point, one step before the run whose style specifies nothing would.
+  It does not know yet whether the block's drop cap can be dropped, so where the record marks one, it moves the lines in far enough for the marker both beside the capital and before the first line.
   The block's line positions (`PlaceOf()`), its drop cap and its marker then reflect the move.
   A page that does not specify the room beside it, such as a page that `bn-pages --fonts` lays out, has room for any marker, and an item's lines stay where the book puts them.
 - **It is drawn as its text** in the block's own face, which is the face of the block's text whose style specifies nothing: a number or letters, and a disc, a circle or a square where that face itself has the character.
@@ -379,6 +382,7 @@ The tests check each behavior described above:
 - the steps, and choosing the nearest one
 - an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and not so far that its lines are narrower than a tenth of the page
 - the markers of outer items on the item's first line, each a space outside its own item or outside the marker inside it, with an outer item's margin limited as a block's is, from the left and from the right, and the item moved in for the marker that reaches furthest
+- the marker of an item with a drop cap, a space outside the capital whether the first line is indented or reaches out, and the item moved in so that its marker has room whether the capital is dropped or not
 - each row of the table of family classes, and the body class from a book's counts
 - the nearest style, and the family the reader chose in place of a family that the catalog lacks at a step
 - a number kept from block to block, the least recently used number given up, and a ninth face in a block

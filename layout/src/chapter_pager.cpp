@@ -548,6 +548,10 @@ void ChapterPager::GivePicture(std::uint16_t loneHeight, std::uint16_t style) no
 }
 
 void ChapterPager::GiveSizedPicture(DeclaredPicture picture, bool block) noexcept {
+  if (inRow_ && columnAssumed_ && block_ == row_.first && picture.firstLine && job_ != Job::kNone) {
+    CountColumns();
+    return;
+  }
   picture.cellRoom = inRow_ ? cellRoom_ : 0;
   const PictureMeasures measured = setting_.MeasurePicture(head_, picture);
   if (inRow_ && measured.widerThanCell && job_ != Job::kNone) {

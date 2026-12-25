@@ -2575,15 +2575,16 @@ class MarkerTest : public testing::Test {
   }
 
   // The markers of a block, as the viewer requests them: in the number of the
-  // block's own face, which the setting assigns a run that specifies nothing.
-  std::vector<ListMarker> MarkersOf(const SegmentBlock& block) {
+  // block's own face, which the setting assigns a run that specifies nothing,
+  // and beside the block's drop cap or not.
+  std::vector<ListMarker> MarkersOf(const SegmentBlock& block, bool besideCapital = false) {
     BlockMeasures measures;
     setting_.MeasureBlock(block, measures);
     RunMeasures run;
     setting_.MeasureRun(block, RunStyle{}, run);
     own_ = run.style;
     std::array<ListMarker, bn::layout::kMostMarkers> markers;
-    const std::size_t count = setting_.Markers(block, own_, markers);
+    const std::size_t count = setting_.Markers(block, own_, besideCapital, markers);
     return {markers.begin(), markers.begin() + static_cast<std::ptrdiff_t>(count)};
   }
 
@@ -2815,7 +2816,7 @@ TEST_F(MarkerTest, ReturnsNoMarkerWithoutSteps) {
                                 .raggedHyphens = bn::layout::kRaggedHyphens,
                                 .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   std::array<ListMarker, bn::layout::kMostMarkers> markers;
-  EXPECT_EQ(setting_.Markers(Item(StyleMarker::kDecimal, 3), 0, markers), 0U);
+  EXPECT_EQ(setting_.Markers(Item(StyleMarker::kDecimal, 3), 0, false, markers), 0U);
 }
 
 TEST_F(MarkerTest, PlacesTheMarkerOfAnOuterItemOnTheSameLineASpaceOutsideThatItem) {
@@ -2906,6 +2907,76 @@ TEST_F(MarkerTest, MovesTheItemInForTheMarkerThatReachesFurthest) {
   EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 60);
   EXPECT_EQ(markers[0].pen, 60 - 5 - 8);
   EXPECT_EQ(markers[1].pen, -8);
+}
+
+TEST_F(MarkerTest, PlacesTheMarkerOfAnItemWithADropCapASpaceOutsideTheCapital) {
+  Open(true);
+  // The first line is indented by 25 pixels, or reaches out by as many. A drop
+  // cap takes the place of the indent and stands at 50, where the later lines
+  // begin. A capital that is not dropped is in the first line.
+  for (const int indent : {25, -25}) {
+    SegmentBlock block = Item(StyleMarker::kDecimal, 3);
+    block.style.has =
+        static_cast<std::uint16_t>(std::uint32_t{block.style.has} | bn::epub::kBlockIndent | bn::epub::kBlockBreaking);
+    block.style.indent = {.em = 0, .px = static_cast<std::int16_t>(indent * 8 * 16 / 20), .percent = 0};
+    block.style.breaking = 1U << bn::epub::kBreakDroppedShift;
+    AddOuter(block, StyleMarker::kDecimal, 4, 16);
+    const std::vector<ListMarker> beside = MarkersOf(block, true);
+    ASSERT_EQ(setting_.PlaceOf(block).firstLeft, 50 + indent);
+    ASSERT_EQ(beside.size(), 2U);
+    EXPECT_EQ(beside[0].pen, 50 - 5 - 13) << indent;
+    EXPECT_EQ(beside[1].pen, 32 - 5 - 13) << indent;
+    const std::vector<ListMarker> inLine = MarkersOf(block);
+    ASSERT_EQ(inLine.size(), 2U);
+    EXPECT_EQ(inLine[0].pen, 50 + indent - 5 - 13) << indent;
+  }
+}
+
+TEST_F(MarkerTest, MovesAnItemThatMayHaveADropCapInForItsMarkerWhetherTheCapitalIsDroppedOrNot) {
+  Open(true);
+  ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                               .size = 20,
+                               .body = BodyClass::kSerif,
+                               .pageWidth = 400,
+                               .pageHeight = 600,
+                               .pageMargin = 8,
+                               .spacing = bn::layout::kNoSpacingLimits,
+                               .raggedHyphens = bn::layout::kRaggedHyphens,
+                               .justifiedHyphens = bn::layout::kJustifiedHyphens}));
+  // An item with no margin and a first line indented by 25 pixels, or with
+  // margins of 25 and a first line that reaches out by as many. "3." and a space
+  // are 18 pixels, 10 more than the 8 beside the page's text, so the lines move
+  // in by 10. The marker then begins at the panel's edge where it stands
+  // furthest out: beside the capital where the first line is indented, and
+  // before the first line where it reaches out.
+  for (const bool fromRight : {false, true}) {
+    for (const int indent : {25, -25}) {
+      SegmentBlock block = Item(StyleMarker::kDecimal, 3, fromRight);
+      block.style.has = static_cast<std::uint16_t>(std::uint32_t{block.style.has} | bn::epub::kBlockMarginRight |
+                                                   bn::epub::kBlockIndent | bn::epub::kBlockBreaking);
+      const std::int16_t margin = indent < 0 ? 160 : 0;
+      block.style.marginLeft = {.em = 0, .px = margin, .percent = 0};
+      block.style.marginRight = {.em = 0, .px = margin, .percent = 0};
+      block.style.indent = {.em = 0, .px = static_cast<std::int16_t>(indent * 8 * 16 / 20), .percent = 0};
+      block.style.breaking = 1U << bn::epub::kBreakDroppedShift;
+      const std::string which = std::to_string(indent) + (fromRight ? " from the right" : " from the left");
+      // How far the marker is from the panel's edge.
+      const auto fromEdge = [&](bool besideCapital) {
+        const std::vector<ListMarker> markers = MarkersOf(block, besideCapital);
+        EXPECT_EQ(markers.size(), 1U) << which;
+        return fromRight ? 408 - (markers.front().pen + markers.front().advance) : markers.front().pen + 8;
+      };
+      EXPECT_EQ(fromEdge(indent > 0), 0) << which;
+      EXPECT_EQ(fromEdge(indent < 0), 25) << which;
+      const bn::layout::BlockPlace place = setting_.PlaceOf(block);
+      EXPECT_EQ(place.restWidth, 400 - (indent < 0 ? 50 : 0) - 10) << which;
+      EXPECT_EQ(place.restLeft, (indent < 0 ? 25 : 0) + (fromRight ? 0 : 10)) << which;
+      // Where the record marks no drop cap, the marker of an indented line has
+      // room, and the lines do not move.
+      block.style.breaking = 0;
+      EXPECT_EQ(fromEdge(false), indent < 0 ? 0 : 15) << which;
+    }
+  }
 }
 
 TEST_F(MarkerTest, PlacesAnOuterMarkerASpaceAfterItsItemInABlockReadFromRightToLeft) {

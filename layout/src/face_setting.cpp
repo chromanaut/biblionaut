@@ -209,8 +209,14 @@ std::uint16_t FaceSetting::ItemIn(const epub::SegmentBlock& block) noexcept {
   if ((block.style.has & epub::kBlockMarker) == 0 || choices_.pageMargin == kAnyMargin || stepCount_ == 0) {
     return 0;
   }
+  // The setting does not know yet whether the block has a drop cap, which takes
+  // the place of the first line's indent. So the markers of a block whose
+  // record marks one count from its first line or from its later lines,
+  // whichever begin further out.
+  const Sides sides = SidesOf(block.style);
+  const bool besideCapital = (block.style.breaking & epub::kBreakDropped) != 0 && sides.first < sides.rest;
   std::array<ListMarker, kMostMarkers> markers;
-  const std::size_t count = Markers(block, OwnNumber(block), markers);
+  const std::size_t count = Markers(block, OwnNumber(block), besideCapital, markers);
   // How far the marker that reaches furthest would reach past the room beside
   // the page's text.
   std::int64_t past = 0;
@@ -220,7 +226,6 @@ std::uint16_t FaceSetting::ItemIn(const epub::SegmentBlock& block) noexcept {
                               ? std::int64_t{marker.pen} + marker.advance - choices_.pageWidth - choices_.pageMargin
                               : -std::int64_t{marker.pen} - choices_.pageMargin);
   }
-  const Sides sides = SidesOf(block.style);
   const std::int64_t most = std::min(sides.rest, sides.first) - (std::int64_t{choices_.pageWidth} / 10);
   return static_cast<std::uint16_t>(std::clamp<std::int64_t>(std::min(past, most), 0, 65535));
 }
@@ -636,7 +641,7 @@ void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const Capital&
   }
 }
 
-std::size_t FaceSetting::Markers(const epub::SegmentBlock& block, std::uint16_t style,
+std::size_t FaceSetting::Markers(const epub::SegmentBlock& block, std::uint16_t style, bool besideCapital,
                                  std::span<ListMarker, kMostMarkers> markers) noexcept {
   const epub::BlockStyle& said = block.style;
   if ((said.has & epub::kBlockMarker) == 0 || stepCount_ == 0) {
@@ -646,8 +651,11 @@ std::size_t FaceSetting::Markers(const epub::SegmentBlock& block, std::uint16_t 
   const std::int32_t space = measure_.SpaceWidth(style) / FaceMeasure::kUnitsToAPixel;
   const BlockPlace place = PlaceOf(block);
   // The side that the next marker stands a space beyond: the start of the
-  // first line, and then the start of the last marker placed.
-  std::int32_t side = fromRight ? std::int32_t{place.firstLeft} + place.firstWidth : std::int32_t{place.firstLeft};
+  // first line, or of the drop cap that stands where the later lines begin, and
+  // then the start of the last marker placed.
+  const std::int32_t left = besideCapital ? place.restLeft : place.firstLeft;
+  const std::int32_t width = besideCapital ? place.restWidth : place.firstWidth;
+  std::int32_t side = fromRight ? left + width : left;
   const std::size_t outer = std::min<std::size_t>(said.outerMarkers, epub::kMostOuterMarkers);
   std::size_t count = 0;
   for (std::size_t which = 0; which <= outer; ++which) {

@@ -642,6 +642,46 @@ TEST(BookViewer, BeginsTheFirstLineBesideADropCapWithoutItsIndent) {
   EXPECT_TRUE(indentedAfter);
 }
 
+TEST(BookViewer, PlacesAnItemsMarkerASpaceOutsideItsDropCapWhateverItsIndent) {
+  // An item of a list that begins with a drop cap, 40 of a book's pixels in from
+  // the page's text, with its first line indented by 15 pixels, or reaching out
+  // by as many, or neither. The capital stands where the item's later lines
+  // begin, so "7.", two marks of 10 pixels, ends a space of 8 before that.
+  for (const bool fromRight : {false, true}) {
+    for (const int ems : {32, -32, 0}) {
+      Fixture fixture;
+      fixture.image = ImageWithAW();
+      BlockStyle item;
+      item.has =
+          static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockMarker} | bn::epub::kBlockMarginLeft |
+                                     bn::epub::kBlockMarginRight | bn::epub::kBlockIndent | bn::epub::kBlockDirection);
+      item.marginLeft.px = 320;
+      item.marginRight.px = 320;
+      item.indent = Ems(static_cast<std::int16_t>(ems));
+      item.direction = fromRight ? 1 : 0;
+      item.marker = std::to_underlying(bn::epub::StyleMarker::kDecimal);
+      item.markerNumber = 7;
+      fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, item)}}});
+      fixture.Start();
+      fixture.Settle();
+      const std::string which = std::to_string(ems) + (fromRight ? " from the right" : " from the left");
+      const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+      ASSERT_NE(letter, nullptr) << which;
+      // The marks are the only glyphs outside the capital.
+      std::vector<int> marks;
+      for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+        if (placed.kind == BookViewer::Placed::Kind::kGlyph &&
+            (fromRight ? placed.x + placed.width > letter->x : placed.x < letter->x + letter->width) &&
+            placed.y < letter->y + letter->height) {
+          marks.push_back(placed.x);
+        }
+      }
+      const int side = fromRight ? letter->x + letter->width + 8 : letter->x - 8 - 20;
+      EXPECT_EQ(marks, (std::vector<int>{side, side + 10})) << which;
+    }
+  }
+}
+
 TEST(BookViewer, BeginsTheFirstLineBesideADropCapThatIsAWholeWordWithTheNextWord) {
   // A drop cap that is a whole word, as "I" or "A" is, has a space after
   // it. The setter leaves that space out of the first line, so the drawer

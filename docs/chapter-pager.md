@@ -137,7 +137,14 @@ A place in a chapter is a block and a count of characters into it, counted as th
     It knows the row has ended when a block's head records that the block is in no cell or in another row, so it reads nothing twice to find a row.
   - A table has as many columns as the furthest that any cell of its first row reaches, counting spans.
     A block after the first row records that number, so a page opened anywhere in a table needs nothing from the table's start.
-    For the first row itself, the pager reads the heads of the row's own blocks before laying it out, and it remembers the result for four tables.
+    The first row's own blocks do not record it.
+    For the first row, the pager therefore reads the heads of the row's own blocks before laying it out, and it remembers the result for four tables.
+    It stops reading once the row has more blocks than there are records for lines, because it lays out such a row in order however many columns the row has.
+    It reads no heads first if the chapter has no columns page for the table ([Segments](segment.md)), because then no cell that spans one column is past the first column.
+    It lays out such a first row as one column.
+    If it then comes to a cell that spans several columns, it reads the heads after all and lays out the row again.
+    It does the same if the row begins with a picture, because the next block stays with a picture that is wider than its cell.
+    So a page of a chapter that stands inside one cell costs about as many reads as the same page outside a table.
     The columns share the page's text width (`BlockMeasures::pageWidth`), less the setting's gap between each two columns, according to what their cells need.
     Nothing that a row's own cells say changes the widths, whichever cell the row begins with and whatever its text's size, so the columns stand in the same places in every row of the table that reads in the same direction.
     The pager places a cell further over than the last column in the last column.
@@ -235,7 +242,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   It provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
   The pager itself is about 2.3 KB on the device, including four tables' columns.
   With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
-- **Flash**: about 17.5 KB, as compiled for the device.
+- **Flash**: about 18 KB, as compiled for the device.
 - **What a page lays out but does not show** is bounded, however long a paragraph is.
   The pager lays out a block from its start and only as far as a page needs, and a block has 8,192 characters at the most (`epub::kSegmentMostBlockCharacters`), a limit that the segment reader enforces on every segment.
   When filling a page down, what it lays out and does not show is the text above the page's first line in that line's block, and the text laid out below its last line, in that line's block or, where the last line ends its block, in the next block.
@@ -243,7 +250,8 @@ A place in a chapter is a block and a count of characters into it, counted as th
   When filling a page up, or about a place, the pager finds the page first and then fills it down, which lays out the page's own lines twice and twice that amount besides (`kMostUnshown`).
   The pager also lays out lines kept together that move to the next page together, and a row of a table that it lays out in order after it has laid the row out side by side.
   Of a row that is higher than the page, it lays out side by side only as much as makes the row higher than the page, or gives it more lines than a page has records for, together with the rest of what the setter takes in the same call.
-  For a table's first row, it still reads through every block of the row first to count the row's columns, which reads the whole row but lays none of it out.
+  For a table's first row that may have several columns, it first reads the row's blocks to count the columns, which lays none of them out.
+  It reads at most one block more than there are records for lines.
   Laying out text on an X4 takes about 15 microseconds a character, as measured on the device, so a block's worth takes about an eighth of a second.
 - **A page has no more lines than there are records.**
   A page filled down ends where the records run out, as it would where the page was full, and the pager leaves lines that are kept together for the next page together.
@@ -332,6 +340,10 @@ Other tests check the pager on:
 - a cell that does not record where its row begins;
 - twenty rows walked down and up, with only the table's first row read through;
 - a page opened in each of those rows with nothing read through;
+- three hundred paragraphs in the one cell of a table, whose pages are those of the same paragraphs in no table, with nothing read through and hardly more reads;
+- a first row of more blocks than there are records for lines, read through no further than that and laid out in order from every direction;
+- the columns of tables whose cells past the first column all span several, reached from each cell of the first row;
+- a caption that stays with a plate where only such a cell, further on in the row, shows that the plate is wider than its own cell;
 - a row of sixty blocks started again in order with no lookup in the index;
 - and a row of two hundred blocks, reached going down, going up and at a place inside it, laid out side by side only until it is higher than the page.
 

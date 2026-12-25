@@ -1265,7 +1265,7 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
   if (sum) {
     std::printf(
         "%s %08x elements=%u lines=%u table_bytes=%zu nodes=%zu level_bytes=%zu left_out=%u too_deep=%u "
-        "too_many_classes=%u most_work=%llu%s\n",
+        "too_many_classes=%u too_many_tests=%u most_work=%llu%s\n",
         show == Show::kBlocks   ? "blocks"
         : show == Show::kStyles ? "styles"
                                 : "cascade",
@@ -1273,7 +1273,7 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
         static_cast<unsigned>(lines.Count()), table.Bytes(), table.Nodes(), cascade.LevelBytes(),
         static_cast<unsigned>(table.LeftOutForRoom() + table.LeftOutForNodes()),
         static_cast<unsigned>(cascade.TooDeep()), static_cast<unsigned>(cascade.TooManyClasses()),
-        static_cast<unsigned long long>(cascade.MostWork()),
+        static_cast<unsigned>(cascade.TooManyTests()), static_cast<unsigned long long>(cascade.MostWork()),
         show == Show::kBlocks   ? (blocker.Counts() + StylesLeftOut(blocks.Styles())).c_str()
         : show == Show::kStyles ? StylesLeftOut(stack).c_str()
                                 : "");
@@ -1581,7 +1581,7 @@ int Document(const std::string& path, bool sum, Show show, const std::string& do
   if (sum) {
     std::printf(
         "%s %08x elements=%u lines=%u sheets=%zu own_style=%u sheets_left_out=%u table_bytes=%zu nodes=%zu "
-        "level_bytes=%zu left_out=%u too_deep=%u too_many_classes=%u most_work=%llu%s\n",
+        "level_bytes=%zu left_out=%u too_deep=%u too_many_classes=%u too_many_tests=%u most_work=%llu%s\n",
         show == Show::kBlocks   ? "blocks"
         : show == Show::kStyles ? "styles"
                                 : "document",
@@ -1590,7 +1590,7 @@ int Document(const std::string& path, bool sum, Show show, const std::string& do
         static_cast<unsigned>(finder.LeftOutInAll()), finder.table.Bytes(), finder.table.Nodes(), cascade.LevelBytes(),
         static_cast<unsigned>(finder.table.LeftOutForRoom() + finder.table.LeftOutForNodes()),
         static_cast<unsigned>(cascade.TooDeep()), static_cast<unsigned>(cascade.TooManyClasses()),
-        static_cast<unsigned long long>(cascade.MostWork()),
+        static_cast<unsigned>(cascade.TooManyTests()), static_cast<unsigned long long>(cascade.MostWork()),
         show == Show::kBlocks   ? (blocker.Counts() + StylesLeftOut(blocks.Styles())).c_str()
         : show == Show::kStyles ? StylesLeftOut(stack).c_str()
                                 : "");

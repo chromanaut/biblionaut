@@ -59,7 +59,7 @@ The reader links no hardware layer, so its code reaches the hardware only throug
 The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
 So the reader names no check.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
-`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); and little-endian integers in buffers (`core/endian.h`).
+`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`); and little-endian integers in buffers (`core/endian.h`).
 
 ## The rules of the portable parts
 

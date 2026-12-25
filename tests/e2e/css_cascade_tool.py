@@ -211,7 +211,8 @@ def main() -> int:
                f"{elements} elements, {len(expected)} lines")
         figures = dict(item.split("=") for item in said[4:])
         expect(set(figures) == {"table_bytes", "nodes", "level_bytes", "left_out", "too_deep", "too_many_classes",
-                                "most_work"} and figures["left_out"] == "0" and figures["too_deep"] == "0",
+                                "too_many_tests", "most_work"} and figures["left_out"] == "0" and
+               figures["too_deep"] == "0" and figures["too_many_tests"] == "0",
                f"--sum: the figures are {figures}")
 
         # In an EPUB: the sheets and the document read out of the ZIP file.

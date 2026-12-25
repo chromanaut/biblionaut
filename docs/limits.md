@@ -45,7 +45,7 @@ The viewer shows a note in these cases only:
 The rest leave one of these traces:
 
 - **A line in the diagnostic stream**: a picture that is not shown and why, pictures past a page's eighth box, glyphs past a page's list, and a chapter too long to count its pages.
-- **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, and style rules that the chapter can use and that had no room.
+- **The count of things left out in the chapter's record** ([Importing a chapter](chapter-import.md)), which `bn-bundle import` prints as `left_out`: ids, pictures' sizes, tables, languages, elements nested too deeply, elements whose attributes take too much work to test, and style rules that the chapter can use and that had no room.
 - **Nothing in the viewer**: style sheets that had no room.
   `bn-css sheets --dropped` lists them.
 
@@ -146,10 +146,13 @@ So the size of a book's sheets has no limit of its own.
 | A declaration | 512 bytes | It is dropped | `CssReader::kMaxDeclaration` |
 | A selector | 8 parts, 12 classes, 8 attribute tests | It is dropped | `CssReader::kMaxCompounds` and the two after it |
 | Classes of one element | 16 | The later ones match no rule | `CssCascade::kMaxClasses` |
+| Work of testing one element's attributes | 1,000,000 bytes read or compared | The later tests do not pass | `CssCascade::kMostTestWork` |
 
 - **The table of rules** holds about 470 rules in 24 KB, where each rule has one selector, a class of its own, and six declarations once its shorthands are expanded (measured on the desktop).
-  The largest table in `corpus/` is 4,933 bytes, but nearly all of those books are in the public domain, and a publisher's style sheet can be much larger.
+  The largest table in `corpus/` is 4,939 bytes, but nearly all of those books are in the public domain, and a publisher's style sheet can be much larger.
   Such a sheet is often a template, of which each chapter uses a few dozen rules.
+- **An element whose attributes take too much work to test** keeps all its text, and may look different from what the book's sheets say: a rule that tests an attribute may not apply to it, or to the elements inside it and after it.
+  Only a book made to be slow has such an element: no element in `corpus/` needs a thousandth of that work.
 - **A book whose rules do not fit takes longer to import**, because the importer reads each chapter twice and its sheets again for each chapter.
 - **The viewer also limits what a book's styles may do**: a margin to 15% of the page's width on each side, the space between blocks to a quarter of its height, and others ([The face setting](face-setting.md#a-books-spacing-on-a-small-page)).
   Those limits are choices about small pages, not room that runs out.

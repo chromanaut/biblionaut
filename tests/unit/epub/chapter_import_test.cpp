@@ -291,6 +291,7 @@ struct ImportFixture {
     readingSteps = 0;
     mostPages = 0;
     mostRead = 0;
+    mostWork = 0;
     const std::size_t writesBefore = storage.written.size();
     ImportStatus status =
         importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures, sizer, chapters);
@@ -308,6 +309,9 @@ struct ImportFixture {
       // A step opens a file or reads, never both.
       EXPECT_TRUE(book.opens - opens == 0 || book.bytesRead == read) << "step " << steps;
       EXPECT_LE(book.opens - opens, 1U) << "step " << steps;
+      mostWork = std::max(mostWork, importer.CascadeWorkOfStep());
+      EXPECT_LT(importer.CascadeWorkOfStep(), ChapterImporter::kCascadeWorkPerStep + importer.MostCascadeWork())
+          << "step " << steps;
     }
     status = importer.Status();
     chapter = importer.Chapter();
@@ -471,6 +475,7 @@ struct ImportFixture {
   std::size_t readingSteps = 0;  // Steps that read from the book.
   std::size_t mostPages = 0;
   std::size_t mostRead = 0;
+  std::uint64_t mostWork = 0;    // The most work of the cascade in one step.
   std::size_t importWrites = 0;  // How many writes the import made before the commit.
 };
 
@@ -2913,6 +2918,122 @@ TEST(ChapterImport, LimitsTheTagsInEachStepAndResumesThePieceAtTheNextStep) {
   EXPECT_GE(f.steps, 2'000U / (ChapterImporter::kMostTagsPerStep + 1));
   EXPECT_LE(f.readingSteps, (page.size() / XmlParser::kChunkBytes) + 4);
   EXPECT_EQ(f.Texts(), Strings(1'000, "a"));
+}
+
+// A page whose document type gives every `p` three long attributes, `a:t`, `b:t`
+// and `c:t`: only the last ends as LongSearches() asks.
+std::string PageOfLongAttributes(std::string_view body) {
+  const std::string as(900, 'a');
+  std::string page = "<!DOCTYPE html [<!ATTLIST p a:t CDATA '";
+  page += as + "' b:t CDATA '";
+  page += as + "' c:t CDATA '";
+  page += as + "b'>]><html><head><title>A title</title><link rel='stylesheet' href='book.css'/></head><body>";
+  page += body;
+  page += "</body></html>";
+  return page;
+}
+
+// Rules that each look for 100 a's and this ending eight times in every
+// attribute named `t`, with any prefix.
+std::string LongSearches(int rules, std::string_view ending, std::string_view declarations) {
+  std::string sheet;
+  for (int rule = 0; rule < rules; ++rule) {
+    for (int test = 0; test < 8; ++test) {
+      sheet += "[*|t*=";
+      sheet += std::string(100, 'a');
+      sheet += ending;
+      sheet += ']';
+    }
+    sheet += " { ";
+    sheet += declarations;
+    sheet += " }\n";
+  }
+  return sheet;
+}
+
+TEST(ChapterImport, EndsAStepOnceTheCascadeHasDoneTheWorkOfOne) {
+  // Paragraphs in one another, so that a step could begin sixteen, each of which
+  // is more work for the cascade than a step may do.
+  std::string body;
+  for (int i = 0; i < 24; ++i) {
+    body += "<div><p>a</p>";
+  }
+  for (int i = 0; i < 24; ++i) {
+    body += "</div>";
+  }
+  constexpr int kRules = 20;
+  ImportFixture f;
+  ASSERT_EQ(f.Import(PageOfLongAttributes(body), LongSearches(kRules, "b", "margin-top: 1em")), ImportStatus::kOk);
+  ASSERT_EQ(f.chapter.state, ChapterState::kWhole);
+  EXPECT_EQ(f.Texts(), Strings(24, "a"));
+  EXPECT_EQ(f.rules.LeftOutForRoom(), 0U);
+  EXPECT_GT(f.importer.MostCascadeWork(), ChapterImporter::kCascadeWorkPerStep);
+  EXPECT_EQ(f.importer.CascadeTooManyTests(), 0U);
+  EXPECT_EQ(f.chapter.leftOut, 0U);
+  // The bound that the header states: a step's budget, and the most that one of
+  // these elements can cost.
+  const std::size_t bytes = 1 + (3 * (3 + 901));
+  EXPECT_LT(f.mostWork, ChapterImporter::kCascadeWorkPerStep +
+                            bn::epub::CssCascade::MostWorkFor(f.rules.Names(), f.rules.Nodes(), f.rules.Selectors(), 3,
+                                                              bytes, ChapterImporter::kLevels));
+  // So each paragraph ends a step.
+  EXPECT_GE(f.steps, 24U);
+  EXPECT_LT(f.mostWork, f.importer.MostCascadeWork() * 2);
+}
+
+TEST(ChapterImport, CountsTheElementsWhoseAttributesItsRulesTestTooMuch) {
+  // Two paragraphs whose attributes the rules search for more work than the
+  // cascade may do for one element. The rule for all paragraphs still applies.
+  ImportFixture f;
+  ASSERT_EQ(f.Import(PageOfLongAttributes("<p>One</p><div>Two</div><p>Three</p>"),
+                     "p { text-indent: 1em } " + LongSearches(200, "b", "margin-top: 1em")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  EXPECT_EQ(f.Texts(), Strings({"One", "Two", "Three"}));
+  EXPECT_EQ(f.rules.LeftOutForRoom(), 0U);
+  EXPECT_EQ(f.importer.CascadeTooManyTests(), 2U);
+  EXPECT_EQ(f.chapter.leftOut, 2U);
+  EXPECT_EQ(f.blocks.at(0).style.indent.em, 64);
+  EXPECT_EQ(f.blocks.at(1).style.indent.em, 0);
+  EXPECT_EQ(f.blocks.at(2).style.indent.em, 64);
+  // Ten times the rules of the test above, and less than twice the work for
+  // one element: a step's work has a limit that no book's rules change.
+  EXPECT_LT(f.mostWork, ChapterImporter::kCascadeWorkPerStep + (bn::epub::CssCascade::kMostTestWork * 11 / 10));
+
+  // The next chapter does not count them again.
+  ASSERT_EQ(f.Import(Page("<p>One</p>")), ImportStatus::kOk);
+  EXPECT_EQ(f.importer.CascadeTooManyTests(), 0U);
+  EXPECT_EQ(f.chapter.leftOut, 0U);
+}
+
+TEST(ChapterImport, ImportsTheSameChapterWhereTheCascadesWorkEndsItsSteps) {
+  // Blocks, links, held first letters, a list that the importer reads the
+  // document twice to number, and white space that crosses elements, around
+  // paragraphs that cost the cascade a step's work each. The same rules follow
+  // searches that find nothing, and searches with nothing to search for.
+  std::string body;
+  for (int i = 0; i < 6; ++i) {
+    body +=
+        "<p class='f' id='one'>Text,  <b> and <i>more</i> </b> of <a href='#one'>it</a>.<br/></p><p/>"
+        "<ol reversed='reversed'><li><p>One</p></li><li/><li><p>Two <q>of</q></p></li></ol>"
+        "<p><span class='d'>T</span>he end.</p><hr/><table><tr><td><p>In a cell</p></td></tr></table>";
+  }
+  const std::string document = PageOfLongAttributes(body);
+  const std::string sheet =
+      ".f::first-letter { float: left; font-size: 3em } .d { float: left } p { text-indent: 1em }";
+  ImportFixture plain;
+  ASSERT_EQ(plain.Import(document, sheet), ImportStatus::kOk);
+  ASSERT_EQ(plain.chapter.state, ChapterState::kWhole);
+  ASSERT_TRUE(plain.importer.ReadAgain());
+  EXPECT_LT(plain.mostWork, ChapterImporter::kCascadeWorkPerStep);
+  ImportFixture slow;
+  ASSERT_EQ(slow.Import(document, LongSearches(40, "c", "margin-top: 1em") + sheet), ImportStatus::kOk);
+  EXPECT_GT(slow.mostWork, ChapterImporter::kCascadeWorkPerStep);
+  // Each of the 36 paragraphs ends a step, on both passes.
+  EXPECT_GT(slow.steps, plain.steps + 36);
+  EXPECT_EQ(slow.Texts(), plain.Texts());
+  EXPECT_EQ(slow.chapter.segmentBytes, plain.chapter.segmentBytes);
+  EXPECT_TRUE(slow.storage.Contents(kBundle) == plain.storage.Contents(kBundle));
 }
 
 // ---- A paragraph longer than a block may be ----

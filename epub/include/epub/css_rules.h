@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -8,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/text_search.h"
 #include "epub/css.h"
 #include "epub/xml.h"
 
@@ -177,8 +179,9 @@ class CssRules final : public CssHandler {
   std::string_view NameAt(std::uint16_t name) const noexcept;
   // Returns the name's place, or 0 if the table does not have it. With
   // `lowered`, it treats uppercase letters in `text` as the lowercase
-  // letters that the table stores.
-  std::uint16_t Find(std::string_view text, bool lowered, std::size_t& index, std::uint32_t* probes) const noexcept;
+  // letters that the table stores. Adds to `work` each name that it looks at,
+  // and each byte of `text` that it compares with one.
+  std::uint16_t Find(std::string_view text, bool lowered, std::size_t& index, std::uint64_t& work) const noexcept;
   // Returns the name's place, adding it if it is new; 0 if there is no room.
   std::uint16_t Intern(std::string_view text) noexcept;
 
@@ -256,28 +259,51 @@ class CssCascade final {
   // ignores any written after those. One element in 520 books had 10.
   static constexpr std::size_t kMaxClasses = 16;
 
+  // The work that testing the attributes of one element may do, counted as
+  // Work() counts it. Once the tests have done this much, no further test of an
+  // attribute passes for that element, in a node or in a selector, and
+  // TooManyTests() counts the element. Everything that tests no attribute still
+  // applies. The selectors' tests come first, so which of them the cascade makes
+  // depends only on the element, the table and the sheets that the document
+  // receives. No element of the books in `corpus/` needs a thousandth of this,
+  // and an ESP32-C3 at 160 MHz does it in less than half a second (calculated).
+  static constexpr std::uint64_t kMostTestWork = 1000000;
+
   // The most work that one Open() can do, counted as Work() counts it: in
   // a table of `names` names, `nodes` nodes and `selectors` selectors, for
   // an element with `attributes` attributes, inside `open` open elements.
+  // `bytes` is the length of the element's name and of its attributes' names
+  // and values together. Each thing that Open() looks at counts one, and so
+  // does each byte that it compares or searches, and each byte of an attribute
+  // that a test reads to find where its name or its value ends.
   //
   // Open() looks up the element's name, its id and each of its classes
-  // among the table's names, halving the range at each probe. Then it
+  // among the table's names, halving the range at each probe. A probe
+  // compares each byte of what it looks up at most once. Then Open()
   // tests every node on the element, and every selector that could style
   // it. Each makes at most 8 tests of the element's attributes, a selector
   // looks at each open element once for each of its parts, and a selector
-  // that matches the element sets each property at most once.
+  // that matches the element sets each property at most once. A test reads
+  // each byte of the attributes once, and compares it at most
+  // core::kMostComparedPerByte times, however long the value is that the
+  // selector asks for. All the tests together do less work than kMostTestWork
+  // before the last of them begins.
   //
   // The count leaves out the parsing of the element's own `style`
-  // attribute, whose time is proportional to the attribute's length.
+  // attribute, whose time is proportional to the attribute's length. It also
+  // leaves out looking for the colon in an attribute's name, which reads each
+  // of the name's bytes at most once a test.
   static constexpr std::uint64_t MostWorkFor(std::size_t names, std::size_t nodes, std::size_t selectors,
-                                             std::size_t attributes, std::size_t open) noexcept {
+                                             std::size_t attributes, std::size_t bytes, std::size_t open) noexcept {
     std::uint64_t looks = 1;
     for (std::size_t left = names; left > 0; left /= 2) {
       ++looks;
     }
-    const std::uint64_t asked = 1 + (CssReader::kMaxAttributes * static_cast<std::uint64_t>(attributes));
-    return ((kMaxClasses + 2) * looks) + (nodes * asked) +
-           (selectors * (asked + (CssReader::kMaxCompounds * static_cast<std::uint64_t>(open)) + kCssProperties));
+    const std::uint64_t test = attributes + ((1 + core::kMostComparedPerByte) * static_cast<std::uint64_t>(bytes));
+    const std::uint64_t tests = std::min<std::uint64_t>(
+        static_cast<std::uint64_t>(nodes + selectors) * CssReader::kMaxAttributes * test, kMostTestWork + test);
+    return (looks * (kMaxClasses + 2 + static_cast<std::uint64_t>(bytes))) + tests + nodes +
+           (selectors * (1 + (CssReader::kMaxCompounds * static_cast<std::uint64_t>(open)) + kCssProperties));
   }
 
   // `memory` holds what the cascade keeps of the open elements. It must
@@ -315,6 +341,9 @@ class CssCascade final {
   std::uint32_t TooDeep() const noexcept { return tooDeep_; }
   // How many elements of this document had more classes than kMaxClasses.
   std::uint32_t TooManyClasses() const noexcept { return tooManyClasses_; }
+  // How many elements of this document had tests of attributes left that
+  // kMostTestWork did not allow.
+  std::uint32_t TooManyTests() const noexcept { return tooManyTests_; }
 
   // The work the last Open() did, and the most any has done for this
   // document: never more than MostWorkFor() returns.
@@ -365,6 +394,9 @@ class CssCascade final {
   std::size_t depth_ = 0;
   std::uint32_t tooDeep_ = 0;
   std::uint32_t tooManyClasses_ = 0;
+  std::uint32_t tooManyTests_ = 0;
+  bool testsLeftOut_ = false;   // For the element that is opening.
+  std::uint64_t testWork_ = 0;  // The work of its tests of attributes, which Open() then adds to `work_`.
   std::uint64_t work_ = 0;
   std::uint64_t mostWork_ = 0;
 };

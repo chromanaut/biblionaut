@@ -700,6 +700,27 @@ def make() -> None:
     seed("more-classes-than-are-looked-at", 0, b".c0 { float: left } .c15 { width: 1px } .late { height: 1px }",
          b"<p|class|" + b" ".join(b"c%d" % n for n in range(16)) + b" late\n>\n<p|class|late c0 c0\n")
     seed("what-is-asked-and-is-not-so", 0, RULES_SHEET, RULES_ASKING_SHEET, RULES_DOCUMENT)
+    # Long values that match what a rule asks for as far as the last byte,
+    # wherever the search starts, and attributes whose names differ only in
+    # their prefixes.
+    asked = b"a" * 111 + b"b"
+    long = b"a" * 900
+    seed("long-values-that-nearly-hold-what-is-asked", 0,
+         b"".join(test * 8 + b" { float: left }\n" for test in (b"[*|t*=%s i]" % asked, b"[*|t*=%s]" % asked)),
+         b"<p|t|%sc|u:t|%sc|v:t|%sb\n" % (long, long, long))
+    seed("long-words-that-nearly-are-what-is-asked", 0,
+         b"".join(b"[*|t%s=%s i] { margin: 1px }\n" % (test, asked) for test in (b"", b"~", b"|", b"^", b"$", b"*")),
+         b"<p|t|%s|u:t|%s-c\n>\n<p|t|%s\n" % (b" ".join([b"a" * 111 + b"c"] * 8), asked, b" ".join([b"a" * 60] * 14)))
+    # More tests of an element's attributes than the cascade makes: rules for
+    # the element itself, and for elements in it and after it, each with short
+    # values to search the long attributes for, and rules that test none.
+    searches = b"[*|t*=aab]" * 7
+    few = b"[*|t]{float:left}p{width:1px}[*|t] q{height:1px}p q{float:right}p+i{width:2px}\n"
+    many = b"<p|t|%s|u:t|%sb\n<q\n>\n>\n<i|t|aab\n>\n" % (b"a" * 2200, b"a" * 2200)
+    seed("more-tests-of-an-element-than-are-made", 0,
+         few + b"".join(searches + b"[t^=%s]{margin-top:1px}\n" % (b"a" * (n + 1)) for n in range(32)), many)
+    seed("more-tests-of-what-an-element-is-to-others-than-are-made", 0,
+         few + b"".join(searches + b"[t^=%s] q{margin-top:1px}\n" % (b"a" * (n + 1)) for n in range(32)), many)
     # Items nested directly in items, more deeply than a block keeps the
     # markers of, and from right to left; empty items, one of them a rule's
     # and one whose marker is none; and places where a line may end, and the

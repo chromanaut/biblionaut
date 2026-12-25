@@ -438,6 +438,17 @@ Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Pet
   `Divider` is our own code.
 - **Shipped in firmware**: Yes (as that method).
 
+### Crochemore and Perrin's two-way string matching
+
+Crochemore and Perrin's two-way string matching (Maxime Crochemore and Dominique Perrin, *Two-way string-matching*, Journal of the ACM 38(3), 1991).
+
+- **Used for**: How `core/text_search.h` finds one text in another: it cuts the text that it looks for in two at a place found once, and compares one piece forward and the other backward, so its time is proportional to the length of the text that it searches.
+- **License**: A published method.
+  No code was taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  `ContainsText()` is our own code.
+- **Shipped in firmware**: Yes (as that method).
+
 ### The JPEG standard
 
 The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of continuous-tone still images*, 1992).

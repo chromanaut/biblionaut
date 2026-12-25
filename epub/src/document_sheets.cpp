@@ -151,6 +151,7 @@ void DocumentSheets::Begin(std::string_view path) noexcept {
   linked_ = 0;
   linkAt_ = 0;
   listed_ = 0;
+  nearest_.fill(kNone);
   depth_ = 0;
   pending_ = kNone;
   reading_ = kNone;
@@ -404,52 +405,111 @@ void DocumentSheets::StepHead() noexcept {
 void DocumentSheets::StepWalk() noexcept {
   if (pending_ != kNone) {
     // A sheet to enter: read it first, if it has not been read.
-    const Sheet& sheet = sheets_[pending_];
-    if (sheet.known == Known::kUnread) {
+    if (sheets_[pending_].known == Known::kUnread) {
       OpenSheet(pending_);
-    } else if (sheet.known == Known::kRead) {
-      way_[depth_++] = {.sheet = pending_, .next = 0};
-      pending_ = kNone;
-    } else {
-      // Missing, or no file of the book at all.
-      Leave(pendingIsImport_ ? SheetLeftOut::kImportNotInBook : SheetLeftOut::kLinkNotInBook, NameOf(sheet));
-      pending_ = kNone;
+      return;
     }
+    if (depth_ == 0 && NotInBook(pending_)) {
+      Leave(SheetLeftOut::kLinkNotInBook, NameOf(sheets_[pending_]));
+    }
+    static_cast<void>(Enter(pending_, nearest_));
+    pending_ = kNone;
     return;
   }
   if (depth_ == 0) {
-    // The next link; or, after the last, the document's own rules.
+    // The next link; or, after the last, the list, and then the document's own
+    // rules.
     if (linkAt_ == linked_) {
+      ListSheets();
       styleAt_ = 0;
       phase_ = Phase::kOwnStyle;
       return;
     }
     pending_ = links_[linkAt_++];
-    pendingIsImport_ = false;
     return;
   }
   Level& level = way_[depth_ - 1];
   const Sheet& sheet = sheets_[level.sheet];
-  if (level.next == sheet.imports) {
-    // Its imports are listed: now list the sheet itself.
-    List(sheet.number);
+  if (level.next == sheet.imports || depth_ > kMaxDepth) {
     --depth_;
     return;
   }
-  const std::uint8_t target = imports_[sheet.firstImport + level.next];
+  pending_ = imports_[sheet.firstImport + level.next];
   ++level.next;
-  if (depth_ > kMaxDepth) {
-    Leave(SheetLeftOut::kImportTooDeep, NameOf(sheets_[target]));
-    return;
+}
+
+bool DocumentSheets::Enter(std::uint8_t index, std::span<std::uint8_t, kMaxSheets> entered) noexcept {
+  // A sheet that the book does not have, or one for which the table had no
+  // room, has no imports. From a sheet that was entered through as few imports
+  // as now, the walk has reached everything that it could reach again.
+  if (sheets_[index].known != Known::kRead || entered[index] <= depth_) {
+    return false;
   }
-  for (std::size_t i = 0; i < depth_; ++i) {
-    if (way_[i].sheet == target) {
-      Leave(SheetLeftOut::kImportLoop, NameOf(sheets_[target]));
-      return;
+  const bool first = entered[index] == kNone;
+  entered[index] = static_cast<std::uint8_t>(depth_);
+  way_[depth_++] = {.sheet = index, .next = 0};
+  return first;
+}
+
+void DocumentSheets::ListSheets() noexcept {
+  // A sheet's place is where it is named last, and it comes after the sheets
+  // that it imports. So the walk goes from the last link to the first, and from
+  // each sheet's last import to its first, and lists a sheet when it first
+  // enters it. The list comes out from its end to its start.
+  std::array<std::uint8_t, kMaxSheets> entered{};
+  entered.fill(kNone);
+  // What each import is left out as; kNone for one that is not.
+  std::array<std::uint8_t, kMaxImports> left{};
+  left.fill(kNone);
+  const auto enter = [this, &entered](std::uint8_t index) {
+    if (Enter(index, entered)) {
+      list_[listed_++] = sheets_[index].number;
+    }
+  };
+  for (std::size_t link = linked_; link > 0; --link) {
+    enter(links_[link - 1]);
+    while (depth_ > 0) {
+      Level& level = way_[depth_ - 1];
+      const Sheet& sheet = sheets_[level.sheet];
+      if (level.next == sheet.imports) {
+        --depth_;
+        continue;
+      }
+      ++level.next;
+      const std::size_t at = std::size_t{sheet.firstImport} + sheet.imports - level.next;
+      const std::uint8_t target = imports_[at];
+      std::uint8_t what = kNone;
+      if (depth_ > kMaxDepth) {
+        what = std::to_underlying(SheetLeftOut::kImportTooDeep);
+      } else if (OnTheWay(target)) {
+        what = std::to_underlying(SheetLeftOut::kImportLoop);
+      } else if (NotInBook(target)) {
+        what = std::to_underlying(SheetLeftOut::kImportNotInBook);
+      }
+      // Each time the walk enters a sheet again, fewer imports lead to it. So the
+      // last time, along the shortest chain, decides.
+      left[at] = what;
+      if (what == kNone) {
+        enter(target);
+      }
     }
   }
-  pending_ = target;
-  pendingIsImport_ = true;
+  std::reverse(list_.begin(), list_.begin() + static_cast<std::ptrdiff_t>(listed_));
+  // In the order in which the sheets name them.
+  for (std::size_t at = 0; at < imported_; ++at) {
+    if (left[at] != kNone) {
+      Leave(static_cast<SheetLeftOut>(left[at]), NameOf(sheets_[imports_[at]]));
+    }
+  }
+}
+
+bool DocumentSheets::NotInBook(std::uint8_t index) const noexcept {
+  return sheets_[index].known == Known::kMissing || sheets_[index].known == Known::kNowhere;
+}
+
+bool DocumentSheets::OnTheWay(std::uint8_t index) const noexcept {
+  return std::any_of(way_.begin(), way_.begin() + static_cast<std::ptrdiff_t>(depth_),
+                     [index](const Level& level) { return level.sheet == index; });
 }
 
 void DocumentSheets::OpenSheet(std::uint8_t index) noexcept {
@@ -533,7 +593,9 @@ void DocumentSheets::StepOwnStyle() noexcept {
   if (ownStyleBegun_) {
     rules_.EndSheet();
     ownStyleBegun_ = false;
-    List(ownStyleNumber_);
+    // There is room: the list holds no sheet twice, and the table has no more
+    // sheets than the list has places.
+    list_[listed_++] = ownStyleNumber_;
     ownStyle_ = true;
   }
   Finish();
@@ -641,19 +703,6 @@ std::uint8_t DocumentSheets::Know(std::string_view name, Known as) noexcept {
 
 std::string_view DocumentSheets::NameOf(const Sheet& sheet) const noexcept {
   return {names_.data() + sheet.nameAt, sheet.nameLength};
-}
-
-void DocumentSheets::List(std::uint8_t number) noexcept {
-  // If it was named before, it counts only where it is named last.
-  const std::span<std::uint8_t> listed(list_.data(), listed_);
-  const auto was = std::find(listed.begin(), listed.end(), number);
-  if (was != listed.end()) {
-    std::copy(was + 1, listed.end(), was);
-    --listed_;
-  }
-  if (listed_ < list_.size()) {
-    list_[listed_++] = number;
-  }
 }
 
 void DocumentSheets::Leave(SheetLeftOut what, std::string_view text) noexcept {

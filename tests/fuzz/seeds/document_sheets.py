@@ -77,6 +77,21 @@ def make() -> None:
         **{f"s{i}.css": f"@import 's{i + 1}.css'; " + rule for i in range(5)},
         "ring.css": "@import 'ring.css'; @import url(s5.css); @import 'print.css' print; @import 'http://x.org/y.css'; " + rule,
     })
+    # Half a million chains of imports lead to the last sheet.
+    seed("sheets-that-import-the-next-many-times", {
+        "page.xhtml": sheets_page(sheets_link("s0.css") * 8),
+        **{f"s{i}.css": f"@import 's{i + 1}.css';" * 16 for i in range(4)},
+        "s4.css": "@import 'gone.css'; " + rule,
+    })
+    # Two sheets that import each other, both linked; and one that a first link
+    # leads to through four imports, and a second through one.
+    seed("sheets-that-more-than-one-chain-leads-to", {
+        "ring.xhtml": sheets_page(sheets_link("s0.css") + sheets_link("s1.css")),
+        "near.xhtml": sheets_page(sheets_link("s1.css") + sheets_link("s4.css")),
+        "s0.css": "@import 's1.css'; " + rule, "s1.css": "@import 's0.css'; @import 's2.css'; " + rule,
+        "s2.css": "@import 's3.css'; " + rule, "s3.css": "@import 's4.css'; " + rule,
+        "s4.css": "@import 's5.css'; @import 'gone.css'; " + rule, "s5.css": rule,
+    })
     seed("a-sheet-named-twice", {
         "links.xhtml": sheets_page(sheets_link("a.css") + sheets_link("b.css") + sheets_link("a.css")),
         "imports.xhtml": sheets_page(sheets_link("c.css") + sheets_link("d.css")),

@@ -693,6 +693,79 @@ TEST(XmlParser, ReportsTheEndOfAnEmptyElementTagWithItsStart) {
   EXPECT_EQ(one.reads, (std::vector<int>{1, 0, 0, 0, 0, 0, 1}));
 }
 
+// Asks the parser for a pause after each tag of the elements with these names,
+// at their starts, their ends or both.
+class Pauser final : public bn::epub::XmlHandler {
+ public:
+  Pauser(XmlParser& parser, std::string_view atStarts, std::string_view atEnds)
+      : parser_(parser), atStarts_(atStarts), atEnds_(atEnds) {}
+  void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
+    counter.OnStartElement(name, attributes);
+    if (atStarts_.find(name) != std::string_view::npos) {
+      parser_.PauseAfterTag();
+    }
+  }
+  void OnEndElement(std::string_view name) noexcept override {
+    counter.OnEndElement(name);
+    if (atEnds_.find(name) != std::string_view::npos) {
+      parser_.PauseAfterTag();
+    }
+  }
+  void OnText(std::string_view piece) noexcept override { counter.OnText(piece); }
+  void OnEntity(std::string_view name) noexcept override { counter.OnEntity(name); }
+
+  TagCounter counter;
+
+ private:
+  XmlParser& parser_;
+  std::string_view atStarts_;
+  std::string_view atEnds_;
+};
+
+TEST(XmlParser, EndsAStepAfterATagWhereItsHandlerAsksForAPause) {
+  const std::string_view document = "<a>one<b>two</b><c/><d>three</d>four</a>";
+  XmlFixture f;
+  const Stepped whole = StepThrough(f.parser, document, XmlParser::kChunkBytes, XmlParser::kAllTags);
+  ASSERT_EQ(whole.status, XmlStatus::kOk);
+  struct Case {
+    std::string_view atStarts;
+    std::string_view atEnds;
+    std::size_t limit;
+    std::vector<std::size_t> tags;  // In each step; the last reads the document's end.
+  };
+  const std::array<Case, 7> cases = {{
+      {.atStarts = "", .atEnds = "", .limit = XmlParser::kAllTags, .tags = {8, 0}},
+      {.atStarts = "b", .atEnds = "", .limit = XmlParser::kAllTags, .tags = {2, 6, 0}},
+      {.atStarts = "", .atEnds = "b", .limit = XmlParser::kAllTags, .tags = {3, 5, 0}},
+      // The parser reports the end of an empty element with its start, and
+      // pauses once, however often the handler asks.
+      {.atStarts = "c", .atEnds = "", .limit = XmlParser::kAllTags, .tags = {5, 3, 0}},
+      {.atStarts = "c", .atEnds = "c", .limit = XmlParser::kAllTags, .tags = {5, 3, 0}},
+      // The count of tags begins again with each step, whatever ended the last.
+      {.atStarts = "b", .atEnds = "", .limit = 3, .tags = {2, 3, 3, 0, 0}},
+      // At the limit itself.
+      {.atStarts = "abd", .atEnds = "abd", .limit = 1, .tags = {1, 1, 1, 2, 1, 1, 1, 0, 0}},
+  }};
+  for (const Case& it : cases) {
+    PiecewiseSource source(document, XmlParser::kChunkBytes);
+    Pauser pauser(f.parser, it.atStarts, it.atEnds);
+    ASSERT_EQ(f.parser.Begin(source, pauser, it.limit), XmlStatus::kOk);
+    std::vector<std::size_t> tags;
+    for (bool more = true; more;) {
+      f.parser.PauseAfterTag();  // Between steps, this does nothing.
+      const std::size_t before = pauser.counter.tags;
+      more = f.parser.Step();
+      tags.push_back(pauser.counter.tags - before);
+    }
+    EXPECT_EQ(tags, it.tags) << it.atStarts << "/" << it.atEnds << "/" << it.limit;
+    EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
+    EXPECT_TRUE(f.parser.Finished());
+    EXPECT_EQ(f.parser.ByteOffset(), document.size());
+    EXPECT_EQ(pauser.counter.recorder.Events(), whole.events);
+    EXPECT_EQ(pauser.counter.recorder.pieces, whole.pieces);
+  }
+}
+
 TEST(XmlParser, ReportsTheSameErrorForADocumentThatIsNotXmlAtAnyTagLimit) {
   std::string document = "<a>";
   for (int i = 0; i < 300; ++i) {

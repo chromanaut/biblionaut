@@ -207,26 +207,40 @@ class Book:
                 followed.append(self.known(path))
 
         listed: list[bytes] = []
+        nearest: dict[bytes, tuple[bytes, ...]] = {}  # The last of the shortest chains to each sheet, itself included.
 
-        def give(sheet: bytes | None, is_import: bool, within: tuple[bytes, ...]) -> None:
-            if is_import and len(within) > MAX_DEPTH:
-                left["import too deep"] += 1
-                return
-            if is_import and sheet is not None and sheet in within:
-                left["circular import"] += 1
-                return
+        def why_not(sheet: bytes | None, chain: tuple[bytes, ...]) -> str | None:
+            """Why the list leaves out an import of the last sheet of a chain; None if it does not."""
+            if len(chain) > MAX_DEPTH:
+                return "import too deep"
+            if sheet is not None and sheet in chain:
+                return "circular import"
             if sheet is None or folded(sheet) not in self.files:
-                left["import of a file not in the book" if is_import else "link to a file not in the book"] += 1
-                return
+                return "import of a file not in the book"
+            return None
+
+        def give(sheet: bytes, within: tuple[bytes, ...]) -> None:
+            chain = within + (sheet,)
+            if sheet not in nearest or len(chain) <= len(nearest[sheet]):
+                nearest[sheet] = chain
             for imported in self.imports_from(sheet):
-                give(imported, True, within + (sheet,))
+                if imported is not None and why_not(imported, chain) is None:
+                    give(imported, chain)
             # A sheet named earlier counts where it is named last.
             if sheet in listed:
                 listed.remove(sheet)
             listed.append(sheet)
 
         for path in followed:
-            give(path, False, ())
+            if folded(path) in self.files:
+                give(path, ())
+            else:
+                left["link to a file not in the book"] += 1
+        # An import counts once, however many chains lead to the sheet that names it.
+        for sheet, chain in nearest.items():
+            for why in (why_not(imported, chain) for imported in self.imports_from(sheet)):
+                if why is not None:
+                    left[why] += 1
 
         own: list[bytes] = []
         used = 0

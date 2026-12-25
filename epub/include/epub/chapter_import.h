@@ -349,6 +349,14 @@ inline constexpr std::uint16_t kImportVersion = 15;
 // such as <br/>. Without the limit, one piece could start a few hundred
 // elements in a single step.
 //
+// An element of a book made to be slow can cost the cascade a thousand times
+// what one of a real book does: hundreds of rules can each search long
+// attributes, which the document type can declare for every element at once. So
+// a step also ends after the tag with which the cascade's work in the step, as
+// CssCascade::Work() counts it, reaches kCascadeWorkPerStep. The work of a step
+// is therefore less than kCascadeWorkPerStep and the CssCascade::MostWorkFor()
+// of one element, most of which CssCascade::kMostTestWork limits.
+//
 // Used by one task.
 class ChapterImporter final : private XmlHandler {
  public:
@@ -371,6 +379,9 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   static constexpr std::size_t kMostPagesPerStep = 12;
   static constexpr std::size_t kMostTagsPerStep = 16;
+  // Forty times the most work that a step does for any book in corpus/, so that
+  // it ends no step of an ordinary book.
+  static constexpr std::uint64_t kCascadeWorkPerStep = 100000;
   // How near the most characters a block may have (kSegmentMostBlockCharacters)
   // a paragraph is carried on in another block: after a line end or a
   // sentence's end from this many short of it, which in prose is a few
@@ -450,6 +461,13 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t PicturesSized() const noexcept { return picturesSized_; }
   // Elements the cascade could not keep because they were nested too deeply.
   std::uint32_t CascadeTooDeep() const noexcept { return cascade_.TooDeep(); }
+  // Elements with more tests of their attributes than CssCascade::kMostTestWork
+  // allows.
+  std::uint32_t CascadeTooManyTests() const noexcept { return cascade_.TooManyTests(); }
+  // The work of the cascade in the last step, and the most for one element since
+  // the importer opened the document, as CssCascade::Work() counts it.
+  std::uint64_t CascadeWorkOfStep() const noexcept { return stepWork_; }
+  std::uint64_t MostCascadeWork() const noexcept { return cascade_.MostWork(); }
   // Links written, counting each link once for each time the importer began it;
   // and of those, the note references and the links out of the book.
   std::uint32_t LinksWritten() const noexcept { return hand_.links; }
@@ -793,7 +811,8 @@ class ChapterImporter final : private XmlHandler {
   bool namesFailed_ = false;  // If the source failed then, namesEnd_ records where.
   std::uint32_t namesEnd_ = 0;
   std::uint32_t rulesLeftOut_ = 0;
-  bool readAgain_ = false;  // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
+  std::uint64_t stepWork_ = 0;  // The cascade's work since the current step began.
+  bool readAgain_ = false;      // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;
   ChapterState state_ = ChapterState::kWhole;

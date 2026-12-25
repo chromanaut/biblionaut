@@ -74,6 +74,7 @@ It then finds the document's sheets again, and the table receives only the rules
 
 - **The chapter is the one that a table with room for every rule gives**, byte for byte, because a rule left out this way matches nothing in the document.
   So the order in which a caller imports the chapters makes no difference either.
+  The exception is a chapter with an element that has more tests of its attributes than the cascade makes, because the other rules in the table decide which tests it makes ([The rules table and the cascade](css-cascade.md)).
 - **A chapter that can use more rules than fit** loses the last of them, and counts them among what was left out of it (`RulesLeftOut()`).
 - **Each later chapter of the book** begins with its names, since the table has no room for the book's rules whichever chapter asks.
 - **It takes no more memory.**
@@ -380,6 +381,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 - white space before a `pre`'s first text that there was no room to hold;
 - a link's place name that is too long to keep;
 - what the `StyleStack` and the cascade dropped for being nested too deeply or for being one language too many ([Computed element styles](element-styles.md));
+- an element with more tests of its attributes than the cascade makes ([The rules table and the cascade](css-cascade.md));
 - a drawing with text, a line end or a rule in it, or with no picture ([A document's blocks](document-blocks.md));
 - a style rule that the chapter can use and that the table had no room for (above).
 
@@ -420,7 +422,14 @@ The importer therefore limits each step to 16 tags (`kMostTagsPerStep`), countin
 A step reports one tag more than the limit when it pauses at an empty-element tag such as `<br/>`.
 With the limit, a step that reads a piece takes at most about 35 ms on an X4: 4 ms for the piece, and 17 elements that each start a block.
 Without it, one piece could start 342 elements in a single step, which would take about 0.6 s (both worked out from those rates).
-The bound of twelve pages per step (below) is worked out from what a piece can hold, so it still holds with the tag limit, which only makes each step write less.
+Those rates are for the elements of an ordinary book.
+In a book made to be slow, hundreds of rules can each search long attributes, and the document type can declare those attributes for every element at once, so that each tag of three bytes costs the cascade up to a million units of work.
+So a step also ends after the tag with which the cascade's work in the step reaches 100,000 units (`kCascadeWorkPerStep`), and the parser resumes the rest of the piece at the next step.
+The cascade's work in one step is therefore less than that budget and the most that one element can cost, which the cascade limits too ([The rules table and the cascade](css-cascade.md)).
+With the memory that an X4 gives an import, the costliest step that we could construct does 1.12 million units of work (counted on the desktop), which take 0.13 seconds at one instruction a cycle (calculated).
+No step of a book in `corpus/` does more than 2,500 units of work, so the budget ends none of their steps.
+The importer writes the same chapter wherever its steps end.
+The bound of twelve pages per step (below) is worked out from what a piece can hold, so it still holds with these limits, which only make each step write less.
 
 **A step.**
 One `Step()` does no more than one of these things: it opens the document, runs one step of the sheet finder, or has the parser read one piece of the document.
@@ -584,7 +593,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   It checks that a continuing block in a list item has the paragraph's record, except for what only the paragraph's first block has, and that a continuing block in a table cell stays in its cell and row.
   It checks that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
   For failures, it covers a document with a mistake from some point on that the parser does not repair, and one with the mistakes that it repairs, which imports whole, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
-  The fixture holds every step of every import to the most a step may read and write, and the tests build one document so that a step writes as much as importing can.
+  The fixture holds every step of every import to the most a step may read and write, and to the budget of the cascade's work, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.

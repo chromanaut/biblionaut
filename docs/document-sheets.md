@@ -14,6 +14,10 @@ A document receives the rules that it requests and no others, in the order CSS s
   An element's own `style` attribute takes precedence over all of these, and the cascade reads it.
 - **A sheet named twice**, by two links or by two sheets that import it, appears in the list once, at the place where it was named last.
   That is where its rules would apply if it were read again.
+  `DocumentSheets` finds that place without going along every chain of imports, because a few sheets that import one another many times over can have a million chains.
+  First it goes from each link along the imports, in the order in which they are named, and reads the sheets.
+  Then it goes from the last link to the first, and from each sheet's last import to its first, and puts each sheet on the list when it first reaches it.
+  Both times it goes through a sheet again only if fewer imports lead to it than before, since imports are followed only so far below a link.
 - **Only the head is parsed.**
   `DocumentSheets` stops the parser when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
   The parser repairs the head's mistakes as it repairs the chapter's for the importer ([XML](xml.md#repairs)), so a `<link>` or a `<meta>` without its slash does not end the head before the sheets that follow it.
@@ -33,7 +37,9 @@ A document receives the rules that it requests and no others, in the order CSS s
   `DocumentSheets` still resolves the document's links from the path's folder.
   `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document that is open on the same `ByteSource` through which the book's files are read.
 - **The work is done in steps.**
-  A step does one step of opening a file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in computing the list, and never two of these.
+  A step does one step of opening a file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or moves from one sheet to another, or computes the list, and never two of these.
+  Computing the list looks at each remembered import at most five times.
+  However the sheets import one another, at most 849 steps of one document move from sheet to sheet (`DocumentSheets::kMostMoves`).
   Finding a sheet that lies far from the document in the ZIP file's directory, or one that the book does not have, takes a number of steps that grows with the directory.
   Each of those steps still reads at most five blocks from storage.
   The tests and the fuzz target check every step against that bound.
@@ -60,6 +66,9 @@ It does not read one linked for `(min-device-width: 0px)` either, which some boo
 | A `<style>` whose text does not fit in the remaining memory for it | `style too long` |
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
 | A head that could not be parsed to the end, because the document has a mistake that the parser does not repair or its file failed; the sheets named before the failure are still returned | `head read only in part` |
+
+For each document, `DocumentSheets` counts an import that is too deep, circular or not of a file in the book once, however many chains of imports lead to the sheet that names it.
+The shortest of those chains decides whether the import is too deep or circular, and, of several of the same length, the last named.
 
 `DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head read only in part`, because the parser reports a tag in the same step that reads the tag's last byte.
 
@@ -180,7 +189,7 @@ Two results with the same checksum covered the same documents in the same order,
 ```
 
 ```
-document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 table_bytes=97 nodes=0 level_bytes=0 left_out=0 too_deep=0 too_many_classes=0 most_work=11
+document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 table_bytes=97 nodes=0 level_bytes=0 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=18
 ```
 
 **How it is tested.**
@@ -190,10 +199,12 @@ A book in memory can take several steps to open a file, and a test abandons a se
 Tests with a table too small for a sheet check that a document's names leave only its own rules in the table, that the list of sheets is the same, that the next document's sheets are read again, and that the ninth document of a book gets its eight sheets where the first eight documents used up the 64.
 `tests/unit/epub/document_names_test.cpp` checks what `DocumentNames` says of selectors, and that it misses none of 2,000 names and mistakes few others for them.
 A test with a ZIP file of 3,000 entries checks that no step of finding a document and its sheets makes more than five reads of storage.
-The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
+The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, and calls itself for each import along every chain.
 The reference gives its XML parser as much memory as the parser that `DocumentSheets` uses, because a parser's memory sets the length to which it shortens a long attribute's value ([XML](xml.md)), and has it repair the head as `DocumentSheets` does.
 For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
 The test passes every other document in already open.
+In 1,500 more books, the sheets import one another again and again, in rings and far down, and `DocumentSheets` must return the list that going along every chain returns.
+Another test counts the steps for a document whose links and imports make half a million chains.
 The books name some of their sheets in another case than the files have.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/reference/sheets.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/reference/css.py`.

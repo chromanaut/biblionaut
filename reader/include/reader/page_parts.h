@@ -53,30 +53,38 @@ struct PageTitle {
   PageDetail detail = {};
 };
 
-// A row of a page: its label, with a second line under it where it has one;
-// its value at the right; how many levels it is nested under other rows; and
-// a control, whose track is below the label where it is a slider. A row in
-// force is bold.
+// A row of a page: its label, with a second and a third line under it where it
+// has them; its value at the right; how many levels it is nested under other
+// rows; a bar under its text; and a control, whose track is below all of that
+// where it is a slider. A row in force has its label in bold.
 struct PageRow {
   // The most levels that a row is indented by.
   static constexpr std::size_t kMostIndent = 5;
 
   std::string_view label;
   std::string_view second = "";
+  std::string_view third = "";
   std::string_view value = "";
   std::size_t indent = 0;
   bool bold = false;
   std::optional<Control> control = std::nullopt;
-  // The row is as high as one with a second line, even where `second` is
-  // empty. The label is then in the middle of it.
-  bool twoLines = false;
+  // How many lines of text the row is as high as, even where it has fewer. Its
+  // lines are then in the middle of that room.
+  std::int32_t lines = 1;
+  // The lines under the label are in italics.
   bool secondItalic = false;
+  // The row has room for a bar, of which `percent` is black, as much as has been
+  // read of a book. It has none where that is not known.
+  bool bar = false;
+  std::optional<std::uint8_t> percent = std::nullopt;
 
   // The row's control where that is a slider, or null.
   const Control* Slider() const noexcept {
     return control && control->kind == Control::Kind::kSlider ? &*control : nullptr;
   }
-  bool HasTwoLines() const noexcept { return twoLines || !second.empty(); }
+  // How many lines of text it has, and how many it has room for.
+  std::int32_t TextLines() const noexcept { return 1 + (second.empty() ? 0 : 1) + (third.empty() ? 0 : 1); }
+  std::int32_t RoomLines() const noexcept { return lines > TextLines() ? lines : TextLines(); }
 };
 
 // The foot of a list of several pages: which page it is under, from 0, and of
@@ -128,7 +136,9 @@ struct RowPlaces {
   std::int32_t top = 0;
   std::int32_t labelTop = 0;
   std::int32_t secondTop = 0;
+  std::int32_t thirdTop = 0;
   std::int32_t valueTop = 0;
+  std::int32_t barTop = 0;
   std::int32_t knobTop = 0;  // A slider's knob, the highest piece of the slider.
   // The band that holds all of those, which the page's corners must leave
   // clear.
@@ -136,6 +146,15 @@ struct RowPlaces {
   std::int32_t contentHeight = 0;
   std::int32_t lineTop = 0;  // The line under the row.
   std::int32_t bottom = 0;
+};
+
+// Where the pieces of a row's bar go, in the room `across` the page and with its
+// top at `top`: the part that is black, and the rest.
+struct BarPlaces {
+  BarPlaces(const PageLook& look, std::uint8_t percent, ScreenText::Room across, std::int32_t top) noexcept;
+
+  GlyphPanel::Area filled;
+  GlyphPanel::Area rest;
 };
 
 // Where the pieces of a slider go, in the room `across` the page and with its

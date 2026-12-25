@@ -192,7 +192,8 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   // A heading goes wherever the row under it does.
   const auto height = [this, list, &room](std::size_t index) {
     const MenuItem item = source_.MenuItemAt(list, index);
-    return room.row + (item.second ? room.second : 0) + (item.heading ? room.heading : 0);
+    return room.row + (item.second ? room.second : 0) + (item.third ? room.second : 0) + (item.bar ? room.bar : 0) +
+           (item.heading ? room.heading : 0);
   };
   // One page without a foot, where every row fits in it.
   std::int64_t all = 0;

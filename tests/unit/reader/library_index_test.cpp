@@ -158,6 +158,35 @@ TEST(LibraryIndex, ShowsTheOpenBookBeforeItIsSaved) {
   EXPECT_TRUE(card.index.SaveDue());
 }
 
+TEST(LibraryIndex, ShowsWhichPartOfTheOpenBookTheReaderIsInUntilTheBookIsClosed) {
+  Card card;
+  const auto open = [&card](std::string_view part) {
+    card.index.SetOpen({.name = "whale.epub", .row = {.known = true, .title = "Moby-Dick"}}, part);
+  };
+  EXPECT_EQ(card.index.OpenPart(), "");
+  card.Read({"emma.epub"});
+  EXPECT_EQ(card.index.OpenPart(), "");
+  open("Loomings");
+  EXPECT_EQ(card.index.OpenPart(), "Loomings");
+  card.Read({"emma.epub", "whale.epub"});
+  EXPECT_EQ(card.index.OpenPart(), "Loomings");
+  // Its characters have two bytes each, and one more byte comes first.
+  std::string title = "a";
+  for (std::size_t at = 0; at < bn::reader::kLibraryPartBytes; at += 2) {
+    title += "\xC3\xA9";
+  }
+  open(title);
+  EXPECT_EQ(card.index.OpenPart(), title.substr(0, bn::reader::kLibraryPartBytes - 1));
+  open("");
+  EXPECT_EQ(card.index.OpenPart(), "");
+  open("Loomings");
+  card.index.ForgetOpen();
+  EXPECT_EQ(card.index.OpenPart(), "");
+  open("Loomings");
+  card.index.Release();
+  EXPECT_EQ(card.index.OpenPart(), "");
+}
+
 TEST(LibraryIndex, KeepsOneRecordForABookHoweverOftenItIsLeft) {
   Card card;
   ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 1, .exact = true}), StorageStatus::kOk);

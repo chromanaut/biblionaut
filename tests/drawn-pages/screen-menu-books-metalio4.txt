@@ -1,0 +1,43 @@
+screen menu-books --device metalio4 --margin 8 --size 34
+image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 222, checksum 9b84682b
+text 20 35 98 sans bold 26 |Books
+text 413 35 460 sans regular 22 |Back
+area 411 39 460 41 ink 3
+area 0 54 480 57 ink 3
+text 21 90 123 sans bold 22 |Continue
+text 366 90 460 sans regular 22 |48 books
+area 0 114 480 116 ink 3
+text 19 146 397 sans bold 22 |Alice's Adventures in Wonder…
+text 18 182 128 sans italic 22 |An Author
+text 416 182 460 sans regular 22 |42%
+text 21 212 326 sans italic 22 |Chapter VII. A Mad Tea-Party
+area 20 224 180 229 ink 3
+area 180 224 401 229 ink 1
+area 0 241 480 243 ink 1
+text 19 276 136 sans bold 22 |All books
+text 342 276 460 sans regular 22 |Recent ﬁrst
+area 0 300 480 302 ink 3
+text 22 338 152 sans regular 22 |Frankenstein
+text 417 353 460 sans regular 22 |~8%
+text 18 368 128 sans italic 22 |An Author
+area 0 386 480 388 ink 1
+text 20 424 217 sans regular 22 |Great Expectations
+text 378 439 460 sans regular 22 |Finished
+text 18 454 128 sans italic 22 |An Author
+area 0 472 480 474 ink 1
+text 22 510 156 sans regular 22 |Middlemarch
+text 18 540 128 sans italic 22 |An Author
+area 0 558 480 560 ink 1
+text 22 611 153 sans regular 22 |1. Moby-Dick
+text 415 611 460 sans regular 22 |New
+area 0 644 480 646 ink 1
+area 0 728 480 730 ink 3
+text 213 774 269 sans regular 22 |1 of 8
+text 401 774 460 sans regular 22 |Next ›
+tap 240 0 480 57 back
+tap 0 116 480 243 item 0
+tap 0 302 480 388 item 1
+tap 0 388 480 474 item 2
+tap 0 474 480 560 item 3
+tap 0 560 480 646 item 4
+tap 240 728 480 800 next, item 5

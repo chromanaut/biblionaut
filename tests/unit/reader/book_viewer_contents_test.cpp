@@ -142,6 +142,44 @@ TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
   }
 }
 
+TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
+  // With the lines above and below a page, the viewer knows which entry of the
+  // contents titles the page. Without them, it does not.
+  for (const bool lines : {true, false}) {
+    Fixture fixture;
+    fixture.pageLines = lines;
+    fixture.image = ImageWithDigits();
+    fixture.drawAhead = true;
+    BookWithContents(fixture);
+    fixture.Start();
+    fixture.Settle();
+    const auto part = [&fixture] {
+      EXPECT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
+      if (fixture.shell->Library() == nullptr) {
+        return std::string("no library");
+      }
+      std::string shown = fixture.shell->Library()->List().Source().MenuTextAt(0, 0).third;
+      fixture.Go(Button::kBack);
+      return shown;
+    };
+    EXPECT_EQ(part(), lines ? "one" : "");
+    // The viewer has drawn the page after this one ahead, which another entry
+    // titles.
+    fixture.Go(Button::kDown);
+    ASSERT_LT(fixture.viewer->First().block, 12U);
+    EXPECT_EQ(part(), lines ? "one" : "");
+    fixture.Go(Button::kDown);
+    ASSERT_GT(fixture.viewer->First().block, 12U);
+    EXPECT_EQ(part(), lines ? "one and a part" : "");
+    // The fourth chapter has no entry of its own: the last one before it.
+    for (int chapter = 0; chapter < 3; ++chapter) {
+      fixture.Go(Button::kRight);
+    }
+    ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
+    EXPECT_EQ(part(), lines ? "three" : "");
+  }
+}
+
 TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   Fixture fixture;
   fixture.Book("book", {Short(20)});

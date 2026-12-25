@@ -12,6 +12,7 @@ Only the open book's progress can change between two visits to the library.
 So as the library enters, the shell passes it the open book (`SetOpen()`): the title and the author from the book's bundle, and the [percentage](book-progress.md) of the page that the panel shows.
 
 - The open book's row shows what the shell passed, so it does not wait for the card.
+- The shell also passes the title of the part of the book that the reader is in, such as a chapter, which the index keeps for the row (`OpenPart()`) and does not write to the file.
 - The shell first opens the bundle's file again if the card failed a call on it (`BookShelf::MendFile()`), because storage may refuse every later call on that file ([Storage](storage.md)).
 - `BeginOrder()` and `ReadStep()` then make one pass over the file, eight records in each step, before the library lists the books.
   The pass tells the library when each book was read ([The order of the books](#the-order-of-the-books)).
@@ -117,7 +118,7 @@ If the file is lost, the library reads the titles again, and shows each book as 
   `Add()` adds no more, so the library reads the titles of other new books again each time it shows them.
 - **Order**: the 512 books read last (`ReadingOrder::kMostBooks`).
   The library lists the books read before those with the others, by name.
-- **Texts**: a title of more than 120 bytes and an author of more than 64 are cut at a character, which is longer than a row has room for on an X4.
+- **Texts**: a title, or the title of a part, of more than 120 bytes and an author of more than 64 are cut at a character, which is longer than a row has room for on an X4.
 - **A book removed from the card keeps its record**, so its row is complete again if it is put back.
 - **An EPUB replaced by another of the same name and the same size** keeps the old percentage until it is opened.
   If it also has the same time, it keeps the old title too.
@@ -130,6 +131,7 @@ It checks the bound on each step's reads, that a later page reads one sector for
 It checks that a book never opened keeps its title and stays new until it is opened, that its row shows the title even where the card fails to store it, and that a full file gives up such books first.
 It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
 It checks that a pass tells the order when each book was read, and that the rows and the records written after that leave the order as it is.
+It checks that the index keeps the title of the open book's part until it forgets the book, cut at a character where it is too long.
 `tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.
 `tests/unit/reader/library_screen_test.cpp` checks what the rows show, that the library reads the title of a replaced EPUB once, and that it saves the open book's record before it sleeps.
 It also checks how many reads come before the first drawing.

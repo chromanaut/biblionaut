@@ -19,14 +19,16 @@ using Room = ScreenText::Room;
 constexpr std::string_view kEarlierLabel = "\xE2\x80\xB9 Previous";
 constexpr std::string_view kLaterLabel = "Next \xE2\x80\xBA";
 
-// The height of a row's lines of text.
-std::int32_t TextHeight(const PageLook& look, const PageRow& row) noexcept {
-  return row.HasTwoLines() ? 2 * look.text : look.text;
+// The height of the room for a row's lines of text, and of that with the row's
+// bar.
+std::int32_t TextHeight(const PageLook& look, const PageRow& row) noexcept { return row.RoomLines() * look.text; }
+std::int32_t BarredHeight(const PageLook& look, const PageRow& row) noexcept {
+  return TextHeight(look, row) + (row.bar ? look.aboveBar + look.barHeight : 0);
 }
 
 // The height of everything in a row between the spaces above and below.
 std::int32_t ContentHeight(const PageLook& look, const PageRow& row) noexcept {
-  return TextHeight(look, row) + (row.Slider() != nullptr ? look.aboveKnob + look.knobHeight : 0);
+  return BarredHeight(look, row) + (row.Slider() != nullptr ? look.aboveKnob + look.knobHeight : 0);
 }
 
 // The column `which` of the `count` that a page `pageWidth` wide is divided
@@ -76,16 +78,25 @@ TitlePlaces TitlePlaces::OfHeading(const PageLook& look, std::int32_t top) noexc
 
 RowPlaces::RowPlaces(const PageLook& look, const PageRow& row, std::int32_t rowTop) noexcept
     : top(rowTop),
-      // The value is in the middle of the row's lines, and so is a label with
-      // no second line under it.
-      labelTop(top + look.rowPad + (row.second.empty() ? (TextHeight(look, row) - look.text) / 2 : 0)),
-      secondTop(top + look.rowPad + look.text),
+      // The row's lines are in the middle of the room for them, and so is the
+      // value.
+      labelTop(top + look.rowPad + (((row.RoomLines() - row.TextLines()) * look.text) / 2)),
+      secondTop(labelTop + look.text),
+      thirdTop(row.second.empty() ? secondTop : secondTop + look.text),
       valueTop(top + look.rowPad + ((TextHeight(look, row) - look.text) / 2)),
-      knobTop(top + look.rowPad + TextHeight(look, row) + look.aboveKnob),
+      barTop(top + look.rowPad + TextHeight(look, row) + look.aboveBar),
+      knobTop(top + look.rowPad + BarredHeight(look, row) + look.aboveKnob),
       contentTop(top + look.rowPad),
       contentHeight(ContentHeight(look, row)),
       lineTop(contentTop + contentHeight + look.rowPad),
       bottom(lineTop + look.thin) {}
+
+BarPlaces::BarPlaces(const PageLook& look, std::uint8_t percent, ScreenText::Room across, std::int32_t top) noexcept {
+  const std::int32_t width = across.right - across.left;
+  const std::int32_t black = (width * std::min<std::int32_t>(percent, 100)) / 100;
+  filled = {.left = across.left, .top = top, .width = black, .height = look.barHeight};
+  rest = {.left = across.left + black, .top = top, .width = width - black, .height = look.barHeight};
+}
 
 SliderPlaces::SliderPlaces(const PageLook& look, const Control& control, ScreenText::Room across, std::int32_t knobTop,
                            bool steps) noexcept
@@ -197,15 +208,21 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   }
   room.left += static_cast<std::int32_t>(std::min(row.indent, PageRow::kMostIndent)) * look_.indent;
   text_.PlaceShortened(panel_, row.label, row.bold ? look_.styles.bold : look_.styles.plain, room, places.labelTop);
-  if (!row.second.empty()) {
+  if (row.TextLines() > 1) {
     // Only a row that needs the italic asks for it, so that a menu without one
     // holds no face for it. Its baseline is where the regular's would be.
     const ScreenText::Style style =
         row.secondItalic
             ? text_.StyleAt(look_.styles.textSize, ScreenText::Weight::kRegular, ScreenText::Slant::kItalic)
             : look_.styles.plain;
-    text_.PlaceShortened(panel_, row.second, style, room,
-                         places.secondTop + look_.styles.plain.baseline - style.baseline);
+    const std::int32_t up = look_.styles.plain.baseline - style.baseline;
+    text_.PlaceShortened(panel_, row.second, style, room, places.secondTop + up);
+    text_.PlaceShortened(panel_, row.third, style, room, places.thirdTop + up);
+  }
+  if (row.bar && row.percent) {
+    const BarPlaces bar(look_, *row.percent, room, places.barTop);
+    panel_.PlaceInk(bar.filled);
+    panel_.PlaceInk(bar.rest, PageLook::kBarRestInk);
   }
   if (const Control* control = row.Slider(); control != nullptr) {
     const SliderPlaces slider(look_, *control, across, places.knobTop, steps);

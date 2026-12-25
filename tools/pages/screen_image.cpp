@@ -286,6 +286,7 @@ void DrawBooks(const Drawing& drawing) {
     row.isNew = !row.known;
   }
   list.UseRows(0, rows);
+  list.UsePart("Chapter VII. A Mad Tea-Party");
   reader::Menu menu(list);
   menu.Open(0);
   DrawList(drawing, menu,

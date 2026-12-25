@@ -1165,9 +1165,10 @@ TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
   ASSERT_EQ(fixture.shell->Library()->List().Source().MenuCount(0), 40U);
   EXPECT_EQ(fixture.shell->Library()->List().Mark(), 0U);  // The book open.
   // The first page of them. It has less room for rows than the others, because
-  // the open book and the books after it each have a heading.
+  // the open book and the books after it each have a heading, and the open book's
+  // row is higher than the others.
   const std::size_t first = fixture.shell->Library()->Spots().parts.count;
-  ASSERT_GT(first, 2U);
+  ASSERT_GT(first, 1U);
   EXPECT_EQ(fixture.shell->Library()->Spots().first, 0U);
   // Right turns to the next page, twice before the panel shows the first of
   // them, and Left back again.

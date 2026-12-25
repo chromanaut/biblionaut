@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -65,7 +66,9 @@ class ListSource final : public bn::reader::MenuSource {
   MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
     return {.kind = MenuItem::Kind::kOption,
             .current = index == current,
-            .second = !texts_[index].second.empty(),
+            .second = !texts_[index].second.empty() || index == progress,
+            .third = index == progress,
+            .bar = index == progress,
             .heading = headings.contains(index)};
   }
   MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
@@ -75,6 +78,7 @@ class ListSource final : public bn::reader::MenuSource {
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
   std::size_t current = 0;
+  std::optional<std::size_t> progress;  // The item with room for three lines and a bar.
   std::string detail;
   std::map<std::size_t, MenuHeading> headings;  // By the item that each is over.
 
@@ -123,17 +127,18 @@ struct Fixture {
   static constexpr std::uint8_t kItalicHeight = 13;
 
   // A page `height` tall. The bold's baseline is `boldLower` pixels lower in its
-  // line than the regular's.
-  explicit Fixture(std::uint16_t height = kHeight, std::uint16_t cornerRadius = 0, std::int16_t boldLower = 0) {
+  // line than the regular's, and the italic's `italicLower`.
+  explicit Fixture(std::uint16_t height = kHeight, std::uint16_t cornerRadius = 0, std::int16_t boldLower = 0,
+                   std::int16_t italicLower = 0) {
     std::vector<bn::test::ImageFace> faces;
     for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold, bn::draw::kItalic}) {
       const std::uint8_t tall =
           style == bn::draw::kBold ? kBoldHeight : (style == bn::draw::kItalic ? kItalicHeight : std::uint8_t{12});
       bn::test::ImageFace face = bn::test::EmptyFace(0, style, 20);
-      if (style == bn::draw::kBold) {
-        face.ascent = static_cast<std::int16_t>(face.ascent + boldLower);
-        face.descent = static_cast<std::int16_t>(face.descent - boldLower);
-      }
+      const std::int16_t lower =
+          style == bn::draw::kBold ? boldLower : (style == bn::draw::kItalic ? italicLower : std::int16_t{0});
+      face.ascent = static_cast<std::int16_t>(face.ascent + lower);
+      face.descent = static_cast<std::int16_t>(face.descent - lower);
       for (std::uint32_t letter = '!'; letter <= '~'; ++letter) {
         face.glyphs[letter] = bn::test::Block(40, 8, tall, 3);
       }
@@ -353,7 +358,7 @@ TEST(MenuDrawer, DrawsASecondLineAndAValueAtTheRightOfARow) {
 TEST(MenuDrawer, CentersTheLabelOfARowWhoseSecondLineIsEmpty) {
   Fixture fixture;
   const std::vector<MenuDrawer::Row> rows = {{.label = "Emma", .second = "Austen", .value = "7%"},
-                                             {.label = "Walden", .value = "New", .twoLines = true}};
+                                             {.label = "Walden", .value = "New", .lines = 2}};
   const PartSpots spots = fixture.drawer.DrawRows("Books", rows, 9, fixture.panel, Fixture::kMargin, {});
   ASSERT_EQ(spots.count, 2U);
   EXPECT_EQ(spots.rows[1].bottom - spots.rows[0].bottom, Fixture::kTallRow);
@@ -379,6 +384,71 @@ TEST(MenuDrawer, DrawsASecondLineInItalicsOnTheRegularsBaselineWhereTheItemAsksF
     EXPECT_EQ(second.front().height, italic ? Fixture::kItalicHeight : 12);
     EXPECT_EQ(fixture.setting.FacesSet(), italic ? 3U : 2U) << "only a row that needs the italic uses its face";
   }
+}
+
+TEST(MenuDrawer, DrawsAThirdLineAndABarUnderTheTextOfARow) {
+  // Two lines more than a row of one, 4 pixels to the bar, and its height, 4.
+  constexpr std::int32_t kBottom = Fixture::kRowsTop + Fixture::kRow + (2 * 24) + 8;
+  constexpr std::int32_t kBar = kBottom - 14;
+  Fixture fixture;
+  ListSource source("Books", {{.label = "Emma", .second = "Austen", .third = "Volume", .value = "25%", .percent = 25},
+                              {.label = "Walden", .percent = 50}});
+  source.current = 9;
+  source.progress = 0;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  ASSERT_EQ(spots.parts.count, 2U);
+  EXPECT_EQ(spots.parts.rows[0].bottom, kBottom);
+  EXPECT_EQ(spots.room.bar, 8);
+  EXPECT_EQ(fixture.TextBetween(61, 62).size(), 4U);
+  EXPECT_EQ(fixture.TextBetween(85, 86).size(), 9U) << "the second line, and the value in the middle of the three";
+  EXPECT_EQ(fixture.TextBetween(109, 110).size(), 6U);
+  // The bar ends where the label has to, half a line before the value, which is
+  // 28 pixels wide: 328 pixels, a quarter of them black.
+  for (const std::int32_t y : {kBar, kBar + 3}) {
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft, y, 82));
+    EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft + 82, y, 1));
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft + 82, y, 246, 1));
+    EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft + 328, y, 1, 1));
+  }
+  EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft, kBar - 1, 1));
+  EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft, kBar + 4, 1));
+  // A row whose item has no bar has none, whatever its text says.
+  EXPECT_EQ(spots.parts.rows[1].bottom, kBottom + Fixture::kRow);
+}
+
+TEST(MenuDrawer, KeepsTheHeightOfARowWhoseThirdLineAndPercentageAreNotKnown) {
+  Fixture fixture;
+  ListSource source("Books", {{.label = "Emma", .second = "Austen"}});
+  source.current = 9;
+  source.progress = 0;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_EQ(spots.parts.rows[0].bottom, Fixture::kRowsTop + Fixture::kRow + (2 * 24) + 8);
+  // Half a line lower than with a third line, and no bar within the mark's outline.
+  EXPECT_EQ(fixture.TextBetween(73, 74).size(), 4U);
+  EXPECT_EQ(fixture.TextBetween(97, 98).size(), 6U);
+  for (std::int32_t y = Fixture::kRowsTop + 9; y < spots.parts.rows[0].bottom - 9; ++y) {
+    EXPECT_FALSE(fixture.InkAlong(Fixture::kLeft, y, 1) || fixture.InkAlong(Fixture::kLeft, y, 1, 1)) << y;
+  }
+}
+
+TEST(MenuDrawer, PutsLinesInItalicsOnTheRegularsBaselineWhereTheirFacesDiffer) {
+  // The italic's baseline is 3 pixels lower in its line than the regular's.
+  Fixture fixture(Fixture::kHeight, 0, 0, 3);
+  ListSource source("Books", {{.label = "Emma", .second = "Austen", .third = "Volume", .secondItalic = true}});
+  source.current = 9;
+  source.progress = 0;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  std::map<std::int32_t, std::size_t> baselines;
+  for (const Placed& glyph : fixture.TextOf(spots.parts, 0)) {
+    ++baselines[glyph.y + glyph.height];
+  }
+  EXPECT_EQ(baselines, (std::map<std::int32_t, std::size_t>{{73, 4}, {97, 6}, {121, 6}}));
 }
 
 TEST(MenuDrawer, OutlinesTheMarkedRowUnlessAFingerHasNoNeedOfIt) {

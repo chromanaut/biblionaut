@@ -1,0 +1,39 @@
+screen menu-books --device a4 --margin 8 --size 34
+image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 212, checksum 46c7e94c
+text 23 41 111 sans bold 30 |Books
+text 470 41 526 sans regular 26 |Back
+area 467 45 526 47 ink 3
+area 0 64 552 67 ink 3
+text 24 105 149 sans bold 26 |Continue
+text 419 105 529 sans regular 26 |48 books
+area 0 133 552 135 ink 3
+text 22 170 454 sans bold 26 |Alice's Adventures in Wond…
+text 21 212 152 sans italic 26 |An Author
+text 479 212 529 sans regular 26 |42%
+text 24 247 383 sans italic 26 |Chapter VII. A Mad Tea-Party
+area 23 261 207 266 ink 3
+area 207 261 462 266 ink 1
+area 0 280 552 282 ink 1
+text 22 320 165 sans bold 26 |All books
+text 391 320 529 sans regular 26 |Recent ﬁrst
+area 0 348 552 350 ink 3
+text 25 392 179 sans regular 26 |Frankenstein
+text 479 409 529 sans regular 26 |~8%
+text 21 427 152 sans italic 26 |An Author
+area 0 448 552 450 ink 1
+text 24 492 255 sans regular 26 |Great Expectations
+text 431 509 529 sans regular 26 |Finished
+text 21 527 152 sans italic 26 |An Author
+area 0 548 552 550 ink 1
+text 26 592 184 sans regular 26 |Middlemarch
+text 21 627 152 sans italic 26 |An Author
+area 0 648 552 650 ink 1
+area 0 685 552 687 ink 3
+text 244 738 310 sans regular 26 |1 of 9
+text 459 738 529 sans regular 26 |Next ›
+tap 276 0 552 67 back
+tap 0 135 552 282 item 0
+tap 0 350 552 450 item 1
+tap 0 450 552 550 item 2
+tap 0 550 552 650 item 3
+tap 276 685 552 768 next, item 4

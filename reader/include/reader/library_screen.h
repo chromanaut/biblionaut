@@ -29,8 +29,9 @@ namespace bn::reader {
 // the library shows too: how many books there are, those whose rows it holds,
 // from the place `first` in the library's order (reader/reading_order.h), and
 // whether the first book of all is the open one. That book then has a heading of
-// its own, and the others are under a second one. A row whose book it does not
-// hold has no label.
+// its own, and its row says also which part of the book the reader is in, and
+// shows how much has been read as a bar. The others are under a second heading.
+// A row whose book it does not hold has no label.
 class LibraryList final : public MenuSource {
  public:
   void Set(std::size_t books, std::size_t first, std::span<const ListedBook> held, bool openFirst) noexcept {
@@ -58,6 +59,9 @@ class LibraryList final : public MenuSource {
     rowsFirst_ = first;
     rows_ = rows;
   }
+  // The title of the part of the open book that the reader is in, for that book's
+  // row. It must outlast the list's use of it.
+  void UsePart(std::string_view part) noexcept { part_ = part; }
   // The book at `index`, or null where it does not hold it; and its name, or
   // nothing.
   const ListedBook* At(std::size_t index) const noexcept { return Holds(index, 1) ? &held_[index - first_] : nullptr; }
@@ -75,6 +79,7 @@ class LibraryList final : public MenuSource {
   void Clear() noexcept {
     Set(0, 0, {}, false);
     rows_ = {};
+    part_ = {};
   }
   std::string MenuTitle(std::uint16_t) const override { return "Books"; }
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
@@ -94,6 +99,7 @@ class LibraryList final : public MenuSource {
   std::optional<std::size_t> chosen_;
   std::size_t rowsFirst_ = 0;
   std::span<const BookRow> rows_;
+  std::string_view part_;
 };
 
 // The books on the card, one page at a time: the open book, then the others that

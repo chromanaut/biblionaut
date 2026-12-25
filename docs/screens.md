@@ -71,6 +71,12 @@ The open book is the first row, under the heading "Continue", and has the mark a
 The other books are under the heading "All books": first those that have been read, the one read last first, and then those that have not, in the [shelf's order](book-shelf.md#what-it-does) of names, which ignores the case of ASCII letters only.
 With no book open, or where the card no longer holds its EPUB, the list has the same order and no headings, and the mark starts on the first row.
 
+The open book's row is higher than the others.
+Under the title and the author it has the title of the part of the book that the page shown is in, such as a chapter, as the book's contents name it, and then a bar that shows how much of the book has been read.
+The viewer reads the title of the part from the open book as it leaves for the library (`BookViewer::ShownPart()`), so the row does not wait for the index.
+A page before the first entry of the contents is in no such part, and neither is any page where the viewer draws no lines above and below the text: the row then has the same height without that line.
+It has no bar where the viewer has never known the percentage.
+
 Each row shows a book: its title, its author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
 A `~` marks a percentage that is an estimate, because some chapters are not yet imported ([Progress through a book](book-progress.md)).
 A book that has never been opened has "New" at the right.
@@ -161,7 +167,9 @@ It pages through a thousand books in both directions, and checks that each page 
 It does the same with a hundred books of which 40 have been read, and checks that those come first on every page, the one read last before the others.
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
 It checks that the library enters with the mark on the open book in one listing, whatever the book's name is and also where the case of that name has changed, which rows have headings, that the books are in the order of their names where the card fails to read the index, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
+It checks that only the open book's row has room for a third line and a bar, whatever is known of the book.
 It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
+`tests/unit/reader/book_viewer_contents_test.cpp` checks which part of the book the open book's row names, page by page.
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.
 It checks that the library reads the titles of two replaced EPUBs once, before its first drawing.
 

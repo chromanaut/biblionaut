@@ -234,7 +234,8 @@ inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are
 // which the importer cut where it was longer than a block may be
 // (kSegmentMostBlockCharacters). The block's record is the paragraph's,
 // except for what only the paragraph's first block has: it has no indent,
-// no space above, no page break before, no marker and no drop cap.
+// no space above, no page break before, no marker and no drop cap, and it
+// is not kept with the block before.
 inline constexpr std::uint16_t kBreakCarriesOn = 1U << 7U;
 // How many of the block's first characters are a drop cap, from none to
 // three, in two bits. The characters are in the block's text, laid out in
@@ -245,6 +246,9 @@ inline constexpr std::uint16_t kBreakDropped = 3U << kBreakDroppedShift;
 // A rule (SegmentBlockKind::kRule) that the book shows as a line: the border
 // along its top or its bottom shows. A rule without this bit is space.
 inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;
+// No page ends between the block and the block before it. The block before
+// can say the same by kBreakKeepWithNext.
+inline constexpr std::uint16_t kBreakKeepWithPrevious = 1U << 11U;
 
 // The marker of an item around the item whose marker a block carries, where
 // the block is the first block of both (BlockStyle::outer).

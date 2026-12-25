@@ -392,6 +392,10 @@ class CssCascade final {
   std::size_t maskBytes_ = 0;  // The number of bytes that hold a bit for each of them.
   std::size_t levels_ = 0;
   std::size_t depth_ = 0;
+  // Whether an element comes before the next one to open, in the same
+  // parent: whether the last thing to happen was that an element closed. No
+  // element comes before one that has no parent, as for `+`.
+  bool afterSibling_ = false;
   std::uint32_t tooDeep_ = 0;
   std::uint32_t tooManyClasses_ = 0;
   std::uint32_t tooManyTests_ = 0;

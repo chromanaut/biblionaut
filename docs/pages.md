@@ -53,7 +53,7 @@ The pages check lays out pages by the same rules.
   Where the picture's size is not known, the line is as high as the picture's declared height, and where neither is given, it is 100 pixels.
 - The space above a block's first line is the block's space before plus the space after of the block before it, each within its limit.
 - A block's first line starts a page if the block requests a page break before it, and a chapter's first line always starts a page.
-  A block's first line is kept with the line before if the block before specifies that it is kept with the next.
+  A block's first line is kept with the line before if the block before specifies that it is kept with the next, or if the block itself specifies that it is kept with the one before.
   In a block that specifies that its lines are kept together, every line after the first is kept with the line before it.
   Whatever a block specifies, its second line and its last line are kept with the line before ([The chapter pager](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
 - A paragraph that continues in the blocks after it is one paragraph ([The chapter pager](chapter-pager.md)):

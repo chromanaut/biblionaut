@@ -87,7 +87,9 @@ def split_words(text: str) -> list[str]:
 
 def is_part(part: tuple, element: Element) -> bool:
     """Whether one part of a selector is true of an element, by itself."""
-    _, name, part_id, classes, asked = part
+    _, name, part_id, classes, asked, first_child = part
+    if first_child and element.before is not None:
+        return False
     if name and name != css.lower(element.name):
         return False
     if part_id and element.attribute("id") != part_id:

@@ -518,11 +518,13 @@ class Giver {
     set(32, bn::epub::kBlockMarginRight, style.marginRight);
     // Its page-break requests, and how many of its first characters form a
     // drop cap.
-    // And whether it continues the block before.
+    // And whether it continues the block before, or is kept with it.
     const bool carries = (kind & 0x40U) != 0;
+    const bool withPrevious = (kind & 0x80U) != 0 && !carries;
     const auto breaking =
         static_cast<std::uint16_t>(((kind >> 3U) & 7U) | (((has >> 6U) & 3U) << bn::epub::kBreakDroppedShift) |
-                                   (carries ? std::uint32_t{bn::epub::kBreakCarriesOn} : 0U));
+                                   (carries ? std::uint32_t{bn::epub::kBreakCarriesOn} : 0U) |
+                                   (withPrevious ? std::uint32_t{bn::epub::kBreakKeepWithPrevious} : 0U));
     if (breaking != 0) {
       style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
       style.breaking = breaking;

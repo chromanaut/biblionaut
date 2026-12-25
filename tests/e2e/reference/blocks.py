@@ -76,6 +76,18 @@ def measure(length: tuple) -> int:
     return length[0] * 80 + length[1] * 40 + length[2] * 24
 
 
+def added_height(element) -> tuple | None:
+    """The height that an element adds to the space where it closes with nothing in it, or None. A percentage adds
+    none: it is `auto`, as the element is in nothing whose height is known."""
+    height = element.came["sizes"].get("height")
+    return None if height is None or height[2] else height
+
+
+def is_centred(element) -> bool:
+    """Whether an element has a width, and `auto` for both side margins."""
+    return "width" in element.came["sizes"] and element.came["auto"][1] and element.came["auto"][3]
+
+
 def style_key(text) -> tuple:
     return (text.size, text.size_from_book, frozenset(text.bits), frozenset(text.from_book), text.family,
             text.family_from_book, text.language, text.transform, text.letter_spacing)
@@ -381,7 +393,7 @@ class Blocks:
         at = bisect.bisect_right(self.leaves, opened)
         if at < len(self.leaves) and self.leaves[at] < closed:
             return True
-        return any(place[0] == "close" and blockish(place[1]) and "height" in place[1].came["sizes"] and
+        return any(place[0] == "close" and blockish(place[1]) and added_height(place[1]) is not None and
                    not self.has_something_in_it(place[1]) for place in self.places[opened + 1:closed])
 
     def space_between(self, after: int, before: int) -> Space:
@@ -395,13 +407,58 @@ class Blocks:
                 if any(came["space"]["padding"][0]):
                     space.add(came["space"]["padding"][0], came["from_book"]["padding"][0])
             else:
-                if "height" in came["sizes"] and not self.has_something_in_it(element):
-                    space.add(came["sizes"]["height"], True)
+                if added_height(element) is not None and not self.has_something_in_it(element):
+                    space.add(added_height(element), True)
                 if any(came["space"]["padding"][2]):
                     space.add(came["space"]["padding"][2], came["from_book"]["padding"][2])
                 space.join(came["space"]["margin"][2], came["from_book"]["margin"][2])
         space.settle()
         return space
+
+    def reaches(self, blocks_around: list) -> list[tuple]:
+        """For each of the block elements around a block, from the outermost: how far in from the page's sides its
+        content stands, as {"left": (length, whether any of it is the book's), "right": ...}. That is the margins and
+        the padding of it and of every one outside it; and, for what is inside a centered element whose width is a
+        percentage, half of what the page has left beside that width. Nothing in a table has the last."""
+        total = {"left": (NOTHING, False), "right": (NOTHING, False)}
+        out = []
+        in_table = False
+        outer = None
+        for element in blocks_around:
+            came = element.came
+            in_table = in_table or name_of(element) == "table"
+            beside = NOTHING
+            if outer is not None and is_centred(outer) and not in_table:
+                width = outer.came["sizes"]["width"]
+                rest = minus(minus(minus((0, 0, 100 * 64), width), total["left"][0]), total["right"][0])
+                if width[:2] == (0, 0) and measure(rest) > 0:
+                    beside = tuple(int(part / 2) for part in rest)
+            total = {word: (plus(plus(plus(total[word][0], beside), came["space"]["margin"][side]),
+                                 came["space"]["padding"][side]),
+                            total[word][1] or any(beside) or came["from_book"]["margin"][side] or
+                            came["from_book"]["padding"][side])
+                     for side, word in ((3, "left"), (1, "right"))}
+            out.append(total)
+            outer = element
+        return out
+
+    def kept_with_previous(self, before: int, first: int) -> tuple[bool, bool]:
+        """Whether no page may end between the block that begins at `first` and the one before it, which began at
+        `before`, and whether the book says so. The record of the block before says it itself where the innermost
+        block element around that block is kept with what follows."""
+        if before < 0:
+            return False, False
+        around, around_before = ([element for element in self.places[at][2] if blockish(element)]
+                                 for at in (first, before))
+        if around_before and around_before[-1].came["keep"]:
+            return False, False
+        both = [element for element in around if any(element is other for other in around_before)]
+        closed = [element for element in around_before if not any(element is other for other in both)]
+        opened = [element for element in around if not any(element is other for other in both)]
+        reasons = [True for element in both if element.came["keep_together"]] + \
+            [True for element in opened if element.came["keep_before"]] + \
+            [element.came["keep_from_book"] for element in closed if element.came["keep"]]
+        return bool(reasons), any(reasons)
 
     def record(self, number: int, last_begun: int, last_of_text: int) -> tuple[list[str], object]:
         """The lines for a block as it begins, and the floated element its text begins in, if any. `last_begun`
@@ -456,15 +513,11 @@ class Blocks:
             if lines.indent is not None:
                 out.append(f"R indent: {length_text(lines.indent)}{book(lines.indent_from_book)}")
 
-        # At its sides: the margins and the padding of every block element it is inside.
-        sides = {}
-        for side, word in ((3, "left"), (1, "right")):
-            total, from_book = NOTHING, False
-            for element in blocks_around:
-                came = element.came
-                total = plus(plus(total, came["space"]["margin"][side]), came["space"]["padding"][side])
-                from_book = from_book or came["from_book"]["margin"][side] or came["from_book"]["padding"][side]
-            sides[word] = (total, from_book)
+        # At its sides.
+        reaches = self.reaches(blocks_around)
+        sides = reaches[-1] if reaches else {"left": (NOTHING, False), "right": (NOTHING, False)}
+        for word in ("left", "right"):
+            total, from_book = sides[word]
             if any(total) or from_book:
                 out.append(f"R margin-{word}: {length_text(total)}{book(from_book)}")
 
@@ -475,12 +528,16 @@ class Blocks:
                      for opening, element, _, _ in places[last_begun + 1:first] if opening in ("open", "close"))
         if breaks:
             out.append("R break-before")
+        keep_before = self.kept_with_previous(last_begun, first)
+        if keep_before[0]:
+            out.append("R keep-with-previous" + book(keep_before[1]))
+        together = any(element.came["keep_together"] for element in blocks_around)
         if container is not None:
             came = container.came
             if came["keep"] or came["keep_from_book"]:
                 out.append(("R keep-with-next" if came["keep"] else "R keep-with-next: no") +
                            book(came["keep_from_book"]))
-            if came["keep_together"]:
+            if together:
                 out.append("R keep-together")
         floated = any(element.came["floated"] for element in blocks_around)
         if floated:
@@ -491,8 +548,7 @@ class Blocks:
         if note:
             out.append("R note")
             counts["notes"] += 1
-        centred = container is not None and "width" in container.came["sizes"] and container.came["auto"][1] and \
-            container.came["auto"][3]
+        centred = container is not None and is_centred(container)
         if centred:
             out.append("R centered: " + length_text(container.came["sizes"]["width"]))
             counts["centered"] += 1
@@ -512,17 +568,12 @@ class Blocks:
             lines = item.came["lines"]
             out.append(f"R marker: {lines.marker} {self.numbers[id(item)]}{book(lines.marker_from_book)}")
             counts["markers"] += 1
-            # Each outer item's start side is as far out from the block's as the margins and paddings of the block
-            # elements inside that item reach: the right side where the block's lines run from right to left.
-            side = 1 if container.came["lines"].right_to_left else 3
+            # Each outer item's start side is as far out from the block's as the block elements inside that item
+            # reach: the right side where the block's lines run from right to left.
+            word = "right" if container.came["lines"].right_to_left else "left"
             for outer in outer_items[:MOST_OUTER_MARKERS]:
-                reach = NOTHING
-                for element in blocks_around:
-                    came = element.came
-                    reach = plus(plus(reach, came["space"]["margin"][side]), came["space"]["padding"][side])
-                    if element is outer:
-                        break
-                offset = minus(sides["right" if side == 1 else "left"][0], reach)
+                reach = next(reach[word][0] for element, reach in zip(blocks_around, reaches) if element is outer)
+                offset = minus(sides[word][0], reach)
                 outer_markers.append((outer.came["lines"].marker, self.numbers[id(outer)], offset))
                 out.append(f"R outer-marker: {outer.came['lines'].marker} {self.numbers[id(outer)]} "
                            f"{length_text(offset)}")
@@ -562,7 +613,8 @@ class Blocks:
                        f"{' header' if header else ''} depth {depth}")
             counts["in_cells"] += 1
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
-                           "breaks": breaks, "floated": floated, "note": note, "centred": centred, "quotes": quotes,
+                           "breaks": breaks, "keep_before": keep_before, "together": together, "floated": floated,
+                           "note": note, "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
                            "number": self.numbers[id(item)] if item is not None else 0,
                            "outer_markers": outer_markers, "letter": letter,

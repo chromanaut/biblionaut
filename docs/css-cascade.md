@@ -32,6 +32,7 @@
   For each open element the cascade keeps two bits for each node: one set of bits records which nodes the element matches, and the other records which nodes the last element to close inside it matched.
   The node for `h2 + p` means "a `p` after an element that matches the node `h2`", so remembering one element is enough for a chain of `+` combinators of any length.
   For a book with no such selectors, the cascade keeps nothing at all.
+  For `:first-child` it keeps one flag for the whole document: an element is the first in its parent if the last thing to happen before it opened was that its parent opened.
   In the documents of `corpus/` that the report below covers, it keeps at most 14 bytes for each open element.
   If an element is nested deeper than the memory allows, the cascade still applies to it the rules that test nothing about the elements around it.
 - **The cascade returns values as the sheets wrote them.**
@@ -119,7 +120,7 @@ The second paragraph has no indent because of its class, and its top margin come
 With `--sum`, the tool prints a single line instead: the checksum of those lines, and figures for what the table and the cascade used.
 
 ```
-cascade 85c143af elements=8 lines=47 table_bytes=322 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73
+cascade 81d62929 elements=8 lines=47 table_bytes=334 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 too_many_tests=0 most_work=73
 ```
 
 **How much memory.**

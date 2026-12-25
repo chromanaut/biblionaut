@@ -404,7 +404,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["carries"] = bool(breaking & 0x80)
         made["together"] = bool(breaking & 4)
         made["gap"] = 0 if made["carries"] else held(space + after_before, 0, 65535)
-        made["kept"] = made["together"] if made["carries"] else kept
+        made["kept"] = made["together"] if made["carries"] else kept or bool(breaking & 0x800)
         made["starts"] = number == 0 or bool(breaking & 1)
         after_before = held(pixels(said["after"][0], width), 0, most_space) if "after" in said else 0
         kept = bool(breaking & 2)
@@ -1226,6 +1226,11 @@ def particular_chapter() -> dict:
     for _ in range(9):
         things += [("text", b"Nine "), ("picture", 7, 1, nothing, nothing, b""), ("text", b" ")]
     things += [("text", b"large."), ("end",)]
+    # Paragraphs of one line, each kept with the one before it; and one that both it and the block before keep.
+    for at in range(3):
+        things += plain(1, 189, b"Kept with the line before.", {"breaking": ((0x800,), at == 1)})
+    things += plain(1, 189, b"Kept with what follows.", {"breaking": ((2,), True)})
+    things += plain(1, 189, b"Kept with what is before.", {"breaking": ((0x800,), True)})
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),
@@ -1320,6 +1325,10 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     expect(sum(1 for line in by_block(nine) if line["picture"]) == 8 and styles[8] == PICTURE_STYLE + 160 and
            by_block(nine)[-1]["text"].startswith(b"Nine " + bytes([PICTURE])), "the ninth large picture among the "
            f"words: {styles}, {[line['text'] for line in by_block(nine)]}")
+    # The three blocks after it are kept with the one before by their own records, the next by nobody's, and the last
+    # of the five by its own and by that of the block before.
+    expect([by_block(nine + after)[0]["keep"] for after in range(1, 6)] == [True, True, True, False, True],
+           "bn-pages does not keep a block's first line with the line before it where the block's record says so")
     centered = [number for number, block in enumerate(blocks) if "width" in block["style"]]
     expect([(blocks[number]["left"], blocks[number]["rest"]) for number in centered] == [(220, 1320), (352, 1056)],
            f"centered blocks: {[(blocks[number]['left'], blocks[number]['rest']) for number in centered]}")

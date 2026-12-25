@@ -793,6 +793,24 @@ def make() -> None:
                   b"<q\n<b|hidden|\n<q\n>\n>\n>\n")
     seed("quotations", 0, quoting, quotations)
     seed("quotations-with-one-kept", 2 << 6, quoting, quotations)
+    # Elements that come first in their parents, and ones that do not.
+    seed("the-first-in-its-parent", 0,
+         b"p:first-child { text-indent: 0 } p { text-indent: 1em } .a > :first-child + p { float: left }\n"
+         b"tr:first-child td:first-child, :first-child p.b:first-child { width: 1px } :first-child { height: 1px }",
+         b"<div|class|a\n\"text\n<p\n<i\n>\n<i\n>\n>\n<p\n<p|class|b\n>\n>\n<p\n>\n>\n<table\n<tr\n<td\n>\n<td\n>\n>\n"
+         b"<tr\n<td\n>\n>\n>\n")
+    # Blocks that are kept with others by elements around them, before them and
+    # after them, and the blocks inside elements centered by their margins. With
+    # one element kept, most of those elements are deeper than are kept.
+    keeping = (b".w { page-break-after: avoid } .j { page-break-before: avoid } .t { page-break-inside: avoid }\n"
+               b".m { width: 60%; margin: 0 auto; padding: 0 1em } .l { display: block } .e { height: 50%; margin: 1em 0 }\n")
+    kept = (b"<body\n<h2\n<span|class|l\n\"One\n>\n<span|class|l\n\"Two\n>\n>\n<p\n\"Three\n>\n<div|class|w\n<p\n\"Four\n>\n>\n"
+            b"<div|class|e\n>\n<p\n\"Five\n>\n<div|class|j\n<div\n<p\n\"Six\n>\n>\n<p\n\"Seven\n>\n>\n<div|class|t\n\"Eight\n<p\n"
+            b"\"Nine\n>\n<ul\n<li\n\"Ten\n>\n>\n<hr\n>\n>\n<div|class|w\n>\n<div|class|j\n>\n<p\n\"Eleven\n>\n<div|class|m\n\"Twelve\n"
+            b"<p\n\"In it\n>\n<div|class|m t\n<p\n\"In both\n>\n>\n<table\n<tr\n<td\n<p\n\"In a cell\n>\n>\n>\n>\n>\n>\n")
+    seed("blocks-kept-with-others", 0, keeping, kept)
+    seed("blocks-kept-with-others-with-three-kept", 1 << 6, keeping, kept)
+    seed("blocks-kept-with-others-with-one-kept", 2 << 6, keeping, kept)
     # Reversed lists, whose items DocumentBlocks numbers in a second walk:
     # with and without a start, with an item's own value, with a list nested
     # in an item and a hidden item, and more of them than it counts.

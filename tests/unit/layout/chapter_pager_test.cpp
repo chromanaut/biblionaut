@@ -454,6 +454,7 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
     const std::uint32_t breaks = dice.Below(24);
     says.breaking = static_cast<std::uint16_t>((breaks == 0 ? bn::epub::kBreakPageBefore : 0U) |
                                                (breaks < 4 ? bn::epub::kBreakKeepWithNext : 0U) |
+                                               (breaks == 5 || breaks == 11 ? bn::epub::kBreakKeepWithPrevious : 0U) |
                                                (breaks % 5 == 1 ? bn::epub::kBreakKeepTogether : 0U));
     block.style = StyleThat(says);
     const std::uint32_t pick = dice.Below(20);
@@ -536,7 +537,8 @@ BlockStyle CarryingOn(BlockStyle style) {
   style.indent = StyleLength{};
   style.spaceBefore = StyleLength{};
   style.breaking = static_cast<std::uint16_t>(
-      (std::uint32_t{style.breaking} & ~(std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped)) |
+      (std::uint32_t{style.breaking} &
+       ~(std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped | bn::epub::kBreakKeepWithPrevious)) |
       bn::epub::kBreakCarriesOn);
   return style;
 }
@@ -1263,6 +1265,34 @@ TEST(ChapterPager, MarksWhatIsKeptWithTheLineBeforeAndWhatStartsAPage) {
   EXPECT_EQ(broken.back(), kept);
   EXPECT_EQ(std::count(broken.begin(), broken.end(), 0), static_cast<std::ptrdiff_t>(broken.size() - 3));
   EXPECT_EQ(flagsOf(4), std::vector<int>({0}));
+}
+
+TEST(ChapterPager, KeepsABlocksFirstLineWithTheLineBeforeIfEitherBlockIsKeptWithTheOther) {
+  PagerFixture f;
+  const BlockStyle withNext = StyleThat({.breaking = bn::epub::kBreakKeepWithNext});
+  const BlockStyle withPrevious = StyleThat({.breaking = bn::epub::kBreakKeepWithPrevious});
+  f.Write({Paragraph("One.", withPrevious), Paragraph("Two.", withPrevious), Paragraph("Three."),
+           Paragraph("Four.", withNext), Paragraph("Five.", withPrevious), Paragraph("Six.")});
+  std::vector<bool> kept;
+  kept.reserve(6);
+  for (std::uint32_t block = 0; block < 6; ++block) {
+    kept.push_back(f.LinesOf(block).at(0).Is(bn::layout::kLineKept));
+  }
+  EXPECT_EQ(kept, (std::vector<bool>{true, true, false, false, true, false}));
+
+  // Pages of 20-pixel lines, three to a page: a page that would end between
+  // the second and the third of three lines that are kept with each other ends
+  // before the first of them.
+  PagerFixture g;
+  g.Write({Paragraph("One."), Paragraph("Two."), Paragraph("Three.", withPrevious), Paragraph("Four.", withPrevious),
+           Paragraph("Five.")});
+  g.pageHeight = 60;
+  PagerFixture::Got page = g.Down({0, 0});
+  EXPECT_EQ(page.page.lines, 1U);
+  EXPECT_EQ(page.page.next, (ChapterPlace{1, 0}));
+  page = g.Down({1, 0});
+  EXPECT_EQ(page.page.lines, 3U);
+  EXPECT_EQ(page.page.next, (ChapterPlace{4, 0}));
 }
 
 TEST(ChapterPager, KeepsAParagraphsFirstTwoLinesTogetherAndItsLastTwo) {

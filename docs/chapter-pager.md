@@ -49,7 +49,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - how high the lines of a block that is a picture are;
   - and how large the block's drop cap is, whether it is letters or a picture.
 
-  The pager knows the marks that a block's record carries for pages (a page ends before the block, the block is kept with the next, the block's lines are kept together), and nothing about lengths or faces.
+  The pager knows the marks that a block's record carries for pages (a page ends before the block, the block is kept with the next or with the one before, the block's lines are kept together), and nothing about lengths or faces.
   It queries the setting about a block's record before any of the block's runs, and about no other block's record until it has laid out the block.
   There are two exceptions: it may first query the previous block's record, for the space after that block, and about the record of a row's first block, for the row's width.
   `layout::FaceSetting` provides the answers for a page laid out in a fonts image's faces ([The face setting](face-setting.md)).
@@ -57,7 +57,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - **What the pager makes of the answers.**
   The space above a block's first line is the block's space before, plus the space after of the block before it.
   That line starts a page if the block requests a page break before it, and so does the chapter's first line.
-  That line is kept with the line before if the block before requests to be kept with the next.
+  That line is kept with the line before if the block before requests to be kept with the next, or if this block requests to be kept with the one before.
   Every other line of a block that requests its lines be kept together is kept with the line before it.
   A block that produces no line (a rule, or a block of nothing but spaces) becomes one empty line.
   A line is at least one pixel high.
@@ -74,7 +74,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The setter does not mark the line as last, so where lines are spread, it is spread like the others.
     The rule that keeps a paragraph's last line with the one before does not apply to it.
   - The first line of a block that continues another has no space above it, whatever either block's record specifies.
-    It is kept with the line before only where its own block keeps its lines together, whatever the block before requests of the block after it.
+    It is kept with the line before only where its own block keeps its lines together, whatever either block requests about being kept with the other.
     The block's second line is not kept with its first.
   - The paragraph's last line is kept with the one before it even where that line is in the block before, so no paragraph ends with one line at the top of a page.
   - A cut can still show in the lines near it.

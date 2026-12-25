@@ -2149,6 +2149,54 @@ TEST(ChapterImport, BeginsAParagraphWhereTheFloatedPictureThatIsItsDropCapBegan)
   EXPECT_LT(f.blocks[1].source, g.blocks[2].source);
 }
 
+TEST(ChapterImport, KeepsAParagraphWithTheBlockBeforeAsThePictureThatIsItsDropCapWas) {
+  // The paragraph stands where the picture stood: under the heading.
+  const std::string sheet = std::string(kFloatedBlocks) + " h2 span { display: block } .k { break-before: avoid }";
+  ImportFixture f;
+  ASSERT_EQ(
+      f.Import(Page("<h2><span>One</span></h2><div class='d'><img alt='A'/></div><p>LICE.</p><p>After.</p>"), sheet),
+      ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 3U);
+  EXPECT_EQ(f.Dropped(1), 1U);
+  EXPECT_TRUE(Has(f.blocks[1].style.breaking, bn::epub::kBreakKeepWithPrevious));
+  EXPECT_FALSE(Has(f.blocks[1].style.fromBook, bn::epub::kBlockBreaking));
+  EXPECT_FALSE(Has(f.blocks[2].style.breaking, bn::epub::kBreakKeepWithPrevious));
+  // And a paragraph that is kept with its picture is not kept with what is
+  // before the picture.
+  ImportFixture g;
+  ASSERT_EQ(g.Import(Page("<p>One</p><div class='d'><img alt='A'/></div><p class='k'>LICE.</p>"), sheet),
+            ImportStatus::kOk);
+  ASSERT_EQ(g.blocks.size(), 2U);
+  EXPECT_EQ(g.Dropped(1), 1U);
+  EXPECT_FALSE(Has(g.blocks[1].style.breaking, bn::epub::kBreakKeepWithPrevious));
+}
+
+TEST(ChapterImport, RecordsWhetherABlockIsKeptWithTheOneBeforeAndWhoDeclaredIt) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<h2><span>One</span><span>Two</span></h2><p>Three</p>"
+                          "<div class='t'><p>Four</p><p>Five<br/><img alt='a'/><br/>Six</p></div>"
+                          "<p class='k'>Seven<br/><img alt='b'/><br/>Eight</p>"),
+                     "span { display: block } .t { page-break-inside: avoid } .k { page-break-before: avoid }"),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.Texts(), Strings({"{1/0/0/0/1000}One", "{1/0/0/0/1000}Two", "Three", "Four", "Five\\n", "[=a]", "Six",
+                                "Seven\\n", "[=b]", "Eight"}));
+  std::string kept;
+  std::string together;
+  std::string book;
+  for (const auto& block : f.blocks) {
+    kept += Has(block.style.breaking, bn::epub::kBreakKeepWithPrevious) ? 'x' : '.';
+    together += Has(block.style.breaking, bn::epub::kBreakKeepTogether) ? 'x' : '.';
+    book += Has(block.style.fromBook, bn::epub::kBlockBreaking) ? 'x' : '.';
+  }
+  // The paragraph under the heading; every block but the first inside the
+  // element that is kept together, the blocks of one paragraph among them; and
+  // the first block of the paragraph that is kept with what precedes it. Only
+  // a paragraph's first block records what in it is the book's.
+  EXPECT_EQ(kept, "..x.xxxx..");
+  EXPECT_EQ(together, "...xxxx...");
+  EXPECT_EQ(book, "...xx..x..");
+}
+
 TEST(ChapterImport, WritesAFloatedPictureAsItsOwnBlockUnlessAPlainParagraphOfTextFollowsIt) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();
@@ -3299,23 +3347,26 @@ TEST(ChapterImport, AvoidsCuttingAParagraphInsideALinkOrAfterAnId) {
 TEST(ChapterImport, ContinuesAParagraphWithItsRecordExceptWhatOnlyItsFirstBlockHas) {
   const std::string text = Repeated("The words go on and on. ", 20000);
   ImportFixture f;
-  ASSERT_EQ(f.Import(Page("<ol><li class='f'>" + text + "</li></ol><p>After.</p>"),
-                     "li { text-indent: 2em; margin-top: 3em; margin-left: 2em; page-break-before: always;"
+  ASSERT_EQ(f.Import(Page("<div><p>Before.</p><ol><li class='f'>" + text + "</li></ol></div><p>After.</p>"),
+                     "div { page-break-inside: avoid } li { text-indent: 2em; margin-top: 3em; margin-left: 2em; "
+                     "page-break-before: always;"
                      " page-break-inside: avoid; text-align: justify } .f::first-letter { float: left;"
                      " font-size: 3em }"),
             ImportStatus::kOk);
-  const std::size_t parts = f.blocks.size() - 1;
+  const std::size_t parts = f.blocks.size() - 2;
   ASSERT_GT(parts, 2U);
-  static_cast<void>(CarriedOn(f, 0, parts));
-  const BlockStyle& first = f.blocks[0].style;
+  static_cast<void>(CarriedOn(f, 1, parts));
+  const BlockStyle& first = f.blocks[1].style;
   EXPECT_TRUE(Has(first.has, bn::epub::kBlockMarker));
   EXPECT_TRUE(Has(first.has, bn::epub::kBlockSpaceBefore));
   EXPECT_FALSE(first.indent.IsZero());
   EXPECT_TRUE(Has(first.breaking, bn::epub::kBreakPageBefore));
-  EXPECT_EQ(f.Dropped(0), 1U);
-  for (std::size_t i = 1; i < parts; ++i) {
+  EXPECT_TRUE(Has(first.breaking, bn::epub::kBreakKeepWithPrevious));
+  EXPECT_EQ(f.Dropped(1), 1U);
+  for (std::size_t i = 2; i <= parts; ++i) {
     const BlockStyle& carrying = f.blocks[i].style;
-    EXPECT_EQ(f.blocks[i].kind, f.blocks[0].kind);
+    EXPECT_FALSE(Has(carrying.breaking, bn::epub::kBreakKeepWithPrevious));
+    EXPECT_EQ(f.blocks[i].kind, f.blocks[1].kind);
     EXPECT_EQ(f.Dropped(i), 0U);
     EXPECT_TRUE(Has(carrying.breaking, bn::epub::kBreakKeepTogether));
     EXPECT_EQ(carrying.align, first.align);

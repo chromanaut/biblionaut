@@ -189,6 +189,9 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
   if (said.breakAfter) {
     breaks += "after ";
   }
+  if (said.keepWithPrevious) {
+    breaks += "keep-with-previous ";
+  }
   if (said.keepWithNext || said.keepWithNextFromBook) {
     breaks +=
         std::string(said.keepWithNext ? "keep-with-next" : "not-with-next") + (said.keepWithNextFromBook ? "* " : " ");
@@ -695,7 +698,8 @@ TEST(StyleStack, RaisesOrLowersTextOnlyWithinALine) {
       // Raised text stays raised through the elements inside, which are part of the same line.
       "  i: text italic raised\n"
       "   a: text italic raised; book raised lowered\n"
-      "   a: text italic; book raised lowered\n"
+      // On the baseline of the raised text around it, not of the line.
+      "   a: text italic raised; book raised lowered\n"
       "   a: text italic lowered; book raised lowered\n"
       // And ends at a block.
       "   a: display block; text italic\n"
@@ -707,6 +711,33 @@ TEST(StyleStack, RaisesOrLowersTextOnlyWithinALine) {
       " p: display block\n"
       "  i: text italic\n"
       " sup: display block\n");
+}
+
+TEST(StyleStack, KeepsTextRaisedOrLoweredInsideAnElementThatIsNeitherRaisedNorLoweredItself) {
+  EXPECT_EQ(Styles("text",
+                   ".base { vertical-align: baseline } .mid { vertical-align: middle } .zero { vertical-align: 0 } "
+                   ".pc { vertical-align: 0% } .init { vertical-align: initial } .up { vertical-align: super }",
+                   "<d><sup><a class='base'/><a class='mid'/><a class='zero'/><a class='pc'/><a class='init'/></sup>"
+                   "<sub><a class='base'><b/></a><a class='mid'/><a class='zero'/><a class='pc'/><a class='init'/>"
+                   "<a class='up'/></sub><sup class='base'><a/></sup></d>"),
+            "d\n"
+            " sup: text raised\n"
+            "  a: text raised\n"
+            "  a: text raised\n"
+            "  a: text raised\n"
+            "  a: text raised\n"
+            "  a: text raised\n"
+            " sub: text lowered\n"
+            "  a: text lowered\n"
+            "   b: text bold lowered\n"
+            "  a: text lowered\n"
+            "  a: text lowered\n"
+            "  a: text lowered\n"
+            "  a: text lowered\n"
+            "  a: text raised\n"
+            // The element's own default is what the declaration removes.
+            " sup\n"
+            "  a\n");
 }
 
 TEST(StyleStack, RaisesOrLowersTextThatPositionRelativeMovesWithinALine) {
@@ -876,6 +907,54 @@ TEST(StyleStack, AlignsABlocksLinesByTheBookTheAlignAttributeOrTheElementType) {
             " hr\n"
             " i\n"
             " i: align center book\n");
+}
+
+TEST(StyleStack, CentersAHeaderCellOnlyWhereTheElementAroundItHasTheInitialAlignment) {
+  EXPECT_EQ(Styles("align",
+                   ".l { text-align: left } .r { text-align: right } .j { text-align: justify } "
+                   ".s { text-align: start } .init { text-align: initial }",
+                   "<d><tr><th/></tr><tr class='s'><th/></tr><tr class='l'><th/><th class='r'/><th class='init'/></tr>"
+                   "<tr align='right'><th/><th align='left'/></tr>"
+                   "<table class='j'><tr><th/></tr><tr class='init'><th/></tr></table></d>"),
+            "d\n"
+            " tr\n"
+            "  th: align center\n"
+            // `start` is the initial value, whether or not the book declares it.
+            " tr: align start book\n"
+            "  th: align center\n"
+            // Any other alignment around it is inherited, as it is by every other element.
+            " tr: align left book\n"
+            "  th: align left book\n"
+            "  th: align right book\n"
+            "  th: align unset book\n"
+            " tr: align right book\n"
+            "  th: align right book\n"
+            "  th: align left book\n"
+            " table: align justify book\n"
+            "  tr: align justify book\n"
+            "   th: align justify book\n"
+            "  tr: align unset book\n"
+            "   th: align center\n");
+}
+
+TEST(StyleStack, GivesNothingInsideATableTheFirstLineIndentAroundIt) {
+  EXPECT_EQ(Styles("indent", ".i { text-indent: 2em } .same { text-indent: inherit } .one { text-indent: 1em }",
+                   "<d class='i'><p/><table><tr><td/><td class='one'><p/></td></tr></table>"
+                   "<table class='same'><tr/></table><table class='one'><tr/></table><tr/></d>"),
+            "d: indent 2em book\n"
+            " p: indent 2em book\n"
+            " table\n"
+            "  tr\n"
+            "   td\n"
+            "   td: indent 1em book\n"
+            "    p: indent 1em book\n"
+            // Unless the book gives the table one.
+            " table: indent 2em book\n"
+            "  tr: indent 2em book\n"
+            " table: indent 1em book\n"
+            "  tr: indent 1em book\n"
+            // Only a `table` element: a row that is in none inherits.
+            " tr: indent 2em book\n");
 }
 
 TEST(StyleStack, ResolvesAFirstLineIndentToAnAmountThatDescendantsInherit) {
@@ -1291,7 +1370,7 @@ TEST(StyleStack, ReportsPageBreaksAndKeepsAHeadingWithWhatFollows) {
             " p: breaks after not-with-next*\n"
             " p: breaks keep-with-next*\n"
             " p: breaks keep-together\n"
-            " p\n"
+            " p: breaks keep-with-previous\n"
             " p: breaks not-with-next*\n"
             // A heading is kept with what follows it, because it is a heading.
             " h1: breaks keep-with-next\n"
@@ -1303,8 +1382,6 @@ TEST(StyleStack, ReportsPageBreaksAndKeepsAHeadingWithWhatFollows) {
             " p\n"
             " p: breaks before\n"
             " p: breaks before after not-with-next* keep-together\n");
-  // The stack does not keep "no page may end before this", and counts it.
-  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kBreakAvoidBefore), 1U);
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 6U);
 }
 

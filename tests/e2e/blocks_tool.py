@@ -42,6 +42,8 @@ ol.roman { list-style-type: upper-roman } li.plain { list-style-type: none } .it
 td, th { padding: 2px 4px } hr { margin: 1em 25%; height: 1px } .big { font-size: 150% }
 ol.nest { padding-left: 1em } .nest li { margin-left: 3px; padding-right: 2px }
 .rtl { text-align: right } pre { margin: 1em 0 1em 2em } .inl { display: inline } .pad { padding: 1em 0 }
+.with { page-break-after: avoid } .join { page-break-before: avoid } .line { display: block } .hollow { height: 40%; margin: 1em 0 }
+.middle { width: 70%; margin: 0 auto; padding: 0 1em } .ems { width: 20em; margin: 0 auto } li:first-child { font-weight: bold }
 """
 
 DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><title>A title</title></head><body>
@@ -57,7 +59,15 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <p class="pull">Pulled up.</p><div class="pad"><p class="pull">After padding.</p></div>
 <p class="centre">Centred by its margins.</p><div class="side"><p>Floated to the side.</p></div>
 <h2>A heading kept with what follows</h2><p class="keep">Kept together.</p>
-<h3>After this a page ends</h3><p>On a new page.</p><div class="break"><p>One.</p></div><div><div><p>Two.</p></div></div>
+<h4><span class="line">A heading</span><span class="line">of two lines</span></h4><p>Kept with them.</p>
+<div class="with"><h1>One</h1><p>and two</p></div><p>are kept with this.</p><div class="join"><div><p>As is this.</p></div>
+<p>But not this.</p></div><div class="with"><p>An empty element</p></div><div></div><p>parts nothing.</p><div class="with"></div>
+<p>Nor does it keep.</p><div class="keep">All <p>of</p><ul><li>this</li><li>is</li></ul><hr/><div><p>together,</p></div></div>
+<p>and this is not.</p><h2>Kept by</h2><p class="join">both sides once.</p><h2><p class="with">A heading in a heading</p></h2>
+<p>is kept.</p><div class="with"><div class="break"><p>A page ends</p></div></div><p>between these.</p><div class="middle">Beside
+<p>and in</p><div class="note"><p>a centered</p></div><div class="middle"><p>element,</p><div class="ems"><p>and one in ems,</p>
+</div></div><table><tr><td><p>or a table.</p></td></tr></table></div><table class="middle"><tr><td>Centered</td></tr></table>
+<div class="hollow"></div><p>No height above this.</p><h3>After this a page ends</h3><p>On a new page.</p><div class="break"><p>One.</p></div><div><div><p>Two.</p></div></div>
 <blockquote><p>Quoted.</p><blockquote><p>Quoted in a quotation.</p></blockquote>And after.</blockquote>
 <ul><li>One</li><li><p>Two</p><p>Two again</p></li><li><ul><li>Inside, first</li></ul>Three, after its list</li>
 <li><h3>A heading in an item</h3><p>And its text.</p></li><li><hr/>After a rule.</li><li class="gone">Gone</li></ul>
@@ -154,7 +164,11 @@ def random_document(rng: random.Random) -> bytes:
                                              "display: inline", "height: 1em", "margin: -1em 0 2px",
                                              "padding: 3px 0", "width: 10em; margin: 0 auto",
                                              "page-break-after: always", "display: list-item",
-                                             "list-style-type: none", "padding-right: 1em"]) + "'"
+                                             "list-style-type: none", "padding-right: 1em",
+                                             "page-break-after: avoid", "page-break-before: avoid",
+                                             "page-break-inside: avoid", "width: 60%; margin: 0 auto",
+                                             "width: 50%; margin: 0 auto; padding: 2px 5%", "height: 40%",
+                                             "/* a; */ margin: 1em 0; page-break-/**/inside: avoid"]) + "'"
         text += ">" + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
             text += element(depth + 1) + rng.choice(words)
@@ -220,8 +234,14 @@ def main() -> int:
         expect(lines > 500, f"only {lines} lines: too few to test much")
         expect(all(counts.values()), f"the document written for it lacks some kind of block: {counts}")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
+        # The two do not simply agree with each other: some records of the document written for the test are known.
+        text = b"\n".join(blocks_lines([SHEET], DOCUMENT, known)[0]).decode("latin-1")
+        expect(text.count("R keep-with-previous\n") == 1 and text.count("R keep-with-previous book\n") >= 9 and
+               text.count("R keep-together\n") >= 7,
+               f"the document written for the test has too few blocks that are kept with others: "
+               f"{text.count('R keep-with-previous')} with the block before, {text.count('R keep-together')} together")
 
-        rng = random.Random(20261126)
+        rng = random.Random(20261223)
         rounds = 0
         seen = {key: 0 for key in counts}
         while rounds < 200:

@@ -23,12 +23,12 @@
 //   - Selectors by element, class, id and attribute ("[hidden]",
 //     "[epub|type~='chapter']"), joined by the descendant combinator
 //     ("div p"), the child combinator ("div > p") or the next-sibling
-//     combinator ("h2 + p"), with `*` for any element and `:link` read
-//     as `[href]`. It reads `::first-letter`, for drop caps, and
-//     `::before` and `::after`, for the quotation marks they generate. It
-//     drops a selector that contains anything else (any other pseudo-class
-//     or pseudo-element, `~`, a namespace prefix on an element name), and
-//     drops a rule whose selectors were all dropped.
+//     combinator ("h2 + p"), with `*` for any element, `:first-child`, and
+//     `:link` read as `[href]`. It reads `::first-letter`, for drop caps,
+//     and `::before` and `::after`, for the quotation marks they generate.
+//     It drops a selector that contains anything else (any other
+//     pseudo-class or pseudo-element, `~`, a namespace prefix on an element
+//     name), and drops a rule whose selectors were all dropped.
 //   - The properties of CssProperty. It expands `margin`, `padding`,
 //     `font`, `list-style`, `border`, `border-top`, `border-bottom`,
 //     `border-style`, `border-width`, `page-break-*` and `break-*` into
@@ -345,6 +345,7 @@ struct CssCompound {
   std::string_view id;                        // Its id; empty for any.
   std::span<const std::string_view> classes;  // Classes it must have, all of them.
   std::span<const CssAttribute> attributes;   // What its attributes must be, all of them.
+  bool firstChild = false;                    // `:first-child`: no element comes before it in its parent.
 };
 
 // The pseudo-element that a selector ends in, which says what part of the
@@ -367,9 +368,9 @@ struct CssSelector {
   // The part of the element that the rule styles.
   CssPseudoElement pseudoElement = CssPseudoElement::kNone;
   // Its specificity, by which CSS ranks it against other selectors, the
-  // greater winning: the count of ids, then of classes (and attributes, and
-  // `:link`), then of element names (and the pseudo-element), eight bits
-  // each.
+  // greater winning: the count of ids, then of classes (and attributes,
+  // `:link` and `:first-child`), then of element names (and the
+  // pseudo-element), eight bits each.
   std::uint32_t specificity = 0;
 };
 
@@ -540,7 +541,9 @@ class CssReader {
 };
 
 // Reads the declarations of a `style` attribute, and reports each to
-// `handler` (OnDeclaration and OnDropped only).
+// `handler` (OnDeclaration and OnDropped only). It removes the comments
+// among them, and drops a declaration that has a comment inside it and is
+// longer than CssReader::kMaxDeclaration without it.
 void ReadCssDeclarations(std::string_view text, CssHandler& handler) noexcept;
 
 // Whether an `@media` block or an `@import` whose media query is `query`

@@ -47,6 +47,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   // kept with what follows, or white space as written.
   std::uint32_t breaking = 0;
   breaking |= record.breakBefore ? kBreakPageBefore : 0U;
+  breaking |= record.keepWithPrevious ? kBreakKeepWithPrevious : 0U;
   breaking |= record.keepWithNext ? kBreakKeepWithNext : 0U;
   breaking |= record.keepTogether ? kBreakKeepTogether : 0U;
   breaking |= record.spacesAsWritten ? kBreakSpaceAsWritten : 0U;
@@ -56,7 +57,8 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
   // A rule's line that the book did not declare is the `hr`'s own.
-  const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) || record.spacesAsWritten ||
+  const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) ||
+                      (record.keepWithPrevious && !record.keepWithPreviousFromBook) || record.spacesAsWritten ||
                       (record.kind == BlockKind::kRule && record.ruleLine && !record.ruleLineFromBook);
   field(kBlockBreaking, breaking != 0 || record.keepWithNextFromBook, !ownBit);
   style.breaking = static_cast<std::uint16_t>(breaking);
@@ -105,9 +107,14 @@ BlockStyle RestOf(BlockStyle first, bool carriesOn) noexcept {
   style.markerNumber = 0;
   style.outerMarkers = 0;
   style.outer = {};
-  style.breaking =
-      static_cast<std::uint16_t>((std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) |
-                                 (carriesOn ? std::uint32_t{kBreakCarriesOn} : 0U));
+  std::uint32_t breaking =
+      std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped | kBreakKeepWithPrevious);
+  if (carriesOn) {
+    breaking |= kBreakCarriesOn;
+  } else if ((breaking & kBreakKeepTogether) != 0) {
+    breaking |= kBreakKeepWithPrevious;  // The block before is part of the same element.
+  }
+  style.breaking = static_cast<std::uint16_t>(breaking);
   return style;
 }
 

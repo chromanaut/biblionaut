@@ -86,7 +86,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The setting divides the room that the block's width leaves between its margins, half to each margin, with any odd pixel on the right (`CenteredMargins()`), and then limits the margins as it limits any others (below).
   So at the default limit of 15% on each side, a centered block is never narrower than 70% of the page's text.
   A block that is wider than the room keeps the margins it has.
-  Only a block's own element counts: the blocks inside a centered `div` are not centered.
+  Only a block's own element counts: the blocks inside a centered `div` have the `div`'s column in their own margins, where its width is a percentage ([A document's blocks](document-blocks.md)).
 - **A row of a table** that the pager lays out side by side ([The chapter pager](chapter-pager.md)) has a gap of half the reader's size between its columns.
   No column may be narrower than twice the reader's size, or the pager lays out the table in order.
   A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.

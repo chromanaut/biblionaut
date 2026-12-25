@@ -278,7 +278,8 @@ std::string SelectorText(const bn::epub::CssSelector& selector) {
     } else if (part.combinator == bn::epub::CssCombinator::kAdjacent) {
       out += " + ";
     }
-    if (part.element.empty() && part.id.empty() && part.classes.empty() && part.attributes.empty()) {
+    if (part.element.empty() && part.id.empty() && part.classes.empty() && part.attributes.empty() &&
+        !part.firstChild) {
       out += '*';
     }
     out += part.element;
@@ -295,6 +296,9 @@ std::string SelectorText(const bn::epub::CssSelector& selector) {
                "\"" + (attribute.anyCase ? " i" : "");
       }
       out += ']';
+    }
+    if (part.firstChild) {
+      out += ":first-child";
     }
   }
   if (selector.pseudoElement != bn::epub::CssPseudoElement::kNone) {
@@ -642,6 +646,9 @@ class Styler final : public bn::epub::XmlHandler {
     if (said.breakAfter) {
       lines_.Add("C break-after");
     }
+    if (said.keepWithPrevious) {
+      lines_.Add("C keep-with-previous");
+    }
     if (said.keepWithNext || said.keepWithNextFromBook) {
       lines_.Add(std::string(said.keepWithNext ? "C keep-with-next" : "C keep-with-next: no") +
                  Book(said.keepWithNextFromBook));
@@ -677,8 +684,7 @@ constexpr std::size_t kStyleBytes = bn::epub::StyleStack::kLanguagesBytes + (32 
 // summary line.
 std::string StylesLeftOut(const bn::epub::StyleStack& stack) {
   constexpr std::array<const char*, bn::epub::kStyleLeftOutKinds> kNames = {
-      "styles_too_deep",       "page_margins", "inherits_of_own", "languages_left_out",
-      "breaks_avoided_before", "not_shown",    "nowraps_wrapped"};
+      "styles_too_deep", "page_margins", "inherits_of_own", "languages_left_out", "not_shown", "nowraps_wrapped"};
   std::string out = " languages=" + std::to_string(stack.Languages());
   for (std::size_t kind = 0; kind < kNames.size(); ++kind) {
     out += std::string(" ") + kNames.at(kind) + "=" +
@@ -867,6 +873,9 @@ class Blocker final : public bn::epub::XmlHandler {
     }
     if (record.breakBefore) {
       lines_.Add("R break-before");
+    }
+    if (record.keepWithPrevious) {
+      lines_.Add(std::string("R keep-with-previous") + Book(record.keepWithPreviousFromBook));
     }
     if (record.keepWithNext || record.keepWithNextFromBook) {
       lines_.Add(std::string(record.keepWithNext ? "R keep-with-next" : "R keep-with-next: no") +

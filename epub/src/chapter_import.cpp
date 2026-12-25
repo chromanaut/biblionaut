@@ -603,7 +603,13 @@ void ChapterImporter::Began(bool text) noexcept {
   if (held && !drops) {
     WriteAlone();
   }
+  // A paragraph whose drop cap is the held picture begins where the picture's
+  // block began, so it is kept with the block before if that block was.
+  const bool keep = drops ? hand_.record.keepWithPrevious : next.keepWithPrevious;
+  const bool keepFromBook = drops ? hand_.record.keepWithPreviousFromBook : next.keepWithPreviousFromBook;
   hand_.record = next;
+  hand_.record.keepWithPrevious = keep;
+  hand_.record.keepWithPreviousFromBook = keepFromBook;
   hand_.size = hand_.record.size;
   hand_.run = {};
   if (drops) {

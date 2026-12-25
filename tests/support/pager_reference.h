@@ -361,7 +361,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         // kept with the end of the cell before it.
         const bool afterPlate =
             laterInRow && style.rowStart == 1 && wide != nullptr && wide->contains(number - 1) && wide->at(number - 1);
-        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : keptWithBefore || afterPlate) ||
+        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether)
+                                   : keptWithBefore || asks(block.style, epub::kBreakKeepWithPrevious) || afterPlate) ||
                           ((lonePicture || pictureBlock) && laterInRow);
         flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{layout::kLineKept} : 0U;
         flags |= number == 0 || asks(block.style, epub::kBreakPageBefore) ? std::uint32_t{layout::kLineStarts} : 0U;

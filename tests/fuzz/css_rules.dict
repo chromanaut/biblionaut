@@ -42,6 +42,7 @@
 "::after"
 "<q\x0a"
 ":link"
+":first-child"
 "[hidden]"
 "[epub|type~=\"note\"]"
 "[*|"

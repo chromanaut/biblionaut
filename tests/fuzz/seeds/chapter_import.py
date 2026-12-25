@@ -203,6 +203,13 @@ def make() -> None:
     rules = ("<p>Before.</p><hr/><hr class='space'/><hr class='break'/><hr class='under'/><hr class='zero'/>"
              "<hr class='same'/><p class='boxed'>A box.</p><HR class='caps'/><div class='boxed'><hr/></div><p>After.</p>")
     seed("rules-as-lines-and-as-space", rules, sheets=rules_sheet)
+    keeping = (".t { page-break-inside: avoid } .j { page-break-before: avoid } .l { display: block } .d { float: left } "
+               ".m { width: 60%; margin: 0 auto } p:first-child { text-indent: 0 }\n")
+    seed("blocks-kept-with-the-one-before",
+         "<h2><span class='l'>Two</span><span class='l'>lines</span></h2><div class='d'><img alt='K'/></div><p>ept.</p>"
+         "<div class='t'><p>One</p><p>two<br/><img alt='alone'/><br/>three</p></div><p class='j'>Four</p>"
+         "<div class='m'>Centered<p style='/* a; */ margin-left: 1em; text-/**/align: right'>and in it</p></div>"
+         "<section class='t'><p>Before.</p><p class='j'>" + "Long. " * 200 + "</p></section>", sheets=keeping)
     # Quotations in several languages, nested across blocks, emptied, shown
     # with no marks, and around a first letter, a picture and a line end.
     quoting = (sheet + ".o::before { content: open-quote } .c::after { content: close-quote } .n { quotes: none }\n"

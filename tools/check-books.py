@@ -1684,7 +1684,6 @@ def print_css_report(totals: dict, books: int) -> None:
         names = {"styles_too_deep": "element nested too deep", "page_margins": "page margin or padding",
                  "inherits_of_own": "inherit on a non-inherited property",
                  "languages_left_out": "language tag that does not fit",
-                 "breaks_avoided_before": "break-before avoid",
                  "not_shown": "mathematics or ruby annotation", "nowraps_wrapped": "white-space nowrap"}
         for count, kind in kinds:
             in_books = totals.get("books styles left out" + chr(9) + kind, 0)

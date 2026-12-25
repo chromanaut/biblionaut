@@ -36,13 +36,14 @@ def make() -> None:
     # the sum of its first byte and its style's bits, modulo 11 (D and O
     # beside 2, E beside 3, W beside 10, B beside none), and is five times
     # its last byte wide. `carries` means that the block continues the one
-    # before it, whose end then records that.
+    # before it, whose end then records that, and `kept` that it is kept with
+    # the one before it.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
-              right: int | None = None, dropped: int = 0, carries: bool = False) -> bytes:
+              right: int | None = None, dropped: int = 0, carries: bool = False, kept: bool = False) -> bytes:
         lengths = [line, before, after, indent, left, right]
         has = sum(1 << bit for bit, length in enumerate(lengths) if length is not None) | (dropped << 6)
-        return (bytes([0, (kind - 1) | (breaking << 3) | (0x40 if carries else 0), has])
+        return (bytes([0, (kind - 1) | (breaking << 3) | (0x40 if carries else 0) | (0x80 if kept else 0), has])
                 + bytes(length for length in lengths if length is not None))
 
     def said(data: bytes) -> bytes:
@@ -91,6 +92,9 @@ def make() -> None:
     written("headings-kept-with-what-follows", b"".join(begin(2, keep_with_next) + said(b"Heading %d" % number) + end
                                                          + begin() + made(18 + number) + end for number in range(9)),
             height=100, places=0x4411)
+    written("blocks-kept-with-the-one-before", b"".join(begin(1, keep_with_next if number % 4 == 1 else 0,
+                                                              kept=number % 3 != 0, before=number) + made(1 + number % 5)
+                                                        + end for number in range(24)), height=150)
     written("a-page-for-every-block", b"".join(begin(1, page_before, before=number) + made(3) + end
                                                  for number in range(12)), height=250)
     written("a-run-of-small-blocks", run(200), height=97, places=0x0777)

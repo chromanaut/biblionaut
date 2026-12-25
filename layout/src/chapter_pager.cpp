@@ -734,18 +734,20 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   const std::uint16_t breaking = head_.style.breaking;
   const bool carriesOn = Has(breaking, epub::kBreakCarriesOn);
   if (blockLines_ == 0) {
-    // The block's first line: the space above the block is above it, it is
-    // kept with the line before if the block before requests that, and it
-    // starts a page if the block requests that or the chapter begins with
-    // it. For a block that continues the one before, the line before belongs
-    // to the same paragraph: there is no space between the two lines, and
-    // the first line is kept with the line before as the paragraph's lines
-    // are kept with each other.
+    // The block's first line: the space above the block is above it, it is kept
+    // with the line before if this block or the block before requests that, and
+    // it starts a page if the block requests that or the chapter begins with
+    // it. For a block that continues the one before, the line before belongs to
+    // the same paragraph: there is no space between the two lines, and the
+    // first line is kept with the line before as the paragraph's lines are kept
+    // with each other.
     made.gap = carriesOn ? std::uint16_t{0}
                          : static_cast<std::uint16_t>(std::min<std::uint32_t>(
                                std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
     flags |= std::uint32_t{kLineFirst};
-    flags |= (carriesOn ? Has(breaking, epub::kBreakKeepTogether) : keptWithBefore_) ? std::uint32_t{kLineKept} : 0U;
+    const bool kept = carriesOn ? Has(breaking, epub::kBreakKeepTogether)
+                                : keptWithBefore_ || Has(breaking, epub::kBreakKeepWithPrevious);
+    flags |= kept ? std::uint32_t{kLineKept} : 0U;
     // A picture that begins a block of a row after the row's first is kept
     // with the end of the cell before it, such as its caption. Side by side,
     // RowLine() clears the flag, as it does on every line but the row's first.

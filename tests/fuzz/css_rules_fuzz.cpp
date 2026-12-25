@@ -334,6 +334,7 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
            (element.breakAfter ? 4096U : 0U) + (element.keepWithNext ? 8192U : 0U) +
            (element.keepTogether ? 16384U : 0U) + (element.keepWithNextFromBook ? 32768U : 0U) +
            (std::uint32_t{element.marginFromBook} << 16U) + (std::uint32_t{element.paddingFromBook} << 24U));
+  said.Add(element.keepWithPrevious ? 1U : 0U);
   Add(element.indent, said);
   Add(element.lineHeight.length, said);
   Add(element.width, said);
@@ -406,6 +407,9 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
            (record.markerFromBook ? 131072U : 0U) + (record.hasFirstLetter ? 262144U : 0U) +
            (record.firstLetterFloated ? 524288U : 0U) + (record.beginsFloated ? 1048576U : 0U) +
            (record.note ? 2097152U : 0U) + (std::uint32_t{record.listDepth} << 24U));
+  BN_FUZZ_CHECK(record.keepWithPrevious || !record.keepWithPreviousFromBook,
+                "the book's keep with the block before, on a block that is not kept with it");
+  said.Add((record.keepWithPrevious ? 1U : 0U) + (record.keepWithPreviousFromBook ? 2U : 0U));
   said.Add(record.size + (std::uint32_t{record.lineHeight.multiple} << 16U));
   said.Add(static_cast<std::uint32_t>(record.number));
   Add(record.lineHeight.length, said);

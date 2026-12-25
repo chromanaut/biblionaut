@@ -74,6 +74,7 @@ class CssReference final : public epub::CssHandler {
                                        .anyPrefix = attribute.anyPrefix,
                                        .anyCase = attribute.anyCase});
       }
+      compound.firstChild = part.firstChild;
       kept.compounds.push_back(std::move(compound));
     }
     rules_.back().selectors.push_back(std::move(kept));
@@ -227,6 +228,7 @@ class CssReference final : public epub::CssHandler {
     std::string id;
     std::vector<std::string> classes;
     std::vector<Attribute> attributes;
+    bool firstChild = false;
   };
   struct Selector {
     std::vector<Compound> compounds;
@@ -339,6 +341,9 @@ class CssReference final : public epub::CssHandler {
   }
 
   bool Is(const Compound& compound, const ReferenceElement& element) const {
+    if (compound.firstChild && element.before >= 0) {
+      return false;
+    }
     if (!compound.element.empty() && compound.element != Lowered(element.name)) {
       return false;
     }

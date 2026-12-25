@@ -57,7 +57,7 @@ MOST = declared("epub/include/epub/segment.h", "kSegmentMostBlockCharacters")
 NEAR = declared("epub/include/epub/chapter_import.h", "kCarryNear")
 SOON = declared("epub/include/epub/chapter_import.h", "kCarrySoon")
 CARRIES_ON = 0x80  # The breaking bit that marks a block as continuing the block before it.
-PAGE_BEFORE, DROPPED = 0x01, 0x300
+PAGE_BEFORE, DROPPED, KEPT_WITH_PREVIOUS = 0x01, 0x300, 0x800
 
 STOPS = ".!?…"
 WIDE_STOPS = "。！？｡"
@@ -328,7 +328,7 @@ def check_records(number: int, paragraph: Paragraph, blocks: list[dict]) -> None
             continue
         expect(block["kind"] == blocks[0]["kind"], f"{what}, block {index}: the block is of another kind, "
                f"{block['kind']}")
-        expect("before" not in style and "marker" not in style and not breaking & (PAGE_BEFORE | DROPPED),
+        expect("before" not in style and "marker" not in style and not breaking & (PAGE_BEFORE | DROPPED | KEPT_WITH_PREVIOUS),
                f"{what}, block {index}: the block has a style that only a paragraph's first block has: {style}")
         expect(style.get("indent") == ((0, 0, 0), False), f"{what}, block {index}: the block has an indent of "
                f"{style.get('indent')}")

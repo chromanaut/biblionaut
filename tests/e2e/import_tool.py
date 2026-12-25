@@ -56,6 +56,7 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .tn { text-transform: none }
 .ls { letter-spacing: 0.12em } .lsb { letter-spacing: 2px; font-size: 1.5em } .lsn { letter-spacing: normal }
 .lst { letter-spacing: -0.05em }
+.d { float: left } .line { display: block } .together { page-break-inside: avoid } .join { page-break-before: avoid }
 """
 
 LONG_ID = "i" * 255
@@ -146,6 +147,11 @@ b</p></div>
     + LONG_ALT
     + """\"/></div><div> <img src="f.png" alt="alone, with white space round it"/> </div>
 <p>Text <img src="g.png" alt="g"/> <img src="h.png" alt="h"/> text.</p>
+<h2>Kept with what is before</h2>
+<h2><span class="line">A heading of</span><span class="line">two lines</span></h2><div class="d"><img alt="K"/></div><p>ept with
+it, as its capital was.</p><p>Before.</p><div class="d"><img alt="N"/></div><p class="join">ot kept.</p>
+<div class="together"><p>One</p><p>two<br/><img src="a.png" alt="alone"/><br/>three</p></div>
+<p class="join">Four<br/><img src="a.png" alt="alone"/><br/>five</p>
 <h2>Which pictures</h2>
 <p>By paths: <img src="../pictures/in-spine.png"/> <img src="/pictures/b.jpg"/> <img src="pics%20x/c.svg"/>
 <img src="../d.gif#part"/> <img src="a.png?x=1"/> <img src="./../text/a.png"/> <img src="../../../d.gif"/></p>
@@ -387,6 +393,9 @@ def random_document(rng: random.Random) -> bytes:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "float: left", "display: inline", "display: none", "font-weight: bold",
                                              "page-break-after: always", "display: list-item",
+                                             "page-break-after: avoid", "page-break-before: avoid",
+                                             "page-break-inside: avoid", "width: 60%; margin: 0 auto",
+                                             "/* a; */ font-style: italic; dis/**/play: block",
                                              "white-space: pre-line", "white-space: pre-wrap",
                                              "white-space: normal", "letter-spacing: 0.1em",
                                              "letter-spacing: -1px"]) + "'"

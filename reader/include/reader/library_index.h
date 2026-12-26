@@ -13,6 +13,7 @@
 #include "core/storage.h"
 #include "reader/book_progress.h"
 #include "reader/card_paths.h"
+#include "reader/epub_cover.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
 #include "reader/workspace.h"
@@ -28,6 +29,8 @@ struct BookRow {
   // The book has never been opened. Where neither this nor `known` is set, the
   // index could not be read.
   bool isNew = false;
+  // The record says where the book's cover is in the EPUB (ReadCover()).
+  bool cover = false;
   std::string_view title = "";
   std::string_view author = "";
   // How much of the book had been read when it was last left, if the viewer
@@ -47,10 +50,13 @@ struct LibraryRecord {
   std::string_view name = "";  // The EPUB's file name in the books folder.
   EpubStamp epub = {};         // The file that the record was written from.
   BookRow row = {};
+  // The cover of a book that has never been opened, or one that is not Shown().
+  // Its size of the EPUB is that of `epub`.
+  EpubCover cover = {};
 };
 
 // The version of the format that this reads and writes.
-inline constexpr std::uint16_t kLibraryFormat = 2;
+inline constexpr std::uint16_t kLibraryFormat = 3;
 // The most bytes of each text that a record holds. A longer title or author is
 // cut at a character. A book with a longer file name has no record.
 inline constexpr std::size_t kLibraryNameBytes = 248;
@@ -63,7 +69,8 @@ inline constexpr std::size_t kLibraryPartBytes = 120;
 // recently the book was read: a later number is more recent, and 0 is a book
 // that has never been opened.
 // LoadLibraryRecord() returns false if the slot is not whole, or if a length or
-// the percentage in it is out of range.
+// the percentage in it is out of range. `record.row.cover` says whether the slot
+// has a cover.
 void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::Slot out) noexcept;
 [[nodiscard]] bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t& read) noexcept;
 
@@ -75,7 +82,8 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // So the viewer writes nothing here as pages turn: the shell passes the open
 // book to SetOpen() as the library enters, and the index writes its record once
 // the library has drawn its first page. The library passes each book that has
-// never been opened to Add(), once, after it has read the title from the EPUB.
+// never been opened to Add(), once, after it has read the title from the EPUB and
+// found the cover there.
 //
 // Each record keeps the size and the time of the EPUB that it was written from,
 // and the index compares them with the listing's as it reads a page's rows. An
@@ -102,7 +110,8 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // is none. The names' numbers are on the heap, two bytes for each record. It
 // holds both from SetOpen() or BeginRead() to Release(). Without the first,
 // there are no rows and nothing is saved. Without the second, the rows of each
-// page cost a pass over the file, and Add() adds nothing.
+// page cost a pass over the file, and Add() adds nothing. It does not hold where the
+// covers are: ReadCover() reads a record again.
 //
 // Used by one task at a time.
 class LibraryIndex final {
@@ -174,8 +183,14 @@ class LibraryIndex final {
   // title, and writes it. The book has never been opened, and has no record
   // yet, which takes CanAdd(); or its row is `changed`, and then the new record
   // replaces the old one, and keeps what the row shows besides the title and
-  // the author. The row shows it even where the card fails to store it.
+  // the author. The row shows it even where the card fails to store it, but then
+  // has no cover.
   [[nodiscard]] core::StorageStatus Add(const LibraryRecord& record) noexcept;
+
+  // Where the cover of the book at `row` is, whose row says that it has one.
+  // Reads the book's record again: one read. Not while Reading(). Returns nothing
+  // if the card fails, or the record is no longer the book's.
+  [[nodiscard]] std::optional<EpubCover> ReadCover(std::size_t row) noexcept;
 
   // Returns the memory, and forgets the rows and the open book.
   void Release() noexcept;
@@ -192,8 +207,10 @@ class LibraryIndex final {
     bool exact;
     bool known;
     bool isNew;
-    // The place of the record that a changed row is to replace, and its number.
+    bool cover;
     bool changed;
+    // The place of the row's record, if it has one, and its number: a changed row
+    // is to replace it.
     std::uint16_t at;
     std::uint32_t read;
   };

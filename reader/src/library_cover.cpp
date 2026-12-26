@@ -3,21 +3,6 @@
 #include "epub/package.h"
 
 namespace bn::reader {
-namespace {
-
-// Whether PagePictures fits such a file to a box. It does not fit a drawing.
-bool CanBeFitted(const epub::BundleFile& file) noexcept {
-  switch (static_cast<epub::MediaType>(file.kind)) {
-    case epub::MediaType::kJpeg:
-    case epub::MediaType::kPng:
-    case epub::MediaType::kGif:
-      return true;
-    default:
-      return false;
-  }
-}
-
-}  // namespace
 
 void LibraryCover::Use(epub::Bundle& bundle, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept {
   Forget();
@@ -26,10 +11,18 @@ void LibraryCover::Use(epub::Bundle& bundle, PagePictures& pictures, std::span<s
   bytes_ = bytes;
 }
 
+void LibraryCover::Use(const EpubCover& cover, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept {
+  Forget();
+  cover_ = &cover;
+  pictures_ = &pictures;
+  bytes_ = bytes;
+}
+
 void LibraryCover::Forget() noexcept {
   Stop();
   stage_ = Stage::kDue;
   bundle_ = nullptr;
+  cover_ = nullptr;
   pictures_ = nullptr;
   bytes_ = {};
 }
@@ -39,6 +32,10 @@ void LibraryCover::Begin(RowPictureSize room) noexcept {
   size_ = {};
   made_ = false;
   why_ = nullptr;
+  if (cover_ != nullptr) {
+    Found(cover_->file, cover_->number);
+    return;
+  }
   search_.Begin();
   stage_ = Stage::kSearch;
 }
@@ -46,10 +43,14 @@ void LibraryCover::Begin(RowPictureSize room) noexcept {
 bool LibraryCover::Step() noexcept {
   switch (stage_) {
     case Stage::kSearch:
-      if (!search_.Step(*bundle_)) {
-        Found();
+      if (search_.Step(*bundle_)) {
+        return true;
       }
-      return Working();
+      if (const std::optional<CoverSearch::Cover>& cover = search_.Found()) {
+        Found(cover->file, cover->number);
+        return Working();
+      }
+      return End(Stage::kNone);
     case Stage::kFit: {
       if (pictures_->Step()) {
         return true;
@@ -89,13 +90,12 @@ std::optional<RowPicture> LibraryCover::Picture() const noexcept {
   return Making() || stage_ == Stage::kFailed ? std::optional(RowPicture{}) : std::nullopt;
 }
 
-void LibraryCover::Found() noexcept {
-  const std::optional<CoverSearch::Cover>& cover = search_.Found();
-  if (!cover || !CanBeFitted(cover->file) || room_.Empty()) {
+void LibraryCover::Found(const epub::BundleFile& file, std::uint16_t number) noexcept {
+  if (!CanBeFitted(static_cast<epub::MediaType>(file.kind)) || room_.Empty()) {
     End(Stage::kNone);
     return;
   }
-  number_ = cover->number;
+  number_ = number;
   static_cast<void>(BeginFit());
 }
 

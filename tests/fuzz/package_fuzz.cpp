@@ -165,15 +165,15 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
           .title = std::string(package.Title())};
 }
 
-// Reads the title and the author alone, through one file, and compares them
-// with what the reading of the whole package gave.
+// Reads the title, the author and the cover alone, through one file, and compares
+// them with what the reading of the whole package gave.
 void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, const Package& whole) {
   Reading reading(file, 0, parserBytes);
   BN_FUZZ_CHECK(reading.archive.Open(reading.book.directory) == ZipStatus::kOk || whole.Status() != PackageStatus::kOk,
                 "a book that was read could not be opened again");
   Package& package = reading.package;
   bool more = package.Begin(reading.archive, reading.book.directory, reading.book.reader, reading.xml,
-                            bn::epub::PackageExtent::kNames) == PackageStatus::kOk;
+                            bn::epub::PackageExtent::kNamesAndCover) == PackageStatus::kOk;
   std::size_t steps = 0;
   while (more) {
     const std::size_t mark = reading.book.Mark();
@@ -185,6 +185,10 @@ void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, con
   CheckText(package.Title(), 256);
   CheckText(package.Author(), 128);
   BN_FUZZ_CHECK(package.Spine().empty() && package.MemoryUsed() == 0, "a reading of the names kept files");
+  BN_FUZZ_CHECK(package.Nav() == nullptr && package.Ncx() == nullptr, "a reading of the names found a table");
+  BN_FUZZ_CHECK(package.CoverPicture() == Package::kNotPicture ||
+                    (package.Cover() != nullptr && package.CoverPicture() < package.Pictures()),
+                "the cover is not one of the pictures");
   if (whole.Status() != PackageStatus::kOk || whole.CutShort()) {
     return;
   }
@@ -192,6 +196,15 @@ void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, con
   BN_FUZZ_CHECK((package.Title().empty() || package.Title() == whole.Title()) &&
                     (package.Author().empty() || package.Author() == whole.Author()),
                 "the names read alone are not the package's");
+  if (package.Cover() == nullptr) {
+    return;
+  }
+  BN_FUZZ_CHECK(whole.Cover() != nullptr && whole.CoverType() == package.CoverType() &&
+                    whole.CoverPicture() == package.CoverPicture() && whole.Pictures() == package.Pictures(),
+                "the cover found alone is not the package's");
+  BN_FUZZ_CHECK(whole.Cover()->headerOffset == package.Cover()->headerOffset &&
+                    whole.Cover()->size == package.Cover()->size && whole.Cover()->crc32 == package.Cover()->crc32,
+                "the cover found alone is another file");
 }
 
 // Checks everything that a package reports once it has read a book.

@@ -26,6 +26,7 @@
 #include "picture_files.h"
 #include "png_builder.h"
 #include "reader/card_paths.h"
+#include "reader/epub_cover.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"
 
@@ -1446,6 +1447,35 @@ TEST(PagePictures, MakesAFittedPictureOnceForEachBoxAndKeepsEachSize) {
   ASSERT_EQ(fixture.pictures.Add(0, 200, 301), 0U);
   fixture.Make();
   EXPECT_FALSE(fixture.pictures.Made(0));
+}
+
+TEST(PagePictures, MakesOnlyTheCoverOfABookWithoutABundle) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(8, 8)},
+                                          {.name = "OEBPS/cover.png", .bytes = LevelsPng(40, 20), .cover = true}};
+  fixture.storage.Put("/pages/book.epub", bn::test::PictureEpub(files));
+  bn::epub::BundleBook book;
+  std::vector<bn::epub::BundleFile> records;
+  ASSERT_TRUE(bn::test::DescribeEpub(fixture.storage, "/pages/book.epub", files, book, records));
+  const bn::reader::EpubCover cover{.file = records[1],
+                                    .number = 1,
+                                    .pictures = 2,
+                                    .epubBytes = book.epubBytes,
+                                    .directoryChecksum = book.epubDirectoryChecksum};
+  fixture.pictures.Book(cover, "/pages/book.epub");
+  ASSERT_EQ(fixture.pictures.AddFitted(1, 100, 100), 0U);
+  ASSERT_EQ(fixture.pictures.AddFitted(0, 100, 100), 1U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_TRUE(fixture.pictures.Made(0));
+  EXPECT_EQ(fixture.pictures.StateOf(1), State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Note(1), "its file is not in the book");
+
+  fixture.pictures.NoBook();
+  ASSERT_EQ(fixture.pictures.AddFitted(1, 100, 100), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  EXPECT_STREQ(fixture.pictures.Note(0), "no book");
 }
 
 TEST(PagePictures, ShowsAFittedPictureThatTheCacheHasAfterItsEpubIsGone) {

@@ -13,7 +13,7 @@
 //            bit 4: the target adds the new book before it saves the open one
 //            bits 5 to 7: how many steps the index reads for another page first
 //   byte 1   how much of the open book had been read, in percent; above 100,
-//            the viewer did not know
+//            the viewer did not know; and the kind of the added books' covers
 //   byte 2   the EPUBs of the first and of the last record's book, as the
 //            listing has them, in bits 0 and 1, and 2 and 3: the file that the
 //            record was written from, one of another time, or one of another size
@@ -34,6 +34,8 @@
 //     written from an EPUB of another size, which shows nothing of the record;
 //   - a row asks for its title where the book has no record, or one written from
 //     another EPUB, and never for the open book's;
+//   - a row has a cover, and the index reads where it is, where a record written
+//     from the same EPUB says so of a file that a row can show;
 //   - the open book's row shows what the viewer knew, and the share in the file
 //     where the viewer knew none and the EPUB has the record's size;
 //   - saving and adding each change one record of the file, or add one at its
@@ -49,11 +51,15 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/storage.h"
+#include "epub/package.h"
+#include "epub/zip.h"
 #include "fuzz_support.h"
 #include "reader/book_progress.h"
+#include "reader/epub_cover.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
@@ -73,7 +79,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::size_t kSlot = 512;
 constexpr std::size_t kPerStep = 8;
 // The format's layout, written out here a second time.
-constexpr std::uint8_t kVersion = 2;
+constexpr std::uint8_t kVersion = 3;
 constexpr std::size_t kAtPercent = 6;
 constexpr std::size_t kAtExact = 7;
 constexpr std::size_t kAtRead = 8;
@@ -85,6 +91,8 @@ constexpr std::size_t kAtTitle = 264;
 constexpr std::size_t kAtAuthor = 384;
 constexpr std::size_t kAtEpubBytes = 448;
 constexpr std::size_t kAtEpubModified = 452;
+constexpr std::size_t kAtCover = 456;
+constexpr std::size_t kCoverBytes = 32;
 constexpr std::size_t kAtChecksum = 508;
 // The longest file the target uses: two steps' records, and part of another.
 constexpr std::size_t kMostBytes = (2 * kPerStep * kSlot) + 100;
@@ -97,6 +105,7 @@ struct Known {
   bool isNew = false;
   EpubStamp epub;
   std::uint32_t read = 0;
+  Bytes cover;  // As the record has it, where a row can show it.
 };
 
 std::uint32_t Checksum(const std::uint8_t* slot) { return static_cast<std::uint32_t>(crc32(0, slot, kAtChecksum)); }
@@ -120,6 +129,28 @@ std::uint32_t Load32(const std::uint8_t* at) {
   return value;
 }
 
+std::uint32_t Load16(const std::uint8_t* at) { return at[0] | (std::uint32_t{at[1]} << 8U); }
+
+// A record's 32 bytes for a cover: they are none unless the file is in the EPUB, is
+// a JPEG, a PNG or a GIF, and has one of the numbers of the book's pictures.
+Bytes LoadCover(const std::uint8_t* at) {
+  const bool pixels = at[22] == std::to_underlying(bn::epub::MediaType::kJpeg) ||
+                      at[22] == std::to_underlying(bn::epub::MediaType::kPng) ||
+                      at[22] == std::to_underlying(bn::epub::MediaType::kGif);
+  return pixels && (at[23] & 2U) != 0 && Load16(at + 24) < Load16(at + 26) ? Bytes(at, at + kCoverBytes) : Bytes();
+}
+
+// Whether `cover` is what those bytes say.
+bool IsCover(const bn::reader::EpubCover& cover, const Bytes& bytes) {
+  const std::uint8_t* const at = bytes.data();
+  const bn::epub::ZipEntry& entry = cover.file.entry;
+  return entry.headerOffset == Load32(at) && entry.compressedSize == Load32(at + 4) && entry.size == Load32(at + 8) &&
+         entry.crc32 == Load32(at + 12) && entry.method == Load16(at + 16) && entry.flags == Load16(at + 18) &&
+         entry.nameLength == Load16(at + 20) && cover.file.kind == at[22] && cover.file.flags == at[23] &&
+         cover.number == Load16(at + 24) && cover.pictures == Load16(at + 26) &&
+         cover.directoryChecksum == Load32(at + 28);
+}
+
 // What the record at `slot` holds, if it is whole.
 std::optional<Known> Load(const std::uint8_t* slot) {
   const std::uint32_t checksum = Load32(slot + kAtChecksum);
@@ -138,7 +169,8 @@ std::optional<Known> Load(const std::uint8_t* slot) {
               .share = std::nullopt,
               .isNew = Load32(slot + kAtRead) == 0,
               .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)},
-              .read = Load32(slot + kAtRead)};
+              .read = Load32(slot + kAtRead),
+              .cover = LoadCover(slot + kAtCover)};
   if (percent != 255) {
     known.share = BookProgress::Share{.percent = percent, .exact = slot[kAtExact] != 0};
   }
@@ -190,6 +222,8 @@ struct Page {
                     "a book without a record, or with the number 0, or of another size, is new");
       BN_FUZZ_CHECK(row.NeedsTitle() == (known == nullptr || (!isOpen && known->epub != books[i].epub)),
                     "a row needs its title where the file is not the record's");
+      BN_FUZZ_CHECK(row.cover == (known != nullptr && !isOpen && !another && !known->cover.empty()),
+                    "a row has a cover where the record of its book says where it is");
       if (another) {
         BN_FUZZ_CHECK(row.title.empty() && row.author.empty() && !row.share, "another book's row shows nothing");
       } else if (known != nullptr) {
@@ -199,6 +233,20 @@ struct Page {
     }
   }
 };
+
+// Reads where each cover of the page is, once the index has read the page.
+void CheckCovers(FakeStorage& storage, LibraryIndex& index, const Page& page) {
+  for (std::size_t i = 0; i < page.books.size(); ++i) {
+    const std::size_t reads = storage.reads.size();
+    const std::optional<bn::reader::EpubCover> cover = index.ReadCover(i);
+    BN_FUZZ_CHECK(storage.reads.size() <= reads + 1 && storage.OpenCount() == 0, "a cover costs at most one read");
+    const Known* known = Find(page.records, page.books[i].name);
+    const bool has = index.Rows()[i].cover && known != nullptr && known->epub == page.books[i].epub;
+    BN_FUZZ_CHECK(cover.has_value() == has, "a cover is read where the record is of this EPUB");
+    BN_FUZZ_CHECK(!cover || (IsCover(*cover, known->cover) && cover->epubBytes == page.books[i].epub.bytes),
+                  "the cover is the record's");
+  }
+}
 
 // Reads the rows of a page to the end, or for at most `most` steps, and checks
 // them and the work that each step does.
@@ -219,6 +267,9 @@ void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size
     }
   }
   BN_FUZZ_CHECK(more || (index.RowsKnown() && storage.OpenCount() == 0), "no file is left open");
+  if (!more) {
+    CheckCovers(storage, index, page);
+  }
   BN_FUZZ_CHECK(FileNow(storage) == before, "reading writes nothing");
   for (const auto& record : page.records) {
     BN_FUZZ_CHECK(more || !record || index.MayHold(record->name), "a book with a record may have one");
@@ -309,7 +360,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   EpubStamp bundled;
   if (const std::size_t which = (choices >> 1U) & 3U; which != 0) {
     const ListedBook& book = books[std::min(which - 1, books.size() - 1)];
-    open = Known{.name = book.name, .title = "Open", .author = "Author", .share = {}, .epub = book.epub};
+    open = Known{.name = book.name, .title = "Open", .author = "Author", .share = {}, .epub = book.epub, .cover = {}};
     // The time that the bundle records gives way to the listing's, unless the
     // bundle is of another EPUB.
     bundled = book.epub;
@@ -372,13 +423,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       const Bytes before = FileNow(storage);
       const auto title = std::to_string(i) + " added";
-      BN_FUZZ_CHECK(
-          index.Add({.name = books[i].name, .epub = books[i].epub, .row = {.title = title, .author = "Another"}}) ==
-              bn::core::StorageStatus::kOk,
-          "the card takes the record");
+      // One of the kinds of file, which the row shows or does not.
+      bn::reader::EpubCover cover{.file = {.entry = {},
+                                           .kind = static_cast<std::uint8_t>(percent % 12U),
+                                           .flags = static_cast<std::uint8_t>(epubs & 3U)},
+                                  .number = static_cast<std::uint16_t>(i),
+                                  .pictures = static_cast<std::uint16_t>(choices & 3U),
+                                  .epubBytes = books[i].epub.bytes,
+                                  .directoryChecksum = 0x89ABCDEF};
+      cover.file.entry.headerOffset = 0x01234567;
+      cover.file.entry.crc32 = 0xFEDCBA98;
+      BN_FUZZ_CHECK(index.Add({.name = books[i].name,
+                               .epub = books[i].epub,
+                               .row = {.title = title, .author = "Another"},
+                               .cover = cover}) == bn::core::StorageStatus::kOk,
+                    "the card takes the record");
+      BN_FUZZ_CHECK(index.Rows()[i].cover == cover.Shown(), "the row has the cover at once");
       BN_FUZZ_CHECK(!was.known || FileNow(storage).size() == before.size(), "a new title replaces the old record");
       records = Written(storage, before);
       page.Check(index);
+      CheckCovers(storage, index, page);
       const BookRow& row = index.Rows()[i];
       BN_FUZZ_CHECK(row.title == title && !row.NeedsTitle() && index.MayHold(books[i].name),
                     "the added book has a row");

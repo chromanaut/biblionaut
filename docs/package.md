@@ -95,15 +95,18 @@ How it works:
   After any of those, the spine is empty.
   The tests read every book in steps and check that each step makes at most five reads from storage, both for the books built to be awkward (five thousand entries, a megabyte of package file, a directory whose records lie 40 KB apart) and for the damaged ones.
 
-## The title and the author alone
+## The title, the author and the cover alone
 
-`Begin()` with `PackageExtent::kNames` reads only the title and the author, for the [library's row](title-reader.md) of a book that has not been opened.
-The reading skips the manifest and the spine, and stops the parser once it has both names, or at the end of the metadata where the book lacks one of them.
-Each name is the one that a reading of the whole package gives.
+`Begin()` with `PackageExtent::kNamesAndCover` reads only the title, the author and which file is the cover, for the [library's row](title-reader.md) of a book that has not been opened.
+The reading keeps no file of the manifest.
+It counts the pictures as it passes them, keeps a hash of the cover's path, and then searches the ZIP directory for that one path, a bounded number of entries in each step.
+Each name is the one that a reading of the whole package gives, and so are the cover, its number among the pictures (`CoverPicture()`) and how many pictures there are.
 
 Such a reading needs no memory for the book's files, and the caller can pass the ZIP archive's own file for the entries, because the reading opens only two of them.
 It ends well for some files that a whole reading rejects: a package without a spine, and one that stops being valid XML after the metadata.
-It returns `kNotPackage` where the XML goes wrong before that.
+Such a book has its title and its author, but may have no cover.
+It also has no cover where only the metadata names it and comes after the manifest, because the reading has then passed the file.
+The reading returns `kNotPackage` where the XML goes wrong before the end of the metadata, and `kUnreadable` where the storage fails.
 The language, the identifier and everything else that `Package` reports are not complete after it.
 
 ## On the desktop
@@ -148,10 +151,10 @@ A device's book check reports the same checksum for the same book, so the two ca
 (`zip_finds` counts searches by the ZIP reader's `Find`, which reading a package does not use: `Package` looks for its two files itself, a piece at a time.)
 `--memory` limits it to a block of that many bytes, as a device would.
 Without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` names, in two blocks as the importer provides it, or a default when `BN_DEVICE` is not set ([Import memory budgets](memory-budgets.md)).
-`names` reads the title and the author alone, and prints the first two lines and the cost.
+`names` reads the title, the author and the cover alone, and prints those three lines and the cost.
 For a file that it cannot read as a book, `bn-epub` prints the reason and exits with 1.
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.
 They read a book with its memory divided into two blocks at every place between two files, each block exactly as large as its records: the reading must be the same as in one block, and must fail with four bytes less in either.
 They also check that `BookPaths`, in memory at any alignment, gives each path the chapter and the picture that `Package` gave it, once `Package` has forgotten the files and its block is overwritten; that `Package` keeps everything else when it forgets them; and that it reads the next book in the memory that `UseMemory()` gives it.
-An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader (`tests/e2e/reference/package.py`): the title, author, cover, tables of contents and every document of the spine must agree, and so must the title and the author read alone.
+An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader (`tests/e2e/reference/package.py`): the title, author, cover, tables of contents and every document of the spine must agree, and so must the title, the author and the cover read alone.

@@ -378,8 +378,8 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
       {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
   const std::vector<bn::test::BookChapter> chapters = {Short(1)};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/a.epub", Fixture::BundleOf("a"), files, chapters));
-  // One new book on the first page, and another after it.
-  fixture.storage.Put("/books/b.epub", bn::test::EpubNamed("The Second", "Its Author"));
+  // One new book on the first page, which has a cover too, and another after it.
+  fixture.storage.Put("/books/b.epub", bn::test::PackagedEpub("The Second", "Its Author", files));
   fixture.storage.Put("/books/c.epub", bn::test::EpubNamed("The Third", "Its Author"));
   fixture.Start();
   fixture.Settle();
@@ -387,9 +387,11 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   const auto check = [&fixture](const std::string& title) {
     const auto row = [&fixture](std::size_t at) { return fixture.shell->Library()->List().Source().MenuTextAt(0, at); };
-    EXPECT_EQ(fixture.LinesThatBegin("library: made 1 cover and found 0 in").size(), 1U) << fixture.AllLines();
-    const auto picture = row(0).picture;
-    EXPECT_TRUE(picture && !picture->size.Empty());
+    EXPECT_EQ(fixture.LinesThatBegin("library: made 2 covers and found 0 in").size(), 1U) << fixture.AllLines();
+    for (std::size_t at = 0; at < 2; ++at) {
+      const auto picture = row(at).picture;
+      EXPECT_TRUE(picture && !picture->size.Empty()) << at;
+    }
     EXPECT_EQ(row(1).label, title) << fixture.AllLines();
     EXPECT_EQ(fixture.AllLines().find("no memory"), std::string::npos) << fixture.AllLines();
   };
@@ -400,7 +402,7 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   fixture.Stop();
   std::erase_if(fixture.storage.entries,
                 [](const auto& entry) { return entry.first.starts_with(bn::reader::kPicturesFolder); });
-  fixture.storage.Put("/books/b.epub", bn::test::EpubNamed("Another Second", "Its Author"));
+  fixture.storage.Put("/books/b.epub", bn::test::PackagedEpub("Another Second", "Its Author", files));
   fixture.StartAgain();
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.shell->Library(), nullptr);

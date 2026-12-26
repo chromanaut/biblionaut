@@ -45,6 +45,31 @@ inline std::vector<std::uint8_t> PictureEpub(const std::vector<PictureFile>& fil
   return builder.Finish();
 }
 
+// The same EPUB with a package, which names the title and the author, lists `files`
+// and marks the cover among them, and has nothing to read.
+inline std::vector<std::uint8_t> PackagedEpub(const std::string& title, const std::string& author,
+                                              const std::vector<PictureFile>& files) {
+  std::string items;
+  for (const PictureFile& file : files) {
+    const char* const type = file.kind == epub::MediaType::kSvg    ? "image/svg+xml"
+                             : file.kind == epub::MediaType::kJpeg ? "image/jpeg"
+                             : file.kind == epub::MediaType::kGif  ? "image/gif"
+                                                                   : "image/png";
+    items.append("<item href=\"").append(file.name).append("\" media-type=\"").append(type).append("\"");
+    items.append(file.cover ? " properties=\"cover-image\"/>" : "/>");
+  }
+  const std::string container =
+      "<container><rootfiles><rootfile full-path=\"content.opf\" "
+      "media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
+  std::string package = "<package><metadata><title>";
+  package.append(title).append("</title><creator>").append(author).append("</creator></metadata><manifest>");
+  package.append(items).append("</manifest></package>");
+  std::vector<PictureFile> all = {{.name = "META-INF/container.xml", .bytes = {container.begin(), container.end()}},
+                                  {.name = "content.opf", .bytes = {package.begin(), package.end()}}};
+  all.insert(all.end(), files.begin(), files.end());
+  return PictureEpub(all);
+}
+
 // Fills `book` with what a bundle built from the EPUB at `path` in `storage`
 // records about the EPUB and about the importer's rules, and `records` with
 // the records of its pictures, one
@@ -90,16 +115,23 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
   return true;
 }
 
+// Writes a bundle of `chapters` at `bundlePath` for the EPUB at `epubPath`, which
+// holds `files`. Returns false if any call fails.
+inline bool PutBundleFor(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
+                         const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters) {
+  epub::BundleBook book;
+  std::vector<epub::BundleFile> records;
+  return DescribeEpub(storage, epubPath, files, book, records) &&
+         WriteBundle(storage, bundlePath, chapters, 700, book, records);
+}
+
 // Stores the EPUB of `files` at `epubPath`, and writes a bundle of `chapters`
 // for it at `bundlePath`. Returns false if any call fails.
 inline bool PutPictureBook(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
                            const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
                            bool deflate = true) {
   storage.Put(epubPath, PictureEpub(files, deflate));
-  epub::BundleBook book;
-  std::vector<epub::BundleFile> records;
-  return DescribeEpub(storage, epubPath, files, book, records) &&
-         WriteBundle(storage, bundlePath, chapters, 700, book, records);
+  return PutBundleFor(storage, epubPath, bundlePath, files, chapters);
 }
 
 }  // namespace bn::test

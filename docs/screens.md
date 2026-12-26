@@ -83,7 +83,7 @@ A `~` marks a percentage that is an estimate, because some chapters are not yet 
 A book that has never been opened has "New" at the right.
 A book that has been opened has no percentage where the viewer has never known one.
 A book that names no title, or whose EPUB cannot be read, shows the name of its file without the `.epub`.
-The row of a book that has been opened begins with the book's cover, or with an empty frame until the cover is made ([Covers in the library](library-cover.md)).
+Each row begins with the book's cover, or with an empty frame until the cover is made ([Covers in the library](library-cover.md)).
 Where the card fails to read the index, a row without a record shows only the file name.
 
 As it enters, the library reads from [its index](library-index.md#the-order-of-the-books) when each book was read, and then lists the books.
@@ -94,7 +94,7 @@ A press and a sleep request wait for that record.
 
 ### Titles of new books
 
-A new book has no record in the index until the library has read its title and its author from the EPUB ([The title of a book that has not been opened](title-reader.md)).
+A new book has no record in the index until the library has read its title and its author from the EPUB, and found its cover there ([The title of a book that has not been opened](title-reader.md)).
 The library reads each book once, and the index keeps the result, also for a book that it could not read.
 If the card fails, the index keeps nothing, and the library tries again when it next reads the page.
 Where another EPUB has taken the place of a book on the page, the library reads the title again, in the same way ([An EPUB replaced by another](library-index.md#an-epub-replaced-by-another)).

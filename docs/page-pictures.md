@@ -15,6 +15,7 @@ The viewer gives it the path of the book's EPUB, which the [book shelf](book-she
 With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader and maker for use by the section counter.
 The drawing maker can also use the ZIP window until decoding finishes.
 It checks the file once, a step at a time, and lists no folder.
+For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`reader/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
 It does not open the EPUB for a book whose pictures the cache already has.
 After a read of the EPUB that the card failed, it opens the file again before it reads the next picture ([Storage](storage.md)).
 It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.

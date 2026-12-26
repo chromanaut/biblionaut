@@ -16,7 +16,11 @@
 
 #include "core/slot_file.h"
 #include "core/storage.h"
+#include "epub/book_bundle.h"
+#include "epub/package.h"
+#include "epub/zip.h"
 #include "reader/book_progress.h"
+#include "reader/epub_cover.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
 #include "reader/workspace.h"
@@ -27,6 +31,7 @@ namespace {
 using bn::core::StorageStatus;
 using bn::reader::BookProgress;
 using bn::reader::BookRow;
+using bn::reader::EpubCover;
 using bn::reader::EpubStamp;
 using bn::reader::LibraryIndex;
 using bn::reader::LibraryRecord;
@@ -376,6 +381,147 @@ TEST(LibraryIndex, KeepsTheTitleOfABookNeverOpenedUntilTheBookIsOpened) {
   EXPECT_FALSE(row.isNew);
 }
 
+// A cover that a row can show, in an EPUB of `epubBytes`, with `number` in each of
+// its other numbers.
+EpubCover CoverIn(std::uint32_t epubBytes, std::uint16_t number = 3) {
+  EpubCover cover{.file = {.entry = {},
+                           .kind = std::to_underlying(bn::epub::MediaType::kJpeg),
+                           .flags = bn::epub::kBundleFilePresent | bn::epub::kBundleFileCover},
+                  .number = number,
+                  .pictures = 65'535,
+                  .epubBytes = epubBytes,
+                  .directoryChecksum = 0xC0000000U + number};
+  cover.file.entry.headerOffset = 0x80000000U + number;
+  cover.file.entry.compressedSize = 0x90000000U + number;
+  cover.file.entry.size = 0xA0000000U + number;
+  cover.file.entry.crc32 = 0xB0000000U + number;
+  cover.file.entry.method = 8;
+  cover.file.entry.flags = 0x800;
+  cover.file.entry.nameLength = 300;
+  return cover;
+}
+
+// Everything in a cover, in a form that a test can compare.
+std::vector<std::uint32_t> NumbersOf(const std::optional<EpubCover>& cover) {
+  if (!cover) {
+    return {};
+  }
+  const bn::epub::ZipEntry& entry = cover->file.entry;
+  return {entry.headerOffset,
+          entry.compressedSize,
+          entry.size,
+          entry.crc32,
+          entry.method,
+          entry.flags,
+          entry.nameLength,
+          cover->file.kind,
+          cover->file.flags,
+          cover->number,
+          cover->pictures,
+          cover->epubBytes,
+          cover->directoryChecksum};
+}
+
+TEST(LibraryIndex, KeepsWhereTheCoverOfABookNeverOpenedIs) {
+  Card card;
+  card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}},
+                {"b.epub", {.bytes = 200, .modified = 2}},
+                {"c.epub", {.bytes = 300, .modified = 3}}};
+  const std::vector<std::string> names = {"a.epub", "b.epub", "c.epub"};
+  card.Read(names);
+  // A picture that is not Shown() is no cover.
+  EpubCover drawing = CoverIn(200);
+  drawing.file.kind = std::to_underlying(bn::epub::MediaType::kSvg);
+  const std::vector<EpubCover> covers = {CoverIn(100, 1), drawing, CoverIn(300, 2)};
+  for (std::size_t row = 0; row < names.size(); ++row) {
+    EXPECT_FALSE(card.index.Rows()[row].cover);
+    EXPECT_EQ(card.index.ReadCover(row), std::nullopt);
+    ASSERT_EQ(
+        card.index.Add(
+            {.name = names[row], .epub = card.epubs[names[row]], .row = {.title = names[row]}, .cover = covers[row]}),
+        StorageStatus::kOk);
+  }
+  // At once, and at the next visit.
+  for (const bool later : {false, true}) {
+    if (later) {
+      card.Forget();
+      EXPECT_EQ(card.index.ReadCover(0), std::nullopt) << "no page is read";
+      card.Begin(names);
+      EXPECT_EQ(card.index.ReadCover(0), std::nullopt) << "not while it reads";
+      while (card.index.ReadStep()) {
+      }
+    }
+    for (std::size_t row = 0; row < names.size(); ++row) {
+      EXPECT_EQ(card.index.Rows()[row].cover, row != 1);
+      card.storage.reads.clear();
+      EXPECT_EQ(NumbersOf(card.index.ReadCover(row)), row == 1 ? std::vector<std::uint32_t>{} : NumbersOf(covers[row]));
+      EXPECT_EQ(card.storage.reads.size(), row == 1 ? 0U : 1U);
+      EXPECT_EQ(card.index.Rows()[row].title, names[row]);
+    }
+    EXPECT_EQ(card.index.ReadCover(names.size()), std::nullopt);
+    EXPECT_EQ(card.storage.OpenCount(), 0);
+  }
+
+  // The open book has a bundle, so its record needs no cover.
+  ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
+  card.Forget();
+  card.Read(names);
+  EXPECT_FALSE(card.index.Rows()[0].cover);
+  EXPECT_TRUE(card.index.Rows()[2].cover);
+}
+
+TEST(LibraryIndex, KnowsNoCoverOfAnEpubThatAnotherReplacedUntilItIsRead) {
+  for (const bool sameSize : {false, true}) {
+    SCOPED_TRACE(sameSize);
+    Card card;
+    card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}};
+    card.Read({"a.epub"});
+    ASSERT_EQ(card.index.Add({.name = "a.epub", .epub = card.epubs["a.epub"], .cover = CoverIn(100, 1)}),
+              StorageStatus::kOk);
+    card.Forget();
+    card.epubs["a.epub"] = {.bytes = sameSize ? 100U : 101U, .modified = 2};
+    card.Read({"a.epub"});
+    EXPECT_TRUE(card.index.Rows()[0].NeedsTitle());
+    EXPECT_EQ(card.index.ReadCover(0), std::nullopt);
+    const EpubCover cover = CoverIn(card.epubs["a.epub"].bytes, 2);
+    ASSERT_EQ(card.index.Add({.name = "a.epub", .epub = card.epubs["a.epub"], .cover = cover}), StorageStatus::kOk);
+    EXPECT_EQ(NumbersOf(card.index.ReadCover(0)), NumbersOf(cover));
+    EXPECT_EQ(card.Records(), 1U);
+  }
+}
+
+TEST(LibraryIndex, HasNoCoverWhereTheCardFailsOrTheRecordIsNoLongerTheBooks) {
+  Card card;
+  const std::vector<std::string> names = {"a.epub", "b.epub"};
+  card.Read(names);
+  card.storage.failCreates = StorageStatus::kNoSpace;
+  EXPECT_NE(card.index.Add({.name = "a.epub", .row = {.cover = true, .title = "A"}, .cover = CoverIn(0)}),
+            StorageStatus::kOk);
+  EXPECT_FALSE(card.index.Rows()[0].cover) << "the card has no record of it";
+  card.storage.failCreates = StorageStatus::kOk;
+  card.Read(names);
+  for (const std::string& name : names) {
+    ASSERT_EQ(card.index.Add({.name = name, .row = {.title = name}, .cover = CoverIn(0)}), StorageStatus::kOk);
+  }
+  EXPECT_NE(card.index.ReadCover(1), std::nullopt);
+  card.storage.failReads = true;
+  EXPECT_EQ(card.index.ReadCover(1), std::nullopt);
+  card.storage.failReads = false;
+  EXPECT_NE(card.index.ReadCover(1), std::nullopt);
+  // The other book's record is in the place of this one's.
+  const Bytes file = card.storage.Contents(kFile);
+  Bytes other = file;
+  std::copy(file.begin(), file.begin() + kRecord, other.begin() + kRecord);
+  card.storage.Put(kFile, other);
+  EXPECT_EQ(card.index.ReadCover(1), std::nullopt);
+  other = file;
+  other[kRecord + 100] ^= 1U;
+  card.storage.Put(kFile, other);
+  EXPECT_EQ(card.index.ReadCover(1), std::nullopt) << "a damaged record";
+  ASSERT_EQ(card.storage.Remove(kFile), StorageStatus::kOk);
+  EXPECT_EQ(card.index.ReadCover(1), std::nullopt);
+}
+
 TEST(LibraryIndex, ShowsATitleThatTheCardFailsToStore) {
   Card card;
   card.Read({"new.epub", "other.epub"});
@@ -632,14 +778,16 @@ TEST(LibraryIndex, RejectsARecordWhoseLengthsOrPercentageAreOutOfRange) {
 TEST(LibraryIndex, ReadsARecordWhateverItHoldsPastItsLastField) {
   std::array<std::uint8_t, kRecord> slot{};
   constexpr bn::core::SlotKind kKind = {.magic = {'B', 'N', 'L', 'B'}, .version = bn::reader::kLibraryFormat};
-  StoreLibraryRecord({.name = "a.epub", .row = {.known = true, .title = "A"}}, 1, slot);
-  std::fill(slot.begin() + 456, slot.begin() + 508, std::uint8_t{0x5A});
+  StoreLibraryRecord({.name = "a.epub", .row = {.known = true, .title = "A"}, .cover = CoverIn(0)}, 1, slot);
+  EXPECT_TRUE(std::all_of(slot.begin() + 488, slot.begin() + 508, [](std::uint8_t byte) { return byte == 0; }));
+  std::fill(slot.begin() + 488, slot.begin() + 508, std::uint8_t{0x5A});
   SealSlot(kKind, 1, slot);
   LibraryRecord record;
   std::uint32_t read = 0;
   ASSERT_TRUE(LoadLibraryRecord(slot, record, read));
   EXPECT_EQ(record.name, "a.epub");
   EXPECT_EQ(record.row.title, "A");
+  EXPECT_EQ(NumbersOf(record.cover), NumbersOf(CoverIn(0)));
 }
 
 TEST(LibraryIndex, BorrowsItsMemoryFromTheWorkspaceUntilItIsReleased) {

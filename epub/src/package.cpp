@@ -200,7 +200,7 @@ void Package::OnStartElement(std::string_view name, const XmlAttributes& attribu
     }
     return;
   }
-  if (depth_ < 3 || (OnlyNames() && section_ != Section::kMetadata)) {
+  if (depth_ < 3) {
     return;
   }
   switch (section_) {
@@ -213,7 +213,7 @@ void Package::OnStartElement(std::string_view name, const XmlAttributes& attribu
       }
       break;
     case Section::kSpine:
-      if (depth_ == 3 && local == "itemref") {
+      if (depth_ == 3 && local == "itemref" && KeepsFiles()) {
         SpineReference(attributes);
       }
       break;
@@ -234,11 +234,8 @@ void Package::OnEndElement(std::string_view /*name*/) noexcept {
     uniqueIdentifier_.RemoveTrailingSpace();
     capture_ = Capture::kNone;
   }
-  if (OnlyNames() && capture_ == Capture::kNone &&
-      ((!title_.Empty() && !author_.Empty()) || (depth_ == 2 && section_ == Section::kMetadata))) {
-    namesRead_ = true;
-    xml_->Stop();
-  }
+  namesRead_ = namesRead_ || (depth_ == 2 && section_ == Section::kMetadata) ||
+               (capture_ == Capture::kNone && !title_.Empty() && !author_.Empty());
   --depth_;
 }
 
@@ -352,9 +349,26 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
   // An item that declares no media type has the kind that its name ends in.
   const std::string_view resolved(path.data(), length);
   const MediaType kind = type.empty() ? MediaTypeOfPath(resolved) : MediaTypeOf(type);
-  if (!AddItem(NameHash(id), PathHash(resolved), kind, flags)) {
+  if (!KeepsFiles()) {
+    NoteCover(NameHash(id), PathHash(resolved), kind, flags);
+  } else if (!AddItem(NameHash(id), PathHash(resolved), kind, flags)) {
     OutOfMemory();
   }
+}
+
+void Package::NoteCover(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept {
+  // The same choice as ResolveRest() makes among the files that it has kept.
+  const bool picture = IsPicture(type);
+  const bool marked = Has(flags, kIsCoverImage) && !coverMarked_;
+  const bool listed = hasCoverId_ && idHash == coverId_ && !coverListed_;
+  if (marked || (listed && picture && !coverMarked_)) {
+    cover_.type = type;
+    coverPath_ = pathHash;
+    coverPicture_ = picture ? pictureCount_ : kNotPicture;
+  }
+  coverMarked_ = coverMarked_ || marked;
+  coverListed_ = coverListed_ || listed || !hasCoverId_;
+  pictureCount_ += picture ? 1 : 0;
 }
 
 void Package::SpineReference(const XmlAttributes& attributes) noexcept {
@@ -443,6 +457,10 @@ void Package::Clear() noexcept {
   ncxId_ = 0;
   hasCoverId_ = false;
   hasNcxId_ = false;
+  coverPicture_ = kNotPicture;
+  coverPath_.reset();
+  coverMarked_ = false;
+  coverListed_ = false;
   namesRead_ = false;
   cursor_ = {};
   looked_ = 0;
@@ -653,7 +671,7 @@ PackageStatus Package::Begin(ZipArchive& archive, core::BlockFile& entries, ZipE
   xml_ = &xml;
   began_ = BN_TRACE_NOW();
   partBegan_ = began_;
-  if (spine_ == nullptr && !OnlyNames()) {
+  if (spine_ == nullptr && KeepsFiles()) {
     return End(PackageStatus::kNoMemory);
   }
   status_ = PackageStatus::kOk;
@@ -685,7 +703,7 @@ bool Package::Step() noexcept {
       ResolveRest();
       break;
     case Stage::kFindFiles:
-      FindFiles();
+      KeepsFiles() ? FindFiles() : FindCover();
       break;
   }
   return Reading();
@@ -846,6 +864,17 @@ void Package::ReadPackageFile() noexcept {
     return;
   }
   const XmlStatus ended = xml_->Status();
+  if (!KeepsFiles() && (namesRead_ || ended == XmlStatus::kOk) && reader_->Status() != ZipStatus::kStorageFailed) {
+    // The document can also end without any metadata, and then the package names
+    // nothing.
+    if (!coverPath_ || ended == XmlStatus::kSourceFailed || ended == XmlStatus::kNoMemory) {
+      (void)End(PackageStatus::kOk);
+      return;
+    }
+    cursor_ = {};
+    MoveTo(Stage::kFindFiles);
+    return;
+  }
   if (outOfMemory_ || ended == XmlStatus::kNoMemory) {
     (void)End(PackageStatus::kNoMemory);
     return;
@@ -854,10 +883,8 @@ void Package::ReadPackageFile() noexcept {
     (void)End(PackageStatus::kUnreadable);
     return;
   }
-  if (OnlyNames()) {
-    // The document can also end without any metadata, and then the package names
-    // neither.
-    (void)End(namesRead_ || ended == XmlStatus::kOk ? PackageStatus::kOk : PackageStatus::kNotPackage);
+  if (!KeepsFiles()) {
+    (void)End(PackageStatus::kNotPackage);
     return;
   }
   // A package that goes wrong after its spine has already given everything
@@ -938,8 +965,12 @@ void Package::ResolveRest() noexcept {
   wanted_ = 0;
   pictureCount_ = 0;
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
+    const bool picture = IsPicture(ItemAt(index).type);
+    if (index == cover_.item && picture) {
+      coverPicture_ = pictureCount_;
+    }
     wanted_ += Has(ItemAt(index).flags, kWanted) ? 1 : 0;
-    pictureCount_ += IsPicture(ItemAt(index).type) ? 1 : 0;
+    pictureCount_ += picture ? 1 : 0;
   }
   if (spineCount_ == 0) {
     (void)End(PackageStatus::kNotPackage);
@@ -1022,6 +1053,30 @@ void Package::FindFiles() noexcept {
     }
   }
   (void)End(PackageStatus::kOk);
+}
+
+void Package::FindCover() noexcept {
+  std::array<char, kMaxBookPath> name{};
+  std::uint32_t gone = 0;
+  for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
+    ZipEntry entry;
+    const ZipStatus status = NextEntry(entry, name, gone);
+    if (status == ZipStatus::kUnsupported || (status == ZipStatus::kOk && entry.nameLength > name.size())) {
+      continue;  // As in FindFiles().
+    }
+    if (status != ZipStatus::kOk) {
+      // The names are known also where the directory ends without the cover, or
+      // is damaged before it.
+      (void)End(status == ZipStatus::kStorageFailed ? PackageStatus::kUnreadable : PackageStatus::kOk);
+      return;
+    }
+    if (PathHash(std::string_view(name.data(), entry.nameLength)) == coverPath_) {
+      cover_.entry = entry;
+      cover_.present = true;
+      (void)End(PackageStatus::kOk);
+      return;
+    }
+  }
 }
 
 }  // namespace bn::epub

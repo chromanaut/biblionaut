@@ -3,7 +3,7 @@
 `reader::LibraryIndex` (`reader/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author and how much of it has been read.
 It keeps them in one file on the card, `/.biblionaut/library`, so that the library can fill a page of rows without opening each book's own files.
 A book has a record once the library has shown it.
-The first time, the library reads the title and the author of a book that has never been opened from its EPUB ([The title of a book that has not been opened](title-reader.md)).
+The first time, the library reads the title and the author of a book that has never been opened from its EPUB, and finds its cover there ([The title of a book that has not been opened](title-reader.md)).
 
 ## When it is read and written
 
@@ -28,6 +28,9 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
   The number that says how recently the book was read is 0 there, and the row shows "New" until the book is opened.
   Where another EPUB has taken the book's place ([below](#an-epub-replaced-by-another)), the new title replaces the record.
   `MayHold()` tells the library, from the 16-bit numbers alone, which of the other books it listed have no record yet.
+- `Add()` also stores where the book's cover is in the EPUB, and the row then says that the book has one (`BookRow::cover`).
+  `ReadCover()` reads that part of the record again when the library makes the [cover](library-cover.md), which costs one read for each book, so that the index does not have to hold it for every row.
+  A book that has been opened needs none, because its bundle records the cover, so `Save()` leaves that part empty.
 - Where the viewer did not know how much had been read, the row and the record keep the percentage in the file.
 - Where the card fails to read the file, the index saves nothing, because it might write a second record of the same book.
   The library then calls no book new: a row without a record has only the file name.
@@ -80,7 +83,7 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | Offset | Bytes | What |
 |---|---|---|
 | 0 | 4 | `BNLB` |
-| 4 | 2 | the version of the format, 2 |
+| 4 | 2 | the version of the format, 3 |
 | 6 | 1 | how much has been read, in percent, or 255 where that is not known |
 | 7 | 1 | 1 where the percentage is exact, 0 where it is an estimate |
 | 8 | 4 | how recently the book was read: a later number is more recent, and 0 is a book never opened |
@@ -93,11 +96,16 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | 384 | 64 | the author |
 | 448 | 4 | the size of the EPUB, in bytes |
 | 452 | 4 | when the EPUB was last written, as the card records it |
-| 456 | 52 | zeros |
+| 456 | 24 | the cover of a book never opened: where its file is in the EPUB, as [a bundle records it](bundle.md) |
+| 480 | 2 | the cover's number among the book's pictures |
+| 482 | 2 | how many pictures the book has |
+| 484 | 4 | the checksum of the EPUB's ZIP directory |
+| 488 | 20 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
 A record that is not whole, or that holds a length or a percentage out of range, is a free place, and the next new book takes it.
+The 32 bytes for the cover are zeros where the book has none that a row can show, and the index ignores them where they name no JPEG, PNG or GIF file of the EPUB.
 The index finds a book by its file name, and takes no account of the case of ASCII letters, as the card does not.
 Where two records name one book, it uses the first.
 
@@ -130,6 +138,7 @@ It checks that a book keeps one record however often it is left, that a visit wh
 It checks the bound on each step's reads, that a later page reads one sector for each of its books, that a failed read saves nothing, and that the index returns its memory to the workspace.
 It checks that a book never opened keeps its title and stays new until it is opened, that its row shows the title even where the card fails to store it, and that a full file gives up such books first.
 It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
+It checks that a new book's record keeps its cover until the book is opened or its EPUB is replaced, that reading it back costs one read, and that a row has none where the card failed to store it.
 It checks that a pass tells the order when each book was read, and that the rows and the records written after that leave the order as it is.
 It checks that the index keeps the title of the open book's part until it forgets the book, cut at a character where it is too long.
 `tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.

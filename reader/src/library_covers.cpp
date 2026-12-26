@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "core/block_file.h"
 #include "draw/font.h"
@@ -54,59 +55,93 @@ void LibraryCovers::Forget() noexcept {
   openBundle_ = nullptr;
   openPath_.clear();
   books_ = {};
+  index_ = nullptr;
   count_ = 0;
 }
 
 void LibraryCovers::Begin(const Page& page) noexcept {
   Stop();
   books_ = page.books;
+  index_ = page.index;
   openFirst_ = page.openFirst;
   openSize_ = page.openRoom;
   size_ = page.room;
   rows_.fill(std::nullopt);
+  due_.reset();
+  hasNew_.reset();
   used_ = 0;
-  row_ = 0;
-  since_ = clock_.NowUs();
-  found_ = 0;
-  made_ = 0;
-  without_ = 0;
+  BeginLog();
   count_ = pictures_ == nullptr || bytes_.empty() ? 0 : std::min(page.books.size(), kMostRows);
-  // Only a book that has been opened has a bundle. Where the page has one, each row
-  // but the open book's has room for a cover.
-  const std::size_t first = openFirst_ ? 1 : 0;
-  const auto opened = [&page](std::size_t row) {
-    return row < page.rows.size() && page.rows[row].known && !page.rows[row].isNew;
-  };
-  bool any = false;
-  for (std::size_t row = first; row < count_; ++row) {
-    any = any || opened(row);
+  if (openFirst_ && count_ != 0 && openBundle_ != nullptr) {
+    due_.set(0);
   }
-  for (std::size_t row = first; row < count_ && any; ++row) {
-    rows_[row] = RowPicture{.blank = !opened(row)};
+  for (std::size_t row = 0; row < std::min(count_, page.rows.size()); ++row) {
+    Expect(row, page.rows[row]);
   }
   static_cast<void>(BeginRow());
 }
 
-bool LibraryCovers::BeginRow() noexcept {
-  for (; row_ < count_; ++row_) {
-    if (AtOpenBook()) {
-      if (openBundle_ != nullptr) {
-        BeginCover(*openBundle_, openPath_, openSize_);
-        return true;
-      }
-    } else if (rows_[row_] == RowPicture{}) {
-      stage_ = Stage::kOpen;
-      return true;
+void LibraryCovers::AddRow(std::size_t row, const BookRow& known) noexcept {
+  if (row >= count_) {
+    return;
+  }
+  // A row with a frame or a cover needs nothing more.
+  if (const std::optional<RowPicture>& picture = rows_[row]; picture && !picture->blank) {
+    return;
+  }
+  Expect(row, known);
+  if (!Working() && due_.any()) {
+    BeginLog();
+    static_cast<void>(BeginRow());
+  }
+}
+
+void LibraryCovers::Expect(std::size_t row, const BookRow& known) noexcept {
+  // A book that has been opened has a bundle, also where its title is to be read
+  // again.
+  const bool opened = known.known && !known.isNew;
+  const bool isNew = known.isNew && known.cover && !known.NeedsTitle() && index_ != nullptr;
+  if ((openFirst_ && row == 0) || (!opened && !isNew)) {
+    return;
+  }
+  for (std::size_t other = openFirst_ ? 1 : 0; other < count_; ++other) {
+    if (!rows_[other]) {
+      rows_[other] = RowPicture{.blank = true};
     }
+  }
+  rows_[row] = RowPicture{};
+  due_.set(row);
+  hasNew_.set(row, isNew);
+}
+
+void LibraryCovers::BeginLog() noexcept {
+  since_ = clock_.NowUs();
+  found_ = 0;
+  made_ = 0;
+  without_ = 0;
+}
+
+bool LibraryCovers::BeginRow() noexcept {
+  for (row_ = 0; row_ < count_; ++row_) {
+    if (!due_[row_]) {
+      continue;
+    }
+    if (AtOpenBook()) {
+      BeginCover(*openBundle_, openPath_, openSize_);
+    } else {
+      stage_ = hasNew_[row_] ? Stage::kRecord : Stage::kOpen;
+    }
+    return true;
   }
   stage_ = Stage::kIdle;
   other_.reset();
   return false;
 }
 
-void LibraryCovers::BeginCover(epub::Bundle& bundle, std::string_view epubPath, RowPictureSize room) noexcept {
-  pictures_->Book(bundle, epubPath);
-  cover_.Use(bundle, *pictures_, room_.subspan(used_));
+template <typename Source>
+void LibraryCovers::BeginCover(Source& source, std::string_view epubPath, RowPictureSize room) noexcept {
+  pictures_->Book(source, epubPath);
+  cover_.Use(source, *pictures_, room_.subspan(used_));
   cover_.Begin(room);
   stage_ = Stage::kCover;
 }
@@ -115,6 +150,14 @@ bool LibraryCovers::Step() noexcept {
   switch (stage_) {
     case Stage::kIdle:
       return false;
+    case Stage::kRecord:
+      if (const std::optional<EpubCover> cover = index_->ReadCover(row_)) {
+        newCover_ = *cover;
+        BeginCover(std::as_const(newCover_), BookPath(books_[row_].name), size_);
+        return true;
+      }
+      LogFailure("the card failed");
+      return EndRow(RowPicture{});
     case Stage::kOpen:
       if (!OpenBundle()) {
         return EndRow(NoCover());
@@ -176,8 +219,8 @@ bool LibraryCovers::EndRow(std::optional<RowPicture> picture) noexcept {
     ++without_;
   }
   rows_[row_] = picture;
+  due_.reset(row_);
   CloseBook();
-  ++row_;
   if (BeginRow()) {
     return true;
   }

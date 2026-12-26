@@ -127,6 +127,7 @@ Making a picture that the cache does not have allocates about 106 KB more:
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
 A drawing uses the same memory: it reads its file into the scaler's rows, and draws its bands in the ZIP reader's window, once the ZIP reader has finished with it.
 The [reader workspace](import-memory.md) reserves the buffers for both reading and making pictures alongside page layout.
+The 4 KiB EPUB file block shares a separate allocation with the character set that the importer needs while the picture buffers are free.
 Other callers allocate the buffers on the heap.
 On a device where the importer's memory does not fit beside these buffers, the viewer has `PagePictures` free them while it imports a chapter or makes a book's bundle, and `PagePictures` allocates them again when it next needs them.
 The room for rows is enough for a 4:2:0 JPEG twice as wide as the page, and at least 16 KB: 16,384 bytes on an X4, 16,896 on an X3, 17,408 on a T5 and 27,136 on a page 684 pixels wide.

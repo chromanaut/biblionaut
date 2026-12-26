@@ -30,9 +30,9 @@ namespace bn::reader {
 // too (GiveUpAll()). TakeBack() allocates again what either freed, except the
 // pictures' memory, which PagePictures allocates as it needs it.
 //
-// The shell can lend the viewer two blocks for its page and import
-// buffers. If they leave too little room to start, the viewer returns both
-// blocks and tries again with individual heap allocations.
+// The shell can lend the viewer a workspace for its page and import
+// buffers. If it leaves too little room to start, the viewer returns the
+// workspace and tries again with individual heap allocations.
 class PageMemory {
  public:
   // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,

@@ -76,7 +76,7 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       rulesMemory_(sharedMemory_.first(std::min(budget.rulesBytes, sharedMemory_.size()))),
       pathSpace_(workspace ? &workspace->Paths() : nullptr),
       work_(Take<epub::ChapterImporter::kWorkBytes>(workspace ? &workspace->Primary() : nullptr)),
-      characters_(Take<epub::kCharacterSetBytes>(workspace ? &workspace->Secondary() : nullptr)),
+      characters_(Take<epub::kCharacterSetBytes>(workspace ? &workspace->Auxiliary() : nullptr)),
       directoryFile_(directoryBuffer_),
       entriesFile_(entriesBuffer_),
       entryReader_(BytesOf(window_)),

@@ -8,20 +8,21 @@ It keeps no extra copy of the allocation state.
 ## Reader workspace
 
 On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
-After the panel starts, `PageMemory` tries to reserve two blocks for the smaller import budget.
-On the X4 and X3 the two blocks take 110,612 and 61,701 bytes of heap, including alignment padding, as calculated with the ESP32-C3 compiler.
+After the panel starts, `PageMemory` allocates 16 KiB for the page's own pictures (the letters), then tries to reserve three blocks for the smaller import budget.
+On the X4 and X3 it requests about 110.6, 57.4 and 4.3 KB, including alignment padding, as calculated with the ESP32-C3 compiler.
+ESP-IDF's heap rounds each request up to one of its size classes, so the blocks occupy 114,688, 59,392 and 4,352 bytes.
+The letters fill a size class exactly.
 The device cannot supply their combined size in one block.
-If either reservation fails, the viewer releases any block it acquired and uses individual heap allocations.
-Even if both fit, there must still be room for the letters and the page's picture records.
-The picture records include a fixed buffer for the `scans.tmp` path so constructing them needs no further allocation.
-If startup fails with the workspace, the viewer stops the drawer and finder, returns the letters and both blocks, and retries once with individual allocations.
+Keeping the smallest block separate lets it fit in a gap that would be too small for the letters.
+The page's picture records include a fixed buffer for the `scans.tmp` path so constructing them needs no further allocation.
+If any allocation fails during startup with the workspace, the viewer stops any borrowers, releases the letters and any blocks it acquired, and retries once with individual allocations.
 The panel receives its pointers only after startup succeeds.
 A device with PSRAM keeps its separate page and import allocations.
 
-| Use | First block | Second block |
-| --- | --- | --- |
-| Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check |
-| Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules, character set |
+| Use | First block | Second block | Small block |
+| --- | --- | --- | --- |
+| Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check | EPUB file block for pictures |
+| Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules | Character set |
 
 Until the first picture, the glyph source can borrow the entire first block when it is free.
 For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader and picture or drawing maker as a scratch region.
@@ -33,7 +34,7 @@ Each block fits the larger of its two layouts, including alignment padding.
 The page width determines how much space the decoder and scaler need.
 While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
-The panel, letters and small pictures already on the page stay outside both blocks.
+The panel, letters and small pictures already on the page stay outside the workspace.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
 The library also reads the titles of new books in the first block ([The title of a book that has not been opened](title-reader.md)), so the viewer frees its picture buffers as it leaves for the library.
@@ -66,5 +67,5 @@ The viewer stops if any of these allocations fail.
 It loads picture buffers on demand.
 
 The `BookViewer` tests exercise both allocation paths, cancellation, sleep and a failure while restoring the drawer.
-The `ReaderWorkspace` tests also force a startup failure after reservation, reopen illustrated books and decode a new picture after each of several imports.
+The `ReaderWorkspace` tests also force a startup failure before and after the reservation, reopen illustrated books and decode a new picture after each of several imports.
 [Measuring page memory on the X4](memory-transitions.md) describes the reports for each step.

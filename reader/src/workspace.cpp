@@ -45,9 +45,12 @@ constexpr auto kBudget = epub::kBudgetWithoutPsram;
 constexpr std::size_t Piece(std::size_t bytes) noexcept { return Room<std::uint64_t>((bytes + 7) / 8); }
 constexpr std::size_t kImportFirst =
     Room<BookImporter>() + Piece(kBudget.xmlBytes) + Piece(epub::ChapterImporter::kWorkBytes);
-constexpr std::size_t kImportSecond = Piece(core::Inflater::kWindowBytes) +
-                                      Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes)) +
-                                      Piece(epub::kCharacterSetBytes);
+constexpr std::size_t kImportSecond =
+    Piece(core::Inflater::kWindowBytes) + Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes));
+// Leave room for the page's letters beside the second block. Both
+// uses of this smaller allocation fit in a separate part of the heap.
+constexpr std::size_t kAuxiliary =
+    std::max(Piece(epub::kCharacterSetBytes), PagePictures::kBlockBytes + alignof(std::uint32_t) - 1);
 // Holds the table of a book's paths, whatever book fits the package reader's
 // memory (BookPaths::MostBytesFor() names the books that it leaves out).
 // Small tables share this space with the picture-size reader. For larger
@@ -67,10 +70,9 @@ bool ReaderWorkspace::Reserve(std::uint16_t pageWidth) noexcept {
     return false;
   }
   const auto first = std::max(DecoderBytes(pageWidth), kImportFirst + kPathSpace);
-  const auto second =
-      std::max(LayoutBytes() + Room<std::uint32_t>(draw::Scaler::SumsFor(pageWidth)) + PagePictures::kGatherBytes +
-                   PagePictures::kBlockBytes + 2 * (alignof(std::uint32_t) - 1) + pageWidth + CheckBytes(),
-               kImportSecond);
+  const auto second = std::max(LayoutBytes() + Room<std::uint32_t>(draw::Scaler::SumsFor(pageWidth)) +
+                                   PagePictures::kGatherBytes + (alignof(std::uint32_t) - 1) + pageWidth + CheckBytes(),
+                               kImportSecond);
   std::unique_ptr<std::byte[]> primary(new (std::nothrow) std::byte[first]);
   if (!primary) {
     return false;
@@ -79,6 +81,12 @@ bool ReaderWorkspace::Reserve(std::uint16_t pageWidth) noexcept {
   if (!secondary) {
     return false;
   }
+  std::unique_ptr<std::byte[]> small(new (std::nothrow) std::byte[kAuxiliary]);
+  if (!small) {
+    return false;
+  }
+  small_ = std::move(small);
+  auxiliary_.memory_ = {small_.get(), kAuxiliary};
   primary_ = std::move(primary);
   secondary_ = std::move(secondary);
   primaryBytes_ = first;
@@ -97,6 +105,8 @@ bool ReaderWorkspace::Unreserve() noexcept {
   pictureBuffers_.memory_ = {};
   check_.memory_ = {};
   paths_.memory_ = {};
+  auxiliary_.memory_ = {};
+  small_.reset();
   primary_.reset();
   secondary_.reset();
   primaryBytes_ = 0;

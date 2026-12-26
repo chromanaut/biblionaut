@@ -244,7 +244,8 @@ bool PagePictures::MakingMemory() noexcept {
     pictureWindow_ = ArrayIn<std::uint8_t>(region, draw::PngReader::kWindowBytes);
     const std::size_t rowBytes = RowBytesFor(pageWidth_);
     rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
-    block_ = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(buffers, kBlockBytes);
+    block_ =
+        ArrayIn<std::uint8_t, alignof(std::uint32_t)>(workspace_ ? &workspace_->Auxiliary() : nullptr, kBlockBytes);
     const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
     const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
     sums_ = ArrayIn<std::uint32_t>(buffers, sums);

@@ -129,7 +129,8 @@ The checksum of the rows read before the read stopped carries over, so the check
 ## Bad input
 
 Whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (only other pictures, or a file of another owner), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
-A picture always goes after those before it in its list, so a list that leads forward is damaged, and the search stops there.
+Each picture ends before the next one in its list begins.
+So a list that leads forward, or in which one picture runs into the next, is damaged, and the search stops there.
 A viewer makes any picture that it finds damaged again, and stores it again: the [drawing viewer](drawing-viewer.md) at once, and the book viewer as [Page pictures](page-pictures.md#what-it-does) describes.
 
 ## Tests
@@ -138,7 +139,7 @@ The unit tests (`tests/unit/draw/picture_cache_test.cpp`) use a simulated card a
 
 - **Storing and finding**: pictures at every number of bits per pixel, read back in pieces; a search with each part of the key changed; 200 pictures in one file, each found with the same few reads.
 - **The file**: that the cache makes it with the folders above it, keeps it open between pictures, opens it again once the card has finished it, and starts it over for another owner, for another number of lists and when it is full.
-- **Lists**: that a search looks at the eight newest pictures and no further, and follows no list that leads forward.
+- **Lists**: that a search looks at the eight newest pictures and no further, and follows no list that leads forward or whose pictures overlap.
 - **Boxes**: that a search for a box finds the picture that fits it, in width or in height, with as few reads as any search; that it finds none that would fit larger or smaller, that was made from another file or without the original's size, or that is unlisted; and that the cache keeps the original's size when it unlists a picture.
 - **Places**: that a picture stored again takes its own place, that the next picture is written over an unfinished one, and that no picture is written over one that the caller keeps.
 - **Power loss**: that a loss at any write costs at most the pictures whose lists' entries the card was writing, and that no search finds a copy that is half written over.

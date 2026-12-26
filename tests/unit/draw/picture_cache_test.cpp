@@ -800,6 +800,35 @@ TEST(PictureCache, FollowsNoListThatLeadsForward) {
   }
 }
 
+TEST(PictureCache, FollowsNoListWhosePicturesOverlap) {
+  // A picture whose header says, with right checksums, that its rows run into
+  // the next picture of its list. Stored again in that place, it would write
+  // over the next picture's header.
+  FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  Gathering made(storage);
+  PictureCache& cache = made.cache;
+  Keep(cache, Sized(4), RowsFor(Sized(4)));
+  Keep(cache, Sized(6), RowsFor(Sized(6)));
+  cache.Close();
+  const PictureKey overlapping = Sized(300);  // Two sectors of rows, where there is one before the next picture.
+  const std::size_t rowBytes = PictureCache::RowBytesFor(overlapping) * overlapping.height;
+  Bytes& file = File(storage);
+  file[kFirst + 10] = static_cast<std::uint8_t>(overlapping.height & 0xFFU);
+  file[kFirst + 11] = static_cast<std::uint8_t>(overlapping.height >> 8U);
+  Put32(file, kFirst + 32, bn::core::Crc32(std::span(file).subspan(kFirst + kSector, rowBytes)));
+  Mend(file, kFirst);
+  const std::size_t end = file.size();
+  storage.reads.clear();
+  EXPECT_EQ(cache.BeginRead(overlapping), PictureCacheStatus::kDamaged);
+  EXPECT_EQ(storage.reads.size(), 4U);  // The file's header, the entry, and each picture's header.
+  // Stored again, it goes after all the others, and both can be read.
+  Keep(cache, overlapping, RowsFor(overlapping));
+  EXPECT_EQ(cache.Stored().at, end);
+  EXPECT_TRUE(There(cache, overlapping));
+  EXPECT_TRUE(There(cache, Sized(6)));
+}
+
 TEST(PictureCache, ReportsAFileThatShrinksDuringAReadAsDamagedAtOnce) {
   // Storage that returns fewer bytes than the file was found to hold: the cache
   // reports it at that read, and returns none of the memory's earlier contents

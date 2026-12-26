@@ -274,9 +274,9 @@ bool PictureCache::Sync() noexcept {
   return true;
 }
 
-PictureCache::Held PictureCache::Look(std::uint32_t at) noexcept {
+PictureCache::Held PictureCache::Look(std::uint32_t at, std::uint32_t end) noexcept {
   Held held;
-  if (at % kSector != 0 || at < FirstPicture(lists_) || at >= size_) {
+  if (at % kSector != 0 || at < FirstPicture(lists_) || at >= end) {
     held.status = PictureCacheStatus::kDamaged;
     return held;
   }
@@ -305,7 +305,7 @@ PictureCache::Held PictureCache::Look(std::uint32_t at) noexcept {
   held.rowsCrc = core::LoadLe32(got, 32);
   held.before = core::LoadLe32(got, 36);
   held.original = {.width = core::LoadLe32(got, 40), .height = core::LoadLe32(got, 44)};
-  held.status = at + BytesOf(held.key) <= size_ ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged;
+  held.status = at + BytesOf(held.key) <= end ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged;
   return held;
 }
 
@@ -344,8 +344,12 @@ PictureCache::Found PictureCache::Search(const PictureKey& key, Wanted wanted, b
     return found;
   }
   std::uint32_t at = core::LoadLe32(sector, entryAt % kSector);
+  // Every picture ends before the next one in its list begins. A list that says
+  // otherwise is damaged: following it might never end, and storing one of its
+  // pictures again in the same place might write over the next one.
+  std::uint32_t end = size_;
   for (std::size_t look = 0; look < kLooks && at != 0; ++look) {
-    const Held held = Look(at);
+    const Held held = Look(at, end);
     if (held.status != PictureCacheStatus::kOk) {
       worsen(held.status);
       break;
@@ -367,12 +371,7 @@ PictureCache::Found PictureCache::Search(const PictureKey& key, Wanted wanted, b
     } else {
       worsen(PictureCacheStatus::kOther);
     }
-    // Every picture goes after those before it in its list. A list that says
-    // otherwise is damaged, and following it might never end.
-    if (held.before >= at) {
-      worsen(PictureCacheStatus::kDamaged);
-      break;
-    }
+    end = at;
     at = held.before;
   }
   return found;
@@ -624,7 +623,7 @@ void PictureCache::Unlist() noexcept {
   // If storage fails here, the next search finds the picture, and reading it
   // finds the damage, once more. Nor is there anything to do where the picture
   // is unlisted already, or where the mark was of a picture that is gone.
-  const Held held = Look(at_);
+  const Held held = Look(at_, size_);
   if (held.status != PictureCacheStatus::kOk || held.unlisted || !(held.key == key_) || held.rowsCrc != kept_ ||
       OpenFile(/*writing=*/true) != PictureCacheStatus::kOk) {
     return;
@@ -653,7 +652,7 @@ PictureCacheStatus PictureCache::Resume(const PictureKey& key, const Mark& mark,
     return opened;
   }
   if (mark.opened != opened_) {
-    const Held held = Look(mark.at);
+    const Held held = Look(mark.at, size_);
     if (held.status != PictureCacheStatus::kOk) {
       return held.status;
     }

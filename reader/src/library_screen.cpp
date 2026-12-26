@@ -65,7 +65,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   rowsDue_ = false;
   EndExtras();
   titlesToShow_ = false;
-  shown_.fill(std::nullopt);
+  shownCovers_.fill(std::nullopt);
   if (cardWarning_) {
     index_.Release();
     covers_.Forget();
@@ -209,7 +209,7 @@ void LibraryScreen::BeginRows(const Menu::Page& page) noexcept {
   index_.BeginRead(list_.Books(page.first, page.count));
   rowsDue_ = true;
   titlesToShow_ = false;
-  shown_.fill(std::nullopt);
+  shownCovers_.fill(std::nullopt);
 }
 
 void LibraryScreen::RowsRead() noexcept {
@@ -276,8 +276,8 @@ bool LibraryScreen::WaitsForMore(std::uint64_t now) const noexcept {
 }
 
 bool LibraryScreen::MoreToShow() const noexcept {
-  for (std::size_t row = 0; row < shown_.size(); ++row) {
-    if (covers_.Picture(row) != shown_[row]) {
+  for (std::size_t row = 0; row < shownCovers_.size(); ++row) {
+    if (covers_.Picture(row) != shownCovers_[row]) {
       return true;
     }
   }
@@ -448,14 +448,14 @@ void LibraryScreen::DrawEmpty() noexcept {
 void LibraryScreen::Draw() noexcept {
   titlesToShow_ = false;
   drawnAt_ = clock_.NowUs();
-  for (std::size_t row = 0; row < shown_.size(); ++row) {
+  for (std::size_t row = 0; row < shownCovers_.size(); ++row) {
     std::optional<RowPicture> picture = covers_.Picture(row);
-    if (picture && !picture->size.Empty() && !shown_[row]) {
+    if (picture && !picture->size.Empty() && !shownCovers_[row]) {
       picture = RowPicture{};  // The panel may still show something else there.
     }
-    shown_[row] = picture;
+    shownCovers_[row] = picture;
   }
-  list_.UsePictures(rowsFirst_, shown_);
+  list_.UsePictures(rowsFirst_, shownCovers_);
   if (list_.MenuCount(0) == 0) {
     menu_.ForgetDrawn();
     DrawEmpty();
@@ -538,7 +538,7 @@ void LibraryScreen::PanelFailed() noexcept {
   showing_ = false;
   EndExtras();
   titlesToShow_ = false;
-  shown_.fill(std::nullopt);
+  shownCovers_.fill(std::nullopt);
   input_.ClearQueue();
 }
 

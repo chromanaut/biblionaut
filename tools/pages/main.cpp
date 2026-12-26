@@ -51,6 +51,7 @@
 #include "page_image.h"
 #include "pager.h"
 #include "reader/book_viewer.h"
+#include "reader/page_finder.h"
 #include "screen_image.h"
 #include "support/one_file.h"
 
@@ -157,6 +158,9 @@ void PrintUsage(const char* program) {
                "  --width N           the width of the page's text, in quarters of a pixel\n"
                "                      (default: 1760)\n"
                "  --height N          the height of the page's text, in pixels (default: 760)\n"
+               "  --most-lines N      the most lines that a page holds, with each line of each cell\n"
+               "                      of a table counted, 8 at the least (default: as many as a\n"
+               "                      page of the book viewer, 128; for figures, as many as fit)\n"
                "  --table TABLE       the hyphenation table to break words with, the output of\n"
                "                      bn-hyphen pack; the tool breaks only words in the language\n"
                "                      that the table declares (default: no hyphenation)\n"
@@ -214,13 +218,14 @@ void PrintUsage(const char* program) {
                "\n"
                "The tool prints a page as a line with the chapter, where the page begins and\n"
                "ends (a block and a character in it, or \"end\"), how many lines the page has, how\n"
-               "far down they reach, and whether the page was filled down from its first line or\n"
-               "up from its last. Then it prints each of the page's lines: the block, the\n"
-               "characters of the block that are on the line (from, and up to), their width, the\n"
-               "line's height, the space above it, and letters for what the line is (k kept with\n"
-               "the line before, s starts a page, h ends with a hyphen, l the last line of its\n"
-               "paragraph, a number the lines beside a drop cap from this one down, r in the\n"
-               "same table row as the line before, or - for none of these); for a line of a\n"
+               "far down they reach, whether the page was filled down from its first line or up\n"
+               "from its last, and \"cut-short\" where it ended early because it had as many lines\n"
+               "as a page of the book viewer may hold. Then it prints each of the page's lines:\n"
+               "the block, the characters of the block that are on the line (from, and up to),\n"
+               "their width, the line's height, the space above it, and letters for what the line\n"
+               "is (k kept with the line before, s starts a page, h ends with a hyphen, l the last\n"
+               "line of its paragraph, a number the lines beside a drop cap from this one down, r\n"
+               "in the same table row as the line before, or - for none of these); for a line of a\n"
                "table row laid out side by side, \"cell\" and where its cell's lines begin and how\n"
                "wide they may be; and after a bar, the line's text. A picture prints as \\x1A,\n"
                "and a backslash or any other byte below a space as \\xNN.\n",
@@ -256,7 +261,8 @@ bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {
 
 struct Options {
   PageGeometry geometry;
-  bool geometryGiven = false;  // --width or --height.
+  bool geometryGiven = false;            // --width or --height.
+  std::optional<std::size_t> mostLines;  // The most lines on a page, or the command's own number.
   bn::layout::SpacingLimits spacing;
   std::string tablePath;
   std::optional<std::string> defaultLanguage;
@@ -362,6 +368,9 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
     } else if (argument == "--height" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.geometry.height = static_cast<std::uint16_t>(number);
       options.geometryGiven = true;
+    } else if (argument == "--most-lines" && hasValue && Number(arguments[++i], 65536, number) &&
+               number >= bn::layout::ChapterPager::kMinLines) {
+      options.mostLines = number;
     } else if (argument == "--justify" && hasValue && Justification(arguments[i + 1], options.justification)) {
       ++i;
     } else if (argument == "--image" && hasValue) {
@@ -539,11 +548,15 @@ class Setting {
   std::string defaultLanguage_;
 };
 
-// A chapter of a bundle, opened to be laid out in pages.
+// A chapter of a bundle, opened to be laid out in pages. A page holds at most
+// as many lines as --most-lines specifies. Without that option it holds
+// `mostLines`, which is as many as a page of the book viewer holds unless the
+// command specifies another number.
 class OpenChapter {
  public:
-  OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Setting& setting)
-      : pager(reader, options.geometry, setting.Blocks(), setting.Measure()) {
+  OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Setting& setting,
+              std::size_t mostLines = bn::reader::PageFinder::kMostLines)
+      : pager(reader, options.geometry, options.mostLines.value_or(mostLines), setting.Blocks(), setting.Measure()) {
     if (number >= opened.bundle.Book().documents || opened.bundle.ReadChapter(number, record) != BundleStatus::kOk) {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return;
@@ -1520,12 +1533,16 @@ int Run(const std::string& command, const Options& options) {
   }
 
   if (command == "figures" && words.size() == 1) {
+    // The pages check has room for every line that a page could hold, since
+    // a line is at least a pixel high (checks/pages_check.h), and these are
+    // its figures.
+    const std::size_t mostLines = std::size_t{options.geometry.height} + 1;
     Figured figured;
     for (std::size_t chapter = 0; chapter < opened.bundle.Book().documents; ++chapter) {
       if (!IsImported(opened.bundle, chapter)) {
         continue;
       }
-      OpenChapter open(opened, chapter, options, setting);
+      OpenChapter open(opened, chapter, options, setting, mostLines);
       if (!open.ok || !Figure(chapter, open, figured)) {
         return 1;
       }
@@ -1667,10 +1684,10 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
                  counting ? "glyphs draws every page" : "--image draws the page");
     return false;
   }
-  if (options.geometryGiven) {
+  if (options.geometryGiven || options.mostLines.has_value()) {
     std::fprintf(stderr,
-                 "error: with %s the page is the device's panel less the margin, so --width and --height "
-                 "are not allowed\n",
+                 "error: with %s the page is the device's panel less the margin, and holds the lines that a page of "
+                 "the book viewer holds, so --width, --height and --most-lines are not allowed\n",
                  counting ? "glyphs" : "--image");
     return false;
   }

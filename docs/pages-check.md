@@ -32,8 +32,9 @@ For each bundle, in the order the card lists them, the check opens the bundle an
 4. **Down again**, as down, but the check reads the clock around every step of the pager.
    Reading the clock adds some time to this way, and lets the check find the longest step.
 
-The check lays out the pages as [`bn-pages`](pages.md) does: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter.
+The check lays out the pages as [`bn-pages figures`](pages.md) does: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter.
 It allows a record and an entry for every line a page could hold (761, since a line is at least one pixel high), so that no page is cut short for lack of them.
+A page of the book viewer holds 128 lines at the most, so on a page with more, in a table with many cells, the viewer's pages differ from the check's.
 The check hyphenates a run's words with the built-in table for the run's language, and does not hyphenate them at all where there is no built-in table for that language, as `bn-pages` does with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 It reads the book's own language when it opens the bundle, and uses the application's default language where the book names none.
 

@@ -85,7 +85,10 @@ target_include_directories(bn_reader PUBLIC include)
 if(BN_BOOK_RESPONSIVENESS)
   target_compile_definitions(bn_reader PUBLIC BN_BOOK_RESPONSIVENESS=1)
 endif()
-target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
+# Only app.cpp uses the version. The string changes with every commit
+# (cmake/BnVersion.cmake), so a definition for the whole part would compile
+# every file of it again after each one.
+set_source_files_properties(src/app.cpp PROPERTIES COMPILE_DEFINITIONS BN_VERSION_STRING="${BN_VERSION_STRING}")
 # The reader's headers include headers of every part listed as PUBLIC: many
 # of them include epub and layout headers. So whatever includes a reader
 # header gets those parts' include directories with it. Only the reader's

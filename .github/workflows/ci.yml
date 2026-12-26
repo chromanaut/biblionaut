@@ -116,8 +116,8 @@ jobs:
     # macOS so the tools and standard library match what developers run
     # locally: clang-tidy's findings depend on both.
     runs-on: ${{ needs.changes.outputs.mac }}
-    # The job takes five minutes when the Mac has an earlier build to continue
-    # from, and far longer when clang-tidy examines every file.
+    # The job takes about five minutes on the project's Mac. It starts from a
+    # clean checkout, so clang-tidy examines every file each time.
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -406,28 +406,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # clang-tidy examines the portable parts in one build for each chip:
+        # the X4 and X3's ESP32-C3, the T5's ESP32-S3 and the Metalio E-Ink
+        # 4 Plus's ESP32-S31. The other builds for those chips compile them
+        # with the same options, so their `tidy` is --device-only.
         include:
           - name: X4 and X3
             options: ""
             board: ""
+            tidy: ""
           - name: X4 and X3, book viewer
             options: -DBN_BOOK_VIEWER=ON
             board: ""
+            tidy: --device-only
           - name: T5
             options: ""
             board: t5
+            tidy: ""
           - name: PaperS3
             options: ""
             board: papers3
+            tidy: --device-only
           - name: Metalio E-Ink 4 Plus
             options: ""
             board: metalio4plus
+            tidy: ""
           - name: Eegoread A4
             options: ""
             board: eegoreada4
+            tidy: --device-only
           - name: Metalio E-Ink 4
             options: ""
             board: metalio4
+            tidy: --device-only
     runs-on: ubuntu-24.04
     # A build takes 6 to 20 minutes, and longer when no run has saved ESP-IDF
     # for it.
@@ -453,7 +464,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git wget patch flex bison gperf python3 python3-pip python3-venv \
-            cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+            cmake ninja-build libffi-dev libssl-dev dfu-util libusb-1.0-0
 
       # ESP-IDF and its toolchain, installed into .esp/ by the same script
       # developers use. The pinned version lives in that script, so the cache
@@ -501,7 +512,7 @@ jobs:
           sudo apt-get install -y "clang-tidy-$version"
 
       - name: clang-tidy on the firmware's sources
-        run: tools/check-firmware-tidy.py "$BUILD"
+        run: tools/check-firmware-tidy.py "$BUILD" ${{ matrix.tidy }}
 
       - name: Report image size
         env:

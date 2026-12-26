@@ -589,7 +589,8 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
                f"{what}: {differ} are drawn differently in different places, of {len(looks)} characters that "
                "stand alone")
         drawn += 1
-    for wrong, said in ((["--fonts", image, "--width", 1000], b"--width and --height are not allowed"),
+    for wrong, said in ((["--fonts", image, "--width", 1000], b"--width, --height and --most-lines are not allowed"),
+                        (["--fonts", image, "--most-lines", 200], b"--width, --height and --most-lines are not allowed"),
                         ([], b"it needs --fonts"),
                         (["--fonts", image, "--device", "none"], b"no device named none; the devices are x4, x3, t5, a4, a4lite, metalio4")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")

@@ -25,6 +25,10 @@ With it, the project tests the segment format, the segment reader and the layout
     Where filling the page upward reaches a line that starts a page, the result is the page filled down from that line, just as a reader who goes back to a chapter's start sees the chapter's first page.
     Above a chapter's first line, the result is the last page of the nearest earlier chapter that has been imported;
   - *about a place* where the reader enters the chapter: the page begins with the line that holds the place, or a little above it where that line is kept with the lines before it.
+- **A page holds as many lines as a page of the book viewer may** (`PageFinder::kMostLines`, 128, [Limits](limits.md#pages-and-the-menu)), counting each line of each cell of a table.
+  Where more lines would fit, the page ends early, as it does on a device, and the tool prints `cut-short` after it.
+  Only `figures` has room for every line that fits, as the pages check has.
+  `--most-lines N` sets another limit for any command.
 - **`walk` tests the three ways against each other** over a chapter or a whole book.
   First it lays out every page going down from the first line, and together these pages must hold every line exactly once.
   Then it lays out the page above each of them, which must end where that page begins and must hold the page before it.
@@ -131,7 +135,7 @@ Each limit is a number of thousandths, or `none`:
 
 Without `--spacing`, the tool uses the application's default limits ([The face setting](face-setting.md), "A book's spacing on a small page").
 
-The tool prints a page as a line that shows the chapter, where the page begins and where it ends (a block and a character in it, or `end`), how many lines the page has, how far down the page they reach, and whether the page was filled `down` or `up`.
+The tool prints a page as a line that shows the chapter, where the page begins and where it ends (a block and a character in it, or `end`), how many lines the page has, how far down the page they reach, whether the page was filled `down` or `up`, and `cut-short` where it ended early because it had as many lines as a page of the viewer may hold.
 Its lines follow, one to a line of output, each with:
 
 - the block;
@@ -302,7 +306,7 @@ The drawing uses the viewer's own code.
 The page drawer places the page's glyphs, capitals, markers, rules, lines under and through text, and pictures in the glyph panel.
 The glyph panel hands over the page in strips, and the tool keeps each strip where a device would send it to its panel.
 So `--image` needs `--fonts`.
-The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width` and `--height` with `--image`.
+The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width`, `--height` and `--most-lines` with `--image`.
 The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).

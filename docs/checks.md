@@ -281,6 +281,18 @@ There are two clang-tidy runs because no single build compiles everything.
 The host run covers the portable parts, the desktop port with its window, the tools and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` explains why).
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
+The firmware run examines what one build compiles: the code of that build's board, which is why CI runs the check on a build for each board.
+Builds for one chip compile the portable parts with the same options.
+So CI's run examines those parts in one build for each chip (the X4 and X3's, the T5's and the Metalio E-Ink 4 Plus's), and passes `--device-only` for the other four, which examines the device code alone.
+With that option, the script fails if a portable file is compiled with a definition of the project's own that the other builds may not have, such as one for a board or a switch.
+Some files of `app/firmware/main` are only in a build with a switch that CI does not build ([Building](building.md)).
+The script examines six of them in every build, as if the build compiled them: the crash test, the partition, window and gray checks, the book tour's commands and the responsiveness measurements.
+It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp` and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
+Its last lines name every file of that folder that it did not examine.
+No CI job compiles any of these ten files, and no CI job compiles or examines the lines that such a switch selects inside another file.
+So after a change to that code, build the firmware with the switch, and run the script on that build.
+CTest's `e2e.CheckFirmwareTidy` checks which files the script examines and names, with stand-ins for the compiler and clang-tidy.
+
 Both runs report an include that its file does not use (`misc-include-cleaner`), so that includes do not accumulate as code moves between files.
 The check examines the file that is compiled, and not the headers that the file includes.
 So `tools/check-header-includes.py` has clang-tidy read each header as a file of its own, with the options of a source file that includes it, and `tools/check-tidy.sh` runs it after its build.

@@ -781,9 +781,12 @@ Each target is built in two ways.
   tools/fuzz.py                  # every target, a minute each
   tools/fuzz.py --time 3600      # an hour each
   tools/fuzz.py xml zip          # only those two
+  tools/fuzz.py --merge          # reduce the inputs kept for every target
   ```
 
-  It ends with a line for each target in each build: how many inputs it tried, how many of those it kept, and whether it found anything.
+  It ends with a line for each target in each build: how many kept inputs the run replayed, how many inputs it tried after them, how many of those it kept, and whether it found anything.
+  The engine replays every kept input before it tries a new one, however long that takes.
+  A run whose time was over before it tried any has looked for nothing new, so the summary says that it only replayed, and `tools/fuzz.py` fails, with the exit code 3 where no run found anything.
   It limits each target's inputs to a length that holds what the target reads (`tests/fuzz/targets.txt`).
   The engine reads only the start of a kept input that is longer, so `e2e.FuzzSeeds` also fails while an input kept for a target is longer than the target's limit, and names the input.
 
@@ -797,6 +800,10 @@ Each target is built in two ways.
   It runs each target in two builds at once: one with AddressSanitizer, and one without.
   It does so because the heap inside a block is laid out one way with AddressSanitizer and another way without it, and the firmware uses the layout without it.
   The inputs that the engine has kept are in `.fuzz/corpus/`, and the next run starts from them, so a run gets further the more runs have come before it.
+  They grow with every run, and in time most of them reach nothing that smaller ones do not reach.
+  `tools/fuzz.py --merge` has the engine reduce them to a set that reaches the same code in both builds.
+  Each target's merge may take 50 minutes (`--time SECONDS` for another limit), because it runs every kept input once in each build.
+  Where a merge takes longer, fails, or meets an input that makes the target fail, the script leaves all of that target's inputs as they were, says so, and fails.
   The engine saves an input that makes a target fail in the folder that `tools/fuzz.py` passes it, `.fuzz/found/`, and the summary that `tools/fuzz.py` prints explains how to reproduce the failure and how to reduce the input (`tools/fuzz.py --shrink FILE TARGET`).
   An input can fail in one build and pass in the other, so the summary names the build that the input failed in, and `--shrink` reduces the input in a build where it fails: the build whose folder in `.fuzz/found/` holds it, if it fails there, or else the first build in which it fails.
   It needs the LLVM version named in `tools/llvm-version`, because Apple's compiler has no fuzzing engine.
@@ -810,11 +817,17 @@ So fuzzing has its own workflow, `.github/workflows/fuzz.yml`, which runs `tools
 - when someone starts it by hand, for as long as requested, on the named targets, for example an hour per target before anyone considers a set of readers finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 
 A run for main keeps the inputs that the engine has kept, and the next run, including a pull request's run, continues from them.
+Before it saves them, the run merges those of the targets that it fuzzed (`tools/fuzz.py --merge`), so that the next run spends little of its time on replaying them.
+A merge that fails loses nothing: the run saves all of that target's inputs, gives a warning, and passes if it found nothing.
+Its summary has a line for each target: how many inputs were kept for it before the merge and after it, or why there was no merge.
 The whole list of targets divides into groups of four, in its own order, and each group has a number (`tools/fuzz.py --groups` prints them).
 A job fuzzes the targets of one group and keeps the inputs of all the group's targets together, under the group's number.
 A run of a few named targets has a job for each group that holds one of them, with that group's number: the job brings back the whole group's inputs, fuzzes the named targets, and keeps the whole group's inputs again.
 A new target belongs at the end of the list (`tests/fuzz/targets.txt`): one added in the middle moves every later target into another group, away from the inputs kept for it.
 CTest's `e2e.FuzzTool` checks the groups, and that the workflow's plan step prints them.
+With stand-ins for the engine, it also checks what the summary reports, and that a merge keeps every input that either build needs and, when it cannot finish, every input there was.
+In a pull request's run, replaying the kept inputs tests the changed code on all of them, so a target that had no time for more gets a warning, and the run passes.
+A run for main fails there, because it looked for nothing new.
 A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.

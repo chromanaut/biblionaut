@@ -46,6 +46,9 @@ that the script makes up and `bn-bundle write-chapter` writes:
     at a place, with the place given as a block, as a count of
     characters, as a place in the source and as an id, against the same;
   - the same on a page of another size;
+  - on a page so high that more lines fit on it than a page of the book
+    viewer holds, that the page ends where the viewer's would, and that
+    bn-pages reports it;
   - the number of pages and lines that `bn-pages figures` reports for each
     of its three ways through the book, as the pages check goes through
     one, against the pages that this script chooses in the same ways;
@@ -813,6 +816,7 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
 # ---- Rows of tables, as the page chooser sees them ----
 
 TALLEST = 65535  # The highest page that bn-pages lays out.
+MOST_LINES = 128  # The most lines that a page of the book viewer holds, and so a page of bn-pages (PageFinder::kMostLines).
 
 
 def row_height(records: list[dict], blocks: list[dict], high=lambda line: line["height"]) -> int:
@@ -860,13 +864,13 @@ def units_of(lines: list[dict], blocks: list[dict]) -> list[dict]:
 
 
 def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, width: int, height: int,
-            what: str, limits: tuple = LIMITS, counts: list | None = None) -> list[dict]:
+            what: str, limits: tuple = LIMITS, counts: list | None = None, most: int = MOST_LINES) -> list[dict]:
     """The chapter's blocks, with the rows that the made-up rules would lay out side by side but bn-pages laid out in
     order. Each such row must hold a word too wide for a line of its cell, be higher than the page, or have more lines
-    than bn-pages has records for on a page. The function checks the last two from the row's lines on the highest page
-    there may be, where the row is laid out side by side and its lines hold the same characters, taking each line as
-    high as its block's lines are on this page, and a picture that stands on a line of its own as high as its line is
-    on this page. `counts` receives how many of the rows hold such a word."""
+    than the `most` that a page holds. The function checks the last two from the row's lines on the highest page there
+    may be, with the most lines there may be, where the row is laid out side by side and its lines hold the same
+    characters, taking each line as high as its block's lines are on this page, and a picture that stands on a line of
+    its own as high as its line is on this page. `counts` receives how many of the rows hold such a word."""
     blocks = blocks_of(chapter, width, height, limits=limits)
     rows = {block["row"]["first"]: block["row"] for block in blocks if "row" in block and block["row"]["side"]}
     in_order = frozenset(first for first in rows if printed[first][1][0]["cell"] == (0, 0))
@@ -878,7 +882,8 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
         for block in blocks[first:rows[first]["last"] + 1]))
     if counts is not None:
         counts.append(len(long_words))
-    tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST, *spacing(limits)])
+    tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST, "--most-lines", TALLEST,
+                                                       *spacing(limits)])
     tall_blocks = blocks_of(chapter, width, TALLEST, limits=limits)
     too_tall = frozenset(first for first in in_order if tall_printed[first][1][0]["cell"] == (0, 0))
     for first in sorted(too_tall - long_words):
@@ -898,7 +903,7 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
             lines = -(-set_width // max(block["cell"][1], widest, 1))
             least_lines += lines + len(lone)
             high = max(high, lines * blocks[number_in_row]["line"] + sum(lone.values()))
-        expect(high > height or least_lines > max(8, height + 1),
+        expect(high > height or least_lines > most,
                f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is at least "
                f"{high} high on a page of {height}, in at least {least_lines} lines")
     tall_blocks = blocks_of(chapter, width, TALLEST, too_tall, limits)
@@ -908,7 +913,7 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
         records = [line for line in tall if row["first"] <= line["block"] <= row["last"]]
         high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["lone"][line["begin"]]
                           if line["picture"] else blocks[line["block"]]["line"])
-        expect(high > height or len(records) > max(8, height + 1),
+        expect(high > height or len(records) > most,
                f"{what}: bn-pages lays out the row from block {first} in order, and side by side it is {high} high "
                f"on a page of {height}, in {len(records)} lines")
     return blocks_of(chapter, width, height, in_order, limits)
@@ -926,11 +931,20 @@ def may_begin(line: dict) -> bool:
     return line["starts"] or not line["keep"]
 
 
-def down(lines: list[dict], first: int, page: int) -> int:
-    """Where a page that begins with `first` ends."""
+def refused(lines: list[dict], first: int, page: int, most: int | None = None) -> int:
+    """The first line that a page that begins with `first` has no room for, if it holds `most` lines at the most, with
+    each line of each cell of a table's rows counted."""
     end = first + 1
-    while end < len(lines) and not lines[end]["starts"] and height_of(lines, first, end + 1) <= page:
+    while end < len(lines) and not lines[end]["starts"] and height_of(lines, first, end + 1) <= page and (
+            most is None or len(records_of(lines, first, end + 1)) <= most):
         end += 1
+    return end
+
+
+def down(lines: list[dict], first: int, page: int, most: int | None = None) -> int:
+    """Where a page that begins with `first` ends, if it holds `most` lines at the most: before the line that it has no
+    room for, or before the lines above that one which are kept with it."""
+    end = refused(lines, first, page, most)
     if end < len(lines) and not lines[end]["starts"] and lines[end]["keep"]:
         for place in range(end - 1, first, -1):
             if not lines[place]["keep"]:
@@ -1092,6 +1106,54 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, units: list
                   number)
         checked += 1
     return checked + 2
+
+
+def check_full_pages(tool: str, bundle: Path, chapters: dict[int, dict]) -> None:
+    """Checks the pages of a page so high that more lines fit on it than a page of the book viewer holds. bn-pages ends
+    such a page where the viewer would, and reports it, except in `figures`, which has room for every line."""
+    width, height = 1760, 4000
+    geometry = ["--height", height, *spacing(LIMITS)]
+    full = 0
+    whole_pages = whole_lines = 0
+    for number, chapter in chapters.items():
+        what = f"chapter {number} on a page {height} high"
+        printed = lines_printed(tool, bundle, number, geometry)
+        blocks = settled(tool, bundle, number, chapter, printed, width, height, what)
+        units = units_of(check_lines(what, printed, blocks), blocks)
+        ran = run(tool, "walk", bundle, number, "--pages", *geometry)
+        expect(ran.returncode == 0, f"{what}: bn-pages walk exited with {ran.returncode}: {ran.stderr.decode()!r}")
+        pages = [line.decode().split(" ") for line in ran.stdout.split(b"\n") if line.startswith(b"page ")]
+        first = 0
+        for words in pages:
+            end = down(units, first, height, MOST_LINES)
+            count = len(records_of(units, first, end))
+            expect(words[4:7] == [named(units, first), "lines", str(count)], f"{what}: bn-pages walk prints the page "
+                   f"{' '.join(words)}, and the script computes one from {named(units, first)}, {count} lines")
+            # A page is cut short if it would have taken another line with more records. It may still end where it
+            # would have ended with them, since lines that are kept together go to the next page together.
+            cut_short = refused(units, first, height, MOST_LINES) < refused(units, first, height)
+            ran = run(tool, "forward", bundle, number, units[first]["block"], units[first]["begin"], *geometry)
+            said = ran.stdout.split(b"\n")[0].endswith(b" cut-short")
+            expect(said == cut_short, f"{what}: the page from {named(units, first)} has {count} lines, and bn-pages says "
+                   f"that it was {'' if said else 'not '}cut short")
+            full += cut_short
+            first = end
+        expect(first == len(units), f"{what}: bn-pages walk prints {len(pages)} pages, which end at {named(units, first)}")
+        # The rows that have more lines than a page of the viewer holds are laid out side by side in `figures`.
+        room = height + 1
+        printed = lines_printed(tool, bundle, number, [*geometry, "--most-lines", room])
+        blocks = settled(tool, bundle, number, chapter, printed, width, height, what, most=room)
+        units = units_of(check_lines(what, printed, blocks), blocks)
+        first = 0
+        while first < len(units):
+            end = down(units, first, height)
+            whole_pages += 1
+            whole_lines += len(records_of(units, first, end))
+            first = end
+    expect(full >= 4, f"only {full} pages have more than {MOST_LINES} lines on a page {height} high")
+    ran = run(tool, "figures", bundle, *geometry)
+    expect(f"\ndown: pages {whole_pages}, lines {whole_lines}, " in ran.stdout.decode(), f"bn-pages figures on a page "
+           f"{height} high: {ran.stdout.decode()!r}, and the script computes {whole_pages} pages of {whole_lines} lines")
 
 
 def ways_through(units: list[dict], page: int) -> list[tuple[int, int]]:
@@ -1505,7 +1567,7 @@ def main() -> int:
                 units = units_of(lines, blocks)
                 for unit in units:
                     expect(len(unit["records"]) == 1 and unit["records"][0]["cell"] == (0, 0) or
-                           (unit["height"] <= height and len(unit["records"]) <= max(8, height + 1)),
+                           (unit["height"] <= height and len(unit["records"]) <= MOST_LINES),
                            f"{what}: bn-pages lays out the row from block {unit['block']} side by side, "
                            f"{unit['height']} high in {len(unit['records'])} lines on a page of {height}")
                 rows[0] += sum(1 for unit in units if unit["records"][0]["cell"] != (0, 0))
@@ -1548,6 +1610,8 @@ def main() -> int:
             expect(re.fullmatch(f"{name}: pages {pages}, lines {on_them}, checksum [0-9a-f]{{8}}", line) is not None,
                    f"bn-pages figures prints {line!r}, and the script computes {pages} pages of {on_them} lines")
         checked += sum(pages for pages, _ in figures)
+
+        check_full_pages(tool, bundle, chapters)
 
         # Rows laid out side by side, and some of more than one line.
         expect(rows[0] >= 10 and rows[1] >= 4, f"only {rows[0]} rows are laid out side by side in the chapters that "

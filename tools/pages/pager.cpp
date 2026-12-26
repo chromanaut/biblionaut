@@ -44,18 +44,15 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
 
 // ---- The pager, and what the tool adds to it ----
 
-// The page chooser receives an entry, and a page receives a line record, for
-// every line that a page could hold, since a line is at least a pixel high.
-// So no page is cut short for lack of either.
-Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
-             layout::TextMeasure& measure)
+Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, std::size_t mostLines,
+             layout::BlockSetting& setting, layout::TextMeasure& measure)
     : reader_(reader),
       geometry_(geometry),
       nodes_(layout::LineBreaker::kUsualNodes),
       records_(layout::ParagraphSetter::kUsualRecords),
       setter_(nodes_, records_),
-      entries_(std::max<std::size_t>(layout::PageFromBottom::kUsualEntries, std::size_t{geometry.height} + 1)),
-      lines_(std::max<std::size_t>(layout::ChapterPager::kMinLines, std::size_t{geometry.height} + 1)),
+      entries_(std::max(layout::PageFromBottom::kUsualEntries, mostLines)),
+      lines_(std::max(layout::ChapterPager::kMinLines, mostLines)),
       pager_(reader_, setter_, measure, setting, entries_, lines_) {}
 
 bool Pager::Fail(const std::string& what, SegmentStatus status) {

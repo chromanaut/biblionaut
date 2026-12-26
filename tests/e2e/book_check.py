@@ -540,8 +540,9 @@ def main() -> int:
             expect(f"book check: styles: left out {count}: {kind}." in lines,
                    f"the book check should log {count} of {kind!r} left out across all the books:\n{said}")
         expect(len(styles_left_out) == 3, f"expected three kinds of thing left out: {styles_left_out}")
-        # The check opened each book that it could open four times, twice for its package and twice to read it
-        # through; and no two books in one folder have the same position in its listing.
+        # The check opened each book four times, twice for its package and twice to read it through, and so it did
+        # the file that is not a book, which it could not read either time. It logs a line about that for each book
+        # that it could read; and no two books in one folder have the same position in its listing.
         opened = [book for book in found.values() if "opens" in book]
         expect(len(opened) == 4 and all(book["opens"] == 4 and book["open_us"] >= book["open_longest"] > 0
                                         for book in opened),
@@ -550,7 +551,7 @@ def main() -> int:
         expect(len(set(places)) == 4 and all(place >= 1 for _, place in places) and
                found["/books/more/In a Folder.epub"]["listed_at"] <= 3,
                f"the books' positions in their folders' listings are wrong:\n{said}")
-        expect(any(re.match(r"book check: files opened 16 times in \d+ ms; the longest \d+ us\.$", line)
+        expect(any(re.match(r"book check: files opened 20 times in \d+ ms; the longest \d+ us\.$", line)
                    for line in lines), f"the book check logged no line about opening files:\n{said}")
         # The check went to sixteen places in each book: one storage read for every place that is not in the block
         # of the place before, except perhaps for the first, whose block the file may already hold.

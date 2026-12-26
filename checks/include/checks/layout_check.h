@@ -72,7 +72,7 @@ namespace bn::checks {
 // makes a few calls of the other kinds. The breaker's most expensive call
 // with 1,024 nodes is a step by itself, and the longest step of all.
 //
-// Used by one task. It is about 93 KB, most of it the breaker's nodes and
+// Used by one task. It is about 94 KB, most of it the breaker's nodes and
 // the space for the table: too big for a stack.
 class LayoutCheck final : public reader::DeviceCheck {
  public:
@@ -165,6 +165,7 @@ class LayoutCheck final : public reader::DeviceCheck {
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
+  bool WorkWaiting() const noexcept override { return Working(); }
 
   State CurrentState() const noexcept { return state_; }
 

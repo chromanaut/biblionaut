@@ -38,7 +38,8 @@ The check hyphenates a run's words with the built-in table for the run's languag
 It reads the book's own language when it opens the bundle, and uses the application's default language where the book names none.
 
 The check logs what it finds as lines of text.
-It logs each bundle's lines one per turn, so as not to send the serial line more than it can hold, and the run's last lines all in its last step.
+It logs each bundle's lines one per turn, and the loop pauses after each of those turns, so that the check does not send the serial line more than it can hold.
+It logs the run's last lines all in its last step.
 This run was on a desktop, over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland).
 The sample leaves out the lines for up and entered where they are the same as the lines for down (`...`):
 
@@ -118,7 +119,7 @@ One step of the check is one of these:
 - one line about a bundle;
 - the run's last lines, all together.
 
-The check occupies 64 KB on the device, most of it the records of a page's lines and the setter's working memory.
+The check occupies about 65 KB on the device, most of it the records of a page's lines and the setter's working memory.
 
 The check does not measure what measuring text in a real face costs, which the made-up face does not represent ([The text viewer](text-viewer.md) times a real face).
 Nor does it measure what drawing a page costs, or what a block's record would be under a reader's own rules.

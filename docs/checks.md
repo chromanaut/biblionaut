@@ -307,7 +307,7 @@ No firmware is built with MSVC, so MSVC does not build them.
 `thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.
 Examples are the firmware's loop and a task on the other core, a panel's driver and the handler of its BUSY line, and the tasks that record traces or update metrics while the loop sends them out.
 `thread_tests` is a separate test program whose tests start threads.
-One thread plays each task or interrupt handler, and the threads exercise what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/light_level.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
+One thread plays each task or interrupt handler, and the threads exercise what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/light_level.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`, `checks/timed_input.h`).
 Every build runs these tests, but in an ordinary build a test passes whenever the work comes back right.
 On a computer whose cores happen to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
 The `threads` preset builds these tests alone with ThreadSanitizer (`BN_THREAD_SANITIZER`).
@@ -320,8 +320,9 @@ CI runs it in its own job on the project's Mac, `Threads, with ThreadSanitizer`.
 A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`; the preset selects tests by that label.
 
 ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is meant to find.
-A side that copies the shared data into its own memory, a copy that the compiler may turn into a single `memcpy`, can hide a race that the removal of an ordering introduces.
-A side that also waits on something other than the code under test, such as a signal that only the test uses, is ordered by that, and hides an ordering missing from the code.
+On Apple's systems, ThreadSanitizer by default ignores a copy that the compiler turns into a single `memcpy`, such as the copy of a whole struct, and so misses a race on what it copies.
+`tests/support/thread_sanitizer_options.cpp` switches that off for `thread_tests`.
+A side that waits on something other than the code under test, such as a signal that only the test uses, is ordered by that, and hides an ordering missing from the code.
 So each side reads the shared data where it uses it, into memory that the test sets up before the threads start, and proceeds in every way the firmware's code does: waiting on a signal, querying the shared state, and giving up.
 Try a new test of this kind by removing each ordering in the code under test, one at a time; the test must fail after each removal.
 

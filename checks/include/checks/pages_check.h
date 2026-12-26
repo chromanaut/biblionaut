@@ -84,7 +84,7 @@ namespace bn::checks {
 // the check found, after which the turn ends, so that the check does not
 // send the serial line more than it can hold.
 //
-// Used by one task. It is 64 KB, most of it the records of a page's lines
+// Used by one task. It is about 65 KB, most of it the records of a page's lines
 // and the memory the setter works in: too big for a stack.
 class PagesCheck final : public reader::DeviceCheck {
  public:
@@ -203,11 +203,15 @@ class PagesCheck final : public reader::DeviceCheck {
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
+  // False after a turn that ended early for the serial line, so that the
+  // loop's pause gives the line time to send what the check logged.
+  bool WorkWaiting() const noexcept override { return Working() && !yield_; }
 
   State CurrentState() const noexcept { return state_; }
 
   // For the last run, or for the run under way so far: how many bundles
-  // the check found, and how many of them it could not walk;
+  // the check found, and how many of them it could not walk (a run can also
+  // fail without one, where the folder cannot be listed or holds none);
   std::uint32_t Bundles() const noexcept { return bundles_; }
   std::uint32_t BundlesFailed() const noexcept { return bundlesFailed_; }
   // the figures for the bundle it walked last, or the current one; and for
@@ -309,6 +313,7 @@ class PagesCheck final : public reader::DeviceCheck {
   std::size_t pathLength_ = 0;
   std::uint32_t bundles_ = 0;
   std::uint32_t bundlesFailed_ = 0;
+  bool stopped_ = false;  // The run could not continue (Fail()).
 
   // The current bundle, and its current chapter.
   BundleFigures bundle_;

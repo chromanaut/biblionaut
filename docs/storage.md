@@ -274,6 +274,8 @@ The check:
 - replaces a small file twice, and removes the files it created (`checks/storage_check.h`).
 
 It does a little work each turn, so the panel and the buttons keep working around it.
+It removes its files one a turn, also after a failure, so a run ends about a dozen turns after the failure that it reports.
+The loop pauses before each of its turns, so that a run lasts long enough for someone to use the panel and the buttons while the check uses the card.
 The trace records each read, write and sync of the card with its duration (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`), and the check reports its outcome in the trace and in the metrics:
 
 ```

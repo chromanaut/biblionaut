@@ -48,7 +48,8 @@ The package reader also has the 26,000 bytes that the importer lends it, and the
 `bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so the device and the tool reject the same documents for lack of memory.
 
 The check reports what it finds as log text.
-It ends its turn after each line about a book, so as not to send the serial line more than it can hold, and sends the run's last lines all in its last step.
+It ends its turn after each line about a book, and the loop then pauses, so that the check does not send the serial line more than it can hold.
+It sends the run's last lines all in its last step.
 This is its output for two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
 
 ```
@@ -162,7 +163,7 @@ Without PSRAM, the check's importer allocates 109 KB more from the heap in separ
 
 It also allocates a small piece for the paths of each book's chapters and pictures, before it imports the book's chapters, so that the table of rules can use the memory that the package reader filled ([Importing a book](book-importer.md)).
 With PSRAM, the parser's memory and the shared piece total 192 KB, and the importer allocates them from PSRAM.
-So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
+So the device's heap never has to supply a block larger than the check's own 44 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
 The code that reads the pictures' sizes (`draw::PictureSizes`) needs 13 KB more, which the importer also allocates separately.
 If that allocation fails, the importer reads no sizes, and the check reports for each book that it read none.

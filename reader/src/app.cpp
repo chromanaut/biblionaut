@@ -214,7 +214,16 @@ void App::BeginChecks(bool withoutStorage) noexcept {
   }
 }
 
-bool App::WorkWaiting() const noexcept { return started_ && !asleep_ && screen_ != nullptr && screen_->WorkWaiting(); }
+bool App::WorkWaiting() const noexcept {
+  if (!started_ || asleep_) {
+    return false;
+  }
+  if (screen_ != nullptr && screen_->WorkWaiting()) {
+    return true;
+  }
+  return std::any_of(checks_.begin(), checks_.end(),
+                     [](const DeviceCheck* check) { return check != nullptr && check->WorkWaiting(); });
+}
 
 std::uint64_t App::PauseUs() noexcept {
   const std::uint64_t now = services_.clock.NowUs();

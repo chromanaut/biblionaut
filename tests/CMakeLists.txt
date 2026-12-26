@@ -293,6 +293,9 @@ endif()
 # with ThreadSanitizer watching (docs/checks.md).
 bn_add_unit_test(thread_tests
   SOURCES
+    unit/checks/timed_input_threads_test.cpp
+    ${PROJECT_SOURCE_DIR}/checks/src/timed_input.cpp
+    support/thread_sanitizer_options.cpp
     unit/core/metrics_threads_test.cpp
     unit/core/trace_threads_test.cpp
     unit/hw/busy_watch_test.cpp
@@ -302,6 +305,9 @@ bn_add_unit_test(thread_tests
     unit/hw/task_numbers_test.cpp
   LIBS bn_hw
   LABELS threads)
+# The checks' scripted input, without the rest of the checks: the threads
+# preset then builds neither them nor the reader.
+target_include_directories(thread_tests PRIVATE ${PROJECT_SOURCE_DIR}/checks/include)
 target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 # The SSD1677's driver calls ESP-IDF. Its test compiles it with stand-ins for
 # ESP-IDF's headers, against a simulated controller. No firmware is built with

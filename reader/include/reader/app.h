@@ -114,14 +114,15 @@ class App {
   // Returns how long the loop should pause before the next Tick(). That is
   // kTurnPauseUs, the longest a button press waits before the application
   // handles it, or zero while work is waiting that can be done now, so that
-  // a drawing does not take one pause per slice of work. Even then, it
-  // returns a pause at least every kLongestRunUs, for whatever runs only
-  // while the application waits: on the device, the idle task, which the
-  // watchdog monitors.
+  // a drawing or a check does not take one pause per slice of work. Even
+  // then, it returns a pause at least every kLongestRunUs, for whatever runs
+  // only while the application waits: on the device, the idle task, which
+  // the watchdog monitors.
   static constexpr std::uint64_t kTurnPauseUs = 10'000;
   static constexpr std::uint64_t kLongestRunUs = 250'000;
   std::uint64_t PauseUs() noexcept;
-  // Whether there is work waiting that can be done now (Screen::WorkWaiting()).
+  // Whether there is work waiting that can be done now, the screen's
+  // (Screen::WorkWaiting()) or a check's (DeviceCheck::WorkWaiting()).
   bool WorkWaiting() const noexcept;
 
   // Whether the next Tick() has no work to do: the panel is at rest and no

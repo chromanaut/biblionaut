@@ -791,16 +791,22 @@ void ImportCheck::ReadCharacters() noexcept {
       charactersStage_ = Characters::kOpen;
       return;
     }
-    case Characters::kOpen:
+    case Characters::kOpen: {
       if (segment_.Step()) {
         return;
       }
-      if (segment_.Status() != epub::SegmentStatus::kOk || segment_.BeginReadCharacters() != epub::SegmentStatus::kOk) {
-        FailBook("the check cannot read a chapter", epub::SegmentStatusName(segment_.Status()));
+      epub::SegmentStatus status = segment_.Status();
+      if (status == epub::SegmentStatus::kOk) {
+        // It returns its status, and does not always store it for Status().
+        status = segment_.BeginReadCharacters();
+      }
+      if (status != epub::SegmentStatus::kOk) {
+        FailBook("the check cannot read a chapter", epub::SegmentStatusName(status));
         return;
       }
       charactersStage_ = Characters::kRead;
       return;
+    }
     case Characters::kRead: {
       if (segment_.Step()) {
         return;

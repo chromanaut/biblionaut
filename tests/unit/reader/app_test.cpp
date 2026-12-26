@@ -58,8 +58,10 @@ struct Calls {
   // a default value here, and clang-tidy reports this one as redundant.
   std::vector<std::uint16_t> lightSwitches = {};  // NOLINT(readability-redundant-member-init)
   bool destroyed = false;
-  // What the check answers when the application asks whether it is working.
+  // What the check answers when the application asks whether it is working,
+  // and whether it has work that it can do at once.
   bool working = false;
+  bool workWaiting = false;
   // How long after the last press the screen says the device goes to sleep,
   // and how many times the application put the screen to sleep.
   std::uint64_t sleepAfterUs = 0;
@@ -85,6 +87,7 @@ class CountingCheck final : public bn::reader::DeviceCheck {
     }
   }
   bool Working() const noexcept override { return calls_.working; }
+  bool WorkWaiting() const noexcept override { return calls_.workWaiting; }
   bool BeginsWithoutStorage() const noexcept override { return withoutStorage_; }
   void OnInput(const bn::core::InputEvent& /*event*/) noexcept override { ++calls_.inputs; }
 
@@ -312,6 +315,58 @@ TEST(App, PausesBeforeATurnOnlyWhenNoWorkIsWaiting) {
   EXPECT_FALSE(fixture.app.WorkWaiting());
   EXPECT_TRUE(std::all_of(pauses.end() - 50, pauses.end(),
                           [](std::uint64_t pause) { return pause == bn::reader::App::kTurnPauseUs; }));
+}
+
+TEST(App, PausesOnlyNowAndThenWhileACheckHasWorkThatItCanDoAtOnce) {
+  constexpr std::uint64_t kSliceUs = 20'000;
+  // The second check works a slice each turn. The first has nothing to do.
+  Calls idle;
+  Calls busy;
+  AppFixture fixture;
+  fixture.display.present = true;
+  busy.working = true;
+  busy.workWaiting = true;
+  busy.clock = &fixture.clock;
+  busy.tickUs = kSliceUs;
+  ASSERT_TRUE(fixture.app.Add(new CountingCheck(idle)));
+  ASSERT_TRUE(fixture.app.Add(new CountingCheck(busy)));
+  EXPECT_FALSE(fixture.app.WorkWaiting()) << "no check has begun before the start";
+  fixture.app.Start();
+  EXPECT_TRUE(fixture.app.WorkWaiting());
+
+  constexpr int kTurns = 200;
+  int pauses = 0;
+  std::uint64_t sinceAPause = 0;
+  std::uint64_t longestRun = 0;
+  for (int turn = 0; turn < kTurns; ++turn) {
+    if (const std::uint64_t pause = fixture.app.PauseUs(); pause != 0) {
+      EXPECT_EQ(pause, bn::reader::App::kTurnPauseUs);
+      fixture.clock.now += pause;
+      ++pauses;
+      sinceAPause = 0;
+    }
+    fixture.app.Tick();
+    sinceAPause += kSliceUs;
+    longestRun = std::max(longestRun, sinceAPause);
+  }
+  EXPECT_EQ(busy.ticks, kTurns);
+  // The loop still pauses often enough for the device's idle task, which the
+  // watchdog monitors: a turn that begins within the limit may end past it.
+  EXPECT_GE(pauses, 2);
+  EXPECT_LE(longestRun, bn::reader::App::kLongestRunUs + kSliceUs);
+  // The pauses take little of the run: one for each slice would take a third.
+  EXPECT_LT(static_cast<std::uint64_t>(pauses) * bn::reader::App::kTurnPauseUs, kTurns * kSliceUs / 20);
+
+  // While the check waits for something, it is still at work, and the loop
+  // pauses before every turn.
+  busy.workWaiting = false;
+  busy.tickUs = 0;
+  EXPECT_FALSE(fixture.app.WorkWaiting());
+  EXPECT_FALSE(fixture.app.Idle());
+  for (int turn = 0; turn < 10; ++turn) {
+    EXPECT_EQ(fixture.app.PauseUs(), bn::reader::App::kTurnPauseUs);
+    fixture.app.Tick();
+  }
 }
 
 TEST(App, DrawsTextWithTheFontsImageInPlaceOfTheTestPattern) {

@@ -236,8 +236,9 @@ extern "C" void app_main() {
 #ifdef BN_BOOK_VIEWER
   esp_rom_printf(
       "Book viewer build: the viewer shows the books in /books on the SD card in the faces of the "
-      "fonts partition's image. Down and Up turn the page, Right and Left go to the next and the previous chapter, "
-      "Confirm changes the size and, held, the face, and Back goes to the next book.\n");
+      "fonts partition's image. In the library, Down and Up move the mark and Confirm opens the marked book. "
+      "In a book, Down and Up turn the page, Right and Left go to the next and the previous chapter, and "
+      "Confirm opens the menu.\n");
   if (bn::hw::SystemFonts().Size() == 0) {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }

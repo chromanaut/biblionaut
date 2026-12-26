@@ -153,6 +153,7 @@ void PagesCheck::Begin() noexcept {
   file_.Close();
   bundles_ = 0;
   bundlesFailed_ = 0;
+  stopped_ = false;
   bundle_ = {};
   totals_ = {};
   opened_ = Opened::kNothing;
@@ -843,7 +844,7 @@ void PagesCheck::Fail(std::string_view why, std::string_view status) noexcept {
   }
   line.Text(".");
   (void)stream_.SendText(line.View());
-  ++bundlesFailed_;
+  stopped_ = true;
   Finish();
 }
 
@@ -852,7 +853,7 @@ void PagesCheck::Finish() noexcept {
     meter_.CloseDirectory(listing_);
     listing_ = core::kNoDirectory;
   }
-  const bool passed = bundlesFailed_ == 0;
+  const bool passed = bundlesFailed_ == 0 && !stopped_;
   reader::LogLine line;
   if (bundles_ != 0) {
     line.Text("pages check: ")
@@ -888,7 +889,8 @@ void PagesCheck::Finish() noexcept {
   }
   if (passed) {
     (void)stream_.SendText("pages check: passed.");
-  } else {
+  } else if (bundlesFailed_ != 0) {
+    // (Fail() has logged a failure that is not a bundle's.)
     line.Clear();
     line.Text("pages check: FAILED: the check could not lay out ")
         .Number(bundlesFailed_)

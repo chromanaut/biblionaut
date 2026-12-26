@@ -119,6 +119,7 @@ The firmware's own settings for the watchdog are in `app/firmware/sdkconfig.defa
 Before each turn, the loop pauses for as long as the application requests (`App::PauseUs()`).
 The pause is 10 ms, which is the longest a button press waits before the application acts on it.
 When the screen has work waiting that it can do now, such as a drawing that it is reading or drawing (`Screen::WorkWaiting()`), the loop does not pause.
+Neither does it pause while a device check has work that it can do now (`DeviceCheck::WorkWaiting()`), so the pauses take little of a check's run.
 Even then, it pauses at least once every 250 ms, so that the idle task, which the watchdog also watches, can run.
 The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS` sets another length in milliseconds.
 A value of 0 runs the turns back to back, for a run that only needs the work done ([What the real books cost](costs.md)).

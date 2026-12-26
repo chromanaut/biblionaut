@@ -99,8 +99,9 @@ namespace bn::checks {
 // importer. It gathers a book's characters in the importer's memory for a
 // chapter's characters, which is idle at that point.
 //
-// Used by one task. It is the importer and 4 KB more: 177 KB on a device
-// without PSRAM, and more with a larger budget; too big for a stack.
+// Used by one task. It is about 44 KB on a device, the importer and 4 KB
+// more: too big for a stack. The importer allocates the memory that its
+// budget allots beside itself (docs/import-check.md).
 class ImportCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
@@ -218,6 +219,9 @@ class ImportCheck final : public reader::DeviceCheck {
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
+  // False after a turn that ended early for the serial line, so that the
+  // loop's pause gives the line time to send what the check logged.
+  bool WorkWaiting() const noexcept override { return Working() && !yield_; }
 
   State CurrentState() const noexcept { return state_; }
 

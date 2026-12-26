@@ -613,12 +613,15 @@ TEST(LayoutCheck, StopsATurnOnceItHasWorkedASlice) {
   int turns = 0;
   std::uint64_t longestTurnUs = 0;
   while (fixture.check->CurrentState() == State::kRunning && turns < 200'000) {
+    // The loop need not pause: the check can begin the next slice at once.
+    EXPECT_TRUE(fixture.check->WorkWaiting()) << turns;
     const std::uint64_t before = fixture.clock.now;
     fixture.check->Tick();
     longestTurnUs = std::max(longestTurnUs, fixture.clock.now - before);
     ++turns;
   }
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_FALSE(fixture.check->WorkWaiting());
   EXPECT_GT(turns, 10);
   // A turn runs past its slice by no more than the step it was in, plus the
   // clock's reads on either side of that step.

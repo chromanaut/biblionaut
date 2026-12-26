@@ -1791,11 +1791,11 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   EXPECT_EQ(totals.reads, 0U);
   EXPECT_EQ(totals.packagesRead, 1U);
   EXPECT_EQ(totals.tocsRead, 1U);
-  EXPECT_EQ(totals.opens, 4U);
+  EXPECT_EQ(totals.opens, 8U) << "each book twice, and the file that is not a book four times: it fails twice";
   EXPECT_GE(totals.packageReads, opened.reads);
   EXPECT_FALSE(fixture.LineWith("book check: FAILED. 1 of 3 books").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book check: places: ").empty());
-  EXPECT_FALSE(fixture.LineWith("book check: files opened 4 times in ").empty()) << fixture.AllLines();
+  EXPECT_FALSE(fixture.LineWith("book check: files opened 8 times in ").empty()) << fixture.AllLines();
 
   // And when every file is a book, it passes and reports what it did.
   CheckFixture sound;
@@ -1820,6 +1820,8 @@ TEST(BookCheck, WorksForAShortWhileEachTurn) {
   fixture.check->Begin();
   int turns = 0;
   while (fixture.check->CurrentState() == State::kRunning && turns < 10'000) {
+    // The loop need not pause: the check can begin the next slice at once.
+    EXPECT_TRUE(fixture.check->WorkWaiting()) << turns;
     const std::uint64_t before = fixture.clock.now;
     fixture.check->Tick();
     const std::uint64_t took = fixture.clock.now - before;
@@ -1832,6 +1834,7 @@ TEST(BookCheck, WorksForAShortWhileEachTurn) {
     ++turns;
   }
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed);
+  EXPECT_FALSE(fixture.check->WorkWaiting());
   EXPECT_GT(turns, 3);
   EXPECT_EQ(fixture.check->Totals().entries, 2 * Book::kEntries);
 
@@ -2011,6 +2014,39 @@ TEST(BookCheck, ReportsWhichBookItCannotReadAndGoesOnToTheNext) {
   std::array<char, 2048> metrics{};
   bn::core::DefaultMetrics().FormatLine(metrics);
   EXPECT_NE(std::string(metrics.data()).find("book_check=0["), std::string::npos) << metrics.data();
+}
+
+TEST(BookCheck, CountsInTheTotalsWhatItDidWithABookThatItCouldNotReadThrough) {
+  // The file is no zip file. The check opens it twice to read its package,
+  // and twice to read it through, and reads none of it through.
+  CheckFixture fixture;
+  fixture.storage.Put("/books/a-not-a-zip.epub", Prose(5'000));
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->FailedBooks(), 1U);
+  EXPECT_EQ(fixture.storage.opens, 4);
+  EXPECT_EQ(fixture.check->Totals().opens, 4U);
+  EXPECT_GT(fixture.check->Totals().openUs, 0U);
+  EXPECT_GT(fixture.check->Totals().openLongestUs, 0U);
+  EXPECT_EQ(fixture.check->Totals().reads, 0U);
+  EXPECT_NE(fixture.LineWith("book check: files opened 4 times in "), "") << fixture.AllLines();
+
+  // The card fails once the check has read the book's package, and before it
+  // opens the book again to read it through.
+  CheckFixture stops;
+  stops.storage.Put("/books/a.epub", RealBook().file);
+  stops.clock.step = BookCheck::kSliceUs;  // One step a turn.
+  stops.check->Begin();
+  for (int turn = 0; turn < 10'000 && stops.LineWith("book 1: places: ").empty(); ++turn) {
+    stops.check->Tick();
+  }
+  stops.storage.failReads = true;
+  stops.RunToTheEnd();
+  EXPECT_NE(stops.LineWith("book 1: FAILED. The check cannot read it: "), "") << stops.AllLines();
+  EXPECT_EQ(stops.check->Totals().packagesRead, 1U);
+  EXPECT_EQ(stops.check->Totals().tocsRead, 1U);
+  EXPECT_GT(stops.check->Totals().placeReads, 0U);
+  EXPECT_NE(stops.LineWith("book check: packages: 1 read; "), "") << stops.AllLines();
 }
 
 TEST(BookCheck, ReportsWhichEntryFailsAndReadsTheRest) {

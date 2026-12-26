@@ -366,10 +366,16 @@ TEST(FontPreset, AddsTheRepositorysSymbolCharactersAndNotosSymbolFacesAfterAnyFa
     };
     const Preset preset = bn::font_tool::ReadPresets(parts);
     ASSERT_TRUE(preset.ok) << family << ": " << preset.error;
-    // The default set, the blocks of symbols, and the two- and three-em dashes.
+    // The default set, the blocks of symbols, the full block that books black
+    // out text with and the three shades, and the two- and three-em dashes.
     std::vector<CodePoints> wanted = bn::font_tool::DefaultCharacters();
-    wanted.insert(wanted.end(),
-                  {{0x2070, 0x209F}, {0x2300, 0x23FF}, {0x25A0, 0x25FF}, {0x2600, 0x27BF}, {0x2E3A, 0x2E3B}});
+    wanted.insert(wanted.end(), {{0x2070, 0x209F},
+                                 {0x2300, 0x23FF},
+                                 {0x2588, 0x2588},
+                                 {0x2591, 0x2593},
+                                 {0x25A0, 0x25FF},
+                                 {0x2600, 0x27BF},
+                                 {0x2E3A, 0x2E3B}});
     EXPECT_EQ(preset.characters, wanted) << family;
     // The fallback's files, in the order in which they lend glyphs: the
     // family's own fallback first, if it has one, then Noto's faces of symbols.

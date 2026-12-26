@@ -389,13 +389,14 @@ On the X4's panel they correspond to about 7, 8.5, 10, 11.5 and 12.5 points in p
 Plex and Source have fewer of the image's characters than Noto has (about 900, and about 900 to 1,500, per face, against about 2,030).
 So their images also include Noto Sans, as the fallback face, for the characters they lack.
 
-`symbols.preset` adds characters that books use beyond the default set (`characters default ...`): the superscripts and subscripts, the two- and three-em dashes, and the technical symbols, the geometric shapes, the miscellaneous symbols and the dingbats.
+`symbols.preset` adds characters that books use beyond the default set (`characters default ...`): the superscripts and subscripts, the two- and three-em dashes, the full block and the three shades, and the technical symbols, the geometric shapes, the miscellaneous symbols and the dingbats.
+Books repeat the full block, U+2588, to black out a name or a passage: its glyph is as wide as its advance width, so a run of them is a solid bar.
 The books of `corpus/` use only the dashes of the Supplemental Punctuation block.
 The rest of the block, editorial marks and historic punctuation, would occupy 0.25 MB of a `noto` image, and the preset notes where to widen its range to include it.
 Noto Serif and Noto Sans have the superscripts and the dashes, and almost none of the arrows, the mathematical operators or the symbols.
 So `symbols.preset` adds three of Noto's files to the fallback, after Noto Sans where the family's preset names it:
 
-- Noto Sans Math, which has every arrow and mathematical operator, the geometric shapes, and over half the technical symbols;
+- Noto Sans Math, which has every arrow and mathematical operator, the geometric shapes, the full block and the shades, and over half the technical symbols;
 - then Noto Sans Symbols and Noto Sans Symbols 2, which between them have the rest of the symbols and the dingbats, all but 19 characters, 15 of them emoji.
 
 The images as built, measured against the 14 MB (14.68 million bytes) of the `fonts` partition that they must fit in:
@@ -403,11 +404,11 @@ The images as built, measured against the 14 MB (14.68 million bytes) of the `fo
 | Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
 |---|---|---|---|---|---|
 | `noto` | Courier Prime | 55 | 11.93 MB | 0.63 MB | 0.45 MB |
-| `noto` | Noto Sans Mono | 55 | 14.01 MB | 0.63 MB | 0.45 MB |
-| `plex` | Courier Prime | 55 | 8.48 MB | 1.71 MB | 0.30 MB |
-| `plex` | IBM Plex Mono | 55 | 8.98 MB | 1.71 MB | 0.30 MB |
-| `source` | Courier Prime | 55 | 8.68 MB | 1.18 MB | 0.29 MB |
-| `source` | Source Code Pro | 55 | 9.37 MB | 1.18 MB | 0.29 MB |
+| `noto` | Noto Sans Mono | 55 | 14.03 MB | 0.63 MB | 0.45 MB |
+| `plex` | Courier Prime | 55 | 8.49 MB | 1.71 MB | 0.30 MB |
+| `plex` | IBM Plex Mono | 55 | 9.00 MB | 1.71 MB | 0.30 MB |
+| `source` | Courier Prime | 55 | 8.69 MB | 1.18 MB | 0.29 MB |
+| `source` | Source Code Pro | 55 | 9.38 MB | 1.18 MB | 0.29 MB |
 
 Each image has:
 
@@ -416,14 +417,14 @@ Each image has:
 - the small capitals of a to z in each face of its serif and its sans that has them (`small-capitals.preset`);
 - and the characters and the fallback of `symbols.preset`.
 
-`noto` with its own monospace face is the largest, and leaves 0.67 MB of the partition free.
+`noto` with its own monospace face is the largest, and leaves 0.65 MB of the partition free.
 Old-style figures occupy 0.04 MB of each image, and add nothing to its kerning.
 Small capitals occupy 0.22 MB of a `noto` image, 0.12 MB of it in kerning, since a face's small capitals add their own classes to its kerning table.
 They occupy 0.17 MB of a `source` image.
 `plex` has no small capitals to store.
 The symbols occupy 0.97 MB of a `noto` image: 0.1 MB of it is the superscripts and the dashes that its serif and its sans draw, and the rest is the fallback.
 With them, the `noto` image with Courier Prime leaves 2.75 MB of the partition free.
-They occupy 1.08 MB of a `plex` image, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts, and 0.99 MB of a `source` image.
+They occupy 1.08 MB of a `plex` image, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts, and 1.00 MB of a `source` image.
 
 Ligatures occupy little of an image: eight bytes each, 2 KB of a `noto` image and under 1 KB of a `plex` image.
 They occupy 45 KB of a `source` image, where `bn-font` rasterizes and kerns glyphs for most of them.

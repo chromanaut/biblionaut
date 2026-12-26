@@ -281,7 +281,7 @@ class LibraryScreen final {
   LibraryCovers covers_;
   // What each row of the page had for a picture as the page was last drawn, or
   // nothing before that. A row that had one shows only that, or paper, in its place.
-  std::array<std::optional<RowPicture>, LibraryCovers::kMostRows> shown_{};
+  std::array<std::optional<RowPicture>, LibraryCovers::kMostRows> shownCovers_{};
   MenuSession menu_{list_};
   BookInput input_;
   std::uint16_t margin_ = 0;

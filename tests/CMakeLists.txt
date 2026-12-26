@@ -537,9 +537,10 @@ find_package(Python3 COMPONENTS Interpreter)
 # The scripts for the device and the heavy checks, which run on macOS and
 # Linux: bn-symbolize runs ESP-IDF's tools, tools/queued makes those checks
 # take turns with a computer's processors, tools/device-port finds a device
-# where macOS and Linux list devices, and tools/measure-size.py runs the
-# firmware's compiler. On Windows, developers run all of them in WSL, where
-# they build the firmware (docs/building.md).
+# where macOS and Linux list devices, and tools/measure-size.py and
+# tools/check-firmware-symbols.sh run programs of the firmware's compiler. On
+# Windows, developers run all of them in WSL, where they build the firmware
+# (docs/building.md).
 if(Python3_Interpreter_FOUND AND NOT WIN32)
   # tools/bn-symbolize against a stand-in ELF archive and addr2line.
   add_test(
@@ -604,6 +605,14 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
     NAME e2e.CheckFirmwareTidy
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_tidy.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_tidy)
+
+  # tools/check-firmware-symbols.sh, which fails a firmware build whose
+  # portable parts call something that can throw, on builds that the test
+  # writes, with a stand-in for nm.
+  add_test(
+    NAME e2e.CheckFirmwareSymbols
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_symbols.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_symbols)
 endif()
 
 if(Python3_Interpreter_FOUND)
@@ -645,6 +654,12 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_seeds.py
       ${CMAKE_CURRENT_SOURCE_DIR}/fuzz ${PROJECT_SOURCE_DIR}/tools/fuzz.py ${CMAKE_CURRENT_BINARY_DIR}/fuzz_seeds)
   set_tests_properties(e2e.FuzzSeeds PROPERTIES SKIP_RETURN_CODE 77)
+
+  # The fuzz workflow's path filter, which decides which pull requests are
+  # fuzzed: it must cover every file that a fuzz target is built from.
+  add_test(
+    NAME e2e.FuzzFilter
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_filter.py ${PROJECT_SOURCE_DIR})
 
   # tools/check-deps.py, which reports which pinned dependency has a newer
   # release. The test passes it the newest versions instead of letting it
@@ -1053,8 +1068,9 @@ if(Python3_Interpreter_FOUND)
 
   # bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg and bn-bundle
   # over the real books in corpus/, each against Python's reading of the
-  # same book; and the books themselves against the list of what they should
-  # be.
+  # same book; what the script could not compare against the counts in
+  # corpus/NOT-COMPARED; and the books themselves against the list of what
+  # they should be.
   add_test(
     NAME e2e.Corpus
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-books.py
@@ -1104,4 +1120,16 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-gif> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
       $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/book_chapters)
   set_tests_properties(e2e.BookChapters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+  # What tools/check-books.py makes of what it cannot compare in a book: the
+  # counts that a file beside the books states, on a book that the test
+  # makes, with a bn-bundle that imports its chapter wrongly in one way at a
+  # time; and which books it says that an X4 refuses.
+  add_test(
+    NAME e2e.BookCounts
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_counts.py
+      ${PROJECT_SOURCE_DIR}/tools/check-books.py $<TARGET_FILE:bn-zip> $<TARGET_FILE:bn-xml> $<TARGET_FILE:bn-epub>
+      $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-gif> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
+      $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/book_counts)
+  set_tests_properties(e2e.BookCounts PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 endif()

@@ -4,7 +4,10 @@
 The portable parts (core, epub, draw, layout) run on a device with about
 200 KB of heap and no exceptions. They allocate from fixed-size arenas, not
 the general heap, and they reach files only through the interfaces in core.
-The compiler cannot enforce that, so this script does:
+The compiler cannot enforce that, so this script does. It holds the
+project's own code in third_party to the same rules: the tables of
+Unicode's data and of the hyphenation patterns, which the parts use on the
+device.
 
   - std::string, std::vector, std::function, std::shared_ptr, the node
     containers (std::map, std::set, std::list, std::deque and the rest),
@@ -44,7 +47,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PARTS = ("core", "epub", "draw", "layout")
+# The portable parts, and the folders of third_party that hold the project's
+# own code (tools/check-firmware-symbols.sh checks the same folders).
+PARTS = ("core", "epub", "draw", "layout", "third_party/unicode", "third_party/hyph-en-us")
 SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inl"}
 # The folder that defines operator new and operator delete for every build.
 RUNTIME = "core/src/runtime/"

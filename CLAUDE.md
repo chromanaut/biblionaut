@@ -120,6 +120,7 @@ The test uses SDL's `dummy` video driver, which needs no screen; with that drive
 `tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder, and compares each result with Python's reading of the same book.
 It imports every chapter of each book and walks the pages of the first few short ones (`--walk-all` walks every chapter; use the `host-release` tools for that).
 CTest runs it over `corpus/` as `e2e.Corpus`.
+For those books, `corpus/NOT-COMPARED` states how much their chapters lack of what Python finds and how much was not compared, and the script fails when a count differs: a change that moves one changes its line in the same change.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
 `e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
@@ -179,7 +180,7 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 
 CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4.
 It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
-When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job.
+When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job, and the build's limits to `app/firmware/size-limits`, without which the job fails.
 
 ### Fuzzing
 

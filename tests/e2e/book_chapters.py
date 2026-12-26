@@ -46,6 +46,21 @@ EXPECTED = [
 ]
 
 
+def stand_in_program(path: Path, program: str) -> str:
+    """A tool at `path` that is the Python program `program`, in a form that this system starts as a program."""
+    if os.name == "nt":
+        # Windows chooses how to start a program by its name's extension, and starts a .cmd file with its command
+        # interpreter, which here has Python run the stand-in.
+        script = path.with_suffix(".py")
+        script.write_text(program, encoding="utf-8")
+        launcher = path.with_suffix(".cmd")
+        launcher.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+        return str(launcher)
+    path.write_text(f"#!{sys.executable}\n{program}", encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
 def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> str:
     """A stand-in tool that runs `tool` and prints its output with each line that `pattern` matches changed: the
     first match replaced by `replacement`, or the line removed where that is None. Like `tool | sed`, it exits with
@@ -61,17 +76,7 @@ def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> st
         f"        {change}",
         "    sys.stdout.buffer.write(line.encode('utf-8', 'surrogateescape'))",
         ""])
-    if os.name == "nt":
-        # Windows chooses how to start a program by its name's extension, and starts a .cmd file with its command
-        # interpreter, which here has Python run the stand-in.
-        script = path.with_suffix(".py")
-        script.write_text(program, encoding="utf-8")
-        launcher = path.with_suffix(".cmd")
-        launcher.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
-        return str(launcher)
-    path.write_text(f"#!{sys.executable}\n{program}", encoding="utf-8")
-    path.chmod(0o755)
-    return str(path)
+    return stand_in_program(path, program)
 
 
 def main() -> int:

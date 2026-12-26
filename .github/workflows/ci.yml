@@ -530,9 +530,11 @@ jobs:
       # in app/firmware/size-limits. A pull request that takes the firmware
       # past a limit raises that limit there, so that reviewers see the
       # growth. The check identifies a build by its switches, which it reads
-      # from the build's CMakeCache.txt.
+      # from the build's CMakeCache.txt. Every build in the matrix has limits,
+      # and --require-limits fails the job if the check finds none for this
+      # one, as after a change to a switch's name or to a setting's default.
       - name: Size within its limits
-        run: tools/check-firmware-size.py "$BUILD"
+        run: tools/check-firmware-size.py --require-limits "$BUILD"
 
       # The tool that measures a class or a file's code with the firmware's
       # compiler. Its own test uses stand-ins for the compiler; this runs it

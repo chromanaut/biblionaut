@@ -91,3 +91,6 @@ The file holds no font that a reader can use: it has no TrueType or OpenType hea
 
 `SHA256SUMS` holds the SHA-256 of each file as it was fetched, in the format that `shasum -a 256 -c SHA256SUMS` reads.
 `tools/check-books.py` also checks the files against it, and checks that every EPUB here has a line in it.
+
+`NOT-COMPARED` states, for each book, how much of what Python finds in it is not in its imported chapters, and how much the script does not compare ([Real books](../docs/real-books.md)).
+The script fails when a book's counts differ from the ones that the file states, so a change that moves one also changes its line here.

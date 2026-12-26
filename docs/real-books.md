@@ -29,13 +29,15 @@ tools/check-books.py --tools build/host ~/books
 Memory for the rows of a book's widest PNG picture, in bytes: 5824 at the median, 6624 for nine in ten, 6624 at the most; over the 18 books that have one.
 Memory for the rows of a book's widest JPEG picture read at its whole size, in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 36864 for nine in ten, 49152 at the most; its pictures: 1 at the median, 12 for nine in ten, 38 at the most; the entries of its contents: 33 at the median, 145 for nine in ten, 153 at the most.
+An X4, which has as little memory as any device, refuses 0 of the books whose bundles were made.
 The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no-document, by the tool and by Python alike; the chapters have 53662 blocks and 17096154 characters.
 Their pictures: 103, of which 103 are the book's and 76 stand alone, each in its order among those that Python finds in the documents by their addresses; 0 that Python finds are not written, because they are hidden.
 The sizes of the pictures that their directories list: 103 read, 0 with no size, each as a second reading of the file finds it; 0 drawings not compared, because the second reading does not round their lengths.
-Their tables' cells: 6492 in 65 tables, of which 153 span more than one row or column and 39 are in a table inside another, each in its order among those that Python finds; 266 that Python finds have no block, are hidden or are not cells by their style; 0 chapters not compared, because something hidden or not a cell shifts the cells after it.
+Their tables' cells: 6492 in 65 tables, of which 153 span more than one row or column and 39 are in a table inside another, each in its order among those that Python finds; 771 that Python finds have no block, are hidden or are not cells by their style; 0 chapters not compared, because something hidden or not a cell shifts the cells after it.
 bn-pages walked 61 of the chapters, in 121 pages of 2204 lines: it reached every page three ways, and all three agree.
 Of the 834 documents of their spines, a book's largest paragraph, in bytes: 3824 at the median, 21717 for nine in ten, 141354 at the most; the most paragraphs in one of its documents: 123 at the median, 1050 for nine in ten, 2108 at the most; the most ids in one: 15 at the median, 123 for nine in ten, 501 at the most.
 Items of the spines that are not XHTML by their media type, and were not counted: 6 of the kind svg.
+28 of the 28 books that NOT-COMPARED covers have the counts that it states of what their chapters lack and of what was not compared.
 28 files listed in SHA256SUMS: all there and unchanged.
 The tools and Python agree about every book.
 ```
@@ -66,6 +68,11 @@ The tools and Python agree about every book.
   The script reads the bundle's bytes a second way, looks for each thing at the offset that the format defines for it, and compares what it finds with the book as `zipfile` and ElementTree read it.
   The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents that the firmware uses.
   `bn-bundle info` must then print what that second reading produces, line for line ([The bundle](bundle.md#a-bundle-made-from-a-book)).
+
+  The script runs `bn-bundle` without `BN_DEVICE`, so the tool provides the package reader with as much memory as any book needs.
+  The script then has `bn-bundle make` build each bundle again with the memory that an X4 provides, which is as little as any device does ([Import memory budgets](memory-budgets.md)), and lists the books that it refuses.
+  An X4 cannot open those books, which is a limit and not a difference: they do not make the script fail.
+  Any other failure of that second `make` is a difference.
 - **The chapters**: `bn-bundle import` then imports every document of the spine into that bundle ([Importing a chapter](chapter-import.md)), and the script compares how each import ended with the book as Python reads it.
   How each import must end depends on what Python finds:
 
@@ -84,7 +91,7 @@ The tools and Python agree about every book.
   The script counts a drawing whose lengths are not whole numbers of pixels, and does not compare it.
   The script records each cell that contains the chapter's blocks once, at the cell's first block.
   Those cells must appear in order among the cells that Python's expat finds in the document, which the script lays out by HTML's rules from the document's `table`, `tr`, `td` and `th` elements and their spans ([A document's blocks](document-blocks.md) describes them).
-  Cells that Python finds and the chapter does not have are cells with no text, hidden cells, and a `td` that a style sheet makes part of a line; the script counts them.
+  Cells that Python finds and the chapter does not have are cells that hold nothing, a cell that holds only another table or a formula, hidden cells, and a `td` that a style sheet makes part of a line; the script counts them.
   The script counts a chapter in which one of those shifts the cells after it, which only the cascade knows, and does not compare it.
 - **The pages**: `bn-pages walk` walks the first three chapters of each book that have text and no more than 12,000 characters of it ([A chapter in pages](pages.md)).
   The walk must find that three ways of reaching each page agree: going down from the chapter's first line, going up to the page above each page, and entering at a place in each line.
@@ -154,6 +161,32 @@ The books contain a paragraph inside another paragraph's block, a line end, text
 Where the tools and Python differ about a book, the script prints a line starting `DIFFERENT` for each difference, at most four for each kind of check, and exits with 1.
 It uses the tools in `build/host-release` if they are built there, and otherwise those in `build/host`.
 `--tools` names another build, and `--zip`, `--xml`, `--epub`, `--css`, `--png`, `--gif`, `--jpeg`, `--bundle` and `--pages` each name one tool.
+
+**What the script does not compare.**
+Some of what a tool gets wrong looks to the script like content that a style sheet hides: a lost picture, a lost cell, or a wrong cell, which makes the cells of its chapter differ from Python's.
+So the script only counts them, and in most folders it reports the counts and passes.
+A folder may hold a file named `NOT-COMPARED`, which states the counts of each book in the folder or below it, and there a book whose counts differ from the stated ones is reported as `DIFFERENT`.
+`corpus/` has one, so a cell or a picture that the importer loses or gets wrong in those books fails `e2e.Corpus`.
+Each line is a count, its name and the book, a line that begins with `#` is a comment, and a count that has no line is 0:
+
+```
+# A cell that holds only another table, whose cells the chapter has.
+1  cells-not-written  gutenberg/pg28885-images-3.epub
+```
+
+The names are these:
+
+- `cells-not-written` and `pictures-not-written`: the cells and the pictures that Python finds and the chapters do not have;
+- `chapters-with-cells-not-compared`: the chapters whose cells are not, in order, among those that Python finds;
+- `sizes-not-compared`: the drawings whose size the script does not work out;
+- `chapters-short-of-memory`: the chapters that the parser's memory cut short or refused;
+- `chapters-repaired`: the chapters that are whole after repairs, whose pictures and cells the script does not compare;
+- `book-chapters-not-compared`, `book-contents-not-compared`, `book-sheets-not-compared` and `book-spine-sheets-not-compared`: 1 for a book whose chapters, table of contents, documents' sheets or spine's sheets the script did not compare;
+- `documents-with-cascade-not-compared` and `documents-with-blocks-not-compared`: the documents that the script skipped because the tool left something out of them.
+
+When a change moves a count, find out why, and change the line in the same change if the new count is right.
+The script prints a line starting `MISSTATED` for each line of the file that it cannot use, and exits with 1.
+CTest's `e2e.BookCounts` checks all of this on a book that it builds, with a `bn-bundle` that imports the book's chapter wrongly in one way at a time.
 
 The script also checks a folder that contains a file named `SHA256SUMS` against that file: every file listed must be present with that SHA-256, and every EPUB in the folder or below it must be listed.
 That check catches a book in `corpus/` that someone changed, or added without its line.

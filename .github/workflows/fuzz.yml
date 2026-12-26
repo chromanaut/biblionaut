@@ -27,8 +27,30 @@ on:
       - "epub/**"
       - "draw/**"
       - "layout/**"
-      # The only code of the reader part that a target tests (settings_file).
+      # The code of the reader part that a target tests (settings_file,
+      # page_index and library_index), and no more of it, because most changes
+      # to the reader change nothing that a target tests. e2e.FuzzFilter
+      # compares these paths with the files that the targets include.
+      - "reader/include/reader/book_progress.h"
+      - "reader/include/reader/card_paths.h"
+      - "reader/include/reader/library_index.h"
+      - "reader/include/reader/listed_book.h"
+      - "reader/include/reader/page_count.h"
+      - "reader/include/reader/page_index.h"
+      - "reader/include/reader/pagination_key.h"
+      - "reader/include/reader/reader_settings.h"
+      - "reader/include/reader/reading_order.h"
       - "reader/include/reader/settings_file.h"
+      - "reader/include/reader/trace_ids.h"
+      - "reader/include/reader/workspace.h"
+      - "reader/src/book_progress.cpp"
+      - "reader/src/card_paths.cpp"
+      - "reader/src/library_index.cpp"
+      - "reader/src/page_count.cpp"
+      - "reader/src/page_index.cpp"
+      - "reader/src/pagination_key.cpp"
+      - "reader/src/reader_settings.cpp"
+      - "reader/src/reading_order.cpp"
       - "reader/src/settings_file.cpp"
       - "third_party/**"
       - "tests/fuzz/**"

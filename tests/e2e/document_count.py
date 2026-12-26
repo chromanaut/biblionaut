@@ -85,6 +85,7 @@ EXPECTED = f"""\
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 16384 for nine in ten, 16384 at the \
 most; its pictures: 1 at the median, 1 for nine in ten, 1 at the most; the entries of its contents: 0 at the median, 0 \
 for nine in ten, 0 at the most.
+An X4, which has as little memory as any device, refuses 0 of the books whose bundles were made.
 Of the 4 documents of their spines, a book's largest paragraph, in bytes: 18000 at the median, 18000 for nine in ten, \
 18000 at the most; the most paragraphs in one of its documents: 8 at the median, 8 for nine in ten, 8 at the most; the \
 most ids in one: 3000 at the median, 3000 for nine in ten, 3000 at the most.

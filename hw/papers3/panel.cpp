@@ -59,9 +59,11 @@ class PaperS3PanelSupply final : public PanelSupply {
     esp_rom_delay_us(kHighVoltagesDownUs);
     gpio_set_level(kPinLogic, 0);
   }
-  void Down() noexcept override {
+  // Two pins of the processor's own, which nothing can keep from falling.
+  [[nodiscard]] bool Down() noexcept override {
     gpio_set_level(kPinHighVoltages, 0);
     gpio_set_level(kPinLogic, 0);
+    return true;
   }
 };
 

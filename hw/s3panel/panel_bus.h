@@ -38,6 +38,15 @@
 // the lines are driven only while a refresh needs them
 // (s3panel/panel_controller.h). Only one task at a time may use the bus. The
 // bus's interrupt reports the end of each row's shifting.
+//
+// ESP-IDF's driver of the bus waits without a limit for a row that it has
+// accepted, both when it is given a row while two others are outstanding and
+// when the bus is freed. If a row never finishes, either call would block for
+// good, with the panel's voltages up. So this class makes neither call while
+// the driver would wait. WaitShifted() waits instead, for a limited time and
+// with no row driven; ShiftRow() refuses a row that the driver has no room
+// for; and Stop() lets the lines go and keeps the bus, which Reclaim() frees
+// if its rows do finish.
 
 namespace bn::hw {
 
@@ -120,14 +129,36 @@ class S3PanelBus final : public PanelLines {
 
   S3PanelBus(const S3PanelPins& pins, const S3PanelShape& shape) noexcept : pins_(pins), shape_(shape) {}
 
-  // Claims the pins and sets up the bus at `clockHz`, with its interrupt on
-  // `core`.
-  [[nodiscard]] bool Start(std::uint32_t clockHz, InterruptCore core) noexcept;
-  void Stop() noexcept;
+  // The most rows that may shift in late after Start() before the bus counts
+  // as failed. A bus that was held up once is late for a row or two; one that
+  // has stopped is late for every row. The value lies between the two, and
+  // was not measured.
+  static constexpr std::uint32_t kMostLateShifts = 8;
 
-  // The number of rows that took longer than they should to shift in, which
-  // would mean that the bus is not keeping up, or not running.
+  // Claims the pins and sets up the bus at `clockHz`, with its interrupt on
+  // `core`. Fails while an earlier Stop() has left a row outstanding.
+  [[nodiscard]] bool Start(std::uint32_t clockHz, InterruptCore core) noexcept;
+  // Lets the lines go and frees the bus. If a row is still outstanding after
+  // about 2 ms, it lets the lines go and keeps the bus.
+  void Stop() noexcept;
+  // Frees a bus that Stop() had to keep, if its rows have finished since.
+  // Returns false if they have not: the bus can then send nothing until the
+  // processor restarts. Returns true at once if there is no such bus. This
+  // object must outlive a bus that it keeps, whose interrupt may still come.
+  [[nodiscard]] bool Reclaim() noexcept;
+
+  // The number of rows since Start() that took longer than they should to
+  // shift in, which would mean that the bus is not keeping up, or not
+  // running, and of rows that the bus did not accept at all. A row that holds
+  // the bus up for longer counts once more for each millisecond. In either case
+  // the source driver may have driven a row with the codes of the row before
+  // it.
   std::uint32_t LateShifts() const noexcept { return lateShifts_; }
+  std::uint32_t RefusedShifts() const noexcept { return refusedShifts_; }
+  // Whether the bus has failed since Start(): it did not accept a row, or
+  // more than kMostLateShifts were late. Nothing more is worth sending then,
+  // and WaitShifted() ends the frame.
+  bool Failed() const noexcept { return refusedShifts_ > 0 || lateShifts_ > kMostLateShifts; }
 
   // Restarts the measurement: a row's time is `rowUs`, and a gate clock held
   // high longer than `rowUs` plus `slackUs` counts as over the limit.
@@ -138,12 +169,14 @@ class S3PanelBus final : public PanelLines {
   void SetGateClock(bool high) noexcept override;
   void Latch() noexcept override;
   void ShiftRow(std::span<const std::uint8_t> codes) noexcept override;
-  void WaitShifted() noexcept override;
+  [[nodiscard]] bool WaitShifted() noexcept override;
   std::uint64_t NowUs() noexcept override;
   void WaitUntil(std::uint64_t us) noexcept override;
 
  private:
   static bool OnShifted(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t* data, void* self) noexcept;
+  // The rows that the driver has accepted and not yet reported in.
+  std::uint32_t Outstanding() const noexcept { return sent_ - shifted_.load(std::memory_order_acquire); }
   bool MakeBus(std::uint32_t clockHz) noexcept;
   void FreeBus() noexcept;
   void LetGo() const noexcept;
@@ -155,6 +188,8 @@ class S3PanelBus final : public PanelLines {
   std::uint32_t sent_ = 0;
   std::atomic<std::uint32_t> shifted_{0};
   std::uint32_t lateShifts_ = 0;
+  std::uint32_t refusedShifts_ = 0;
+  bool kept_ = false;  // Stop() could not free the bus.
   // The clock when the last row began and when the bus reported it in, the
   // latter written by the bus's interrupt: the low 32 bits of microseconds.
   std::uint32_t shiftBeganUs_ = 0;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <freertos/FreeRTOS.h>
+#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (task.h requires it before itself)
 #include <freertos/task.h>
 
 #include <array>
@@ -45,6 +45,18 @@
 // times, and nothing else uses them. Sleep() waits until the task has taken
 // the power down.
 //
+// If the power cannot be taken down, the task keeps the chip awake and tries
+// again every second, and before it does anything else that it is asked to.
+// It starts no refresh meanwhile. Each failure goes into the trace
+// (kInstantPanelPowerStuck), and Sleep() returns false if the power is still
+// up after several more tries.
+//
+// A refresh some of whose rows did not reach the panel in time goes into the
+// trace as well (kInstantPanelRowsLost). A few late rows leave the refresh
+// sent but not exact (LastExact()). If the bus fails (S3PanelBus::Failed()),
+// the refresh ends there and was not sent: the task switches the panel off at
+// once, not after the rest of the frames.
+//
 // It works only on the board it was made for: Start() fails on any other.
 
 namespace bn::hw {
@@ -77,6 +89,7 @@ class S3PanelController final : public LevelController {
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode) noexcept override;
   bool Busy() noexcept override;
   bool LastSent() const noexcept override { return refresh_.LastResult().sent; }
+  bool LastExact() const noexcept override { return refresh_.LastResult().lostRows == 0; }
   [[nodiscard]] bool Sleep() noexcept override;
 
   // How many of the last refresh's rows were driven past their time. Valid
@@ -93,11 +106,16 @@ class S3PanelController final : public LevelController {
     core::RefreshMode mode = core::RefreshMode::kFull;
   };
 
-  // The result of a refresh: whether it was sent, and how many of its rows
-  // were driven past their time.
+  // The result of a refresh: whether it was sent, how many of its rows were
+  // driven past their time, and how many reached the panel late or not at
+  // all.
   struct RefreshResult {
     bool sent = false;
     std::uint32_t lateRows = 0;
+    std::uint32_t lostRows = 0;
+    // For a request that does nothing: the power is still up, although the
+    // task tried to take it down before it handed the request back.
+    bool powerStuck = false;
 #if BN_TRACE_LEVEL >= 3
     RowLateness lateness;
 #endif
@@ -108,9 +126,11 @@ class S3PanelController final : public LevelController {
   // One refresh of `mode`. It brings the power up, and leaves it up for
   // PowerDown(), whether or not the refresh was sent.
   RefreshResult Refresh(core::RefreshMode mode) noexcept;
-  // Takes the power down, if Refresh() left it up.
+  // Takes the power down, if Refresh() left it up or an earlier call could
+  // not. powerUp_ stays set if this one could not either.
   void PowerDown() noexcept;
-  // Returns the number of rows driven past their time.
+  // Sends the frames of each phase, or fewer if the bus fails. Returns the
+  // number of rows driven past their time.
   std::uint32_t SendPhases(std::span<const LevelPhase> phases, RowLateness* summary) noexcept;
 
   PanelSupply& supply_;
@@ -133,10 +153,11 @@ class S3PanelController final : public LevelController {
   // with it: they belong to the task while it holds the request.
   Handoff<Request, RefreshResult> refresh_;
 
-  // The refresh task's own: whether the panel's power is up, and the last
-  // refresh's result, which the task hands back again with a request that
-  // does nothing.
+  // The refresh task's own: whether the panel's power may be up, how many
+  // times in a row taking it down has failed, and the last refresh's result,
+  // which the task hands back again with a request that does nothing.
   bool powerUp_ = false;
+  std::uint32_t downFailures_ = 0;
   RefreshResult lastResult_;
   // Keeps the chip awake while the power is up: once the refresh is handed
   // back, the loop may become idle before the voltages have fallen, and a

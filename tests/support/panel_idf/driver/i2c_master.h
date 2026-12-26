@@ -1,0 +1,18 @@
+#pragma once
+
+#include <esp_err.h>
+
+#include <cstddef>
+#include <cstdint>
+
+// A stand-in for ESP-IDF's header (idf_model.h).
+
+struct i2c_master_bus_t;
+struct i2c_master_dev_t;
+using i2c_master_bus_handle_t = i2c_master_bus_t*;
+using i2c_master_dev_handle_t = i2c_master_dev_t*;
+
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
+                              int timeoutMs);
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
+                                      std::uint8_t* out, std::size_t outCount, int timeoutMs);

@@ -46,8 +46,10 @@ class PanelLines {
   // before the shift is done. The caller leaves the codes unchanged until
   // WaitShifted().
   virtual void ShiftRow(std::span<const std::uint8_t> codes) noexcept = 0;
-  // Returns once the row most recently begun has been shifted in.
-  virtual void WaitShifted() noexcept = 0;
+  // Returns once the row most recently begun has been shifted in, or once the
+  // port has waited for it long enough. Returns false if the frame is to end
+  // here, because the lines no longer take rows.
+  [[nodiscard]] virtual bool WaitShifted() noexcept = 0;
   // The clock, in microseconds, and a wait until it reads `us` or later.
   virtual std::uint64_t NowUs() noexcept = 0;
   virtual void WaitUntil(std::uint64_t us) noexcept = 0;
@@ -107,6 +109,9 @@ struct RowLateness {
 // it, took longer: 0 unless the source or the lines are too slow for the
 // timing. Pass the same zero-initialized summary through all frames of a
 // refresh to collect the distribution and the worst miss.
+//
+// If WaitShifted() returns false, the frame ends at once. The gate clock is
+// low then, so no row is driven, and the port switches the panel off.
 [[nodiscard]] std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t rows,
                                        std::span<std::uint8_t> first, std::span<std::uint8_t> second,
                                        std::span<const std::uint8_t> idle, const FrameTiming& timing,

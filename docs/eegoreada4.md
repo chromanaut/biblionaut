@@ -202,8 +202,16 @@ It differs in these:
   The driver then samples BUSY again in case the period ended while another task ran.
   If BUSY never settled low and is high again in less than 20 ms, the driver reports a failure.
   The shortest period measured on an A4 Lite lasted 40 ms.
-- **Stopping the controller** (`PlaneController::Stop()`) first switches the drive voltages off if the controller still accepts a command, as FreeInk's driver does before every reset, because nothing has shown what a reset does to them.
-  It then holds the reset line low for 10 ms: FreeInk's notes say that the 2 ms that reset the X3's controller are too short for this one.
+- **Stopping the controller** (`PlaneController::Stop()`) first switches the drive voltages off, as FreeInk's driver does before every reset, because nothing has shown what a reset does to them.
+  The driver takes them to be on from the moment it sends the command that switches them on, whether or not it then sees BUSY fall, until the controller has finished switching them off.
+  A controller at work accepts no command, so the driver first waits for it to finish, for up to 2.5 s; the longest refresh takes about 1.5 s.
+  It then tells the controller to switch the voltages off, up to three times.
+  A controller that never finishes is reset with its voltages on, because only a reset can still stop it.
+  The driver then holds the reset line low for 10 ms: FreeInk's notes say that the 2 ms that reset the X3's controller are too short for this one.
+- **Starting the panel after a crash** switches the voltages off in the same way before the first reset, because the controller does not restart with the processor, and the run that crashed may have ended in the middle of a refresh.
+  So the first page after a crash can take up to about 3 s longer.
+  After any other start, the driver resets the controller at once.
+  Desktop tests run the driver against a model of the controller, and check that it is never reset with its voltages on unless it never finishes (`tests/unit/hw/eegoreada4_display_test.cpp`).
 
 The driver sets the common electrode's voltage to the value that the maker's firmware sets on every unit, although the best value differs a little from one panel to another.
 It does not read its planes back, so the plane check cannot compare them with what `PlanePanel` believes they hold ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).

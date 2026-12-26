@@ -32,7 +32,9 @@ namespace bn::hw {
 // PWRUP and VCOM_CTRL low), the panel's OE and MODE low, and the rail for a
 // radio, which the Lite does not have, off. It sets the levels before it
 // makes the pins outputs, since an expander starts with every output latched
-// high. Call it first from one task, before other tasks can call it.
+// high (t5/expander_start.h). From then on, a crash while any of the panel's
+// outputs is high lowers them before the firmware restarts. Call it first
+// from one task, before other tasks can call it.
 bool IsT5() noexcept;
 
 // The I2C bus, once IsT5() has detected a T5; null if it has not.

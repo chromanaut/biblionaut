@@ -293,7 +293,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
   For the ED047TC1, epdiy's two-level mode is five frames of 100 us per row, and the first light's frame counts start from it.
 - **License**: LGPL-3.0.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method and those values are written into `hw/t5/panel_power.cpp`, `hw/s3panel/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
+  The method and those values are written into `hw/parts/tps65185.cpp`, `hw/s3panel/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as that method and those values), in a firmware built for the T5's first light.
 
 ### M5GFX, for driving the T5's and the PaperS3's panels
@@ -325,7 +325,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/t5/panel_power.cpp` and `hw/t5/first_light.cpp`, which are our own code.
+  The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/parts/tps65185.cpp` and `hw/t5/first_light.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as those values), in a firmware built for the T5's first light.
 
 ### M5Stack's PaperS3 documentation, for the PaperS3's wiring

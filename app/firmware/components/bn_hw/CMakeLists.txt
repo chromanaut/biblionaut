@@ -124,7 +124,9 @@ endif()
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge,
 # the GT911 touch controller, the TCA9555 expander, the SSD1677 panel
-# controller, and the reader of a touch controller that reports one point.
+# controller, the reader of a touch controller that reports one point, and
+# the TPS65185, which makes a panel's voltages, with the I2C bus driven by
+# hand that switches them off in a crash.
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
@@ -140,6 +142,12 @@ if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "metalio4")
 endif()
 if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/point_touch.cpp")
+endif()
+if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
+  list(APPEND bn_hw_sources
+    "${bn_root}/hw/esp32/bare_i2c_pins.cpp"
+    "${bn_root}/hw/parts/bare_i2c.cpp"
+    "${bn_root}/hw/parts/tps65185.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

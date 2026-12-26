@@ -227,6 +227,8 @@ target_compile_definitions(layout_tests PRIVATE
 # its own headers the way its sources do, as "desktop/...".
 bn_add_unit_test(hw_tests
   SOURCES
+    unit/hw/bare_i2c_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/bare_i2c.cpp
     unit/hw/card_compatibility_test.cpp
     unit/hw/card_writes_test.cpp
     unit/hw/charge_end_test.cpp
@@ -243,15 +245,48 @@ bn_add_unit_test(hw_tests
     unit/hw/level_panel_test.cpp
     unit/hw/light_mix_test.cpp
     unit/hw/lm3630a_test.cpp
+    unit/hw/metalio4plus_panel_lines_test.cpp
     ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
     unit/hw/panel_view_test.cpp
     unit/hw/plane_panel_test.cpp
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
+    unit/hw/t5_expander_start_test.cpp
     unit/hw/touch_turns_test.cpp
+    unit/hw/tps65185_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
     unit/hw/vcom_readings_test.cpp
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
+
+# The panel drivers that switch a panel's high voltages, each compiled as the
+# firmware compiles it, over stand-ins for the parts of ESP-IDF that it calls
+# (support/panel_idf/idf_model.h). They are a program of their own because
+# the stand-ins define functions that the desktop port defines as well. No
+# firmware is built with MSVC, so these drivers are not either.
+if(NOT MSVC)
+  bn_add_unit_test(panel_tests
+    SOURCES
+      support/panel_idf/idf_model.cpp
+      unit/hw/eegoreada4_display_test.cpp
+      unit/hw/panel_power_order_test.cpp
+      unit/hw/panel_refresh_test.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/display.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/panel.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/drive_codes.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/frame_clock.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/level_frames.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/level_panel.cpp
+      ${PROJECT_SOURCE_DIR}/hw/papers3/panel.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
+      ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp
+      ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_controller.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/panel_controller.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/panel_power.cpp
+    LIBS bn_core)
+  target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
+  target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)
+endif()
 
 # The tests that start threads, each a test of something two tasks share.
 # Every build runs them; the threads preset builds and runs them alone,

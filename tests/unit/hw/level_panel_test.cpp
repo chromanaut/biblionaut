@@ -63,9 +63,10 @@ class FakeLevels final : public LevelController {
     return busy;
   }
   bool LastSent() const noexcept override { return send; }
+  bool LastExact() const noexcept override { return exact; }
   [[nodiscard]] bool Sleep() noexcept override {
     started = false;
-    return true;
+    return voltagesFall;
   }
 
   // The level the panel shows at (x, y), as the image shown has it.
@@ -78,8 +79,10 @@ class FakeLevels final : public LevelController {
   bool started = false;
   bool busy = false;
   bool pending = false;
-  bool send = true;     // Its refreshes are sent.
-  bool refuse = false;  // It rejects a refresh.
+  bool send = true;          // Its refreshes are sent,
+  bool exact = true;         // with every row in time.
+  bool voltagesFall = true;  // It can switch the panel's voltages off.
+  bool refuse = false;       // It rejects a refresh.
   std::vector<std::uint8_t> shown;
   std::vector<std::uint8_t> next;
   std::vector<core::RefreshMode> refreshes;
@@ -484,6 +487,41 @@ TEST_F(LevelPanelTest, FailsWhenARefreshWasNotSentAndDoesNotCallThePictureShown)
   EXPECT_EQ(squares.shown, 1);
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
   EXPECT_NE(panel.LastShow().shownAtUs, 0U);
+}
+
+TEST_F(LevelPanelTest, DrivesEveryPixelAfterARefreshSomeOfWhoseRowsDidNotArrive) {
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+  Picture squares(2, Squares);
+  fake.exact = false;
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  // The page is on the panel but for a row or two, so nothing has failed.
+  EXPECT_EQ(squares.shown, 1);
+  EXPECT_FALSE(panel.Failed());
+
+  // A fast refresh would leave those rows wrong wherever the images agree.
+  fake.exact = true;
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(fake.refreshes, (std::vector{core::RefreshMode::kFull, core::RefreshMode::kFast, core::RefreshMode::kHalf,
+                                         core::RefreshMode::kFast}));
+}
+
+TEST_F(LevelPanelTest, FailsWhenItsVoltagesCannotBeSwitchedOffForSleep) {
+  ASSERT_TRUE(panel.Start());
+  fake.voltagesFall = false;
+  EXPECT_FALSE(panel.Sleep());
+  EXPECT_TRUE(panel.Failed());
+  fake.voltagesFall = true;
+  ASSERT_TRUE(panel.Start());
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_TRUE(panel.Sleep());
+  EXPECT_FALSE(panel.Failed());
 }
 
 TEST_F(LevelPanelTest, FailsWhenTheControllerRejectsARefreshOrNeverFinishesOne) {

@@ -48,28 +48,22 @@ namespace bn::hw {
 // was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does
 // (the TPS65185's datasheet, section 8.4). It also switches the vibration
 // motor off (kMotor), which a restart in the middle of a buzz would
-// otherwise leave running. It changes no other line of the expander. Call it
-// first from one task, before other tasks can call it.
+// otherwise leave running. It changes no other line of the expander. From
+// then on, a crash while any of the TPS65185's lines is high lowers them, and
+// XOE and MODE, before the firmware restarts. Call it first from one task,
+// before other tasks can call it.
 bool IsMetalio4Plus() noexcept;
 
 // The I2C bus, once IsMetalio4Plus() has detected the board; null if it has
 // not.
 i2c_master_bus_handle_t Metalio4PlusBus() noexcept;
 
-// The TPS65185's lines on the expander's port 0, as bits of the port.
-inline constexpr unsigned kTpsVcomControl = 0x01U;  // P00.
-inline constexpr unsigned kTpsPowerUp = 0x02U;      // P01.
-inline constexpr unsigned kTpsWakeUp = 0x04U;       // P02.
-
-// Sets the TPS65185's three lines to `lines`, a combination of the bits
-// above, and leaves the port's other lines as they are. Returns false if the
-// board was not detected or the expander did not take the change. Only the
-// panel's power (metalio4plus/panel.h) calls it, from one task.
+// Sets the TPS65185's three lines to `lines`, a combination of their bits
+// (metalio4plus/panel_lines.h), and leaves the port's other lines as they
+// are. Returns false if the board was not detected or the expander did not
+// take the change. Only the panel's power (metalio4plus/panel.h) calls it,
+// from one task.
 [[nodiscard]] bool SetMetalio4PlusPanelLines(unsigned lines) noexcept;
-
-// The vibration motor's line on the expander's port 0, high while the motor
-// runs, as the maker's firmware drives it.
-inline constexpr unsigned kMotor = 0x08U;  // P03.
 
 // Switches the vibration motor on or off, and leaves the port's other lines
 // as they are. Returns false if the board was not detected, if the expander
@@ -116,6 +110,10 @@ void PulseMetalio4PlusOff() noexcept;
 // ParkMetalio4PlusForSleep() parks the board, so that as little as possible
 // draws on the battery while the chip sleeps, much as the maker's firmware
 // parks it for standby:
+// - It lowers the TPS65185's three lines (P00 to P02), which the last refresh
+//   has lowered unless its power-down failed: while they are high, the panel
+//   has its voltages. It tries several times, and again at each later call
+//   until it succeeds.
 // - It makes the expander's P03 to P06, P13, P14 and P16 outputs at low.
 //   Each of them reads low while it is an input, so the board pulls it down,
 //   and the expander's own pull-up on it draws about 30 uA. The maker's
@@ -130,14 +128,16 @@ void PulseMetalio4PlusOff() noexcept;
 //   six lines (HoldMetalio4PlusCardLow()) low, so that nothing reaches a part
 //   without power through them.
 // Only the first call parks the board; a call while it is parked, as after a
-// wake that is not for the power button, returns what the first call did.
+// wake that is not for the power button, lowers the TPS65185's lines if no
+// call has yet, and returns what the park has done.
 // UnparkMetalio4PlusAfterSleep() restores the expander's lines as the first
-// call found them, except the motor's, which stays off, then wakes the touch
-// controller with a reset and waits up to 2.5 s for its chip ID, since the
-// firmware looks for the controller only once, as it starts. On the device
-// the controller returned it 1.58 s after a reset. It returns false if the expander did not take the change or the
-// touch controller did not answer. The pins stay held until the panel's
-// power and the card bus start again, as they do after a restart.
+// call found them, except the motor's and the TPS65185's, which stay low.
+// Then it wakes the touch controller with a reset and waits up to 2.5 s for
+// its chip ID, since the firmware looks for the controller only once, as it
+// starts. On the device the controller returned it 1.58 s after a reset. It
+// returns false if the expander did not take the change or the touch
+// controller did not answer. The pins stay held until the panel's power and
+// the card bus start again, as they do after a restart.
 enum class TouchPark : std::uint8_t {
   kNotTried,
   kNoAnswer,      // It returned no chip ID, before a reset or within 2.5 s of one.
@@ -146,7 +146,7 @@ enum class TouchPark : std::uint8_t {
   kAsleep,        // It stopped answering after the command.
 };
 struct ParkedBoard {
-  bool linesLow = false;  // The expander took the change to its lines.
+  bool linesLow = false;  // The expander took every change to its lines, the TPS65185's included.
   TouchPark touch = TouchPark::kNotTried;
   // How long after a reset it returned its chip ID, where it needed one.
   std::uint16_t touchUpMs = 0;

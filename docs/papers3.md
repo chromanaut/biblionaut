@@ -122,6 +122,8 @@ A refresh therefore:
 6. lets the lines go.
 
 While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
+If the bus stops during step 4, the refresh goes on to step 5 within 9.5 ms ([The panel](t5.md#the-panel)).
+GPIO45 and GPIO46 are the processor's own pins, so a restart of the processor releases them, and the voltages do not outlast it.
 
 On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms until its voltages are down.
 Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, and only the first delays a page ([The panel](t5.md#the-panel)).

@@ -18,9 +18,14 @@
 #include <cstdio>
 #include <utility>
 
+#include "esp32/bare_i2c_pins.h"
 #include "esp32/bring_up.h"
+#include "esp32/crash_action.h"
 #include "hw/platform.h"
+#include "metalio4plus/panel.h"
+#include "metalio4plus/panel_lines.h"
 #include "metalio4plus/power.h"
+#include "parts/bare_i2c.h"
 #include "parts/tca9555.h"
 
 namespace bn::hw {
@@ -133,6 +138,14 @@ bool savedBeforeSleep = false;  // Both were read.
 // (SetMetalio4PlusMotor()).
 std::atomic<bool> parked{false};
 ParkedBoard parkedBoard;
+// What the park did to the expander's lines: to the TPS65185's, and to the
+// others.
+bool panelParked = false;
+bool othersParked = false;
+// Whether any of the TPS65185's lines may be high: set before a change raises
+// one, and cleared once a change has lowered them all. A crash reads it, on
+// either core.
+std::atomic<bool> panelLinesHigh{false};
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   return AddI2cPart(bus, address, device);
@@ -232,6 +245,12 @@ void HibernateTouch(ParkedBoard& park) noexcept {
   }
 }
 
+// Lowers `lines` of the expander's port 0, and leaves the port's others as
+// they are.
+bool LowerPort0(unsigned lines) noexcept { return expander.Set(0, lines, 0); }
+
+void WaitATick() noexcept { vTaskDelay(1); }
+
 // Puts the TPS65185 to sleep, and switches the motor off (board.h).
 void HoldPanelOff() noexcept {
   expanderFoundRead = expander.Read(expanderFound);
@@ -240,12 +259,31 @@ void HoldPanelOff() noexcept {
   const unsigned outputs = expanderFound[2];
   const unsigned configuration = expanderFound[6];
   const bool awake = !expanderFoundRead || (configuration & kTpsWakeUp) != 0 || (outputs & kTpsWakeUp) != 0;
-  (void)expander.Set(0, kTpsVcomControl | kTpsPowerUp | kMotor, 0);
-  if (awake) {
-    vTaskDelay(kBeforeSleep);
+  if (!metalio4plus::HoldPanelOff(awake, &LowerPort0, &WaitATick, [] { vTaskDelay(kBeforeSleep); })) {
+    esp_rom_printf("Metalio 4 Plus: the expander rejected the change that puts the panel's power chip to sleep\n");
   }
-  // Lower the motor's line again in case the first transfer failed.
-  (void)expander.Set(0, kTpsWakeUp | kMotor, 0);
+}
+
+// Lowers the TPS65185's lines before the board sleeps (board.h). It leaves
+// panelLinesHigh to the task that raises the lines: a mark that stays set
+// costs a crash one write that changes nothing.
+bool LowerPanelLines() noexcept { return metalio4plus::LowerPanelLines(&LowerPort0, &WaitATick); }
+
+// Lowers the TPS65185's lines in a crash (esp32/crash_action.h), if one may
+// be high: the expander keeps them through the restart, and the panel would
+// stay driven until the firmware starts again. The panel's drivers go off
+// first. Then one write lowers the three lines: VCOM goes off at once, and
+// the chip takes its rails down in its own order, as whenever WAKEUP falls
+// (parts/tps65185.h).
+void LowerPanelLinesInCrash() noexcept {
+  if (!panelLinesHigh.load(std::memory_order_acquire)) {
+    return;
+  }
+  constexpr std::uint8_t kOutputs0 = 0x02;  // The register of port 0's outputs.
+  LowerPinInCrash(kMetalio4PlusOutputEnable);
+  LowerPinInCrash(kMetalio4PlusMode);
+  BareI2cPins pins(kPinData, kPinClock);
+  (void)BareI2c(pins).LowerLines(expanderAddress, kOutputs0, static_cast<std::uint8_t>(kTpsLines | kMotor));
 }
 
 // Makes kPinUsbSwitch an output that connects the USB socket to the
@@ -280,6 +318,7 @@ void Look() noexcept {
     return;
   }
   HoldPanelOff();
+  SetCrashAction(&LowerPanelLinesInCrash);
   SelectUsbSerialJtag();
   found = true;
 }
@@ -421,11 +460,17 @@ bool IsMetalio4Plus() noexcept {
 i2c_master_bus_handle_t Metalio4PlusBus() noexcept { return IsMetalio4Plus() ? bus : nullptr; }
 
 bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
-  constexpr unsigned kLines = kTpsVcomControl | kTpsPowerUp | kTpsWakeUp;
   if (!IsMetalio4Plus()) {
     return false;
   }
-  return expander.Set(0, kLines, lines);
+  if ((lines & kTpsLines) != 0) {
+    panelLinesHigh.store(true, std::memory_order_release);
+  }
+  const bool set = expander.Set(0, kTpsLines, lines);
+  if (set && (lines & kTpsLines) == 0) {
+    panelLinesHigh.store(false, std::memory_order_release);
+  }
+  return set;
 }
 
 bool SetMetalio4PlusMotor(bool on) noexcept {
@@ -448,22 +493,32 @@ bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept { return IsMetalio4Plus
 ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   // The sleep parks the board again after each wake that is not for the
   // power button: only the first park finds the board as it was.
-  if (parked.load(std::memory_order_acquire) || !IsMetalio4Plus()) {
+  if (!IsMetalio4Plus()) {
+    return parkedBoard;
+  }
+  if (parked.load(std::memory_order_acquire)) {
+    panelParked = panelParked || LowerPanelLines();
+    parkedBoard.linesLow = panelParked && othersParked;
     return parkedBoard;
   }
   parked.store(true, std::memory_order_release);
   parkedBoard = {};
+  // First, and whatever else fails: the panel must not keep its voltages
+  // through a sleep of days.
+  panelParked = LowerPanelLines();
   HibernateTouch(parkedBoard);
   {
     const Tca9555::Held held(expander);
     savedBeforeSleep =
         expander.ReadPort(held, 0, linesBeforeSleep[0]) && expander.ReadPort(held, 1, linesBeforeSleep[1]);
-    // A buzz under way when the board parks must not start again as the
-    // board wakes.
-    linesBeforeSleep[0].outputs = static_cast<std::uint8_t>(unsigned{linesBeforeSleep[0].outputs} & ~kMotor);
-    parkedBoard.linesLow =
+    // Neither a buzz nor a power-up under way when the board parks may start
+    // again as the board wakes.
+    linesBeforeSleep[0].outputs = metalio4plus::OutputsAfterSleep(linesBeforeSleep[0].outputs);
+    linesBeforeSleep[0].configuration = metalio4plus::ConfigurationAfterSleep(linesBeforeSleep[0].configuration);
+    othersParked =
         savedBeforeSleep && expander.SetPort(held, 0, kParkedLow[0], 0) && expander.SetPort(held, 1, kParkedLow[1], 0);
   }
+  parkedBoard.linesLow = panelParked && othersParked;
   HoldMetalio4PlusPanelLow();
   HoldMetalio4PlusCardLow();
   return parkedBoard;

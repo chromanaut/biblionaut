@@ -26,6 +26,14 @@ constexpr BaseType_t kRefreshCore = 1;
 constexpr UBaseType_t kRefreshPriority = 20;
 constexpr std::uint32_t kRefreshStackBytes = 6144;
 
+// When the power could not be taken down: how long the refresh task waits
+// before it tries again by itself, and how many times Sleep() asks it to,
+// and how far apart. Each try also repeats every change that fails
+// (parts/tps65185.h).
+constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(1000);
+constexpr int kSleepTries = 5;
+constexpr TickType_t kSleepTryTicks = pdMS_TO_TICKS(100);
+
 core::SpanId SpanFor(core::RefreshMode mode) noexcept {
   switch (mode) {
     case core::RefreshMode::kFast:
@@ -126,6 +134,9 @@ bool S3PanelController::Busy() noexcept {
     BN_TRACE_INSTANT(kInstantPanelOver10Us, late.over10Us);
 #endif
     BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
+    if (refresh_.LastResult().lostRows > 0) {
+      BN_TRACE_INSTANT(kInstantPanelRowsLost, refresh_.LastResult().lostRows);
+    }
   }
   return false;
 }
@@ -135,22 +146,37 @@ bool S3PanelController::Sleep() noexcept {
     return false;
   }
   // The task may still be taking the power down after the last refresh:
-  // waits until it has, which takes half a second at most.
-  if (started_ && refresh_.Give({.refresh = false, .mode = core::RefreshMode::kFull})) {
+  // waits until it has, which takes half a second at most. If it could not,
+  // has it try again a few times.
+  bool powerDown = true;
+  for (int tried = 0; started_ && tried < kSleepTries; ++tried) {
+    if (tried > 0) {
+      vTaskDelay(kSleepTryTicks);
+    }
+    if (!refresh_.Give({.refresh = false, .mode = core::RefreshMode::kFull})) {
+      break;
+    }
     xTaskNotifyGive(task_);
     while (refresh_.Busy()) {
       vTaskDelay(1);
     }
+    powerDown = !refresh_.LastResult().powerStuck;
+    if (powerDown) {
+      break;
+    }
   }
-  // The images are abandoned, and Start() fills them with white again.
+  // The images are abandoned, and Start() fills them with white again. The
+  // task goes on trying to take down what is still up.
   started_ = false;
-  return true;
+  return powerDown;
 }
 
 void S3PanelController::Work(void* self) noexcept {
   auto* panel = static_cast<S3PanelController*>(self);
   for (;;) {
-    (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    (void)ulTaskNotifyTake(pdTRUE, panel->powerUp_ ? kDownAgainTicks : portMAX_DELAY);
+    // Does nothing unless the power stayed up after the last refresh.
+    panel->PowerDown();
     // Takes the request, if one was passed: the request and the images
     // belong to this task until it hands the request back.
     const std::optional<Request> request = panel->refresh_.Take();
@@ -158,8 +184,10 @@ void S3PanelController::Work(void* self) noexcept {
       continue;
     }
     if (request->refresh) {
-      panel->lastResult_ = panel->Refresh(request->mode);
+      // Without control over the power, no refresh begins.
+      panel->lastResult_ = panel->powerUp_ ? RefreshResult{} : panel->Refresh(request->mode);
     }
+    panel->lastResult_.powerStuck = !request->refresh && panel->powerUp_;
     panel->refresh_.Done(panel->lastResult_);
     // The loop learns that the refresh has finished when its wait ends.
     // Waking the loop lets it continue with the panel at once, not after
@@ -173,23 +201,33 @@ void S3PanelController::Work(void* self) noexcept {
 
 S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mode) noexcept {
   RefreshResult result;
+  // A bus that an earlier refresh left with a row outstanding can send
+  // nothing, so the voltages stay down.
+  if (!bus_.Reclaim()) {
+    result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
+    return result;
+  }
+  // Set before the power comes up: a start that fails partway may leave some
+  // of it up, which PowerDown() finds out.
+  powerUp_ = true;
+  awake_.Hold();
   const std::uint32_t upSince = BN_TRACE_NOW();
   const bool up = supply_.Up();
   BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOn, upSince, 0);
   if (!up) {
-    return result;  // Up() switches everything off again when it fails.
+    return result;
   }
-  powerUp_ = true;
-  awake_.Hold();
   // Puts the bus's interrupt on the other core, so that it never holds the
   // gate clock high past a row's time (docs/t5.md).
-  const bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
+  bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
   if (sent) {
     RowLateness* summary = nullptr;
 #if BN_TRACE_LEVEL >= 3
     summary = &result.lateness;
 #endif
     result.lateRows = SendPhases(LevelPhasesFor(mode, shape_.frames).All(), summary);
+    result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
+    sent = !bus_.Failed();
   }
   supply_.StopDriving();
   bus_.Stop();
@@ -207,9 +245,15 @@ void S3PanelController::PowerDown() noexcept {
     return;
   }
   const std::uint32_t downSince = BN_TRACE_NOW();
-  supply_.Down();
+  const bool down = supply_.Down();
   BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOff, downSince, 0);
+  if (!down) {
+    ++downFailures_;
+    BN_TRACE_INSTANT(kInstantPanelPowerStuck, downFailures_);
+    return;
+  }
   powerUp_ = false;
+  downFailures_ = 0;
   awake_.Release();
 }
 
@@ -224,6 +268,15 @@ std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases, 
       lateRows += ClockFrame(bus_, rows, size_.height, std::span<std::uint8_t>(rows_[0], sentBytes),
                              std::span<std::uint8_t>(rows_[1], sentBytes),
                              std::span<const std::uint8_t>(rows_[2], sentBytes), shape_.timing, summary);
+      if (bus_.Failed()) {
+        // Ending partway leaves pixels between two levels, which is right
+        // here. The refresh does not count as shown however it goes on, and
+        // the next one drives every pixel, whatever the panel shows
+        // (hw/level_panel.h). Until then, each further row would be driven
+        // with codes that are not its own, so a long drive would leave the
+        // panel worse than a short one.
+        return lateRows;
+      }
     }
   }
   return lateRows;

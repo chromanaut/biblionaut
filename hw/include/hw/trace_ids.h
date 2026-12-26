@@ -126,7 +126,14 @@
   X(42, kInstantPanelLateRow, "panel_late_row", "row")                        \
   X(43, kInstantPanelLateAt, "panel_late_at", "offset_us")                    \
   X(44, kInstantPanelOver2Us, "panel_over_2us", "rows")                       \
-  X(45, kInstantPanelOver10Us, "panel_over_10us", "rows")
+  X(45, kInstantPanelOver10Us, "panel_over_10us", "rows")                     \
+  /* A refresh of a panel driven frame by frame: how many of its rows were */ \
+  /* late to reach the panel, or were not accepted by its bus. A refresh   */ \
+  /* in which every row arrived in time records nothing.                   */ \
+  X(46, kInstantPanelRowsLost, "panel_rows_lost", "rows")                     \
+  /* The drive voltages of such a panel could not be switched off, and may */ \
+  /* still be up: how many times in a row that has failed.                 */ \
+  X(47, kInstantPanelPowerStuck, "panel_power_stuck", "tries")
 
 namespace bn::hw {
 

@@ -43,7 +43,9 @@ It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the 
 
 When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.
 It lowers VCOM_CTRL and PWRUP and, if WAKEUP was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does.
-It lowers the vibration motor's line (P03) with both writes, so either can stop the motor.
+The second change also lowers the other two lines again, and the firmware tries each change up to five times (`hw/metalio4plus/panel_lines.h`).
+If the expander accepts none, the firmware logs it.
+It lowers the vibration motor's line (P03) with both changes, so either can stop the motor.
 It changes no other line of the expander.
 The expander may hold whatever the maker's firmware, or a crash, left in it: the TPS65185 may still be awake when the firmware starts, and a restart in the middle of a buzz would leave the motor running.
 While the TPS65185 sleeps, it leaves PWR_GOOD open, and the line reads high, as on the T5.
@@ -178,11 +180,15 @@ It turns the front light off first ([The front light](#the-front-light)).
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
 
+- it lowers the TPS65185's three lines (P00 to P02), first and whatever else fails;
 - it makes the expander's P03 to P06, P13, P14 and P16 outputs at low;
 - it puts the touch controller into hibernation, resetting it first (P12) if it does not return its chip ID;
 - it holds the panel's pins and the card's six lines low.
 
 Then it puts the chip into light sleep until the expander's interrupt line (GPIO2) falls, as it does whenever one of the expander's inputs changes.
+
+The TPS65185's lines are already low unless the power-down after the last refresh failed ([The panel](#the-panel)); while they are high, the panel has its voltages, which must not last through a sleep of days.
+The port tries up to five times to lower them, and tries again each time the chip wakes, until the expander accepts it.
 
 Each of those expander lines reads low while it is an input, so the board pulls it down, and the expander's own 100 kΩ pull-up on it draws about 30 µA (the TCA9555's datasheet, figure 23).
 As an output at low, a line draws nothing through its pull-up.
@@ -199,7 +205,7 @@ The power button must then stay down for 0.6 s, as long as any button takes to c
 Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
 On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
 
-Before it restarts, the port puts the expander's lines back as the park found them, except the motor's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation.
+Before it restarts, the port puts the expander's lines back as the park found them, except the motor's and the TPS65185's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation.
 It waits up to 2.5 s for the controller's chip ID, since the firmware looks for the controller only once, as it starts.
 On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it, so waking takes that much longer.
 The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
@@ -273,6 +279,10 @@ A refresh:
 7. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep.
 
 The first read of the revision sometimes returns another byte, so one wrong answer does not fail the refresh.
+The TPS65185's driver, which the T5 shares, makes steps 1, 2 and 7 (`hw/parts/tps65185.h`), and [First light](t5.md#first-light) describes what it does when a step fails.
+If the expander does not accept step 7, the refresh task tries it again every second, and starts no refresh until it succeeds ([The T5's panel](t5.md#the-panel)).
+A crash in the middle of a refresh lowers XOE and MODE, and then the TPS65185's three lines and the motor's, before the chip restarts, as on the T5 ([Crashes during a refresh](t5.md#crashes-during-a-refresh)).
+If the bus stops during step 4, the refresh goes on to step 5 within 9.5 ms, and to step 7 within a further 2 ms ([The T5's panel](t5.md#the-panel)).
 The caller does not wait for step 7, which takes about 182 ms.
 A refresh that the caller requests before step 7 is over waits for it, and then starts at step 1.
 
@@ -330,7 +340,7 @@ tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-vcom" -DBN_METALIO
 
 The rails come up with VCOM floating, frames that drive no pixel scan the panel for 45 seconds, and the TPS65185 measures the floating line at a tenth of a second and every second after that.
 Each conversion must finish within its second, including the last one.
-If a reading is missing, the firmware ends the measurement, lowers the rails and reports failure.
+If a reading is missing, or the bus stops, the firmware ends the measurement, lowers the rails and reports failure.
 The firmware logs each reading, and at the end of a complete run either the value at which VCOM settled or that it did not settle.
 It counts as settled if the last three readings are within 10 mV of each other and between 500 and 3,000 mV.
 On the T5 the line takes about 22 s to settle; how long it takes on this board has not been measured.
@@ -393,7 +403,7 @@ Metalio 4 Plus: in it, the port parked the board: the expander's lines driven lo
 The causes are ESP-IDF's mask of wake causes (`esp_sleep_get_wakeup_causes()`), in which bit 3, the expander's line, is the only cause the port sets.
 Where the port found USB power for any part of the sleep ([Power](#power)), the battery charged meanwhile, and the first line gives no estimate of the current.
 
-A firmware built with the panel adds a line at its first refresh, with the TPS65185's revision and VCOM:
+A firmware built with the panel adds a line after its first refresh, once the voltages are down, with the TPS65185's revision and VCOM:
 
 ```
 Metalio 4 Plus: panel power: TPS65185 revision 65, VCOM 1200 mV below 0

@@ -23,7 +23,9 @@ namespace bn::hw {
 //
 // A fast refresh is correct only while the image shown holds what the panel
 // shows, which is from the first half or full refresh after Start(). Until
-// then the panel makes a half refresh instead of a requested fast one.
+// then, and after a refresh some of whose rows did not reach the panel in
+// time (LevelController::LastExact()), the panel makes a half refresh
+// instead of a requested fast one.
 //
 // The panel can write a picture into the next image ahead of showing it
 // (Prepare()). Every refresh shows the next image, so a Show() of that picture
@@ -33,7 +35,8 @@ namespace bn::hw {
 // If the controller rejects a refresh, could not send one (LevelController::
 // LastSent()), or does not finish one within kGiveUpUs, the panel has failed
 // (Failed()). It makes no further call to the picture, which is not on the
-// panel, and does nothing more until Start().
+// panel, and does nothing more until Start(). It has also failed if Sleep()
+// could not switch the drive voltages off.
 //
 // The controller manages the drive voltages: a panel driven frame by frame
 // switches them off after every refresh, once it has reported the refresh

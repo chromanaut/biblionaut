@@ -80,9 +80,12 @@ class DriverModel final : public PanelLines {
     shiftEnds_ = now_ + kShiftUs;
   }
 
-  void WaitShifted() noexcept override {
+  bool WaitShifted() noexcept override {
+    if (waits++ >= stopAfter) {
+      return false;
+    }
     if (!shifting_) {
-      return;
+      return true;
     }
     if (std::vector<std::uint8_t>(source_.begin(), source_.end()) != copy_) {
       faults.push_back("a row's codes changed while it was shifting");
@@ -90,7 +93,11 @@ class DriverModel final : public PanelLines {
     now_ = std::max(now_, shiftEnds_);
     shifted_ = copy_;
     shifting_ = false;
+    return true;
   }
+
+  // Whether the gate clock is high.
+  bool Driving() const { return clock_; }
 
   std::uint64_t NowUs() noexcept override { return now_; }
   void WaitUntil(std::uint64_t us) noexcept override { now_ = std::max(now_, us); }
@@ -100,6 +107,9 @@ class DriverModel final : public PanelLines {
   // For each row whose sending began while a row was driven, how long after
   // that row's rise it began.
   std::vector<std::uint64_t> shiftsAfterRise;
+  // The lines stop at this many waits for a row, and at every one after it.
+  std::size_t stopAfter = SIZE_MAX;
+  std::size_t waits = 0;
 
  private:
   std::vector<bool> gate_;
@@ -257,6 +267,32 @@ TEST(FrameClock, CountsRowsDrivenTooLongBecauseTheRowTwoAfterItWasSlowToMake) {
   Frame quick(8);
   SlowRows enough(quick.model, 9);
   EXPECT_EQ(ClockFrame(quick.model, enough, 5, quick.first, quick.second, quick.idle, timing), 0U);
+}
+
+TEST(FrameClock, EndsAtOnceWithNoRowDrivenWhereverTheLinesStop) {
+  constexpr std::uint16_t kRows = 5;
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 2};
+  // A frame waits for the codes that drive nothing, for each row, and for the
+  // codes that drive nothing again.
+  constexpr std::size_t kWaits = kRows + 2;
+  for (std::size_t stop = 0; stop < kWaits; ++stop) {
+    Frame frame(10);
+    frame.model.stopAfter = stop;
+    (void)frame.Clock(kRows, timing);
+    EXPECT_EQ(frame.model.waits, stop + 1) << stop;
+    EXPECT_FALSE(frame.model.Driving()) << stop;
+    EXPECT_TRUE(frame.model.faults.empty()) << stop;
+    // Every row whose codes were in by then was driven, for its time.
+    const std::size_t rowsIn = stop == 0 ? 0 : stop - 1;
+    std::size_t driven = 0;
+    for (const Driven& row : frame.model.driven) {
+      driven += row.output >= timing.rowsBeforeFirst ? 1U : 0U;
+    }
+    EXPECT_EQ(driven, rowsIn) << stop;
+  }
+  Frame whole(10);
+  (void)whole.Clock(kRows, timing);
+  EXPECT_EQ(whole.model.waits, kWaits);
 }
 
 TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongRowsTakeToMake) {

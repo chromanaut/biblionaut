@@ -14,7 +14,9 @@ checks what the tool promises:
     declared operator, std::string_view, snprintf, std::get on a pair;
   - the folder that defines the allocation operators may use the C
     library's allocator, and nothing else that is banned;
-  - a part with no source files fails the check.
+  - the project's own code in third_party is held to the same rules, and
+    other third-party code is not read;
+  - a part, or one of those folders, with no source files fails the check.
 
   check_banned.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -26,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PARTS = ("core", "epub", "draw", "layout")
+PARTS = ("core", "epub", "draw", "layout", "third_party/unicode", "third_party/hyph-en-us")
 
 # Each line of a source, and a piece of the message the tool reports for it, or None if the line passes.
 BANNED: list[tuple[str, str | None]] = [
@@ -147,7 +149,7 @@ def main() -> int:
     clean = work / "clean"
     clean_tree(clean)
     checked = run(tool, clean)
-    if checked.returncode != 0 or "5 files checked, no banned constructs." not in checked.stdout:
+    if checked.returncode != 0 or "7 files checked, no banned constructs." not in checked.stdout:
         failures.append(f"a tree with nothing banned failed: {checked.returncode} {checked.stdout}{checked.stderr}")
 
     banned = work / "banned"
@@ -193,13 +195,26 @@ def main() -> int:
     if checked.returncode != 1 or "core/src/runtime/new_delete.cpp:6: std::vector" not in checked.stdout:
         failures.append(f"a vector in the runtime folder: {checked.returncode} {checked.stdout}")
 
+    # The project's own code in third_party, and code there that is not the project's.
+    third_party = work / "third-party"
+    clean_tree(third_party)
+    write(third_party, "third_party/unicode/case.cpp", "std::vector<int> kept;\n")
+    write(third_party, "third_party/hyph-en-us/include/hyphenation/built_in.h", "\nstd::string name;\n")
+    write(third_party, "third_party/expat/expat_config.h", "void* bytes = malloc(16);\n")
+    checked = run(tool, third_party)
+    found_there = sorted(finding.split(": ")[0] for finding in checked.stdout.splitlines())
+    if checked.returncode != 1 or found_there != ["third_party/hyph-en-us/include/hyphenation/built_in.h:2",
+                                                  "third_party/unicode/case.cpp:1"]:
+        failures.append(f"banned constructs in third_party: {checked.returncode} {checked.stdout}")
+
     # A part with no sources: the tool checked less than it claims to, so it fails.
-    missing = work / "missing"
-    clean_tree(missing)
-    shutil.rmtree(missing / "layout")
-    checked = run(tool, missing)
-    if checked.returncode == 0 or "layout" not in checked.stderr:
-        failures.append(f"a tree with no layout part: {checked.returncode} {checked.stdout}{checked.stderr}")
+    for part in PARTS:
+        missing = work / "missing"
+        clean_tree(missing)
+        shutil.rmtree(missing / part)
+        checked = run(tool, missing)
+        if checked.returncode == 0 or part not in checked.stderr.replace("\\", "/"):
+            failures.append(f"a tree with no {part}: {checked.returncode} {checked.stdout}{checked.stderr}")
     checked = run(tool, work / "no-such-folder")
     if checked.returncode == 0:
         failures.append(f"a folder that does not exist passed: {checked.stdout}")

@@ -25,7 +25,7 @@ Configure the matching preset once before using a build command below, for examp
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
 | [FatFS directory writes](storage.md#creating-and-growing-directories) stay within a cluster and fall back when memory is scarce, and the card's driver recovers when the card [rejects a write](storage.md#writes-that-the-card-rejects) | `tools/check-fatfs.py` (after a firmware build) |
-| The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
+| The portable parts (`core`, `epub`, `draw`, `layout`), and the project's own code in `third_party` that they use, call nothing that can throw ([Banned constructs](#banned-constructs)) | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it uses, stay within the limits set for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
 ## How CI runs the checks
@@ -64,6 +64,7 @@ Each job tests the patched FatFS and the card's driver on the host, checks the s
 The Eegoread job also builds the book viewer.
 Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
 The firmware job is a matrix of these seven builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 26.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
@@ -79,16 +80,20 @@ Whoever maintains the project's own Mac, where CI's lint job runs, installs it t
 - `.value()`, `std::visit`, and `std::get` in a file that names `std::variant`, each of which aborts where it would throw;
 - `using namespace std`, which lets code name any of these without the `std::` that the check looks for.
 
+It holds two folders of `third_party` to the same rules: `third_party/unicode` and `third_party/hyph-en-us`, whose sources are this project's own and run on the device.
+
 Placement new into memory that the caller provides passes, and so does `snprintf` into a caller's buffer.
 `core/src/runtime`, which defines `operator new` and `operator delete` for every build, may call the C library's allocator, and nothing else on the list.
 The check ignores comments and string literals, so both may name anything.
 
 The check matches text, not types.
 It does not see a banned type behind an alias or a `using std::...` declaration from another file, or a banned call that a macro makes.
-The firmware's symbols check, which reads what the compiler produced, finds a call into exception support whatever the source looks like.
+The firmware's symbols check (`tools/check-firmware-symbols.sh`), which reads what the compiler produced, finds a call into exception support whatever the source looks like.
+It reads the libraries that a firmware build made of the same parts and the same two folders, and it fails when the build has no library for one of them, because nothing in that part would then be checked.
+CTest's `e2e.CheckFirmwareSymbols` runs it on builds that the test writes, with a stand-in for `nm`.
 
 The check prints one line when it passes, and otherwise one line for each construct, with its file and line, and exits with 1.
-It exits with 2 when a part has no source files, which means it was given the wrong folder.
+It exits with 2 when a part, or one of the two folders, has no source files, which means that it was given the wrong folder or that the sources have moved.
 The findings below are from a file that the check's own test writes (`e2e.CheckBanned`).
 
 ```
@@ -368,6 +373,9 @@ A setting that holds the path of a file or a folder is never a switch.
 So the script works for whichever build CI makes, and for one built by hand, in `app/firmware/build` or in its own directory (`tools/check-firmware-size.py build/fw-book-viewer`).
 The firmware with no switches must have a limit for each figure.
 For a build with switches that has no limits in the file, such as a device check, the script prints its figures, and the build passes.
+With `--require-limits`, such a build fails, and so does one that has a limit for only one of the figures.
+CI passes that option for every build of its matrix, so each of them needs its limits in the file.
+Without it, renaming a switch, changing a setting's default or misspelling a limit's switch would turn the check off for a build and fail nothing.
 
 A limit is the size rounded up to a whole step, plus one more step: 32 KB for the image and 2 KB for RAM.
 So a build has between one and two steps of room to grow before a change has to raise its limit again.

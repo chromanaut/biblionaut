@@ -103,6 +103,20 @@ how large they are, how many paragraphs and ids each has, how long the
 names of its ids are, how many have a paragraph over each of a few sizes,
 and which documents of which books have the most of each.
 
+Some of what a tool may get wrong, only the cascade knows to be wrong: a
+chapter has no cell and no picture for what a style sheet hides, and hidden
+content can shift the cells after it. So the script counts what a chapter
+lacks and what it did not compare, and these counts fail nothing by
+themselves. In a folder that holds a file named NOT-COMPARED, they do: the
+file states each count for each book beside or below it, and a book whose
+counts differ from the stated ones is reported as different. A count with
+no line there is 0.
+
+The script also has bn-bundle make each bundle again with the memory that
+an X4 provides, as little as any device does, and lists the books that
+bn-bundle refuses to make with it. That is a limit of the device, not a
+difference, and fails nothing.
+
 The script also checks a folder that holds a file named SHA256SUMS against
 that file: every file it lists must be present and unchanged, and every
 EPUB beside or below it must be listed.
@@ -164,7 +178,7 @@ import reference.xml_events  # noqa: E402
 import sheets_tool  # noqa: E402
 import zip_tool  # noqa: E402
 from reference.package import entry_name, first_entries, folded, kind_of_file, package_lines  # noqa: E402
-from support import Failure, run  # noqa: E402
+from support import Failure, environment_with, run  # noqa: E402
 
 XML_SUFFIXES = (".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx")
 SPACE = re.compile(r"[ \t\r\n]+")
@@ -187,6 +201,24 @@ MAX_WALKED_CHAPTERS = 3
 NO_PICTURE = 65535  # The number of a picture the book does not have.
 MAX_WALKED_CHARACTERS = 12000
 PARAGRAPH_SIZES = (4096, 8192, 16384, 32768, 65536)
+# What the script counts about a book where it compares nothing: what Python
+# finds in the documents and the chapters do not have, and what was not
+# compared. Each has the name that a file named NOT-COMPARED states it under,
+# and the figure that the checks count it in.
+NOT_COMPARED = {
+    "cells-not-written": "chapter cells not written",
+    "chapters-with-cells-not-compared": "chapter tables not compared",
+    "pictures-not-written": "chapter pictures not written",
+    "sizes-not-compared": "chapter sizes not compared",
+    "chapters-short-of-memory": "chapters short of memory",
+    "chapters-repaired": "chapters repaired",
+    "book-chapters-not-compared": "chapters not compared",
+    "book-contents-not-compared": "bundle contents not compared",
+    "book-sheets-not-compared": "sheets_not_compared",
+    "book-spine-sheets-not-compared": "spine_not_compared",
+    "documents-with-cascade-not-compared": "cascade_not_compared",
+    "documents-with-blocks-not-compared": "blocks_not_compared",
+}
 
 
 def script_beside(name: str):
@@ -1316,8 +1348,6 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
                     if cell not in seen:
                         seen.add(cell)
                         written.append(cell)
-            if not written:
-                continue
             wanted = cells_in(archive.read(entries[name]))
             left = iter(wanted or [])
             if wanted is None or not all(any(cell == there for there in left) for cell in written):
@@ -1590,7 +1620,22 @@ def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dic
             if entries is None:
                 figures["bundle contents not compared"] = 1
             problems = check_chapters(tool, pages, walk_all, path, made, figures)
+            problems += check_on_x4(tool, path, Path(work) / "x4.bundle", figures)
     return problems
+
+
+def check_on_x4(tool: str, path: Path, made: Path, figures: dict) -> list[str]:
+    """Whether an X4 can open the book: `bn-bundle make` with the memory that an X4 provides, for a book whose bundle
+    the tool makes when it has as much memory as any book needs. Counts a book that is refused for lack of memory,
+    which is a limit of the device. Any other failure is a difference."""
+    result = run(tool, "make", path, made, env=environment_with({"BN_DEVICE": "x4"}))
+    if result.returncode == 0:
+        figures["made on an x4"] = 1
+    elif result.returncode == 1 and result.stderr.rstrip().endswith(b": no memory"):
+        figures["refused by an x4"] = [str(path)]
+    else:
+        return [f"bn-bundle make with the memory of an X4: exited with {result.returncode}: {result.stderr[-160:]!r}"]
+    return []
 
 
 def check_book(arguments: tuple[str, str, str, str, str, str, str, str, str, bool, str]
@@ -1785,6 +1830,35 @@ def check_sums(sums: Path) -> tuple[int, list[str]]:
     return len(listed), problems
 
 
+def read_not_compared(file: Path) -> tuple[dict[Path, dict[str, int]], list[str]]:
+    """The counts that a file named NOT-COMPARED states for each book beside or below it, and what is wrong with the
+    file. A line is a count, its name (NOT_COMPARED) and the book, with spaces between them, and a line that begins
+    with # is a comment."""
+    stated: dict[Path, dict[str, int]] = {book.resolve(): {} for book in books_under(file.parent)}
+    problems = []
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split(None, 2)
+        if len(fields) < 3 or not fields[0].isdecimal() or fields[1] not in NOT_COMPARED:
+            problems.append(f"{file}:{number} is not a count, the name of a count and a book: {line}")
+            continue
+        count, name, book = fields
+        counts = stated.get((file.parent / book).resolve())
+        if counts is None or name in counts:
+            problems.append(f"{file}:{number} names {'a book that is not there' if counts is None else 'a count twice'}: "
+                            f"{line}")
+            continue
+        counts[name] = int(count)
+    return stated, problems
+
+
+def compare_with_stated(stated: dict[str, int], figures: dict) -> list[str]:
+    """Where a book's counts of what was not compared differ from the ones that NOT-COMPARED states."""
+    return [f"{figures.get(key, 0)} {name}, and NOT-COMPARED states {stated.get(name, 0)}"
+            for name, key in NOT_COMPARED.items() if figures.get(key, 0) != stated.get(name, 0)]
+
+
 def books_under(place: Path) -> list[Path]:
     if place.is_file():
         return [place]
@@ -1847,6 +1921,8 @@ def main() -> int:
 
     wrong = 0
     listed = 0
+    misstated = 0
+    stated: dict[Path, dict[str, int]] = {}
     for place in places:
         if not place.is_dir():
             continue
@@ -1857,6 +1933,12 @@ def main() -> int:
                 wrong += len(problems)
                 for problem in problems:
                     print(f"CHANGED  {problem}")
+            if "NOT-COMPARED" in names:
+                counts, problems = read_not_compared(Path(folder) / "NOT-COMPARED")
+                stated.update(counts)
+                misstated += len(problems)
+                for problem in problems:
+                    print(f"MISSTATED  {problem}")
 
     books = [book for place in places for book in books_under(place)]
     if not books:
@@ -1864,11 +1946,17 @@ def main() -> int:
         return 2
     totals: dict = {}
     different = 0
+    as_stated = 0
     with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, options.jobs)) as pool:
         for name, problems, figures in pool.map(check_book, [(*tools, options.walk_all, str(book)) for book in books],
                                                 chunksize=2):
             for key, value in figures.items():
                 totals[key] = totals.get(key, [] if isinstance(value, list) else 0) + value
+            counts = stated.get(Path(name).resolve())
+            # The counts of a book that has a difference may be incomplete.
+            if counts is not None and not problems:
+                problems = compare_with_stated(counts, figures)
+                as_stated += not problems
             if problems:
                 different += 1
                 for problem in problems:
@@ -1907,6 +1995,12 @@ def main() -> int:
     if totals.get("bundle contents not whole"):
         print(f"{totals['bundle contents not whole']} bundles record that their contents do not hold the book's whole "
               "table of contents, by the tool and by Python alike.")
+    if totals.get("made on an x4") or totals.get("refused by an x4"):
+        refused = totals.get("refused by an x4", [])
+        print(f"An X4, which has as little memory as any device, refuses {len(refused)} of the books whose bundles were "
+              f"made{': its memory cannot hold their packages:' if refused else '.'}")
+        for book in refused:
+            print(f"  {book}")
     if totals.get("bundle contents not compared"):
         print(f"{totals['bundle contents not compared']} bundles' contents were not compared: Python could not read "
               "the book's tables of contents.")
@@ -1972,10 +2066,14 @@ def main() -> int:
               "attributes.")
     if totals.get("not_xml"):
         print(f"{totals['not_xml']} documents are not XML, by the tools and by Python's expat alike.")
+    if stated:
+        print(f"{as_stated} of the {len(stated)} books that NOT-COMPARED covers have the counts that it states of what "
+              "their chapters lack and of what was not compared.")
     if listed:
         print(f"{listed} files listed in SHA256SUMS: {'all there and unchanged' if not wrong else 'NOT all as listed'}.")
-    if different or wrong:
-        print(f"NOT THE SAME: {different} books on which the tools and Python differ, {wrong} files not as listed.")
+    if different or wrong or misstated:
+        print(f"NOT THE SAME: {different} books on which the tools and Python differ, {wrong} files not as listed"
+              f"{f', {misstated} lines of NOT-COMPARED that state nothing' if misstated else ''}.")
         return 1
     print("The tools and Python agree about every book.")
     return 0

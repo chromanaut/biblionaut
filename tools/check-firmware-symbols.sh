@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Checks that the portable parts (core, epub, draw, layout), as built for the
-# firmware, do not call into the C++ library's exception machinery.
+# Checks that the portable parts (core, epub, draw, layout), and the project's
+# own code in third_party that they use, as built for the firmware, do not
+# call into the C++ library's exception machinery.
 #
 # The firmware is built without exceptions, so a library function that
 # "throws" (`.at()`, `string_view::substr()`, calling a `std::function`,
@@ -13,6 +14,9 @@
 # This script does not check the rest of the firmware (reader, checks, hw,
 # the entry point). A throw there is still a crash, but that code may use the
 # constructs above.
+#
+# The script fails if a part has no library in the build, because it would
+# then report on less code than its last line names.
 #
 #   tools/idf build && tools/check-firmware-symbols.sh
 #   tools/idf --board t5 build && tools/check-firmware-symbols.sh app/firmware/build-t5
@@ -28,16 +32,24 @@ if [ -z "$nm" ] || [ ! -x "$nm" ]; then
   exit 1
 fi
 
-# A part with no sources yet has no library; that is fine.
+# The portable parts, and the folders of third_party that hold the project's
+# own code (tools/check-banned.py checks the same folders).
+parts=(core epub draw layout third_party/unicode third_party/hyph-en-us)
 libraries=()
-for part in core epub draw layout; do
+missing=()
+for part in "${parts[@]}"; do
+  before="${#libraries[@]}"
   while IFS= read -r library; do
     libraries+=("$library")
   done < <(find "$build/bn/$part" -name '*.a' 2>/dev/null | sort)
+  if [ "${#libraries[@]}" -eq "$before" ]; then
+    missing+=("$part")
+  fi
 done
 
-if [ "${#libraries[@]}" -eq 0 ]; then
-  echo "error: no portable-part libraries under $build/bn. Run tools/idf build first." >&2
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "error: no library under $build/bn for: ${missing[*]}. Nothing was checked." >&2
+  echo "Run tools/idf build first. If the build puts a part's library elsewhere, change this script to look there." >&2
   exit 1
 fi
 
@@ -54,7 +66,7 @@ if ! "$nm" -C -A --undefined-only "${libraries[@]}" > "$symbols"; then
 fi
 found="$(grep -E "$pattern" "$symbols" || true)"
 if [ -n "$found" ]; then
-  echo "error: a portable part calls something that can throw:" >&2
+  echo "error: a portable part, or third-party code that one uses, calls something that can throw:" >&2
   echo "$found" | sed "s|$build/||" >&2
   echo >&2
   echo "Each line is library:object: symbol. Find the call in that source file that can" >&2
@@ -62,4 +74,4 @@ if [ -n "$found" ]; then
   exit 1
 fi
 
-echo "The portable parts make no calls into exception support (libraries checked: ${#libraries[@]})."
+echo "The portable parts make no calls into exception support (libraries checked: ${#libraries[@]}, for ${parts[*]})."

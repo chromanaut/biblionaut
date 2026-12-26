@@ -18,6 +18,9 @@ repository write them, and checks what the tool promises:
   - a build with switches and no limits of its own passes and reports that
     it has none; the firmware with no switches fails if either figure has
     no limit;
+  - with --require-limits, any build that has no limit for a figure fails,
+    whether nobody gave it one, its limit names its switch wrongly, or a
+    setting's default has changed, and a build within its limits passes;
   - a report that the tool cannot read, a limits file that it cannot read
     (one with two limits on adjacent lines among them) and a build
     directory with no build fail, and the tool reports why.
@@ -121,6 +124,7 @@ def main() -> int:
         size: str = report(338185, 73305),
         cache: str | None = plain,
         limits: str = LIMITS,
+        options: tuple[str, ...] = (),
     ) -> None:
         nonlocal count
         count += 1
@@ -135,6 +139,7 @@ def main() -> int:
             [
                 sys.executable,
                 str(tools / "check-firmware-size.py"),
+                *options,
                 "--limits",
                 str(case / "size-limits"),
                 "--report",
@@ -274,6 +279,55 @@ def main() -> int:
         cache=viewer,
         limits=LIMITS.replace("dram 75776 -DBN_BOOK_VIEWER=ON  # as the other\n", ""),
     )
+    # With --require-limits, as CI runs the script.
+    require = ("--require-limits",)
+    expect(
+        "the book viewer within its limits, which it must have",
+        True,
+        ["The firmware built with -DBN_BOOK_VIEWER=ON is within its limits", "dram    73509 bytes, of 75776"],
+        size=report(545071, 73509),
+        cache=viewer,
+        options=require,
+    )
+    expect(
+        "a build that must have limits and has none",
+        False,
+        [
+            "The firmware built with -DBN_BOOK_CHECK=ON has no limit for image or dram in",
+            "image 3000000 bytes, with no limit",
+            "Give it one there, or, if a limit there is meant for this build, correct the switches that its line names",
+            "  image 3047424 -DBN_BOOK_CHECK=ON\n  dram 79872 -DBN_BOOK_CHECK=ON\n",
+        ],
+        size=report(3000000, 76000),
+        cache=plain.replace("BN_BOOK_CHECK:BOOL=OFF", "BN_BOOK_CHECK:BOOL=ON"),
+        options=require,
+    )
+    expect(
+        "a build that must have limits, whose limits misspell its switch",
+        False,
+        ["The firmware built with -DBN_BOOK_VIEWER=ON has no limit for image or dram in"],
+        size=report(545071, 73509),
+        cache=viewer,
+        limits=LIMITS.replace("-DBN_BOOK_VIEWER=ON", "-DBN_BOOK_VIEW=ON"),
+        options=require,
+    )
+    expect(
+        "a build that must have limits, with one limit's switch misspelled",
+        False,
+        ["The firmware built with -DBN_BOOK_VIEWER=ON has no limit for dram in", "image  545071 bytes, of 589824"],
+        size=report(545071, 73509),
+        cache=viewer,
+        limits=LIMITS.replace("dram 75776 -DBN_BOOK_VIEWER=ON", "dram 75776 -DBN_BOOK_VIEW=ON"),
+        options=require,
+    )
+    expect(
+        "a build that must have limits, with a setting whose default has changed",
+        False,
+        ["The firmware built with -DBN_TRACE_LEVEL=2 has no limit for image or dram in"],
+        cache=plain.replace("BN_TRACE_LEVEL:STRING=\n", "BN_TRACE_LEVEL:STRING=2\n"),
+        options=require,
+    )
+
     expect("a report that is not JSON", False, ["is not a report of idf.py size --format json2", "it is not JSON"], size="{")
     expect(
         "a report of another version",

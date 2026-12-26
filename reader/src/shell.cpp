@@ -105,7 +105,7 @@ void Shell::EnterLibrary() noexcept {
 void Shell::TellLibraryOpenBook() noexcept {
   LibraryIndex& index = library_.Index();
   index.ForgetOpen();
-  library_.Cover().Forget();
+  library_.Covers().Use(book_.Pictures(), book_.OwnPictureBytes());
   epub::Bundle& bundle = shelf_.Bundle();
   if (shelf_.Name().empty() || !bundle.IsOpen()) {
     return;
@@ -128,7 +128,7 @@ void Shell::TellLibraryOpenBook() noexcept {
                  .epub = {.bytes = book.epubBytes, .modified = book.epubModified},
                  .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}},
                 book_.ShownPart());
-  library_.Cover().Use(bundle, book_.Pictures(), book_.OwnPictureBytes());
+  library_.Covers().UseOpen(bundle, shelf_.EpubPath());
 }
 
 void Shell::OnInput(const core::InputEvent& event) noexcept {

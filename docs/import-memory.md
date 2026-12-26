@@ -37,7 +37,7 @@ The panel, letters and small pictures already on the page stay outside both bloc
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
 The library also reads the titles of new books in the first block ([The title of a book that has not been opened](title-reader.md)), so the viewer frees its picture buffers as it leaves for the library.
-The library then makes the [open book's cover](library-cover.md) with the same buffers.
+The library then makes the [covers of the page](library-cover.md) with the same buffers.
 In the second block, the picture buffers have a region of their own (`PictureBuffers()`), because the viewer frees them while the layout and the painter keep theirs, and a region reuses its space only once all of it is free.
 
 Each owner destroys its objects before it returns their storage.

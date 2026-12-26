@@ -1,5 +1,5 @@
 screen menu-books --device t5 --margin 8 --size 34
-image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 260, checksum cc37763e
+image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 263, checksum bd9bd5b5
 text 23 41 111 sans bold 30 |Books
 text 461 41 517 sans regular 26 |Back
 area 458 45 517 47 ink 3
@@ -22,21 +22,30 @@ area 0 280 540 282 ink 1
 text 22 320 165 sans bold 26 |All books
 text 379 320 517 sans regular 26 |Recent ﬁrst
 area 0 348 540 350 ink 3
-text 25 392 179 sans regular 26 |Frankenstein
+area 23 364 69 366 ink 1
+area 23 364 25 434 ink 1
+area 23 364 69 434 own
+area 67 364 69 434 ink 1
+text 88 392 242 sans regular 26 |Frankenstein
 text 467 409 517 sans regular 26 |~8%
-text 21 427 152 sans italic 26 |An Author
+text 84 427 215 sans italic 26 |An Author
+area 23 432 69 434 ink 1
 area 0 448 540 450 ink 1
-text 24 492 255 sans regular 26 |Great Expectations
+area 23 464 69 466 ink 1
+area 23 464 25 534 ink 1
+area 67 464 69 534 ink 1
+text 87 492 318 sans regular 26 |Great Expectations
 text 419 509 517 sans regular 26 |Finished
-text 21 527 152 sans italic 26 |An Author
+text 84 527 215 sans italic 26 |An Author
+area 23 532 69 534 ink 1
 area 0 548 540 550 ink 1
-text 26 592 184 sans regular 26 |Middlemarch
-text 21 627 152 sans italic 26 |An Author
+text 89 592 247 sans regular 26 |Middlemarch
+text 84 627 215 sans italic 26 |An Author
 area 0 648 540 650 ink 1
-text 25 709 182 sans regular 26 |1. Moby-Dick
+text 88 709 245 sans regular 26 |1. Moby-Dick
 text 464 709 517 sans regular 26 |New
 area 0 748 540 750 ink 1
-text 25 809 439 sans regular 26 |1. The Life and Strange Surprizin…
+text 88 809 429 sans regular 26 |1. The Life and Strange Sur…
 text 464 809 517 sans regular 26 |New
 area 0 848 540 850 ink 1
 area 0 877 540 879 ink 3

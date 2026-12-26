@@ -41,6 +41,7 @@ add_library(bn_reader STATIC
   src/import_ahead_chooser.cpp
   src/log_line.cpp
   src/library_cover.cpp
+  src/library_covers.cpp
   src/library_index.cpp
   src/library_screen.cpp
   src/title_reader.cpp

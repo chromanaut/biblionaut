@@ -55,9 +55,7 @@ void TitleReader::Release() noexcept {
 }
 
 void TitleReader::Begin(std::string_view name) noexcept {
-  path_ = kBooksFolder;
-  path_ += '/';
-  path_ += name;
+  path_ = BookPath(name);
   work_->file.Close();
   stage_ = Stage::kOpen;
 }

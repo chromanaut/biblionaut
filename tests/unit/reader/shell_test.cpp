@@ -319,21 +319,55 @@ TEST(Shell, TheLibraryShowsTheOpenBooksCoverAndGivesTheViewerItsPicturesBack) {
       ASSERT_TRUE(fixture.Choose({"Books"}, true));
       const auto* library = fixture.shell->Library();
       ASSERT_NE(library, nullptr);
-      const auto size = library->Cover().Size();
-      ASSERT_FALSE(size.Empty()) << fixture.AllLines();
-      EXPECT_EQ(library->Cover().Made(), visit == 0);
       const auto picture = library->List().Source().MenuTextAt(0, 0).picture;
-      if (!picture) {
-        FAIL() << "the row shows the cover";
+      if (!picture || picture->size.Empty()) {
+        FAIL() << "the row shows the cover" << fixture.AllLines();
       }
-      EXPECT_EQ(picture->size, size);
       fixture.Go(Button::kBack);
       ASSERT_EQ(fixture.shell->Library(), nullptr);
       fixture.Go(visit % 2 == 0 ? Button::kRight : Button::kLeft);
       EXPECT_GE(bn::test::viewer::PictureTop(fixture, kMargin, 40, 30), 0) << fixture.AllLines();
     }
-    EXPECT_EQ(fixture.LinesThatBegin("library: made the cover").size(), 1U);
-    EXPECT_EQ(fixture.LinesThatBegin("library: found the cover").size(), 3U);
+    EXPECT_EQ(fixture.LinesThatBegin("library: made 1 cover and found 0 in").size(), 1U);
+    EXPECT_EQ(fixture.LinesThatBegin("library: made 0 covers and found 1 in").size(), 3U);
+  }
+}
+
+TEST(Shell, TheLibraryShowsTheCoversOfOtherBooksAndGivesTheViewerItsPicturesBack) {
+  for (const bool shares : {false, true}) {
+    SCOPED_TRACE(shares);
+    Fixture fixture;
+    fixture.giveUpMemory = shares;
+    const std::vector<bn::test::BookChapter> chapters(
+        3, {.imported = true, .blocks = {bn::test::BookPictureBlock(0, 40, 30)}});
+    for (const std::string name : {"a", "b"}) {
+      const std::vector<bn::test::PictureFile> files = {
+          {.name = "OEBPS/a.png", .bytes = bn::test::viewer::LevelsPng(40, 30)},
+          {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
+      ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/" + name + ".epub", Fixture::BundleOf(name), files,
+                                           chapters));
+    }
+    fixture.Start();
+    fixture.Settle();
+    // The library records the first book as the reader leaves it for the second.
+    ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+    for (int visit = 0; visit < 3; ++visit) {
+      SCOPED_TRACE(visit);
+      ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      const auto* library = fixture.shell->Library();
+      ASSERT_NE(library, nullptr);
+      EXPECT_TRUE(library->Books().NameAt(0).starts_with('b'));
+      for (std::size_t row = 0; row < 2; ++row) {
+        const auto picture = library->List().Source().MenuTextAt(0, row).picture;
+        EXPECT_TRUE(picture && !picture->size.Empty()) << row << fixture.AllLines();
+      }
+      fixture.Go(Button::kBack);
+      ASSERT_EQ(fixture.shell->Library(), nullptr);
+      // A page of the open book that has a picture of its own.
+      fixture.Go(visit % 2 == 0 ? Button::kRight : Button::kLeft);
+      EXPECT_GE(bn::test::viewer::PictureTop(fixture, kMargin, 40, 30), 0) << fixture.AllLines();
+    }
+    EXPECT_FALSE(fixture.LinesThatBegin("library: made 0 covers and found 2 in").empty()) << fixture.AllLines();
   }
 }
 
@@ -353,9 +387,9 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   const auto check = [&fixture](const std::string& title) {
     const auto row = [&fixture](std::size_t at) { return fixture.shell->Library()->List().Source().MenuTextAt(0, at); };
-    EXPECT_TRUE(fixture.shell->Library()->Cover().Made());
-    EXPECT_FALSE(fixture.shell->Library()->Cover().Size().Empty()) << fixture.AllLines();
-    EXPECT_TRUE(row(0).picture.has_value());
+    EXPECT_EQ(fixture.LinesThatBegin("library: made 1 cover and found 0 in").size(), 1U) << fixture.AllLines();
+    const auto picture = row(0).picture;
+    EXPECT_TRUE(picture && !picture->size.Empty());
     EXPECT_EQ(row(1).label, title) << fixture.AllLines();
     EXPECT_EQ(fixture.AllLines().find("no memory"), std::string::npos) << fixture.AllLines();
   };

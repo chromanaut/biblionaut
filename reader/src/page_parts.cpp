@@ -238,8 +238,10 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
     if (!size.Empty()) {
       panel_.PlaceOwn(row.picture->at, size.width, size.height, picture.picture.left, picture.picture.top);
     }
-    // Around a picture too, whose own edges may be as white as the page.
-    PlaceOutline(panel_, picture.picture, look_.thin, PageLook::kFrameInk);
+    if (!row.picture->blank) {
+      // Around a picture too, whose own edges may be as white as the page.
+      PlaceOutline(panel_, picture.picture, look_.thin, PageLook::kFrameInk);
+    }
     room.left = std::min(picture.textLeft, room.right);
   }
   text_.PlaceShortened(panel_, row.label, row.bold ? look_.styles.bold : look_.styles.plain, room, places.labelTop);

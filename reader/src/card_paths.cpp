@@ -36,6 +36,13 @@ std::uint32_t PathChecksum(std::string_view path) {
 
 }  // namespace
 
+std::string BookPath(std::string_view name) {
+  std::string path(kBooksFolder);
+  path += '/';
+  path += name;
+  return path;
+}
+
 std::string BundleName(std::string_view epubPath) {
   constexpr std::string_view kBundleEnding = ".bundle";
   const std::size_t slash = epubPath.rfind('/');
@@ -53,6 +60,13 @@ std::string BundleName(std::string_view epubPath) {
   AppendHex(bundle, PathChecksum(epubPath), 32);
   bundle += kBundleEnding;
   return bundle;
+}
+
+std::string BundlePathOf(std::string_view epubPath) {
+  std::string path(kBundleFolder);
+  path += '/';
+  path += BundleName(epubPath);
+  return path;
 }
 
 std::string PicturesPath(std::string_view folder, std::string_view epubPath) {

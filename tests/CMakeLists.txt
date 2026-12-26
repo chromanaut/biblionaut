@@ -365,6 +365,7 @@ bn_add_unit_test(reader_tests
     unit/reader/gray_rows_test.cpp
     unit/reader/import_ahead_chooser_test.cpp
     unit/reader/library_cover_test.cpp
+    unit/reader/library_covers_test.cpp
     unit/reader/library_index_test.cpp
     unit/reader/library_screen_test.cpp
     unit/reader/title_reader_test.cpp

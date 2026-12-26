@@ -1,5 +1,5 @@
 screen menu-books --device metalio4 --margin 8 --size 34
-image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 219, checksum d8954e13
+image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 228, checksum c20c9ab7
 text 20 35 98 sans bold 26 |Books
 text 413 35 460 sans regular 22 |Back
 area 411 39 460 41 ink 3
@@ -22,18 +22,27 @@ area 0 241 480 243 ink 1
 text 19 276 136 sans bold 22 |All books
 text 342 276 460 sans regular 22 |Recent ﬁrst
 area 0 300 480 302 ink 3
-text 22 338 152 sans regular 22 |Frankenstein
+area 20 314 60 316 ink 1
+area 20 314 22 374 ink 1
+area 20 314 60 374 own
+area 58 314 60 374 ink 1
+text 77 338 207 sans regular 22 |Frankenstein
 text 417 353 460 sans regular 22 |~8%
-text 18 368 128 sans italic 22 |An Author
+text 73 368 183 sans italic 22 |An Author
+area 20 372 60 374 ink 1
 area 0 386 480 388 ink 1
-text 20 424 217 sans regular 22 |Great Expectations
+area 20 400 60 402 ink 1
+area 20 400 22 460 ink 1
+area 58 400 60 460 ink 1
+text 75 424 272 sans regular 22 |Great Expectations
 text 378 439 460 sans regular 22 |Finished
-text 18 454 128 sans italic 22 |An Author
+text 73 454 183 sans italic 22 |An Author
+area 20 458 60 460 ink 1
 area 0 472 480 474 ink 1
-text 22 510 156 sans regular 22 |Middlemarch
-text 18 540 128 sans italic 22 |An Author
+text 77 510 211 sans regular 22 |Middlemarch
+text 73 540 183 sans italic 22 |An Author
 area 0 558 480 560 ink 1
-text 22 611 153 sans regular 22 |1. Moby-Dick
+text 77 611 208 sans regular 22 |1. Moby-Dick
 text 415 611 460 sans regular 22 |New
 area 0 644 480 646 ink 1
 area 0 728 480 730 ink 3

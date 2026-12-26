@@ -1,5 +1,5 @@
 screen menu-books --device x3 --margin 24 --size 34
-image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 259, checksum ee66cbbb
+image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 268, checksum 91149a7e
 text 24 41 112 sans bold 30 |Books
 area 0 64 528 67 ink 3
 text 25 100 127 sans bold 22 |Continue
@@ -24,18 +24,27 @@ area 0 251 528 253 ink 1
 text 23 286 140 sans bold 22 |All books
 text 386 286 504 sans regular 22 |Recent ﬁrst
 area 0 310 528 312 ink 3
-text 26 348 156 sans regular 22 |Frankenstein
+area 24 324 64 326 ink 1
+area 24 324 26 384 ink 1
+area 24 324 64 384 own
+area 62 324 64 384 ink 1
+text 81 348 211 sans regular 22 |Frankenstein
 text 461 363 504 sans regular 22 |~8%
-text 22 378 132 sans italic 22 |An Author
+text 77 378 187 sans italic 22 |An Author
+area 24 382 64 384 ink 1
 area 0 396 528 398 ink 1
-text 24 434 221 sans regular 22 |Great Expectations
+area 24 410 64 412 ink 1
+area 24 410 26 470 ink 1
+area 62 410 64 470 ink 1
+text 79 434 276 sans regular 22 |Great Expectations
 text 422 449 504 sans regular 22 |Finished
-text 22 464 132 sans italic 22 |An Author
+text 77 464 187 sans italic 22 |An Author
+area 24 468 64 470 ink 1
 area 0 482 528 484 ink 1
-text 26 520 160 sans regular 22 |Middlemarch
-text 22 550 132 sans italic 22 |An Author
+text 81 520 215 sans regular 22 |Middlemarch
+text 77 550 187 sans italic 22 |An Author
 area 0 568 528 570 ink 1
-text 26 621 157 sans regular 22 |1. Moby-Dick
+text 81 621 212 sans regular 22 |1. Moby-Dick
 text 459 621 504 sans regular 22 |New
 area 0 654 528 656 ink 1
 area 0 703 528 705 ink 3

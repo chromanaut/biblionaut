@@ -1,5 +1,5 @@
 screen menu-books --device a4 --margin 8 --size 34
-image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 209, checksum bd17c473
+image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 218, checksum 676e7296
 text 23 41 111 sans bold 30 |Books
 text 470 41 526 sans regular 26 |Back
 area 467 45 526 47 ink 3
@@ -22,16 +22,25 @@ area 0 280 552 282 ink 1
 text 22 320 165 sans bold 26 |All books
 text 391 320 529 sans regular 26 |Recent ﬁrst
 area 0 348 552 350 ink 3
-text 25 392 179 sans regular 26 |Frankenstein
+area 23 364 69 366 ink 1
+area 23 364 25 434 ink 1
+area 23 364 69 434 own
+area 67 364 69 434 ink 1
+text 88 392 242 sans regular 26 |Frankenstein
 text 479 409 529 sans regular 26 |~8%
-text 21 427 152 sans italic 26 |An Author
+text 84 427 215 sans italic 26 |An Author
+area 23 432 69 434 ink 1
 area 0 448 552 450 ink 1
-text 24 492 255 sans regular 26 |Great Expectations
+area 23 464 69 466 ink 1
+area 23 464 25 534 ink 1
+area 67 464 69 534 ink 1
+text 87 492 318 sans regular 26 |Great Expectations
 text 431 509 529 sans regular 26 |Finished
-text 21 527 152 sans italic 26 |An Author
+text 84 527 215 sans italic 26 |An Author
+area 23 532 69 534 ink 1
 area 0 548 552 550 ink 1
-text 26 592 184 sans regular 26 |Middlemarch
-text 21 627 152 sans italic 26 |An Author
+text 89 592 247 sans regular 26 |Middlemarch
+text 84 627 215 sans italic 26 |An Author
 area 0 648 552 650 ink 1
 area 0 685 552 687 ink 3
 text 244 738 310 sans regular 26 |1 of 9

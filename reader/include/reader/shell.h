@@ -90,8 +90,8 @@ class Shell final : public Screen {
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
   void EnterLibrary() noexcept;
-  // Gives the library what its row for the open book shows, from the bundle and
-  // the page on the panel.
+  // Gives the library the viewer's pictures for its covers, and what its row for
+  // the open book shows, from the bundle and the page on the panel.
   void TellLibraryOpenBook() noexcept;
   bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
   void ShowCardWarning() noexcept;

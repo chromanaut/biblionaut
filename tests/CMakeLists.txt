@@ -437,7 +437,7 @@ target_include_directories(tools_tests PRIVATE ${PROJECT_SOURCE_DIR}/tools)
 # In a build that has the font builder (BN_FONT_TOOL), the tests try it on a
 # real font: Courier Prime, which the build downloads for the tests and
 # nothing else. They also try a fallback that draws from two files, Courier
-# Prime and Noto Sans, one of the two Noto files that a build with tests
+# Prime and Noto Sans, one of the three Noto files that a build with tests
 # downloads (third_party/fonts).
 if(BN_FONT_TOOL)
   add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/courier-prime ${CMAKE_BINARY_DIR}/third_party/courier-prime)
@@ -450,6 +450,13 @@ if(BN_FONT_TOOL)
   target_link_libraries(tools_tests PRIVATE bn_font_tool freetype ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
   add_dependencies(tools_tests bn_font_files_tests bn-paragraph-sample)
+  # Exercise the real viewer with the runtime font tools only in this test.
+  bn_add_unit_test(font_reader_tests
+    SOURCES unit/tools/font_reader_test.cpp
+    LIBS bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
+  add_dependencies(font_reader_tests reader-plan)
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph
     COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_CURRENT_BINARY_DIR}/paragraph.bin")

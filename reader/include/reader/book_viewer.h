@@ -604,6 +604,13 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::uint16_t Margin() const noexcept { return choices_.pageMargin; }
   // The reading margin never moves the menus or narrows their controls.
   std::uint16_t MenuMargin() const noexcept { return defaultMargin_; }
+  // Install before the first page. The source outlives the viewer.
+  // The returned measure supplies the installed faces for comparison.
+  layout::FaceMeasure& UseParagraphSource(layout::ParagraphSource& source) noexcept {
+    finder_.UseParagraphSource(source);
+    return measure_;
+  }
+
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only

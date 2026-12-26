@@ -922,6 +922,10 @@ class SegmentReader {
   // After the item that is the block's end, the caller reads the next block's
   // head.
   [[nodiscard]] SegmentStatus NextItem(SegmentItem& item) noexcept;
+  // Peek at the following record without invalidating a text item.
+  // Sets ends only for an end that does not carry the block on. The
+  // caller must still read the end with NextItem to check the block.
+  [[nodiscard]] SegmentStatus PeekEnd(bool& ends) noexcept;
   // How many items of unknown kinds the segment reader has skipped since it
   // opened the segment.
   std::uint32_t UnknownItems() const noexcept { return unknownItems_; }

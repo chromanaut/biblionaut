@@ -253,6 +253,17 @@ class ChapterLineSink {
   ~ChapterLineSink() = default;  // Never destroyed through the interface.
 };
 
+// Optional measures for a complete, single-style paragraph. A null
+// result keeps the setting's usual measure for the entire paragraph.
+// The result must stay available until the next call or the pager stops.
+class ParagraphSource {
+ public:
+  virtual TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept = 0;
+
+ protected:
+  ~ParagraphSource() = default;
+};
+
 class ChapterPager final : private TextLineSink {
  public:
   // The byte that stands for a picture among a block's characters.
@@ -315,6 +326,7 @@ class ChapterPager final : private TextLineSink {
 
   ChapterPager(const ChapterPager&) = delete;
   ChapterPager& operator=(const ChapterPager&) = delete;
+  void UseParagraphSource(ParagraphSource* source) noexcept { source_ = source; }
   ~ChapterPager() = default;
 
   // Each of these begins a piece of work. The caller then calls Step(), and
@@ -404,6 +416,7 @@ class ChapterPager final : private TextLineSink {
     kHead,        // This block's head.
     kItems,       // Its items, one after another.
     kCapital,     // Passing a capital that is not dropped to the setter.
+    kParagraph,   // Checking for one complete text item before laying it out.
     kText,        // Passing the block's text to the setter.
     // Reading the size of a picture: one that is the block's drop cap, one
     // that its lines are as high as, or one among its words.
@@ -471,7 +484,7 @@ class ChapterPager final : private TextLineSink {
   void GiveInline(DeclaredPicture picture) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
-  bool BeginSetter() noexcept;
+  bool BeginSetter(TextMeasure* paragraph = nullptr) noexcept;
   // Called once the capital is known, as much of it as there is: requests
   // its measures from the setting, unless it has no characters and is no
   // picture, and begins laying out the block. Returns false if that failed.
@@ -602,6 +615,7 @@ class ChapterPager final : private TextLineSink {
 
   epub::SegmentReader& reader_;
   ParagraphSetter& setter_;
+  ParagraphSource* source_ = nullptr;
   TextMeasure& measure_;
   BlockSetting& setting_;
   std::span<ChapterLine> lines_;

@@ -318,7 +318,7 @@ The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinn
 Flashing the pack again clears the glyph store.
 Restarting preserves it, so the next tour can use the glyphs that the first one drew.
 The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+To return to the reader, clear `BN_READER_PLAN`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
 ### Comparing runs
 
@@ -348,6 +348,67 @@ Compare the same book, chapter, position and glyph count with the card's page an
 Compare the tour's request-to-refresh times separately from the panel's refresh duration.
 A page prepared ahead can need work long before the request.
 A run with `workspace 0` has fallen back to separate heap allocations and cannot measure drawing misses.
+
+### Measuring paragraphs in the viewer
+
+With the same trial pack on the X4, build the plan from the pinned Noto Serif Regular file and embed it in the application.
+The firmware checks the plan against the file in the fonts partition.
+Leave the fonts partition in place to preserve the glyph store.
+
+```sh
+cmake --build --preset host-release --target reader-plan
+tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 build
+```
+
+Select the default 30 px serif and resume the same saved page on three boots.
+Send `BN-IMAGE RESUME` for the installed image, `BN-REGION RESUME` to replace eligible pictures, then `BN-PARAGRAPH RESUME` to add runtime measurement.
+The last command reports `paragraph` and keeps the font mapped for the run.
+Compare the count and CRC in `glyph placements` for the same page across the three runs.
+They cover the ordered list of positions, sizes and picture references before substitution.
+The trial checks replacement glyphs against the image separately.
+Neither check covers the final panel strips.
+Without an embedded plan the firmware does not recognize this command.
+
+The [pager](chapter-pager.md#how-a-chapter-is-read) offers whole paragraphs with one text item, so a paragraph longer than about a kilobyte keeps the installed measure.
+The trial accepts upright Noto Serif at 30 px with ordinary spacing and capitals.
+It accepts a paragraph whose style has old-style figures only if the paragraph has no digits.
+It accepts printable ASCII, curly quotes, en and em dashes and the ellipsis.
+The worker opens the face once per eligible paragraph and borrows the idle picture workspace for its stack, FreeType and scratch buffers.
+If the viewer reserved its workspace but the decoder still holds it, the trial declines the paragraph.
+If the viewer had to start with separate heap allocations (`workspace 0`), the paragraph trial instead requests a temporary block of 108 KiB for one paragraph.
+This path can measure text on a page with cached pictures but cannot measure drawing misses.
+Both paths require at least 64 KiB for FreeType after reserving the worker stack, task and scratch buffers.
+It releases the workspace before the setter breaks lines.
+The measure keeps up to 2 KiB of tables for up to 64 glyphs including ligatures and the hyphen.
+If selection, memory or preparation falls short, the installed image supplies all measures for that paragraph.
+
+The trial checks each space, word piece, hyphen and line ending against the image and uses the image's values on disagreement.
+Placement still uses the installed glyph numbers and the drawing comparison works as in `BN-REGION`.
+The trace reports cumulative `paragraph totals` each time the viewer resolves a page's glyphs.
+`ready` and `skipped` count accepted and declined offers, and `measured` counts glyphs across accepted offers.
+`checks` counts measurement calls and `differ` counts calls that used the installed widths after a mismatch.
+Check that both `ready` and `checks` are positive before interpreting a zero difference count.
+`failed` counts worker errors, `us` sums worker time in microseconds, and `peak` and `stack` give the largest FreeType region use and stack use in bytes.
+Worker time excludes binding the plan, allocating the temporary block, comparing widths and refreshing the panel.
+The `paragraph memory` line reports available primary bytes at page resolution, the cumulative number of temporary blocks acquired and the number of offers excluded by style or text.
+It also reports the lowest free heap in bytes since boot.
+Separate the runs that use temporary blocks from runs that borrow the reader's workspace.
+
+### Comparing pages on the host
+
+Run `cmake --build --preset host --target font_reader_tests` and then `build/host/tests/font_reader_tests`.
+Two viewers read the same illustrated EPUB on separate simulated cards.
+One uses the installed image and the other measures paragraphs with the X4 plan and replaces printable ASCII pictures through a simulated flash glyph store.
+The host holds the font open and uses the viewer's workspace for paragraph preparation.
+The test compares line breaks, page boundaries and every pixel on the simulated panel.
+It also saves a place inside a paragraph, restarts the viewers and compares the restored page with the one shown before the restart.
+
+The test starts with an empty glyph store, repeats with the same store and then erases its only group and repeats again.
+The warm run must draw no new glyphs.
+The viewer must continue to show the same pages when it declines an accented paragraph or the picture decoder still holds the workspace.
+The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.
+This comparison does not exercise the X4 task stack, FreeType region or panel timing.
 
 ### Preparing glyphs before a restart
 

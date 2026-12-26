@@ -261,11 +261,25 @@ struct Card {
     block.style = head.style;
     block.before = head.charactersBefore;
     block.offset = head.offset;
+    std::string_view text;  // The text item before this call, still in the reader's page.
+    std::string kept;
     for (;;) {
       SegmentItem item;
-      const std::size_t mark = storage.reads.size();
+      bool ends = false;
+      std::size_t mark = storage.reads.size();
+      const SegmentStatus peeked = reader.PeekEnd(ends);
+      HoldReads(mark);
+      BN_FUZZ_CHECK(text == kept, "looking for the block's end changed the text item before it");
+      mark = storage.reads.size();
       status = reader.NextItem(item);
       HoldReads(mark);
+      const bool ended = status == SegmentStatus::kOk && item.kind == ItemKind::kEnd && !item.carriedOn;
+      BN_FUZZ_CHECK(peeked != SegmentStatus::kOk
+                        ? !ends && status != SegmentStatus::kOk && status != SegmentStatus::kMore
+                        : (ends ? ended || status == SegmentStatus::kDamaged : !ended),
+                    "looking for the block's end disagreed with reading it");
+      text = status == SegmentStatus::kOk && item.kind == ItemKind::kText ? item.text : std::string_view{};
+      kept = text;
       BN_FUZZ_CHECK(++calls <= mostCalls, "the items of a block do not end");
       if (status == SegmentStatus::kMore) {
         continue;

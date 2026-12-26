@@ -321,6 +321,7 @@ For each target, the list below names the code that reads its input, and then wh
 
   - opening and every query end in a status, in no more steps than the format allows, and no call requests more than a page of data from the file;
   - walking from block to block ends;
+  - looking for a block's end before each item agrees with the item that follows, and leaves the text before it unchanged;
   - no item, name or language exceeds its limit, and no block that is read to its end has more characters than a block may have;
   - a place that is found belongs to a block before the directory;
   - a page of characters that is read has as many rows as the directory records, in order of their numbers, each a valid row with a character in it.
@@ -488,6 +489,7 @@ For each target, the list below names the code that reads its input, and then wh
   Either the target writes a chapter from what the input describes and lays it out in pages, or it reads the input's own bytes as a segment and lays them out in pages.
   A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures and runs of small blocks.
   The target lays it out with as few records for a page's lines, entries for the page chooser and nodes for the line breaker as the input specifies.
+  It lends some of the paragraphs that the pager offers a second measure with the same widths, which must change no line and no page.
 
   The target compares the lines and pages of a chapter that it wrote with those of the second implementation that the pager's unit tests use (`tests/support/pager_reference.h`), which holds the whole chapter in memory.
   For a chapter that the target wrote:

@@ -84,6 +84,8 @@ struct Model {
   Hardware hardware;
   int awakeHolds = 0;
   unsigned loopWakes = 0;
+  bool busMade = false;
+  esp_lcd_panel_io_handle_t io = nullptr;  // The bus's one device, or none.
 };
 
 // Never destroyed: the drivers' tasks still wait for a turn as the program
@@ -213,6 +215,22 @@ void Interrupt(int pin) {
   if (handler != nullptr) {
     handler(context);
   }
+}
+void EndRows() {
+  esp_lcd_panel_io* const io = Get().io;
+  if (io == nullptr || io->held.size() == io->finished) {
+    return;
+  }
+  // Rows that are only slow end by themselves.
+  constexpr std::uint64_t kSlowestRowUs = 10'000'000;
+  WaitUs(kSlowestRowUs);
+  io->waiting.clear();
+  io->sending = false;
+  for (std::size_t row = io->finished; row < io->held.size(); ++row) {
+    esp_lcd_panel_io_event_data_t data;
+    (void)io->done(io, &data, io->context);
+  }
+  io->finished = io->held.size();
 }
 bool Driven(int pin) { return Get().driven.at(static_cast<std::size_t>(pin)); }
 bool IsOutput(int pin) { return Get().outputs.at(static_cast<std::size_t>(pin)); }
@@ -394,12 +412,16 @@ esp_err_t spi_device_polling_transmit(spi_device_handle_t /*device*/, spi_transa
 // The LCD unit's bus.
 
 esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t* /*config*/, esp_lcd_i80_bus_handle_t* bus) {
+  if (std::exchange(Get().busMade, true)) {
+    return ESP_FAIL;
+  }
   *bus = new esp_lcd_i80_bus;
   return ESP_OK;
 }
 
 esp_err_t esp_lcd_del_i80_bus(esp_lcd_i80_bus_handle_t bus) {
   delete bus;
+  Get().busMade = false;
   return ESP_OK;
 }
 
@@ -410,13 +432,14 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t /*bus*/, const esp_l
                              .depth = config->trans_queue_depth,
                              .waiting = {},
                              .held = {}};
+  Get().io = *io;
   return ESP_OK;
 }
 
 esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int /*command*/, const void* color,
                                     std::size_t bytes) {
   const auto& sent = Get().hardware.rowSent;
-  const int us = sent ? sent(bytes) : 15;
+  const int us = sent ? sent({static_cast<const std::uint8_t*>(color), bytes}) : 15;
   if (us == bn::test::idf::kRowRefused) {
     return ESP_ERR_INVALID_SIZE;
   }
@@ -434,6 +457,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io) {
     TakeRowBack(io);
   }
   delete io;
+  Get().io = nullptr;
   return ESP_OK;
 }
 

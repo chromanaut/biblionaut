@@ -43,9 +43,6 @@ constexpr std::uint64_t kRailsUpUs = 200'000;
 constexpr std::uint64_t kRailsDownUs = 400'000;
 constexpr std::uint32_t kPollUs = 1'000;
 
-// How many times a power-down tries to lower a line, kPollUs apart.
-constexpr int kLowerTries = 3;
-
 // A register's value as unsigned, for masking.
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 

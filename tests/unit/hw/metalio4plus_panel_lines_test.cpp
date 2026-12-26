@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "metalio4plus/panel_lines.h"
+#include "parts/tps65185.h"
 
 namespace {
 
@@ -11,6 +12,7 @@ using bn::hw::kTpsLines;
 using bn::hw::kTpsPowerUp;
 using bn::hw::kTpsVcomControl;
 using bn::hw::kTpsWakeUp;
+using bn::hw::Tps65185;
 namespace metalio4plus = bn::hw::metalio4plus;
 
 // A model of the expander's port 0 as the board lowers its lines. The next
@@ -54,7 +56,7 @@ TEST(Metalio4PlusPanelLines, PutsThePowerChipToSleepAtStartAfterItsRailsHaveHadT
 }
 
 TEST(Metalio4PlusPanelLines, LowersThemAtStartThroughRefusedChanges) {
-  constexpr unsigned kTries = metalio4plus::kLowerTries;
+  constexpr unsigned kTries = Tps65185::kLowerTries;
   ASSERT_GE(kTries, 2U) << "one lost change must not leave the voltages up";
   for (unsigned refusals = 1; refusals < 2 * kTries; ++refusals) {
     Port port;
@@ -68,7 +70,7 @@ TEST(Metalio4PlusPanelLines, LowersThemAtStartThroughRefusedChanges) {
 }
 
 TEST(Metalio4PlusPanelLines, LowersThemBeforeTheBoardSleepsThroughRefusedChanges) {
-  constexpr unsigned kTries = metalio4plus::kLowerTries;
+  constexpr unsigned kTries = Tps65185::kLowerTries;
   ASSERT_GE(kTries, 2U) << "one lost change must not leave the voltages up";
   for (unsigned refusals = 0; refusals <= kTries; ++refusals) {
     Port port;

@@ -3,10 +3,12 @@
 #include <array>
 #include <cstdint>
 
+#include "parts/tps65185.h"
 #include "t5/expander_start.h"
 
 namespace {
 
+using bn::hw::Tps65185;
 namespace t5 = bn::hw::t5;
 
 // The panel's outputs on port 1: every line but its three inputs.
@@ -62,7 +64,7 @@ TEST(T5ExpanderStart, LowersThePanelsLinesFirstAndThenDrivesThem) {
 }
 
 TEST(T5ExpanderStart, TakesTheVoltagesDownWhicheverWritesFail) {
-  constexpr unsigned kTries = t5::kExpanderTries;
+  constexpr unsigned kTries = Tps65185::kLowerTries;
   ASSERT_GE(kTries, 2U) << "one lost write must not leave the voltages up";
   for (const auto& found : {kJustPowered, kMidRefresh}) {
     for (unsigned from = 0; from < 6; ++from) {

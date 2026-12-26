@@ -43,7 +43,7 @@ It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the 
 
 When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.
 It lowers VCOM_CTRL and PWRUP and, if WAKEUP was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does.
-The second change also lowers the other two lines again, and the firmware tries each change up to five times (`hw/metalio4plus/panel_lines.h`).
+The second change also lowers the other two lines again, and the firmware tries each change up to five times, at most 10 ms apart (`hw/metalio4plus/panel_lines.h`).
 If the expander accepts none, the firmware logs it.
 It lowers the vibration motor's line (P03) with both changes, so either can stop the motor.
 It changes no other line of the expander.
@@ -341,6 +341,7 @@ tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-vcom" -DBN_METALIO
 The rails come up with VCOM floating, frames that drive no pixel scan the panel for 45 seconds, and the TPS65185 measures the floating line at a tenth of a second and every second after that.
 Each conversion must finish within its second, including the last one.
 If a reading is missing, or the bus stops, the firmware ends the measurement, lowers the rails and reports failure.
+If a row is still on the bus after that, no refresh brings the rails up until the row has gone out ([The T5's panel](t5.md#the-panel)).
 The firmware logs each reading, and at the end of a complete run either the value at which VCOM settled or that it did not settle.
 It counts as settled if the last three readings are within 10 mV of each other and between 500 and 3,000 mV.
 On the T5 the line takes about 22 s to settle; how long it takes on this board has not been measured.

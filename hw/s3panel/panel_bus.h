@@ -36,8 +36,9 @@
 //
 // Start() claims the pins and Stop() releases them as inputs with no pull:
 // the lines are driven only while a refresh needs them
-// (s3panel/panel_controller.h). Only one task at a time may use the bus. The
-// bus's interrupt reports the end of each row's shifting.
+// (s3panel/panel_controller.h). Only one task at a time may use the LCD unit,
+// through whichever S3PanelBus. The bus's interrupt reports the end of each
+// row's shifting.
 //
 // ESP-IDF's driver of the bus waits without a limit for a row that it has
 // accepted, both when it is given a row while two others are outstanding and
@@ -46,7 +47,8 @@
 // the driver would wait. WaitShifted() waits instead, for a limited time and
 // with no row driven; ShiftRow() refuses a row that the driver has no room
 // for; and Stop() lets the lines go and keeps the bus, which Reclaim() frees
-// if its rows do finish.
+// if its rows do finish. Each of these chips has one LCD unit, which serves
+// one bus at a time, so until then no other S3PanelBus can start either.
 
 namespace bn::hw {
 
@@ -136,16 +138,17 @@ class S3PanelBus final : public PanelLines {
   static constexpr std::uint32_t kMostLateShifts = 8;
 
   // Claims the pins and sets up the bus at `clockHz`, with its interrupt on
-  // `core`. Fails while an earlier Stop() has left a row outstanding.
+  // `core`. Fails while Reclaim() does.
   [[nodiscard]] bool Start(std::uint32_t clockHz, InterruptCore core) noexcept;
   // Lets the lines go and frees the bus. If a row is still outstanding after
   // about 2 ms, it lets the lines go and keeps the bus.
   void Stop() noexcept;
-  // Frees a bus that Stop() had to keep, if its rows have finished since.
-  // Returns false if they have not: the bus can then send nothing until the
-  // processor restarts. Returns true at once if there is no such bus. This
-  // object must outlive a bus that it keeps, whose interrupt may still come.
-  [[nodiscard]] bool Reclaim() noexcept;
+  // Frees the bus that a Stop() had to keep, whichever S3PanelBus it was, if
+  // its rows have finished since. Returns false if they have not: no
+  // S3PanelBus can then send anything, until the rows finish or the processor
+  // restarts. Returns true at once if there is no such bus. An S3PanelBus must
+  // outlive a bus that it keeps, whose interrupt may still come.
+  [[nodiscard]] static bool Reclaim() noexcept;
 
   // The number of rows since Start() that took longer than they should to
   // shift in, which would mean that the bus is not keeping up, or not
@@ -189,7 +192,6 @@ class S3PanelBus final : public PanelLines {
   std::atomic<std::uint32_t> shifted_{0};
   std::uint32_t lateShifts_ = 0;
   std::uint32_t refusedShifts_ = 0;
-  bool kept_ = false;  // Stop() could not free the bus.
   // The clock when the last row began and when the bus reported it in, the
   // latter written by the bus's interrupt: the low 32 bits of microseconds.
   std::uint32_t shiftBeganUs_ = 0;

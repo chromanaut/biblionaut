@@ -45,6 +45,16 @@ class Tps65185 {
   static constexpr unsigned kPowerUp = 0x02U;
   static constexpr unsigned kVcomControl = 0x04U;
 
+  // How many times the firmware tries each change that lowers these lines:
+  // here, as a board starts (t5/expander_start.h, metalio4plus/panel_lines.h)
+  // and before it sleeps. The expander shares its bus with other parts, and one
+  // lost transfer must not leave the voltages up. Between two tries it waits
+  // 1 ms, or, where the Metalio E-Ink 4 Plus starts or sleeps, until the next
+  // tick, up to 10 ms. A try itself takes up to 20 ms if the bus does not
+  // answer (kBoardI2cTimeoutMs, esp32/bring_up.h). The number was chosen, not
+  // measured.
+  static constexpr int kLowerTries = 5;
+
   class Port {
    public:
     // Drives the three lines: those in `lines` high, the others low. If the

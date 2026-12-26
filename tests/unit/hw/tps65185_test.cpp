@@ -167,10 +167,12 @@ TEST(Tps65185, TriesAgainToLowerALineThatTheExpanderRefused) {
   Report report;
   ASSERT_TRUE(power.Up(report));
   chip.steps.clear();
-  chip.refusals = 2;
+  static_assert(Tps65185::kLowerTries >= 2, "one lost change must not leave the voltages up");
+  chip.refusals = Tps65185::kLowerTries - 1;
   EXPECT_TRUE(power.Down(report));
-  EXPECT_EQ(chip.steps, (Steps{"lines WAKEUP PWRUP", "lines WAKEUP PWRUP", "lines WAKEUP PWRUP", "lines WAKEUP",
-                               "read 0F", "lines low"}));
+  Steps expected(Tps65185::kLowerTries, "lines WAKEUP PWRUP");
+  expected.insert(expected.end(), {"lines WAKEUP", "read 0F", "lines low"});
+  EXPECT_EQ(chip.steps, expected);
   EXPECT_EQ(chip.held, 0U);
 }
 

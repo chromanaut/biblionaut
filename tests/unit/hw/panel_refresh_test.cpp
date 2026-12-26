@@ -1,8 +1,10 @@
 #include <driver/gpio.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -10,6 +12,7 @@
 #include "hw/drive_codes.h"
 #include "hw/trace_ids.h"
 #include "idf_model.h"
+#include "s3panel/drive_panel.h"
 #include "s3panel/panel_bus.h"
 #include "s3panel/panel_controller.h"
 #include "s3panel/panel_supply.h"
@@ -17,7 +20,8 @@
 
 // The refresh task of the panels with no controller, compiled as the firmware
 // compiles it (idf_model.h), over a supply whose power can fail to go down
-// and a bus that can lose rows.
+// and a bus that can lose rows. And the sequence by itself that the task shares
+// with the other code that drives these panels (s3panel/drive_panel.h).
 
 namespace bn::hw {
 namespace {
@@ -48,8 +52,15 @@ class FakeSupply final : public PanelSupply {
     high = true;
     return comesUp;
   }
-  [[nodiscard]] bool Drive() noexcept override { return true; }
+  [[nodiscard]] bool Drive() noexcept override {
+    on = true;
+    NoteFloatingLines();
+    return drives;
+  }
   void StopDriving() noexcept override {
+    NoteFloatingLines();
+    on = false;
+    ++stops;
     stoppedAtUs = idf::NowUs();
     rowDriven = idf::Driven(kPins.gateClock);
   }
@@ -65,11 +76,19 @@ class FakeSupply final : public PanelSupply {
     return true;
   }
 
+  void NoteFloatingLines() noexcept { floated = floated || (on && !idf::IsOutput(kPins.gateClock)); }
+
   bool comesUp = true;
+  bool drives = true;
   unsigned stuck = 0;  // How many more calls of Down() fail.
   unsigned ups = 0;
+  unsigned stops = 0;
   unsigned downs = 0;
   bool high = false;
+  // Whether the panel's drivers are on, and whether they ever were while the
+  // processor did not drive the lines that they read.
+  bool on = false;
+  bool floated = false;
   // When the panel's drivers were last switched off, and whether a row was
   // driven then; and when the power last went down, and whether the
   // processor still drove the panel's lines.
@@ -84,7 +103,8 @@ class PanelRefresh : public ::testing::Test {
  protected:
   void SetUp() override {
     idf::Hw() = {};
-    idf::Hw().rowSent = [this](std::size_t /*bytes*/) {
+    idf::Hw().rowSent = [this](std::span<const std::uint8_t> codes) {
+      drovePixels = drovePixels || std::ranges::any_of(codes, [](std::uint8_t four) { return four != 0; });
       const std::size_t row = rowsSent++;
       if (row == oddRow) {
         oddRowAtUs = idf::NowUs();
@@ -96,12 +116,17 @@ class PanelRefresh : public ::testing::Test {
       return row >= lateFrom && row < lateFrom + lateRows ? 1'500 : 15;
     };
   }
-  void TearDown() override { idf::Hw() = {}; }
+  void TearDown() override {
+    idf::EndRows();
+    EXPECT_TRUE(S3PanelBus::Reclaim());
+    idf::Hw() = {};
+  }
 
  public:
   // One refresh, until the controller hands it back.
   void Refresh(core::RefreshMode mode = core::RefreshMode::kFast) {
     rowsSent = 0;
+    drovePixels = false;
     ASSERT_TRUE(panel.StartRefresh(mode));
     const std::uint64_t asked = idf::NowUs();
     while (panel.Busy()) {
@@ -121,6 +146,7 @@ class PanelRefresh : public ::testing::Test {
 
   static constexpr std::size_t kNone = SIZE_MAX;
   std::size_t rowsSent = 0;
+  bool drovePixels = false;  // Whether any row had a code that moves a pixel.
   std::size_t lateFrom = kNone / 2;
   std::size_t lateRows = 0;
   std::size_t refusedFrom = kNone;
@@ -148,6 +174,23 @@ TEST_F(PanelRefresh, TakesThePowerDownAfterEachRefreshAndLetsTheChipSleep) {
   EXPECT_FALSE(supply.high);
   EXPECT_EQ(idf::AwakeHolds(), heldBefore);
   EXPECT_TRUE(test::ArgsOf(trace, kInstantPanelPowerStuck).empty());
+}
+
+TEST_F(PanelRefresh, DrivesWhatAFailedRefreshLeftOut) {
+  ASSERT_TRUE(panel.Start());
+  Refresh();
+  EXPECT_FALSE(drovePixels) << "nothing had changed";
+  std::ranges::fill(panel.NextImage(), std::uint8_t{0});
+  supply.comesUp = false;
+  Refresh();
+  EXPECT_FALSE(panel.LastSent());
+  // The controller still takes the panel to show the image before.
+  supply.comesUp = true;
+  Refresh();
+  EXPECT_TRUE(panel.LastSent());
+  EXPECT_TRUE(drovePixels);
+  Refresh();
+  EXPECT_FALSE(drovePixels) << "the panel shows the new image";
 }
 
 TEST_F(PanelRefresh, TriesEverySecondToTakeDownPowerThatStaysUp) {
@@ -289,6 +332,8 @@ TEST_F(PanelRefresh, TakesThePowerDownSoonAfterTheBusStops) {
     EXPECT_FALSE(supply.high) << row;
     EXPECT_LE(rowsSent, row + 2) << row;
     EXPECT_EQ(test::ArgsOf(trace, kInstantPanelRowsLost), std::vector<std::uint32_t>{9}) << row;
+    // Frees the LCD unit for the next controller.
+    idf::EndRows();
   }
 }
 
@@ -344,9 +389,104 @@ TEST_F(PanelRefresh, SendsTheRestOfARefreshThatOneRowHeldUp) {
   EXPECT_LT(rowsSent, whole);
 }
 
+// The sequence by itself, with a bus of its own.
+class DrivesPanel : public ::testing::Test {
+ protected:
+  void TearDown() override {
+    idf::EndRows();
+    EXPECT_TRUE(S3PanelBus::Reclaim());
+    idf::Hw() = {};
+  }
+
+ public:
+  PanelDrive Drive(S3PanelBus& bus, bool framesSent = true) {
+    return DrivePanel(
+        supply, bus, kShape.clockHz, S3PanelBus::InterruptCore::kThis, [this] { return supply.Up(); },
+        [this, &bus, framesSent] {
+          ++frames;
+          bus.ShiftRow(row);
+          return framesSent;
+        });
+  }
+
+  // Static, because a bus may keep a row that never finishes
+  // (S3PanelBus::Reclaim()).
+  static S3PanelBus& First() {
+    static S3PanelBus bus(kPins, kShape);
+    return bus;
+  }
+  static S3PanelBus& Second() {
+    static S3PanelBus bus(kPins, kShape);
+    return bus;
+  }
+
+  FakeSupply supply;
+  unsigned frames = 0;
+  const std::vector<std::uint8_t> row = std::vector<std::uint8_t>(kShape.SentBytes());
+};
+
+TEST_F(DrivesPanel, LetsThePanelGoWhicheverStepFails) {
+  EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+  EXPECT_EQ(supply.stops, 1U);
+  EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
+  // The voltages are the caller's to take down.
+  EXPECT_EQ(supply.downs, 0U);
+
+  EXPECT_EQ(Drive(First(), false), PanelDrive::kFailed);
+  EXPECT_EQ(supply.stops, 2U);
+  EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
+
+  supply.drives = false;
+  EXPECT_EQ(Drive(First()), PanelDrive::kFailed);
+  EXPECT_EQ(supply.stops, 3U);
+  EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
+  EXPECT_EQ(frames, 2U);
+
+  supply.comesUp = false;
+  EXPECT_EQ(Drive(First()), PanelDrive::kNotUp);
+  EXPECT_EQ(supply.stops, 3U);
+  EXPECT_EQ(frames, 2U);
+  EXPECT_FALSE(supply.floated);
+}
+
+TEST_F(DrivesPanel, BringsNoVoltageUpWhileAnotherBusHoldsARow) {
+  idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) { return 5'000'000; };
+  EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+  EXPECT_EQ(supply.ups, 1U);
+  for (S3PanelBus* bus : {&First(), &Second()}) {
+    EXPECT_EQ(Drive(*bus), PanelDrive::kBusHeld);
+    EXPECT_FALSE(bus->Start(kShape.clockHz, S3PanelBus::InterruptCore::kThis));
+  }
+  EXPECT_EQ(supply.ups, 1U);
+  EXPECT_EQ(supply.stops, 1U);
+  EXPECT_EQ(frames, 1U);
+
+  // The row goes out, and either may use the LCD unit again.
+  idf::Hw() = {};
+  idf::WaitUs(6'000'000);
+  EXPECT_EQ(Drive(Second()), PanelDrive::kSent);
+  EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+  EXPECT_EQ(supply.ups, 3U);
+}
+
+TEST_F(DrivesPanel, TakesTheVoltagesDownHoweverOftenThatFails) {
+  EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+  supply.stuck = 3;
+  unsigned warnings = 0;
+  const std::uint64_t began = idf::NowUs();
+  TakePanelDown(supply, [&warnings] { ++warnings; });
+  EXPECT_FALSE(supply.high);
+  EXPECT_EQ(warnings, 3U);
+  EXPECT_EQ(supply.downs, 4U);
+  EXPECT_LE(idf::NowUs() - began, 1'500'000U);
+
+  TakePanelDown(supply, [&warnings] { ++warnings; });
+  EXPECT_EQ(warnings, 3U);
+}
+
 TEST(S3PanelBus, RefusesARowThatItsDriverWouldWaitToTake) {
   idf::Hw() = {};
-  idf::Hw().rowSent = [](std::size_t /*bytes*/) { return idf::kRowNeverOut; };
+  idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) { return idf::kRowNeverOut; };
   // Static, because it keeps a bus that never finishes (S3PanelBus::Reclaim()).
   static S3PanelBus bus(kPins, kShape);
   ASSERT_TRUE(bus.Start(kShape.clockHz, S3PanelBus::InterruptCore::kThis));
@@ -359,9 +499,11 @@ TEST(S3PanelBus, RefusesARowThatItsDriverWouldWaitToTake) {
   EXPECT_EQ(bus.RefusedShifts(), 1U);
   EXPECT_FALSE(bus.WaitShifted());
   bus.Stop();
-  EXPECT_FALSE(bus.Reclaim());
+  EXPECT_FALSE(S3PanelBus::Reclaim());
   EXPECT_FALSE(bus.Start(kShape.clockHz, S3PanelBus::InterruptCore::kThis));
   EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
+  idf::EndRows();
+  EXPECT_TRUE(S3PanelBus::Reclaim());
   idf::Hw() = {};
 }
 

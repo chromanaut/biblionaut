@@ -2,6 +2,7 @@
 #include <driver/i2c_master.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,8 +20,10 @@
 #include "metalio4plus/panel_lines.h"
 #include "papers3/board.h"
 #include "papers3/panel.h"
+#include "s3panel/panel_bus.h"
 #include "s3panel/panel_controller.h"
 #include "t5/board.h"
+#include "t5/first_light.h"
 #include "t5/panel_controller.h"
 #include "tps65185_model.h"
 
@@ -29,7 +32,8 @@
 // model of the TPS65185 that the first two have. The tests record each write
 // to the chip and each change of its lines and the panel's OE (XOE) and MODE,
 // or of the PaperS3's two power pins, in order. They also stop the bus in the
-// middle of a refresh.
+// middle of a refresh, of the Metalio's measurement of VCOM and of the T5's
+// first light.
 
 namespace bn::hw {
 namespace {
@@ -53,6 +57,9 @@ std::uint64_t driversOffAtUs = 0;
 // What the Metalio's keys read next: 0 for a line whose key is down. Each
 // press is read once.
 std::uint8_t keys = 0xFF;
+// Whether the T5's user key is down. It goes down and up again at each read,
+// so first light finds a press whenever it waits for one.
+bool t5KeyDown = false;
 
 void Note(const std::string& step) {
   if (step == "OE low" || step == "XOE low" || step == "boost low") {
@@ -121,7 +128,7 @@ class PanelPowerOrder : public ::testing::Test {
     rows = 0;
     refusals = 0;
     idf::Hw() = {};
-    idf::Hw().rowSent = [](std::size_t /*bytes*/) {
+    idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) {
       ++rows;
       return 15;
     };
@@ -146,6 +153,8 @@ class PanelPowerOrder : public ::testing::Test {
     };
   }
   void TearDown() override {
+    idf::EndRows();
+    EXPECT_TRUE(S3PanelBus::Reclaim());
     idf::Hw() = {};
     board = Board::kNone;
     chip = nullptr;
@@ -154,7 +163,7 @@ class PanelPowerOrder : public ::testing::Test {
  public:
   // The bus stops at the `row`th row from now, which is out only after 5 s.
   static void StopTheBusAt(std::size_t row, std::uint64_t& stoppedAtUs) {
-    idf::Hw().rowSent = [row, sent = std::size_t{0}, &stoppedAtUs](std::size_t /*bytes*/) mutable {
+    idf::Hw().rowSent = [row, sent = std::size_t{0}, &stoppedAtUs](std::span<const std::uint8_t> /*row*/) mutable {
       ++rows;
       if (sent++ != row) {
         return 15;
@@ -164,7 +173,7 @@ class PanelPowerOrder : public ::testing::Test {
     };
   }
   static void LetTheBusGoOn() {
-    idf::Hw().rowSent = [](std::size_t /*bytes*/) {
+    idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) {
       ++rows;
       return 15;
     };
@@ -285,12 +294,61 @@ TEST_F(PanelPowerOrder, EndsTheMeasurementOfVcomSoonAfterTheBusStops) {
   EXPECT_EQ(metalioPort, 0U);
 }
 
+TEST_F(PanelPowerOrder, BringsNoVoltageUpForARefreshWhileTheMeasurementOfVcomHoldsTheBus) {
+  board = Board::kMetalio4Plus;
+  S3PanelController& panel = Metalio4PlusPanel();
+  const Steps whole = Refresh(panel);
+  keys = static_cast<std::uint8_t>(0xFFU & ~unsigned{kKeyVolumeUp});
+  std::uint64_t stoppedAtUs = 0;
+  StopTheBusAt(1'000, stoppedAtUs);
+  MeasureMetalio4PlusVcom();
+  ASSERT_GT(stoppedAtUs, 0U);
+
+  // The refresh has a bus of its own, but the chip has only one LCD unit.
+  ASSERT_TRUE(panel.Start());
+  model.steps.clear();
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast));
+  while (panel.Busy()) {
+    idf::WaitUs(10'000);
+  }
+  EXPECT_FALSE(panel.LastSent());
+  EXPECT_EQ(model.steps, Steps{});
+
+  LetTheBusGoOn();
+  EXPECT_EQ(Refresh(panel), whole);
+}
+
+TEST_F(PanelPowerOrder, EndsFirstLightWithoutVoltagesOnceTheMeasurementOfVcomHoldsTheBus) {
+  board = Board::kT5;
+  std::uint64_t stoppedAtUs = 0;
+  StopTheBusAt(1'000, stoppedAtUs);
+  RunT5FirstLight();
+  EXPECT_GT(stoppedAtUs, 0U);
+  EXPECT_LE(driversOffAtUs - stoppedAtUs, 9'600U);
+  // The voltages alone, and then the measurement: the step after them brings
+  // no voltage up, and first light ends.
+  EXPECT_EQ(std::ranges::count(model.steps, "write 01 3F"), 2);
+  EXPECT_EQ(std::ranges::count(model.steps, "OE high"), 1);
+  EXPECT_FALSE(model.RailsUp());
+  EXPECT_EQ(t5Outputs, 0U);
+}
+
+TEST_F(PanelPowerOrder, EndsFirstLightWhenTheVoltagesDoNotComeUp) {
+  board = Board::kT5;
+  model.railsFail = true;
+  RunT5FirstLight();
+  // The first step alone: the measurement does not try them again.
+  EXPECT_EQ(std::ranges::count(model.steps, "write 01 3F"), 1);
+  EXPECT_FALSE(model.RailsUp());
+  EXPECT_EQ(t5Outputs, 0U);
+}
+
 TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirChanges) {
   board = Board::kT5;
   ASSERT_TRUE(T5Panel().Start());
   // The expander loses the two changes after the frames, which lower MODE and
   // OE, and accepts the next.
-  idf::Hw().rowSent = [](std::size_t /*bytes*/) {
+  idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) {
     refusals = 2;
     return 15;
   };
@@ -350,6 +408,13 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept {
   return chip->SetLines(((outputs & kT5Wakeup) != 0 ? test::Tps65185Model::kWakeUp : 0U) |
                         ((outputs & kT5PowerUp) != 0 ? test::Tps65185Model::kPowerUp : 0U) |
                         ((outputs & kT5VcomControl) != 0 ? test::Tps65185Model::kVcomControl : 0U));
+}
+
+bool ReadT5Keys(std::uint8_t& port1) noexcept {
+  constexpr unsigned kUserKey = 0x04U;
+  t5KeyDown = !t5KeyDown;
+  port1 = static_cast<std::uint8_t>(t5KeyDown ? 0xFFU & ~kUserKey : 0xFFU);
+  return true;
 }
 
 bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {

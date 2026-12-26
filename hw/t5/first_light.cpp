@@ -16,6 +16,7 @@
 
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
+#include "s3panel/drive_panel.h"
 #include "t5/board.h"
 #include "t5/panel_bus.h"
 #include "t5/panel_power.h"
@@ -64,9 +65,6 @@ constexpr DriveTable kDriveToWhiteOnly{Drive::kNone, Drive::kWhite, Drive::kNone
 // The test picture's frames: three came close to solid black, five reached
 // it.
 constexpr int kPictureFrames = 4;
-
-// How long first light waits before it tries a failed power-down again.
-constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(500);
 
 constexpr gpio_num_t kPinBoot = GPIO_NUM_0;
 constexpr std::uint8_t kKeyBit = 0x04;
@@ -263,11 +261,13 @@ class FirstLight {
     if (!Step(1, "the voltages alone: up for two seconds, then down, with the panel's drivers not enabled")) {
       return true;
     }
-    if (!Up()) {
+    const bool up = SayUp(power_.Up());
+    if (up) {
+      vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+    if (!DownAfter(up)) {
       return false;
     }
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    Down();
 
     if (!Step(2,
               "the power chip measures VCOM: the rails come up with VCOM floating, frames that drive no pixel scan "
@@ -399,21 +399,18 @@ class FirstLight {
     return cost;
   }
 
-  // Step 2: VCOM floats while frames that drive nothing continue, and the
-  // power chip measures it repeatedly; the code logs each reading. If the
-  // last readings agree and lie in the range of a panel's VCOM, it offers
-  // the result for the later steps. Returns false only if the voltages
-  // could not be brought up.
-  bool ChooseVcom() noexcept {
-    PanelPowerReport report;
-    const bool up = power_.UpToMeasureVcom(report);
-    if (!SayUp(up, report)) {
-      UntilDown(report);
-      return false;
-    }
-    bool sent = bus_.Start(kClockHz, InterruptCore::kOther) && power_.SetOutputEnable(true) && power_.SetMode(true);
-    std::array<std::uint16_t, kVcomReadings> readings{};
+  // The readings of the floating VCOM.
+  struct Readings {
+    std::array<std::uint16_t, kVcomReadings> mv{};
     std::size_t got = 0;
+  };
+
+  // Sends frames that drive nothing for kFloatUs, while VCOM floats and the
+  // power chip measures it repeatedly, and logs each reading. Returns false
+  // if a frame failed or the chip did not answer.
+  bool FloatAndRead(Readings& readings) noexcept {
+    bool sent = true;
+    std::size_t& got = readings.got;
     bool measuring = false;
     const std::uint64_t began = Now();
     while (sent && Now() - began < kFloatUs) {
@@ -430,16 +427,28 @@ class FirstLight {
         if (done) {
           esp_rom_printf("first light: VCOM after %u ms floating: -%u mV\n", static_cast<unsigned>(floated / 1000),
                          static_cast<unsigned>(mv));
-          readings[got] = mv;
+          readings.mv[got] = mv;
           ++got;
           measuring = false;
         }
       }
     }
-    (void)power_.SetMode(false);
-    (void)power_.SetOutputEnable(false);
-    bus_.Stop();
-    Down();
+    return sent;
+  }
+
+  // Step 2: the power chip measures VCOM. If the last readings agree and lie
+  // in the range of a panel's VCOM, it offers the result for the later steps.
+  // Returns false only if the voltages did not come up.
+  bool ChooseVcom() noexcept {
+    Readings readings;
+    const PanelDrive drive = DrivePanel(
+        power_, bus_, kClockHz, InterruptCore::kOther, [this] { return SayUp(power_.UpToMeasureVcom()); },
+        [this, &readings] { return FloatAndRead(readings); });
+    if (!DownAfter(CameUp(drive))) {
+      return false;
+    }
+    const bool sent = drive == PanelDrive::kSent;
+    const std::size_t got = readings.got;
     if (!sent || got < kSettledReadings) {
       esp_rom_printf("first light: VCOM %s, %u readings; the later steps keep -%u mV, with no choice to make\n",
                      sent ? "measured too few times" : "measurement FAILED", static_cast<unsigned>(got),
@@ -447,8 +456,8 @@ class FirstLight {
       return true;
     }
     std::array<std::uint16_t, kSettledReadings> last{};
-    std::copy(readings.begin() + static_cast<std::ptrdiff_t>(got - kSettledReadings),
-              readings.begin() + static_cast<std::ptrdiff_t>(got), last.begin());
+    std::copy_n(readings.mv.begin() + static_cast<std::ptrdiff_t>(got - kSettledReadings), kSettledReadings,
+                last.begin());
     std::sort(last.begin(), last.end());
     const std::uint16_t middle = last[kSettledReadings / 2];
     if (last.back() - last.front() > kVcomSettledMv || middle < kVcomLeastMv || middle > kVcomMostMv) {
@@ -467,7 +476,9 @@ class FirstLight {
     return true;
   }
 
-  bool SayUp(bool up, const PanelPowerReport& report) noexcept {
+  // Logs what a power-up did, and returns `up`.
+  bool SayUp(bool up) noexcept {
+    const PanelPowerReport& report = power_.Report();
     esp_rom_printf(
         "first light: voltages %s: chip 0x%02X, VCOM -%u mV read back, %d C%s, rails good 0x%02X after "
         "%u us%s%s\n",
@@ -480,52 +491,45 @@ class FirstLight {
     return up;
   }
 
-  bool Up() noexcept {
-    PanelPowerReport report;
-    const bool up = power_.Up(report);
-    if (!SayUp(up, report)) {
-      UntilDown(report);
-      return false;
+  // Whether the voltages came up. Logs it if the bus kept them down.
+  static bool CameUp(PanelDrive drive) noexcept {
+    if (drive == PanelDrive::kBusHeld) {
+      esp_rom_printf("first light: the bus still holds a row that never went out, so no voltage came up\n");
     }
-    return true;
+    return drive == PanelDrive::kFailed || drive == PanelDrive::kSent;
   }
 
-  void Down() noexcept {
-    PanelPowerReport report;
-    UntilDown(report);
+  // Takes the voltages down, also after a power-up that failed, and returns
+  // whether they had come up (`cameUp`). It does not continue while the
+  // expander accepts no change that does so: the next step waits for a press,
+  // for as long as that takes.
+  bool DownAfter(bool cameUp) noexcept {
+    TakePanelDown(power_, [] {
+      esp_rom_printf("first light: the panel's voltages may still be UP: cut the power if this line repeats\n");
+    });
+    if (!cameUp) {
+      return false;
+    }
+    const PanelPowerReport& report = power_.Report();
     esp_rom_printf("first light: voltages %s after %u us (rails 0x%02X); the chip is asleep\n",
                    report.railsSeenDown ? "down" : "NOT seen down", static_cast<unsigned>(report.railsDownUs),
                    report.powerGood);
+    return true;
   }
 
-  // Takes the voltages down, and does not continue while the expander
-  // accepts no change that does so: the next step waits for a press, for as
-  // long as that takes.
-  void UntilDown(PanelPowerReport& report) noexcept {
-    while (!power_.Down(report)) {
-      esp_rom_printf("first light: the panel's voltages may still be UP: cut the power if this line repeats\n");
-      vTaskDelay(kDownAgainTicks);
-    }
-  }
-
-  // Brings the voltages up, drives the lines, then enables the panel's
-  // drivers and sets MODE high around `frames`. Afterward it switches all of
-  // this off in the opposite order, whatever `frames` returned.
+  // Drives the panel with `frames` (s3panel/drive_panel.h), and logs what
+  // came of it. Returns whether every frame was sent.
   template <typename Frames>
   bool Refresh(Frames frames, InterruptCore core) noexcept {
-    if (!Up()) {
-      return false;
-    }
-    bool sent = bus_.Start(kClockHz, core) && power_.SetOutputEnable(true) && power_.SetMode(true);
     bus_.Measure(kTiming.rowUs, kDriveSlackUs);
     framesSent_ = 0;
     lateRows_ = 0;
     clockedUs_ = 0;
-    sent = sent && frames();
-    (void)power_.SetMode(false);
-    (void)power_.SetOutputEnable(false);
-    bus_.Stop();
-    Down();
+    const PanelDrive drive = DrivePanel(power_, bus_, kClockHz, core, [this] { return SayUp(power_.Up()); }, frames);
+    if (!DownAfter(CameUp(drive))) {
+      return false;
+    }
+    const bool sent = drive == PanelDrive::kSent;
     SayFrames(sent, core);
     return sent;
   }

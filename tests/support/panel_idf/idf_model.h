@@ -32,11 +32,13 @@ struct Hardware {
   // The registers of the one part on the I2C bus.
   std::function<bool(std::uint8_t reg, std::uint8_t value)> i2cWrite;
   std::function<bool(std::uint8_t reg, std::uint8_t& value)> i2cRead;
-  // A row on the bus of a panel with no controller. Returns how many
+  // A row's codes on the bus of a panel with no controller. Returns how many
   // microseconds the row takes to go out, once the rows before it have, or
   // one of the three values below. The bus holds two rows; given a third, or
-  // freed, it waits for as long as they take, as ESP-IDF's does.
-  std::function<int(std::size_t bytes)> rowSent;
+  // freed, it waits for as long as they take, as ESP-IDF's does. There is one
+  // bus at a time, because these chips have one LCD unit: while a bus exists,
+  // making another fails.
+  std::function<int(std::span<const std::uint8_t> row)> rowSent;
 };
 inline constexpr int kRowRefused = -1;      // The bus does not accept it.
 inline constexpr int kRowNeverOut = -2;     // It never goes out, nor does any after it.
@@ -50,6 +52,10 @@ void WaitUs(std::uint64_t us);
 void After(std::uint64_t us, std::function<void()> event);
 // Calls the handler that a driver gave `pin`.
 void Interrupt(int pin);
+// Ends every row that is still on the bus, also one that never goes out or is
+// never reported. A test whose bus has such a row calls this at its end, so
+// that the driver can free the bus for the next test.
+void EndRows();
 // The level that the processor last drove `pin` to, and whether it drives it.
 bool Driven(int pin);
 bool IsOutput(int pin);

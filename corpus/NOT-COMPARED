@@ -1,0 +1,15 @@
+# What tools/check-books.py finds in these books and not in their chapters,
+# and what it does not compare. A count that has no line is 0, and a book
+# whose counts differ from these fails the script (docs/real-books.md).
+
+# Cells that hold nothing.
+13  cells-not-written  gutenberg/pg2701-images-3.epub
+93  cells-not-written  standard-ebooks/adam-smith_the-wealth-of-nations.epub
+70  cells-not-written  standard-ebooks/anton-chekhov_three-sisters_julius-west.epub
+89  cells-not-written  standard-ebooks/william-shakespeare_hamlet.epub
+
+# A cell that holds only another table, whose cells the chapter has.
+1  cells-not-written  gutenberg/pg28885-images-3.epub
+
+# Cells that hold only a formula, which the importer leaves out.
+505  cells-not-written  idpf-epub3-samples/linear-algebra.epub

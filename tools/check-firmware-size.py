@@ -24,21 +24,26 @@ is not the default that the firmware's CMakeLists.txt gives them, written
 as tools/idf takes them (-DBN_BOOK_VIEWER=ON). The firmware with no
 switches must have a limit for each figure. For a build with switches that
 has no limits of its own, the script prints its figures, and the build
-passes.
+passes. With --require-limits, every build must have a limit for each
+figure, and one that lacks a limit fails. CI passes that option: a switch
+that was renamed, a default that was changed and a limit whose line names
+its build wrongly would otherwise each turn the check off without failing
+anything.
 
 The limits file has one limit per line, `FIGURE BYTES [SWITCH ...]`, with
 `#` comments, and a line that is not a limit between any two limits: git
 treats changes to two adjacent lines as one change, so two pull requests
 that raise different limits would conflict.
 
-Usage: tools/check-firmware-size.py [--limits FILE] [--report FILE] [BUILD]
+Usage: tools/check-firmware-size.py [--require-limits] [--limits FILE] [--report FILE] [BUILD]
   BUILD is the firmware's build directory (default: app/firmware/build).
+  --require-limits fails a build that has no limit for a figure.
   Without --report, the script makes the report by running
   tools/idf -B BUILD size --format json2.
 
 Prints the build's figures and its limits. Exits 1 if a figure is over
-its limit, or if the script cannot read the build, its report or the
-limits.
+its limit, if a figure that must have a limit has none, or if the script
+cannot read the build, its report or the limits.
 """
 
 from __future__ import annotations
@@ -239,6 +244,7 @@ def shown(path: Path) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Fails if a firmware build uses more flash or RAM than its limits allow.")
     parser.add_argument("build", nargs="?", type=Path, default=ROOT / "app" / "firmware" / "build", help="the firmware's build directory")
+    parser.add_argument("--require-limits", action="store_true", help="fail a build that has no limit for a figure")
     parser.add_argument("--limits", type=Path, default=ROOT / "app" / "firmware" / "size-limits", help="the limits file")
     parser.add_argument("--report", type=Path, help="an existing report of idf.py size --format json2")
     args = parser.parse_args(argv[1:])
@@ -263,7 +269,8 @@ def main(argv: list[str]) -> int:
     name = f"The firmware built with {' '.join(switches)}" if switches else "The firmware"
     file = shown(args.limits)
     own = limits.get(switches, {})
-    if not own and switches:
+    must = args.require_limits or not switches
+    if not own and not must:
         print(f"{name} has no limits of its own in {file}, and is not checked:")
         for figure, size in figures.items():
             print(row(figure, size))
@@ -274,9 +281,10 @@ def main(argv: list[str]) -> int:
     lines = []
     for figure, size in figures.items():
         if figure not in own:
-            # CI always builds the firmware with no switches, and the other
-            # builds grow from it: losing one of its limits loses a check.
-            if not switches:
+            # Every build must have its limits where the caller says so. The
+            # firmware with no switches always must: the other builds grow
+            # from it, so losing one of its limits loses a check.
+            if must:
                 missing.append(figure)
             lines.append(f"{row(figure, size)}, with no limit")
             continue
@@ -298,10 +306,16 @@ def main(argv: list[str]) -> int:
     print("\n".join(lines), file=sys.stderr)
     wanted = over + missing
     steps = " and ".join(f"{STEPS[figure]} bytes for {figure}" for figure in wanted)
+    if over:
+        advice = "If the change needs more, raise the limit there, in the same pull request, so that reviewers see the growth."
+    elif switches:
+        # The build may have limits under other switches: those it had before
+        # a switch was renamed or a default changed.
+        advice = "Give it one there, or, if a limit there is meant for this build, correct the switches that its line names."
+    else:
+        advice = "Give it one there."
     print(
-        "If the change needs more, raise the limit there, in the same pull request, so that reviewers see the growth."
-        if over
-        else "Give it one there.",
+        advice,
         f"A limit is the size rounded up to a whole step, plus one more step ({steps}), on a line of its own:",
         file=sys.stderr,
     )

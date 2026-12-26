@@ -812,7 +812,7 @@ Fuzzing is not one of the checks that a pull request must pass.
 A minute per target finds only problems that lie near the seeds, and it takes hours, starting from a set of inputs kept between runs, to find the rest.
 So fuzzing has its own workflow, `.github/workflows/fuzz.yml`, which runs `tools/fuzz.py` on GitHub's Linux machines, with the targets split four to a job and all the jobs running at once:
 
-- for a pull request that changes anything a target is built from (the portable parts, the code of the settings file, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
+- for a pull request that changes anything a target is built from (the portable parts, the reader's code for the settings file, the page index and the library's index, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
 - for main, every night, half an hour;
 - when someone starts it by hand, for as long as requested, on the named targets, for example an hour per target before anyone considers a set of readers finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 
@@ -828,6 +828,8 @@ CTest's `e2e.FuzzTool` checks the groups, and that the workflow's plan step prin
 With stand-ins for the engine, it also checks what the summary reports, and that a merge keeps every input that either build needs and, when it cannot finish, every input there was.
 In a pull request's run, replaying the kept inputs tests the changed code on all of them, so a target that had no time for more gets a warning, and the run passes.
 A run for main fails there, because it looked for nothing new.
+The workflow's path filter names what the targets are built from, and CTest's `e2e.FuzzFilter` compares it with the files that the targets include: a target that tests more of the reader fails that test until the filter names the code that it reaches.
+The test leaves out `reader/src/workspace.cpp`, which includes everything that shares the reader's workspace to add up its sizes, because no target uses a workspace.
 A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.

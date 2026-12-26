@@ -833,6 +833,104 @@ TEST(TextViewer, WorksASliceAtATimeHoweverLongAParagraphIs) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 8U);
 }
 
+// Turns pages from the one shown to the end of the text, and returns how many
+// lines and glyphs all of them have.
+struct Shown {
+  std::size_t lines = 0;
+  std::size_t glyphs = 0;
+  bool operator==(const Shown&) const = default;
+};
+Shown ReadToTheEnd(Fixture& fixture) {
+  Shown all{.lines = fixture.viewer->Lines(), .glyphs = fixture.viewer->Glyphs().size()};
+  for (int page = 1; page < 200 && !fixture.viewer->AtEnd(); ++page) {
+    fixture.Press(Button::kRight);
+    fixture.Settle();
+    all.lines += fixture.viewer->Lines();
+    all.glyphs += fixture.viewer->Glyphs().size();
+  }
+  EXPECT_TRUE(fixture.viewer->AtEnd());
+  return all;
+}
+
+std::string Repeated(const std::string& text, std::size_t times) {
+  std::string all;
+  for (std::size_t i = 0; i < times; ++i) {
+    all += text;
+  }
+  return all;
+}
+
+TEST(TextViewer, CutsAParagraphAtItsMostLinesAndGoesOnAfterTheNextEmptyLine) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 72, .height = 4000});
+  fixture.Text(Repeated("x\n", TextViewer::kMostParagraphLines + 1000) + "\ny\n");
+  fixture.Start();
+  fixture.Settle();
+  // Each line has a letter, and the last is the second paragraph's.
+  EXPECT_EQ(ReadToTheEnd(fixture),
+            (Shown{.lines = TextViewer::kMostParagraphLines + 1, .glyphs = TextViewer::kMostParagraphLines + 1}));
+}
+
+TEST(TextViewer, ShowsAParagraphOfTheMostLinesWhole) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 72, .height = 4000});
+  fixture.Text(Repeated("x\n", TextViewer::kMostParagraphLines) + "\ny\n");
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(ReadToTheEnd(fixture),
+            (Shown{.lines = TextViewer::kMostParagraphLines + 1, .glyphs = TextViewer::kMostParagraphLines + 1}));
+}
+
+TEST(TextViewer, CutsAParagraphAtItsMostBytesAndGoesOnAfterTheNextEmptyLine) {
+  // A face four pixels high, whose letters are two pixels apart.
+  ImageFace tiny = bn::test::EmptyFace(0, 0, 6);
+  tiny.ascent = 3;
+  tiny.descent = 1;
+  tiny.lineHeight = 4;
+  tiny.glyphs['x'] = bn::test::Block(8, 1, 2, 3);
+  tiny.glyphs['y'] = bn::test::Block(8, 1, 2, 3);
+  Fixture fixture({tiny});
+  // Pages of ten lines of 276 letters, which the glyph list has room for.
+  fixture.display.Resize({.width = 600, .height = 88});
+  // The line ends count too: 1,000 of them, after a letter each.
+  fixture.Text(Repeated("x\n", 1000) + std::string(TextViewer::kMostParagraphBytes, 'x') + "\nx\n*x*\n\ny\n");
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(ReadToTheEnd(fixture).glyphs, TextViewer::kMostParagraphBytes - 1000 + 1);
+}
+
+TEST(TextViewer, CutsAParagraphAtItsMostStyleChangesAndGoesOnAfterTheNextEmptyLine) {
+  Fixture fixture;
+  fixture.display.Resize({.width = 400, .height = 600});
+  // A letter after each asterisk, and more text after the last.
+  fixture.Text(Repeated("*x", TextViewer::kMostStyleChanges + 100) + " xx\nxx\n\ny\n");
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(ReadToTheEnd(fixture).glyphs, TextViewer::kMostStyleChanges + 1);
+}
+
+TEST(TextViewer, GoesOnWithTheNextParagraphWhenAnotherSizeCutsThisOneBeforeThePageShown) {
+  Fixture fixture;
+  // A line has room for two letters at 20, and for one at 30.
+  fixture.display.Resize({.width = 72, .height = 4000});
+  const std::size_t letters = 2 * (TextViewer::kMostParagraphLines - 10);
+  fixture.Text(std::string(letters, 'x') + "\n\ny\n");
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Size(), 30U);
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Size(), 20U);
+  EXPECT_EQ(ReadToTheEnd(fixture).glyphs, letters + 1);
+  // At 30 the paragraph ends long before the place where this page begins.
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Size(), 30U);
+  EXPECT_EQ(fixture.viewer->Lines(), 1U);
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 1U);
+  EXPECT_TRUE(fixture.viewer->AtEnd());
+}
+
 TEST(TextViewer, SkipsTheGraysOfAPageWhenAnotherIsRequestedMeanwhile) {
   Fixture fixture;
   fixture.Text(ManyWords(60));

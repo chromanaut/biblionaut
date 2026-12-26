@@ -33,6 +33,7 @@ The viewer then lays out the pages after that page again from its end, so going 
 Going back over pages that began in another size or face can repeat or skip a few lines between two of them, because each page begins where it began in the other size or face.
 
 The viewer reads the text as `bn-lines` does: an empty line ends a paragraph, a line end inside a paragraph ends a line of the text there, and text between two asterisks is italic.
+Unlike `bn-lines`, the viewer limits how long a paragraph can be, and cuts a longer one (the limits are below).
 The paragraph setter lays out each paragraph: it measures the paragraph with the image's faces, and hyphenates it with the built-in table of the application's default language, which the viewer assumes plain text is in ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 The viewer justifies every line to the full width except the last line of a paragraph and a line that ends where the text ends a line.
 The viewer leaves a 24-pixel margin around the text (`TextViewer::kMargin`) and puts a third of a line between paragraphs.
@@ -110,7 +111,24 @@ text: page 1, sans 30 px, 21 lines, 375 glyphs: set 3 ms, planes 13 ms, fast ref
 ```
 
 (This output is from the desktop, in a build with the sanitizers: the refreshes are the simulated panel's, and the other times are no measure of a device.)
-The viewer allocates about 51 KB for the X4's panel, most of it for the list of glyphs, and it holds the paragraph it is laying out, at most 64 KB of text.
+
+At start, the viewer allocates about 51 KB for the X4's panel, most of it for the list of glyphs, and 140 KB for the paragraph that it is laying out.
+If the heap cannot supply that, the viewer logs that it cannot allocate the memory, and shows nothing.
+Laying out a page allocates nothing except 8 bytes in the list of where the pages begin.
+A paragraph has these limits:
+
+| What a paragraph can have | At most | Set by |
+|---|---|---|
+| Text, with a byte for each line end inside the paragraph | 65,536 bytes | `TextViewer::kMostParagraphBytes` |
+| Asterisks, each of which changes the style | 512 | `TextViewer::kMostStyleChanges` |
+| Lines, as laid out | 3,072 | `TextViewer::kMostParagraphLines` |
+
+The viewer cuts the paragraph at the first of these limits, and goes on with the text after the next empty line.
+So a text file with no empty line in it is one paragraph, and the viewer shows only its beginning, however long the file is.
+A larger size or a wider face needs more lines for the same text, so it can cut a very long paragraph sooner.
+In Noto Serif or Noto Sans, English prose with no line ends of its own reaches the limit on text first: on an X4 at 38 px, where a line holds about 22 bytes, 65,536 bytes need about 3,000 lines (calculated).
+In a face as wide as Courier Prime at 38 px, it reaches the limit on lines first.
+If a change of size cuts the paragraph before the place where the page shown begins, the page shows the next paragraph.
 
 The viewer reads the image one face at a time ([Reading the image](fonts.md#reading-the-image)), because an X4 or an X3 cannot map the whole of a large image.
 It holds the regular and the italic of the serif or the sans at the size the text is laid out in, and the fallback face of that size if the image has one.
@@ -148,7 +166,8 @@ Making a page's rows from the list of glyphs and writing them to the panel took 
 The rest of the time is the panel's own: a fast refresh took 498 to 507 ms (the sixteenth page, which the viewer showed with a half refresh, took 1.58 seconds), and a gray pass took 0.2 seconds.
 Each of the ten times the viewer changed faces (serif and sans at each of the five sizes), it held two faces.
 It mapped 22 stretches of the image in all, and none of the mappings failed.
-At most 896 KB of the 10.1 MB image was mapped at once, and 237,056 bytes of the heap stayed free.
+At most 896 KB of the 10.1 MB image was mapped at once.
+The run left 237,056 bytes of the heap free, but did not include the 140 KB that the viewer allocates for a paragraph: with it, about 94,000 bytes stay free (calculated).
 The person looking at the panel judges whether the letters are easy to read at each size.
 
 The viewer's tests pass it hand-written images on panels rotated each of the four ways, and check every pixel the panel shows against the level of its ink, which the test computes itself.

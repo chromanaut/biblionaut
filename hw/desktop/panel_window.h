@@ -25,6 +25,9 @@ namespace bn::hw {
 //   P                                Power
 //   R                                rotates the device between reading
 //                                    orientation and the panel's own
+//   G                                hides the traces that fast refreshes
+//                                    leave (PanelGhosts), or shows them
+//                                    again
 //
 // On a device with a touch panel, the mouse button held down on the page
 // acts as a finger there, and holds the button that the spot stands for

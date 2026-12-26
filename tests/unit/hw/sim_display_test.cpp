@@ -11,6 +11,7 @@
 #include <iterator>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/checksum.h"
@@ -30,6 +31,7 @@ using bn::hw::DisplayPlane;
 using bn::hw::SimDisplay;
 
 constexpr std::size_t kRowBytes = 100;
+constexpr std::size_t kColumns = 800;
 constexpr std::size_t kRows = 480;
 
 // A plane's worth of rows: white, with rows [firstBlack, firstBlack + count) black.
@@ -932,6 +934,91 @@ TEST(SimDisplay, SavesItsPictureAtTwoBitsAPixelOnceItShowsGrays) {
       EXPECT_EQ(decoded.rows[(10 * 200) + 7], 0xAA);
       EXPECT_EQ(decoded.rows[(11 * 200) + 7], 0x00);
       EXPECT_EQ(decoded.rows[(9 * 200) + 7], 0xFF);
+    }
+  }
+}
+
+// Shows black rows and then a light gray over them and the white rows below, as
+// the display draws a picture over a page of text.
+void ShowGrayOverBlackRows(bn::test::FakeClock& clock, SimDisplay& display) {
+  ASSERT_TRUE(display.Start());
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(10, 5)));
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
+  clock.now += 10'000'000;
+  ASSERT_FALSE(display.Busy());
+  // Both grays are black at first.
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(10, 10)));
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
+  clock.now += 10'000'000;
+  ASSERT_FALSE(display.Busy());
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, std::vector<std::uint8_t>(kRowBytes * kRows, 0x00)));
+  std::vector<std::uint8_t> marks(kRowBytes * kRows, 0x00);
+  std::fill_n(marks.begin() + (10 * kRowBytes), 10 * kRowBytes, std::uint8_t{0xFF});
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kOld, 0, marks));
+  ASSERT_TRUE(display.StartGrayRefresh(AfterRefresh::kPowerOff));
+}
+
+TEST(SimDisplay, KeepsGhostsOnlyOnceAskedAndNeverInItsLevels) {
+  bn::test::FakeClock clock;
+  SimDisplay plain(clock, bn::hw::X4(), "");
+  ShowGrayOverBlackRows(clock, plain);
+  EXPECT_TRUE(plain.Ghosts().empty());
+  EXPECT_TRUE(plain.GhostsBefore().empty());
+
+  SimDisplay ghostly(clock, bn::hw::X4(), "");
+  ghostly.KeepGhosts();
+  ShowGrayOverBlackRows(clock, ghostly);
+  ASSERT_EQ(ghostly.Ghosts().size(), kColumns * kRows);
+  ASSERT_EQ(ghostly.GhostsBefore().size(), kColumns * kRows);
+  // The gray over the black rows is darker than the gray over the white ones.
+  EXPECT_EQ(ghostly.Ghosts()[12 * kColumns], bn::hw::X4().ghosts.grayAfterBlack);
+  EXPECT_EQ(ghostly.Ghosts()[17 * kColumns], 0);
+  EXPECT_EQ(ghostly.GhostsBefore()[12 * kColumns], 0);
+  EXPECT_TRUE(std::ranges::equal(ghostly.ShownLevels(), plain.ShownLevels()));
+  EXPECT_TRUE(std::ranges::equal(ghostly.Shown(), plain.Shown()));
+}
+
+TEST(SimDisplay, AFastRefreshLeavesAGhostThatAHalfRefreshClears) {
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::X4(), "");
+  display.KeepGhosts();
+  ASSERT_TRUE(display.Start());
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(10, 5)));
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kFull, AfterRefresh::kPowerOff));
+  clock.now += 10'000'000;
+  ASSERT_FALSE(display.Busy());
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kOld, 0, WithBlackRows(10, 5)));
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(100, 5)));
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kPowerOff));
+  clock.now += 10'000'000;
+  ASSERT_FALSE(display.Busy());
+  EXPECT_EQ(display.Ghosts()[12 * kColumns], bn::hw::X4().ghosts.first);
+  EXPECT_EQ(display.Ghosts()[50 * kColumns], 0);
+  ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(100, 5)));
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kHalf, AfterRefresh::kPowerOff));
+  EXPECT_EQ(display.Ghosts()[12 * kColumns], 0);
+  EXPECT_EQ(display.GhostsBefore()[12 * kColumns], bn::hw::X4().ghosts.first);
+}
+
+TEST(SimDisplay, SavesItsPictureAtEightBitsAPixelWithItsGhosts) {
+  const std::string prefix = testing::TempDir() + "bn_sim_display_ghost_test";
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::X4(), prefix);
+  display.SaveGhosts();
+  ShowGrayOverBlackRows(clock, display);
+  for (const char* suffix : {"-001.png", "-002.png", "-003.png"}) {
+    std::ifstream file(prefix + suffix, std::ios::binary);
+    ASSERT_TRUE(file.good()) << suffix;
+    const std::vector<std::uint8_t> png((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const DecodedPng decoded = DecodePng(png);
+    EXPECT_EQ(decoded.bitDepth, 8) << suffix;
+    ASSERT_EQ(decoded.rows.size(), kColumns * kRows) << suffix;
+    std::remove((prefix + suffix).c_str());
+    if (std::string_view(suffix) == "-003.png") {
+      // Light gray, 170, and 12% darker over what was black.
+      EXPECT_EQ(decoded.rows[17 * kColumns], 170);
+      EXPECT_EQ(decoded.rows[12 * kColumns], 150);
+      EXPECT_EQ(decoded.rows[50 * kColumns], 255);
     }
   }
 }

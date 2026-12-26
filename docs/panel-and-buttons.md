@@ -75,6 +75,7 @@ BN_DISPLAY_OUT=panel BN_INPUT=4000:down,5000:down,6000:confirm \
 Open `panel-001.png` in an image viewer to inspect the first refresh.
 
 - `BN_DISPLAY_OUT=prefix` saves what the panel shows at every refresh, as `prefix-001.png`, `prefix-002.png` and so on.
+- `BN_DISPLAY_GHOSTS=1` adds to those pictures the traces that earlier pictures leave ([Ghosts](#ghosts)), and saves them at 8 bits per pixel.
 - `BN_INPUT` presses buttons: each entry is `milliseconds:button`, with an optional third field for how long the button is held (`5000:power:1500`).
   The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
   On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger that lands on the page in reading orientation, ACROSS thousandths of the way across the page and DOWN thousandths of the way down it.
@@ -91,6 +92,7 @@ Each device's profile describes, in one place, which parts of that device the de
 - how long each kind of refresh takes, including any time spent switching the panel on and off;
 - which way the panel is turned for reading;
 - how many levels the panel shows;
+- how strongly earlier pictures show through ([Ghosts](#ghosts));
 - which buttons the device has, on which edges, and where along them, and whether four of them stand in a row below the page, which the reader's menu labels (`hw::HasButtonRow()`);
 - whether a touch panel lies over the panel;
 - whether the device has a front light, which on the desktop has one color, keeps the level it is set to and lights nothing (`hw::SystemLight()`);
@@ -120,6 +122,36 @@ All six simulated devices show four levels.
 The X4, the X3, both A4 models and the Metalio E-Ink 4 reach them with a gray pass, and the T5 within a single refresh.
 The simulated panel keeps a level for each pixel and shows the levels in the window.
 It saves its picture at one bit per pixel while it shows only black and white, and at two bits per pixel once it shows grays.
+
+### Ghosts
+
+A fast refresh leaves a faint trace of the page before, and the traces grow from page to page until a half or a full refresh clears them.
+The simulated panel works out these traces, its ghosts, beside the exact levels (`hw/desktop/panel_ghosts.h`).
+The window shows them, and `BN_DISPLAY_GHOSTS` saves them.
+Without either, the panel does not compute them, and every test compares exact levels.
+
+| After | A pixel that | Its ghost |
+|---|---|---|
+| A fast refresh | became lighter | grows, by less each time, up to a limit |
+| A fast refresh | stayed white | stays; on an X3, fades a little |
+| A fast refresh | is black | stays, and shows when the pixel is white again |
+| A gray pass | became gray, and was black on the page before | makes the gray darker |
+| A half or a full refresh | is any color | goes |
+
+The fourth row is why black text shows through a picture that is drawn over it.
+The gray pass follows a fast refresh that draws every gray as black, and a pixel that was black already ends darker than one that has only just become black.
+The T5 has no gray pass, so there a gray keeps only the first kind of trace.
+
+The profile of each device states how strong its ghosts are, as parts of the pixel's gray (`GhostStrengths`):
+
+- **After fast refreshes**, 3% for the first and at most 10%.
+  Both are guesses, and the same for every device, because nobody has measured them.
+- **On an X3**, each fast refresh removes 11% of a white pixel's trace, because its fast refresh also drives the pixels that stay white, for 2 frames where a changing pixel gets 18.
+  The frames are the X3's, and that the trace fades in proportion is a guess.
+- **A gray over black**, 13% on an A4 and 11% on an A4 Lite, from a photograph of patches on each ([The grays](eegoreada4.md#the-grays)), and their mean on the devices that nobody has measured.
+
+So the simulated panel shows where ghosts fall, and not yet how strong they are on a given device: it cannot tell how many fast refreshes a page can stand before a half refresh.
+It leaves out light marks inside black, streaks along the panel's lines, and the effect of temperature.
 
 ## A window on the desktop
 
@@ -169,6 +201,7 @@ The keyboard presses the buttons too, for the buttons the device has:
 
 The window draws a button lit while the application treats it as down, whether a key, a click or the `BN_INPUT` script pressed it.
 R rotates the device between reading orientation, in which the window opens, and the panel's own orientation, a quarter-turn counterclockwise, in which `BN_DISPLAY_OUT` saves the picture.
+G hides the [ghosts](#ghosts), and shows them again.
 You can resize the window to any size, and the device keeps its aspect ratio.
 
 A refresh takes as long as it would on a device, and the window animates it.
@@ -177,7 +210,8 @@ A half refresh shows black, then white.
 A fast refresh leaves the old picture on the window until the refresh ends.
 This is not the panel's real sequence; it only shows which kind of refresh ran and how long it occupied the panel.
 While a refresh runs, the window's title names it.
-Once the refresh ends, the window shows what the simulation worked out, stale pixels included.
+A page with grays takes two on most devices, a fast refresh and then the gray pass.
+Once the refresh ends, the window shows what the simulation worked out, stale pixels and ghosts included.
 
 Everything else works as it does without the window.
 `BN_INPUT` presses buttons alongside the keyboard, `BN_DISPLAY_OUT` saves the pictures, `BN_DISPLAY_SPEED` speeds up the panel, and the checks run as usual.

@@ -63,21 +63,6 @@ std::uint64_t OnClock(std::uint64_t eventNs, std::uint64_t ticksNs, std::uint64_
   return nowUs > agoUs ? nowUs - agoUs : 0;
 }
 
-const char* TitleFor(RefreshStage stage, core::RefreshMode mode, bool asleep) {
-  if (stage == RefreshStage::kAfter) {
-    return asleep ? "Biblionaut (asleep)" : "Biblionaut";
-  }
-  switch (mode) {
-    case core::RefreshMode::kFast:
-      return "Biblionaut (fast refresh)";
-    case core::RefreshMode::kHalf:
-      return "Biblionaut (half refresh)";
-    case core::RefreshMode::kFull:
-      break;
-  }
-  return "Biblionaut (full refresh)";
-}
-
 SDL_FRect ToFRect(const Rect& rect) {
   return SDL_FRect{.x = static_cast<float>(rect.x),
                    .y = static_cast<float>(rect.y),
@@ -93,7 +78,9 @@ class SdlWindow final : public PanelWindow {
         power_(power),
         input_(clock, script),
         view_(display.Device().panel, display.Device().turn),
-        layout_(display.Device(), view_.Turn()) {}
+        layout_(display.Device(), view_.Turn()) {
+    display_.KeepGhosts();
+  }
 
   ~SdlWindow() override {
     if (texture_ != nullptr) {
@@ -118,7 +105,7 @@ class SdlWindow final : public PanelWindow {
       return false;
     }
     const core::DisplaySize size = layout_.Size();
-    if (!SDL_CreateWindowAndRenderer(TitleFor(RefreshStage::kAfter, core::RefreshMode::kFull, false), size.width,
+    if (!SDL_CreateWindowAndRenderer(TitleFor(RefreshStage::kAfter, SimDisplay::Refresh{}, false), size.width,
                                      size.height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window_,
                                      &renderer_)) {
       std::fprintf(stderr, "cannot open a window: %s\n", SDL_GetError());
@@ -183,7 +170,7 @@ class SdlWindow final : public PanelWindow {
       }
       stale_ = true;
     }
-    const char* title = TitleFor(view_.Stage(), display_.LastRefresh().mode, power_.Asleep());
+    const char* title = TitleFor(view_.Stage(), display_.LastRefresh(), power_.Asleep());
     if (title_ == nullptr || std::strcmp(title, title_) != 0) {
       SDL_SetWindowTitle(window_, title);
       title_ = title;
@@ -255,6 +242,12 @@ class SdlWindow final : public PanelWindow {
     }
     if (key.key == SDLK_R) {
       return key.down ? Turn() : true;
+    }
+    if (key.key == SDLK_G) {
+      if (key.down) {
+        view_.SetGhosts(!view_.Ghosts());
+      }
+      return true;
     }
     // Only the device's own buttons can be pressed.
     if (const std::optional<core::Button> button = ButtonFor(key.key); button && layout_.Has(*button)) {
@@ -340,7 +333,8 @@ class SdlWindow final : public PanelWindow {
 const char* PanelWindow::KeysHelp() noexcept {
   return "Click the buttons, or use the keys: the arrows for Left, Right, Up and Down; Page Up and\n"
          "Page Down for Up and Down too; Return for Confirm; Escape or Backspace for Back; P for Power.\n"
-         "R rotates the device. Power held puts it to sleep, and wakes it again.\n"
+         "R rotates the device. G hides the traces that fast refreshes leave, and shows them again.\n"
+         "Power held puts it to sleep, and wakes it again.\n"
          "On a device with a touch panel, clicking the page touches it, and dragging slides a finger along it.\n";
 }
 

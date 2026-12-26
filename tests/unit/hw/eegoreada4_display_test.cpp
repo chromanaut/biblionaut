@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -32,6 +34,8 @@ constexpr std::uint8_t kPowerOff = 0x02;
 constexpr std::uint8_t kPowerOn = 0x04;
 constexpr std::uint8_t kDeepSleep = 0x07;
 constexpr std::uint8_t kRefresh = 0x12;
+constexpr std::uint8_t kFirstTable = 0x20;
+constexpr std::uint8_t kFrameRate = 0x30;
 
 core::StartCause startCause = core::StartCause::kPowerOn;
 // Whether a test of this run has already started the driver, which asks why
@@ -51,7 +55,9 @@ class Controller {
       }
     };
     idf::Hw().spiSent = [this](std::span<const std::uint8_t> bytes) {
-      if (!idf::Driven(kDataNotCommand) && !bytes.empty()) {
+      if (idf::Driven(kDataNotCommand)) {
+        Data(bytes);
+      } else if (!bytes.empty()) {
         Command(bytes.front());
       }
     };
@@ -64,6 +70,10 @@ class Controller {
   bool voltages = false;
   bool asleep = false;
   std::vector<std::uint8_t> commands;  // Of the three above, and deep sleep.
+  std::uint8_t frameRate = 0;
+  // The tables as last sent: the common electrode's, then those for a pixel that
+  // both planes mark, the new alone, the old alone, and neither.
+  std::array<std::vector<std::uint8_t>, 5> tables;
   unsigned resets = 0;
   unsigned resetsWithVoltages = 0;
 
@@ -75,9 +85,26 @@ class Controller {
   unsigned powerOffsIgnored = 0;
 
  private:
+  void Data(std::span<const std::uint8_t> bytes) {
+    if (busy || asleep || bytes.empty()) {
+      return;
+    }
+    if (last_ == kFrameRate) {
+      frameRate = bytes.front();
+    } else if (last_ >= kFirstTable && last_ - kFirstTable < static_cast<int>(tables.size())) {
+      // The driver sends a table in more than one piece.
+      std::vector<std::uint8_t>& table = tables.at(last_ - kFirstTable);
+      table.insert(table.end(), bytes.begin(), bytes.end());
+    }
+  }
+
   void Command(std::uint8_t command) {
     if (busy || asleep) {
       return;
+    }
+    last_ = command;
+    if (command >= kFirstTable && command - kFirstTable < static_cast<int>(tables.size())) {
+      tables.at(command - kFirstTable).clear();
     }
     switch (command) {
       case kPowerOn:
@@ -126,6 +153,8 @@ class Controller {
     busy = false;
     asleep = false;
   }
+
+  std::uint8_t last_ = 0;  // The command whose bytes come next.
 };
 
 class EegoreadA4Display : public ::testing::Test {
@@ -195,6 +224,42 @@ TEST_F(EegoreadA4Display, SendsNoPowerOffAtAnOrdinaryStart) {
   ASSERT_TRUE(panel.Start());
   EXPECT_EQ(controller.resets, 1U);
   EXPECT_TRUE(controller.commands.empty());
+}
+
+// How many frames a table lasts, and how many of them drive toward white.
+struct Frames {
+  unsigned all = 0;
+  unsigned toWhite = 0;
+  bool operator==(const Frames&) const = default;
+};
+Frames FramesOf(std::span<const std::uint8_t> table) {
+  Frames frames;
+  for (std::size_t group = 0; group + 7 <= table.size(); group += 7) {
+    for (const std::uint8_t phase : table.subspan(group + 1, 4)) {
+      frames.all += phase & 0x3FU;
+      frames.toWhite += (phase >> 6U) == 2 ? phase & 0x3FU : 0U;
+    }
+  }
+  return frames;
+}
+
+TEST_F(EegoreadA4Display, DrivesLightGrayLongerThanDarkAndLeavesBlackAndWhiteAlone) {
+  Start();
+  // The maker's frame rate. A faster one draws lines along the panel's rows.
+  EXPECT_EQ(controller.frameRate, 0x0F);
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
+  Settle();
+  EXPECT_EQ(FramesOf(controller.tables[0]), (Frames{.all = 18}));
+  ASSERT_TRUE(panel.StartGrayRefresh(AfterRefresh::kPowerOff));
+  Settle();
+  EXPECT_EQ(controller.frameRate, 0x0F);
+  // Every table lasts as long as the pass. A pixel that both planes mark is dark
+  // gray, and one that the old plane marks alone is light gray.
+  EXPECT_EQ(FramesOf(controller.tables[0]), (Frames{.all = 6}));
+  EXPECT_EQ(FramesOf(controller.tables[1]), (Frames{.all = 6, .toWhite = 3}));
+  EXPECT_EQ(FramesOf(controller.tables[2]), (Frames{.all = 6}));
+  EXPECT_EQ(FramesOf(controller.tables[3]), (Frames{.all = 6, .toWhite = 6}));
+  EXPECT_EQ(FramesOf(controller.tables[4]), (Frames{.all = 6}));
 }
 
 TEST_F(EegoreadA4Display, SwitchesTheVoltagesOffBeforeItStopsAControllerAtRest) {

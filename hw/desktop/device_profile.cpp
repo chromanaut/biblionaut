@@ -177,18 +177,18 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .fontPages = 376,
      // As the T5's firmware finds it at start: 8 MB.
      .heapPsramBytes = 8388608},
-    // BUSY spans in the book viewer with the 18 + 7 frame tables. The
+    // BUSY spans in the book viewer with the 18 + 6 frame tables. The
     // A4's half refresh is scaled from the Lite by their full refresh times.
     Eegoread("a4", {.fullRefreshUs = 1'603'000,
                     .halfRefreshUs = 883'000,
                     .fastRefreshUs = 318'000,
-                    .grayRefreshUs = 176'000,
+                    .grayRefreshUs = 163'000,
                     .powerOffUs = 51'000,
                     .powerOnUs = 43'000}),
     Eegoread("a4lite", {.fullRefreshUs = 1'478'000,
                         .halfRefreshUs = 814'000,
                         .fastRefreshUs = 293'000,
-                        .grayRefreshUs = 162'000,
+                        .grayRefreshUs = 150'000,
                         .powerOffUs = 47'000,
                         .powerOnUs = 40'000}),
     {.name = "metalio4",

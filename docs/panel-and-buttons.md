@@ -109,7 +109,7 @@ There, a fast refresh drives only the pixels whose level in the new image differ
 The X4's times were measured on an X4, except the gray pass's, which is derived: the measured time of the pass and the switch-off after it, minus the switch-off's time.
 The X3's times were measured on an X3 with this project's driver, except the gray pass's, which was timed separately from the driver, with the same LUTs.
 The T5's times were measured on a T5 in the book viewer.
-The [A4 and A4 Lite](eegoreada4.md#the-panel) use their own measured times with 18 frames for a fast refresh and 7 for the gray pass.
+The [A4 and A4 Lite](eegoreada4.md#the-panel) use their own measured times with 18 frames for a fast refresh and 6 for the gray pass.
 The two passes share one power-up.
 The A4's half refresh time is an estimate from the Lite's, scaled by the ratio of their full refresh times.
 The [Metalio E-Ink 4](metalio4.md#the-panel)'s times were measured on an E-Ink 4, each from a start with the voltages off.

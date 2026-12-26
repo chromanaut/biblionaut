@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "parts/tps65185.h"
 #include "parts/try_again.h"
 
 // The lines of the Metalio E-Ink 4 Plus's expander that must be low while
@@ -23,16 +24,13 @@ inline constexpr unsigned kMotor = 0x08U;  // P03.
 
 namespace metalio4plus {
 
-// How many times the board tries to lower the TPS65185's lines, at start and
-// each time it parks for sleep.
-inline constexpr int kLowerTries = 5;
-
 // Lowers the TPS65185's three lines. `lower` lowers the lines it is given on
 // port 0 and returns whether the expander accepted the change; `wait` waits
-// about a millisecond. Returns whether they are low.
+// between two tries, on the device until the next tick. Returns whether they
+// are low.
 template <typename Lower, typename Wait>
 bool LowerPanelLines(Lower lower, Wait wait) noexcept {
-  return TryAgain(kLowerTries, [&lower] { return lower(kTpsLines); }, wait);
+  return TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsLines); }, wait);
 }
 
 // Puts the TPS65185 to sleep at start, and switches the motor off. If the
@@ -42,11 +40,11 @@ bool LowerPanelLines(Lower lower, Wait wait) noexcept {
 // the first was lost. Returns whether every line is low.
 template <typename Lower, typename Wait, typename BeforeSleep>
 bool HoldPanelOff(bool awake, Lower lower, Wait wait, BeforeSleep beforeSleep) noexcept {
-  (void)TryAgain(kLowerTries, [&lower] { return lower(kTpsVcomControl | kTpsPowerUp | kMotor); }, wait);
+  (void)TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsVcomControl | kTpsPowerUp | kMotor); }, wait);
   if (awake) {
     beforeSleep();
   }
-  return TryAgain(kLowerTries, [&lower] { return lower(kTpsLines | kMotor); }, wait);
+  return TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsLines | kMotor); }, wait);
 }
 
 // What the board writes back to port 0's outputs and configuration as it

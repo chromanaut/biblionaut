@@ -24,6 +24,7 @@
 #include "metalio4plus/panel_lines.h"
 #include "metalio4plus/vcom_readings.h"
 #include "parts/tps65185.h"
+#include "s3panel/drive_panel.h"
 #include "s3panel/panel_supply.h"
 
 namespace bn::hw {
@@ -59,8 +60,6 @@ constexpr unsigned kVcomSettledMv = 10;
 constexpr unsigned kVcomLeastMv = 500;
 constexpr unsigned kVcomMostMv = 3000;
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
-// How long the measurement waits before it tries a failed power-down again.
-constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(500);
 
 // Calls `each` with every pin of the panel's, those of its bus and those the
 // processor sets directly.
@@ -308,8 +307,11 @@ void MeasureMetalio4PlusVcom() noexcept {
     esp_rom_printf("Metalio 4 Plus: VCOM not measured; the application starts\n");
     return;
   }
-  auto* row =
-      static_cast<std::uint8_t*>(heap_caps_malloc(kE0470a14af.SentBytes(), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  // Static, as the bus below is: a bus that has stopped may still read the row.
+  static std::uint8_t* row = nullptr;
+  if (row == nullptr) {
+    row = static_cast<std::uint8_t*>(heap_caps_malloc(kE0470a14af.SentBytes(), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  }
   if (row == nullptr) {
     esp_rom_printf("Metalio 4 Plus: VCOM not measured: no memory for a row\n");
     return;
@@ -321,23 +323,18 @@ void MeasureMetalio4PlusVcom() noexcept {
   // interrupt may still come (S3PanelBus::Reclaim()).
   static S3PanelBus bus(kPins, kE0470a14af);
   VcomReadings readings;
-  bool measured = false;
-  if (supply.UpToMeasureVcom()) {
-    measured = bus.Start(kE0470a14af.clockHz, S3PanelBus::InterruptCore::kOther) && supply.Drive() &&
-               FloatAndRead(supply, bus, idle, readings);
-    supply.StopDriving();
-    bus.Stop();
-  }
-  // No refresh follows to take down what stays up, even after a start that
-  // failed.
-  while (!supply.Down()) {
+  const PanelDrive drive = DrivePanel(
+      supply, bus, kE0470a14af.clockHz, S3PanelBus::InterruptCore::kOther,
+      [&supply] { return supply.UpToMeasureVcom(); },
+      [&supply, &idle, &readings] { return FloatAndRead(supply, bus, idle, readings); });
+  TakePanelDown(supply, [] {
     esp_rom_printf("Metalio 4 Plus: the panel's voltages may still be UP: cut the power if this line repeats\n");
-    vTaskDelay(kDownAgainTicks);
+  });
+  if (S3PanelBus::Reclaim()) {
+    heap_caps_free(row);
+    row = nullptr;
   }
-  if (bus.Reclaim()) {
-    heap_caps_free(row);  // Otherwise the bus may still read it.
-  }
-  if (!measured || readings.count < kVcomSettledReadings) {
+  if (drive != PanelDrive::kSent || readings.count < kVcomSettledReadings) {
     esp_rom_printf("Metalio 4 Plus: VCOM measurement FAILED after %u readings\n",
                    static_cast<unsigned>(readings.count));
     return;

@@ -11,6 +11,7 @@
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "hw/trace_ids.h"
+#include "s3panel/drive_panel.h"
 
 namespace bn::hw {
 
@@ -201,42 +202,38 @@ void S3PanelController::Work(void* self) noexcept {
 
 S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mode) noexcept {
   RefreshResult result;
-  // A bus that an earlier refresh left with a row outstanding can send
-  // nothing, so the voltages stay down.
-  if (!bus_.Reclaim()) {
-    result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
-    return result;
-  }
-  // Set before the power comes up: a start that fails partway may leave some
-  // of it up, which PowerDown() finds out.
-  powerUp_ = true;
-  awake_.Hold();
-  const std::uint32_t upSince = BN_TRACE_NOW();
-  const bool up = supply_.Up();
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOn, upSince, 0);
-  if (!up) {
-    return result;
-  }
-  // Puts the bus's interrupt on the other core, so that it never holds the
-  // gate clock high past a row's time (docs/t5.md).
-  bool sent = bus_.Start(shape_.clockHz, S3PanelBus::InterruptCore::kOther) && supply_.Drive();
-  if (sent) {
+  const auto up = [this] {
+    // Set before the power comes up: a start that fails partway may leave some
+    // of it up, which PowerDown() finds out.
+    powerUp_ = true;
+    awake_.Hold();
+    const std::uint32_t upSince = BN_TRACE_NOW();
+    const bool isUp = supply_.Up();
+    BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOn, upSince, 0);
+    return isUp;
+  };
+  const auto sendFrames = [this, mode, &result] {
     RowLateness* summary = nullptr;
 #if BN_TRACE_LEVEL >= 3
     summary = &result.lateness;
 #endif
     result.lateRows = SendPhases(LevelPhasesFor(mode, shape_.frames).All(), summary);
     result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
-    sent = !bus_.Failed();
+    return !bus_.Failed();
+  };
+  // Puts the bus's interrupt on the other core, so that it never holds the
+  // gate clock high past a row's time (docs/t5.md).
+  const PanelDrive drive = DrivePanel(supply_, bus_, shape_.clockHz, S3PanelBus::InterruptCore::kOther, up, sendFrames);
+  if (drive == PanelDrive::kBusHeld) {
+    // The rows that the bus lost when it stopped.
+    result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
   }
-  supply_.StopDriving();
-  bus_.Stop();
-  if (sent) {
+  result.sent = drive == PanelDrive::kSent;
+  if (result.sent) {
     // The panel now shows the next image. A refresh that was not sent
     // leaves both images unchanged.
     std::copy_n(imageMemory_ + imageBytes_, imageBytes_, imageMemory_);
   }
-  result.sent = sent;
   return result;
 }
 

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "parts/tps65185.h"
+#include "s3panel/panel_supply.h"
 
 #ifndef BN_T5_VCOM_MV
 #define BN_T5_VCOM_MV 1380
@@ -14,11 +15,12 @@
 // and VCOM_CTRL are on the expander (t5/board.h), and the panel's OE and
 // MODE, which are on the same port of the expander.
 //
-// The panel's drivers are enabled (OE) separately, once the lines they read
-// are driven (t5/panel_bus.h): if those lines floated, the gate driver's
-// clock could select rows at random. Down() lowers OE and MODE with the
-// first of the chip's lines. The order of the expander's lines matches
-// LilyGo's for the board (THIRD_PARTY.md); the code is our own.
+// Drive() enables the panel's drivers (OE), once the lines they read are
+// driven (t5/panel_bus.h): if those lines floated, the gate driver's clock
+// could select rows at random. It then raises MODE, which stays high while
+// frames are being sent. Down() lowers OE and MODE with the first of the
+// chip's lines. The order of the expander's lines matches LilyGo's for the
+// board (THIRD_PARTY.md); the code is our own.
 //
 // Only one task at a time may use it.
 
@@ -33,32 +35,35 @@ using PanelPowerReport = Tps65185::Report;
 // (app/firmware/CMakeLists.txt, docs/t5.md).
 inline constexpr std::uint16_t kT5VcomMv = BN_T5_VCOM_MV;
 
-class T5PanelPower final : private Tps65185::Port {
+class T5PanelPower final : public PanelSupply, private Tps65185::Port {
  public:
   // VCOM in millivolts below 0, as printed on the panel (-1.6 V is 1600).
   explicit T5PanelPower(std::uint16_t vcomMv) noexcept
       : chip_(*this, vcomMv, {.readVcomBack = true, .readTemperature = true}) {}
 
-  // These do what the TPS65185's do (parts/tps65185.h). Up() also fails, and
-  // drives nothing, on another board.
-  [[nodiscard]] bool Up(PanelPowerReport& report) noexcept { return AddChip(report) && chip_.Up(report); }
-  [[nodiscard]] bool UpToMeasureVcom(PanelPowerReport& report) noexcept {
-    return AddChip(report) && chip_.UpToMeasureVcom(report);
-  }
+  // These do what the TPS65185's do (parts/tps65185.h). Up() and
+  // UpToMeasureVcom() also fail, and drive nothing, on another board.
+  [[nodiscard]] bool Up() noexcept override { return AddChip() && chip_.Up(report_); }
+  [[nodiscard]] bool UpToMeasureVcom() noexcept { return AddChip() && chip_.UpToMeasureVcom(report_); }
   [[nodiscard]] bool StartVcomMeasurement() noexcept { return chip_.StartVcomMeasurement(); }
   [[nodiscard]] bool VcomMeasured(bool& done, std::uint16_t& mv) noexcept { return chip_.VcomMeasured(done, mv); }
   void SetVcom(std::uint16_t mv) noexcept { chip_.SetVcom(mv); }
   std::uint16_t Vcom() const noexcept { return chip_.Vcom(); }
-  [[nodiscard]] bool Down(PanelPowerReport& report) noexcept { return chip_.Down(report); }
+  [[nodiscard]] bool Drive() noexcept override { return SetOutputEnable(true) && SetMode(true); }
+  void StopDriving() noexcept override {
+    (void)SetMode(false);
+    (void)SetOutputEnable(false);
+  }
+  [[nodiscard]] bool Down() noexcept override { return chip_.Down(report_); }
 
-  // OE, which enables the panel's drivers, and MODE, high while frames are
-  // being sent. Use them only while the voltages are up and the lines are
-  // driven.
-  [[nodiscard]] bool SetOutputEnable(bool high) noexcept;
-  [[nodiscard]] bool SetMode(bool high) noexcept;
+  // What the last power-up did, and the power-down after it.
+  const PanelPowerReport& Report() const noexcept { return report_; }
 
  private:
-  bool AddChip(PanelPowerReport& report) noexcept;
+  bool AddChip() noexcept;
+  // Each fails unless the voltages are up.
+  bool SetOutputEnable(bool high) noexcept;
+  bool SetMode(bool high) noexcept;
   bool SetOutputs(unsigned outputs) noexcept;
 
   // The TPS65185's port.
@@ -69,6 +74,7 @@ class T5PanelPower final : private Tps65185::Port {
   void WaitUs(std::uint32_t us) noexcept override;
 
   Tps65185 chip_;
+  PanelPowerReport report_;
   i2c_master_dev_handle_t device_ = nullptr;
   unsigned outputs_ = 0;  // The expander's, as last set.
 };

@@ -36,6 +36,10 @@ constexpr std::uint32_t kNearFallUs = 10;
 // The stack of the task that creates or frees the bus on the other core.
 constexpr std::uint32_t kHelperStackBytes = 4096;
 
+// The one whose Stop() could not free the LCD unit's bus, or none. Atomic,
+// because the task that measures VCOM may leave it to the refresh task.
+std::atomic<S3PanelBus*> keptBus{nullptr};
+
 constexpr std::uint64_t PinMask(gpio_num_t pin) noexcept {
   return 1ULL << static_cast<unsigned>(std::to_underlying(pin));
 }
@@ -196,8 +200,8 @@ void S3PanelBus::Stop() noexcept {
     const std::uint64_t began = NowUs();
     while (Outstanding() != 0 && NowUs() - began <= kMostOutstanding * kShiftLimitUs) {
     }
-    kept_ = Outstanding() != 0;
-    if (kept_) {
+    if (Outstanding() != 0) {
+      keptBus.store(this, std::memory_order_release);
       // As inputs, the pins no longer follow the bus, whatever it does. They
       // must not drive the panel while its supply goes down.
       LetGo();
@@ -217,10 +221,16 @@ void S3PanelBus::Stop() noexcept {
 }
 
 bool S3PanelBus::Reclaim() noexcept {
-  if (kept_ && Outstanding() == 0) {
-    Stop();
+  S3PanelBus* const kept = keptBus.load(std::memory_order_acquire);
+  if (kept == nullptr) {
+    return true;
   }
-  return !kept_;
+  if (kept->Outstanding() != 0) {
+    return false;
+  }
+  keptBus.store(nullptr, std::memory_order_release);
+  kept->Stop();
+  return true;
 }
 
 bool S3PanelBus::OnShifted(esp_lcd_panel_io_handle_t /*io*/, esp_lcd_panel_io_event_data_t* /*data*/,

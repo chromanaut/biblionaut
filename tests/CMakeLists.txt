@@ -281,6 +281,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_controller.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/first_light.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_controller.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_power.cpp
     LIBS bn_core)

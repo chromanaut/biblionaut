@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "parts/tps65185.h"
 #include "parts/try_again.h"
 
 // The T5's expander (TI's PCA9535) as the board sets it at start
@@ -28,12 +29,10 @@ inline constexpr std::uint8_t kPort0Config = 0xFF;
 inline constexpr std::uint8_t kPort1Output = 0x00;
 inline constexpr std::uint8_t kPort1Config = 0xC4;
 
-// How many times each write is tried.
-inline constexpr int kExpanderTries = 3;
-
 // Sets the expander's outputs to the state they keep while the panel is not
 // in use. `write` writes a value to a register and returns whether the
-// expander accepted it; `wait` waits about a millisecond. Returns whether
+// expander accepted it; `wait` waits a millisecond. It tries each write as
+// often as the power chip's driver tries to lower a line. Returns whether
 // every write was accepted.
 //
 // A run that ended during a refresh leaves the power chip awake, so the
@@ -44,7 +43,7 @@ inline constexpr int kExpanderTries = 3;
 template <typename Write, typename Wait>
 bool HoldPanelOff(Write write, Wait wait) noexcept {
   const auto send = [&write, &wait](std::uint8_t reg, std::uint8_t value) {
-    return TryAgain(kExpanderTries, [&write, reg, value] { return write(reg, value); }, wait);
+    return TryAgain(Tps65185::kLowerTries, [&write, reg, value] { return write(reg, value); }, wait);
   };
   const bool low = send(kExpanderOutput0 + 1, kPort1Output);
   const bool driven = low && send(kExpanderConfig0 + 1, kPort1Config);

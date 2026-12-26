@@ -35,6 +35,9 @@ constexpr std::size_t kFileBytes = StorageCheck::kBlockBytes * StorageCheck::kBl
 constexpr std::string_view kOneOfMany = "/biblionaut-check/open-0";
 constexpr std::size_t kMadeToBeOpen = core::Storage::kMaxOpen - 1;
 
+// What the check removes last, in order: the directory once it is empty.
+constexpr std::array<std::string_view, 3> kRemovedLast = {kDataFile, kReplacedFile, kDirectory};
+
 using OneOfManyPath = std::array<char, kOneOfMany.size()>;
 
 std::string_view OneOfMany(std::size_t number, OneOfManyPath& path) noexcept {
@@ -175,6 +178,11 @@ void StorageCheck::Tick() noexcept {
       break;
     case Step::kReadReplaced:
       ReadReplaced();
+      break;
+    case Step::kRecover:
+      // The check removes the file next, so the result does not matter.
+      (void)core::RecoverReplacement(storage_, kReplacedFile);
+      MoveTo(Step::kCleanUp);
       break;
     case Step::kCleanUp:
       CleanUp();
@@ -389,22 +397,23 @@ void StorageCheck::ReadReplaced() noexcept {
 }
 
 void StorageCheck::CleanUp() noexcept {
-  for (std::size_t number = 0; number < kMadeToBeOpen; ++number) {
-    OneOfManyPath path{};
-    const StorageStatus status = storage_.Remove(OneOfMany(number, path));
-    if (status != StorageStatus::kOk) {
-      Fail(status);
-      return;
-    }
+  OneOfManyPath path{};
+  const StorageStatus status =
+      storage_.Remove(count_ < kMadeToBeOpen ? OneOfMany(count_, path) : kRemovedLast[count_ - kMadeToBeOpen]);
+  if (status != StorageStatus::kOk && !Failed()) {
+    Fail(status);
+    return;
   }
-  for (const std::string_view path : {kDataFile, kReplacedFile, kDirectory}) {
-    const StorageStatus status = storage_.Remove(path);
-    if (status != StorageStatus::kOk) {
-      Fail(status);
-      return;
-    }
+  if (status == StorageStatus::kAbsent) {
+    Finish(false);  // With no card, there is nothing to remove.
+    return;
   }
-  Finish(true);
+  // After a failure, some of the files may not exist, or the card may reject
+  // every request: the check removes what it can.
+  ++count_;
+  if (count_ == kMadeToBeOpen + kRemovedLast.size()) {
+    Finish(!Failed());
+  }
 }
 
 void StorageCheck::MoveTo(Step step) noexcept {
@@ -424,19 +433,10 @@ void StorageCheck::Fail(StorageStatus status) noexcept {
   failedStatus_ = status;
   BN_TRACE_INSTANT(reader::kInstantStorageCheckFailed,
                    (std::uint32_t{std::to_underlying(step_)} * 100U) + std::uint32_t{std::to_underlying(status)});
-  // Leaves as little behind as possible, and checks none of the results.
   file_.Close();
   CloseMany();
   replacement_.Abandon();
-  (void)core::RecoverReplacement(storage_, kReplacedFile);
-  for (std::size_t number = 0; number < kMadeToBeOpen; ++number) {
-    OneOfManyPath path{};
-    (void)storage_.Remove(OneOfMany(number, path));
-  }
-  for (const std::string_view path : {kDataFile, kReplacedFile, kDirectory}) {
-    (void)storage_.Remove(path);
-  }
-  Finish(false);
+  MoveTo(Step::kRecover);
 }
 
 const StorageCheck* CheckStorage(reader::App& app) noexcept {

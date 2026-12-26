@@ -88,7 +88,7 @@ namespace bn::checks {
 // long it took. On a device, that line shows whether each of those calls
 // is as short as the application needs it to be.
 //
-// Used by one task. It is about 109 KB, most of that the inflater's
+// Used by one task. It is about 107 KB, most of that the inflater's
 // window, the XML parser's memory and the package reader's memory: too big
 // for a stack. Finding the sheets needs a second block of about 42 KB,
 // which a check that is not brief allocates for itself when it is
@@ -233,6 +233,7 @@ class BookCheck final : public reader::DeviceCheck {
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
+  bool WorkWaiting() const noexcept override { return Working(); }
 
   State CurrentState() const noexcept { return state_; }
 
@@ -332,6 +333,9 @@ class BookCheck final : public reader::DeviceCheck {
   void ReadEntry() noexcept;
   void FindEntry() noexcept;
   void EndBook() noexcept;
+  // Counts how often the check opened the current book's file, and how long
+  // that took.
+  void CountOpens() noexcept;
 
   // Reads the next chunk of the entry, counting it. Returns what the
   // ZipEntryReader returned: how many bytes, 0 at the end, less on failure.

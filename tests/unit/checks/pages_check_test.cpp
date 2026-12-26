@@ -477,6 +477,8 @@ TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   none.RunToTheEnd();
   EXPECT_EQ(none.check->CurrentState(), State::kFailed);
   EXPECT_NE(none.LineWith("pages check: FAILED. The check cannot list /.biblionaut/bundles: "), "") << none.AllLines();
+  EXPECT_EQ(none.LineWith("could not lay out"), "") << "there was no bundle to lay out";
+  EXPECT_EQ(none.check->BundlesFailed(), 0U);
 
   CheckFixture empty;
   empty.storage.Put("/.biblionaut/bundles/.hidden", {1});
@@ -484,8 +486,37 @@ TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   empty.RunToTheEnd();
   EXPECT_EQ(empty.check->CurrentState(), State::kFailed);
   EXPECT_NE(empty.LineWith("pages check: FAILED. /.biblionaut/bundles holds no bundle."), "") << empty.AllLines();
+  EXPECT_EQ(empty.LineWith("could not lay out"), "") << "there was no bundle to lay out";
+  EXPECT_EQ(empty.LineWith("pages check: passed."), "");
+  EXPECT_EQ(empty.check->BundlesFailed(), 0U);
   EXPECT_EQ(empty.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
   EXPECT_EQ(empty.storage.ListedCount(), 0);
+}
+
+TEST(PagesCheck, FailsARunWhoseListingStopsWithoutBlamingTheBundlesItLaidOut) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(6, 30)});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/b.bundle", {MadeUpChapter(7, 30)});
+  // The listing returns one bundle, and then the card stops listing.
+  fixture.storage.failListingAfter = 1;
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
+  EXPECT_NE(fixture.LineWith("pages check: FAILED. The listing of /.biblionaut/bundles stopped: "), "")
+      << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("pages check: 1 bundle, 1 chapter, 30 blocks, "), "") << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("could not lay out"), "") << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("pages check: passed."), "");
+  EXPECT_EQ(fixture.check->Bundles(), 1U);
+  EXPECT_EQ(fixture.check->BundlesFailed(), 0U);
+  EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
+
+  // The next run begins without that failure.
+  fixture.storage.failListingAfter = -1;
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Bundles(), 2U);
 }
 
 TEST(PagesCheck, LogsWhichFileIsNotABundleAndContinuesWithTheNext) {
@@ -553,22 +584,34 @@ TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHo
   fixture.check->Begin();
   int turns = 0;
   std::uint64_t longestTurnUs = 0;
-  std::size_t mostBytesATurn = 0;
+  // The check may log lines in turns that follow one another without a pause.
+  // The serial line gets time to send them only while the loop pauses.
+  std::size_t bytesSinceAPause = 0;
+  std::size_t mostBytesBeforeAPause = 0;
+  int turnsWithoutAPause = 0;
   while (fixture.check->CurrentState() == State::kRunning && turns < 2'000'000) {
     const std::uint64_t before = fixture.clock.now;
     const std::size_t sent = fixture.sink.received.size();
     fixture.check->Tick();
     longestTurnUs = std::max(longestTurnUs, fixture.clock.now - before);
-    mostBytesATurn = std::max(mostBytesATurn, fixture.sink.received.size() - sent);
+    bytesSinceAPause += fixture.sink.received.size() - sent;
+    mostBytesBeforeAPause = std::max(mostBytesBeforeAPause, bytesSinceAPause);
+    if (fixture.check->WorkWaiting()) {
+      ++turnsWithoutAPause;
+    } else {
+      bytesSinceAPause = 0;
+    }
     ++turns;
   }
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_GT(turns, 30);
+  EXPECT_GT(turnsWithoutAPause, 10) << "a turn that used up its slice needs no pause after it";
+  EXPECT_FALSE(fixture.check->WorkWaiting());
   // A turn runs past its slice by no more than the step it was in, plus the
   // clock's reads on either side of that step.
   EXPECT_LE(longestTurnUs, PagesCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
   // The device's serial line has 2,048 bytes for what waits to go out.
-  EXPECT_LT(mostBytesATurn, 1600U);
+  EXPECT_LT(mostBytesBeforeAPause, 1600U);
   EXPECT_GT(fixture.Lines().size(), 25U);
 }
 

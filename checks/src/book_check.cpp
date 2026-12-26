@@ -1240,9 +1240,7 @@ void BookCheck::EndBook() noexcept {
   // What opening its file cost, each time, and where its name comes in
   // the listing of its folder: the further down it comes, the more names
   // an opening must go past.
-  book_.opens = meter_.Now().opens - bookBegan_.opens;
-  book_.openUs = meter_.Now().openUs - bookBegan_.openUs;
-  book_.openLongestUs = meter_.TakeLongestOpenUs();
+  CountOpens();
   reader::LogLine opening;
   opening.Text("book ")
       .Number(books_)
@@ -1288,7 +1286,18 @@ void BookCheck::BookFailed(std::string_view why) noexcept {
   (void)stream_.SendText(line.View());
   ++failedBooks_;
   BN_TRACE_TOP_SPAN_SINCE(reader::kSpanBookCheckBook, bookBeganTrace_, 0);
+  // The check may have read the book's package, and what comes after it,
+  // before the card failed.
+  CountOpens();
+  Add(totals_, book_);
   MoveTo(Step::kNextBook);
+}
+
+void BookCheck::CountOpens() noexcept {
+  const Meter::Counts& counts = meter_.Now();
+  book_.opens = counts.opens - bookBegan_.opens;
+  book_.openUs = counts.openUs - bookBegan_.openUs;
+  book_.openLongestUs = meter_.TakeLongestOpenUs();
 }
 
 void BookCheck::CloseBook() noexcept {

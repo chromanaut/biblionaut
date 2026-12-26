@@ -100,7 +100,7 @@ namespace bn::checks {
 // so that anyone can see that the run has ended.
 //
 // It writes to the card only in /biblionaut-power, and removes nothing.
-// Used by one task. It is 1.6 KB.
+// Used by one task. It is about 1.7 KB.
 class PowerCheck final : public reader::DeviceCheck {
  public:
   struct Settings {

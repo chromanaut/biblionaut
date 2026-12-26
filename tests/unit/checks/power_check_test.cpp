@@ -846,6 +846,7 @@ TEST(PowerCheck, HoldsTheDeviceAwakeOnUsbPowerAndForAWhileAfterTheStartAndNotOth
   EXPECT_FALSE(fixture.check->Working());
   fixture.check->Begin();
   EXPECT_TRUE(fixture.check->Working()) << "from the start";
+  EXPECT_FALSE(fixture.check->WorkWaiting()) << "it waits for the clock, so the loop pauses before every turn";
   fixture.TickAfter(19 * kSecond);
   EXPECT_TRUE(fixture.check->Working());
   fixture.TickAfter(1 * kSecond);

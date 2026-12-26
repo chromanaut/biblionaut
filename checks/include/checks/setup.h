@@ -24,10 +24,9 @@ class StorageCheck;
 // its function, so a firmware built without a check's switch contains none
 // of the check's code, nor its metrics.
 //
-// Each check is one block of the heap, allocated only when requested: the
-// storage check is 9 KB, the book check 109 KB, the layout check 93 KB, the
-// pages check 60 KB, the import check 177 KB (plus 20 KB that it allocates
-// beside itself) and the power check 1.6 KB.
+// Each check is one block of the heap, allocated only when requested. The
+// check's own header states how large it is, and whether it allocates more
+// beside itself.
 //
 // Each function returns the check, or null if there is no memory for it or
 // the application takes no more checks; the check then does not run. Call

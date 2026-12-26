@@ -86,6 +86,7 @@ None of the four times includes the package, the table of contents, the styles o
 A KB is 1024 bytes.
 The check first times the checksum by itself, over 256 KB held in memory, so that the checksum's share of `inflating` and of `parsing` can be worked out.
 When a book or an entry cannot be read, the check reports it with `FAILED` and the reason, and continues with the next one.
+The run's last lines add up the figures of every book, including those of a book that the check could not read through.
 The check counts a file that turns out not to be XML (`Not XML: 2.`), and a file that needed more than the 32 KB of memory that the check provides for the parser (`Out of memory: 1.`).
 Neither makes the book fail: the check reads out and checks the file anyway.
 

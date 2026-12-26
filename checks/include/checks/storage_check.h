@@ -26,14 +26,18 @@ namespace bn::checks {
 //      file, and checks that storage rejects one more;
 //   7. replaces a small file twice in the safe way (core/file_replacement.h),
 //      and checks that it holds the second contents;
-//   8. removes everything it created.
+//   8. removes everything it created, one file each Tick(), also when it
+//      has failed.
 //
 // It does one small piece of work each Tick(), so that the application
 // keeps running around it: the panel refreshes and the buttons work while
 // the card is busy. That is itself part of what the check tests, since the
-// card and the panel share their wires. For the same reason, the total
-// time the check takes means little. The hardware layer records the time
-// of each read and write of the card in the trace.
+// card and the panel share their wires. So the check also keeps the loop's
+// pause before each turn (it leaves DeviceCheck::WorkWaiting() false),
+// which leaves time for the panel and the buttons to be used during a run.
+// For the same reason, the total time the check takes means little. The
+// hardware layer records the time of each read and write of the card in
+// the trace.
 //
 // Used by one task. It is about 9 KB, most of it buffers.
 class StorageCheck final : public reader::DeviceCheck {
@@ -66,6 +70,9 @@ class StorageCheck final : public reader::DeviceCheck {
     kAppend = 13,
     kReadUpdated = 14,
     kOpenMany = 15,
+    // Only after a failure, before kCleanUp: finishes or undoes the
+    // replacement that the failure interrupted.
+    kRecover = 16,
   };
 
   static constexpr std::size_t kBlockBytes = 4096;
@@ -90,6 +97,8 @@ class StorageCheck final : public reader::DeviceCheck {
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
 
+  // kRunning until the check has removed what it created, also after a
+  // failure.
   State CurrentState() const noexcept { return state_; }
   // After a failure: the step that failed, and the status storage returned,
   // which is kOk if storage did what the check requested but the bytes were
@@ -112,7 +121,10 @@ class StorageCheck final : public reader::DeviceCheck {
   // Moves on to `step`, starting its count again.
   void MoveTo(Step step) noexcept;
   void Finish(bool passed) noexcept;
+  // Records the failure, closes the files, and moves on to removing what the
+  // check created.
   void Fail(core::StorageStatus status) noexcept;
+  bool Failed() const noexcept { return failedStep_ != Step::kNone; }
 
   core::Storage& storage_;
   State state_ = State::kIdle;

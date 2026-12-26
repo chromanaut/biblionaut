@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -175,6 +177,71 @@ TEST(StorageCheck, HasAsManyFilesOpenAtOnceAsStorageAllows) {
   EXPECT_EQ(fixture.storage.opens, opensBefore + 1) << "the one too many was not opened";
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.check.CurrentState(), State::kRunning);
+}
+
+TEST(StorageCheck, RemovesWhatItCreatedOneFileATurnAlsoAfterAFailure) {
+  // Runs the check to its end, and returns how many files it removed after it
+  // began to remove everything it created.
+  const auto run = [](CheckFixture& fixture) {
+    const auto removals = [&fixture] {
+      return std::count_if(fixture.storage.log.begin(), fixture.storage.log.end(),
+                           [](const std::string& call) { return call.starts_with("remove "); });
+    };
+    fixture.check.Begin();
+    std::ptrdiff_t inARow = 0;
+    for (int turn = 0; fixture.check.CurrentState() == State::kRunning && turn < 1'000; ++turn) {
+      const std::ptrdiff_t before = removals();
+      fixture.check.Tick();
+      const std::ptrdiff_t removed = removals() - before;
+      EXPECT_LE(removed, 1) << "in turn " << turn;
+      inARow = removed == 0 ? 0 : inARow + removed;
+    }
+    return inARow;
+  };
+  // The file of blocks, the small file, the seven others that it held open,
+  // and the directory.
+  constexpr std::ptrdiff_t kCreated = 10;
+
+  CheckFixture passes;
+  EXPECT_EQ(run(passes), kCreated);
+  EXPECT_EQ(passes.check.CurrentState(), State::kPassed);
+  EXPECT_EQ(passes.storage.entries.size(), 1U);
+
+  // Storage opens one file too many: the check fails with all of them made.
+  CheckFixture fails;
+  fails.storage.moreOpen = 1;
+  EXPECT_EQ(run(fails), kCreated);
+  EXPECT_EQ(fails.check.CurrentState(), State::kFailed);
+  EXPECT_EQ(fails.check.FailedStep(), Step::kOpenMany);
+  EXPECT_EQ(fails.storage.entries.size(), 1U);
+}
+
+TEST(StorageCheck, FailsAndEndsWhenItCannotRemoveWhatItCreated) {
+  CheckFixture fixture;
+  fixture.check.Begin();
+  fixture.RunUntilChanging();
+  // Changed, added to, read back, held open together, replaced twice, read.
+  for (int turn = 0; turn < 2 + 4 + 8 + 2 + 1; ++turn) {
+    fixture.check.Tick();
+  }
+  ASSERT_EQ(fixture.check.CurrentState(), State::kRunning);
+  fixture.storage.failRemoves = true;
+  EXPECT_LE(fixture.RunToTheEnd(), 20);
+  EXPECT_EQ(fixture.check.CurrentState(), State::kFailed);
+  EXPECT_EQ(fixture.check.FailedStep(), Step::kCleanUp);
+  EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kFailed);
+  EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{1108}));
+}
+
+TEST(StorageCheck, KeepsTheLoopsPauseBetweenItsTurns) {
+  // So that a run lasts long enough for someone to use the panel and the
+  // buttons while the check uses the card.
+  CheckFixture fixture;
+  fixture.check.Begin();
+  while (fixture.check.CurrentState() == State::kRunning) {
+    ASSERT_FALSE(fixture.check.WorkWaiting());
+    fixture.check.Tick();
+  }
 }
 
 TEST(StorageCheck, CanBeRunAgainButNotWhileItIsRunning) {

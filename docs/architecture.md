@@ -156,7 +156,7 @@ On the E-Ink 4 Plus, the motor's line shares a port of the board's expander with
 On the E-Ink 4, each buzz switches the motor's rail on and off through the expander, and the switch-off needs that rail on, so both hold the expander's mutex, and an atomic that the switch-off sets first keeps the motor off from then on ([The vibration motor](metalio4.md#the-vibration-motor)).
 
 The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel` and `hw::MotorPulse` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.

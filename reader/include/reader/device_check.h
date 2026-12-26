@@ -32,6 +32,15 @@ class DeviceCheck {
   // between its turns short, and the device does not sleep.
   virtual bool Working() const noexcept = 0;
 
+  // Whether the next Tick() has work that it can do at once. While a check
+  // has, the application's loop runs its turns one after another, with a
+  // pause only now and then (App::PauseUs()). A check returns false while it
+  // waits for something, even where Working() is true: for the clock, or for
+  // the serial line to send the lines that the check has just logged.
+  // Otherwise the loop would run turns that do nothing, or the check would
+  // log lines faster than the serial line sends them, and lose some.
+  virtual bool WorkWaiting() const noexcept { return false; }
+
   // Whether the application begins the check at start even where storage
   // is not ready, as it does for a check that still has something to
   // report without a card. A press of Power begins every check, whatever

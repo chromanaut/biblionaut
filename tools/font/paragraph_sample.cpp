@@ -12,6 +12,7 @@
 #include <iterator>
 #include <set>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "core/endian.h"
@@ -80,12 +81,26 @@ bool Check(const bn::draw::FacePlan& plan, bool full, bn::draw::Face fallback, s
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
+  const bool reader = argc == 4 && std::string_view(argv[3]) == "--reader";
+  if (argc != 3 && !reader) {
     return 1;
   }
   namespace draw = bn::draw;
   std::ifstream input(argv[1], std::ios::binary);
   const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+  if (reader) {
+    font::SizeMetrics host;
+    if (!host.Open(bytes, draw::FaceRole::kSerif, font::DefaultCharacters())) {
+      return 1;
+    }
+    const auto plan = host.PlanImage();
+    std::ofstream out(argv[2], std::ios::binary);
+    for (const auto byte : plan) {
+      out.put(static_cast<char>(byte));
+    }
+    out.close();
+    return plan.empty() || !out ? 1 : 0;
+  }
   constexpr std::array<font::CodePoints, 6> kSmall = {
       {{' ', '!'}, {',', '.'}, {'0', '9'}, {'A', 'P'}, {'V', 'V'}, {'a', 'z'}}};
   std::array<std::vector<std::uint8_t>, 2> images;

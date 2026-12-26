@@ -106,7 +106,10 @@ Each turn selects the other document's hyphenation tables for layout and restore
 
 ## A step at a time
 
-Nothing in the finder waits.
+The ordinary finder never waits.
+The [X4 paragraph trial](render-check.md#measuring-paragraphs-in-the-viewer) installs a source on the main pager before the first search.
+The finder borrows that source across `Stop()` and `Start()` so it can restore the source after an import.
+In this trial a step can wait for the font worker and exceed the viewer's turn budget.
 `SeekStep()` does one step of finding a chapter or opening it: it reads one record of the bundle, or does one step of the segment reader ([Segments](segment.md)).
 `PageStep()` does one step of the pager.
 `SeekStep()` and `PagingDone()` each report the state of the search: still searching, the pager laying out the page, the page found, a note found, a chapter that has not been imported yet, no further chapter in the direction of the search, or a page that cannot be laid out again.

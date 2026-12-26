@@ -97,6 +97,7 @@ ctest --preset host -R e2e.BookCheck
 ```
 
 The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
+With `BN_FONT_TOOL` enabled the build also includes `font_reader_tests`, which compares the two font paths in the viewer.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
 The scripts report what is wrong, and run the tools and the desktop application, through `tests/e2e/support.py`: a run has no `BN_*` variable in its environment but those that its test sets.
@@ -371,7 +372,8 @@ Only `bn-font` links FreeType, and two firmwares that draw glyphs from font file
 The render check measures what that costs (`-DBN_RENDER_CHECK=ON`), and the X4 glyph trial draws part of a book's text that way in the book viewer (`-DBN_GLYPH_TRIAL=ON`).
 The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
-The `bn-font` tests use Courier Prime, which the build downloads for them (`third_party/courier-prime`), and, for kerning and ligatures, two Noto files that a build with tests downloads.
+The build downloads Courier Prime for the `bn-font` tests (`third_party/courier-prime`), two Noto files for kerning and ligatures and Noto Serif Regular for the viewer comparison.
+The X4 glyph trial can also compare paragraph widths with the installed image at 30 px (`BN_READER_PLAN` in `docs/render-check.md`).
 A preset that names fonts from someone's own computer stays out of the repository, as those fonts do.
 
 ## Conventions

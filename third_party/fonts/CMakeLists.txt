@@ -140,9 +140,9 @@ endforeach()
 # Noto Serif Italic, which kerns Greek with different lookups from Latin,
 # and Noto Sans Regular, which has a rule that an image cannot hold. They
 # also check a fallback that draws from two files, Noto Sans Regular and
-# Courier Prime. So a build with tests downloads those two Noto files when
-# it is built, and no others.
-set(BN_FONT_FILES_TESTS "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf")
+# Courier Prime. The X4 paragraph comparison uses Noto Serif Regular.
+set(BN_FONT_FILES_TESTS "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
+    "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf")
 set(BN_FONT_FILES_TESTS "${BN_FONT_FILES_TESTS}" PARENT_SCOPE)
 if(BN_BUILD_TESTS)
   add_custom_target(bn_font_files_tests ALL DEPENDS ${BN_FONT_FILES_TESTS})

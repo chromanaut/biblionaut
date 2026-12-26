@@ -345,7 +345,7 @@ void ChapterPager::TakeHead() noexcept {
   feed_ = Feed::kItems;
 }
 
-bool ChapterPager::BeginSetter() noexcept {
+bool ChapterPager::BeginSetter(TextMeasure* paragraph) noexcept {
   // The lines beside a drop cap are as wide as the block's later lines less
   // the capital. The first of them, the block's first line, has no indent,
   // since the capital stands where the line would begin. Without a drop
@@ -364,7 +364,8 @@ bool ChapterPager::BeginSetter() noexcept {
       .widths = {.first = std::span<const std::uint16_t>(firstWidths_).first(first), .rest = measures_.restWidth},
       .hyphenPenalty = measures_.hyphenPenalty,
       .hyphenCosts = measures_.hyphenCosts};
-  if (const ParagraphStatus begun = setter_.Begin(settings, measure_, *this); begun != ParagraphStatus::kOk) {
+  if (const ParagraphStatus begun = setter_.Begin(settings, paragraph ? *paragraph : measure_, *this);
+      begun != ParagraphStatus::kOk) {
     setterStatus_ = begun;
     Fail(PagerStatus::kSetFailed);
     return false;
@@ -442,8 +443,11 @@ void ChapterPager::StepItems() noexcept {
         }
       }
       if (!text_.empty()) {
+        const bool candidate = source_ != nullptr && !somethingSeen_ && !inRow_ &&
+                               head_.kind == std::to_underlying(epub::SegmentBlockKind::kParagraph) &&
+                               !Has(head_.style.breaking, epub::kBreakCarriesOn);
         somethingSeen_ = true;
-        feed_ = Feed::kText;
+        feed_ = candidate ? Feed::kParagraph : Feed::kText;
         if (endAfterLone_) {
           // The line of the picture before ends before the text's first byte
           // that is not a space, unless that byte is a line feed, which ends
@@ -637,6 +641,22 @@ void ChapterPager::FeedStep() noexcept {
         feed_ = afterCapital_;
       }
       break;
+    case Feed::kParagraph: {
+      // No text has reached the setter. Its hyphenator survives Begin.
+      ++step_.readerCalls;
+      bool ends = false;
+      if (const auto status = reader_.PeekEnd(ends); status != SegmentStatus::kOk) {
+        FailRead(status);
+        return;
+      }
+      if (ends && source_) {
+        if (auto* paragraph = source_->Prepare(text_, style_); paragraph && !BeginSetter(paragraph)) {
+          return;
+        }
+      }
+      feed_ = Feed::kText;
+      return;
+    }
     case Feed::kText:
       GiveSetter(text_, style_);
       if (text_.empty()) {

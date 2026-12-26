@@ -47,6 +47,9 @@ bool PageFinder::Start(std::span<layout::Hyphenator> hyphenators, WorkspaceRegio
                                           std::span{entries_.get(), layout::PageFromBottom::kUsualEntries},
                                           std::span{pagerLines_.get(), kMostLines});
   }
+  if (pager_) {
+    pager_->UseParagraphSource(source_);
+  }
   return pager_ != nullptr;
 }
 

@@ -1183,6 +1183,44 @@ void ExpectRowPage(const PagerFixture::Got& got, const ByHand& hand, std::size_t
 
 // ---- A block's lines ----
 
+TEST(ChapterPager, OffersOnlyWholeParagraphsAndCanResumeAfterFallback) {
+  class Source final : public bn::layout::ParagraphSource {
+   public:
+    bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
+      offered.emplace_back(text, style);
+      return text == "decline" ? nullptr : &measure;
+    }
+    std::vector<std::pair<std::string, std::uint16_t>> offered;
+    MadeUpFace measure;
+  };
+  Source source;
+  PagerFixture fixture;
+  auto styled = Paragraph("styled");
+  styled.pieces.insert(styled.pieces.begin(), InStyle(1));
+  auto mixed = Paragraph("first");
+  mixed.pieces.push_back(InStyle(2));
+  mixed.pieces.push_back(Words("second"));
+  auto picture = Paragraph("before");
+  picture.pieces.push_back(Picture(0));
+  auto continues = Paragraph("continued");
+  continues.carriedOn = true;
+  const auto rest = Paragraph("rest", CarryingOn({}));
+  fixture.Write({styled, mixed, picture, continues, rest, Paragraph("decline"), Paragraph("again")});
+  const auto control = fixture.Down({});
+  ASSERT_EQ(control.status, PagerStatus::kOk);
+  fixture.pager.UseParagraphSource(&source);
+  const auto page = fixture.Down({});
+  ASSERT_EQ(page.status, PagerStatus::kOk);
+  ASSERT_EQ(control.lines.size(), page.lines.size());
+  for (std::size_t i = 0; i < page.lines.size(); ++i) {
+    ExpectSameLine(page.lines[i], control.lines[i], "with a paragraph source");
+  }
+  EXPECT_EQ(page.page.next, control.page.next);
+  const std::vector<std::pair<std::string, std::uint16_t>> expected{{"styled", 1}, {"decline", 0}, {"again", 0}};
+  EXPECT_EQ(source.offered, expected);
+  EXPECT_EQ(source.measure.BytesMeasured(), 11U);
+}
+
 TEST(ChapterPager, ReturnsEachBlocksLinesAsTheSetterLaysOutTheBlocksText) {
   PagerFixture f;
   f.Write(MadeUpChapter(11, 70), {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
@@ -2070,6 +2108,30 @@ TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
   EXPECT_EQ(got.page.height, 106U);
   EXPECT_EQ(f.pager.RowsSideBySide(), 2U);
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, OffersTheCellsOfARowOnlyWhereItLaysThemOutInOrder) {
+  class Offers final : public bn::layout::ParagraphSource {
+   public:
+    bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t /*style*/) noexcept override {
+      texts.emplace_back(text);
+      return nullptr;
+    }
+    std::vector<std::string> texts;
+  };
+  Offers offers;
+  PagerFixture f;
+  f.rules.width = 1220;
+  f.rules.columnGap = 10;
+  f.pager.UseParagraphSource(&offers);
+  f.Write({Paragraph("Above."), Cell("one", 0, 0), Cell("two", 0, 1), Paragraph("Below.")});
+  ASSERT_EQ(f.Down({}).status, PagerStatus::kOk);
+  EXPECT_EQ(f.pager.RowsSideBySide(), 1U);
+  EXPECT_EQ(offers.texts, (std::vector<std::string>{"Above.", "Below."}));
+  offers.texts.clear();
+  f.rules.narrowestColumn = 1000;
+  ASSERT_EQ(f.Down({}).status, PagerStatus::kOk);
+  EXPECT_EQ(offers.texts, (std::vector<std::string>{"Above.", "one", "two", "Below."}));
 }
 
 TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {

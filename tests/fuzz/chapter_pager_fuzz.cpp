@@ -293,6 +293,18 @@ struct Got {
   Lines lines;
 };
 
+// Lends some paragraphs a second measure with the same widths, so every
+// line and page must be as it is without a source.
+class Lender final : public bn::layout::ParagraphSource {
+ public:
+  bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
+    BN_FUZZ_CHECK(!text.empty() && text.size() <= bn::epub::kSegmentMostItem && style <= 3,
+                  "an offer of no text, of more than an item holds, or of a style that the rules do not give");
+    return text.size() % 2U == 0 ? nullptr : &face;
+  }
+  MadeUpFace face;
+};
+
 struct Desk {
   Desk(const Choices& choices, const Rules& given)
       : rules(given),
@@ -303,6 +315,7 @@ struct Desk {
                     : std::max<std::size_t>(PageFromBottom::kUsualEntries, std::size_t{choices.pageHeight} + 1)),
         pageHeight(choices.pageHeight) {
     BN_FUZZ_CHECK(storage.Start() == StorageStatus::kOk, "the storage did not start");
+    pager.UseParagraphSource(&lender);
   }
 
   void Open(OpenMode mode) {
@@ -349,7 +362,9 @@ struct Desk {
     return got;
   }
   // How much work has been done.
-  std::uint64_t Work() const { return (kByteIs * face.BytesMeasured()) + (kReadIs * storage.reads.size()); }
+  std::uint64_t Work() const {
+    return (kByteIs * (face.BytesMeasured() + lender.face.BytesMeasured())) + (kReadIs * storage.reads.size());
+  }
   // The pages that the target requests from here on may cost `work`, and
   // the target requests no more once they have.
   void Allow(std::uint64_t work) { allowed = Work() + work; }
@@ -372,6 +387,7 @@ struct Desk {
   BlockFile file{buffer};
   SegmentReader reader{page};
   MadeUpFace face;
+  Lender lender;
   std::vector<LineBreaker::Node> nodes;
   std::vector<ParagraphSetter::Record> setterRecords =
       std::vector<ParagraphSetter::Record>(ParagraphSetter::kUsualRecords);

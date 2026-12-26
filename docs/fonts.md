@@ -58,7 +58,7 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 `bn-font` (`tools/font`) makes the image from font files.
 It rasterizes each glyph with FreeType, which the host build downloads (`third_party/freetype`) and which is not part of the firmware.
 (The one firmware that contains FreeType is the render check, which draws glyphs from font files to measure what that costs on a device: [Drawing glyphs from font files on a device](render-check.md).)
-(A build configured with `-DBN_FONT_TOOL=OFF` has no `bn-font`, and downloads neither FreeType nor the fonts that the `bn-font` tests use (Courier Prime and two Noto files); the firmware build configures its own build of the host tools this way.)
+(A build configured with `-DBN_FONT_TOOL=OFF` has no `bn-font`, and downloads neither FreeType nor the fonts that the `bn-font` tests use (Courier Prime and three Noto files); the firmware build configures its own build of the host tools this way.)
 A preset, a text file, names the font files and the sizes (the build has some presets of its own: The presets, below):
 
 ```
@@ -448,7 +448,10 @@ The `fonts` target runs this command.
 All of these typefaces are under the SIL Open Font License; `THIRD_PARTY.md` (Fonts in a firmware) describes what the license requires of a firmware distributed with an image made from them.
 The tests read each preset with either monospace face, and with `symbols.preset`.
 `e2e.FontTool` checks that every font file a preset names is one that the build pins with a commit and a hash.
-When a build with tests is built, it downloads two of the files and no more, Noto Serif Italic and Noto Sans Regular: fonts that have kerning and ligatures, for `e2e.FontKerning`, `e2e.FontLigatures`, `e2e.FontSmallCapitals` and `e2e.FontOutlines` (below), and Noto Sans also for testing a fallback of two files.
+A build with tests downloads three Noto files.
+The kerning, ligature, small capitals and outline tests use Noto Serif Italic and Noto Sans Regular.
+The fallback test uses Noto Sans Regular with Courier Prime.
+The [X4 reader comparison](render-check.md#measuring-paragraphs-in-the-viewer) checks Noto Serif Regular at 30 pixels per em.
 
 ## A fonts image for the books on a card
 

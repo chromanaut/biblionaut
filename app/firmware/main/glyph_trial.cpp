@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -31,6 +32,11 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/glyph.h"
+#ifdef BN_READER_PLAN
+#include "draw/face_plan.h"
+#include "font/reader_measure.h"
+#include "layout/chapter_pager.h"
+#endif
 #include "reader/glyph_panel.h"
 #include "reader/shell.h"
 #include "reader/workspace.h"
@@ -59,8 +65,18 @@ struct Comparison {
   Seed seed = Seed::kNone;
 };
 
+#ifdef BN_READER_PLAN
+// NOLINTBEGIN(portability-no-assembler): labels of the embedded plan.
+extern const std::uint8_t kPlan[] asm("serif_plan");
+extern const std::uint32_t kPlanBytes asm("serif_plan_length");
+// NOLINTEND(portability-no-assembler)
+#endif
+
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
+#ifdef BN_READER_PLAN
+                                       {"BN-PARAGRAPH", "paragraph", Mode::kRegion},
+#endif
                                        {"BN-IMAGE", "image", Mode::kImage},
                                        {"BN-SIZE", "size", Mode::kSize},
                                        {"BN-PAGE", "page", Mode::kPage},
@@ -97,9 +113,12 @@ class Flash final : public core::NorFlash {
     return true;
   }
 
-  // A warm tour need never map or checksum the source. On a miss, hold
-  // the file for one batch only, and verify it before the first write.
+  // Drawing alone maps the file only on misses. Paragraph measurement
+  // keeps the mapping alive because the bound plan borrows the file.
   std::span<const std::uint8_t> MapFont() noexcept {
+    if (!pinned_.empty()) {
+      return pinned_;
+    }
     const void* mapped = nullptr;
     if (esp_partition_mmap(partition_, kTrialAt, 4 + kFontBytes, ESP_PARTITION_MMAP_DATA, &mapped, &fontHandle_) !=
         ESP_OK) {
@@ -114,7 +133,12 @@ class Flash final : public core::NorFlash {
     return bytes;
   }
 
-  void UnmapFont() const noexcept { esp_partition_munmap(fontHandle_); }
+  void PinFont(std::span<const std::uint8_t> file) noexcept { pinned_ = file; }
+  void UnmapFont() const noexcept {
+    if (pinned_.empty()) {
+      esp_partition_munmap(fontHandle_);
+    }
+  }
   std::span<const std::uint8_t> Bytes() const noexcept override { return store_; }
   bool Write(std::size_t at, std::span<const std::uint8_t> bytes) noexcept override {
     if (!verified_ || at > kMiB || bytes.size() > kMiB - at ||
@@ -128,6 +152,7 @@ class Flash final : public core::NorFlash {
   bool Erase(std::size_t) noexcept override { return false; }
 
  private:
+  std::span<const std::uint8_t> pinned_;
   const esp_partition_t* partition_ = nullptr;
   esp_partition_mmap_handle_t handle_ = 0;
   esp_partition_mmap_handle_t fontHandle_ = 0;
@@ -320,6 +345,19 @@ class Deferred {
   unsigned longestUs_ = 0;
 };
 
+#ifndef BN_READER_PLAN
+struct ParagraphJob;
+#else
+struct ParagraphJob {
+  font_tool::ReaderMeasure& measure;
+  layout::FaceMeasure& installed;
+  const draw::FacePlan& plan;
+  std::string_view text;
+  font_tool::ReaderMeasure::Work* work = nullptr;
+  bool ready = false;
+};
+#endif
+
 // One temporary task on the C3. Its stack and FreeType's region come from
 // the otherwise idle picture decoder. Only the caller touches the viewer.
 struct Misses {
@@ -330,6 +368,10 @@ struct Misses {
   std::span<std::uint8_t> memory;
   SemaphoreHandle_t done;
   Deferred* deferred;
+
+#ifdef BN_READER_PLAN
+  ParagraphJob* paragraph = nullptr;
+#endif
 
   void Write(const draw::Face& face, std::uint8_t character, const font_tool::Picture& picture) noexcept {
     draw::Glyph expected;
@@ -427,6 +469,12 @@ struct Misses {
 
   void Run() noexcept {
     const auto start = esp_timer_get_time();
+#ifdef BN_READER_PLAN
+    if (paragraph) {
+      Render(paragraph->plan.Font(), start);
+      return;
+    }
+#endif
     const auto file = flash.MapFont();
     if (file.empty()) {
       ++counts.failed;
@@ -459,7 +507,15 @@ struct Misses {
     FT_Face font = nullptr;
     if (FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &font) == 0) {
       ++counts.opens;
-      Draw(library, font, start);
+#ifdef BN_READER_PLAN
+      if (paragraph) {
+        paragraph->ready =
+            paragraph->measure.Prepare(font, paragraph->plan, paragraph->text, *paragraph->work, paragraph->installed);
+      } else
+#endif
+      {
+        Draw(library, font, start);
+      }
     } else {
       ++counts.failed;
     }
@@ -488,19 +544,101 @@ struct Misses {
   }
 };
 
+#ifdef BN_READER_PLAN
+class Trial final : public reader::GlyphPanel::GlyphSource, public layout::ParagraphSource {
+#else
 class Trial final : public reader::GlyphPanel::GlyphSource {
+#endif
  public:
   bool Start(reader::Shell& shell, core::TraceStream& stream) noexcept {
+    if (selected->mode == Mode::kImage) {
+#ifdef BN_READER_PLAN
+      // Include the placement checksum in the control without mapping the store.
+      stream_ = &stream;
+      shell.UseGlyphSource(*this);
+#endif
+      return true;
+    }
     if (!flash_.Open() || store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
       return false;
     }
+#ifdef BN_READER_PLAN
+    if (selected->command == "BN-PARAGRAPH") {
+      // The plan borrows this mapping for the rest of the run.
+      const auto file = flash_.MapFont();
+      if (file.empty()) {
+        return false;
+      }
+      paragraph_.reset(new (std::nothrow) font_tool::ReaderMeasure);
+      if (!paragraph_ || !plan_.Bind(file, {kPlan, kPlanBytes})) {
+        flash_.UnmapFont();
+        paragraph_.reset();
+        return false;
+      }
+      flash_.PinFont(file);
+      independent_ = shell.WorkspaceBytes() == 0;
+      installed_ = &shell.Book().UseParagraphSource(*this);
+    }
+#endif
     stream_ = &stream;
     workspace_ = &shell.UseGlyphSource(*this);
     return true;
   }
 
+#ifdef BN_READER_PLAN
+  layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
+    if (!font_tool::ReaderMeasure::Eligible(*installed_, style, text)) {
+      ++ineligible_;
+      ++skipped_;
+      return nullptr;
+    }
+    Counts counts;
+    ParagraphJob paragraph{*paragraph_, *installed_, plan_, text};
+    Fill({}, counts, &paragraph);
+    const bool ready = paragraph.ready && counts.failed == 0;
+    if (ready) {
+      ++preparedParagraphs_;
+      measured_ += static_cast<unsigned>(paragraph_->measured);
+    } else {
+      ++skipped_;
+    }
+    failed_ += counts.failed;
+    measureUs_ += counts.drawUs;
+    peak_ = std::max(peak_, counts.peak);
+    stack_ = std::max(stack_, counts.stack);
+    return ready ? paragraph_.get() : nullptr;
+  }
+#endif
+
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     const auto start = esp_timer_get_time();
+#ifdef BN_READER_PLAN
+    // Compare positions and image offsets before replacing any pictures.
+    std::uint32_t sum = 0;
+    for (const auto& placed : page) {
+      sum = core::Crc32(std::bit_cast<std::array<std::uint8_t, sizeof(Placed)>>(placed), sum);
+    }
+    std::array<char, 64> placements{};
+    std::snprintf(placements.data(), placements.size(), "glyph placements: %u crc %08x",
+                  static_cast<unsigned>(page.size()), static_cast<unsigned>(sum));
+    stream_->SendText(placements.data());
+    if (selected->mode == Mode::kImage) {
+      return;
+    }
+    if (paragraph_) {
+      std::array<char, 192> line{};
+      std::snprintf(
+          line.data(), line.size(),
+          "paragraph totals: ready %u skipped %u measured %u checks %u differ %u failed %u us %u peak %u stack %u",
+          preparedParagraphs_, skipped_, measured_, static_cast<unsigned>(paragraph_->checks),
+          static_cast<unsigned>(paragraph_->differences), failed_, measureUs_, peak_, stack_);
+      stream_->SendText(line.data());
+      std::snprintf(line.data(), line.size(), "paragraph memory: primary %u temporary %u ineligible %u heap-low %u",
+                    static_cast<unsigned>(workspace_->Available()), borrowed_, ineligible_,
+                    static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)));
+      stream_->SendText(line.data());
+    }
+#endif
     // A preparation boot gets one resolution, even if the page has no
     // eligible glyphs. Never let a page prepared ahead add to its seed.
     if (prepared_) {
@@ -634,15 +772,47 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     stream_->SendText(line.data());
   }
 
-  void Fill(std::span<const Request> requests, Counts& counts) noexcept {
-    if (!workspace_->Empty() || workspace_->Available() < kStack + 72 * 1024) {
+  void Fill(std::span<const Request> requests, Counts& counts, ParagraphJob* paragraph = nullptr) noexcept {
+#ifdef BN_READER_PLAN
+    if (paragraph && independent_) {
+      // The viewer can fall back to separate allocations at startup.
+      // In that case borrow no more than the X4 primary block for a
+      // single paragraph, and give it back before layout or decoding.
+      constexpr std::size_t kTemporary = 108 * 1024;
+      const std::unique_ptr<std::byte[]> bytes(new (std::nothrow) std::byte[kTemporary]);
+      if (bytes) {
+        reader::WorkspaceRegion region({bytes.get(), kTemporary});
+        ++borrowed_;
+        RunWorker(&region, requests, counts, paragraph);
+      }
+      return;
+    }
+#endif
+    RunWorker(workspace_, requests, counts, paragraph);
+  }
+
+  void RunWorker(reader::WorkspaceRegion* region, std::span<const Request> requests, Counts& counts,
+                 [[maybe_unused]] ParagraphJob* paragraph) noexcept {
+    if (!region->Empty() || region->Available() < kStack + 72 * 1024) {
       counts.skipped += static_cast<unsigned>(requests.size());
       return;
     }
-    const auto stack = reader::ArrayIn<StackType_t, 16>(workspace_, kStack);
-    const auto task = reader::MakeIn<StaticTask_t>(workspace_);
-    const std::size_t bytes = workspace_->Available() - 8;
-    const auto memory = reader::ArrayIn<std::uint8_t, 8>(workspace_, bytes);
+    const auto stack = reader::ArrayIn<StackType_t, 16>(region, kStack);
+    const auto task = reader::MakeIn<StaticTask_t>(region);
+#ifdef BN_READER_PLAN
+    reader::WorkspacePtr<font_tool::ReaderMeasure::Work> work;
+    if (paragraph) {
+      work = reader::MakeIn<font_tool::ReaderMeasure::Work>(region);
+      // Keep at least 64 KiB for the pinned Latin face after allowing
+      // for alignment. The standalone check uses a 65,232-byte region.
+      if (!work || region->Available() < 64 * 1024 + 8) {
+        return;
+      }
+      paragraph->work = work.get();
+    }
+#endif
+    const std::size_t bytes = region->Available() - 8;
+    const auto memory = reader::ArrayIn<std::uint8_t, 8>(region, bytes);
     if (!stack || !task || !memory) {
       ++counts.failed;
       return;
@@ -655,6 +825,9 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
     Misses job{flash_, store_, requests, counts, {memory.get(), bytes}, done, defer ? &deferred_ : nullptr};
     const auto start = esp_timer_get_time();
+#ifdef BN_READER_PLAN
+    job.paragraph = paragraph;
+#endif
     const auto put = counts.putUs;
     TaskHandle_t worker =
         xTaskCreateStatic(Misses::Task, "glyphs", kStack, &job, tskIDLE_PRIORITY + 1, stack.get(), task.get());
@@ -763,6 +936,21 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     }
   }
 
+#ifdef BN_READER_PLAN
+  draw::FacePlan plan_;
+  std::unique_ptr<font_tool::ReaderMeasure> paragraph_;
+  layout::FaceMeasure* installed_ = nullptr;
+  unsigned preparedParagraphs_ = 0;
+  unsigned skipped_ = 0;
+  unsigned ineligible_ = 0;
+  bool independent_ = false;
+  unsigned borrowed_ = 0;
+  unsigned measured_ = 0;
+  unsigned failed_ = 0;
+  unsigned measureUs_ = 0;
+  unsigned peak_ = 0;
+  unsigned stack_ = 0;
+#endif
   bool carry_ = false;
   Deferred deferred_;
   bool prepared_ = false;
@@ -797,7 +985,7 @@ void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream) noexcept {
   const char* name = selected->name;
   if (resume && shell.Library() != nullptr) {
     name = "no saved book";
-  } else if (selected->mode != Mode::kImage && !trial.Start(shell, stream)) {
+  } else if (!trial.Start(shell, stream)) {
     name = "no trial pack";
   }
   std::array<char, 96> line{};

@@ -68,14 +68,15 @@ struct ParagraphTrial {
 // Supply the same fixed limits on the host and device. These buffers
 // must outlive the trial. The host also runs without them as a control.
 struct ParagraphBuffers {
-  void Bind(ParagraphTrial& trial) {
-    trial.work.points.Bind(points);
-    trial.work.stems.edges.Bind(edges);
-    trial.work.stems.crossings.Bind(crossings);
-    trial.work.stems.stems.Bind(stems);
-    trial.work.stems.merged.Bind(merged);
-    trial.work.stems.moves.Bind(moves);
-    trial.picture.bytes.Bind(pixels);
+  void Bind(ParagraphTrial& trial) { Bind(trial.work, trial.picture); }
+  void Bind(GlyphWork& work, Picture& picture) {
+    work.points.Bind(points);
+    work.stems.edges.Bind(edges);
+    work.stems.crossings.Bind(crossings);
+    work.stems.stems.Bind(stems);
+    work.stems.merged.Bind(merged);
+    work.stems.moves.Bind(moves);
+    picture.bytes.Bind(pixels);
   }
   std::array<OutlinePoint, 128> points{};
   std::array<StemWork::Edge, 32> edges{};

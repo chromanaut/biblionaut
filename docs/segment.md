@@ -212,6 +212,9 @@ to read: Seek(place) or SeekStart(); then, for each block,
 - **`SegmentReader` returns a block's items as it reads them**, before it can know the block's checksum.
   It returns the block's end only if the block passes its checksum and has the number of characters that its end records; otherwise it reports the block as damaged, and reading ends there.
   It returns text as the bytes that the segment has, without looking at them, so a caller that lays out the text must accept any bytes.
+  Between items, `PeekEnd()` checks whether the next header marks an end without a continuation.
+  It reads at most four bytes without advancing or overwriting the current text.
+  The caller still uses `NextItem()` to read and check the end.
 - **Finding a place** takes a few steps, each of which reads one page:
 
   | Looked for | Steps |

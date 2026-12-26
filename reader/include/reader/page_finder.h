@@ -150,6 +150,14 @@ class PageFinder final {
   PageFinder(core::Clock& clock, core::TraceStream& stream, draw::FontImage& fonts, layout::FaceMeasure& measure,
              layout::FaceSetting& setting, const layout::ReadingChoices& choices,
              std::string_view defaultLanguage) noexcept;
+  // Install between jobs. Page memory can be returned for import and
+  // a replacement pager must receive the same source.
+  void UseParagraphSource(layout::ParagraphSource& source) noexcept {
+    source_ = &source;
+    if (pager_) {
+      pager_->UseParagraphSource(source_);
+    }
+  }
   ~PageFinder();
   PageFinder(const PageFinder&) = delete;
   PageFinder& operator=(const PageFinder&) = delete;
@@ -451,6 +459,7 @@ class PageFinder final {
   WorkspacePtr<layout::ChapterLine[]> pagerLines_;
   WorkspacePtr<layout::ChapterLine[]> lines_;
   std::size_t lineCount_ = 0;
+  layout::ParagraphSource* source_ = nullptr;
   WorkspacePtr<layout::ChapterPager> pager_;
   // The page found; and the page after, once its lines are copied into the
   // page found.

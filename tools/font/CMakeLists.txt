@@ -20,6 +20,7 @@ add_library(bn_font_tool STATIC
   ligatures.cpp
   opentype.cpp
   preset.cpp
+  reader_measure.cpp
   render_check.cpp
   resident_face.cpp
   size_metrics.cpp
@@ -30,7 +31,7 @@ add_library(bn_font_tool STATIC
 target_include_directories(bn_font_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(bn_font_tool
   PUBLIC bn_draw
-  PRIVATE freetype ZLIB::ZLIB bn_options)
+  PRIVATE freetype bn_layout ZLIB::ZLIB bn_options)
 
 add_executable(bn-font main.cpp)
 target_link_libraries(bn-font PRIVATE bn_font_tool bn_options)
@@ -100,3 +101,10 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
   DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
   VERBATIM)
 add_custom_target(paragraph-sample DEPENDS "${CMAKE_BINARY_DIR}/paragraph.bin")
+
+# Only the plan goes into the viewer. The trial pack supplies the file.
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan"
+  COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${CMAKE_BINARY_DIR}/serif.plan" --reader
+  DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf"
+  VERBATIM)
+add_custom_target(reader-plan DEPENDS "${CMAKE_BINARY_DIR}/serif.plan")

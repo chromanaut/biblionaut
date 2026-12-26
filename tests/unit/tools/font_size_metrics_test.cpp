@@ -28,6 +28,7 @@
 #include "font/kerning.h"
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
+#include "font/reader_measure.h"
 #include "font/size_metrics.h"
 #include "layout/face_measure.h"
 #include "layout/line_breaker.h"
@@ -75,17 +76,21 @@ class Paragraph final : public layout::TextLineSink, public layout::GlyphSink {
     layout::FaceMeasure measure;
     measure.SetFace(0, face);
     measure.SetLetterSpacing(0, spacing);
+    Layout(measure, measure, 0);
+  }
+
+  void Layout(layout::TextMeasure& widths, layout::FaceMeasure& installed, std::uint16_t style) {
     std::vector<layout::LineBreaker::Node> nodes(layout::LineBreaker::kUsualNodes);
     std::vector<layout::ParagraphSetter::Record> records(layout::ParagraphSetter::kUsualRecords);
     layout::ParagraphSetter setter(nodes, records);
     ASSERT_EQ(setter.Begin({.widths = {.first = {}, .rest = 270 * layout::FaceMeasure::kUnitsToAPixel},
                             .hyphenPenalty = 0,
                             .hyphenCosts = {}},
-                           measure, *this),
+                           widths, *this),
               layout::ParagraphStatus::kOk);
     auto rest = kText;
     for (int i = 0; !rest.empty() && i < 1000; ++i) {
-      rest.remove_prefix(setter.AddText(rest, 0));
+      rest.remove_prefix(setter.AddText(rest, style));
     }
     ASSERT_TRUE(rest.empty());
     bool done = false;
@@ -94,10 +99,10 @@ class Paragraph final : public layout::TextLineSink, public layout::GlyphSink {
     }
     ASSERT_TRUE(done);
     ASSERT_GT(lines.size(), 3U);
-    layout::LinePlacer placer(measure);
+    layout::LinePlacer placer(installed);
     for (const auto& line : lines) {
       placer.Begin(*this, 0, 0, line.spaces);
-      placer.Add(kText.substr(line.begin, line.end - line.begin), 0);
+      placer.Add(kText.substr(line.begin, line.end - line.begin), style);
       EXPECT_EQ(placer.End(line.hyphen) * layout::FaceMeasure::kUnitsToAPixel, static_cast<std::int32_t>(line.width));
     }
   }
@@ -522,18 +527,18 @@ TEST(SizeMetrics, AddsLigaturesForNewSequencesAndPrefersTheTypographicHyphen) {
   EXPECT_TRUE(font.Face().Find(0xE9, glyph));
 }
 
-class NotoSans {
+class OpenFont {
  public:
-  NotoSans() {
+  explicit OpenFont(const std::string& name = "NotoSans-Regular.ttf") : bytes_(ReadFont(name)) {
     if (FT_Init_FreeType(&library_) == 0) {
       if (FT_New_Memory_Face(library_, bytes_.data(), static_cast<FT_Long>(bytes_.size()), 0, &face_) != 0) {
         face_ = nullptr;
       }
     }
   }
-  NotoSans(const NotoSans&) = delete;
-  NotoSans& operator=(const NotoSans&) = delete;
-  ~NotoSans() {
+  OpenFont(const OpenFont&) = delete;
+  OpenFont& operator=(const OpenFont&) = delete;
+  ~OpenFont() {
     if (face_ != nullptr) {
       FT_Done_Face(face_);
     }
@@ -544,13 +549,80 @@ class NotoSans {
   FT_Face Face() const { return face_; }
 
  private:
-  const std::vector<std::uint8_t> bytes_ = ReadFont("NotoSans-Regular.ttf");
+  const std::vector<std::uint8_t> bytes_;
   FT_Library library_ = nullptr;
   FT_Face face_ = nullptr;
 };
 
+TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
+  const auto bytes = ReadFont("NotoSerif-Regular.ttf");
+  const OpenFont font("NotoSerif-Regular.ttf");
+  ASSERT_NE(font.Face(), nullptr);
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSerif, font_tool::DefaultCharacters()));
+  const auto data = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  const auto built = font_tool::BuildImage(font_tool::ReadPreset(
+      "sizes 30\ncharacters U+0020-U+007E U+2010 U+2019\nserif regular NotoSerif-Regular.ttf\n", BN_TEST_NOTO_DIR));
+  ASSERT_TRUE(built.ok) << built.error;
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(built.image), draw::FontStatus::kOk);
+  layout::FaceMeasure installed;
+  installed.SetFace(2, image.FaceAt(0));
+  using Trial = font_tool::ReaderMeasure;
+  Trial trial;
+  Trial::Work work;
+  EXPECT_TRUE(Trial::Eligible(installed, 2, kText));
+  EXPECT_FALSE(Trial::Eligible(installed, 2, "AV and Αθήνα"));
+  EXPECT_FALSE(Trial::Eligible(installed, 2, "bad \xff"));
+  installed.SetSmallCapitals(2, true);
+  EXPECT_FALSE(Trial::Eligible(installed, 2, kText));
+  installed.SetSmallCapitals(2, false);
+  installed.SetLetterSpacing(2, 1);
+  EXPECT_FALSE(Trial::Eligible(installed, 2, kText));
+  installed.SetLetterSpacing(2, 0);
+  // Old-style figures change nothing but the widths of figures.
+  installed.SetOldstyleFigures(2, true);
+  EXPECT_TRUE(Trial::Eligible(installed, 2, "Five officers"));
+  EXPECT_FALSE(Trial::Eligible(installed, 2, "5 officers"));
+  installed.SetOldstyleFigures(2, false);
+  EXPECT_TRUE(Trial::Eligible(installed, 2, "5 officers"));
+  EXPECT_FALSE(trial.Prepare(font.Face(), plan, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,",
+                             work, installed));
+  ASSERT_TRUE(trial.Prepare(font.Face(), plan, kText, work, installed));
+  EXPECT_EQ(trial.measured, 31U);
+  EXPECT_EQ(trial.SpaceWidth(2), installed.SpaceWidth(2));
+  const std::array<std::uint8_t, 3> ends{2, 3, 6};
+  std::array<std::uint16_t, 3> widths{}, hyphens{}, last{}, expected{}, breaks{}, finalWidths{};
+  installed.Measure("office", 2, ends, expected, breaks, finalWidths);
+  trial.Measure("office", 2, ends, widths, hyphens, last);
+  EXPECT_EQ(widths, expected);
+  EXPECT_EQ(hyphens, breaks);
+  EXPECT_EQ(last, finalWidths);
+  EXPECT_EQ(trial.checks, 2U);
+  EXPECT_EQ(trial.differences, 0U);
+  // Break with the runtime tables after returning the worker's memory.
+  work = {};
+  Paragraph control;
+  control.Layout(installed, installed, 2);
+  Paragraph actual;
+  actual.Layout(trial, installed, 2);
+  CompareLayout(control, actual);
+  EXPECT_GT(trial.checks, 2U);
+  EXPECT_EQ(trial.differences, 0U);
+  // A different installed spacing must win if the two paths disagree.
+  installed.SetLetterSpacing(2, 3);
+  installed.Measure("office", 2, ends, expected, breaks, finalWidths);
+  trial.Measure("office", 2, ends, widths, hyphens, last);
+  EXPECT_EQ(trial.differences, 1U);
+  EXPECT_EQ(widths, expected);
+  EXPECT_EQ(hyphens, breaks);
+  EXPECT_EQ(last, finalWidths);
+}
+
 TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {
-  const NotoSans font;
+  const OpenFont font;
   auto* face = font.Face();
   ASSERT_NE(face, nullptr);
   ASSERT_EQ(FT_Set_Pixel_Sizes(face, 0, 31), 0);
@@ -599,7 +671,7 @@ TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {
 
 TEST(SizeMetrics, MapsEveryCharacterAndLigatureInTheOriginalOrder) {
   const auto bytes = ReadFont("NotoSans-Regular.ttf");
-  const NotoSans fontFile;
+  const OpenFont fontFile;
   ASSERT_NE(fontFile.Face(), nullptr);
   for (const auto ranges : {std::span<const font_tool::CodePoints>(kAscii),
                             std::span<const font_tool::CodePoints>(font_tool::DefaultCharacters())}) {
@@ -903,7 +975,7 @@ TEST(SizeMetrics, RejectsAPlanForAnotherFontOrInconsistentTables) {
 }
 
 TEST(SizeMetrics, MatchesTheFullKerningTablesForTheDefaultCharacterSet) {
-  const NotoSans fontFile;
+  const OpenFont fontFile;
   const auto face = fontFile.Face();
   ASSERT_NE(face, nullptr);
   const auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());
@@ -940,7 +1012,7 @@ TEST(SizeMetrics, MatchesTheFullKerningTablesForTheDefaultCharacterSet) {
 }
 
 TEST(SizeMetrics, KernsBothSidesOfAnUnencodedLigatureAsTheFaceGrows) {
-  const NotoSans fontFile;
+  const OpenFont fontFile;
   const auto face = fontFile.Face();
   ASSERT_NE(face, nullptr);
   auto plan = font_tool::PlanMeasurements(face, kAscii);
@@ -988,7 +1060,7 @@ TEST(SizeMetrics, KernsBothSidesOfAnUnencodedLigatureAsTheFaceGrows) {
 // An image leaves a face unkerned if it needs more than 255 classes, so a few
 // glyphs of that face, which would need fewer, must be unkerned too.
 TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
-  const NotoSans fontFile;
+  const OpenFont fontFile;
   const auto face = fontFile.Face();
   ASSERT_NE(face, nullptr);
   auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());

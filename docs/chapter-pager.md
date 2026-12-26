@@ -213,6 +213,12 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - The pager finds a block through the chapter's index and reads it from its head, and reads on from there to the next block.
   It reaches a block past the last one that the index lists by reading on from that last one.
   A `BlockCursor` (`layout/block_cursor.h`) does this for the pager, one call of the segment reader at a time, and keeps the locations and what each block passes to the next (below).
+- A caller can supply a `ParagraphSource` to choose a measure for a whole paragraph before the setter receives any text.
+  For a paragraph that begins with text and has no preceding continuation, the pager spends one extra step checking the next item header.
+  It offers the text and style to the source only if the block ends there without a continuation.
+  Rows laid out side by side, multiple text items, pictures and drop caps keep the usual measure.
+  The source can decline by returning null or lend a measure until the next request or the end of the job.
+  Without a source the pager skips the extra step and read.
 - **The pager remembers four entries from the chapter's picture directory**, replacing the oldest entry first.
   Reading the directory displaces the text in the reader's buffer, so remembering the entries saves both reads when an icon appears again.
   Each occurrence still takes its own declared size and fits its own line.

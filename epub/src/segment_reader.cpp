@@ -1010,6 +1010,26 @@ SegmentStatus SegmentReader::PassAnchorPage() noexcept {
   return SegmentStatus::kMore;
 }
 
+SegmentStatus SegmentReader::PeekEnd(bool& ends) noexcept {
+  ends = false;
+  if (!open_ || job_ != Job::kNone || !inBlock_) {
+    return SegmentStatus::kMisused;
+  }
+  if (anchorPageBytes_ != 0) {
+    return SegmentStatus::kOk;
+  }
+  std::array<std::uint8_t, kHead> head{};
+  if (std::uint64_t{position_} + kHead > directoryOffset_) {
+    return SegmentStatus::kDamaged;
+  }
+  if (!ReadAt(position_, head)) {
+    return SegmentStatus::kStoreFailed;
+  }
+  ends = head[0] == std::to_underlying(ItemKind::kEnd) && head[1] == 0 && Get16(head, 2) == segment_format::kEndBytes &&
+         std::uint64_t{position_} + kHead + segment_format::kEndBytes <= directoryOffset_;
+  return SegmentStatus::kOk;
+}
+
 SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   if (!open_ || job_ != Job::kNone || !inBlock_) {
     return SegmentStatus::kMisused;

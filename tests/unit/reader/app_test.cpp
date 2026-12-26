@@ -67,6 +67,8 @@ struct Calls {
   std::uint64_t sleepAfterUs = 0;
   bool sleepRequested = false;
   int sleeps = 0;
+  // Whether the screen has shown something for a touch to act on.
+  bool readyForTouch = true;
   bn::test::FakeClock* clock = nullptr;
   std::uint64_t tickUs = 0;
 };
@@ -116,12 +118,49 @@ class CountingScreen final : public bn::reader::Screen {
   bool Resting() const noexcept override { return true; }
   bool WantsLightSleep() const noexcept override { return lightSleep_; }
   std::uint64_t SleepAfterUs() const noexcept override { return calls_.sleepAfterUs; }
+  bool ReadyForTouch() const noexcept override { return calls_.readyForTouch; }
   bool TakeSleepRequest() noexcept override { return std::exchange(calls_.sleepRequested, false); }
 
  private:
   Calls& calls_;
   bool lightSleep_;
 };
+
+TEST(App, HasTheInputTakeTouchesOnceTheScreenHasShownSomethingToTouch) {
+  Calls calls;  // Outlives the application, which destroys the screen.
+  AppFixture fixture;
+  calls.readyForTouch = false;
+  ASSERT_TRUE(fixture.app.Show(new CountingScreen(calls)));
+  fixture.app.Start();
+  fixture.RunFor(100'000);
+  EXPECT_GT(calls.ticks, 1);
+  EXPECT_FALSE(fixture.input.takesTouches);
+  // The buttons count from the start.
+  fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
+  fixture.RunFor(20'000);
+  EXPECT_EQ(calls.inputs, 1);
+  EXPECT_FALSE(fixture.input.takesTouches);
+
+  calls.readyForTouch = true;
+  fixture.RunFor(20'000);
+  EXPECT_TRUE(fixture.input.takesTouches);
+  // Once is enough: a screen that shows something else later changes nothing.
+  fixture.input.takesTouches = false;
+  calls.readyForTouch = false;
+  fixture.RunFor(20'000);
+  calls.readyForTouch = true;
+  fixture.RunFor(20'000);
+  EXPECT_FALSE(fixture.input.takesTouches);
+}
+
+TEST(App, HasTheInputTakeTouchesForTheTestPatternFromItsFirstTurn) {
+  AppFixture fixture;
+  fixture.display.present = true;
+  fixture.app.Start();
+  EXPECT_FALSE(fixture.input.takesTouches);
+  fixture.RunFor(20'000);
+  EXPECT_TRUE(fixture.input.takesTouches);
+}
 
 TEST(App, DoesNothingBeforeStart) {
   AppFixture fixture;

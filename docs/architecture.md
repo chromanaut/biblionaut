@@ -152,11 +152,12 @@ The T5 and Metalio share `hw::LightLevel` (`hw/light_level.h`).
 The A4 records zero if its driver cuts power after a fault and keeps the last working level for the next toggle.
 On the two Metalio boards, the task that reads the buttons buzzes the vibration motor while the loop turns the buzz on or off from the menu.
 They share one `hw::MotorPulse` (`hw/motor_pulse.h`), whose switch is an atomic and whose buzz only the task that reads the buttons times.
+On every board with a touch panel, the loop opens an `hw::TouchGate` (`hw/touch_gate.h`) once the first page is shown, while the task that follows the finger asks the gate whether to act on it; what they share is one atomic.
 On the E-Ink 4 Plus, the motor's line shares a port of the board's expander with the panel's power lines and the lines that a sleep parks, so every change to that port holds one FreeRTOS mutex from its read of the port to its write ([The vibration motor](metalio4plus.md#the-vibration-motor)).
 On the E-Ink 4, each buzz switches the motor's rail on and off through the expander, and the switch-off needs that rail on, so both hold the expander's mutex, and an atomic that the switch-off sets first keeps the motor off from then on ([The vibration motor](metalio4.md#the-vibration-motor)).
 
 The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse`, `hw::TouchGate` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.

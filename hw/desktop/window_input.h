@@ -7,6 +7,7 @@
 
 #include "core/clock.h"
 #include "core/input.h"
+#include "hw/touch_gate.h"
 
 // The desktop's buttons when it has a window: keys on the keyboard, clicks
 // on the buttons drawn in the window, and, on a device with a touch panel,
@@ -43,7 +44,8 @@ class WindowInput final : public core::Input {
   void Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept;
   // Records a finger's event (core::IsFinger()) at its time, after whatever
   // the buttons held before it did. A time earlier than the latest given
-  // counts as that latest time, as for Hold(). Ignores calls before Start().
+  // counts as that latest time, as for Hold(). Ignores calls before Start(),
+  // and, as a device does, any finger that landed before TakeTouches().
   void Finger(const core::InputEvent& event) noexcept;
 
   // Starts the script as well. Each call begins a new run of the
@@ -55,6 +57,7 @@ class WindowInput final : public core::Input {
   [[nodiscard]] bool Start() noexcept override;
   // Returns the oldest event from either the window or the script.
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
+  void TakeTouches() noexcept override;
 
   // The buttons that the events returned so far leave down, from either
   // source: the buttons the application has been told are held.
@@ -79,6 +82,7 @@ class WindowInput final : public core::Input {
   std::size_t count_ = 0;
   std::optional<core::InputEvent> scripted_;  // The script's next event, already taken from the script.
   bool started_ = false;
+  TouchGate gate_;
 };
 
 }  // namespace bn::hw

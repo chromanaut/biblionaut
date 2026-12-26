@@ -15,7 +15,9 @@
 // Power, each on a pin of its own (eegoreada4/board.h).
 //
 // The touch task owns the controller. The timer keeps sampling
-// keys even while the program loads or the I2C bus is busy.
+// keys even while the program loads or the I2C bus is busy. The touch task
+// drops what it reads until the application takes touches
+// (hw/touch_gate.h).
 
 namespace bn::hw {
 
@@ -47,7 +49,10 @@ class EegoreadA4Input final : public PolledInput {
     EegoreadTouch touch;
     if (touch.Start()) {
       while (!touch.Stopped()) {
-        input.QueueFinger(touch.Next());
+        const auto event = touch.Next();
+        if (input.Gate().Takes(touch.Touched())) {
+          input.QueueFinger(event);
+        }
       }
     }
     touch.Stop();

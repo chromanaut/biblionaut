@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "core/input.h"
+#include "hw/touch_gate.h"
 
 // A timer samples each board's keys and any polled touch panel every
 // few milliseconds. The Eegoread's touch task uses the same
@@ -23,7 +24,10 @@
 //
 // ESP-IDF's timer task calls Read() and SampleButtons(). Either the timer
 // or a board's touch task calls QueueFinger() once StartReading() succeeds.
-// The application's task calls Start(), Next() and Stats().
+// The application's task calls Start(), Next(), TakeTouches() and Stats().
+//
+// A board passes what it reads from the glass through Gate(), which ignores
+// all of it until the application calls TakeTouches() (hw/touch_gate.h).
 
 namespace bn::hw {
 
@@ -44,6 +48,7 @@ class PolledInput : public core::Input {
   PolledInput& operator=(const PolledInput&) = delete;
 
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept final;
+  void TakeTouches() noexcept final { gate_.Open(); }
   [[nodiscard]] core::InputStats Stats() noexcept final;
 
  protected:
@@ -68,6 +73,10 @@ class PolledInput : public core::Input {
   // changing. Read it only in Read().
   const core::InputSampler& Sampler() const noexcept { return sampler_; }
 
+  // Whether to act on a finger yet. Only the task that follows the finger
+  // asks it.
+  TouchGate& Gate() noexcept { return gate_; }
+
   // Queues one of a finger's events (hw/touch_turns.h, TouchTrail), if there
   // is one, and wakes the loop. A move is left out while fewer than
   // kRoomForMoves places in the queue are free, so that the lift and the
@@ -86,6 +95,7 @@ class PolledInput : public core::Input {
   StaticQueue_t queueControl_ = {};
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
+  TouchGate gate_;
   // Written by the timer's task, and read from the application's.
   std::uint64_t lastReadUs_ = 0;
   std::atomic<std::uint32_t> readings_{0};

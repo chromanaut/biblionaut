@@ -567,6 +567,7 @@ While a page is pending, the viewer handles a press as soon as it can:
 - When the viewer has opened a book and has not yet shown a page of it, a press the other way has no page to return to, even when the reader chose the book that was already open.
   The viewer handles every press from the pending page once it has drawn that page, until it shows a page of the book.
 - The menu waits until the page is on the panel, and opens from it.
+- As the device starts, only the keys on the case can press anything before the first page is shown: the input ignores the glass until then ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 
 So presses made during a refresh end where the reader expects them to.
 Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.

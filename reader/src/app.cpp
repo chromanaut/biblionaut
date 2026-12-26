@@ -312,6 +312,10 @@ void App::Tick() noexcept {
     resting = viewer_.CurrentState() == PatternViewer::State::kAsleep ||
               viewer_.CurrentState() == PatternViewer::State::kFailed;
   }
+  if (!takesTouches_ && (screen_ == nullptr || screen_->ReadyForTouch())) {
+    takesTouches_ = true;
+    services_.input.TakeTouches();
+  }
   if (sleepAsked_ && resting) {
     // The panel is at rest and asleep, or the application can do nothing
     // more with it.

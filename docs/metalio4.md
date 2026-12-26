@@ -187,7 +187,8 @@ Sliding between the page and the keys cannot start another action.
 
 The controller's report has the layout of the E-Ink 4 Plus's FT6336U, and one reader reads both (`hw/parts/point_touch.h`).
 On a device the controller answers every reading, with or without a finger on the panel.
-A finger whose reports stop for a tenth of a second counts as lifted.
+A finger counts as lifted once the readings have shown none for 30 ms, or once the controller has not answered for 100 ms (`hw/touch_contact.h`).
+The input ignores the glass until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 The input resets the controller as it starts, by holding the expander's P11 low for 10 ms: the maker's firmware puts the controller to sleep in a way that only a reset ends.
 The firmware does not use the controller's interrupt line (GPIO1).
 

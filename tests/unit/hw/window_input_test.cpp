@@ -56,6 +56,7 @@ TEST(WindowInput, ReportsAFingerAfterWhatTheButtonsHeldBeforeItDid) {
   };
   f.input.Finger(finger(InputEventKind::kTouch, 800, 500));  // Before Start(): ignored.
   EXPECT_TRUE(f.input.Start());
+  f.input.TakeTouches();
   f.input.Hold(ButtonBit(Button::kRight), 1'000);
   f.input.Finger(finger(InputEventKind::kTouch, 800, 2'000));
   f.input.Finger(finger(InputEventKind::kTouchMove, 700, 2'500));
@@ -73,6 +74,30 @@ TEST(WindowInput, ReportsAFingerAfterWhatTheButtonsHeldBeforeItDid) {
   EXPECT_EQ(events[2].across, 700);
   EXPECT_EQ(events[3].kind, InputEventKind::kTouchLift);
   EXPECT_EQ(events[3].timeUs, 2'500u);
+}
+
+TEST(WindowInput, IgnoresAFingerThatLandedBeforeTheApplicationTakesTouches) {
+  InputFixture f;
+  const auto finger = [&f](InputEventKind kind, std::uint64_t timeUs) {
+    f.input.Finger({.timeUs = timeUs, .button = Button::kConfirm, .kind = kind, .across = 800, .down = 500});
+  };
+  EXPECT_TRUE(f.input.Start());
+  EXPECT_FALSE(f.script.takesTouches);
+  finger(InputEventKind::kTouch, 1'000);
+  f.input.TakeTouches();
+  EXPECT_TRUE(f.script.takesTouches) << "the script has fingers of its own";
+  finger(InputEventKind::kTouchMove, 2'000);
+  finger(InputEventKind::kTouchLift, 3'000);
+  f.clock.now = 5'000;
+  EXPECT_TRUE(Drain(f.input).empty());
+  finger(InputEventKind::kTouch, 6'000);
+  finger(InputEventKind::kTouchLift, 7'000);
+  f.clock.now = 10'000;
+  EXPECT_EQ(Drain(f.input).size(), 2u);
+  // The next run begins as a device does.
+  EXPECT_TRUE(f.input.Start());
+  finger(InputEventKind::kTouch, 11'000);
+  EXPECT_TRUE(Drain(f.input).empty());
 }
 
 TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {

@@ -9,6 +9,8 @@
 
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
+#include "hw/touch_contact.h"
+#include "hw/touch_gate.h"
 #include "metalio4/touch.h"
 #include "metalio4plus/touch.h"
 #include "t5/touch.h"
@@ -20,7 +22,9 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::hw::ParseTouchReport;
 using bn::hw::PlaceOnPage;
+using bn::hw::TouchContact;
 using bn::hw::TouchFrame;
+using bn::hw::TouchGate;
 using bn::hw::TouchReport;
 using bn::hw::TouchTrail;
 
@@ -80,20 +84,28 @@ TEST(TouchTurns, ClampsAPointPastThePanelToItsEdge) {
 }
 
 TEST(T5Touch, SendsTheMenuTapOnlyOnReleaseBeforeAHold) {
-  bn::hw::T5Touch touch;
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
   const TouchReport key{.fresh = true, .key = true};
   const TouchReport up{.fresh = true};
   EXPECT_FALSE(touch.Read(key, {}, 0));
   EXPECT_FALSE(touch.Read({}, {}, 5'000));
   EXPECT_FALSE(touch.Read(key, {}, 200'000));
-  const InputEvent tap = touch.Read(up, {}, bn::core::kHoldUs - 1).value_or(InputEvent{});
+  // The controller reports the release once. It settles after the hold's
+  // time, and still counts from when it came.
+  constexpr auto kReleased = bn::core::kHoldUs - 1;
+  EXPECT_FALSE(touch.Read(up, {}, kReleased));
+  const InputEvent tap = touch.Read({}, {}, kReleased + TouchContact::kLiftUs).value_or(InputEvent{});
   EXPECT_EQ(tap.kind, InputEventKind::kBezelTap);
-  EXPECT_EQ(tap.timeUs, bn::core::kHoldUs - 1);
-  EXPECT_FALSE(touch.Read(up, {}, bn::core::kHoldUs));
+  EXPECT_EQ(tap.timeUs, kReleased);
+  EXPECT_FALSE(touch.Read(up, {}, 2 * bn::core::kHoldUs));
 }
 
 TEST(T5Touch, SendsOneHoldAndNoTapEvenWhenTheKeyStaysDown) {
-  bn::hw::T5Touch touch;
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
   const TouchReport key{.fresh = true, .key = true};
   const TouchReport up{.fresh = true};
   constexpr auto kHold = bn::core::kHoldUs;
@@ -104,13 +116,18 @@ TEST(T5Touch, SendsOneHoldAndNoTapEvenWhenTheKeyStaysDown) {
   EXPECT_FALSE(touch.Read({}, {}, 2 * kHold));
   EXPECT_FALSE(touch.Read(key, {}, 3 * kHold));
   EXPECT_FALSE(touch.Read(up, {}, 4 * kHold));
+  EXPECT_FALSE(touch.Read({}, {}, (4 * kHold) + TouchContact::kLiftUs));
   EXPECT_FALSE(touch.Read(key, {}, 5 * kHold));
   // A controller that only reports the two edges still distinguishes a hold.
-  EXPECT_EQ(touch.Read(up, {}, 6 * kHold).value_or(InputEvent{}).kind, InputEventKind::kBezelHold);
+  EXPECT_FALSE(touch.Read(up, {}, 6 * kHold));
+  EXPECT_EQ(touch.Read({}, {}, (6 * kHold) + TouchContact::kLiftUs).value_or(InputEvent{}).kind,
+            InputEventKind::kBezelHold);
 }
 
 TEST(T5Touch, CrossingBetweenPageAndKeyDoesNotStartAnotherGesture) {
-  bn::hw::T5Touch touch;
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
   const TouchReport key{.fresh = true, .key = true};
   const TouchReport up{.fresh = true};
   const TouchReport point{.fresh = true, .points = 1, .x = 100, .y = 200};
@@ -118,12 +135,61 @@ TEST(T5Touch, CrossingBetweenPageAndKeyDoesNotStartAnotherGesture) {
   EXPECT_FALSE(touch.Read(key, frame, 0));
   EXPECT_FALSE(touch.Read(point, frame, 20'000));
   EXPECT_FALSE(touch.Read(up, frame, 30'000));
-  const InputEvent down = touch.Read(point, frame, 40'000).value_or(InputEvent{});
+  EXPECT_FALSE(touch.Read({}, frame, 30'000 + TouchContact::kLiftUs));
+  const InputEvent down = touch.Read(point, frame, 70'000).value_or(InputEvent{});
   EXPECT_EQ(down.kind, InputEventKind::kTouch);
   EXPECT_EQ(down.across, 250);
-  EXPECT_EQ(touch.Read(key, frame, 50'000).value_or(InputEvent{}).kind, InputEventKind::kTouchCancel);
+  EXPECT_EQ(touch.Read(key, frame, 80'000).value_or(InputEvent{}).kind, InputEventKind::kTouchCancel);
   EXPECT_FALSE(touch.Read(key, frame, 850'000));
   EXPECT_FALSE(touch.Read(up, frame, 900'000));
+  EXPECT_FALSE(touch.Read({}, frame, 900'000 + TouchContact::kLiftUs));
+}
+
+TEST(T5Touch, FollowsAFingerThroughAMissedScanAndLiftsWhereItWasLastSeen) {
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
+  const TouchReport up{.fresh = true};
+  const TouchReport point{.fresh = true, .points = 1, .x = 100, .y = 200};
+  const TouchFrame frame{.xMax = 400, .yMax = 800};
+  EXPECT_EQ(touch.Read(point, frame, 0).value_or(InputEvent{}).kind, InputEventKind::kTouch);
+  EXPECT_FALSE(touch.Read(up, frame, 10'000));
+  EXPECT_FALSE(touch.Read(point, frame, 20'000)) << "the finger never left";
+  EXPECT_FALSE(touch.Read(up, frame, 30'000));
+  const InputEvent lift = touch.Read({}, frame, 30'000 + TouchContact::kLiftUs).value_or(InputEvent{});
+  EXPECT_EQ(lift.kind, InputEventKind::kTouchLift);
+  EXPECT_EQ(lift.timeUs, 30'000u);
+  EXPECT_EQ(lift.across, 250);
+  // With no report at all, a finger counts as lifted later.
+  EXPECT_TRUE(touch.Read(point, frame, 100'000));
+  EXPECT_FALSE(touch.Read({}, frame, 100'000 + TouchContact::kLostUs));
+  EXPECT_EQ(touch.Read({}, frame, 100'001 + TouchContact::kLostUs).value_or(InputEvent{}).kind,
+            InputEventKind::kTouchLift);
+}
+
+TEST(T5Touch, IgnoresThePageAndTheKeyUntilTheApplicationTakesTouches) {
+  const TouchReport up{.fresh = true};
+  const TouchFrame frame{.xMax = 400, .yMax = 800};
+  for (const TouchReport& held :
+       {TouchReport{.fresh = true, .points = 1, .x = 100, .y = 200}, TouchReport{.fresh = true, .key = true}}) {
+    TouchGate gate;
+    bn::hw::T5Touch touch(gate);
+    EXPECT_FALSE(touch.Read(held, frame, 0));
+    EXPECT_FALSE(touch.Read(up, frame, 10'000));
+    EXPECT_FALSE(touch.Read({}, frame, 50'000));
+    // Down again, and still down as the application begins to take touches.
+    EXPECT_FALSE(touch.Read(held, frame, 60'000));
+    gate.Open();
+    EXPECT_FALSE(touch.Read(held, frame, 60'000 + bn::core::kHoldUs));
+    EXPECT_FALSE(touch.Read(up, frame, 900'000));
+    EXPECT_FALSE(touch.Read({}, frame, 950'000));
+    EXPECT_FALSE(touch.Read({}, frame, 955'000));
+    const auto landed = touch.Read(held, frame, 1'000'000);
+    EXPECT_EQ(landed.has_value(), held.points != 0);
+    EXPECT_FALSE(touch.Read(up, frame, 1'100'000));
+    const InputEvent ended = touch.Read({}, frame, 1'150'000).value_or(InputEvent{});
+    EXPECT_EQ(ended.kind, held.key ? InputEventKind::kBezelTap : InputEventKind::kTouchLift);
+  }
 }
 
 TEST(DebouncedMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {

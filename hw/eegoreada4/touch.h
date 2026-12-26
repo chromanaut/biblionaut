@@ -17,6 +17,8 @@ class EegoreadTouch final : private Gslx680::Port {
   bool Stopped() const noexcept;
   // Block until an interrupt or a possible missed release.
   std::optional<core::InputEvent> Next() noexcept;
+  // Whether something is on the glass, as Next() last found it.
+  bool Touched() const noexcept { return controller_.Active(); }
   void Stop() noexcept;
 
  private:

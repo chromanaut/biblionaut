@@ -252,6 +252,7 @@ bn_add_unit_test(hw_tests
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
     unit/hw/t5_expander_start_test.cpp
+    unit/hw/touch_contact_test.cpp
     unit/hw/touch_turns_test.cpp
     unit/hw/tps65185_test.cpp
     ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
@@ -304,6 +305,7 @@ bn_add_unit_test(thread_tests
     unit/hw/light_level_test.cpp
     unit/hw/motor_pulse_test.cpp
     unit/hw/task_numbers_test.cpp
+    unit/hw/touch_gate_test.cpp
   LIBS bn_hw
   LABELS threads)
 # The checks' scripted input, without the rest of the checks: the threads

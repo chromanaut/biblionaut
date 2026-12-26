@@ -50,6 +50,12 @@ class Screen {
   // microseconds; 0 for never. The application asks at every turn, and
   // begins to count again once this has returned 0.
   virtual std::uint64_t SleepAfterUs() const noexcept { return 0; }
+  // Whether the panel has shown something for a touch to act on, or has
+  // failed, after which a touch starts it again. The application asks at each
+  // turn until this returns true, and only then has the input report touches
+  // (core::Input::TakeTouches()), so that a hand on the glass as the device
+  // wakes turns no page that nobody has seen.
+  virtual bool ReadyForTouch() const noexcept { return true; }
   // Consume a request from the screen's Sleep action. The application
   // checks the power source before it asks the screen to rest.
   virtual bool TakeSleepRequest() noexcept { return false; }

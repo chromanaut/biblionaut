@@ -49,6 +49,7 @@ A sleep request cancels the listing and closes the directory.
 
 The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books in its menu.
 While the book has the panel, the shell passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
+It is ready for a touch once the panel has shown the first page, a note or the library, or has failed (`Screen::ReadyForTouch()`, [Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 When the reader chooses Books, the shell routes input, work and sleep to the library.
 It passes any presses queued after a screen change to the incoming screen.
 While the library waits for input, the shell gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.

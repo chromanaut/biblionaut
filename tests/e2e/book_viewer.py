@@ -166,6 +166,11 @@ def pages_said(lines: list[str]) -> list[dict]:
     return said
 
 
+def touches_said(lines: list[str]) -> list[str]:
+    """The touches and swipes that the viewer logged."""
+    return [line for line in lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
+
+
 def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, int]:
     """The ink of a page as bn-pages prints it, and how many glyphs the page has."""
     ink = glyphs = 0
@@ -666,9 +671,10 @@ def main() -> int:
                               BN_SERIAL_OUT=work / "touch.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
             touch_lines = log_lines(bn_trace, work / "touch.bin", "book: ")
-            if touch_lines.count("book: the menu is closed") == 1:
+            touched = touches_said(touch_lines)
+            # A touch before the first page does not count (below).
+            if len(touched) == len(touches) and touch_lines.count("book: the menu is closed") == 1:
                 break
-        touched = [line for line in touch_lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
         expect(touched == ["book: a touch at 900/500 on the page: next", "book: a touch at 100/500 on the page: previous",
                            "book: a touch at 500/500 on the page: next", "book: a touch at 100/500 on the page: previous",
                            "book: a swipe down from 500/30 on the page: menu", "book: a touch at 990/20 in the menu: back"],
@@ -691,7 +697,7 @@ def main() -> int:
             expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "menu-sleep.bin")
             asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
-            if asleep and pages_said(lines[asleep[0]:]):
+            if asleep and len(pages_said(lines[:asleep[0]])) >= 2 and pages_said(lines[asleep[0]:]):
                 break
         expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
                f"the T5 did not sleep from its menu: {lines}")
@@ -699,6 +705,28 @@ def main() -> int:
         expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
                after[0]["chapter"] == before[-1]["chapter"],
                f"the T5 woke at {after[:1]} after sleeping at {before[-1:]}")
+
+        # The hand that wakes the device rests on the glass: three touches while
+        # the panel still refreshes, at a real T5's speed, and a finger that
+        # stays down until the page is up. None of them turns the page the book
+        # was left at. The touch after them does, and so would a button.
+        for apart in (4000, 12000, 40000):
+            shutil.rmtree(work / "waking-card", ignore_errors=True)
+            shutil.copytree(work / "touch-card", work / "waking-card")
+            presses = (f"0:touch/900/500:40,100:touch/900/500:40,200:touch/100/500:40,300:touch/900/500:{apart - 1000},"
+                       f"{apart}:touch/900/500")
+            done = run_viewer(app, 2 * apart, work / "waking-card", image, BN_DEVICE="t5", BN_DISPLAY_SPEED=1,
+                              BN_SERIAL_OUT=work / "waking.bin", BN_INPUT=presses)
+            expect(done.returncode == 0, f"the run touched as it wakes exited with {done.returncode}: {done.stderr!r}")
+            waking_lines = log_lines(bn_trace, work / "waking.bin", "book: ")
+            waking = pages_said(waking_lines)
+            if len(waking) >= 2:
+                break
+        expect(touches_said(waking_lines) == ["book: a touch at 900/500 on the page: next"],
+               f"the touches as the device wakes landed as {touches_said(waking_lines)}")
+        left = next((line for line in waking_lines if line.startswith("book: where it was left: ")), "")
+        expect(len(waking) == 2 and (waking[0]["chapter"], waking[0]["from"]) == (after[-1]["chapter"], after[-1]["from"]),
+               f"the run touched as it wakes showed {waking}, with the book left at {after[-1]}: {left!r}")
 
         # The next run, with nothing pressed, opens the book where it was
         # left, in the size chosen in the menu, which the settings keep.

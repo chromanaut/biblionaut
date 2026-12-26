@@ -11,6 +11,7 @@
 #include "hw/drawn_key_touch.h"
 #include "hw/motor_pulse.h"
 #include "hw/platform.h"
+#include "hw/touch_contact.h"
 #include "metalio4/board.h"
 #include "metalio4/touch.h"
 #include "parts/point_touch.h"
@@ -30,8 +31,9 @@
 // Home is Back, Previous is Up and Next is Down (metalio4/touch.h).
 //
 // On a device, the controller answers every reading, with or without a
-// finger on the panel. A reading without an answer is a reading without a
-// finger.
+// finger on the panel. The panel is ignored until the application takes
+// touches, and a finger has lifted only once a few readings in a row show
+// none (hw/touch_contact.h).
 //
 // A finger landing on the page or a drawn key buzzes the motor, as on the
 // E-Ink 4 Plus. The buzz begins at the reading that first sees the finger
@@ -49,9 +51,6 @@
 namespace bn::hw {
 
 namespace {
-
-// A touch with no report for this long counts as lifted.
-constexpr std::uint64_t kTouchLostUs = 100'000;
 
 // How long a buzz drives the motor, at the least: the length of the maker's
 // firmware's pulse. The buzz ends at the first reading after it, so it lasts
@@ -86,23 +85,18 @@ class Metalio4Input final : public PolledInput {
   MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
  private:
-  // A missing report releases the finger after kTouchLostUs.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (!touch_.Started()) {
       return;
     }
     std::uint16_t x = 0;
     std::uint16_t y = 0;
-    const PointTouch::Reading reading = touch_.Read(x, y);
-    if (reading == PointTouch::Reading::kNoAnswer) {
-      if (now - lastTouchUs_ > kTouchLostUs) {
-        QueueFinger(finger_.Lift(now));
-      }
+    const TouchContact::Finger contact = contact_.Read(touch_.Read(x, y), now);
+    if (contact == TouchContact::Finger::kUnsure) {
       return;
     }
-    lastTouchUs_ = now;
-    if (reading == PointTouch::Reading::kUp) {
-      QueueFinger(finger_.Lift(now));
+    if (contact == TouchContact::Finger::kUp) {
+      QueueFinger(finger_.Lift(contact_.LiftedUs()));
       return;
     }
     const bool landed = !finger_.IsDown();
@@ -142,8 +136,8 @@ class Metalio4Input final : public PolledInput {
   PointTouch touch_;
   // The board has no light for a hold of BOOT to toggle.
   DebouncedMenuKey menuKey_{false};
+  TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4Touch};
-  std::uint64_t lastTouchUs_ = 0;
   MotorPulse buzz_{kTouchBuzzUs};
 };
 

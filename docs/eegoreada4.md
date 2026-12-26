@@ -113,6 +113,7 @@ Matching headers and scan numbers guard against the controller updating the repo
 If those checks fail, the task tries up to four reads in all.
 It rechecks an active contact after about 30 ms of silence in case it missed a release.
 The three keys keep working while touch starts and if it fails.
+The task drops what it reads until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 A stopped program or three consecutive failed readings end any active contact and disable touch until restart.
 The `touch_failed` counter records a failed task or controller.
 On sleep the task holds the controller in reset.

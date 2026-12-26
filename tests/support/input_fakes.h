@@ -24,6 +24,8 @@ class FakeInput final : public core::Input {
     return true;
   }
 
+  void TakeTouches() noexcept override { takesTouches = true; }
+
   [[nodiscard]] core::InputStats Stats() noexcept override {
     const core::InputStats now = stats;
     stats.longestGapUs = 0;  // Reset when read, as a port does.
@@ -67,6 +69,7 @@ class FakeInput final : public core::Input {
 
   bool present = true;
   bool started = false;
+  bool takesTouches = false;  // The application asked for touches. The fake returns them either way.
   core::InputStats stats;
   std::deque<core::InputEvent> events;
 };

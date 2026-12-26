@@ -35,6 +35,9 @@ void WindowInput::Finger(const core::InputEvent& event) noexcept {
     return;
   }
   Read(event.timeUs);
+  if (!gate_.Takes(core::IsFingerDown(event.kind))) {
+    return;
+  }
   core::InputEvent queued = event;
   queued.timeUs = lastUs_;
   Queue(queued);
@@ -47,11 +50,17 @@ bool WindowInput::Start() noexcept {
   first_ = 0;
   count_ = 0;
   told_ = 0;
+  gate_.Close();
   // The new sampler settles on the buttons held now: none at the first
   // start, since Hold() ignores the window until then, so the first key
   // pressed is a press.
   Read(lastUs_);
   return script_.Start();
+}
+
+void WindowInput::TakeTouches() noexcept {
+  gate_.Open();
+  script_.TakeTouches();
 }
 
 bool WindowInput::Next(core::InputEvent& event) noexcept {

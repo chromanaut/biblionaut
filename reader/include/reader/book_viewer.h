@@ -532,6 +532,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // settings saved: a restart then loses no page turned. Always idle once
   // the viewer has failed, since it can do nothing more.
   bool Idle() const noexcept override;
+  // The panel has shown a page, or a note in place of one, or has failed. The
+  // note that a chapter is being prepared does not count: the page after it has
+  // still to come.
+  bool ReadyForTouch() const noexcept override { return shown_ != 0 || recovery_.Down(); }
   // The device may sleep lightly while the viewer waits for a press
   // (docs/power.md, Light sleep while reading).
   bool WantsLightSleep() const noexcept override { return true; }

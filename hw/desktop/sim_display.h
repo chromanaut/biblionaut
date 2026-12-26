@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "core/display.h"
 #include "core/trace.h"
 #include "desktop/device_profile.h"
+#include "desktop/panel_ghosts.h"
 #include "hw/level_controller.h"
 #include "hw/plane_controller.h"
 
@@ -126,6 +128,18 @@ class SimDisplay final : public hw::PlaneController {
   std::span<const std::uint8_t> ShownBefore() const noexcept { return shownBefore_; }
   std::span<const std::uint8_t> ShownLevelsBefore() const noexcept { return shownLevelsBefore_; }
 
+  // Works out the traces of earlier pictures from now on (PanelGhosts), which
+  // takes time at every refresh. Until this is called there are none, and
+  // Ghosts() and GhostsBefore() are empty. The levels above are exact either
+  // way.
+  void KeepGhosts();
+  // Also saves each picture with its ghosts, at 8 bits per pixel.
+  void SaveGhosts();
+  // How much darker each pixel looks than its level, in parts of kGhostWhole,
+  // now and before the last refresh.
+  std::span<const std::uint16_t> Ghosts() const noexcept;
+  std::span<const std::uint16_t> GhostsBefore() const noexcept;
+
   // The contents of the plane currently in that role.
   std::span<const std::uint8_t> Plane(hw::DisplayPlane plane) const noexcept;
   int RefreshCount() const noexcept { return refreshCount_; }
@@ -134,6 +148,8 @@ class SimDisplay final : public hw::PlaneController {
 
  private:
   void SavePicture();
+  // The PNG of what the panel shows, with its ghosts if they are saved.
+  std::vector<std::uint8_t> Picture() const;
   // Sets the levels of the pixels that a refresh drove, those where `driven`
   // has a set bit, to the value in `rows`: black, or white.
   void ShowLevels(std::span<const std::uint8_t> rows, std::span<const std::uint8_t> driven) noexcept;
@@ -162,6 +178,8 @@ class SimDisplay final : public hw::PlaneController {
   // A panel of levels' image shown and next image (hw/level_frames.h).
   std::vector<std::uint8_t> shownImage_;
   std::vector<std::uint8_t> next_;
+  std::optional<PanelGhosts> ghosts_;  // Once KeepGhosts() has been called.
+  bool savesGhosts_ = false;
   Refresh lastRefresh_;
   bool started_ = false;
   bool powered_ = false;

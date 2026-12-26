@@ -19,6 +19,7 @@ using bn::hw::ReadingTurn;
 using bn::hw::RefreshStage;
 using bn::hw::SimDisplay;
 using bn::hw::StageAt;
+using bn::hw::TitleFor;
 using bn::hw::ViewTurn;
 
 constexpr std::size_t kWidth = 800;
@@ -236,6 +237,90 @@ TEST(PanelView, ShowsTheGraysOfAGrayPassOnceItIsOver) {
   EXPECT_EQ(view.Pixels()[(10 * kWidth) + 11], 0xFFAAAAAAU);
   EXPECT_EQ(view.Pixels()[(10 * kWidth) + 12], PanelView::kBlack);
   EXPECT_EQ(view.Pixels()[(10 * kWidth) + 13], PanelView::kWhite);
+}
+
+TEST(PanelView, ShowsTheGhostsThatThePanelKeepsUntilToldNotTo) {
+  ViewFixture f;
+  f.display.KeepGhosts();
+  f.Show({{0, 0}});
+  PanelView view({.width = kWidth, .height = kHeight}, ReadingTurn::kClockwise, ViewTurn::kAsPanel);
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, std::vector<std::uint8_t>(kRowBytes * kHeight, 0xFF)));
+  // The old plane still marks the black pixel, so the refresh drives it.
+  std::vector<std::uint8_t> old(kRowBytes * kHeight, 0xFF);
+  old[0] = 0x7F;
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kOld, 0, old));
+  ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
+  // The old picture until the refresh is over, with the ghosts it had.
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], PanelView::kBlack);
+  EXPECT_EQ(view.Pixels()[1], PanelView::kWhite);
+  f.clock.now += 10'000'000;
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], 0xFFF7F7F7);  // 3% darker than white.
+  EXPECT_EQ(view.Pixels()[1], PanelView::kWhite);
+
+  EXPECT_TRUE(view.Ghosts());
+  view.SetGhosts(false);
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], PanelView::kWhite);
+  EXPECT_FALSE(view.Update(f.display, f.clock.now));
+  view.SetGhosts(true);
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], 0xFFF7F7F7);
+
+  // A full refresh begins with the earlier picture inverted.
+  ASSERT_FALSE(f.display.Busy());
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, std::vector<std::uint8_t>(kRowBytes * kHeight, 0xFF)));
+  ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  ASSERT_EQ(view.Stage(), RefreshStage::kInverted);
+  EXPECT_EQ(view.Pixels()[0], PanelView::kBlack);
+  f.clock.now += 10'000'000;
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], PanelView::kWhite);
+}
+
+TEST(PanelView, ShowsTheEarlierPicturesGhostsUntilAFastRefreshIsOver) {
+  ViewFixture f;
+  f.display.KeepGhosts();
+  // A light gray over a pixel that was black: darker than its level.
+  f.Show({{0, 0}});
+  f.Show({{0, 0}}, RefreshMode::kFast);
+  std::vector<std::uint8_t> marks(kRowBytes * kHeight, 0x00);
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, marks));
+  marks[0] = 0x80;
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kOld, 0, marks));
+  ASSERT_TRUE(f.display.StartGrayRefresh(AfterRefresh::kPowerOff));
+  f.clock.now += 10'000'000;
+  ASSERT_FALSE(f.display.Busy());
+  PanelView view({.width = kWidth, .height = kHeight}, ReadingTurn::kClockwise, ViewTurn::kAsPanel);
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  constexpr std::uint32_t kDarkenedGray = 0xFF969696;  // 170 less 12%.
+  EXPECT_EQ(view.Pixels()[0], kDarkenedGray);
+
+  // Then white. The gray stays as dark as it was until the refresh is over.
+  std::vector<std::uint8_t> old(kRowBytes * kHeight, 0xFF);
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, old));
+  old[0] = 0x7F;
+  ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kOld, 0, old));
+  ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  ASSERT_EQ(view.Stage(), RefreshStage::kBefore);
+  EXPECT_EQ(view.Pixels()[0], kDarkenedGray);
+  f.clock.now += 10'000'000;
+  ASSERT_TRUE(view.Update(f.display, f.clock.now));
+  EXPECT_EQ(view.Pixels()[0], 0xFFF7F7F7);
+}
+
+TEST(TitleFor, NamesTheRefreshWhileItLastsAndTheGrayPassAsOne) {
+  const SimDisplay::Refresh gray{.gray = true};
+  EXPECT_STREQ(TitleFor(RefreshStage::kBefore, gray, false), "Biblionaut (gray pass)");
+  EXPECT_STREQ(TitleFor(RefreshStage::kBefore, {.mode = RefreshMode::kFast}, false), "Biblionaut (fast refresh)");
+  EXPECT_STREQ(TitleFor(RefreshStage::kBlack, {.mode = RefreshMode::kHalf}, false), "Biblionaut (half refresh)");
+  EXPECT_STREQ(TitleFor(RefreshStage::kInverted, {.mode = RefreshMode::kFull}, false), "Biblionaut (full refresh)");
+  EXPECT_STREQ(TitleFor(RefreshStage::kAfter, gray, false), "Biblionaut");
+  EXPECT_STREQ(TitleFor(RefreshStage::kAfter, gray, true), "Biblionaut (asleep)");
 }
 
 TEST(PanelView, ChangesOnlyWhenThePanelsAppearanceChanges) {

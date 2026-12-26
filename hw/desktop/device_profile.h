@@ -44,6 +44,26 @@ struct PanelTimes {
   std::uint64_t powerOnUs = 0;  // Before the first refresh with the voltages off.
 };
 
+// The whole that a ghost is measured in parts of: a ghost of kGhostWhole would
+// make any pixel black.
+inline constexpr std::uint16_t kGhostWhole = 10000;
+
+// How strongly a panel shows traces of earlier pictures (PanelGhosts), each in
+// parts of kGhostWhole of the pixel's gray as the desktop draws it. An image's
+// grays are not proportional to light: a pixel that gives off 18% less light
+// has a gray about 9% lower.
+struct GhostStrengths {
+  // What the first fast refresh leaves in a pixel that it makes lighter.
+  std::uint16_t first = 0;
+  // The most that fast refreshes leave in a pixel, however many there are.
+  std::uint16_t limit = 0;
+  // How much of a white pixel's trace each fast refresh removes, on a panel
+  // whose fast refresh drives a pixel that stays white.
+  std::uint16_t fade = 0;
+  // How much darker a gray pass makes a pixel that was black already.
+  std::uint16_t grayAfterBlack = 0;
+};
+
 // What kind of controller a panel has, and so which panel class sits over it.
 enum class PanelKind : std::uint8_t {
   // Two planes of one bit per pixel (hw/plane_controller.h), under a
@@ -66,6 +86,7 @@ struct DeviceProfile {
   // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
+  GhostStrengths ghosts{};
   // Every spot where a button is. A button at more than one spot, as Up and
   // Down are on the Metalio E-Ink 4, which has them as keys on its case and
   // as keys drawn below its page, is listed once for each spot, and is the

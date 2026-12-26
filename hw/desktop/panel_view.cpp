@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "desktop/panel_ghosts.h"
+
 namespace bn::hw {
 
 RefreshStage StageAt(const SimDisplay::Refresh& refresh, std::uint64_t nowUs) noexcept {
@@ -28,6 +30,24 @@ RefreshStage StageAt(const SimDisplay::Refresh& refresh, std::uint64_t nowUs) no
   return into * 3 < length * 2 ? RefreshStage::kBlack : RefreshStage::kWhite;
 }
 
+const char* TitleFor(RefreshStage stage, const SimDisplay::Refresh& refresh, bool asleep) noexcept {
+  if (stage == RefreshStage::kAfter) {
+    return asleep ? "Biblionaut (asleep)" : "Biblionaut";
+  }
+  if (refresh.gray) {
+    return "Biblionaut (gray pass)";
+  }
+  switch (refresh.mode) {
+    case core::RefreshMode::kFast:
+      return "Biblionaut (fast refresh)";
+    case core::RefreshMode::kHalf:
+      return "Biblionaut (half refresh)";
+    case core::RefreshMode::kFull:
+      break;
+  }
+  return "Biblionaut (full refresh)";
+}
+
 PanelView::PanelView(core::DisplaySize panel, ReadingTurn reading, ViewTurn turn)
     : panel_(panel),
       reading_(reading),
@@ -48,15 +68,17 @@ core::DisplaySize PanelView::Size() const noexcept {
 
 bool PanelView::Update(const SimDisplay& display, std::uint64_t nowUs) {
   const RefreshStage stage = StageAt(display.LastRefresh(), nowUs);
-  if (painted_ && stage == stage_ && display.RefreshCount() == refreshCount_ && turn_ == paintedTurn_) {
+  if (painted_ && stage == stage_ && display.RefreshCount() == refreshCount_ && turn_ == paintedTurn_ &&
+      ghosts_ == paintedGhosts_) {
     return false;
   }
   switch (stage) {
     case RefreshStage::kBefore:
-      Paint(display.ShownLevelsBefore(), display.Levels(), false);
+      Paint(display.ShownLevelsBefore(), display.Levels(),
+            ghosts_ ? display.GhostsBefore() : std::span<const std::uint16_t>{});
       break;
     case RefreshStage::kInverted:
-      Paint(display.ShownLevelsBefore(), display.Levels(), true);
+      PaintInverted(display.ShownLevelsBefore(), display.Levels());
       break;
     case RefreshStage::kBlack:
       Fill(kBlack);
@@ -65,44 +87,62 @@ bool PanelView::Update(const SimDisplay& display, std::uint64_t nowUs) {
       Fill(kWhite);
       break;
     case RefreshStage::kAfter:
-      Paint(display.ShownLevels(), display.Levels(), false);
+      Paint(display.ShownLevels(), display.Levels(), ghosts_ ? display.Ghosts() : std::span<const std::uint16_t>{});
       break;
   }
   painted_ = true;
   stage_ = stage;
   refreshCount_ = display.RefreshCount();
   paintedTurn_ = turn_;
+  paintedGhosts_ = ghosts_;
   return true;
 }
 
-void PanelView::Paint(std::span<const std::uint8_t> shownLevels, std::uint32_t levels, bool inverted) {
+namespace {
+
+// A gray, the same in red, green and blue.
+std::uint32_t PixelOf(std::uint8_t gray) noexcept {
+  const std::uint32_t part = gray;
+  return 0xFF000000U | (part << 16U) | (part << 8U) | part;
+}
+
+}  // namespace
+
+std::size_t PanelView::PlaceOf(std::size_t x, std::size_t y) const noexcept {
   const std::size_t width = panel_.width;
   const std::size_t height = panel_.height;
-  const unsigned turns = QuarterTurns();
+  // A quarter-turn clockwise makes a pixel's row its column counted from the
+  // right, and its column its row. A half turn puts the pixel the same distance
+  // from the opposite corner. A quarter-turn counterclockwise makes its row its
+  // column, and its column its row counted from the bottom.
+  switch (QuarterTurns()) {
+    case 1:
+      return (x * height) + (height - 1 - y);
+    case 2:
+      return ((height - 1 - y) * width) + (width - 1 - x);
+    case 3:
+      return ((width - 1 - x) * height) + y;
+    default:
+      return (y * width) + x;
+  }
+}
+
+void PanelView::Paint(std::span<const std::uint8_t> shownLevels, std::uint32_t levels,
+                      std::span<const std::uint16_t> ghosts) {
+  for (std::size_t y = 0; y < panel_.height; ++y) {
+    for (std::size_t x = 0; x < panel_.width; ++x) {
+      const std::size_t at = (y * panel_.width) + x;
+      pixels_[PlaceOf(x, y)] = PixelOf(GrayShown(shownLevels[at], levels, ghosts.empty() ? 0U : ghosts[at]));
+    }
+  }
+}
+
+void PanelView::PaintInverted(std::span<const std::uint8_t> shownLevels, std::uint32_t levels) {
   const std::uint32_t top = levels > 1 ? levels - 1 : 1;
-  for (std::size_t y = 0; y < height; ++y) {
-    for (std::size_t x = 0; x < width; ++x) {
-      std::uint32_t level = std::min<std::uint32_t>(shownLevels[(y * width) + x], top);
-      if (inverted) {
-        level = top - level;
-      }
-      // Evenly spaced from black to white, the same in red, green and blue.
-      const std::uint32_t gray = (level * 255) / top;
-      const std::uint32_t pixel = 0xFF000000U | (gray << 16U) | (gray << 8U) | gray;
-      // A quarter-turn clockwise makes a pixel's row its column counted from
-      // the right, and its column its row. A half turn puts the pixel the
-      // same distance from the opposite corner. A quarter-turn
-      // counterclockwise makes its row its column, and its column its row
-      // counted from the bottom.
-      std::size_t at = (y * width) + x;
-      if (turns == 1) {
-        at = (x * height) + (height - 1 - y);
-      } else if (turns == 2) {
-        at = ((height - 1 - y) * width) + (width - 1 - x);
-      } else if (turns == 3) {
-        at = ((width - 1 - x) * height) + y;
-      }
-      pixels_[at] = pixel;
+  for (std::size_t y = 0; y < panel_.height; ++y) {
+    for (std::size_t x = 0; x < panel_.width; ++x) {
+      const std::uint32_t level = std::min<std::uint32_t>(shownLevels[(y * panel_.width) + x], top);
+      pixels_[PlaceOf(x, y)] = PixelOf(GrayShown(top - level, levels, 0));
     }
   }
 }

@@ -73,13 +73,35 @@ constexpr std::array<ButtonSpot, 6> kMetalio4Buttons = {{
     {.button = core::Button::kDown, .label = "Down", .edge = Edge::kBottom, .start = 350, .length = 100},
 }};
 
-constexpr DeviceProfile Eegoread(const char* name, PanelTimes times) noexcept {
+// How strong the ghosts of a panel with a gray pass are. `first` and `limit`
+// are guesses, the same for every panel: nobody has measured one yet. So a
+// simulated panel shows where ghosts fall, and not how strong they are.
+// `grayAfterBlack` is the mean of the two Eegoread readers' figures (below), for
+// the panels whose own figure nobody has measured.
+constexpr GhostStrengths kUsualGhosts{.first = 300, .limit = 1000, .fade = 0, .grayAfterBlack = 1200};
+
+constexpr GhostStrengths WithGrayAfterBlack(std::uint16_t measured) noexcept {
+  GhostStrengths ghosts = kUsualGhosts;
+  ghosts.grayAfterBlack = measured;
+  return ghosts;
+}
+
+// The X3's fast refresh drives a pixel that stays white toward white for 2
+// frames, where one that turns white gets 18 (hw/x3/waveforms.h). That it
+// removes the same share of a trace is a guess.
+constexpr GhostStrengths kX3Ghosts{.first = kUsualGhosts.first,
+                                   .limit = kUsualGhosts.limit,
+                                   .fade = kGhostWhole * 2 / 18,
+                                   .grayAfterBlack = kUsualGhosts.grayAfterBlack};
+
+constexpr DeviceProfile Eegoread(const char* name, PanelTimes times, GhostStrengths ghosts) noexcept {
   return {.name = name,
           .panel = {.width = 768, .height = 552, .cornerRadius = 64},
           .turn = ReadingTurn::kClockwise,
           .levels = 4,
           .planes = hw::PlaneKeeping::kCopying,
           .times = times,
+          .ghosts = ghosts,
           .buttons = kA4Buttons,
           .touch = true,
           .light = std::string_view(name) == "a4",
@@ -108,6 +130,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .fastRefreshUs = 418'000,
                .grayRefreshUs = 69'000,
                .powerOffUs = 139'000},
+     .ghosts = kUsualGhosts,
      .buttons = kX4Buttons,
      .buttonRow = true,
      // The processor's 128 pages, minus those that the firmware's own code
@@ -139,6 +162,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .fastRefreshUs = 379'000,
                .grayRefreshUs = 226'000,
                .powerOffUs = 51'000},
+     .ghosts = kX3Ghosts,
      .buttons = kX3Buttons,
      .buttonRow = true,
      // The same chip, and the same firmware, as the X4.
@@ -166,6 +190,8 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .fastRefreshUs = 310'000,
                .grayRefreshUs = 0,
                .powerOffUs = 0},
+     // It has no gray pass.
+     .ghosts = WithGrayAfterBlack(0),
      .buttons = kT5Buttons,
      .touch = true,
      .light = true,
@@ -179,18 +205,25 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .heapPsramBytes = 8388608},
     // BUSY spans in the book viewer with the 18 + 6 frame tables. The
     // A4's half refresh is scaled from the Lite by their full refresh times.
-    Eegoread("a4", {.fullRefreshUs = 1'603'000,
-                    .halfRefreshUs = 883'000,
-                    .fastRefreshUs = 318'000,
-                    .grayRefreshUs = 163'000,
-                    .powerOffUs = 51'000,
-                    .powerOnUs = 43'000}),
-    Eegoread("a4lite", {.fullRefreshUs = 1'478'000,
-                        .halfRefreshUs = 814'000,
-                        .fastRefreshUs = 293'000,
-                        .grayRefreshUs = 150'000,
-                        .powerOffUs = 47'000,
-                        .powerOnUs = 40'000}),
+    // Their grays over black are from a photograph of patches drawn over a black
+    // and a white page: each figure is the mean of the dark and the light gray's
+    // (17% and 9% on the A4, 13% and 8% on the Lite).
+    Eegoread("a4",
+             {.fullRefreshUs = 1'603'000,
+              .halfRefreshUs = 883'000,
+              .fastRefreshUs = 318'000,
+              .grayRefreshUs = 163'000,
+              .powerOffUs = 51'000,
+              .powerOnUs = 43'000},
+             WithGrayAfterBlack(1300)),
+    Eegoread("a4lite",
+             {.fullRefreshUs = 1'478'000,
+              .halfRefreshUs = 814'000,
+              .fastRefreshUs = 293'000,
+              .grayRefreshUs = 150'000,
+              .powerOffUs = 47'000,
+              .powerOnUs = 40'000},
+             WithGrayAfterBlack(1100)),
     {.name = "metalio4",
      .panel = {.width = 800, .height = 480},
      // The panel's rows run across the device when it is turned a
@@ -218,6 +251,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .grayRefreshUs = 70'000,
                .powerOffUs = 138'000,
                .powerOnUs = 80'000},
+     .ghosts = kUsualGhosts,
      .buttons = kMetalio4Buttons,
      .touch = true,
      .haptics = true,

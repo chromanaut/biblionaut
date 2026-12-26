@@ -31,6 +31,7 @@ add_library(bn_hw STATIC
   desktop/input.cpp
   desktop/light.cpp
   desktop/memory_probe.cpp
+  desktop/panel_ghosts.cpp
   desktop/panel_view.cpp
   desktop/platform.cpp
   desktop/power.cpp

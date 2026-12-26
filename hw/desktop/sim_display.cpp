@@ -355,6 +355,12 @@ void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRe
   refresh.startUs = now;
   refresh.doneUs = now + (durationUs / speed_);
   lastRefresh_ = refresh;
+  if (ghosts_ && refresh.gray) {
+    ghosts_->AfterGrayPass(shownLevelsBefore_, shownLevels_);
+  } else if (ghosts_) {
+    ghosts_->AfterRefresh(refresh.mode, shownLevelsBefore_, shownLevels_,
+                          static_cast<std::uint8_t>(device_.levels - 1));
+  }
   BeginBusy(durationUs + (powerOff ? device_.times.powerOffUs : 0), span, powerOff ? 1 : 0);
   ++refreshCount_;
   SavePicture();
@@ -410,13 +416,34 @@ void SimDisplay::Stop() noexcept {
   powered_ = false;
 }
 
-void SimDisplay::SavePicture() {
-  if (outputPrefix_.empty()) {
-    return;
+void SimDisplay::KeepGhosts() {
+  if (!ghosts_) {
+    ghosts_.emplace(device_.ghosts, shownLevels_.size());
   }
-  std::array<char, 16> suffix{};
-  std::snprintf(suffix.data(), suffix.size(), "-%03d.png", refreshCount_);
-  const std::string path = outputPrefix_ + suffix.data();
+}
+
+void SimDisplay::SaveGhosts() {
+  KeepGhosts();
+  savesGhosts_ = true;
+}
+
+std::span<const std::uint16_t> SimDisplay::Ghosts() const noexcept {
+  return ghosts_ ? ghosts_->Now() : std::span<const std::uint16_t>{};
+}
+
+std::span<const std::uint16_t> SimDisplay::GhostsBefore() const noexcept {
+  return ghosts_ ? ghosts_->Before() : std::span<const std::uint16_t>{};
+}
+
+std::vector<std::uint8_t> SimDisplay::Picture() const {
+  if (savesGhosts_) {
+    const std::span<const std::uint16_t> ghosts = Ghosts();
+    std::vector<std::uint8_t> shown(shownLevels_.size());
+    for (std::size_t at = 0; at < shown.size(); ++at) {
+      shown[at] = GrayShown(shownLevels_[at], device_.levels, ghosts[at]);
+    }
+    return EncodeGrayPng(device_.panel.width, device_.panel.height, 8, device_.panel.width, shown);
+  }
   // Saves the picture in black and white while that is all the panel shows,
   // so that the picture is the same as before the panel had grays.
   // (A plain loop: in a build with sanitizers, an algorithm that calls a
@@ -426,8 +453,17 @@ void SimDisplay::SavePicture() {
   for (std::size_t at = 0; at < shownLevels_.size() && !grays; ++at) {
     grays = shownLevels_[at] != 0 && shownLevels_[at] != white;
   }
-  const std::vector<std::uint8_t> png =
-      grays ? EncodeFourLevelPng(device_.panel, shownLevels_) : EncodePng(device_.panel, shown_);
+  return grays ? EncodeFourLevelPng(device_.panel, shownLevels_) : EncodePng(device_.panel, shown_);
+}
+
+void SimDisplay::SavePicture() {
+  if (outputPrefix_.empty()) {
+    return;
+  }
+  std::array<char, 16> suffix{};
+  std::snprintf(suffix.data(), suffix.size(), "-%03d.png", refreshCount_);
+  const std::string path = outputPrefix_ + suffix.data();
+  const std::vector<std::uint8_t> png = Picture();
   std::FILE* file = std::fopen(path.c_str(), "wb");
   if (file == nullptr || std::fwrite(png.data(), 1, png.size(), file) != png.size()) {
     std::fprintf(stderr, "warning: cannot write the panel picture to '%s'\n", path.c_str());

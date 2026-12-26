@@ -69,6 +69,18 @@ TEST(DeviceProfile, PlacesEachDevicesButtonsWithinItsEdgesAndApart) {
   }
 }
 
+TEST(DeviceProfile, GivesEveryPanelGhostsThatStayWithinTheirBounds) {
+  for (const DeviceProfile& device : bn::hw::Devices()) {
+    EXPECT_GT(device.ghosts.first, 0) << device.name;
+    EXPECT_LE(device.ghosts.first, device.ghosts.limit) << device.name;
+    EXPECT_LT(device.ghosts.limit, bn::hw::kGhostWhole) << device.name;
+    EXPECT_LT(device.ghosts.fade, bn::hw::kGhostWhole) << device.name;
+    EXPECT_LT(device.ghosts.grayAfterBlack, bn::hw::kGhostWhole) << device.name;
+    // Only a panel with a gray pass draws a gray in two steps.
+    EXPECT_EQ(device.ghosts.grayAfterBlack != 0, device.times.grayRefreshUs != 0) << device.name;
+  }
+}
+
 TEST(DeviceProfile, DescribesTheX4AsItWasMeasured) {
   const DeviceProfile& x4 = X4();
   EXPECT_STREQ(x4.name, "x4");

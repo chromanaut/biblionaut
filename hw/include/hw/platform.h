@@ -74,7 +74,8 @@ void CheckPanelPlanes() noexcept;
 // that keeps the two planes in memory and computes what a real panel would
 // show. When the BN_DISPLAY_OUT environment variable is set, the simulation
 // saves that picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png
-// and so on. It simulates the panel of the device that BN_DEVICE names, an
+// and so on, with the traces that earlier pictures leave if
+// BN_DISPLAY_GHOSTS is set. It simulates the panel of the device that BN_DEVICE names, an
 // X4 by default (hw/desktop/device_profile.h), and takes as long over a
 // refresh as that device's panel does; BN_DISPLAY_SPEED=20 makes it twenty
 // times faster. Only code that checks the controller itself drives it

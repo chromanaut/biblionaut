@@ -213,7 +213,6 @@ class GifReader final {
   bool StartImage() noexcept;
   bool ReadExtension() noexcept;
   bool ReadCodeSize() noexcept;
-  bool GiveWhiteRow() noexcept;
   bool ReadImage() noexcept;
   // Reads the next code of the data into `code`, consuming no more of the
   // data than this call of Step() may (`taken` so far).

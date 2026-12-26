@@ -37,8 +37,7 @@ struct DriveTable {
   Drive whiteToWhite = Drive::kNone;
 };
 
-// Every pixel toward black, or toward white, regardless of what it shows.
-inline constexpr DriveTable kDriveAllBlack{Drive::kBlack, Drive::kBlack, Drive::kBlack, Drive::kBlack};
+// Every pixel toward white, regardless of what it shows.
 inline constexpr DriveTable kDriveAllWhite{Drive::kWhite, Drive::kWhite, Drive::kWhite, Drive::kWhite};
 // Every pixel toward what it should show.
 inline constexpr DriveTable kDriveToPicture{Drive::kBlack, Drive::kWhite, Drive::kBlack, Drive::kWhite};

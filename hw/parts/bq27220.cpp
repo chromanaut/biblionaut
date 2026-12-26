@@ -15,15 +15,12 @@ namespace {
 constexpr std::uint8_t kAddress = 0x55;
 
 // The gauge's standard commands, each two bytes (SLUUBD4A, table 2-1).
-constexpr std::uint8_t kTemperature = 0x06;  // Tenths of a kelvin.
-constexpr std::uint8_t kVoltage = 0x08;      // Millivolts.
-constexpr std::uint8_t kCurrent = 0x0C;      // Milliamps, signed: measured once a second.
-constexpr std::uint8_t kRemaining = 0x10;    // Milliamp hours.
-constexpr std::uint8_t kFull = 0x12;         // Milliamp hours.
-constexpr std::uint8_t kCountedOut = 0x22;   // Milliamp hours.
-constexpr std::uint8_t kCharge = 0x2C;       // Percent.
-
-constexpr std::int32_t kZeroCelsiusInTenthsOfKelvin = 2732;
+constexpr std::uint8_t kVoltage = 0x08;     // Millivolts.
+constexpr std::uint8_t kCurrent = 0x0C;     // Milliamps, signed: measured once a second.
+constexpr std::uint8_t kRemaining = 0x10;   // Milliamp hours.
+constexpr std::uint8_t kFull = 0x12;        // Milliamp hours.
+constexpr std::uint8_t kCountedOut = 0x22;  // Milliamp hours.
+constexpr std::uint8_t kCharge = 0x2C;      // Percent.
 
 }  // namespace
 
@@ -82,14 +79,5 @@ bool Bq27220::CountedOutMah(std::int16_t& mah) noexcept {
 }
 
 bool Bq27220::Percent(std::uint16_t& percent) noexcept { return Word(kCharge, percent); }
-
-bool Bq27220::TenthsCelsius(std::int32_t& tenths) noexcept {
-  std::uint16_t tenthsKelvin = 0;
-  if (!Word(kTemperature, tenthsKelvin)) {
-    return false;
-  }
-  tenths = std::int32_t{tenthsKelvin} - kZeroCelsiusInTenthsOfKelvin;
-  return true;
-}
 
 }  // namespace bn::hw

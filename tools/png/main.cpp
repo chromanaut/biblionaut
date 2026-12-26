@@ -152,22 +152,19 @@ class Rows final : public bn::draw::RowSink, public bn::draw::RowPieceSink {
   explicit Rows(bool keep) : keep_(keep) {}
 
   void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override { RowPiece(y, 0, gray); }
-  void RowPiece(std::uint32_t /*y*/, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
+  void RowPiece(std::uint32_t /*y*/, std::uint32_t /*x*/, std::span<const std::uint8_t> gray) noexcept override {
     crc_ = bn::core::Crc32(gray, crc_);
-    width_ = x + gray.size();
     if (keep_) {
       pixels_.insert(pixels_.end(), gray.begin(), gray.end());
     }
   }
 
   std::uint32_t Crc() const { return crc_; }
-  std::size_t Width() const { return width_; }
   const std::vector<std::uint8_t>& Pixels() const { return pixels_; }
 
  private:
   bool keep_;
   std::uint32_t crc_ = 0;
-  std::size_t width_ = 0;
   std::vector<std::uint8_t> pixels_;
 };
 

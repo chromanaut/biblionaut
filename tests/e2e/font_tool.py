@@ -319,7 +319,6 @@ INFO_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs; ascent (-?\d+),
                        r"x-height (\d+); " + LINES + r"; kerning 0 by 0; ligatures 0$")
 GLYPH_LINE = re.compile(r"^  U\+([0-9A-F]{4,6}): (?:no glyph|glyph (\d+), advance (\d+), (\d+) by (\d+) at (-?\d+), "
                         r"(-?\d+), ink (\d+), kerning classes 0 and 0, sides moved (-?\d+) and (-?\d+))$")
-STYLES = ("regular", "bold", "italic", "bold-italic")
 SIZES_LINE = re.compile(r"^  (.+?) +(\d+) bytes +(\d+)%$")
 
 

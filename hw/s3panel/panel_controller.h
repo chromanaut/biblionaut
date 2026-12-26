@@ -92,10 +92,6 @@ class S3PanelController final : public LevelController {
   bool LastExact() const noexcept override { return refresh_.LastResult().lostRows == 0; }
   [[nodiscard]] bool Sleep() noexcept override;
 
-  // How many of the last refresh's rows were driven past their time. Valid
-  // once Busy() is false.
-  std::uint32_t LastLateRows() const noexcept { return refresh_.LastResult().lateRows; }
-
  private:
   // What the loop hands the refresh task: a refresh of `mode`, or a request
   // that does nothing. The task takes a request only once the power of the

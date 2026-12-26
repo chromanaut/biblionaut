@@ -55,8 +55,6 @@ class LevelPanel final : public core::Display {
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
   std::uint32_t Levels() const noexcept override { return 4; }
-  // The images store four pixels per byte.
-  std::uint16_t ColumnStep() const noexcept override { return 4; }
 
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool Show(core::PanelPicture& picture, core::RefreshMode mode,

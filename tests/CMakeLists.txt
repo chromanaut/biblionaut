@@ -560,8 +560,8 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
   # What tools/fuzz.py decides before it fuzzes: the groups that the fuzz
   # workflow fuzzes the targets in, which the workflow's own plan step
   # prints, and how many processors a build uses inside a turn of
-  # tools/queued. The test gives it stand-ins for cmake and clang, and
-  # builds and fuzzes nothing.
+  # tools/queued. The test gives it stand-ins for cmake, clang and the
+  # targets, and builds and fuzzes nothing.
   add_test(
     NAME e2e.FuzzTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_tool.py
@@ -594,6 +594,14 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
     NAME e2e.MeasureSize
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/measure_size.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/measure_size)
+
+  # tools/check-firmware-tidy.py, which runs clang-tidy on what a firmware
+  # build compiles, in a project that the test writes with stand-ins for the
+  # compiler and clang-tidy.
+  add_test(
+    NAME e2e.CheckFirmwareTidy
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_tidy.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_tidy)
 endif()
 
 if(Python3_Interpreter_FOUND)

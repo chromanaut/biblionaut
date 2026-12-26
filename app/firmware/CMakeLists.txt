@@ -170,16 +170,19 @@ option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at ea
 # BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER.
 option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's faces, in place of the test pattern" OFF)
 
-# A firmware that shows the books in /books on the SD card, from the bundles
-# it makes of them in /.biblionaut/bundles (`bn-bundle import` makes one on
-# a computer), a page at a time, set in the faces of the fonts image in the fonts partition, in
-# place of the test pattern (reader/book_viewer.h describes how):
+# The firmware for reading books: it shows the books in /books on the SD
+# card, a page at a time, set in the faces of the fonts image in the fonts
+# partition, in place of the test pattern (reader/book_viewer.h describes
+# how):
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON build flash    (back to normal: -DBN_BOOK_VIEWER=OFF)
 #
-# Down and Up turn the page, Right and Left go to the next and the previous
-# chapter, Confirm changes the size and, when held, the face, and Back goes
-# to the next book. It writes nothing to the card. It cannot be combined
+# In a book, Down and Up turn the page, Right and Left go to the next and
+# the previous chapter, and Confirm opens the menu, where Back returns to
+# the list above or closes the menu. In the library, Down and Up move the
+# mark, and Confirm opens the marked book. It needs a card that it can write
+# to: it keeps what it makes of each book there, with the reader's places
+# and settings, in /.biblionaut (docs/book-viewer.md). It cannot be combined
 # with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
 # BN_IMPORT_CHECK, BN_DRAWING_VIEWER, BN_TEXT_VIEWER or BN_CONTROLS_VIEWER.
 # With BN_BOOK_TOUR as

@@ -8,9 +8,21 @@ same rules (.clang-tidy):
 
   - the device code, which only the firmware build compiles: hw/esp32, the
     per-device directories next to it, and the firmware's entry point under
-    app/firmware;
+    app/firmware/main;
   - the portable parts once more, this time as the firmware compiles them:
     for a 32-bit processor, with the device's C and C++ libraries.
+
+A build switch adds some files of app/firmware/main to the build. The
+script examines those that OPTIONAL_SOURCES lists whether the build has
+them or not. Its last lines name every other file there that the build does
+not compile, since nothing examined those: run the script on a build with
+their switch.
+
+Builds for one chip compile the portable parts with the same options, so
+CI examines those parts in one build for each chip, and only the device
+code in the others (--device-only). With that option, the script fails if
+the build compiles a portable file with a definition that the chip's other
+builds may not have.
 
 It needs a configured firmware build, for its list of the command that
 compiles each file, and the clang-tidy version that tools/llvm-version
@@ -49,18 +61,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD = ROOT / "app" / "firmware" / "build"
 
+FIRMWARE_MAIN = ROOT / "app" / "firmware" / "main"
 # Where the code that only the firmware build compiles lives.
-DEVICE_SOURCE_DIRS = (ROOT / "hw", ROOT / "app" / "firmware" / "main")
+DEVICE_SOURCE_DIRS = (ROOT / "hw", FIRMWARE_MAIN)
 # The desktop port is under hw/ too, but the host build compiles and checks it.
 HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 
 # Sources that an ordinary firmware build leaves out, and the definitions
 # that a build that includes them compiles them with. The script checks them
 # as if the build included them, with the options of a neighboring file.
+# The files that need FreeType's headers are not here (font_stream.cpp,
+# glyph_trial.cpp, paragraph_check.cpp and render_check.cpp), because only
+# the builds with their switches download it.
 OPTIONAL_SOURCES = {
-    ROOT / "app" / "firmware" / "main" / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
-    ROOT / "app" / "firmware" / "main" / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
+    FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
+    FIRMWARE_MAIN / "gray_check.cpp": ["-DBN_GRAY_CHECK=1"],
+    FIRMWARE_MAIN / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
+    FIRMWARE_MAIN / "responsiveness.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1"],
+    FIRMWARE_MAIN / "tour_command.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_TOUR=1"],
+    FIRMWARE_MAIN / "window_check.cpp": ["-DBN_WINDOW_CHECK=1"],
 }
+
+# The project's definitions that every firmware build compiles the portable
+# parts with alike. A definition that depends on the board or on a switch
+# does not belong here: it makes the portable parts differ between builds
+# for one chip, and --device-only would then leave the difference out.
+SAME_IN_EVERY_BUILD = ("BN_UNICODE_VERSION", "BN_VERSION_STRING")
 
 # Options GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}
@@ -227,10 +253,18 @@ def is_device_source(path: Path) -> bool:
     )
 
 
+def own_definitions(entry: dict) -> set[str]:
+    """The project's definitions that a compile command has and that builds for the same chip may not share."""
+    names = {argument[2:].split("=", 1)[0] for argument in arguments_of(entry) if argument.startswith("-D")}
+    return {name for name in names if name.startswith("BN_") and name not in SAME_IN_EVERY_BUILD}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Runs clang-tidy on the project's code as the firmware build compiles it.")
     parser.add_argument("build", nargs="?", type=Path, default=DEFAULT_BUILD, help="the firmware build directory")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="the number of files to check in parallel")
+    parser.add_argument("--device-only", action="store_true", help="leave out the portable parts, which the script examines in "
+                        "another build for the same chip")
     options = parser.parse_args()
     # One heavy check runs at a time on a machine: this script waits for its
     # turn (tools/queued explains how), and starts again from the top when it
@@ -248,7 +282,16 @@ def main() -> int:
     entries = {Path(entry["file"]).resolve(): entry for entry in json.loads(database.read_text())}
     cache: dict = {}
     # Every source file of the project that goes into the firmware.
-    translated = [translate(entry, build, cache) for path, entry in sorted(entries.items()) if is_ours(path, build)]
+    ours = {path: entry for path, entry in sorted(entries.items()) if is_ours(path, build)}
+    portable = {path: entry for path, entry in ours.items() if not is_device_source(path)}
+    if options.device_only:
+        for path, entry in portable.items():
+            if own := own_definitions(entry):
+                sys.exit(f"error: this build compiles {path.relative_to(ROOT)} with {', '.join(sorted(own))}, which another build for "
+                         "its chip may not have. Run the script without --device-only, or add a definition that is the same in "
+                         "every build to SAME_IN_EVERY_BUILD.")
+        ours = {path: entry for path, entry in ours.items() if path not in portable}
+    translated = [translate(entry, build, cache) for entry in ours.values()]
     for source, definitions in OPTIONAL_SOURCES.items():
         if source in entries or not source.is_file():
             continue
@@ -259,6 +302,8 @@ def main() -> int:
     device_count = sum(1 for entry in translated if is_device_source(Path(entry["file"])))
     if device_count == 0:
         sys.exit(f"error: {database} lists no device sources. Is it the firmware's build directory?")
+    examined = {Path(entry["file"]).resolve() for entry in translated}
+    left_out = sorted(source.name for source in FIRMWARE_MAIN.glob("*.cpp") if source not in examined)
 
     with tempfile.TemporaryDirectory(prefix="bn-firmware-tidy-") as directory:
         # clang finds the prelude through a system include directory, so
@@ -285,6 +330,11 @@ def main() -> int:
                     failed += 1
                     print(output.replace(str(ROOT) + os.sep, "").rstrip())
 
+    if left_out:
+        print(f"Not examined, because only a build with their switch compiles them: {', '.join(left_out)} "
+              f"in {FIRMWARE_MAIN.relative_to(ROOT)}.")
+    if options.device_only:
+        print(f"Not examined, because of --device-only: the {len(portable)} source files of the portable parts.")
     summary = f"{len(translated)} firmware source files ({device_count} of them device code)"
     if failed:
         print(f"\nclang-tidy found problems in {failed} of the {summary}.", file=sys.stderr)

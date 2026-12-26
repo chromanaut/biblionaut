@@ -33,7 +33,7 @@ The scripts:
 | `tools/check-deps.py` | Compares each pinned dependency with its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/stop-conflicting-runs.py` | Cancels the unfinished runs of each open pull request that conflicts with `main` | [Checks](checks.md#pull-requests-that-conflict-with-main) |
 | `tools/layout-text.py` | Writes books' paragraphs to a file for the layout check | [Timing layout on a device](layout-check.md) |
-| `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
+| `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them, or reduces the inputs kept for them (`--merge`) | [Fuzzing](fuzzing.md) |
 | `tools/queued` | Queues the heavy checks so that they take turns on a machine | [Checks](checks.md#the-queue-for-heavy-checks) |
 | `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 26.04, in WSL or not: the packages for the build and the window, what ESP-IDF needs before `tools/setup-idf.sh` installs it, and the pinned LLVM | [Building](building.md#in-wsl) |
 | `tools/setup-idf.sh`, `tools/idf` | `tools/setup-idf.sh` installs the pinned ESP-IDF, and `tools/idf` runs `idf.py` with it | [Building](building.md#device-build) |

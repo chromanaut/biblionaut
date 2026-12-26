@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # A raised limit is the size rounded up to a whole step, plus one step, so
 # that a build has between one and two steps to grow into before its limit
 # needs raising again. Flash is plentiful (the app partition is nearly
-# 4 MB), so its step is large. Static RAM comes out of the heap, and varies
+# 2 MB), so its step is large. Static RAM comes out of the heap, and varies
 # little from one change to the next, so its step is small.
 STEPS = {"image": 32768, "dram": 2048}
 

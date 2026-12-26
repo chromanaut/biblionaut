@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -114,9 +115,11 @@ struct Page {
 class Pager {
  public:
   // `reader` has the chapter open, and nothing else uses it while this Pager
-  // exists. `setting` reports what a block measures, and `measure` how wide
-  // text is, in one unit; both outlast this Pager.
-  Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
+  // exists. A page holds `mostLines` lines at the most, counting those of
+  // each cell of a table, and ends early where it would hold more
+  // (Page::cutShort). `setting` reports what a block measures, and `measure`
+  // how wide text is, in one unit; both outlast this Pager.
+  Pager(epub::SegmentReader& reader, const PageGeometry& geometry, std::size_t mostLines, layout::BlockSetting& setting,
         layout::TextMeasure& measure);
 
   // Each of these returns false if the chapter could not be read or laid

@@ -47,7 +47,7 @@ BN_DEVICE=t5 ./build/host/tools/epub/bn-epub info book.epub
 
 Without `BN_DEVICE`, each tool provides the package reader with as much memory as any book needs (`bn-bundle` 1 MB, `bn-epub` 256 KB).
 `bn-bundle` provides the parser and the table of rules with the amounts that the budget without PSRAM sets for them.
-`bn-epub` provides its XML parser with a fixed 16 KB whether `BN_DEVICE` is set or not, and has no table of rules.
+`bn-epub` provides its XML parser with the 24 KB that the budget without PSRAM sets for it, whether `BN_DEVICE` is set or not, and has no table of rules.
 
 ## The tests
 

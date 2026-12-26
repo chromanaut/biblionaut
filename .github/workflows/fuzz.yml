@@ -114,8 +114,8 @@ jobs:
     name: Fuzz ${{ matrix.targets }}
     needs: plan
     runs-on: ubuntu-26.04
-    # A job may run for six hours, which allows two and a half hours for
-    # each target.
+    # A job may run for six hours, which allows two and a quarter hours for
+    # each target, and an hour for the merge at the end.
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -167,35 +167,75 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .fuzz/corpus
-          key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}
+          key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-kept-${{ matrix.number }}-
 
+      # tools/fuzz.py exits with 3 where a target's time was over before it
+      # had replayed the inputs kept for it. In a pull request's run, that
+      # replay tests the changed code on every input that main has kept, so
+      # the job gives a warning and passes. A run for main fails, because it
+      # looked for nothing new in code that has replayed those inputs before.
       - name: Fuzz
         run: |
           set -o pipefail
+          code=0
           # shellcheck disable=SC2086 # The targets are several words.
-          tools/fuzz.py --jobs "$(getconf _NPROCESSORS_ONLN)" --time "$SECONDS_EACH" $TARGETS | tee fuzz.txt
+          tools/fuzz.py --jobs "$(getconf _NPROCESSORS_ONLN)" --time "$SECONDS_EACH" $TARGETS | tee fuzz.txt || code=$?
+          if [ "$code" = 3 ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::warning::Some of $TARGETS only replayed the inputs kept for them, and tried nothing new: see the summary."
+            code=0
+          fi
+          exit "$code"
+
+      # A run replays every kept input before it tries a new one, and every
+      # run adds to them. So a run that saves them first reduces those of the
+      # targets it fuzzed to a set that reaches the same code. Where a merge
+      # fails, or takes more than its 50 minutes, tools/fuzz.py leaves that
+      # target's inputs as they were. A failed merge is no finding, so it
+      # does not fail the job: it gives the run a warning, and the summary
+      # names the target.
+      - name: Merge what the engine has kept
+        id: merge
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set -o pipefail
+          # shellcheck disable=SC2086 # The targets are several words.
+          tools/fuzz.py --merge --jobs "$(getconf _NPROCESSORS_ONLN)" --time 3000 $TARGETS | tee merge.txt
 
       - name: Say what it came to
         if: always()
+        env:
+          MERGE: ${{ steps.merge.outcome }}
         run: |
           {
             echo "### Fuzzing $TARGETS, $SECONDS_EACH s each"
             echo '```'
             sed -n '/^target /,$p' fuzz.txt 2>/dev/null || true
             echo '```'
+            if [ -f merge.txt ]; then
+              echo "### Merging the inputs kept for them"
+              echo '```'
+              sed -n '/^target /,$p' merge.txt
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MERGE" = failure ]; then
+            echo "::warning::The inputs kept for some of $TARGETS were not merged, and all of them are kept: see the summary."
+          fi
 
       # A run for main saves what the engine has kept, for the next run: the
       # whole group's inputs as the job brought them back, with what it added
-      # for the targets it fuzzed. A pull request's run continues from main's
-      # and saves nothing.
+      # for the targets it fuzzed, merged. A pull request's run continues from
+      # main's and saves nothing. GitHub does not replace a cache, so the key
+      # has the attempt in it: a job that someone runs again saves its own.
       - name: Keep what the engine has kept
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .fuzz/corpus
-          key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}
+          key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Saved for later runs if this one downloaded anything (the key is the
       # files' own hash), whether or not the job passed.

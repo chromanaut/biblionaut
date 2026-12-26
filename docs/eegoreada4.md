@@ -190,10 +190,9 @@ It differs in these:
   Where a page of text was before, a large black area drawn by a half refresh shows the text faintly.
 - **A full refresh** lasts 118 frames: before the half refresh's frames, it drives every pixel to the other color and back, 24 frames each way.
   On an A4 Lite, it left no trace of a page of text in a large black area.
-- **The gray pass** lasts seven frames after a fast, half or full refresh that needs grays.
-  The first pass draws both grays as black.
-  The second pass drives light gray toward white for the first three frames and dark gray for frames four and five.
-  It leaves other pixels alone.
+- **The gray pass** follows a fast, half or full refresh that needs grays, and lasts six frames.
+  The refresh before it draws both grays as black.
+  The pass drives light gray toward white for all six frames and dark gray for the first three ([The grays](#the-grays)), and leaves other pixels alone.
 - **The edge around the picture** is driven by a half or a full refresh as a pixel that goes from black to white, and left alone by a fast refresh and the gray pass.
   On an A4 Lite, it stays white.
 - **The interrupt for the end of a BUSY period fires as a refresh begins.**
@@ -216,20 +215,38 @@ It differs in these:
 The driver sets the common electrode's voltage to the value that the maker's firmware sets on every unit, although the best value differs a little from one panel to another.
 It does not read its planes back, so the plane check cannot compare them with what `PlanePanel` believes they hold ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
 
+### The grays
+
+The driver sets each gray by how long it drives a black pixel toward white: 3 frames for dark gray and 6 for light gray.
+
+The counts come from photographs of an A4 and an A4 Lite that showed patches driven for different numbers of frames.
+Each patch was drawn as a page turn draws it, with a fast refresh to black and the gray pass 72 ms later.
+Beside them were patches of black and white pixels, a quarter, half and three quarters of them white, which show how much the camera and the layers over the panel change the brightness.
+Compared with those, on a scale from the reader's own black (0%) to its white (100%):
+
+| Gray | Frames | A4 | A4 Lite |
+|---|---:|---:|---:|
+| Dark | 3 | 29% | 29% |
+| Light | 6 | 77% | 79% |
+
+- **Both models use the same counts.**
+  To the eye the A4 is lighter overall, its black included, because light also reflects from the layer over its panel that spreads the front light.
+- **The pass must follow the fast refresh at once.**
+  The same count makes a lighter gray if the pass begins a second or two after the black was drawn.
+- **A gray depends a little on what the pixel showed before.**
+  In the photograph, light gray where the page before was black was darker than where it was white, by 15% of the paper's brightness on the A4 and 20% on the A4 Lite.
+- **The gray pass keeps the maker's frame rate.**
+  At that rate a frame lasts 12 or 13 ms, and one frame more or less changes a gray by up to a quarter of the scale.
+  Frames of 8 ms set a gray more finely, but they draw lines along the panel's rows where a large part of each row is gray, as on a cover.
+  Faint lines remain on a cover at the maker's rate too, more on the A4 than on the A4 Lite.
+  Small patches do not show those lines, so a trial of another rate must fill most of the panel's width.
+
 ### Page turn timing
 
-A side-by-side test used the same prepared text page on both readers.
-The times include switching the drive voltages on, the fast refresh, preparing the gray planes, the gray pass and switching the voltages off.
-They exclude preparing the first plane and restoring the old plane.
-
-| Reader | 38 + 25 frames | 18 + 7 frames |
-|---|---:|---:|
-| A4 | 1,197 ms | 710 ms |
-| A4 Lite | 1,112 ms | 664 ms |
-
-The tester preferred the seven-frame gray pass in all four comparisons against the 18-frame and 25-frame passes, including after swapping the settings between devices.
-The seven-frame pass also changes how the grays are made.
-Illustration tones and ghosting over many page turns still need evaluation.
+In the book viewer on an A4 Lite, a page turn with grays takes about 610 ms, from the moment the driver switches the voltages on until they are off.
+The page is there in black and white after about 330 ms, and its grays about 240 ms later.
+The two totals are calculated: they were measured with another gray pass, and corrected by the measured difference between the two passes.
+An A4 takes about 9% longer for each step: 163 ms for the gray pass, for example, and 51 ms to switch the voltages off.
 
 The times below were measured on an A4 Lite with this driver, in the book viewer, each from its own span in the trace.
 A test program timed the two writes with the same code.
@@ -241,7 +258,7 @@ A test program timed the two writes with the same code.
 | A fast refresh | 293 ms |
 | A half refresh | 814 ms |
 | A full refresh | 1,478 ms |
-| The gray pass | 162 ms |
+| The gray pass | 150 ms |
 | Drive voltages switched off | 47 ms |
 | Writing a whole plane in rows | 25.6 ms |
 | Writing a whole plane in 96 windows one byte wide | 46.7 ms |

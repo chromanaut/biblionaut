@@ -19,7 +19,7 @@
 // The half and fast refreshes started with the maker's tables, extracted
 // from FreeInk (THIRD_PARTY.md). The full refresh adds a group to the half
 // refresh. The fast refresh shortens the drive and the trailing rest. The
-// gray pass uses the X3's timing with the A4's voltage codes.
+// gray pass's tables are this project's own.
 
 namespace bn::hw::eegoreada4 {
 
@@ -63,11 +63,20 @@ inline constexpr Table kFastHold = {{0x01, kFastDrive, 0x00, 0x00, 0x00, 0x01, 0
 inline constexpr Table kFastToWhite = {{0x01, 0x80U | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
 inline constexpr Table kFastToBlack = {{0x01, 0x40U | kFastDrive, 0x00, 0x00, 0x00, 0x01, 0x01}};
 
-// Gray pass. Both grays start black. Light gray moves toward white for
-// the first three frames. Dark gray rests for three frames, then moves
-// toward white for two. Leave black and white alone for all seven frames.
-inline constexpr Table kGrayCommon = {{0x01, 0x07, 0x00, 0x00, 0x00, 0x01, 0x01}};
-inline constexpr Table kGrayDark = {{0x01, 0x03, 0x82, 0x01, 0x01, 0x01, 0x01}};
-inline constexpr Table kGrayLight = {{0x01, 0x83, 0x02, 0x01, 0x01, 0x01, 0x01}};
+// Gray pass. Both grays start black and move toward white from the first frame,
+// dark gray for fewer frames than light gray. The pass leaves black and white
+// alone, and ends with light gray's last frame.
+//
+// The counts come from photographs of an A4 and an A4 Lite, whose patches were
+// each drawn as a page turn draws them (docs/eegoreada4.md, The grays). They
+// hold for a pass that begins as soon as its planes are written: one that begins
+// a second or two after the black was drawn makes lighter grays. A faster frame
+// rate would set a gray more finely, but draws lines along the panel's rows.
+inline constexpr std::uint8_t kDarkFrames = 3;
+inline constexpr std::uint8_t kLightFrames = 6;
+static_assert(kDarkFrames > 0 && kDarkFrames < kLightFrames && kLightFrames <= 0x3F);
+inline constexpr Table kGrayCommon = {{0x01, kLightFrames, 0x00, 0x00, 0x00, 0x01, 0x01}};
+inline constexpr Table kGrayDark = {{0x01, 0x80U | kDarkFrames, kLightFrames - kDarkFrames, 0x00, 0x00, 0x01, 0x01}};
+inline constexpr Table kGrayLight = {{0x01, 0x80U | kLightFrames, 0x00, 0x00, 0x00, 0x01, 0x01}};
 
 }  // namespace bn::hw::eegoreada4

@@ -369,7 +369,7 @@ Only the packed controller program ships in the Eegoread application.
   The project's owner decided to use the tables that came from the maker's firmware, as for the X3.
   The full refresh adds a group to the maker's half refresh.
   The fast refresh keeps the maker's drive directions and shortens both the drive and the rest.
-  The gray pass uses the X3's timing with the A4's phase encoding.
+  The gray pass's tables are this project's own, found by measuring.
   This entry and `hw/eegoreada4/waveforms.h` record where each came from.
 - **License**: MIT.
   Copyright (c) 2026 FreeInk.

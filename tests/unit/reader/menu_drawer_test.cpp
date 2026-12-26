@@ -497,6 +497,30 @@ TEST(MenuDrawer, DrawsAPictureOrItsEmptyFrameBeforeTheTextOfARow) {
   }
 }
 
+TEST(MenuDrawer, LeavesTheRoomForAPictureBlankWhereTheRowHasNone) {
+  Fixture fixture;
+  ListSource source("Books", {{.label = "Emma"},
+                              {.label = "Persuasion", .second = "Austen", .picture = RowPicture{}},
+                              {.label = "Walden", .second = "Thoreau", .picture = RowPicture{.blank = true}}});
+  source.current = 9;
+  source.progress = 0;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_EQ(fixture.TextOf(spots.parts, 2).front().x, fixture.TextOf(spots.parts, 1).front().x);
+  EXPECT_GT(fixture.TextOf(spots.parts, 2).front().x, Fixture::kLeft);
+  // The frame's left edge is a line of light ink. The blank room has none.
+  const auto framed = [&fixture, &spots](std::size_t row) {
+    std::int32_t pixels = 0;
+    for (std::int32_t y = spots.parts.rows[row].top + 1; y < spots.parts.rows[row].bottom - 1; ++y) {
+      pixels += fixture.InkAlong(Fixture::kLeft, y, 1, 1) ? 1 : 0;
+    }
+    return pixels;
+  };
+  EXPECT_GT(framed(1), 20);
+  EXPECT_LE(framed(2), 2) << "the line between two rows alone";
+}
+
 TEST(MenuDrawer, PutsLinesInItalicsOnTheRegularsBaselineWhereTheirFacesDiffer) {
   // The italic's baseline is 3 pixels lower in its line than the regular's.
   Fixture fixture(Fixture::kHeight, 0, 0, 3);

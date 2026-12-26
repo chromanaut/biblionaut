@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,7 +15,7 @@
 #include "reader/book_input.h"
 #include "reader/book_shelf.h"
 #include "reader/desk.h"
-#include "reader/library_cover.h"
+#include "reader/library_covers.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
 #include "reader/menu.h"
@@ -32,8 +33,8 @@ namespace bn::reader {
 // from the place `first` in the library's order (reader/reading_order.h), and
 // whether the first book of all is the open one. That book then has a heading of
 // its own, and its row says also which part of the book the reader is in, and
-// shows how much has been read as a bar, and the book's cover. The others are under
-// a second heading.
+// shows how much has been read as a bar. The others are under a second heading.
+// Each row can show its book's cover.
 // A row whose book it does not hold has no label.
 class LibraryList final : public MenuSource {
  public:
@@ -65,8 +66,12 @@ class LibraryList final : public MenuSource {
   // The title of the part of the open book that the reader is in, for that book's
   // row. It must outlast the list's use of it.
   void UsePart(std::string_view part) noexcept { part_ = part; }
-  // The open book's cover, for that row, or nothing.
-  void UseCover(std::optional<RowPicture> cover) noexcept { cover_ = cover; }
+  // What the rows from the place `first` have for a picture
+  // (reader/library_covers.h). `pictures` must outlast the list's use of them.
+  void UsePictures(std::size_t first, std::span<const std::optional<RowPicture>> pictures) noexcept {
+    picturesFirst_ = first;
+    pictures_ = pictures;
+  }
   // The book at `index`, or null where it does not hold it; and its name, or
   // nothing.
   const ListedBook* At(std::size_t index) const noexcept { return Holds(index, 1) ? &held_[index - first_] : nullptr; }
@@ -80,12 +85,13 @@ class LibraryList final : public MenuSource {
   void Forget() noexcept {
     held_ = {};
     rows_ = {};
+    pictures_ = {};
   }
   void Clear() noexcept {
     Set(0, 0, {}, false);
     rows_ = {};
     part_ = {};
-    cover_.reset();
+    pictures_ = {};
   }
   std::string MenuTitle(std::uint16_t) const override { return "Books"; }
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
@@ -106,7 +112,8 @@ class LibraryList final : public MenuSource {
   std::size_t rowsFirst_ = 0;
   std::span<const BookRow> rows_;
   std::string_view part_;
-  std::optional<RowPicture> cover_;
+  std::size_t picturesFirst_ = 0;
+  std::span<const std::optional<RowPicture>> pictures_;
 };
 
 // The books on the card, one page at a time: the open book, then the others that
@@ -127,20 +134,26 @@ class LibraryList final : public MenuSource {
 // books whose names it holds, so that the next page has its titles when it
 // first appears. A press, a listing and sleep come before all of that.
 //
-// The open book's cover (reader/library_cover.h) comes with a second drawing of
-// the page. The first has an empty frame in its place, also where the cover is
-// ready. A fast refresh does not clear what the panel showed there before, such as
-// the menu, from under the cover's grays; after the first drawing, there is only
-// paper. The library gets the cover ready after the page's titles, so that the page
-// is drawn again once for both.
+// The covers of the page's books (reader/library_covers.h) come with a second
+// drawing of the page. The first has an empty frame in the place of each, also
+// where the cover is ready. A fast refresh does not clear what the panel showed
+// there before, such as the menu, from under the cover's grays; after the first
+// drawing, there is only paper. The library gets the covers ready after the page's
+// titles, and draws the page again once for all of them, or every kCoverShowUs
+// while some still have to be made.
 class LibraryScreen final {
  public:
   // How long a page waits for titles: about as long as three books take on an X4
   // (calculated), so that a page with a few new books is drawn only once.
   static constexpr std::uint64_t kTitleWaitUs = 150'000;
-  // How long it works on titles, or on the cover, in one turn, but for the end of
+  // How long it works on titles, or on covers, in one turn, but for the end of
   // the last step.
   static constexpr std::uint64_t kTitleTurnUs = 20'000;
+  // How long the page stays as it was drawn while covers are ready and others are
+  // still being made. It is several times as long as a refresh, so that a page of
+  // covers that all have to be made fills in a few steps. Covers that the card has
+  // take less than this for a whole page, and come in one.
+  static constexpr std::uint64_t kCoverShowUs = 3'000'000;
 
   // The most books that the library lists at once.
   static constexpr std::size_t kMostListed = PartSpots::kMostRows;
@@ -159,9 +172,9 @@ class LibraryScreen final {
   // What the rows show of each book. The shell tells it which book is open
   // before the library enters.
   LibraryIndex& Index() noexcept { return index_; }
-  // The open book's cover, which the shell tells of the book too.
-  LibraryCover& Cover() noexcept { return cover_; }
-  const LibraryCover& Cover() const noexcept { return cover_; }
+  // The covers, which the shell tells of the open book too.
+  LibraryCovers& Covers() noexcept { return covers_; }
+  const LibraryCovers& Covers() const noexcept { return covers_; }
   // Replaces any listing or refresh with a warning until restart.
   void ShowCardWarning(std::uint16_t margin) noexcept;
   bool CardWarning() const noexcept { return cardWarning_; }
@@ -214,21 +227,24 @@ class LibraryScreen final {
   // Whether the page to be drawn waits for its titles, or to know whether its first
   // row has room for a cover.
   bool WaitsForMore(std::uint64_t now) const noexcept;
+  // Whether the page shown lacks titles or covers that are ready, and whether it is
+  // time to draw it again with them.
+  bool MoreToShow() const noexcept;
+  bool ShowsMore(std::uint64_t now) const noexcept;
   // Reads titles for a turn.
   void TitleTurn(std::uint64_t now) noexcept;
   void TitleRead() noexcept;
   // Ends the reading of titles, because there are no more, or for something else.
   void EndTitles() noexcept;
-  // Begins the open book's cover, if the page has that book and the cover is due.
-  void BeginCover() noexcept;
-  // Whether the cover comes before titles: until the library knows whether the book
-  // has one, and then once the page has its titles, which are read in the same
+  // Begins the covers of the page whose rows it has read.
+  void BeginCovers() noexcept;
+  // Whether the covers come before titles: until the library knows whether the open
+  // book has one, and then once the page has its titles, which are read in the same
   // memory.
-  bool CoverGoesFirst() const noexcept;
-  // Works on the cover for a turn.
+  bool CoversGoFirst() const noexcept;
+  // Works on the covers for a turn.
   void CoverTurn(std::uint64_t now) noexcept;
-  void CoverEnded() noexcept;
-  // Ends the reading of titles, and gives up a cover that is not ready.
+  // Ends the reading of titles, and gives up the covers that are not ready.
   void EndExtras() noexcept;
   void Draw() noexcept;
   void DrawEmpty() noexcept;
@@ -237,7 +253,7 @@ class LibraryScreen final {
   // Whether anything but the panel and sleep keeps it from being idle.
   bool WorkDue() const noexcept;
   // Whether it has work that needs neither the panel nor the page: the rest of
-  // the index, the open book's row, the cover, and titles.
+  // the index, the open book's row, covers, and titles.
   bool BackgroundDue() const noexcept;
   void BackgroundTurn(std::uint64_t now) noexcept;
 
@@ -259,8 +275,10 @@ class LibraryScreen final {
   // How many it has read since it last had nothing to read, and since when.
   std::size_t titlesRead_ = 0;
   std::uint64_t titlesSince_ = 0;
-  LibraryCover cover_;
-  std::uint64_t coverSince_ = 0;
+  LibraryCovers covers_;
+  // What each row of the page had for a picture as the page was last drawn, or
+  // nothing before that. A row that had one shows only that, or paper, in its place.
+  std::array<std::optional<RowPicture>, LibraryCovers::kMostRows> shown_{};
   MenuSession menu_{list_};
   BookInput input_;
   std::uint16_t margin_ = 0;
@@ -279,14 +297,13 @@ class LibraryScreen final {
   std::uint64_t listingSince_ = 0;
   std::size_t listings_ = 0;
   // The index is reading the rows of the page to be drawn; there may be titles
-  // to read; and some, or the cover, have come since the page was drawn.
+  // to read; and some of the page's have come since it was drawn, which was at
+  // `drawnAt_`.
   bool rowsDue_ = false;
   bool titlesDue_ = false;
-  bool moreToShow_ = false;
-  // Whether the page last drawn has the frame or the cover in its first row, so that
-  // the panel shows nothing else there.
-  bool coverPlaceClear_ = false;
+  bool titlesToShow_ = false;
   bool drawDue_ = false;
+  std::uint64_t drawnAt_ = 0;
   bool showing_ = false;
   bool cardWarning_ = false;
   bool down_ = false;

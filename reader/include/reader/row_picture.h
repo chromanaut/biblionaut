@@ -17,10 +17,12 @@ struct RowPictureSize {
 // A picture at the start of a row, such as a book's cover: where its bytes begin
 // among the page's own pictures (GlyphPanel::UseOwnPictures()), and its size.
 // With no size, the row has an empty frame in its place, for a picture that is
-// still being made.
+// still being made; or, if it is `blank`, only the room for one, so that its text
+// begins where that of the rows with a picture does.
 struct RowPicture {
   std::uint32_t at = 0;
   RowPictureSize size = {};
+  bool blank = false;
 
   bool operator==(const RowPicture&) const noexcept = default;
 };

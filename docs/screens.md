@@ -76,13 +76,13 @@ Under the title and the author it has the title of the part of the book that the
 The viewer reads the title of the part from the open book as it leaves for the library (`BookViewer::ShownPart()`), so the row does not wait for the index.
 A page before the first entry of the contents is in no such part, and neither is any page where the viewer draws no lines above and below the text: the row then has the same height without that line.
 It has no bar where the viewer has never known the percentage.
-The row begins with the book's cover, or with an empty frame until the cover is made ([The open book's cover in the library](library-cover.md)).
 
 Each row shows a book: its title, its author under it in italics, and at the right how much has been read, as a percentage or, at the end, as "Finished".
 A `~` marks a percentage that is an estimate, because some chapters are not yet imported ([Progress through a book](book-progress.md)).
 A book that has never been opened has "New" at the right.
 A book that has been opened has no percentage where the viewer has never known one.
 A book that names no title, or whose EPUB cannot be read, shows the name of its file without the `.epub`.
+The row of a book that has been opened begins with the book's cover, or with an empty frame until the cover is made ([Covers in the library](library-cover.md)).
 Where the card fails to read the index, a row without a record shows only the file name.
 
 As it enters, the library reads from [its index](library-index.md#the-order-of-the-books) when each book was read, and then lists the books.
@@ -109,7 +109,7 @@ Where another EPUB has taken the place of a book on the page, the library reads 
 It reads for at most 20 ms in a turn, but for the end of the last step.
 A press ends the wait, and the library acts on it before it reads another title.
 A new listing, sleep and a choice end the reading.
-The open book's cover uses the same memory, so the two take turns ([When the library makes it](library-cover.md#when-the-library-makes-it)).
+Covers use the same memory, so the two take turns ([When the library makes them](library-cover.md#when-the-library-makes-them)).
 The library logs how many titles it read and how long that took.
 
 It keeps the names of only the books on the page it shows, and a few more: for a page whose names it has not kept, it has the [shelf](book-shelf.md) list the folder again, and draws the page once the listing ends.
@@ -170,7 +170,7 @@ It does the same with a hundred books of which 40 have been read, and checks tha
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
 It checks that the library enters with the mark on the open book in one listing, whatever the book's name is and also where the case of that name has changed, which rows have headings, that the books are in the order of their names where the card fails to read the index, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 It checks that only the open book's row has room for a third line and a bar, whatever is known of the book.
-It checks when the library makes that book's cover and draws it ([The open book's cover in the library](library-cover.md#tests)).
+It checks when the library makes the covers of a page and draws them ([Covers in the library](library-cover.md#tests)).
 It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
 `tests/unit/reader/book_viewer_contents_test.cpp` checks which part of the book the open book's row names, page by page.
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.

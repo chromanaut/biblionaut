@@ -33,7 +33,7 @@ It uses one file for the ZIP file's directory and for the entries, unlike the co
 
 On a device without PSRAM, the memory is the first block of the [reader workspace](import-memory.md#reader-workspace), where the book viewer makes pictures and imports chapters.
 The viewer frees that block as it leaves for the library, and the library calls `Release()` before it returns to a book.
-The library also calls `Release()` before it makes the [open book's cover](library-cover.md), which uses that block too.
+The library also calls `Release()` before it makes [covers](library-cover.md), which uses that block too.
 Without a workspace, the memory comes from the heap.
 Where the memory is not free, `Take()` returns false, and the library shows the names of the files.
 

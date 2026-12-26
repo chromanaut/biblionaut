@@ -2342,6 +2342,10 @@ void BookViewer::ReleaseDesk() noexcept {
 void BookViewer::ReclaimDesk() noexcept {
   panel_.UsePictureRows(&memory_.Pictures());
   panel_.UseOwnPictures(memory_.Letters());
+  // The library made the covers of other books with the pictures.
+  if (shelf_.Bundle().IsOpen()) {
+    memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
+  }
 }
 
 void BookViewer::Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept {

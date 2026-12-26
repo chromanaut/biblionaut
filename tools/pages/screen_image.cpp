@@ -306,13 +306,21 @@ void DrawBooks(const Drawing& drawing) {
   }
   list.UseRows(0, rows);
   list.UsePart("Chapter VII. A Mad Tea-Party");
-  // Not as high as its room, as where a book is wider than most.
-  reader::RowPictureSize size =
-      drawing.drawer.PictureRoom(list.MenuItemAt(0, 0), drawing.desk.Glyphs(), drawing.source.margin);
-  size.height = static_cast<std::uint8_t>(size.height - (size.height / 8));
-  drawing.own = PlainCover(size);
+  // The first two books have their covers, the open one's not as high as its room, as
+  // where a book is wider than most. The third has the frame of a cover that is still
+  // to come, and the others, which have none, only the room for one.
+  std::vector<std::optional<reader::RowPicture>> pictures(books.size(), reader::RowPicture{.blank = true});
+  for (std::size_t at = 0; at < 2; ++at) {
+    reader::RowPictureSize size =
+        drawing.drawer.PictureRoom(list.MenuItemAt(0, at), drawing.desk.Glyphs(), drawing.source.margin);
+    size.height = static_cast<std::uint8_t>(at == 0 ? size.height - (size.height / 8) : size.height);
+    pictures[at] = reader::RowPicture{.at = static_cast<std::uint32_t>(drawing.own.size()), .size = size};
+    const std::vector<std::uint8_t> cover = PlainCover(size);
+    drawing.own.insert(drawing.own.end(), cover.begin(), cover.end());
+  }
+  pictures[2] = reader::RowPicture{};
   drawing.desk.Glyphs().UseOwnPictures(drawing.own);
-  list.UseCover(reader::RowPicture{.at = 0, .size = size});
+  list.UsePictures(0, pictures);
   reader::Menu menu(list);
   menu.Open(0);
   DrawList(drawing, menu,

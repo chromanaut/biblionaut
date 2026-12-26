@@ -81,6 +81,9 @@ static_assert(kDrawingPicturesPath.starts_with(kReaderFolder) && kDrawingPicture
 static_assert(kDrawingSpoolPath.starts_with(kReaderFolder) && kDrawingSpoolPath[kReaderFolder.size()] == '/');
 static_assert(kSettingsPath.starts_with(kReaderFolder) && kSettingsPath[kReaderFolder.size()] == '/');
 
+// The path of the EPUB whose file in the books folder is called `name`.
+std::string BookPath(std::string_view name);
+
 // The most bytes of the EPUB's name at the start of its bundle's name.
 inline constexpr std::size_t kBundleNameStart = 64;
 
@@ -95,6 +98,8 @@ inline constexpr std::size_t kBundleNameStart = 64;
 // at most 80 bytes, and a bundle's path or a place's fits on the card
 // whatever the EPUB's name. An EPUB renamed or moved has another bundle.
 std::string BundleName(std::string_view epubPath);
+// The path of that bundle.
+std::string BundlePathOf(std::string_view epubPath);
 
 // The file in `folder` of the pictures of the EPUB at `epubPath` on the card,
 // named by the same eight digits as its bundle: "/.biblionaut/pictures/xxxxxxxx"

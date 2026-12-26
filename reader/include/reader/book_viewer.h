@@ -631,8 +631,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
     return entry ? MenuEntryLabel(*entry) : std::string();
   }
   // The pictures of the open book, and the bytes for a page's own. While the
-  // library shows, the viewer uses neither, and the library makes the book's cover
-  // with them.
+  // library shows, the viewer uses neither, and the library makes the covers of its
+  // rows with them, whichever books those are of. Resume() gives the pictures the
+  // open book again.
   PagePictures& Pictures() noexcept { return memory_.Pictures(); }
   std::span<std::uint8_t> OwnPictureBytes() noexcept { return memory_.Letters(); }
   bool CardBlocked() const noexcept { return storage_.Blocked(); }

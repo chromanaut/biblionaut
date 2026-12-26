@@ -11,11 +11,12 @@
 
 namespace bn::reader {
 
-// Makes the open book's cover at the size that its row in the library shows
+// Makes one book's cover at the size that its row in the library shows
 // (reader/library_screen.h), with the book viewer's pictures
 // (reader/page_pictures.h), which know the book and which the viewer does not use
 // while the library shows. The cover becomes one of the page's own pictures, so
-// drawing the page again reads nothing from the card.
+// drawing the page again reads nothing from the card. LibraryCovers
+// (reader/library_covers.h) makes those of a whole page, one after another.
 //
 // PagePictures makes the cover from the EPUB at the first visit, and stores it in the
 // picture cache. At a later visit it finds the cover there, and the EPUB stays
@@ -29,7 +30,7 @@ namespace bn::reader {
 // Used by one task at a time.
 class LibraryCover final {
  public:
-  // The open book: its bundle, the pictures that know it (PagePictures::Book()),
+  // The book: its open bundle, the pictures that know it (PagePictures::Book()),
   // and the bytes for the cover, which the panel places it from. All must outlast
   // their use here, until Forget(). Begins nothing yet.
   void Use(epub::Bundle& bundle, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;

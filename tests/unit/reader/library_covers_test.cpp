@@ -1,0 +1,425 @@
+#include "reader/library_covers.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "bundle_builder.h"
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/package.h"
+#include "picture_books.h"
+#include "png_builder.h"
+#include "reader/card_paths.h"
+#include "reader/library_index.h"
+#include "reader/listed_book.h"
+#include "reader/page_memory.h"
+#include "reader/page_pictures.h"
+#include "reader/row_picture.h"
+#include "storage_fakes.h"
+#include "viewer_fixture.h"
+
+namespace {
+
+using bn::reader::BookRow;
+using bn::reader::LibraryCovers;
+using bn::reader::ListedBook;
+using bn::reader::RowPicture;
+using bn::reader::RowPictureSize;
+using bn::test::PictureFile;
+
+// The room for a cover in the open book's row and in another, on an X4.
+constexpr RowPictureSize kOpenRoom{.width = 67, .height = 101};
+constexpr RowPictureSize kRoom{.width = 40, .height = 60};
+constexpr std::optional<RowPicture> kFrame = RowPicture{};
+constexpr std::optional<RowPicture> kBlank = RowPicture{.blank = true};
+
+// A PNG of 200 by 300 pixels, every one of them at `gray`.
+std::vector<std::uint8_t> PlainPng(std::uint8_t gray) {
+  bn::test::PngPicture picture;
+  picture.width = 200;
+  picture.height = 300;
+  picture.rows.assign(std::size_t{picture.width} * picture.height, gray);
+  return bn::test::PngFor(picture, std::vector<std::uint8_t>(picture.height, 0));
+}
+
+std::vector<PictureFile> CoverOf(std::vector<std::uint8_t> bytes) {
+  return {{.name = "OEBPS/cover.png", .bytes = std::move(bytes), .cover = true}};
+}
+
+// A card of books, a page of the library that lists them, and their covers.
+struct Fixture {
+  Fixture() {
+    EXPECT_EQ(device.storage.Start(), bn::core::StorageStatus::kOk);
+    device.storage.onRead = [this](const auto&) { device.clock.now += 1000; };
+  }
+
+  static std::string PathOf(const std::string& name) { return bn::reader::BookPath(name); }
+  static std::string BundleOf(const std::string& name) { return bn::reader::BundlePathOf(PathOf(name)); }
+
+  // Adds a book to the page: one that has been opened, or a new one, which has no
+  // bundle.
+  void Add(const std::string& name, const std::vector<PictureFile>& files, bool opened = true) {
+    auto& storage = device.storage;
+    const std::vector<bn::test::BookChapter> chapters = {
+        {.imported = true, .blocks = {bn::test::BookParagraph("text")}}};
+    ASSERT_TRUE(bn::test::PutPictureBook(storage, PathOf(name), BundleOf(name), files, chapters));
+    if (!opened) {
+      storage.entries.erase(BundleOf(name));
+    }
+    const auto& entry = storage.entries.at(PathOf(name));
+    books.push_back(
+        {.name = name, .epub = {.bytes = static_cast<std::uint32_t>(entry.data.size()), .modified = entry.modified}});
+    rows.push_back({.known = true, .isNew = !opened});
+  }
+  // Adds `count` books that have been opened, each with a cover of its own ink:
+  // black, dark gray, light gray, black and so on.
+  void AddMany(std::size_t count) {
+    for (std::size_t at = 0; at < count; ++at) {
+      constexpr std::array<std::uint8_t, 3> kGrays = {0, 85, 170};
+      ASSERT_NO_FATAL_FAILURE(Add("Book " + std::to_string(at) + ".epub", CoverOf(PlainPng(kGrays.at(at % 3)))));
+    }
+  }
+  // Opens the first book of the page, as the viewer has it open.
+  void OpenFirst() {
+    open = true;
+    ASSERT_EQ(file.Open(device.storage, BundleOf(books[0].name), bn::core::OpenMode::kRead),
+              bn::core::StorageStatus::kOk);
+    ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
+  }
+
+  void Begin(std::size_t room = bn::reader::PageMemory::kLetterBytes) {
+    device.storage.reads.clear();
+    covers.Use(pictures, std::span(bytes).first(room));
+    if (open) {
+      covers.UseOpen(bundle, PathOf(books[0].name));
+    }
+    covers.Begin({.books = books,
+                  .rows = rows,
+                  .openFirst = open,
+                  .openRoom = open ? kOpenRoom : RowPictureSize{},
+                  .room = kRoom});
+  }
+  void Finish() {
+    for (int step = 0; covers.Step(); ++step) {
+      ASSERT_TRUE(covers.Working());
+      ASSERT_LT(step, 100'000);
+    }
+    EXPECT_FALSE(covers.Working() || covers.Searching());
+    ExpectNothingHeld();
+  }
+  void Run(std::size_t room = bn::reader::PageMemory::kLetterBytes) {
+    Begin(room);
+    ASSERT_NO_FATAL_FAILURE(Finish());
+  }
+  void ExpectNothingHeld() const {
+    EXPECT_FALSE(pictures.Any() || covers.HoldsMemory());
+    EXPECT_EQ(device.storage.OpenCount(), open ? 1 : 0) << "the open book's bundle alone";
+  }
+
+  // The size of the cover in a row, or nothing where it has none that is ready.
+  RowPictureSize SizeAt(std::size_t row) const { return covers.Picture(row).value_or(RowPicture{}).size; }
+  // The ink of the first and the last pixel of the cover in a row, which are the
+  // same for a plain one; or 4 where they differ.
+  unsigned InkOf(std::size_t row) const {
+    const RowPicture picture = covers.Picture(row).value_or(RowPicture{});
+    const auto at = [this, &picture](std::size_t pixel) {
+      return (std::uint32_t{bytes.at(picture.at + (pixel / 4))} >> (6 - ((pixel % 4) * 2))) & 3U;
+    };
+    const std::size_t pixels = std::size_t{picture.size.width} * picture.size.height;
+    return at(0) == at(pixels - 1) ? at(0) : 4;
+  }
+  bool ReadAnEpub() const {
+    return std::ranges::any_of(device.storage.reads, [](const auto& read) { return read.path.starts_with("/books/"); });
+  }
+
+  bn::test::viewer::Fixture device;
+  std::vector<ListedBook> books;
+  std::vector<BookRow> rows;
+  bool open = false;
+  std::array<std::uint8_t, 4096> buffer{};
+  bn::core::BlockFile file{buffer};
+  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
+  bn::epub::Bundle bundle{bundlePage};
+  bn::reader::PagePictures pictures{device.storage, device.clock, "/cache", 4, 480};
+  std::array<std::uint8_t, bn::reader::PageMemory::kLetterBytes> bytes{};
+  LibraryCovers covers{device.storage, device.clock, device.stream};
+};
+
+TEST(LibraryCovers, MakesTheCoverOfEachBookOfThePageAndFindsThemTheNextTime) {
+  for (const bool open : {false, true}) {
+    SCOPED_TRACE(open);
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.AddMany(5));
+    if (open) {
+      ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+    }
+    for (int visit = 0; visit < 2; ++visit) {
+      SCOPED_TRACE(visit);
+      fixture.bytes.fill(std::uint8_t{0});
+      ASSERT_NO_FATAL_FAILURE(fixture.Run());
+      std::uint32_t at = 0;
+      for (std::size_t row = 0; row < 5; ++row) {
+        SCOPED_TRACE(row);
+        const RowPictureSize size = fixture.SizeAt(row);
+        EXPECT_EQ(size, (open && row == 0 ? RowPictureSize{.width = 67, .height = 100} : kRoom));
+        EXPECT_EQ(fixture.covers.Picture(row), (RowPicture{.at = at, .size = size})) << "each after the one before";
+        EXPECT_EQ(fixture.InkOf(row), 3 - (row % 3));
+        at += static_cast<std::uint32_t>(bn::draw::PictureBytes(size.width, size.height));
+      }
+      EXPECT_EQ(fixture.covers.Picture(5), std::nullopt);
+      EXPECT_EQ(fixture.ReadAnEpub(), visit == 0);
+      EXPECT_TRUE(fixture.device.Said(visit == 0 ? "library: made 5 covers and found 0 in "
+                                                 : "library: made 0 covers and found 5 in "));
+      EXPECT_TRUE(fixture.device.Said(" ms; 0 books have none"));
+    }
+  }
+}
+
+TEST(LibraryCovers, HasAFrameForEachCoverToComeAndTheCoverOnceItIsMade) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  fixture.Begin();
+  std::size_t ready = 0;
+  EXPECT_FALSE(fixture.covers.Searching()) << "no book is open";
+  do {
+    for (std::size_t row = 0; row < 3; ++row) {
+      if (row < ready) {
+        EXPECT_FALSE(fixture.SizeAt(row).Empty());
+      } else if (row == ready && !fixture.SizeAt(row).Empty()) {
+        ++ready;
+      } else {
+        EXPECT_EQ(fixture.covers.Picture(row), kFrame);
+      }
+    }
+  } while (fixture.covers.Step());
+  EXPECT_FALSE(fixture.SizeAt(2).Empty());
+}
+
+TEST(LibraryCovers, LooksForTheOpenBooksCoverBeforeItOpensAnotherBook) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(2));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  fixture.Begin();
+  EXPECT_TRUE(fixture.covers.Searching());
+  EXPECT_EQ(fixture.covers.Picture(0), std::nullopt) << "the book may have none";
+  EXPECT_EQ(fixture.covers.Picture(1), kFrame);
+  while (fixture.covers.Searching()) {
+    ASSERT_TRUE(fixture.covers.Step());
+  }
+  EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+  EXPECT_FALSE(fixture.ReadAnEpub());
+}
+
+TEST(LibraryCovers, KeepsOnlyTheRoomForABookWithoutACover) {
+  Fixture fixture;
+  auto& storage = fixture.device.storage;
+  const auto cover = CoverOf(PlainPng(0));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("New.epub", cover, /*opened=*/false));
+  auto none = cover;
+  none[0].cover = false;
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("No cover.epub", none));
+  auto drawing = cover;
+  drawing[0].kind = bn::epub::MediaType::kSvg;
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Drawing.epub", drawing));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("No bundle.epub", cover));
+  storage.entries.erase(Fixture::BundleOf("No bundle.epub"));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Damaged bundle.epub", cover));
+  storage.entries.at(Fixture::BundleOf("Damaged bundle.epub")).data.assign(5000, 7);
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Empty bundle.epub", cover));
+  storage.entries.at(Fixture::BundleOf("Empty bundle.epub")).data.clear();
+  // Another EPUB took the name of the one that the bundle was made from.
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Replaced.epub", cover));
+  ++fixture.books.back().epub.bytes;
+  // The index has no record of a book that it has yet to read.
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Unknown.epub", cover));
+  fixture.rows.back() = {};
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Cover.epub", cover));
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  for (std::size_t row = 0; row + 1 < fixture.books.size(); ++row) {
+    EXPECT_EQ(fixture.covers.Picture(row), kBlank) << fixture.books[row].name;
+  }
+  EXPECT_EQ(fixture.covers.Picture(fixture.books.size() - 1), (RowPicture{.at = 0, .size = kRoom}));
+  EXPECT_FALSE(fixture.device.Said("could not make"));
+}
+
+TEST(LibraryCovers, KeepsNoRoomOnAPageWhereNoOtherBookHasBeenOpened) {
+  for (const bool open : {false, true}) {
+    SCOPED_TRACE(open);
+    Fixture fixture;
+    if (open) {
+      ASSERT_NO_FATAL_FAILURE(fixture.Add("Open.epub", CoverOf(PlainPng(0))));
+      ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+    }
+    ASSERT_NO_FATAL_FAILURE(fixture.Add("New.epub", CoverOf(PlainPng(0)), /*opened=*/false));
+    ASSERT_NO_FATAL_FAILURE(fixture.Add("Newer.epub", CoverOf(PlainPng(0)), /*opened=*/false));
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+    EXPECT_EQ(fixture.SizeAt(0).Empty(), !open);
+    for (std::size_t row = open ? 1 : 0; row < fixture.books.size(); ++row) {
+      EXPECT_EQ(fixture.covers.Picture(row), std::nullopt);
+    }
+  }
+}
+
+TEST(LibraryCovers, HasNoRoomForAnOpenBookWithoutACover) {
+  Fixture fixture;
+  auto files = CoverOf(PlainPng(0));
+  files[0].cover = false;
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Open.epub", files));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Other.epub", CoverOf(PlainPng(0))));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_EQ(fixture.covers.Picture(0), std::nullopt);
+  EXPECT_EQ(fixture.SizeAt(1), kRoom);
+}
+
+TEST(LibraryCovers, LeavesTheFrameOfACoverThatItCannotMakeAndGoesOn) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Bad.epub", CoverOf({'n', 'o', 't', ' ', 'a', ' ', 'P', 'N', 'G'})));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("Good.epub", CoverOf(PlainPng(0))));
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+  EXPECT_EQ(fixture.SizeAt(1), kRoom);
+  EXPECT_TRUE(fixture.device.Said("library: could not make the cover in row 1 of the page ("));
+  EXPECT_TRUE(fixture.device.Said("library: made 1 cover and found 0 in "));
+}
+
+TEST(LibraryCovers, LeavesTheFramesOfCoversThatTheBytesHaveNoRoomFor) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(5));
+  // Making a cover needs a little more room than the cover takes: one record.
+  const std::size_t each = bn::draw::PictureBytes(kRoom.width, kRoom.height);
+  fixture.bytes.fill(std::uint8_t{0xA5});
+  const std::size_t room = (3 * each) + 100 + LibraryCovers::kBundleBytes;
+  ASSERT_NO_FATAL_FAILURE(fixture.Run(room));
+  for (std::size_t row = 0; row < 5; ++row) {
+    EXPECT_EQ(fixture.SizeAt(row), (row < 3 ? kRoom : RowPictureSize{})) << row;
+    EXPECT_TRUE(fixture.covers.Picture(row).has_value());
+  }
+  for (std::size_t row = 0; row < 3; ++row) {
+    EXPECT_EQ(fixture.InkOf(row), 3 - (row % 3)) << "a later book left it as it was";
+  }
+  EXPECT_TRUE(std::ranges::all_of(std::span(fixture.bytes).subspan(room), [](auto byte) { return byte == 0xA5; }));
+}
+
+TEST(LibraryCovers, MakesTheOpenBooksCoverAloneWithoutRoomForAnotherBundle) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  ASSERT_NO_FATAL_FAILURE(fixture.Run(LibraryCovers::kBundleBytes));
+  EXPECT_FALSE(fixture.SizeAt(0).Empty());
+  EXPECT_EQ(fixture.covers.Picture(1), kBlank);
+  EXPECT_EQ(fixture.covers.Picture(2), kBlank);
+  EXPECT_TRUE(fixture.device.Said("in row 2 of the page (no memory to open its bundle)"));
+}
+
+TEST(LibraryCovers, OpensBundlesInBytesThatBeginAnywhere) {
+  // The bundle's page has to begin at a multiple of four, wherever the bytes end.
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  for (std::size_t less = 0; less < 5; ++less) {
+    SCOPED_TRACE(less);
+    ASSERT_NO_FATAL_FAILURE(fixture.Run(fixture.bytes.size() - less));
+    for (std::size_t row = 0; row < 3; ++row) {
+      EXPECT_EQ(fixture.SizeAt(row), kRoom);
+      EXPECT_EQ(fixture.InkOf(row), 3 - (row % 3));
+    }
+  }
+}
+
+TEST(LibraryCovers, GivesEverythingBackWhereverItStops) {
+  // Stops after each number of steps, and then makes the whole page.
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  std::size_t steps = 0;
+  for (bool ended = false; !ended; ++steps) {
+    ASSERT_LT(steps, 10'000U);
+    std::erase_if(fixture.device.storage.entries, [](const auto& entry) { return entry.first.starts_with("/cache/"); });
+    fixture.Begin();
+    for (std::size_t step = 0; step < steps && !ended; ++step) {
+      ended = !fixture.covers.Step();
+    }
+    std::array<RowPictureSize, 3> ready{};
+    for (std::size_t row = 0; row < ready.size(); ++row) {
+      ready.at(row) = fixture.SizeAt(row);
+    }
+    fixture.covers.Stop();
+    EXPECT_FALSE(fixture.covers.Working());
+    EXPECT_FALSE(fixture.covers.Step());
+    fixture.ExpectNothingHeld();
+    for (std::size_t row = 0; row < ready.size(); ++row) {
+      EXPECT_EQ(fixture.SizeAt(row), ready.at(row)) << "those that are ready stay";
+    }
+    if (::testing::Test::HasFailure()) {
+      FAIL() << "after " << steps << " steps";
+    }
+  }
+  EXPECT_GT(steps, 10U);
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_EQ(fixture.SizeAt(2), kRoom);
+}
+
+TEST(LibraryCovers, EndsWhereverTheCardFailsAndMakesThePageOnceTheCardWorks) {
+  std::size_t reads = 0;
+  {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+    reads = fixture.device.storage.reads.size();
+  }
+  ASSERT_GT(reads, 10U);
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  std::size_t left = 0;
+  fixture.device.storage.onRead = [&fixture, &left](const auto&) {
+    fixture.device.storage.failReads = left == 0;
+    left -= left == 0 ? 0 : 1;
+  };
+  for (std::size_t good = 0; good < reads; ++good) {
+    SCOPED_TRACE(good);
+    std::erase_if(fixture.device.storage.entries, [](const auto& entry) { return entry.first.starts_with("/cache/"); });
+    left = good;
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  }
+  left = 1'000'000;
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  for (std::size_t row = 0; row < 3; ++row) {
+    EXPECT_EQ(fixture.SizeAt(row), kRoom);
+  }
+}
+
+TEST(LibraryCovers, TakesTheFirstRowsOfAPageWithMoreThanItKeeps) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(LibraryCovers::kMostRows + 2));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  for (std::size_t row = 0; row < fixture.books.size(); ++row) {
+    EXPECT_EQ(fixture.SizeAt(row).Empty(), row >= LibraryCovers::kMostRows) << row;
+  }
+}
+
+TEST(LibraryCovers, HasNothingWithoutPicturesOrOnceItHasForgotten) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(2));
+  fixture.covers.Begin({.books = fixture.books, .rows = fixture.rows, .room = kRoom});
+  EXPECT_FALSE(fixture.covers.Working());
+  EXPECT_EQ(fixture.covers.Picture(0), std::nullopt);
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_NE(fixture.covers.Picture(0), std::nullopt);
+  fixture.covers.Forget();
+  EXPECT_EQ(fixture.covers.Picture(0), std::nullopt);
+  EXPECT_TRUE(fixture.covers.Bytes().empty());
+}
+
+}  // namespace

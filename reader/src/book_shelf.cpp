@@ -234,19 +234,9 @@ std::optional<std::string_view> BookShelf::FindBook(std::string_view path) noexc
   return name;
 }
 
-std::string BookShelf::EpubPath() const {
-  std::string path(kFolder);
-  path += '/';
-  path += name_;
-  return path;
-}
+std::string BookShelf::EpubPath() const { return BookPath(name_); }
 
-std::string BookShelf::BundlePath() const {
-  std::string path(kBundles);
-  path += '/';
-  path += BundleName(EpubPath());
-  return path;
-}
+std::string BookShelf::BundlePath() const { return BundlePathOf(EpubPath()); }
 
 bool BookShelf::NameTooLong() const { return EpubPath().size() > core::Storage::kMaxPath; }
 

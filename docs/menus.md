@@ -133,7 +133,7 @@ From the top of the page down, a list has:
   A row has its label at the left, a second line under the label where the item has one, and a value at the right, such as the mark `›` of an item that opens a list.
   The second line is in italics where the item asks for that (`MenuText::secondItalic`), as the library does for a book's author.
   An item can also have a third line, in the style of the second (`MenuItem::third`), and a bar under its text that shows a percentage (`MenuItem::bar`, `MenuText::percent`), as the library's row for the open book does.
-  A picture can come before an item's text (`MenuText::picture`), as the open book's cover does; it makes the row no higher.
+  A picture can come before an item's text (`MenuText::picture`), as a book's cover does in the library; it makes the row no higher.
   An item can have room for a line or a bar and nothing to show there: its row is as high as with them, and its text is in the middle of the room for text.
   So the menu can divide a list into pages by what each item has room for, before the screen has read what the rows show.
 - **Headings**, each over the first row of a group (`MenuItem::heading`, `MenuSource::MenuHeadingAt()`): a text in bold, a detail at its right, and a line under them.

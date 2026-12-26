@@ -70,6 +70,7 @@ The text and the bar begin beside that room.
 The room does not depend on the picture or on the text, so a picture makes no row higher, and a screen can ask for the size of the room before it makes the picture (`PicturePlaces::RoomIn()`, `MenuDrawer::PictureRoom()`).
 A thin light line around the picture shows where a white one ends.
 Until the picture is ready (`RowPicture` with no size), the same line goes around the whole room.
+A row without a picture can keep the room blank (`RowPicture::blank`), so that its text begins where that of the rows with one does.
 The picture's bytes are the screen's, encoded as a glyph's picture is (`GlyphPanel::UseOwnPictures()`).
 
 **A slider** is below all of that.

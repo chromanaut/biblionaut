@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "esp32/bring_up.h"
+#include "hw/touch_contact.h"
 
 namespace bn::hw {
 
@@ -39,19 +40,19 @@ bool PointTouch::ReadRegister(std::uint8_t reg, std::uint8_t* bytes, std::size_t
          i2c_master_transmit_receive(device_, &reg, 1, bytes, count, kBoardI2cTimeoutMs) == ESP_OK;
 }
 
-PointTouch::Reading PointTouch::Read(std::uint16_t& x, std::uint16_t& y) noexcept {
+TouchReading PointTouch::Read(std::uint16_t& x, std::uint16_t& y) noexcept {
   std::array<std::uint8_t, kReportBytes> report{};
   if (!ReadRegister(kReport, report.data(), report.size())) {
-    return Reading::kNoAnswer;
+    return TouchReading::kNoAnswer;
   }
   const unsigned points = unsigned{report[0]} & 0x0FU;
   const unsigned event = unsigned{report[1]} >> 6U;
   if (points == 0 || points > 2 || event == kLifted) {
-    return Reading::kUp;
+    return TouchReading::kUp;
   }
   x = static_cast<std::uint16_t>(((unsigned{report[1]} & 0x0FU) << 8U) | unsigned{report[2]});
   y = static_cast<std::uint16_t>(((unsigned{report[3]} & 0x0FU) << 8U) | unsigned{report[4]});
-  return Reading::kDown;
+  return TouchReading::kDown;
 }
 
 }  // namespace bn::hw

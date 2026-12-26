@@ -273,6 +273,7 @@ class App {
   const core::CrashReport* crashReport_ = nullptr;  // The report being sent; null if none, or once all of it is sent.
   std::size_t crashSent_ = 0;                       // Bytes of its encoded form sent so far.
   bool started_ = false;
+  bool takesTouches_ = false;  // The input reports touches (core::Input::TakeTouches()).
   // Whether the device is on its way to sleep, and since when: the press of
   // Power, or when the application decided by itself. Whether it is asleep.
   bool sleepAsked_ = false;

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "trace_fakes.h"
@@ -131,6 +132,7 @@ TEST(ScriptedInput, PlaysATouchWhereItLandsAndLiftsOnADeviceWithATouchPanel) {
   ScriptedInput input(clock, "100:touch/800/500,200:touch/100/500:700,1000:touch/500/950,1100:touch/500/20", true);
   EXPECT_TRUE(input.Problems().empty());
   ASSERT_TRUE(input.Start());
+  input.TakeTouches();
   const std::uint64_t start = clock.now;
   clock.now += 10'000'000;
   using Event = std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>;
@@ -155,6 +157,7 @@ TEST(ScriptedInput, PlaysADragAsMovesInAStraightLineThatEndWhereTheFingerLifts) 
   ScriptedInput input(clock, "100:drag/100/500/900/300:80", true);
   EXPECT_TRUE(input.Problems().empty());
   ASSERT_TRUE(input.Start());
+  input.TakeTouches();
   const std::uint64_t start = clock.now;
   clock.now += 10'000'000;
   using Event = std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>;
@@ -169,6 +172,36 @@ TEST(ScriptedInput, PlaysADragAsMovesInAStraightLineThatEndWhereTheFingerLifts) 
                                         {move, 160'000, 700, 350},
                                         {move, 180'000, 900, 300},
                                         {InputEventKind::kTouchLift, 180'000, 900, 300}}));
+}
+
+TEST(ScriptedInput, LeavesOutEachRunsFingersUntilTheApplicationTakesTouches) {
+  bn::test::FakeClock clock;
+  ScriptedInput input(clock,
+                      "100:touch/800/500,200:down,300:touch/800/500:200,600:touch/100/500,"
+                      "1100:touch/800/500,1300:touch/500/500",
+                      true);
+  EXPECT_TRUE(input.Problems().empty());
+  ASSERT_TRUE(input.Start());
+  const std::uint64_t start = clock.now;
+  const auto played = [&](std::uint64_t untilMs) {
+    clock.now = start + (untilMs * 1000);
+    std::vector<std::pair<InputEventKind, std::uint16_t>> events;
+    for (const InputEvent& event : Drain(input)) {
+      events.emplace_back(event.kind, event.across);
+    }
+    return events;
+  };
+  using Events = std::vector<std::pair<InputEventKind, std::uint16_t>>;
+  // The buttons count from the start. The finger that lands at 300 ms is down
+  // as the application begins to take touches, so it stays unseen.
+  EXPECT_EQ(played(400), (Events{{InputEventKind::kPress, 0}, {InputEventKind::kRelease, 0}}));
+  input.TakeTouches();
+  EXPECT_EQ(played(1000), (Events{{InputEventKind::kTouch, 100}, {InputEventKind::kTouchLift, 100}}));
+  // The next run begins as a device does.
+  ASSERT_TRUE(input.Start());
+  EXPECT_EQ(played(1200), Events{});
+  input.TakeTouches();
+  EXPECT_EQ(played(1400), (Events{{InputEventKind::kTouch, 500}, {InputEventKind::kTouchLift, 500}}));
 }
 
 TEST(ScriptedInput, ReadsNoTouchOnADeviceWithoutATouchPanelOrOffThePage) {

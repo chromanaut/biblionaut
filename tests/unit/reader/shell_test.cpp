@@ -122,6 +122,78 @@ TEST(Shell, BlockedDuringListingKeepsTheWarningWhenSleepIsPending) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
+// Runs turns until the shell is ready for a touch, and checks that it is not
+// while the panel still refreshes what it shows first.
+void ExpectReadyForTouchOnlyOnceShown(Fixture& fixture) {
+  Shell& shell = *fixture.shell;
+  EXPECT_FALSE(shell.ReadyForTouch());
+  int refreshes = 0;
+  for (int turn = 0; turn < 200000 && !shell.ReadyForTouch(); ++turn) {
+    if (fixture.display.busy) {
+      ++refreshes;
+      shell.Tick();
+      ASSERT_FALSE(shell.ReadyForTouch()) << "the panel is still refreshing";
+      fixture.display.busy = false;
+    }
+    shell.Tick();
+  }
+  EXPECT_TRUE(shell.ReadyForTouch());
+  EXPECT_GT(refreshes, 0);
+}
+
+TEST(Shell, IsReadyForATouchOnceThePanelHasShownABooksPage) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  ExpectReadyForTouchOnlyOnceShown(fixture);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.shell->ReadyForTouch());
+}
+
+// The note that a chapter is being prepared is on the panel first.
+TEST(Shell, IsNotReadyForATouchWhileTheFirstChapterIsStillBeingPrepared) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 12, {});
+  fixture.Start();
+  for (int turn = 0; turn < 200000 && fixture.viewer->Shown() == 0; ++turn) {
+    ASSERT_FALSE(fixture.shell->ReadyForTouch());
+    fixture.display.busy = false;
+    fixture.shell->Tick();
+  }
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
+  EXPECT_TRUE(fixture.shell->ReadyForTouch());
+}
+
+TEST(Shell, IsReadyForATouchOnceThePanelHasShownTheLibrary) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ExpectReadyForTouchOnlyOnceShown(fixture);
+  EXPECT_EQ(fixture.viewer->Shown(), 0U);
+}
+
+// A touch is what starts a failed panel again, and some devices have no key.
+TEST(Shell, IsReadyForATouchWhenThePanelFailsBeforeItHasShownAnything) {
+  for (const bool library : {false, true}) {
+    Fixture fixture;
+    fixture.openFirst = !library;
+    fixture.Book("book", {LongChapter()});
+    fixture.Start();
+    EXPECT_FALSE(fixture.shell->ReadyForTouch());
+    fixture.display.failWrites = true;  // The panel accepts no rows, and fails.
+    for (int turn = 0; turn < 1000 && !fixture.shell->ReadyForTouch(); ++turn) {
+      fixture.display.busy = false;
+      fixture.shell->Tick();
+    }
+    EXPECT_TRUE(fixture.shell->ReadyForTouch()) << (library ? "library" : "book");
+    EXPECT_EQ(fixture.viewer->Shown(), 0U);
+  }
+}
+
 TEST(Shell, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsTheScreen) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});

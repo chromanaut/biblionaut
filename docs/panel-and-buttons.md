@@ -79,6 +79,7 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
   The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
   On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger that lands on the page in reading orientation, ACROSS thousandths of the way across the page and DOWN thousandths of the way down it.
   It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern), and a lift event there 80 ms later, or as many milliseconds later as a third field gives.
+  A finger that lands before the first page is shown does nothing, as on a device ([Touches as the device starts](#touches-as-the-device-starts)).
   `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
   A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 1.1 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite and 0.9 s on a Metalio E-Ink 4.
@@ -196,6 +197,30 @@ The [T5 face button](t5.md#the-buttons-and-touch), [Metalio Menu button](metalio
 A short press opens the book menu as soon as you release the button.
 Hold it for 0.6 s to [toggle the front light](book-menu.md#the-light) once, even with the menu open.
 Releasing the button after a hold leaves the menu alone.
+
+## Touches as the device starts
+
+The hand that wakes a device often rests on its glass, and the input starts before the panel shows a page.
+So the input ignores the glass until the application asks for touches (`core::Input::TakeTouches()`), which it does once, when the screen has shown something for a touch to act on (`Screen::ReadyForTouch()`):
+
+- the first page of a book, or a note in place of one, but not the note that a chapter is being prepared;
+- the library, or the warning about the memory card;
+- nothing, because the panel failed: a touch then starts it again.
+
+Until then a touch turns no page and buzzes nothing, whether it lands on the page or on a key drawn on the glass.
+A finger already down as the application asks stays ignored until it lifts.
+The keys on the case count from the start, so a page turned with one while the book opens still counts.
+Each port passes what it reads from the glass through one `hw::TouchGate` (`hw/touch_gate.h`), and so does the desktop.
+
+A light contact at the edge of the glass can disappear from a scan or two and come back.
+So a finger has lifted only once the readings have shown none for 30 ms, or once nothing new has come for 100 ms (`hw::TouchContact`, `hw/touch_contact.h`).
+Without that wait, each return would be another landing, with another page and another buzz.
+A page turns as the finger lands, so the wait delays only what happens at the lift, such as a tap on the top edge.
+The Eegoread A4's touch controller has a program of its own that decides when a finger has lifted ([Touch](eegoreada4.md#touch)).
+
+`tests/unit/hw/touch_contact_test.cpp` follows a finger that flickers, and a hand on the glass through a start.
+`tests/unit/hw/touch_gate_test.cpp` opens the gate from one thread while another follows a finger.
+`tests/unit/reader/shell_test.cpp` checks when the screen is ready, and `e2e.BookViewer` that touches before the first page leave the book where it was.
 
 ## Sleep
 

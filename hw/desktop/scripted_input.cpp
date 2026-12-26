@@ -151,6 +151,7 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
 }
 
 bool ScriptedInput::Start() noexcept {
+  gate_.Close();  // Each call begins a new run of the application.
   if (!started_) {
     started_ = true;
     // The script's times count from now.
@@ -163,11 +164,14 @@ bool ScriptedInput::Start() noexcept {
 }
 
 bool ScriptedInput::Next(core::InputEvent& event) noexcept {
-  if (!started_ || next_ >= events_.size() || events_[next_].timeUs > clock_.NowUs()) {
-    return false;
+  while (started_ && next_ < events_.size() && events_[next_].timeUs <= clock_.NowUs()) {
+    const core::InputEvent& due = events_[next_++];
+    if (!core::IsFinger(due.kind) || gate_.Takes(core::IsFingerDown(due.kind))) {
+      event = due;
+      return true;
+    }
   }
-  event = events_[next_++];
-  return true;
+  return false;
 }
 
 }  // namespace bn::hw

@@ -111,7 +111,7 @@ class T5Input final : public PolledInput {
   // The touch panel, which Start() finds and only the timer's task reads.
   Gt911 touch_;
   TouchFrame touchFrame_;
-  T5Touch contact_;
+  T5Touch contact_{Gate()};
 };
 
 }  // namespace

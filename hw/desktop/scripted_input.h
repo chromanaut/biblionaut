@@ -7,6 +7,7 @@
 
 #include "core/clock.h"
 #include "core/input.h"
+#include "hw/touch_gate.h"
 
 // The desktop's stand-in for the buttons.
 
@@ -29,7 +30,8 @@ namespace bn::hw {
 // and slides in a straight line to the second, where it lifts: a move event
 // every kDragStepUs along the way, the last of them at the second place
 // when the finger lifts, 400 ms after it landed or as many milliseconds as
-// a third field gives.
+// a third field gives. As on a device, the application sees no finger until
+// it has called TakeTouches(), nor one that was down by then.
 class ScriptedInput final : public core::Input {
  public:
   static constexpr std::uint64_t kDefaultPressUs = 80'000;
@@ -44,6 +46,7 @@ class ScriptedInput final : public core::Input {
 
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
+  void TakeTouches() noexcept override { gate_.Open(); }
 
   // The entries of the script that were not understood.
   const std::vector<std::string>& Problems() const noexcept { return problems_; }
@@ -54,6 +57,7 @@ class ScriptedInput final : public core::Input {
   std::vector<std::string> problems_;
   std::size_t next_ = 0;
   bool started_ = false;
+  TouchGate gate_;
 };
 
 }  // namespace bn::hw

@@ -565,6 +565,7 @@ void LibraryScreen::Tick() noexcept {
       PanelFailed();
     } else if (turn == GlyphPanel::Turn::kShown) {
       showing_ = false;
+      shown_ = true;
     } else if (turn == GlyphPanel::Turn::kWaiting && BackgroundDue()) {
       BackgroundTurn(now);
     }

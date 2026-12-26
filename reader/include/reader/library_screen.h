@@ -174,6 +174,9 @@ class LibraryScreen final {
   bool Resting() const noexcept { return sleep_ == SleepStage::kAsleep; }
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
+  // Whether the panel has shown the library, or a warning in its place, or has
+  // failed (Screen::ReadyForTouch()).
+  bool ReadyForTouch() const noexcept { return shown_ || down_; }
   // Once Done(), the desk is free and Chosen() holds the name of the book to
   // open, or nothing for Back or where the library found no books (Empty()).
   const core::InputEvent& LastInput() const noexcept { return last_; }
@@ -288,6 +291,7 @@ class LibraryScreen final {
   bool coverPlaceClear_ = false;
   bool drawDue_ = false;
   bool showing_ = false;
+  bool shown_ = false;  // The panel has shown what the library drew, at least once.
   bool cardWarning_ = false;
   bool down_ = false;
   enum class SleepStage : std::uint8_t { kAwake, kRequested, kBand, kAsleep };

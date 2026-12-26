@@ -77,6 +77,8 @@ class Shell final : public Screen {
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
   // The same timeout applies while browsing the library.
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
+  // The first page, note or library page counts, whichever the start shows.
+  bool ReadyForTouch() const noexcept override { return book_.ReadyForTouch() || library_.ReadyForTouch(); }
   bool TakeSleepRequest() noexcept override { return view_ == View::kBook && book_.TakeSleepRequest(); }
 
  private:

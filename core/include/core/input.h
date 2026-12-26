@@ -18,6 +18,8 @@
 // lands on the page, a move each time it slides a little way from the last
 // report, and a lift when it leaves, each with its place on the page.
 // Keys drawn below the page still produce button events.
+// The port reports nothing from the glass until the application asks it to
+// (Input::TakeTouches()).
 
 namespace bn::core {
 
@@ -68,6 +70,11 @@ constexpr bool IsButton(InputEventKind kind) noexcept {
 constexpr bool IsFinger(InputEventKind kind) noexcept {
   return kind == InputEventKind::kTouch || kind == InputEventKind::kTouchMove || kind == InputEventKind::kTouchLift ||
          kind == InputEventKind::kTouchCancel;
+}
+
+// Whether a finger is on the page after its event `kind`.
+constexpr bool IsFingerDown(InputEventKind kind) noexcept {
+  return kind == InputEventKind::kTouch || kind == InputEventKind::kTouchMove;
 }
 
 struct InputEvent {
@@ -154,6 +161,14 @@ class Input {
   // Stores in `event` the oldest event not yet returned. Returns false if
   // no event is waiting.
   [[nodiscard]] virtual bool Next(InputEvent& event) noexcept = 0;
+
+  // Begins to report what touches the glass: a finger on the page, and a key
+  // drawn on the glass. The application calls this once the screen shows
+  // something to touch. Until then the port ignores the glass, because the
+  // hand that starts or wakes the device often rests on it, and a finger
+  // already down at this call stays ignored until it lifts. The keys on the
+  // case count from Start().
+  virtual void TakeTouches() noexcept {}
 
   // All zero from a port that keeps no count.
   [[nodiscard]] virtual InputStats Stats() noexcept { return {}; }

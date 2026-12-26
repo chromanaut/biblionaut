@@ -84,6 +84,8 @@ A timer reads them every 5 ms, with the touch panel.
 The touch panel reports in the page's reading orientation, with the keys drawn on the glass below the page: x runs across the page to 684 and y down it to 1216, so the firmware neither swaps nor flips its axes.
 On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
 The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
+A finger counts as lifted once the readings have shown none for 30 ms, or once the controller has not answered for 100 ms (`hw/touch_contact.h`).
+The input ignores the page and the drawn keys, and buzzes nothing, until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 
 ## The vibration motor
 

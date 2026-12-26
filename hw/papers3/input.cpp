@@ -6,6 +6,7 @@
 
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
+#include "hw/touch_contact.h"
 #include "hw/touch_turns.h"
 #include "papers3/board.h"
 #include "parts/gt911.h"
@@ -18,8 +19,9 @@
 // as it slides, and a lift event where it lifts, each with where it is on
 // the page in reading orientation (core::InputEventKind::kTouch,
 // hw/touch_turns.h, TouchTrail): the screen decides what they do
-// (reader/actions.h). A finger counts as lifted when a report shows no
-// finger, or when no report has come for a while.
+// (reader/actions.h). A finger counts as lifted a moment after a report shows
+// no finger, or when no report has come for a while. The panel is ignored
+// until the application takes touches (hw/touch_contact.h).
 //
 // The panel raises its interrupt line (GPIO48) when it has a report, but a
 // timer reads it every few milliseconds instead, as on every board
@@ -38,8 +40,6 @@ namespace {
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;
-// A touch with no report for this long counts as lifted.
-constexpr std::uint64_t kTouchLostUs = 100'000;
 
 class PaperS3Input final : public PolledInput {
  public:
@@ -75,26 +75,26 @@ class PaperS3Input final : public PolledInput {
                    static_cast<unsigned>(touchFrame_.yMax));
   }
 
-  // Reads the touch panel's report, if it has one. Queues a touch where a
-  // finger lands, and notes when it lifts, at a report that shows no finger,
-  // or when no report has come for a while.
+  // Reads the touch panel's report, if it has one, and queues what the finger
+  // on it has done.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (!touch_.Found()) {
       return;
     }
     const TouchReport report = touch_.Read();
-    if (!report.fresh) {
-      if (now - lastTouchUs_ > kTouchLostUs) {
-        QueueFinger(finger_.Lift(now));
-      }
-      return;
+    const TouchReading reading = !report.fresh        ? TouchReading::kNoAnswer
+                                 : report.points == 0 ? TouchReading::kUp
+                                                      : TouchReading::kDown;
+    switch (contact_.Read(reading, now)) {
+      case TouchContact::Finger::kUnsure:
+        return;
+      case TouchContact::Finger::kUp:
+        QueueFinger(finger_.Lift(contact_.LiftedUs()));
+        return;
+      case TouchContact::Finger::kDown:
+        QueueFinger(finger_.Down(PlaceOnPage(report.x, report.y, touchFrame_), now));
+        return;
     }
-    lastTouchUs_ = now;
-    if (report.points == 0) {
-      QueueFinger(finger_.Lift(now));
-      return;
-    }
-    QueueFinger(finger_.Down(PlaceOnPage(report.x, report.y, touchFrame_), now));
   }
 
   void Read(std::uint64_t now) noexcept override { ReadTouchPanel(now); }
@@ -103,8 +103,8 @@ class PaperS3Input final : public PolledInput {
   // and whether a finger is down on it.
   Gt911 touch_;
   TouchFrame touchFrame_;
+  TouchContact contact_{Gate()};
   TouchTrail finger_;
-  std::uint64_t lastTouchUs_ = 0;
 };
 
 }  // namespace

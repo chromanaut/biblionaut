@@ -68,8 +68,8 @@ void PrintUsage(const char* program) {
                "  memory                    the most memory the package reader used, in bytes\n"
                "  cost                      the counters after reading the package\n"
                "\n"
-               "names reads only the title and the author, as the library does for a book that\n"
-               "has never been opened, and prints them and the cost.\n"
+               "names reads only the title and the author, and finds the cover, as the library\n"
+               "does for a book that has never been opened, and prints them and the cost.\n"
                "\n"
                "toc also reads the book's table of contents, and prints which kind it read\n"
                "(toc: nav, or toc: ncx), then a line for each entry, with tabs between the\n"
@@ -126,6 +126,15 @@ std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
     return "(unreadable)";
   }
   return Printable(std::string_view(name.data(), length));
+}
+
+// The line that says which file the book's cover is.
+void PrintCover(const bn::epub::Package& package, bn::core::BlockFile& file) {
+  if (package.Cover() != nullptr) {
+    std::printf("cover: %s %s\n", bn::epub::MediaTypeName(package.CoverType()), PathOf(file, *package.Cover()).c_str());
+  } else {
+    std::printf("cover: -\n");
+  }
 }
 
 // A book opened as the firmware opens one: twice, with its directory found
@@ -193,7 +202,7 @@ int Names(const std::string& path) {
     return 1;
   }
   bn::epub::Package& package = book.package;
-  if (package.Begin(book.archive, book.directory, book.reader, book.xml, bn::epub::PackageExtent::kNames) ==
+  if (package.Begin(book.archive, book.directory, book.reader, book.xml, bn::epub::PackageExtent::kNamesAndCover) ==
       PackageStatus::kOk) {
     while (package.Step()) {
     }
@@ -205,6 +214,7 @@ int Names(const std::string& path) {
   bn::core::DefaultMetrics().FormatLine(book.cost);
   std::printf("title: %s\n", Said(package.Title()).c_str());
   std::printf("author: %s\n", Said(package.Author()).c_str());
+  PrintCover(package, book.directory);
   std::printf("cost: %s\n", book.cost.data());
   return 0;
 }
@@ -235,12 +245,7 @@ int Info(const std::string& path, const PackageMemory& bytes) {
   std::printf("language: %s\n", Said(package.Language()).c_str());
   std::printf("package: %s\n", Printable(package.PackagePath()).c_str());
   std::printf("manifest: %u\n", static_cast<unsigned>(package.ManifestItems()));
-  if (package.Cover() != nullptr) {
-    std::printf("cover: %s %s\n", bn::epub::MediaTypeName(package.CoverType()),
-                PathOf(entries, *package.Cover()).c_str());
-  } else {
-    std::printf("cover: -\n");
-  }
+  PrintCover(package, entries);
   std::printf("nav: %s\n", package.Nav() != nullptr ? PathOf(entries, *package.Nav()).c_str() : "-");
   std::printf("ncx: %s\n", package.Ncx() != nullptr ? PathOf(entries, *package.Ncx()).c_str() : "-");
   std::printf("spine: %zu\n", package.Spine().size());

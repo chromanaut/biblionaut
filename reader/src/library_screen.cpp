@@ -231,6 +231,7 @@ void LibraryScreen::BeginCovers() noexcept {
   // Every row but the open book's is like the one after it.
   covers_.Begin({.books = list_.Books(rowsFirst_, rowsCount_),
                  .rows = index_.Rows(),
+                 .index = &index_,
                  .openFirst = openFirst,
                  .openRoom = openFirst ? room(0) : RowPictureSize{},
                  .room = room(rowsFirst_ + (openFirst ? 1 : 0))});
@@ -285,7 +286,8 @@ bool LibraryScreen::MoreToShow() const noexcept {
 }
 
 bool LibraryScreen::ShowsMore(std::uint64_t now) const noexcept {
-  return MoreToShow() && !PageNeedsTitles() && input_.Empty() && (!covers_.Working() || now - drawnAt_ >= kCoverShowUs);
+  return MoreToShow() && !PageNeedsTitles() && input_.Empty() &&
+         (titlesToShow_ || !covers_.Working() || now - drawnAt_ >= kCoverShowUs);
 }
 
 void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
@@ -329,14 +331,19 @@ void LibraryScreen::TitleRead() noexcept {
   // library does not read it again each time.
   const std::size_t at = list_.First() + ((rowsFirst_ - list_.First() + titleAt_) % list_.Held());
   const ListedBook& book = list_.Books(at, 1).front();
-  const core::StorageStatus status =
-      index_.Add({.name = book.name, .epub = book.epub, .row = {.title = title_.Title(), .author = title_.Author()}});
+  const core::StorageStatus status = index_.Add({.name = book.name,
+                                                 .epub = book.epub,
+                                                 .row = {.title = title_.Title(), .author = title_.Author()},
+                                                 .cover = title_.Cover()});
   if (status != core::StorageStatus::kOk) {
     LogLine line;
     line.Text("library: could not keep a title (").Text(core::StorageStatusName(status)).Text(")");
     stream_.SendText(line.View());
   }
-  titlesToShow_ = titlesToShow_ || titleAt_ < rowsCount_;
+  if (titleAt_ < rowsCount_ && titleAt_ < index_.Rows().size()) {
+    titlesToShow_ = true;
+    covers_.AddRow(titleAt_, index_.Rows()[titleAt_]);
+  }
   ++titlesRead_;
   ++titleAt_;
 }

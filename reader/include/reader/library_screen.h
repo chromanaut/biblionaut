@@ -126,12 +126,12 @@ class LibraryList final : public MenuSource {
 // opens a book only after the panel has finished showing the library.
 //
 // It reads the title and the author of a book that has never been opened from
-// its EPUB (reader/title_reader.h), once, and has the index keep them, and again
-// where another file has taken the EPUB's place. It waits
-// kTitleWaitUs for those of the page that it is about to draw. Any that take
-// longer it reads while the panel shows the page with the names of the files,
-// and then draws the page again, once. After that it reads those of the other
-// books whose names it holds, so that the next page has its titles when it
+// its EPUB, and finds its cover there (reader/title_reader.h), once, and has the
+// index keep them, and again where another file has taken the EPUB's place. It
+// waits kTitleWaitUs for those of the page that it is about to draw. Any that
+// take longer it reads while the panel shows the page with the names of the
+// files, and then draws the page again, once. After that it reads those of the
+// other books whose names it holds, so that the next page has its titles when it
 // first appears. A press, a listing and sleep come before all of that.
 //
 // The covers of the page's books (reader/library_covers.h) come with a second

@@ -22,6 +22,7 @@
 #include "epub/bundle.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
+#include "reader/epub_cover.h"
 #include "reader/glyph_panel.h"
 #include "reader/workspace.h"
 
@@ -229,6 +230,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // its use here, and the path of the EPUB it was made from. Forgets the
   // previous book's EPUB, and does not check this book's EPUB yet.
   void Book(epub::Bundle& bundle, std::string_view epubPath);
+  // The same for a book that has no bundle, of which only the cover is known:
+  // its number is the only one that the page's pictures can have. `cover` must
+  // outlast its use here.
+  void Book(const EpubCover& cover, std::string_view epubPath);
   // No book.
   void NoBook() noexcept;
 
@@ -427,6 +432,16 @@ class PagePictures final : public GlyphPanel::PictureRows {
   draw::PictureMaker::Memory PictureMemory() const noexcept;
   draw::PictureMaker& Pictures() noexcept;
   draw::DrawingMaker& Drawings() noexcept;
+  // Which EPUB the book is, and how many pictures it has.
+  struct Source {
+    std::uint32_t bytes = 0;
+    std::uint32_t directoryChecksum = 0;
+    std::uint16_t pictures = 0;
+  };
+  Source BookSource() const noexcept;
+  void SetBook(epub::Bundle* bundle, const EpubCover* cover, std::string_view epubPath);
+  // Finds the file of the book's picture `number`. False if the book has none.
+  bool FindFile(std::uint16_t number, epub::BundleFile& file) noexcept;
   // One step of looking for the EPUB.
   void LookStep() noexcept;
   // Goes on to make the current picture from the EPUB, or finishes it if there
@@ -502,7 +517,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // could have, gets the top level's ink.
   std::array<std::uint8_t, 256> inkOf_{};
 
+  // The book: its bundle, or only its cover, or neither.
   epub::Bundle* bundle_ = nullptr;
+  const EpubCover* cover_ = nullptr;
   std::string bookEpub_;  // The path of the book's EPUB.
   Epub epub_ = Epub::kUnknown;
   std::string epubPath_;  // The same, once it has been checked.

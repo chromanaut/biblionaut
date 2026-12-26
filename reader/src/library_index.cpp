@@ -8,6 +8,7 @@
 #include "core/text.h"
 #include "core/utf8.h"
 #include "epub/book_path.h"
+#include "epub/bundle.h"
 
 namespace bn::reader {
 namespace {
@@ -26,7 +27,14 @@ constexpr std::size_t kAtTitle = kAtName + kLibraryNameBytes;
 constexpr std::size_t kAtAuthor = kAtTitle + kLibraryTitleBytes;
 constexpr std::size_t kAtEpubBytes = kAtAuthor + kLibraryAuthorBytes;
 constexpr std::size_t kAtEpubModified = kAtEpubBytes + sizeof(std::uint32_t);
-static_assert(kAtEpubModified + sizeof(std::uint32_t) <= core::kSlotAtChecksum);
+// The cover of a book that has never been opened, or zeros: the record that a
+// bundle has of a picture, its number, how many pictures the book has, and the
+// checksum of the EPUB's directory.
+constexpr std::size_t kAtCover = kAtEpubModified + sizeof(std::uint32_t);
+constexpr std::size_t kAtCoverNumber = kAtCover + epub::kBundleFileBytes;
+constexpr std::size_t kAtPictures = kAtCoverNumber + sizeof(std::uint16_t);
+constexpr std::size_t kAtDirectoryChecksum = kAtPictures + sizeof(std::uint16_t);
+static_assert(kAtDirectoryChecksum + sizeof(std::uint32_t) <= core::kSlotAtChecksum);
 static_assert(LibraryIndex::kMostRecords - 1 <= std::numeric_limits<std::uint16_t>::max());
 static_assert(kLibraryNameBytes <= std::numeric_limits<std::uint8_t>::max());
 
@@ -94,6 +102,12 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
   Put(out, kAtAuthor, author);
   core::StoreLe32(out.subspan<kAtEpubBytes, 4>(), record.epub.bytes);
   core::StoreLe32(out.subspan<kAtEpubModified, 4>(), record.epub.modified);
+  if (record.cover.Shown()) {
+    epub::StoreBundleFile(record.cover.file, out.subspan<kAtCover, epub::kBundleFileBytes>());
+    core::StoreLe16(out.subspan<kAtCoverNumber, 2>(), record.cover.number);
+    core::StoreLe16(out.subspan<kAtPictures, 2>(), record.cover.pictures);
+    core::StoreLe32(out.subspan<kAtDirectoryChecksum, 4>(), record.cover.directoryChecksum);
+  }
   core::SealSlot(kKind, read, out);
 }
 
@@ -112,8 +126,14 @@ bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t&
   record.name = core::TextOf(in.subspan(kAtName, name));
   record.epub = {.bytes = core::LoadLe32(in.subspan<kAtEpubBytes, 4>()),
                  .modified = core::LoadLe32(in.subspan<kAtEpubModified, 4>())};
+  record.cover = {.file = epub::LoadBundleFile(in.subspan<kAtCover, epub::kBundleFileBytes>()),
+                  .number = core::LoadLe16(in.subspan<kAtCoverNumber, 2>()),
+                  .pictures = core::LoadLe16(in.subspan<kAtPictures, 2>()),
+                  .epubBytes = record.epub.bytes,
+                  .directoryChecksum = core::LoadLe32(in.subspan<kAtDirectoryChecksum, 4>())};
   record.row = {.known = true,
                 .isNew = read == 0,
+                .cover = record.cover.Shown(),
                 .title = core::TextOf(in.subspan(kAtTitle, title)),
                 .author = core::TextOf(in.subspan(kAtAuthor, author)),
                 .share = std::nullopt,
@@ -136,12 +156,14 @@ void LibraryIndex::Copy(const BookRow& row, Texts& texts) noexcept {
   texts.exact = row.share && row.share->exact;
   texts.known = row.known;
   texts.isNew = row.isNew;
+  texts.cover = row.cover;
   texts.changed = row.changed;
 }
 
 BookRow LibraryIndex::RowOf(const Texts& texts) noexcept {
   BookRow row{.known = texts.known,
               .isNew = texts.isNew,
+              .cover = texts.cover,
               .title = std::string_view(texts.title.data(), texts.titleBytes),
               .author = std::string_view(texts.author.data(), texts.authorBytes),
               .share = std::nullopt,
@@ -486,7 +508,9 @@ core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
   row.isNew = true;
   row.share.reset();
   row.changed = false;
+  row.cover = false;  // Until the card has it.
   std::optional<std::size_t> replaced;
+  std::optional<std::size_t> shown;
   std::uint32_t read = 0;
   for (std::size_t i = 0; rowsKnown_ && i < books_.size(); ++i) {
     Texts& texts = memory_->texts[i];
@@ -505,6 +529,7 @@ core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
     }
     Copy(row, texts);
     memory_->rows[i] = RowOf(texts);
+    shown = i;
   }
   if (record.name.empty() || record.name.size() > kLibraryNameBytes) {
     return core::StorageStatus::kBadPath;
@@ -512,8 +537,32 @@ core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
   if (!replaced && !CanAdd()) {
     return core::StorageStatus::kNoSpace;
   }
-  return Write(replaced ? *replaced : (freeAt_ ? *freeAt_ : records_),
-               {.name = record.name, .epub = record.epub, .row = row}, read);
+  const std::size_t at = replaced ? *replaced : (freeAt_ ? *freeAt_ : records_);
+  const core::StorageStatus status =
+      Write(at, {.name = record.name, .epub = record.epub, .row = row, .cover = record.cover}, read);
+  if (shown && status == core::StorageStatus::kOk) {
+    Texts& texts = memory_->texts[*shown];
+    texts.at = static_cast<std::uint16_t>(at);
+    texts.cover = record.cover.Shown();
+    memory_->rows[*shown].cover = texts.cover;
+  }
+  return status;
+}
+
+std::optional<EpubCover> LibraryIndex::ReadCover(std::size_t row) noexcept {
+  if (reading_ || !rowsKnown_ || row >= books_.size() || !memory_->texts[row].cover) {
+    return std::nullopt;
+  }
+  const bool read = ReadRecords(memory_->texts[row].at, 1);
+  file_.Close();
+  LibraryRecord record;
+  std::uint32_t number = 0;
+  if (!read || !LoadLibraryRecord(std::span(memory_->page).first<core::kSlotBytes>(), record, number) ||
+      !core::SameButForCase(record.name, books_[row].name) || record.epub != books_[row].epub ||
+      !record.cover.Shown()) {
+    return std::nullopt;
+  }
+  return record.cover;
 }
 
 void LibraryIndex::Release() noexcept {

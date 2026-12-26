@@ -6,6 +6,7 @@
 
 #include "epub/bundle.h"
 #include "reader/cover_search.h"
+#include "reader/epub_cover.h"
 #include "reader/page_pictures.h"
 #include "reader/row_picture.h"
 
@@ -34,6 +35,8 @@ class LibraryCover final {
   // and the bytes for the cover, which the panel places it from. All must outlast
   // their use here, until Forget(). Begins nothing yet.
   void Use(epub::Bundle& bundle, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
+  // The same for a book without a bundle, whose cover is known.
+  void Use(const EpubCover& cover, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
   // Gives up the cover, and forgets the book.
   void Forget() noexcept;
   std::span<const std::uint8_t> Bytes() const noexcept { return bytes_; }
@@ -76,7 +79,7 @@ class LibraryCover final {
     kNone,  // The book has no cover, or one that is not a picture made of pixels.
   };
   bool Making() const noexcept { return stage_ == Stage::kFit || stage_ == Stage::kRead; }
-  void Found() noexcept;
+  void Found(const epub::BundleFile& file, std::uint16_t number) noexcept;
   // Has the cover found in the cache, or made from its file.
   bool BeginFit() noexcept;
   // Has the cover read into the bytes, `size` large.
@@ -84,7 +87,9 @@ class LibraryCover final {
   bool Fail(const char* why) noexcept;
   bool End(Stage stage) noexcept;
 
+  // The book's bundle, or its cover where that is known.
   epub::Bundle* bundle_ = nullptr;
+  const EpubCover* cover_ = nullptr;
   PagePictures* pictures_ = nullptr;
   std::span<std::uint8_t> bytes_;
   CoverSearch search_;

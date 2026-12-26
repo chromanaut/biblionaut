@@ -34,15 +34,24 @@ BUNDLE_TIME = 16
 BUNDLE_SIZE = 32
 
 
+# The kinds of a picture's file, as a bundle records them (epub::MediaType).
+JPEG, SVG = 4, 7
+
+
 def record(name: str, title: str, author: str, percent: int, read: int, exact: int = 1,
-           epub: tuple[int, int] = (300_000, 0x5B214C00)) -> bytes:
+           epub: tuple[int, int] = (300_000, 0x5B214C00), cover: bytes = b"") -> bytes:
     """A record of the index, whole."""
     texts = [text.encode() for text in (name, title, author)]
     head = b"BNLB" + struct.pack("<HBBIBBBB", LIBRARY_FORMAT, percent, exact, read, *map(len, texts), 0)
     body = head + b"".join(text.ljust(room, b"\0") for text, room in zip(texts, (248, 120, 64)))
-    body += struct.pack("<II", *epub)
+    body += struct.pack("<II", *epub) + cover
     body += bytes(508 - len(body))
     return body + struct.pack("<I", zlib.crc32(body))
+
+
+def cover_of(kind: int, number: int, pictures: int, flags: int = 6) -> bytes:
+    """The bytes of a record that say where the cover is: a bundle's record of a picture, and the rest."""
+    return struct.pack("<IIIIHHHBBHHI", 70, 9_000, 10_000, 0x1234ABCD, 8, 0, 15, kind, flags, number, pictures, 0xCAFE0123)
 
 
 def make() -> None:
@@ -67,6 +76,12 @@ def make() -> None:
     seed("a-record-cut-short", OPEN_ANOTHER, 5, whale + emma[:200])
     never = record("never.epub", "Never Opened", "Nobody", 255, 0, exact=0)
     seed("a-book-never-opened", 0, 0, whale + never)
+    covered = record("cover.epub", "Covered", "Nobody", 255, 0, exact=0, cover=cover_of(JPEG, 2, 3))
+    seed("a-book-never-opened-with-a-cover", 0, 0, covered + never)
+    seed("a-cover-of-a-replaced-epub", 0, 0, covered + whale, FIRST_TIME)
+    seed("covers-that-no-row-shows", 0, 0,
+         record("svg.epub", "Drawn", "", 255, 0, cover=cover_of(SVG, 0, 1))
+         + record("past.epub", "Past the Last", "", 255, 0, cover=cover_of(JPEG, 3, 3)))
     seed("a-book-opened-for-the-first-time", OPEN_LAST | ADD_FIRST, 1, whale + never)
     seed("two-places-free-and-two-books-to-write", OPEN_ANOTHER | ADD_FIRST, 1, bytes(512) + whale + bytes(512))
     seed("a-page-before-the-pass-has-ended", STEP_FIRST, 0,

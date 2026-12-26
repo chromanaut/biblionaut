@@ -46,10 +46,15 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
   }
 }
 
-void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) {
+void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) { SetBook(&bundle, nullptr, epubPath); }
+
+void PagePictures::Book(const EpubCover& cover, std::string_view epubPath) { SetBook(nullptr, &cover, epubPath); }
+
+void PagePictures::SetBook(epub::Bundle* bundle, const EpubCover* cover, std::string_view epubPath) {
   Clear();
   cache_.Close();
-  bundle_ = &bundle;
+  bundle_ = bundle;
+  cover_ = cover;
   bookEpub_ = epubPath;
   picturesPath_ = PicturesPath(folder_, epubPath);
   epub_ = Epub::kUnknown;
@@ -64,10 +69,28 @@ void PagePictures::NoBook() noexcept {
   Clear();
   cache_.Close();
   bundle_ = nullptr;
+  cover_ = nullptr;
   epub_ = Epub::kUnknown;
   if (epubFile_) {
     epubFile_->Close();
   }
+}
+
+PagePictures::Source PagePictures::BookSource() const noexcept {
+  if (cover_ != nullptr) {
+    return {.bytes = cover_->epubBytes, .directoryChecksum = cover_->directoryChecksum, .pictures = cover_->pictures};
+  }
+  const epub::BundleBook& book = bundle_->Book();
+  return {.bytes = book.epubBytes, .directoryChecksum = book.epubDirectoryChecksum, .pictures = book.pictures};
+}
+
+bool PagePictures::FindFile(std::uint16_t number, epub::BundleFile& file) noexcept {
+  if (cover_ != nullptr) {
+    file = cover_->file;
+    return number == cover_->number && cover_->Shown();
+  }
+  return number < bundle_->Book().pictures && bundle_->ReadPicture(number, file) == epub::BundleStatus::kOk &&
+         (file.flags & epub::kBundleFilePresent) != 0;
 }
 
 void PagePictures::Clear() noexcept {
@@ -443,14 +466,13 @@ void PagePictures::MakeStep() noexcept {
   const std::uint64_t started = clock_.NowUs();
   switch (making_) {
     case Making::kRecord: {
-      if (bundle_ == nullptr || !ReadingMemory()) {
-        Done(bundle_ == nullptr ? "no book" : "no memory to read it in");
+      const bool noBook = bundle_ == nullptr && cover_ == nullptr;
+      if (noBook || !ReadingMemory()) {
+        Done(noBook ? "no book" : "no memory to read it in");
         return;
       }
       epub::BundleFile file;
-      if (picture.number >= bundle_->Book().pictures ||
-          bundle_->ReadPicture(picture.number, file) != epub::BundleStatus::kOk ||
-          (file.flags & epub::kBundleFilePresent) == 0) {
+      if (!FindFile(picture.number, file)) {
         Done("its file is not in the book");
         return;
       }
@@ -475,9 +497,10 @@ void PagePictures::MakeStep() noexcept {
           Done("not a kind of picture that the viewer reads");
           return;
       }
+      const Source source = BookSource();
       picture.entry = file.entry;
       picture.key = draw::PictureKey{
-          .source = (std::uint64_t{bundle_->Book().epubDirectoryChecksum} << 32U) | file.entry.headerOffset,
+          .source = (std::uint64_t{source.directoryChecksum} << 32U) | file.entry.headerOffset,
           .sourceSize = file.entry.size,
           .sourceModified = file.entry.crc32,
           .width = picture.width,
@@ -486,8 +509,7 @@ void PagePictures::MakeStep() noexcept {
           .turn = 0,
           .list = picture.number,
       };
-      const epub::BundleBook& book = bundle_->Book();
-      cache_.Use(picturesPath_, book.pictures, (std::uint64_t{book.epubDirectoryChecksum} << 32U) | book.epubBytes);
+      cache_.Use(picturesPath_, source.pictures, (std::uint64_t{source.directoryChecksum} << 32U) | source.bytes);
       if (picture.fitted) {
         if (cache_.BeginReadFitted(picture.key) == draw::PictureCacheStatus::kOk) {
           Fit(picture, {.width = picture.key.width, .height = picture.key.height});
@@ -825,12 +847,12 @@ void PagePictures::KeepRow(std::span<const std::uint8_t> gray) noexcept {
 }
 
 void PagePictures::LookStep() noexcept {
-  const epub::BundleBook& book = bundle_->Book();
+  const Source source = BookSource();
   if (epub_ == Epub::kSumming) {
     if (sum_->Step()) {
       return;
     }
-    if (sum_->Status() == epub::ZipStatus::kOk && sum_->Checksum() == book.epubDirectoryChecksum) {
+    if (sum_->Status() == epub::ZipStatus::kOk && sum_->Checksum() == source.directoryChecksum) {
       epub_ = Epub::kFound;
       return;
     }
@@ -842,7 +864,7 @@ void PagePictures::LookStep() noexcept {
   // The EPUB is checked once: a second look means that the file was not it.
   core::FileInfo info;
   if (!epubPath_.empty() || bookEpub_.empty() || storage_.Stat(bookEpub_, info) != core::StorageStatus::kOk ||
-      info.isDirectory || info.size != book.epubBytes ||
+      info.isDirectory || info.size != source.bytes ||
       epubFile_->Open(storage_, bookEpub_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
     epub_ = Epub::kAbsent;
     epubNote_ = "the viewer did not find its EPUB";

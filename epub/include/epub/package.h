@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -32,10 +33,10 @@ enum class PackageStatus : std::uint8_t {
 // How much of a package Package reads.
 enum class PackageExtent : std::uint8_t {
   kAll = 0,
-  // The title and the author alone. The reading ends with the element that gives
-  // the later of the two, or with the end of the metadata. It needs no memory
-  // for the book's files, and says nothing of them.
-  kNames,
+  // The title, the author and the cover, and how many pictures the package
+  // lists. It needs no memory for the book's files, and says nothing else of
+  // them.
+  kNamesAndCover,
 };
 
 // The name of a status, for diagnostics: "ok", "no container", ...
@@ -171,10 +172,14 @@ class Package final : private XmlHandler {
   // belong to the caller, stay in use until the reading is over, and must
   // stay alive that long. Reads nothing yet.
   //
-  // For PackageExtent::kNames, `entries` may be the file that `archive` has
-  // open: the reading goes from one to the other only a few times. It ends with
-  // kOk where the package names no title and no author, and with kNotPackage
-  // where the XML goes wrong before the end of the metadata.
+  // For PackageExtent::kNamesAndCover, `entries` may be the file that `archive`
+  // has open: the reading goes from one to the other only a few times. It ends
+  // with kOk where the package names no title, no author and no cover, and with
+  // kNotPackage where the XML goes wrong before the end of the metadata. Where
+  // the book is damaged past that, it ends with kOk, and may have no cover. It
+  // also has none where only the metadata names the cover, and does so after a
+  // file of the manifest, which the format does not allow. Otherwise the cover is
+  // the one that a reading of the whole package finds.
   //
   // Returns kOk if there is anything to do.
   [[nodiscard]] PackageStatus Begin(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader,
@@ -271,6 +276,9 @@ class Package final : private XmlHandler {
   // is null if the package names none, or names a file that the book lacks.
   const ZipEntry* Cover() const noexcept { return Present(cover_) ? &cover_.entry : nullptr; }
   MediaType CoverType() const noexcept { return cover_.type; }
+  // The cover's index among the pictures, as PictureOf() counts them, or
+  // kNotPicture where there is no cover or the package gives it another type.
+  std::size_t CoverPicture() const noexcept { return Present(cover_) ? coverPicture_ : kNotPicture; }
   const ZipEntry* Nav() const noexcept { return Present(nav_) ? &nav_.entry : nullptr; }
   const ZipEntry* Ncx() const noexcept { return Present(ncx_) ? &ncx_.entry : nullptr; }
 
@@ -337,7 +345,7 @@ class Package final : private XmlHandler {
   static constexpr std::uint32_t kNoItem = 0xFFFFFFFFU;
 
   bool Reading() const noexcept { return stage_ != Stage::kIdle; }
-  bool OnlyNames() const noexcept { return extent_ == PackageExtent::kNames; }
+  bool KeepsFiles() const noexcept { return extent_ == PackageExtent::kAll; }
   bool Present(const Found& found) const noexcept { return !Reading() && found.present; }
 
   // The handlers that pick out what Package needs from container.xml and
@@ -349,6 +357,9 @@ class Package final : private XmlHandler {
   void StartInContainer(std::string_view local, const XmlAttributes& attributes) noexcept;
   void StartInMetadata(std::string_view local, const XmlAttributes& attributes) noexcept;
   void ManifestItem(const XmlAttributes& attributes) noexcept;
+  // For kNamesAndCover: counts a file of the manifest if it is a picture, and
+  // keeps its path if it is the cover.
+  void NoteCover(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept;
   void SpineReference(const XmlAttributes& attributes) noexcept;
   void OutOfMemory() noexcept;
 
@@ -402,6 +413,8 @@ class Package final : private XmlHandler {
   // Searches some more of the ZIP file's directory for the files that
   // Package wants.
   void FindFiles() noexcept;
+  // The same for the cover alone, for kNamesAndCover.
+  void FindCover() noexcept;
 
   // The first block: the spine from its front, and from its back the manifest's
   // files that the lent block has no room for. And the lent block, with how
@@ -429,7 +442,7 @@ class Package final : private XmlHandler {
   XmlParser* xml_ = nullptr;
   Stage stage_ = Stage::kIdle;
   PackageExtent extent_ = PackageExtent::kAll;
-  bool namesRead_ = false;          // For kNames: the reading has all that it will have of the title and the author.
+
   ZipArchive::Cursor cursor_;       // Where the reading is in the ZIP file's directory,
   std::uint32_t looked_ = 0;        // and how many entries the current search has looked at.
   bool triedDecoded_ = false;       // Package has searched for the package file with its name's %XX decoded.
@@ -463,6 +476,15 @@ class Package final : private XmlHandler {
   Found cover_;
   Found nav_;
   Found ncx_;
+  std::size_t coverPicture_ = kNotPicture;  // CoverPicture().
+  // For kNamesAndCover, which keeps no file of the manifest: the hash of the
+  // cover's path; whether the manifest has marked a file as the cover, and
+  // whether it may have listed the one that the metadata names already; and
+  // whether the reading has all that it will have of the title and the author.
+  std::optional<std::uint64_t> coverPath_;
+  bool coverMarked_ = false;
+  bool coverListed_ = false;
+  bool namesRead_ = false;
   // The ids that the package names for the cover and the NCX, kept until
   // Package matches the ids.
   std::uint64_t coverId_ = 0;

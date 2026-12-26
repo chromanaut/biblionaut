@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
+#include "reader/epub_cover.h"
 #include "reader/library_cover.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
@@ -27,10 +29,13 @@ namespace bn::reader {
 //
 // A book that has been opened has a bundle, which records which of its pictures is
 // the cover. The open book's bundle is open already. LibraryCovers opens each other
-// book's bundle for as long as it makes that book's cover. A book that has never
-// been opened has no bundle, so it shows no cover, and neither does one whose
-// bundle has another version of the format, or was made from an EPUB of another
-// size than the one on the card.
+// book's bundle for as long as it makes that book's cover. A book whose bundle has
+// another version of the format, or was made from an EPUB of another size than the
+// one on the card, shows no cover.
+//
+// A book that has never been opened has no bundle. The library's index records
+// where its cover is, once the library has read its title (LibraryIndex::Add()),
+// and AddRow() then has its cover made too.
 //
 // The covers of the page are in the bytes that the book viewer keeps for a page's
 // own pictures, one after another. The next page's covers take their place. A page
@@ -59,11 +64,14 @@ class LibraryCovers final {
   static constexpr std::size_t kBundleBytes = epub::kBundlePageBytes + epub::kBundleSectorBytes;
 
   // A page of the library: its books, which must stay as they are until the next
-  // Begin() or Stop(); what is known of each; whether the first is the open book;
-  // and the room for a picture in the open book's row and in each other row.
+  // Begin() or Stop(); what is known of each; the index that knows it, or null, and
+  // then no book that has never been opened has a cover; whether the first is the
+  // open book; and the room for a picture in the open book's row and in each other
+  // row.
   struct Page {
     std::span<const ListedBook> books;
     std::span<const BookRow> rows;
+    LibraryIndex* index = nullptr;
     bool openFirst = false;
     RowPictureSize openRoom = {};
     RowPictureSize room = {};
@@ -88,9 +96,12 @@ class LibraryCovers final {
   // Begins the covers of `page`, the first kMostRows rows at most, in place of
   // those of the last page.
   void Begin(const Page& page) noexcept;
-  // Does one step: opens a file, does one step of opening a bundle, or does one
-  // step of LibraryCover. Returns false once the page has every cover that it can
-  // have.
+  // The index has learned `known` of the book in the row at `row` since Begin().
+  // If the row now says that it has a cover, LibraryCovers makes that one too.
+  void AddRow(std::size_t row, const BookRow& known) noexcept;
+  // Does one step: reads a record of the index, opens a file, does one step of
+  // opening a bundle, or does one step of LibraryCover. Returns false once the page
+  // has every cover that it can have.
   [[nodiscard]] bool Step() noexcept;
   bool Working() const noexcept { return stage_ != Stage::kIdle; }
   // Whether it is still to find out whether the open book has a cover, and so
@@ -107,7 +118,7 @@ class LibraryCovers final {
   // - an empty frame until then, and where the cover could not be made;
   // - for a book without a cover, only the room for one, so that the text of each
   //   row begins in the same place;
-  // - nothing where no book of the page has been opened, but for the open book.
+  // - nothing where no book of the page may have a cover, but for the open book.
   // The open book's row, which has a heading of its own, has no room for a cover
   // until the book is known to have one.
   std::optional<RowPicture> Picture(std::size_t row) const noexcept;
@@ -115,6 +126,7 @@ class LibraryCovers final {
  private:
   enum class Stage : std::uint8_t {
     kIdle,
+    kRecord,   // Next: read where the cover is from the index's record.
     kOpen,     // Next: open the bundle's file.
     kOpening,  // Opening the bundle.
     kCover,    // Making the cover.
@@ -123,10 +135,16 @@ class LibraryCovers final {
   struct OtherBook;
 
   bool AtOpenBook() const noexcept { return openFirst_ && row_ == 0; }
-  // Begins the next cover of the page, from `row_` on. Returns false where there is
+  // Has the row's cover made, if what is known of its book says that it may have
+  // one. The first such row gives every other row but the open book's its room.
+  void Expect(std::size_t row, const BookRow& known) noexcept;
+  void BeginLog() noexcept;
+  // Begins the first cover of the page that is due. Returns false where there is
   // none, and ends the work.
   bool BeginRow() noexcept;
-  void BeginCover(epub::Bundle& bundle, std::string_view epubPath, RowPictureSize room) noexcept;
+  // Begins the cover of the book that `source` is the bundle or the cover of.
+  template <typename Source>
+  void BeginCover(Source& source, std::string_view epubPath, RowPictureSize room) noexcept;
   // Opens the bundle's file of the book at `row_`. Returns false if it cannot.
   bool OpenBundle() noexcept;
   // Ends the row at `row_` with `picture`, closes its book, and begins the next.
@@ -148,10 +166,15 @@ class LibraryCovers final {
   epub::Bundle* openBundle_ = nullptr;
   std::string openPath_;
   std::unique_ptr<OtherBook> other_;
+  // Where the cover of the row's book is, which has never been opened.
+  EpubCover newCover_;
   LibraryCover cover_;
 
   std::span<const ListedBook> books_;
+  LibraryIndex* index_ = nullptr;
   std::array<std::optional<RowPicture>, kMostRows> rows_{};
+  std::bitset<kMostRows> due_;     // The rows whose covers are to be made,
+  std::bitset<kMostRows> hasNew_;  // and those of them whose books have never been opened.
   std::size_t count_ = 0;
   std::size_t row_ = 0;  // Whose cover comes next, or is being made.
   bool openFirst_ = false;

@@ -2,9 +2,13 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <span>
+#include <utility>
 
 #include "core/block_file.h"
 #include "core/inflate.h"
+#include "epub/book_bundle.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
@@ -24,6 +28,7 @@ struct TitleReader::Work {
   core::BlockFile file{block};
   epub::ZipArchive archive;
   epub::Package package{{}};
+  epub::ZipDirectorySum sum;
   // As much as the importer gives the parser, so that both read the same.
   std::array<std::uint8_t, epub::kBudgetWithoutPsram.xmlBytes> xmlMemory{};
   epub::XmlParser xml{xmlMemory};
@@ -50,17 +55,22 @@ bool TitleReader::Take() noexcept {
 
 void TitleReader::Release() noexcept {
   stage_ = Stage::kIdle;
+  cover_ = {};
   work_.reset();
   window_.reset();
 }
 
 void TitleReader::Begin(std::string_view name) noexcept {
   path_ = BookPath(name);
+  cover_ = {};
   work_->file.Close();
   stage_ = Stage::kOpen;
 }
 
 bool TitleReader::End(Result result) noexcept {
+  if (result != Result::kRead) {
+    cover_ = {};
+  }
   work_->file.Close();
   stage_ = Stage::kIdle;
   result_ = result;
@@ -81,8 +91,8 @@ bool TitleReader::Step() noexcept {
       if (work_->archive.Open(work_->file) != epub::ZipStatus::kOk) {
         return End(work_->file.Failed() ? Result::kCardFailed : Result::kUnreadable);
       }
-      if (work_->package.Begin(work_->archive, work_->file, window_->reader, work_->xml, epub::PackageExtent::kNames) !=
-          epub::PackageStatus::kOk) {
+      if (work_->package.Begin(work_->archive, work_->file, window_->reader, work_->xml,
+                               epub::PackageExtent::kNamesAndCover) != epub::PackageStatus::kOk) {
         return End(Result::kUnreadable);
       }
       stage_ = Stage::kRead;
@@ -94,9 +104,48 @@ bool TitleReader::Step() noexcept {
       if (work_->file.Failed()) {
         return End(Result::kCardFailed);
       }
-      return End(work_->package.Status() == epub::PackageStatus::kOk ? Result::kRead : Result::kUnreadable);
+      if (work_->package.Status() != epub::PackageStatus::kOk) {
+        return End(Result::kUnreadable);
+      }
+      if (!KeepCover()) {
+        return End(Result::kRead);
+      }
+      // The package is over with the window that its files were inflated in.
+      work_->sum.Begin(work_->archive, work_->file, std::span(window_->bytes).first<sizeof(Work::block)>());
+      stage_ = Stage::kSum;
+      return true;
+    case Stage::kSum:
+      if (work_->sum.Step()) {
+        return true;
+      }
+      // The whole directory is in the file, or the archive would not have opened,
+      // so only the card can fail here.
+      if (work_->sum.Status() != epub::ZipStatus::kOk) {
+        return End(Result::kCardFailed);
+      }
+      cover_.directoryChecksum = work_->sum.Checksum();
+      return End(Result::kRead);
   }
   return false;
+}
+
+bool TitleReader::KeepCover() noexcept {
+  const epub::Package& package = work_->package;
+  constexpr std::size_t kMost = std::numeric_limits<std::uint16_t>::max();
+  if (package.Cover() == nullptr || package.CoverPicture() >= kMost || package.Pictures() > kMost) {
+    return false;
+  }
+  cover_ = {.file = {.entry = *package.Cover(),
+                     .kind = std::to_underlying(package.CoverType()),
+                     .flags = epub::kBundleFilePresent | epub::kBundleFileCover},
+            .number = static_cast<std::uint16_t>(package.CoverPicture()),
+            .pictures = static_cast<std::uint16_t>(package.Pictures()),
+            .epubBytes = work_->file.Size(),
+            .directoryChecksum = 0};
+  if (!cover_.Shown()) {
+    cover_ = {};
+  }
+  return cover_.Shown();
 }
 
 std::string_view TitleReader::Title() const noexcept {

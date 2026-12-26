@@ -7,6 +7,10 @@
 #include <vector>
 
 #include "core/storage.h"
+#include "epub/bundle.h"
+#include "epub/package.h"
+#include "picture_books.h"
+#include "reader/epub_cover.h"
 #include "reader/workspace.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -64,8 +68,88 @@ TEST(TitleReader, ReadsOneBookAfterAnother) {
   EXPECT_EQ(reader.Author(), "") << "nothing is left of the book before";
 }
 
+// The files of a book whose cover, `kind`, is the second of three pictures.
+std::vector<bn::test::PictureFile> Pictures(bn::epub::MediaType kind = bn::epub::MediaType::kPng) {
+  return {{.name = "a.gif", .bytes = {1}, .kind = bn::epub::MediaType::kGif},
+          {.name = "cover", .bytes = {2, 2, 2}, .kind = kind, .cover = true},
+          {.name = "b.png", .bytes = {3}}};
+}
+
+TEST(TitleReader, FindsTheCoverAsTheBooksBundleWouldRecordIt) {
+  Card card;
+  TitleReader reader(card.storage);
+  ASSERT_TRUE(reader.Take());
+  const std::string path = "/books/cover.epub";
+  for (const auto kind : {bn::epub::MediaType::kPng, bn::epub::MediaType::kJpeg, bn::epub::MediaType::kGif}) {
+    card.storage.Put(path, bn::test::PackagedEpub("Covered", "A. Writer", Pictures(kind)));
+    bn::epub::BundleBook book;
+    std::vector<bn::epub::BundleFile> records;
+    ASSERT_TRUE(bn::test::DescribeEpub(card.storage, path, Pictures(kind), book, records));
+    ASSERT_EQ(ReadBook(reader, card.storage, "cover.epub"), Result::kRead);
+    EXPECT_EQ(reader.Title(), "Covered");
+    const bn::reader::EpubCover& cover = reader.Cover();
+    EXPECT_TRUE(cover.Shown());
+    EXPECT_EQ(cover.number, 1U);
+    EXPECT_EQ(cover.pictures, 3U);
+    EXPECT_EQ(cover.epubBytes, book.epubBytes);
+    EXPECT_EQ(cover.directoryChecksum, book.epubDirectoryChecksum);
+    EXPECT_EQ(cover.file.kind, records[1].kind);
+    EXPECT_EQ(cover.file.flags, records[1].flags);
+    EXPECT_EQ(cover.file.entry.headerOffset, records[1].entry.headerOffset);
+    EXPECT_EQ(cover.file.entry.compressedSize, records[1].entry.compressedSize);
+    EXPECT_EQ(cover.file.entry.size, 3U);
+    EXPECT_EQ(cover.file.entry.crc32, records[1].entry.crc32);
+    EXPECT_EQ(cover.file.entry.method, records[1].entry.method);
+    EXPECT_EQ(cover.file.entry.flags, records[1].entry.flags);
+    EXPECT_EQ(cover.file.entry.nameLength, records[1].entry.nameLength);
+  }
+  // Nothing is left of the book before.
+  EXPECT_EQ(ReadBook(reader, card.storage, "one.epub"), Result::kRead);
+  EXPECT_FALSE(reader.Cover().Shown());
+  EXPECT_EQ(reader.Cover().epubBytes, 0U);
+}
+
+// The same with so many more files that the directory does not lie in one block of
+// the file, and the checksum needs reads of its own.
+std::vector<bn::test::PictureFile> ManyPictures(bn::epub::MediaType kind = bn::epub::MediaType::kPng) {
+  std::vector<bn::test::PictureFile> files = Pictures(kind);
+  for (int at = 0; at < 200; ++at) {
+    files.push_back({.name = "more" + std::to_string(at) + ".png", .bytes = {4}});
+  }
+  return files;
+}
+
+TEST(TitleReader, HasNoCoverThatARowCannotShow) {
+  Card card;
+  TitleReader reader(card.storage);
+  ASSERT_TRUE(reader.Take());
+  // Only a cover that a row can show has its directory read again for the checksum.
+  const auto readsOf = [&card, &reader](bn::epub::MediaType kind) {
+    card.storage.Put("/books/many.epub", bn::test::PackagedEpub("Many", "", ManyPictures(kind)));
+    const std::size_t before = card.storage.reads.size();
+    EXPECT_EQ(ReadBook(reader, card.storage, "many.epub"), Result::kRead);
+    EXPECT_EQ(reader.Cover().Shown(), kind != bn::epub::MediaType::kSvg);
+    return card.storage.reads.size() - before;
+  };
+  EXPECT_LT(readsOf(bn::epub::MediaType::kSvg), readsOf(bn::epub::MediaType::kPng));
+  card.storage.Put("/books/svg.epub", bn::test::PackagedEpub("Drawn", "", Pictures(bn::epub::MediaType::kSvg)));
+  auto none = Pictures();
+  none[1].cover = false;
+  card.storage.Put("/books/none.epub", bn::test::PackagedEpub("None", "", none));
+  card.storage.Put("/books/lost.epub",
+                   bn::test::EpubOfPackage("<package><metadata><title>Lost</title></metadata><manifest><item "
+                                           "href=\"c.png\" properties=\"cover-image\"/></manifest></package>"));
+  for (const std::string name : {"svg", "none", "lost"}) {
+    EXPECT_EQ(ReadBook(reader, card.storage, name + ".epub"), Result::kRead) << name;
+    EXPECT_NE(reader.Title(), "") << name;
+    EXPECT_FALSE(reader.Cover().Shown()) << name;
+    EXPECT_EQ(reader.Cover().epubBytes, 0U) << name;
+  }
+}
+
 TEST(TitleReader, TellsABookItCannotReadFromACardThatFails) {
   Card card;
+  card.storage.Put("/books/one.epub", bn::test::PackagedEpub("One", "A. Writer", ManyPictures()));
   TitleReader reader(card.storage);
   ASSERT_TRUE(reader.Take());
   EXPECT_EQ(ReadBook(reader, card.storage, "bad.epub"), Result::kUnreadable);
@@ -83,11 +167,13 @@ TEST(TitleReader, TellsABookItCannotReadFromACardThatFails) {
       break;
     }
     EXPECT_EQ(result, Result::kCardFailed) << "after " << reads << " reads";
+    EXPECT_FALSE(reader.Cover().Shown());
   }
   card.storage.failReadAfter = -1;
-  EXPECT_GE(reads, 1);
+  EXPECT_GE(reads, 5);
   EXPECT_EQ(ReadBook(reader, card.storage, "one.epub"), Result::kRead);
   EXPECT_EQ(reader.Title(), "One");
+  EXPECT_TRUE(reader.Cover().Shown());
 }
 
 TEST(TitleReader, BorrowsFromTheWorkspaceAndReturnsAllOfIt) {

@@ -262,35 +262,40 @@ TEST(Package, ReadsWhatABookDeclaresAboutItself) {
   EXPECT_EQ(std::string(text.begin(), text.begin() + 16), "<html>one</html>");
 }
 
-// Reads the title and the author of the book that `f` read last, and nothing
-// else, with one file for the directory and the entries and no memory for the
-// book's files. `read` is how much that read from storage.
-PackageStatus ReadNames(PackageFixture& f, std::size_t& read) {
+// Reads the title, the author and the cover of the book that `f` read last, and
+// nothing else, with one file for the directory and the entries and no memory for
+// the book's files. Holds each step to its bound.
+PackageStatus ReadNames(PackageFixture& f) {
   f.package = std::make_unique<Package>(std::span<std::uint8_t>());
-  const std::size_t before = f.storage.reads.size();
-  bool more =
-      f.package->Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNames) == PackageStatus::kOk;
+  bool more = f.package->Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNamesAndCover) ==
+              PackageStatus::kOk;
   while (more) {
+    EXPECT_EQ(f.package->Cover(), nullptr) << "not before the reading is over";
+    const std::size_t before = f.storage.reads.size();
     more = f.package->Step();
+    std::size_t read = 0;
+    for (std::size_t i = before; i < f.storage.reads.size(); ++i) {
+      read += f.storage.reads[i].size;
+    }
+    EXPECT_LE(read, PackageFixture::kMostReadByAStep);
   }
-  read = 0;
-  for (std::size_t i = before; i < f.storage.reads.size(); ++i) {
-    read += f.storage.reads[i].size;
-  }
+  EXPECT_TRUE(f.package->Spine().empty());
+  EXPECT_EQ(f.package->MemoryUsed(), 0U);
   return f.package->Status();
 }
 
-TEST(Package, ReadsTheTitleAndTheAuthorAloneInNoMemoryForTheFiles) {
+TEST(Package, ReadsTheNamesAndTheCoverAloneInNoMemoryForTheFiles) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
-  std::size_t read = 0;
-  ASSERT_EQ(ReadNames(f, read), PackageStatus::kOk);
+  ASSERT_EQ(ReadNames(f), PackageStatus::kOk);
   EXPECT_EQ(f.package->Title(), "The Book");
   EXPECT_EQ(f.package->Author(), "A. Writer");
-  EXPECT_EQ(f.package->Language(), "") << "the author ends the reading, and the language comes after it";
-  EXPECT_TRUE(f.package->Spine().empty());
-  EXPECT_EQ(f.package->Cover(), nullptr);
-  EXPECT_EQ(f.package->MemoryUsed(), 0U);
+  EXPECT_EQ(f.PathOf(f.package->Cover()), "OEBPS/images/cover.jpg");
+  EXPECT_EQ(f.package->CoverType(), MediaType::kJpeg);
+  EXPECT_EQ(f.package->CoverPicture(), 0U);
+  EXPECT_EQ(f.package->Pictures(), 1U);
+  EXPECT_EQ(f.package->Nav(), nullptr);
+  EXPECT_EQ(f.package->Ncx(), nullptr);
 
   // The same object can then read the whole of the package.
   f.package->UseMemory(f.memory);
@@ -298,50 +303,184 @@ TEST(Package, ReadsTheTitleAndTheAuthorAloneInNoMemoryForTheFiles) {
   EXPECT_EQ(f.package->Spine().size(), 4U);
 }
 
-TEST(Package, ReadsNoFurtherForTheNamesThanTheMetadata) {
-  // A manifest of over 100 KB, after a title and no author.
+TEST(Package, FindsEachBooksOwnCoverAloneOneBookAfterAnother) {
+  PackageFixture f;
+  Package package{std::span<std::uint8_t>()};
+  const std::string plain = "<item id=\"a\" href=\"a.png\"/><item id=\"c\" href=\"c.png\"/>";
+  const std::string marked =
+      "<item id=\"a\" href=\"a.png\"/><item id=\"c\" href=\"c.png\" properties=\"cover-image\"/>";
+  const std::string markedFirst =
+      "<item id=\"c\" href=\"c.png\" properties=\"cover-image\"/><item id=\"a\" href=\"a.png\"/>";
+  struct Case {
+    bool named;  // The metadata names a.png as the cover.
+    std::string manifest;
+    std::string cover;
+  };
+  for (const Case& one : std::vector<Case>{
+           {true, marked, "c.png"},
+           {false, plain, "-"},
+           {true, plain, "a.png"},
+           {false, plain, "-"},
+           {false, marked, "c.png"},
+           {true, markedFirst, "c.png"},
+       }) {
+    SCOPED_TRACE(one.manifest);
+    std::string opf = "<package><metadata><title>T</title>";
+    opf.append(one.named ? "<meta name=\"cover\" content=\"a\"/>" : "").append("</metadata><manifest>");
+    opf.append(one.manifest).append("</manifest></package>");
+    static_cast<void>(f.Read(
+        {{"META-INF/container.xml", Container("content.opf")}, {"content.opf", opf}, {"a.png", "a"}, {"c.png", "c"}}));
+    ASSERT_EQ(package.Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNamesAndCover),
+              PackageStatus::kOk);
+    while (package.Step()) {
+    }
+    EXPECT_EQ(package.Status(), PackageStatus::kOk);
+    EXPECT_EQ(f.PathOf(package.Cover()), one.cover);
+    EXPECT_EQ(package.Pictures(), 2U);
+  }
+}
+
+TEST(Package, ReportsACardThatFailsAsItLooksForTheCoverAlone) {
+  const std::string manifest = "<item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/>";
+  ZipBuilder builder;
+  builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")));
+  builder.Add("content.opf", BytesOf(Opf("<dc:title>T</dc:title>", manifest, "")));
+  // A directory of more bytes than one step may read.
+  for (int entry = 0; entry < 1000; ++entry) {
+    builder.Add("t" + std::to_string(entry) + ".xhtml", {});
+  }
+  builder.Add("c.png", BytesOf("png"));
+  PackageFixture f;
+  static_cast<void>(f.ReadZip(builder.Finish()));
+  int reads = 0;
+  for (; reads < 100; ++reads) {
+    f.storage.failReadAfter = reads;
+    const PackageStatus status = ReadNames(f);
+    if (f.storage.failReadAfter >= 0) {
+      f.storage.failReadAfter = -1;
+      EXPECT_EQ(status, PackageStatus::kOk);
+      EXPECT_EQ(f.PathOf(f.package->Cover()), "c.png");
+      break;
+    }
+    EXPECT_EQ(status, PackageStatus::kUnreadable) << "after " << reads << " reads";
+    EXPECT_EQ(f.package->Cover(), nullptr);
+  }
+  EXPECT_GE(reads, 4);
+}
+
+TEST(Package, HasTheNamesButNoCoverOfAPackageFileThatIsDamagedPastThem) {
+  ZipBuilder builder;
+  builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")));
+  builder.Add("content.opf",
+              BytesOf(Opf("<dc:title>T</dc:title>",
+                          "<item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/>"
+                          "<item id=\"d\" href=\"d.png\" media-type=\"image/png\"/>",
+                          "")));
+  builder.Add("c.png", BytesOf("png"));
+  std::vector<std::uint8_t> file = builder.Finish();
+  // Another picture's name than the one that the checksum of the package file has.
+  const std::string name = "d.png";
+  const auto at = std::ranges::search(file, name).begin();
+  ASSERT_NE(at, file.end());
+  *at = 'e';
+  PackageFixture f;
+  ASSERT_EQ(f.ReadZip(file), PackageStatus::kUnreadable);
+  EXPECT_EQ(ReadNames(f), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "T");
+  EXPECT_EQ(f.package->Cover(), nullptr) << "nobody knows how many pictures there are";
+}
+
+TEST(Package, FindsTheCoverAloneInABookOfMoreFilesThanTheMemoryHolds) {
   std::string manifest;
   for (int item = 0; item < 2000; ++item) {
     const std::string number = std::to_string(item * 7919);
     manifest.append("<item id=\"i").append(number).append("\" href=\"t").append(number);
     manifest.append(".xhtml\" media-type=\"application/xhtml+xml\"/>\n");
   }
+  manifest +=
+      "<item id=\"p\" href=\"p.gif\" media-type=\"image/gif\"/>"
+      "<item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/>";
   ZipBuilder builder;
   builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")), {.deflate = true});
   builder.Add("content.opf", BytesOf(Opf("<dc:title>Only a Title</dc:title>", manifest, "<itemref idref=\"i0\"/>")));
+  // The cover comes after more entries than a few steps look at.
+  for (int entry = 0; entry < 100; ++entry) {
+    builder.Add("t" + std::to_string(entry) + ".xhtml", {});
+  }
+  builder.Add("c.png", BytesOf("png"));
   PackageFixture f;
-  ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
-  std::size_t read = 0;
-  ASSERT_EQ(ReadNames(f, read), PackageStatus::kOk);
+  ASSERT_EQ(f.ReadZip(builder.Finish(), 1024), PackageStatus::kNoMemory);
+  ASSERT_EQ(ReadNames(f), PackageStatus::kOk);
   EXPECT_EQ(f.package->Title(), "Only a Title");
   EXPECT_EQ(f.package->Author(), "");
-  EXPECT_LE(read, 4 * 4096U);
+  EXPECT_EQ(f.PathOf(f.package->Cover()), "c.png");
+  EXPECT_EQ(f.package->CoverPicture(), 1U);
 }
 
 TEST(Package, ReadsTheNamesWhereverTheMetadataIsAndWhateverIsWrongAfterIt) {
-  const std::string head = "<package><manifest><item id=\"a\" href=\"a.xhtml\"/></manifest><spine/>";
+  const std::string marked = "<item id=\"c\" href=\"c.png\" properties=\"cover-image\"/>";
+  const std::string head = "<package><manifest><item id=\"a\" href=\"a.png\"/>";
+  const std::string named = "<meta name=\"cover\" content=\"a\"/>";
   struct Case {
     std::string opf;
     PackageStatus status;
     std::string title;
     std::string author;
+    std::string cover = "-";
   };
   const std::vector<Case> cases = {
-      {head + "<metadata><title>T</title><creator>C</creator></metadata></package>", PackageStatus::kOk, "T", "C"},
+      {head + marked + "</manifest><spine/><metadata><title>T</title><creator>C</creator></metadata></package>",
+       PackageStatus::kOk, "T", "C", "c.png"},
+      // The manifest is over when the metadata names the file.
+      {head + "</manifest><spine/><metadata><title>T</title>" + named + "</metadata></package>", PackageStatus::kOk,
+       "T", ""},
+      // The first file of that name is the cover, and it has gone by.
+      {head + "</manifest><metadata><title>T</title>" + named + "</metadata><manifest><item id=\"a\" href=\"c.png\"/>" +
+           "</manifest></package>",
+       PackageStatus::kOk, "T", ""},
       {"<package><metadata><creator>C</creator><title> </title><title>T</title><x", PackageStatus::kOk, "T", "C"},
       {"<package><metadata><title>T</title></metadata></wrong>", PackageStatus::kOk, "T", ""},
+      {"<package><metadata><title>T</title></metadata><manifest>" + marked + "</wrong>", PackageStatus::kOk, "T", "",
+       "c.png"},
+      {"<package><metadata><title>T</title>" + named + "</metadata><manifest><item id=\"a\" href=\"a.png\"/><x",
+       PackageStatus::kOk, "T", "", "a.png"},
       {"<package><metadata/></package>", PackageStatus::kOk, "", ""},
-      {head + "</package>", PackageStatus::kOk, "", ""},
+      {head + "</manifest><spine/></package>", PackageStatus::kOk, "", ""},
       {"<package><metadata><title>T</title></wrong>", PackageStatus::kNotPackage, "T", ""},
+      {head + marked + "</manifest><metadata><title>T</title></wrong>", PackageStatus::kNotPackage, "T", ""},
       {"this is no package", PackageStatus::kNotPackage, "", ""}};
   for (const Case& one : cases) {
     PackageFixture f;
-    static_cast<void>(f.Read({{"META-INF/container.xml", Container("content.opf")}, {"content.opf", one.opf}}));
-    std::size_t read = 0;
-    EXPECT_EQ(ReadNames(f, read), one.status) << one.opf;
+    static_cast<void>(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                              {"content.opf", one.opf},
+                              {"a.png", "a"},
+                              {"c.png", "c"}}));
+    EXPECT_EQ(ReadNames(f), one.status) << one.opf;
     EXPECT_EQ(f.package->Title(), one.title) << one.opf;
     EXPECT_EQ(f.package->Author(), one.author) << one.opf;
+    EXPECT_EQ(f.PathOf(f.package->Cover()), one.cover) << one.opf;
   }
+}
+
+TEST(Package, ReadsTheNamesWhereTheDirectoryIsDamagedBeforeTheCover) {
+  ZipBuilder builder;
+  builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")));
+  builder.Add("content.opf", BytesOf("<package><metadata><title>T</title></metadata><manifest><item id=\"c\" "
+                                     "href=\"c.png\" properties=\"cover-image\"/></manifest></package>"));
+  builder.Add("b.png", BytesOf("b"));
+  builder.Add("c.png", BytesOf("c"));
+  std::vector<std::uint8_t> file = builder.Finish();
+  const std::string name = "b.png";
+  // The last place that has the name is the directory's record of the entry.
+  const auto at = std::find_end(file.begin(), file.end(), name.begin(), name.end());
+  ASSERT_NE(at, file.end());
+  *(at - 46) = 'X';
+  PackageFixture f;
+  static_cast<void>(f.ReadZip(file));
+  EXPECT_EQ(ReadNames(f), PackageStatus::kOk);
+  EXPECT_EQ(f.package->Title(), "T");
+  EXPECT_EQ(f.package->Cover(), nullptr);
+  EXPECT_EQ(f.package->CoverPicture(), Package::kNotPicture);
 }
 
 TEST(Package, ReadsABookLaidOutAsEpub3HasIt) {
@@ -1123,15 +1262,30 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
                       {"cover.jpg", "jpeg"},
                       {"other.png", "png"}}),
               PackageStatus::kOk);
-    return f.PathOf(f.package->Cover()) + " " + bn::epub::MediaTypeName(f.package->CoverType());
+    const auto named = [&f] {
+      return f.PathOf(f.package->Cover()) + " " + bn::epub::MediaTypeName(f.package->CoverType());
+    };
+    const std::string cover = named();
+    const std::size_t picture = f.package->CoverPicture();
+    const std::uint32_t pictures = f.package->Pictures();
+    if (f.package->Cover() != nullptr) {
+      // Where the manifest lists the file twice, the path finds the first.
+      EXPECT_LE(f.package->PictureOf(f.PathOf(f.package->Cover())).index, picture);
+    }
+    // A reading of the names and the cover alone finds the same.
+    EXPECT_EQ(ReadNames(f), PackageStatus::kOk);
+    EXPECT_EQ(named(), cover);
+    EXPECT_EQ(f.package->CoverPicture(), picture);
+    EXPECT_EQ(f.package->Pictures(), pictures);
+    return cover + (picture == Package::kNotPicture ? "" : " " + std::to_string(picture));
   };
   // EPUB 2's way: a meta element that holds the picture's id.
-  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>", ""), "cover.jpg jpeg");
-  EXPECT_EQ(coverOf("<meta content=\"other\" name=\"cover\"/>", ""), "other.png png");
+  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>", ""), "cover.jpg jpeg 0");
+  EXPECT_EQ(coverOf("<meta content=\"other\" name=\"cover\"/>", ""), "other.png png 1");
   EXPECT_EQ(coverOf("<meta name=\"calibre:series\" content=\"other\"/><meta name=\"cover\" content=\"pic\"/>"
                     "<meta name=\"cover\" content=\"other\"/><meta name=\"last\" content=\"other\"/>",
                     ""),
-            "cover.jpg jpeg");
+            "cover.jpg jpeg 0");
   // Some books put the id of the cover's page there, which is not a picture.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"page\"/>", ""), "- other");
   // Or an id that no item has, or no cover at all.
@@ -1139,19 +1293,20 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/>", ""), "- other");
   // A meta element whose content is empty does not name the cover, and
   // does not name a file that has no id.
-  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/><meta name=\"cover\" content=\"pic\"/>", ""), "cover.jpg jpeg");
+  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/><meta name=\"cover\" content=\"pic\"/>", ""),
+            "cover.jpg jpeg 0");
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/>", "<item href=\"other.png\" media-type=\"image/png\"/>"),
             "- other");
   EXPECT_EQ(coverOf("", ""), "- other");
   // EPUB 3's way wins where a book has both.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>",
                     "<item id=\"x\" href=\"other.png\" media-type=\"image/png\" properties=\"cover-image\"/>"),
-            "other.png png");
+            "other.png png 2");
   // Of two items marked as the cover, Package uses the first.
   EXPECT_EQ(coverOf("",
                     "<item id=\"x\" href=\"other.png\" media-type=\"image/png\" properties=\"cover-image\"/>"
                     "<item id=\"y\" href=\"cover.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>"),
-            "other.png png");
+            "other.png png 2");
   // A picture the book names but does not have.
   EXPECT_EQ(coverOf("", "<item id=\"x\" href=\"lost.png\" media-type=\"image/png\" properties=\"cover-image\"/>"),
             "- png");

@@ -652,7 +652,79 @@ struct CoversLibrary : CoverLibrary {
   explicit CoversLibrary(std::size_t count) : CoverLibrary(0, true, 200, 300, kTallPanel) { OpenedBefore(count); }
 };
 
+// The same where the first `count` of the other books have a cover and have never
+// been opened, with no book open.
+struct NewCoversLibrary : CoverLibrary {
+  explicit NewCoversLibrary(std::size_t count) : CoverLibrary(0, true, 200, 300, kTallPanel) {
+    const std::vector<bn::test::PictureFile> files = {
+        {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
+    for (std::size_t at = 0; at < count; ++at) {
+      device.storage.Put("/books/" + names[at], bn::test::PackagedEpub("The " + names[at], "Its Author", files));
+    }
+  }
+  void VisitWithoutABook() {
+    screen.Covers().Use(pictures, bytes);
+    screen.Enter(false, 8, false, true);
+  }
+};
+
 constexpr std::optional<RowPicture> kFrame = RowPicture{};
+
+TEST(LibraryScreen, ShowsTheCoversOfBooksNeverOpenedOnEachPage) {
+  using Op = bn::test::FakeDisplay::Op;
+  constexpr std::size_t kCovers = 22;  // Those of two pages and part of the third.
+  NewCoversLibrary library(kCovers);
+  for (int visit = 0; visit < 2; ++visit) {
+    SCOPED_TRACE(visit);
+    std::size_t before = library.device.display.Count(Op::kRefresh);
+    library.VisitWithoutABook();
+    for (int page = 0; page < 3; ++page) {
+      SCOPED_TRACE(page);
+      if (page != 0) {
+        before = library.device.display.Count(Op::kRefresh);
+        library.Press(Button::kRight);
+      }
+      library.UntilRefreshes(before + 1);
+      const bn::reader::Menu::Page shown = library.screen.List().ShownPage();
+      ASSERT_LT(shown.first, kCovers);
+      const std::size_t covers = std::min(shown.count, kCovers - shown.first);
+      EXPECT_EQ(library.Rows(), library.Titles(shown.first, shown.count));
+      EXPECT_EQ(library.FramesShown(), covers);
+      EXPECT_EQ(library.CoversShown(), 0U);
+      library.Settle();
+      EXPECT_EQ(library.CoversShown(), covers) << library.device.AllLines();
+      EXPECT_EQ(library.device.display.Count(Op::kRefresh), before + 2);
+      for (std::size_t row = 0; row < shown.count; ++row) {
+        EXPECT_EQ(library.screen.List().Source().MenuTextAt(0, shown.first + row).value, "New");
+      }
+    }
+    EXPECT_EQ(library.device.Said("library: made 0 covers"), visit == 1);
+  }
+  EXPECT_FALSE(library.device.storage.Has(bn::reader::BundlePathOf("/books/" + library.names[0])))
+      << "it makes no bundle";
+}
+
+TEST(LibraryScreen, ShowsTheTitlesOfNewBooksBeforeItMakesTheirCovers) {
+  using Op = bn::test::FakeDisplay::Op;
+  NewCoversLibrary library(3);
+  library.device.storage.onRead = [&library](const auto& read) {
+    library.device.clock.now += read.path.starts_with("/books/") ? 70'000 : 0;
+  };
+  const std::size_t before = library.device.display.Count(Op::kRefresh);
+  library.VisitWithoutABook();
+  library.UntilRefreshes(before + 1);
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  EXPECT_NE(library.Rows(), library.Titles(0, rows)) << "the page does not wait for every title";
+  library.UntilRefreshes(before + 2);
+  EXPECT_EQ(library.Rows(), library.Titles(0, rows)) << "nor do the titles wait for a cover";
+  EXPECT_EQ(library.FramesShown(), 3U);
+  EXPECT_EQ(library.CoversShown(), 0U);
+  EXPECT_FALSE(library.device.Said("library: made"));
+  library.Settle();
+  EXPECT_EQ(library.CoversShown(), 3U);
+  EXPECT_EQ(library.Shown(3), (RowPicture{.blank = true}));
+  EXPECT_TRUE(library.device.Said("library: made 3 covers and found 0 in "));
+}
 
 TEST(LibraryScreen, ShowsAFrameUntilTheOpenBooksCoverIsMadeAndDrawsThePageOnceMore) {
   using Op = bn::test::FakeDisplay::Op;

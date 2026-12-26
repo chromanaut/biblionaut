@@ -16,6 +16,7 @@
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "draw/font.h"
+#include "draw/picture_cache.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
 #include "picture_books.h"
@@ -26,6 +27,7 @@
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
 #include "reader/row_picture.h"
+#include "reader/title_reader.h"
 #include "storage_fakes.h"
 #include "viewer_fixture.h"
 
@@ -82,12 +84,55 @@ struct Fixture {
         {.name = name, .epub = {.bytes = static_cast<std::uint32_t>(entry.data.size()), .modified = entry.modified}});
     rows.push_back({.known = true, .isNew = !opened});
   }
-  // Adds `count` books that have been opened, each with a cover of its own ink:
-  // black, dark gray, light gray, black and so on.
-  void AddMany(std::size_t count) {
+  // Adds a book that has never been opened, whose title the library has yet to
+  // read.
+  void AddUnread(const std::string& name, const std::vector<PictureFile>& files) {
+    device.storage.Put(PathOf(name), bn::test::PackagedEpub("Title", "Author", files));
+    const auto& entry = device.storage.entries.at(PathOf(name));
+    books.push_back(
+        {.name = name, .epub = {.bytes = static_cast<std::uint32_t>(entry.data.size()), .modified = entry.modified}});
+    rows.push_back({.known = false, .isNew = true});
+  }
+  // Has the index read the page.
+  void ReadIndex() {
+    index.BeginRead(books);
+    while (index.ReadStep()) {
+    }
+  }
+  // Reads the title and the cover of the book in a row, as the library does, and
+  // has the index keep them.
+  void ReadTitle(std::size_t row) {
+    bn::reader::TitleReader reader(device.storage);
+    ASSERT_TRUE(reader.Take());
+    reader.Begin(books[row].name);
+    while (reader.Step()) {
+    }
+    ASSERT_EQ(reader.Ended(), bn::reader::TitleReader::Result::kRead);
+    ASSERT_EQ(index.Add({.name = books[row].name,
+                         .epub = books[row].epub,
+                         .row = {.title = reader.Title(), .author = reader.Author()},
+                         .cover = reader.Cover()}),
+              bn::core::StorageStatus::kOk);
+    rows[row] = index.Rows()[row];
+  }
+  // Adds `count` books, each with a cover of its own ink: black, dark gray, light
+  // gray, black and so on. The books have all been opened, or none has.
+  void AddMany(std::size_t count, bool opened = true) {
     for (std::size_t at = 0; at < count; ++at) {
       constexpr std::array<std::uint8_t, 3> kGrays = {0, 85, 170};
-      ASSERT_NO_FATAL_FAILURE(Add("Book " + std::to_string(at) + ".epub", CoverOf(PlainPng(kGrays.at(at % 3)))));
+      const std::string name = "Book " + std::to_string(at) + ".epub";
+      const std::vector<PictureFile> files = CoverOf(PlainPng(kGrays.at(at % 3)));
+      if (opened) {
+        ASSERT_NO_FATAL_FAILURE(Add(name, files));
+      } else {
+        ASSERT_NO_FATAL_FAILURE(AddUnread(name, files));
+      }
+    }
+    if (!opened) {
+      ReadIndex();
+      for (std::size_t at = 0; at < count; ++at) {
+        ASSERT_NO_FATAL_FAILURE(ReadTitle(at));
+      }
     }
   }
   // Opens the first book of the page, as the viewer has it open.
@@ -106,6 +151,7 @@ struct Fixture {
     }
     covers.Begin({.books = books,
                   .rows = rows,
+                  .index = &index,
                   .openFirst = open,
                   .openRoom = open ? kOpenRoom : RowPictureSize{},
                   .room = kRoom});
@@ -146,6 +192,7 @@ struct Fixture {
   bn::test::viewer::Fixture device;
   std::vector<ListedBook> books;
   std::vector<BookRow> rows;
+  bn::reader::LibraryIndex index{device.storage};
   bool open = false;
   std::array<std::uint8_t, 4096> buffer{};
   bn::core::BlockFile file{buffer};
@@ -183,6 +230,166 @@ TEST(LibraryCovers, MakesTheCoverOfEachBookOfThePageAndFindsThemTheNextTime) {
                                                  : "library: made 0 covers and found 5 in "));
       EXPECT_TRUE(fixture.device.Said(" ms; 0 books have none"));
     }
+  }
+}
+
+TEST(LibraryCovers, MakesTheCoverOfABookNeverOpenedAndTheOpenedBookFindsIt) {
+  Fixture fixture;
+  auto& storage = fixture.device.storage;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3, /*opened=*/false));
+  // Made at the first visit, found at the second, and found at the third through the
+  // bundle of each book, which has been opened since.
+  for (int visit = 0; visit < 3; ++visit) {
+    SCOPED_TRACE(visit);
+    if (visit == 2) {
+      const std::vector<bn::test::BookChapter> chapters = {
+          {.imported = true, .blocks = {bn::test::BookParagraph("text")}}};
+      for (std::size_t row = 0; row < 3; ++row) {
+        const std::string& name = fixture.books[row].name;
+        ASSERT_TRUE(bn::test::PutBundleFor(storage, Fixture::PathOf(name), Fixture::BundleOf(name),
+                                           CoverOf(PlainPng(0)), chapters));
+        fixture.rows[row].isNew = false;
+      }
+    }
+    fixture.bytes.fill(std::uint8_t{0});
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+    for (std::size_t row = 0; row < 3; ++row) {
+      EXPECT_EQ(fixture.SizeAt(row), kRoom);
+      EXPECT_EQ(fixture.InkOf(row), 3 - row);
+      EXPECT_EQ(storage.Has(Fixture::BundleOf(fixture.books[row].name)), visit == 2) << "it makes no bundle";
+    }
+    EXPECT_EQ(fixture.ReadAnEpub(), visit == 0);
+    EXPECT_TRUE(fixture.device.Said(visit == 0 ? "library: made 3 covers and found 0 in "
+                                               : "library: made 0 covers and found 3 in "));
+  }
+}
+
+TEST(LibraryCovers, MakesEachBooksOwnCoverWhereverItIsAmongTheBooksPictures) {
+  // The new book's cover is the second of its pictures, of which it has more than
+  // the smallest file of the cache has lists for; the opened book's is the first of
+  // two.
+  const PictureFile black{.name = "OEBPS/black.png", .bytes = PlainPng(0)};
+  const PictureFile gray{.name = "OEBPS/gray.png", .bytes = PlainPng(85), .cover = true};
+  const PictureFile light{.name = "OEBPS/light.png", .bytes = PlainPng(170), .cover = true};
+  std::vector<PictureFile> ofNew = {black, gray};
+  for (std::uint32_t at = 0; at < bn::draw::PictureCache::kLeastLists; ++at) {
+    ofNew.push_back({.name = "OEBPS/" + std::to_string(at) + ".png", .bytes = {1}});
+  }
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("A.epub", ofNew));
+  ASSERT_NO_FATAL_FAILURE(fixture.Add("B.epub", {light, black}));
+  fixture.ReadIndex();
+  ASSERT_NO_FATAL_FAILURE(fixture.ReadTitle(0));
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_EQ(fixture.InkOf(0), 2U);
+  EXPECT_EQ(fixture.InkOf(1), 1U);
+
+  const std::vector<bn::test::BookChapter> chapters = {{.imported = true, .blocks = {bn::test::BookParagraph("text")}}};
+  ASSERT_TRUE(bn::test::PutBundleFor(fixture.device.storage, Fixture::PathOf("A.epub"), Fixture::BundleOf("A.epub"),
+                                     ofNew, chapters));
+  fixture.rows[0].isNew = false;
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  EXPECT_TRUE(fixture.device.Said("library: made 0 covers and found 2 in ")) << fixture.device.AllLines();
+}
+
+TEST(LibraryCovers, WaitsForTheCoverOfAnEpubThatWasCopiedAgain) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(1, /*opened=*/false));
+  // The same size and another time: the index has a cover for the EPUB before it.
+  ++fixture.books[0].epub.modified;
+  fixture.ReadIndex();
+  fixture.rows[0] = fixture.index.Rows()[0];
+  ASSERT_TRUE(fixture.rows[0].NeedsTitle());
+  fixture.Begin();
+  EXPECT_FALSE(fixture.covers.Working());
+  EXPECT_EQ(fixture.covers.Picture(0), std::nullopt);
+  ASSERT_NO_FATAL_FAILURE(fixture.ReadTitle(0));
+  fixture.covers.AddRow(0, fixture.rows[0]);
+  EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+  ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+  EXPECT_EQ(fixture.InkOf(0), 3U);
+}
+
+TEST(LibraryCovers, MakesTheCoversThatTheIndexLearnsOfAfterThePageHasBegun) {
+  // Titles are read before the page's covers have begun, while it waits with some
+  // to make, or after it has ended.
+  for (const bool opened : {false, true}) {
+    SCOPED_TRACE(opened);
+    Fixture fixture;
+    const auto cover = CoverOf(PlainPng(0));
+    ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("A.epub", cover));
+    if (opened) {
+      ASSERT_NO_FATAL_FAILURE(fixture.Add("B.epub", CoverOf(PlainPng(85))));
+    } else {
+      ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("B.epub", CoverOf(PlainPng(85))));
+    }
+    auto none = cover;
+    none[0].cover = false;
+    ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("C.epub", none));
+    ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("D.epub", CoverOf(PlainPng(170))));
+    fixture.ReadIndex();
+    fixture.Begin();
+    EXPECT_EQ(fixture.covers.Working(), opened);
+    for (std::size_t row = 0; row < 4; ++row) {
+      EXPECT_EQ(fixture.covers.Picture(row), (!opened ? std::nullopt : row == 1 ? kFrame : kBlank)) << row;
+    }
+    const auto learn = [&fixture](std::size_t row) {
+      ASSERT_NO_FATAL_FAILURE(fixture.ReadTitle(row));
+      fixture.covers.AddRow(row, fixture.rows[row]);
+    };
+    ASSERT_NO_FATAL_FAILURE(learn(2));
+    EXPECT_EQ(fixture.covers.Working(), opened) << "a book without a cover changes nothing";
+    EXPECT_EQ(fixture.covers.Picture(2), (opened ? kBlank : std::nullopt));
+    ASSERT_NO_FATAL_FAILURE(learn(0));
+    EXPECT_TRUE(fixture.covers.Working());
+    EXPECT_EQ(fixture.covers.Picture(0), kFrame) << "above the row whose cover is next";
+    EXPECT_EQ(fixture.covers.Picture(2), kBlank);
+    if (!opened) {
+      EXPECT_EQ(fixture.covers.Picture(1), kBlank);
+      ASSERT_NO_FATAL_FAILURE(learn(1));
+    }
+    ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+    EXPECT_EQ(fixture.InkOf(0), 3U);
+    EXPECT_EQ(fixture.InkOf(1), 2U);
+    EXPECT_EQ(fixture.covers.Picture(3), kBlank);
+    const std::optional<RowPicture> first = fixture.covers.Picture(0);
+
+    ASSERT_NO_FATAL_FAILURE(learn(3));
+    EXPECT_EQ(fixture.covers.Picture(3), kFrame);
+    ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+    EXPECT_EQ(fixture.InkOf(3), 1U);
+    EXPECT_EQ(fixture.InkOf(0), 3U);
+    EXPECT_EQ(fixture.covers.Picture(0), first);
+    EXPECT_TRUE(fixture.device.Said("library: made 1 cover and found 0 in ")) << "each run counts its own";
+
+    // A row that has its cover, and one that is not on the page, change nothing.
+    fixture.covers.AddRow(0, fixture.rows[0]);
+    fixture.covers.AddRow(4, fixture.rows[0]);
+    EXPECT_FALSE(fixture.covers.Working());
+    EXPECT_EQ(fixture.covers.Picture(0), first);
+  }
+}
+
+TEST(LibraryCovers, LeavesAFrameWhereTheRecordOrTheEpubOfABookNeverOpenedHasGone) {
+  for (const bool record : {true, false}) {
+    SCOPED_TRACE(record);
+    Fixture fixture;
+    auto& storage = fixture.device.storage;
+    ASSERT_NO_FATAL_FAILURE(fixture.AddMany(2, /*opened=*/false));
+    if (record) {
+      // The first record on the card is the first book's.
+      storage.entries.at(std::string(bn::reader::LibraryIndex::kPath)).data[100] ^= 1U;
+    } else {
+      // Another EPUB of the same size, as the checksum of its directory tells.
+      auto& data = storage.entries.at(Fixture::PathOf(fixture.books[0].name)).data;
+      data[data.size() - 30] ^= 1U;
+    }
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+    EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+    EXPECT_EQ(fixture.InkOf(1), 2U);
+    EXPECT_TRUE(fixture.device.Said(
+        record ? "library: could not make the cover in row 1 of the page (the card failed)"
+               : "library: could not make the cover in row 1 of the page (the viewer did not find its EPUB)"));
   }
 }
 
@@ -338,9 +545,13 @@ TEST(LibraryCovers, OpensBundlesInBytesThatBeginAnywhere) {
 }
 
 TEST(LibraryCovers, GivesEverythingBackWhereverItStops) {
-  // Stops after each number of steps, and then makes the whole page.
+  // Stops after each number of steps, and then makes the whole page: the open book,
+  // another that has been opened, and one that has not.
   Fixture fixture;
-  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(2));
+  ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("New.epub", CoverOf(PlainPng(0))));
+  fixture.ReadIndex();
+  ASSERT_NO_FATAL_FAILURE(fixture.ReadTitle(2));
   ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
   std::size_t steps = 0;
   for (bool ended = false; !ended; ++steps) {
@@ -370,17 +581,20 @@ TEST(LibraryCovers, GivesEverythingBackWhereverItStops) {
   EXPECT_EQ(fixture.SizeAt(2), kRoom);
 }
 
-TEST(LibraryCovers, EndsWhereverTheCardFailsAndMakesThePageOnceTheCardWorks) {
+class LibraryCoversOnAFailingCard : public ::testing::TestWithParam<bool> {};
+
+TEST_P(LibraryCoversOnAFailingCard, EndsWhereverItFailsAndMakesThePageOnceTheCardWorks) {
+  const bool opened = GetParam();
   std::size_t reads = 0;
   {
     Fixture fixture;
-    ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+    ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3, opened));
     ASSERT_NO_FATAL_FAILURE(fixture.Run());
     reads = fixture.device.storage.reads.size();
   }
   ASSERT_GT(reads, 10U);
   Fixture fixture;
-  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3, opened));
   std::size_t left = 0;
   fixture.device.storage.onRead = [&fixture, &left](const auto&) {
     fixture.device.storage.failReads = left == 0;
@@ -398,6 +612,8 @@ TEST(LibraryCovers, EndsWhereverTheCardFailsAndMakesThePageOnceTheCardWorks) {
     EXPECT_EQ(fixture.SizeAt(row), kRoom);
   }
 }
+
+INSTANTIATE_TEST_SUITE_P(BooksOpenedAndNew, LibraryCoversOnAFailingCard, ::testing::Bool());
 
 TEST(LibraryCovers, TakesTheFirstRowsOfAPageWithMoreThanItKeeps) {
   Fixture fixture;

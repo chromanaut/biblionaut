@@ -62,8 +62,9 @@ For each target, the list below names the code that reads its input, and then wh
   `BookPaths`, in memory of exactly the size it reports, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
   The package then answers for no path, and keeps the title and the cover.
   The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
-  The third reads the title and the author alone, in no memory for the book's files.
+  The third reads the title, the author and the cover alone, in no memory for the book's files.
   Where the first read the whole package file, the third succeeds, and each name that it gives is the first's.
+  A cover that it finds is the first's too: the same entry of the ZIP file, with the same type and the same number among as many pictures.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
@@ -289,6 +290,7 @@ For each target, the list below names the code that reads its input, and then wh
   Where the listing's EPUB has another size, the row shows nothing of the record.
   The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
   That holds from the moment that the index reports the rows as known.
+  A row has a cover if and only if a record written from the same EPUB names a file that a row can show, and reading where it is costs one read and gives what the record holds.
   Each write changes one record or adds one, and afterward nothing is left to save.
   The new index also tells an order when each book was read, in one pass of eight records to a step, and each listed book has the latest number of the records with its name and its size.
 

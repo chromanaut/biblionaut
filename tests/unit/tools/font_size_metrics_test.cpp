@@ -24,7 +24,9 @@
 #include "draw/kerning_table.h"
 #include "font/build.h"
 #include "font/face_plan.h"
+#include "font/glyph.h"
 #include "font/kerning.h"
+#include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 #include "layout/face_measure.h"
@@ -546,6 +548,54 @@ class NotoSans {
   FT_Library library_ = nullptr;
   FT_Face face_ = nullptr;
 };
+
+TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {
+  const NotoSans font;
+  auto* face = font.Face();
+  ASSERT_NE(face, nullptr);
+  ASSERT_EQ(FT_Set_Pixel_Sizes(face, 0, 31), 0);
+  const auto index = FT_Get_Char_Index(face, 'H');
+  ASSERT_NE(index, 0U);
+  font_tool::ParagraphBuffers buffers;
+  font_tool::ParagraphTrial trial;
+  auto& work = trial.work;
+  auto& picture = trial.picture;
+  const auto draw = [&] { return font_tool::DrawGlyph(face, index, true, picture, work); };
+  const auto measure = [&] { return font_tool::MeasureGlyph(face, index, true, picture, work); };
+  font_tool::GlyphBatch batch;
+  const auto drawInBatch = [&] {
+    batch.Clear();
+    batch.Hint(face, index);
+    batch.LineUpStems(work);
+    return batch.Render(face->glyph->library, 0, picture);
+  };
+  ASSERT_EQ(draw(), font_tool::DrawStatus::kDrawn);
+  ASSERT_TRUE(picture.stemsLinedUp);
+  const auto sum = font_tool::ChecksumOf(picture);
+  const auto check = [&](auto& buffer) {
+    buffer.Bind({});
+    EXPECT_EQ(draw(), font_tool::DrawStatus::kTooLarge);
+    EXPECT_TRUE(buffer.Overflowed());
+    EXPECT_EQ(drawInBatch(), font_tool::DrawStatus::kTooLarge);
+    // Measuring needs no room for pixels.
+    const bool pixels = static_cast<const void*>(&buffer) == &picture.bytes;
+    EXPECT_EQ(measure(), pixels ? font_tool::DrawStatus::kDrawn : font_tool::DrawStatus::kTooLarge);
+    buffers.Bind(trial);
+    EXPECT_EQ(drawInBatch(), font_tool::DrawStatus::kDrawn);
+    EXPECT_EQ(font_tool::ChecksumOf(picture), sum);
+    EXPECT_EQ(draw(), font_tool::DrawStatus::kDrawn);
+    EXPECT_EQ(font_tool::ChecksumOf(picture), sum);
+  };
+  buffers.Bind(trial);
+  check(work.points);
+  check(work.stems.edges);
+  check(work.stems.crossings);
+  check(work.stems.stems);
+  check(work.stems.merged);
+  check(work.stems.moves);
+  check(picture.bytes);
+  EXPECT_EQ(work.Bytes() + picture.bytes.Capacity(), sizeof(buffers));
+}
 
 TEST(SizeMetrics, MapsEveryCharacterAndLigatureInTheOriginalOrder) {
   const auto bytes = ReadFont("NotoSans-Regular.ttf");

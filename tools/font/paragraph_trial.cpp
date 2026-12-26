@@ -11,6 +11,7 @@
 #include "core/arena.h"
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "core/utf8.h"
 #include "draw/font.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
@@ -24,6 +25,23 @@
 namespace bn::font_tool {
 
 namespace {
+
+// Limit the diagnostic to the Latin repertoire under test. A new
+// script can make the auto-hinter allocate tables it cannot do without.
+// Decide before touching the current selection or loading any glyph.
+bool CanMeasure(const draw::FacePlan& plan, std::string_view text) {
+  for (std::size_t at = 0; at < text.size();) {
+    const auto ch = core::CharacterAt(text, at);
+    const auto c = ch.codePoint;
+    const bool latin =
+        (c >= 32 && c <= 126) || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x17F);
+    if (!ch.good || !latin || plan.Index(c) == 0) {
+      return false;
+    }
+    at += ch.bytes;
+  }
+  return true;
+}
 
 void Add(std::uint32_t& sum, std::uint32_t value) {
   std::array<std::uint8_t, 4> bytes{};
@@ -46,7 +64,7 @@ class Placement final : public layout::TextLineSink, public layout::GlyphSink {
     Add(sum, line.width);
   }
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override {
-    if (glyph.index == 0 || glyph.index >= indices.size()) {
+    if (glyph.index == 0 || glyph.index >= seen.size() || (!indices.empty() && glyph.index >= indices.size())) {
       failed = true;
       return;
     }
@@ -57,7 +75,7 @@ class Placement final : public layout::TextLineSink, public layout::GlyphSink {
       order[unique++] = glyph.index;
     }
     Add(sum, glyph.advance);
-    Add(sum, plan.FontGlyph(indices[glyph.index]));
+    Add(sum, indices.empty() ? glyph.index : plan.FontGlyph(indices[glyph.index]));
   }
   void OnStep(const Step&) noexcept override {}
   void OnPicture(std::int32_t, std::uint16_t) noexcept override { failed = true; }
@@ -76,19 +94,25 @@ class Placement final : public layout::TextLineSink, public layout::GlyphSink {
 
 }  // namespace
 
-bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, std::size_t step, std::uint64_t (*now)(),
-                          PageResult& result) {
-  constexpr std::array<std::string_view, kTrialPages> kText = {
+bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, draw::Face fallback, std::size_t step,
+                          std::uint64_t (*now)(), PageResult& result) {
+  constexpr std::string_view kLatin = "Café déjà vu. Noël à Zürich, façade et forêt. Ångström, Łódź, Český Krumlov.";
+  constexpr std::array<std::string_view, kDefaultPages> kText = {
       "AV pairs and office life, for, after and before. An efficient fleet of ships took off. "
       "First  leave the office, then look for the flowers.",
-      "A flight of 123 birds, a fjord and a view! A quiet light.", "An office after five. A fleet of ships."};
+      "A flight of 123 birds, a fjord and a view! A quiet light.",
+      "An office after five. A fleet of ships.",
+      kLatin,
+      kMixedText,
+      kLatin};
   if (step >= kText.size()) {
     return false;
   }
   const auto text = kText[step];
   result = {};
   const auto start = now();
-  if (!full || step == 0) {
+  result.fallback = !CanMeasure(plan, text);
+  if (!result.fallback && (!full || step == 0)) {
     core::Arena arena(scratch.data(), scratch.size());
     const auto previous = std::span(indices).first(count);
     const auto next = SelectParagraph(plan, arena, step == 1 ? previous : previous.first(0), kTrialGlyphs,
@@ -110,8 +134,11 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, s
     result.scratch = arena.Used();
   }
   const auto prepared = now();
-  const auto face = image.FaceAt(0);
-  Placement placed(plan, std::span(indices).first(count));
+  const auto face = result.fallback ? fallback : image.FaceAt(0);
+  if (face.Glyphs() == 0 || face.Glyphs() > kTrialGlyphs) {
+    return false;
+  }
+  Placement placed(plan, std::span(indices).first(result.fallback ? 0 : count));
   layout::FaceMeasure measure;
   measure.SetFace(0, face);
   layout::ParagraphSetter setter(nodes, records);
@@ -146,8 +173,14 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, s
   const auto laidOut = now();
   for (const auto index : std::span(placed.order).first(placed.unique)) {
     draw::Glyph glyph;
-    if (!face.GlyphAt(index, glyph) ||
-        DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work) != DrawStatus::kDrawn ||
+    if (!face.GlyphAt(index, glyph)) {
+      return false;
+    }
+    if (result.fallback) {
+      Add(placed.sum, core::Crc32(glyph.picture));
+      continue;
+    }
+    if (DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work) != DrawStatus::kDrawn ||
         picture.advance != glyph.advance || picture.width != glyph.width || picture.height != glyph.height ||
         picture.left != glyph.left || picture.top != glyph.top || picture.leftMoved != glyph.leftMoved ||
         picture.rightMoved != glyph.rightMoved) {
@@ -159,11 +192,11 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, s
   result.layoutUs = laidOut - prepared;
   result.drawUs = now() - laidOut;
   result.tables = tableBytes;
-  result.glyphs = count;
+  result.glyphs = face.Glyphs();
   result.drawn = placed.unique;
   result.lines = placed.count;
   result.outline = work.Bytes();
-  result.picture = picture.bytes.capacity();
+  result.picture = picture.bytes.Capacity();
   result.checksum = placed.sum;
   return true;
 }

@@ -215,10 +215,20 @@ With `--store FILE` it reads the book through a [glyph store](glyph-store.md), w
 ## The X4 paragraph check
 
 This standalone check compares preparing a complete small face with [selecting one paragraph at a time](fonts.md#fitting-a-paragraph-in-the-workspace).
-It uses the same Noto Sans Regular file and lays out the same three passages at 31 pixels per em with a line width of 270 pixels.
+Each run uses Noto Sans Regular at 31 pixels per em with a line width of 270 pixels and starts with the same three passages.
 The first passage includes kerning and ligatures, the second extends the selection and the third replaces it.
 The third needs no glyph that the first two did not measure, so its `prepare_us` is the cost of a replacement without new measurements.
 The check draws each distinct placed glyph once per passage, with no picture cache.
+
+The default plan adds three steps.
+Step 3 replaces the selection with a passage that includes accented Latin letters.
+Step 4 uses a prebuilt face for a whole paragraph that mixes Latin, Greek and Cyrillic.
+Step 5 repeats step 3 and must produce the same checksum without measuring another glyph.
+Before selection the check scans the text for characters outside its test set of printable ASCII and precomposed Latin letters or missing from the plan.
+It routes the entire passage to the prebuilt face before FreeType can try to allocate more script tables.
+FreeType can stop the device if those allocations fail.
+The prebuilt face covers the mixed passage only.
+This check establishes no general memory bound for other fonts, sizes or text.
 
 Build the sample on the host, then give the firmware build the absolute path of the resulting file.
 Use a separate build directory so a later reader build does not inherit the check.
@@ -231,9 +241,10 @@ tools/idf -B "$PWD/build/paragraph" -DSDKCONFIG="$PWD/build/paragraph/sdkconfig"
 tools/idf --device x4 -B "$PWD/build/paragraph" flash monitor
 ```
 
-The host writes the font, a 64-glyph plan, the default plan and three expected checksums to `paragraph.bin`.
+The host writes the font, a 64-glyph plan, the default plan, the prebuilt face and six expected checksums to `paragraph.bin`.
 Each part starts with its length as a four-byte little-endian integer.
-The generator checks the full small face against paragraph selection with both plans.
+The generator checks the full small face against paragraph selection with both plans for the first three passages.
+It runs each comparison with growable glyph buffers and again with the device's fixed buffers.
 It checks the number of new measurements at each step and compares line boundaries, widths, glyph numbers, advances, pen positions and picture checksums.
 The host test `e2e.FontParagraph` repeats this comparison.
 
@@ -241,7 +252,7 @@ The firmware embeds the sample in the application.
 Flashing replaces the bootloader, partition table and application and leaves the fonts partition alone.
 The check starts four seconds after boot, writes to USB and stops without starting the reader, driving the panel or accessing the card.
 It repeats four times and alternates which small-face run comes first.
-Each run opens a fresh face and keeps it through all three passages.
+Each run opens a fresh face and keeps it through all its passages.
 The three run names are `full` for all 64 glyphs, `subset` for a paragraph from that plan and `default` for a paragraph from the full character set.
 The default plan exceeds the selection limit, so the full preparation comparison uses only the small plan.
 
@@ -253,21 +264,24 @@ They exclude binding, closing, book input and panel refresh.
 Step zero's `prepare_us` includes the hinter's examination of the font at the first glyph, which happens once per opened face.
 `PASS` requires matching checksums, successful operations and no refusals, misuse or live pieces in FreeType's region after closing.
 
+When `fallback=1`, `draw_us` covers reading and checksumming prebuilt pictures.
+The check keeps the previous layout tables intact and reports their size in `tables`.
+
 All memory figures are in bytes.
+The diagnostic uses one static block capped at the 110,612 bytes of the X4 reader's [primary workspace](import-memory.md#reader-workspace).
+`budget` reports the block size including alignment padding.
+The reader does not run during this check, so the test cannot show whether it can release its workspace at the right time.
 
 - `fixed` counts the trial object, including the scratch and layout buffers, the array of indices, the line breaker and paragraph setter buffers.
   `scratch` and `tables` report how much of the two buffers the step used.
-- `stems` counts the retained capacity of the outline points and the five stem alignment arrays.
-  `picture` counts the capacity of the reusable picture.
-  Neither includes allocator overhead or transient copies during growth.
+- `buffers` includes `stems` for the outline points and five stem alignment arrays and `picture` for the reusable picture.
+  These arrays have fixed capacities and never allocate a larger copy.
+- `region` is the space left for FreeType after the other reservations.
 - `opened` and `peak` count the region bytes used by FreeType at open and the most used so far in the run.
   `end` gives the largest offset just past a requested block.
   Gaps can take it beyond `peak`.
-- `stack` is the task's reservation and `stack_used` gives the high-water mark over all runs.
+- `task` counts the task control block, `stack` gives the stack reservation and `stack_used` gives the high-water mark over all runs.
   `stack_used` includes about 4 KB for the check's own lines, paragraph setter and placement records.
-
-The diagnostic allocates the trial, stack and FreeType region separately.
-A reading session also needs memory for the reader and may draw glyphs from scripts outside these passages.
 
 ## The X4 viewer through the glyph store
 

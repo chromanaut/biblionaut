@@ -13,13 +13,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <new>
+#include <optional>
 #include <span>
 
 #include "core/endian.h"
 #include "core/region_heap.h"
 #include "draw/face_plan.h"
+#include "draw/font.h"
 #include "font/paragraph_trial.h"
 
 namespace {
@@ -33,8 +33,25 @@ using Bytes = std::span<const std::uint8_t>;
 extern const std::uint8_t kSample[] asm("paragraph_bin");
 extern const std::uint32_t kSampleBytes asm("paragraph_bin_length");
 // NOLINTEND(portability-no-assembler)
-constexpr std::size_t kStack = 32768;
-constexpr std::size_t kRegion = 112640;
+// Use the size of the X4 reader's primary workspace (docs/import-memory.md).
+// Keep the task, its control block and all working storage in one aligned
+// block.
+constexpr std::size_t kBudget = 110612;
+constexpr std::size_t kStack = 28 * 1024;
+static_assert(sizeof(StackType_t) == 1);
+
+struct Fixed {
+  alignas(16) std::array<StackType_t, kStack> stack{};
+  StaticTask_t task{};
+  font::ParagraphBuffers buffers;
+  std::optional<font::ParagraphTrial> trial;
+};
+struct Workspace {
+  Fixed fixed;
+  std::array<std::uint8_t, (kBudget - sizeof(Fixed)) / alignof(Fixed) * alignof(Fixed)> region{};
+};
+static_assert(sizeof(Workspace) <= kBudget);
+static_assert(sizeof(Workspace::region) >= 60 * 1024);
 
 std::uint64_t Now() { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 unsigned U(std::uint64_t n) { return static_cast<unsigned>(n); }
@@ -69,8 +86,11 @@ struct Memory {
   static Memory& Get(FT_Memory m) { return *static_cast<Memory*>(m->user); }
 };
 
-bool Run(const char* name, const draw::FacePlan& plan, bool full, Bytes expected, std::span<std::uint8_t> block) {
-  Memory memory{core::RegionHeap(block), block.data()};
+bool Run(const char* name, const draw::FacePlan& plan, bool full, Bytes expected, draw::Face fallback,
+         Workspace& workspace) {
+  auto& trial = workspace.fixed.trial.emplace();
+  workspace.fixed.buffers.Bind(trial);
+  Memory memory{core::RegionHeap(workspace.region), workspace.region.data()};
   FT_MemoryRec_ allocator{.user = &memory,
                           .alloc =
                               [](FT_Memory m, long n) {
@@ -85,10 +105,6 @@ bool Run(const char* name, const draw::FacePlan& plan, bool full, Bytes expected
                               }};
   FT_Library library = nullptr;
   FT_Face face = nullptr;
-  std::unique_ptr<font::ParagraphTrial> trial(new (std::nothrow) font::ParagraphTrial);
-  if (!trial) {
-    return false;
-  }
   const auto start = Now();
   if (FT_New_Library(&allocator, &library) != 0) {
     return false;
@@ -103,10 +119,12 @@ bool Run(const char* name, const draw::FacePlan& plan, bool full, Bytes expected
     std::size_t peak = 0;
     std::size_t end = 0;
   };
-  std::array<Sample, font::kTrialPages> samples{};
+  std::array<Sample, font::kDefaultPages> results{};
+  const auto samples = std::span(results).first(expected.size() / 4);
   for (std::size_t i = 0; ok && i < samples.size(); ++i) {
     auto& sample = samples[i];
-    ok = trial->Page(face, plan, full, i, Now, sample.page) && sample.page.checksum == core::LoadLe32(expected, i * 4);
+    ok = trial.Page(face, plan, full, fallback, i, Now, sample.page) && sample.page.Matches(full, i) &&
+         sample.page.checksum == core::LoadLe32(expected, i * 4);
     sample.peak = memory.heap.HighWater();
     sample.end = memory.end;
   }
@@ -124,23 +142,29 @@ bool Run(const char* name, const draw::FacePlan& plan, bool full, Bytes expected
     const auto& p = s.page;
     esp_rom_printf(
         "paragraph: %s step=%u prepare_us=%u layout_us=%u draw_us=%u glyphs=%u measured=%u lines=%u drawn=%u "
-        "scratch=%u tables=%u stems=%u picture=%u peak=%u end=%u crc=%08x\n",
+        "scratch=%u tables=%u stems=%u picture=%u peak=%u end=%u fallback=%u crc=%08x\n",
         name, U(i), U(p.prepareUs), U(p.layoutUs), U(p.drawUs), U(p.glyphs), U(p.measured), U(p.lines), U(p.drawn),
-        U(p.scratch), U(p.tables), U(p.outline), U(p.picture), U(s.peak), U(s.end), U(p.checksum));
+        U(p.scratch), U(p.tables), U(p.outline), U(p.picture), U(s.peak), U(s.end), static_cast<unsigned>(p.fallback),
+        U(p.checksum));
   }
   return ok && memory.heap.Used() == 0 && memory.heap.FailureCount() == 0 && memory.heap.MisuseCount() == 0;
 }
 
-bool Check() {
+bool Check(Workspace& workspace) {
   Bytes source(kSample, kSampleBytes);
   const auto file = Take(source);
   const auto small = Take(source);
   const auto large = Take(source);
+  const auto image = Take(source);
   const auto expected = Take(source);
   draw::FacePlan compact;
   draw::FacePlan complete;
+  draw::FontImage fallback;
+  if (fallback.Open(image) != draw::FontStatus::kOk) {
+    return false;
+  }
   const auto start = Now();
-  if (expected.size() != 4 * font::kTrialPages || !source.empty() || !compact.Bind(file, small)) {
+  if (expected.size() != 4 * font::kDefaultPages || !source.empty() || !compact.Bind(file, small)) {
     return false;
   }
   const auto middle = Now();
@@ -148,20 +172,20 @@ bool Check() {
     return false;
   }
   const auto finish = Now();
-  esp_rom_printf("paragraph: small=%u default=%u small_bind_us=%u default_bind_us=%u fixed=%u stack=%u region=%u\n",
-                 U(compact.Glyphs()), U(complete.Glyphs()), U(middle - start), U(finish - middle),
-                 U(sizeof(font::ParagraphTrial)), U(kStack), U(kRegion));
-  const std::unique_ptr<std::uint8_t[]> storage(new (std::nothrow) std::uint8_t[kRegion]);
-  if (!storage) {
-    return false;
-  }
-  const std::span<std::uint8_t> block(storage.get(), kRegion);
+  esp_rom_printf(
+      "paragraph: small=%u default=%u small_bind_us=%u default_bind_us=%u budget=%u stack=%u task=%u fixed=%u "
+      "buffers=%u region=%u\n",
+      U(compact.Glyphs()), U(complete.Glyphs()), U(middle - start), U(finish - middle), U(sizeof(Workspace)), U(kStack),
+      U(sizeof(StaticTask_t)), U(sizeof(font::ParagraphTrial)), U(sizeof(font::ParagraphBuffers)),
+      U(workspace.region.size()));
+  const auto firstThree = expected.first(4 * font::kTrialPages);
+  const auto built = fallback.FaceAt(0);
   for (unsigned pass = 0; pass < 4; ++pass) {
     const bool first = pass % 2 == 0;
     esp_rom_printf("paragraph: pass=%u\n", pass);
-    if (!Run(first ? "full" : "subset", compact, first, expected, block) ||
-        !Run(first ? "subset" : "full", compact, !first, expected, block) ||
-        !Run("default", complete, false, expected, block)) {
+    if (!Run(first ? "full" : "subset", compact, first, firstThree, built, workspace) ||
+        !Run(first ? "subset" : "full", compact, !first, firstThree, built, workspace) ||
+        !Run("default", complete, false, expected, built, workspace)) {
       return false;
     }
     vTaskDelay(pdMS_TO_TICKS(30));
@@ -169,10 +193,10 @@ bool Check() {
   return true;
 }
 
-void Task(void*) {
+void Task(void* context) {
   vTaskDelay(pdMS_TO_TICKS(4000));
   esp_rom_printf("paragraph: begin\n");
-  const bool ok = Check();
+  const bool ok = Check(*static_cast<Workspace*>(context));
   esp_rom_printf("paragraph: %s stack_used=%u\n", ok ? "PASS" : "FAIL",
                  U(kStack - uxTaskGetStackHighWaterMark(nullptr)));
   vTaskDelete(nullptr);
@@ -181,7 +205,9 @@ void Task(void*) {
 }  // namespace
 
 extern "C" void app_main() {
-  if (xTaskCreate(Task, "paragraph", kStack, nullptr, 2, nullptr) != pdPASS) {
+  static Workspace workspace;
+  if (!xTaskCreateStatic(Task, "paragraph", kStack, &workspace, 2, workspace.fixed.stack.data(),
+                         &workspace.fixed.task)) {
     esp_rom_printf("paragraph: FAIL task\n");
   }
 }

@@ -32,15 +32,17 @@ PointKind KindOf(unsigned char tag) {
 
 // Aligns the vertical stems of the outline that FreeType has loaded into
 // `slot` (font/stems.h). Records in `picture` how far its sides moved, except
-// for a font whose letters all have one width. Returns true if the outline
-// has any stems.
+// for a font whose letters all have one width. Returns false if the outline
+// or stem buffers are too small.
 bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
   const FT_Outline& outline = slot->outline;
   if (slot->format != FT_GLYPH_FORMAT_OUTLINE || outline.n_points == 0 || outline.n_contours == 0) {
+    return true;
+  }
+  if (!work.points.Resize(static_cast<std::size_t>(outline.n_points))) {
     return false;
   }
-  std::vector<OutlinePoint>& points = work.points;
-  points.resize(static_cast<std::size_t>(outline.n_points));
+  const auto points = work.points.Items();
   for (std::size_t i = 0; i < points.size(); ++i) {
     points[i] = OutlinePoint{.x = static_cast<std::int32_t>(outline.points[i].x),
                              .y = static_cast<std::int32_t>(outline.points[i].y),
@@ -62,7 +64,8 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
     picture.leftMoved = lined.left;
     picture.rightMoved = lined.right;
   }
-  return lined.stems > 0;
+  picture.stemsLinedUp = lined.stems > 0;
+  return !lined.overflowed;
 }
 
 // Reads the clock of `times`, if there is one.
@@ -79,22 +82,27 @@ std::uint16_t Quarters(long advance) {
 // Fills in a picture from a glyph's grays, `pitch` bytes to a row, top row
 // first, and its measurements. `advance` is the outline's advance width in
 // 16.16 pixels.
-void Pack(const unsigned char* grays, unsigned width, unsigned rows, int pitch, int left, int top, long advance,
+bool Pack(const unsigned char* grays, unsigned width, unsigned rows, int pitch, int left, int top, long advance,
           Picture& picture) {
   picture.advance = Quarters(advance);
   picture.width = static_cast<std::uint8_t>(width);
   picture.height = static_cast<std::uint8_t>(rows);
   picture.left = static_cast<std::int8_t>(left);
   picture.top = static_cast<std::int8_t>(top);
-  picture.bytes.assign(draw::PictureBytes(picture.width, picture.height), 0);
+  if (!picture.bytes.Resize(draw::PictureBytes(picture.width, picture.height))) {
+    return false;
+  }
+  const auto pixels = picture.bytes.Items();
+  std::ranges::fill(pixels, std::uint8_t{0});
   for (unsigned y = 0; y < rows; ++y) {
     for (unsigned x = 0; x < width; ++x) {
       const unsigned gray = grays[(static_cast<std::ptrdiff_t>(y) * pitch) + x];
       const unsigned ink = ((gray * 3) + 127) / 255;
       const std::size_t bit = ((static_cast<std::size_t>(y) * width) + x) * 2;
-      picture.bytes[bit / 8] = static_cast<std::uint8_t>(picture.bytes[bit / 8] | (ink << (6 - (bit % 8))));
+      pixels[bit / 8] = static_cast<std::uint8_t>(pixels[bit / 8] | (ink << (6 - (bit % 8))));
     }
   }
+  return true;
 }
 
 // The pixel that a coordinate in 64ths of a pixel lies in.
@@ -153,8 +161,13 @@ DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& 
   if (slot->format != FT_GLYPH_FORMAT_OUTLINE) {
     return DrawStatus::kNotGray;
   }
-  picture = {};
-  picture.stemsLinedUp = lineUpStems && LineUpOutline(slot, picture, work);
+  picture.bytes.Clear();
+  picture.leftMoved = 0;
+  picture.rightMoved = 0;
+  picture.stemsLinedUp = false;
+  if (lineUpStems && !LineUpOutline(slot, picture, work)) {
+    return DrawStatus::kTooLarge;
+  }
   picture.advance = Quarters(slot->linearHoriAdvance);
   const auto box = Bounds(slot->outline);
   if (!box.Fits()) {
@@ -177,7 +190,10 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
   // A reused picture may follow a glyph with stems, even for a space.
   picture.leftMoved = 0;
   picture.rightMoved = 0;
-  picture.stemsLinedUp = lineUpStems && LineUpOutline(face->glyph, picture, work);
+  picture.stemsLinedUp = false;
+  if (lineUpStems && !LineUpOutline(face->glyph, picture, work)) {
+    return DrawStatus::kTooLarge;
+  }
   const std::uint64_t linedUp = Now(times);
   if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
     return DrawStatus::kNotRendered;
@@ -192,8 +208,10 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
       slot->bitmap_top < kLeastByte || slot->bitmap_top > kMostByte) {
     return DrawStatus::kTooLarge;
   }
-  Pack(bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, slot->bitmap_left, slot->bitmap_top,
-       slot->linearHoriAdvance, picture);
+  if (!Pack(bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, slot->bitmap_left, slot->bitmap_top,
+            slot->linearHoriAdvance, picture)) {
+    return DrawStatus::kTooLarge;
+  }
   if (times != nullptr) {
     times->hinting += hinted - start;
     times->stems += linedUp - hinted;
@@ -204,9 +222,9 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
 }
 
 std::size_t GlyphWork::Bytes() const noexcept {
-  return points.capacity() * sizeof(OutlinePoint) + stems.edges.capacity() * sizeof(StemWork::Edge) +
-         (stems.stems.capacity() + stems.merged.capacity()) * sizeof(StemWork::Stem) +
-         (stems.crossings.capacity() + stems.moves.capacity()) * sizeof(std::int32_t);
+  return points.Capacity() * sizeof(OutlinePoint) + stems.edges.Capacity() * sizeof(StemWork::Edge) +
+         (stems.stems.Capacity() + stems.merged.Capacity()) * sizeof(StemWork::Stem) +
+         (stems.crossings.Capacity() + stems.moves.Capacity()) * sizeof(std::int32_t);
 }
 
 void GlyphBatch::Clear() noexcept {
@@ -245,8 +263,11 @@ void GlyphBatch::LineUpStems(GlyphWork& work) {
     if (!kept.loaded || !kept.outline || kept.points == 0 || kept.contours == 0) {
       continue;
     }
-    std::vector<OutlinePoint>& points = work.points;
-    points.resize(kept.points);
+    if (!work.points.Resize(kept.points)) {
+      kept.tooLarge = true;
+      continue;
+    }
+    const auto points = work.points.Items();
     for (std::size_t i = 0; i < points.size(); ++i) {
       const FT_Vector& from = points_[kept.firstPoint + i];
       points[i] = OutlinePoint{.x = static_cast<std::int32_t>(from.x),
@@ -256,6 +277,10 @@ void GlyphBatch::LineUpStems(GlyphWork& work) {
     const std::span<const std::uint16_t> ends(contours_.data() + kept.firstContour, kept.contours);
     const StemsLinedUp lined =
         font_tool::LineUpStems(points, ends, kept.size, static_cast<std::int32_t>(kept.advance / 1024), work.stems);
+    if (lined.overflowed) {
+      kept.tooLarge = true;
+      continue;
+    }
     if (lined.moved) {
       for (std::size_t i = 0; i < points.size(); ++i) {
         points_[kept.firstPoint + i].x = points[i].x;
@@ -288,6 +313,9 @@ DrawStatus GlyphBatch::Render(FT_Library library, std::size_t at, Picture& pictu
   if (!kept.outline) {
     return DrawStatus::kNotGray;
   }
+  if (kept.tooLarge) {
+    return DrawStatus::kTooLarge;
+  }
   const std::uint64_t start = Now(times);
   // The picture spans the pixels that the outline touches, as FreeType's own
   // rendering of a glyph has it.
@@ -316,8 +344,10 @@ DrawStatus GlyphBatch::Render(FT_Library library, std::size_t at, Picture& pictu
   picture.stemsLinedUp = kept.stemsLinedUp;
   picture.leftMoved = kept.leftMoved;
   picture.rightMoved = kept.rightMoved;
-  Pack(grays_.data(), static_cast<unsigned>(width), static_cast<unsigned>(rows), static_cast<int>(width),
-       static_cast<int>(left), static_cast<int>(top), kept.advance, picture);
+  if (!Pack(grays_.data(), static_cast<unsigned>(width), static_cast<unsigned>(rows), static_cast<int>(width),
+            static_cast<int>(left), static_cast<int>(top), kept.advance, picture)) {
+    return DrawStatus::kTooLarge;
+  }
   if (times != nullptr) {
     times->rendering += rendered - start;
     times->levels += Now(times) - rendered;

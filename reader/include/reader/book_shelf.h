@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "core/block_file.h"
@@ -19,6 +20,7 @@
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
+#include "reader/reading_stats.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -228,6 +230,8 @@ class BookShelf final {
   // saves no place for the first page kept after that, so that the file keeps
   // the place it holds until the reader turns to another page.
   bool ReadPlace() noexcept;
+  void ReadStats(ReadingStats& stats) noexcept;
+  void SaveStats(ReadingStats& stats, bool force) noexcept;
   const epub::SavedPlace& Left() const noexcept { return left_; }
   // KeepPlace() keeps the place of a page shown: in `chapter`, beginning at
   // `first`, with its first block beginning at `source` in the chapter's
@@ -319,7 +323,7 @@ class BookShelf final {
   std::size_t chapters_ = 0;
 
   // Where the book was left, and the place of the page shown.
-  epub::PlaceFile places_{storage_};
+  std::variant<std::monostate, epub::PlaceFile, ReadingStats::File> records_;
   epub::SavedPlace left_;     // Where it was left, as read.
   bool hasSaved_ = false;     // A place of the book is saved:
   epub::SavedPlace saved_;    // this one.

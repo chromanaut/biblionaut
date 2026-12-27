@@ -19,6 +19,12 @@ void ReadingStats::OpenBook(std::string_view name, const epub::BundleBook& book)
   open_ = true;
 }
 
+bool ReadingStats::CheckpointDue() const noexcept {
+  // A forced save from the library can include a visit that has yet to end.
+  const auto& book = books_.front();
+  return open_ && book.totals.timeUs >= book.attemptedUs && book.totals.timeUs - book.attemptedUs >= kCheckpointUs;
+}
+
 void ReadingStats::CloseBook(std::uint64_t now) noexcept {
   EndPage(now);
   open_ = false;

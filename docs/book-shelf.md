@@ -82,11 +82,14 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   The shelf recreates the folder before it tries again.
   It tries at most three times to save one place (`kMostPlaceTries`), so that a card that stores nothing costs no more than that, and then waits for the next place that it keeps.
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.
+- **The shelf reads and saves [reading statistics](reading-stats.md)** for the open book at the viewer's request.
+  The statistics and place files share their buffers, since only one file needs them at a time.
 
 ## Its limits
 
-- **Memory**: the shelf occupies about 10 KB on the device, as part of the viewer.
-  Most of that is the two pages through which it reads a bundle's file and its records, and about 0.6 KB is the buffer through which it reads and saves the file of a book's place.
+- The shelf occupies 10,448 bytes in the X4 firmware.
+  Most of that is the two pages through which it reads a bundle's file and its records.
+  The statistics file uses 1,160 bytes within the shelf, including the space it shares with the place file.
   The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, with 8 bytes for each book's file, and frees them when `ForgetListed()` is called.
   During a listing the shelf can also keep one other spelling of the open book's name, to find the book after its name has changed only in case.
   The library requests at most 47 names, leaving room for that spelling within 48 names.
@@ -94,9 +97,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Checking a book's EPUB takes about 8 KB in the [reader workspace](import-memory.md) or on the heap when the workspace is unavailable.
   The shelf returns this memory as soon as the check finishes.
   At trace level 3 it logs `book: verified EPUB directory` when the checksum matches.
-- **Flash**: about 11 KB, as compiled for the device, and about 1 KB for the file of a book's place.
+- The X4 firmware compiler emits 14,634 bytes of code and constants for `book_shelf.cpp` before linking.
 - **Bad input**: a book can do nothing worse than fail to open.
-  The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.
+  The shelf ignores unreadable places and saved records that belong to a different EPUB.
 
 ## Tests
 

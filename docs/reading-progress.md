@@ -23,6 +23,8 @@ Changing books, leaving for the library and going to sleep can force a save befo
 A forced save also checks for changes to the [settings](settings.md) when there is no pending place.
 A save that the card fails clears the deadline, so the device may rest, and the shelf keeps the place for the next forced save, a stated number of times ([The book shelf](book-shelf.md)).
 
+The viewer checks for a [statistics save](reading-stats.md#saving-totals) after the reading position and settings.
+
 The shelf saves the reading position first.
 Reading progress passes the book path, layout, family name and available sizes to `SettingsSession::SaveBook()`.
 The session maps the displayed size to a step, preserves any temporary overrides separately and collects the device choices.

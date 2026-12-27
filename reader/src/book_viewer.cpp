@@ -168,17 +168,18 @@ bool BookViewer::ChooseKept() noexcept {
   return true;
 }
 
-void BookViewer::SaveWhereLeft() noexcept {
+void BookViewer::SaveWhereLeft(bool force) noexcept {
   if (!tour_.On() && state_ != State::kNotStarted) {
     BN_TRACE_PROFILE_SCOPE(kSpanViewerSave);
     progress_.Save(setting_, choices_);
+    shelf_.SaveStats(stats_, force);
   }
 }
 
 void BookViewer::SaveWhenDue(std::uint64_t now) noexcept {
   // Nothing else writes to the card while the importer commits a chapter.
   if (progress_.Due(now) && (recovery_.Down() || !display_.Busy()) && !importer_.Committing()) {
-    SaveWhereLeft();
+    SaveWhereLeft(false);
   }
 }
 
@@ -225,6 +226,9 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   background_.HandOver();
   route_.ForgetHistory();
   contents_.Forget();
+  if (!tour_.On() && !shelf_.Name().empty()) {
+    shelf_.SaveStats(stats_, true);
+  }
   stats_.CloseBook(clock_.NowUs());
   displayed_.OpeningBook();
   fastSelectionPending_ = fastSelection;
@@ -267,6 +271,7 @@ void BookViewer::BookOpened() noexcept {
   titles_.Forget();
   if (!tour_.On()) {
     stats_.OpenBook(shelf_.Name(), shelf_.Bundle().Book());
+    shelf_.ReadStats(stats_);
   }
   background_.BookOpened();
   bookProgress_.Forget();

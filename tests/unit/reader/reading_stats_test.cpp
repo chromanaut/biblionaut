@@ -3,11 +3,16 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
+#include "core/slot_file.h"
+#include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
 #include "reader/book_viewer.h"
+#include "reader/card_paths.h"
+#include "storage_fakes.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -239,6 +244,204 @@ TEST(BookViewer, ReadingStatsExcludeFailedRefreshAndPanelDowntime) {
   EXPECT_EQ(totals.paceTimeUs, 0U);
 }
 
+std::string StatsPath(const std::string& name) {
+  return std::string(bn::reader::kStatsFolder) + "/" + bn::reader::BundleName(Fixture::EpubOf(name));
+}
+
+TEST(BookViewer, ReadingStatsCheckpointOnlyCompletedVisitsWithADuePlace) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.StartAgain();
+  const auto path = StatsPath("book");
+  for (int page = 0; page < 2; ++page) {
+    fixture.Wait(60'000'000);
+    fixture.Go(Button::kDown);
+    fixture.Wait(BookViewer::kSaveAfterUs);
+    EXPECT_FALSE(fixture.storage.Has(path));
+  }
+  fixture.Wait(60'000'000);
+  fixture.Go(Button::kDown);
+  EXPECT_FALSE(fixture.storage.Has(path));
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  ASSERT_TRUE(fixture.storage.Has(path));
+  EXPECT_EQ(fixture.storage.Contents(path).size(), bn::core::kSlotBytes);
+  EXPECT_TRUE(fixture.viewer->Idle());
+  const auto saved = fixture.viewer->Statistics().book;
+  EXPECT_EQ(saved.pages, 3U);
+  EXPECT_EQ(saved.characters, 54U);
+  EXPECT_EQ(saved.paceTimeUs, saved.timeUs);
+  const int writes = fixture.storage.writes;
+  fixture.Wait(90'000'000);
+  EXPECT_EQ(fixture.storage.writes, writes);
+  fixture.StartAgain();
+  const auto restored = fixture.viewer->Statistics();
+  EXPECT_EQ(restored.session.pages, 0U);
+  EXPECT_EQ(restored.book.pages, saved.pages);
+  EXPECT_EQ(restored.book.timeUs, saved.timeUs);
+  EXPECT_EQ(restored.book.paceCharacters, saved.paceCharacters);
+  EXPECT_EQ(restored.book.paceTimeUs, saved.paceTimeUs);
+}
+
+TEST(BookViewer, ReadingStatsSaveOnSleepEvenWhenThePlaceIsUnchanged) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  fixture.Wait(5'000'000);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->CurrentState(), BookViewer::State::kAsleep);
+  const auto first = fixture.viewer->Statistics().book;
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Statistics().book.timeUs, first.timeUs);
+  fixture.Wait(600'000'000);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  fixture.StartAgain();
+  const auto restored = fixture.viewer->Statistics();
+  EXPECT_EQ(restored.book.timeUs, first.timeUs + ReadingStats::kMaximumUs);
+  EXPECT_EQ(restored.book.pages, 2U);
+  EXPECT_EQ(restored.book.characters, 36U);
+  EXPECT_EQ(restored.book.paceTimeUs, 0U);
+  EXPECT_EQ(restored.session.timeUs, 0U);
+}
+
+TEST(BookViewer, ReadingStatsReturningFromLibraryDoesNotCountTheSavedPageTwice) {
+  Fixture fixture;
+  fixture.Book("a", {Short(30)});
+  fixture.Book("b", {Short(30)});
+  fixture.StartAgain();
+  fixture.Wait(3'000'000);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.storage.Has(StatsPath("a")));
+  fixture.Wait(300'000'000);
+  fixture.Go(Button::kBack);
+  fixture.Wait(4'000'000);
+  fixture.Go(Button::kDown);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
+  EXPECT_EQ(fixture.storage.Contents(StatsPath("a")).size(), 2 * bn::core::kSlotBytes);
+  fixture.Wait(5'000'000);
+  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  fixture.StartAgain();
+  const auto restored = fixture.viewer->Statistics().book;
+  EXPECT_EQ(restored.pages, 1U);
+  EXPECT_EQ(restored.paceCharacters, 18U);
+  EXPECT_GE(restored.timeUs, 7'000'000U);
+  EXPECT_LT(restored.timeUs, 7'100'000U);
+  EXPECT_EQ(restored.timeUs, restored.paceTimeUs);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 1U);
+}
+
+TEST(BookViewer, ReadingStatsFailureDoesNotPreventSavingThePlaceOrSleeping) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  fixture.storage.refusedDirectory = bn::reader::kStatsFolder;
+  fixture.Wait(5'000'000);
+  fixture.Go(Button::kDown);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), BookViewer::State::kAsleep);
+  EXPECT_TRUE(fixture.Said("book: could not save the reading statistics"));
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
+  EXPECT_FALSE(fixture.storage.Has(StatsPath("book")));
+}
+
+TEST(ReadingStats, RestoresLargeTotalsAfterEvictionAndRejectsAReplacedEpub) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::File file(storage);
+  ReadingStats stats;
+  bn::epub::BundleBook book;
+  stats.OpenBook("a.epub", book);
+  ASSERT_TRUE(file.Load(stats, "a.epub"));
+  for (int page = 0; page < 40; ++page) {
+    stats.BeginPage(0, 100);
+    stats.EndPage(120'000'000, true);
+  }
+  ASSERT_TRUE(file.Save(stats, "a.epub", false, 0));
+  stats.CloseBook(0);
+  for (const std::string_view name : {"b.epub", "c.epub", "d.epub", "e.epub"}) {
+    stats.OpenBook(name, book);
+    stats.CloseBook(0);
+  }
+  stats.OpenBook("a.epub", book);
+  ASSERT_TRUE(file.Load(stats, "a.epub"));
+  EXPECT_EQ(stats.Read(0).book.timeUs, 4'800'000'000ULL);
+  EXPECT_EQ(stats.Read(0).book.paceTimeUs, 4'800'000'000ULL);
+  EXPECT_EQ(stats.Read(0).session.pages, 40U);
+  stats.CloseBook(0);
+  ++book.epubDirectoryChecksum;
+  stats.OpenBook("a.epub", book);
+  ASSERT_TRUE(file.Load(stats, "a.epub"));
+  EXPECT_EQ(stats.Read(0).book.pages, 0U);
+}
+
+TEST(ReadingStats, ProtectsUnreadTotalsAndRetriesWithoutAddingThemTwice) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::File file(storage);
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  stats.BeginPage(0, 40);
+  stats.EndPage(4'000'000, true);
+  ASSERT_TRUE(file.Save(stats, "a.epub", true, 0));
+  const int writes = storage.writes;
+
+  ReadingStats next;
+  next.OpenBook("a.epub", {});
+  storage.failReads = true;
+  EXPECT_FALSE(file.Load(next, "a.epub"));
+  next.BeginPage(0, 20);
+  next.EndPage(3'000'000);
+  EXPECT_FALSE(file.Save(next, "a.epub", true, 0));
+  EXPECT_EQ(storage.writes, writes);
+  storage.failReads = false;
+  storage.failSyncs = true;
+  EXPECT_FALSE(file.Save(next, "a.epub", true, 0));
+  storage.failSyncs = false;
+  EXPECT_TRUE(file.Save(next, "a.epub", true, 0));
+  EXPECT_EQ(next.Read(0).session.timeUs, 3'000'000U);
+  const int after = storage.writes;
+  EXPECT_TRUE(file.Save(next, "a.epub", true, 0));
+  EXPECT_EQ(storage.writes, after);
+  ReadingStats restored;
+  restored.OpenBook("a.epub", {});
+  ASSERT_TRUE(file.Load(restored, "a.epub"));
+  EXPECT_EQ(restored.Read(0).book.timeUs, 7'000'000U);
+  EXPECT_EQ(restored.Read(0).book.characters, 60U);
+  EXPECT_EQ(restored.Read(0).book.paceCharacters, 40U);
+}
+
+TEST(ReadingStats, RecoversTheLastWholeSlotAfterPowerFailsDuringAWrite) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::File file(storage);
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  for (int page = 0; page < 2; ++page) {
+    stats.BeginPage(0, 10);
+    stats.EndPage(10'000'000, true);
+    ASSERT_TRUE(file.Save(stats, "a.epub", true, 0));
+  }
+  stats.BeginPage(0, 10);
+  stats.EndPage(10'000'000, true);
+  storage.unsynced = bn::test::FakeStorage::Unsynced::kInPlace;
+  storage.changesUntilPowerOff = 1;  // Check the folder, then interrupt the write.
+  storage.tornBytes = 100;
+  storage.tornSpoilsSectors = true;
+  EXPECT_FALSE(file.Save(stats, "a.epub", true, 0));
+  ASSERT_FALSE(storage.powered);
+  storage.PowerOn();
+  ReadingStats restored;
+  restored.OpenBook("a.epub", {});
+  ASSERT_TRUE(file.Load(restored, "a.epub"));
+  EXPECT_EQ(restored.Read(0).book.pages, 2U);
+  EXPECT_EQ(restored.Read(0).book.timeUs, 20'000'000U);
+}
+
 TEST(BookViewer, ReadingStatsIgnoreTours) {
   Fixture fixture;
   fixture.Book("book", {Short(90)});
@@ -248,6 +451,7 @@ TEST(BookViewer, ReadingStatsIgnoreTours) {
   ASSERT_TRUE(fixture.viewer->TourDone());
   fixture.Wait(10'000'000);
   EXPECT_EQ(fixture.viewer->Statistics().session.timeUs, 0U);
+  EXPECT_FALSE(fixture.storage.Has(StatsPath("book")));
 }
 
 }  // namespace

@@ -455,9 +455,13 @@ bool Ssd1677::Sleep() noexcept {
   if (analogOn_ && SendPowerOff()) {
     WaitUntilIdle(2000);
   }
-  // Deep sleep. Only a reset wakes the controller.
-  Command(kCmdDeepSleep, panel_.deepSleepMode);
+  // Deep sleep. Only a reset wakes the controller. A controller that did not
+  // get the command is awake and still set up, so Stop() can reset it.
+  const bool asleep = Command(kCmdDeepSleep, panel_.deepSleepMode);
   spi_device_release_bus(device_);
+  if (!asleep) {
+    return false;
+  }
   started_ = false;
   analogOn_ = false;
   return true;

@@ -662,6 +662,69 @@ TEST_F(PlanePanelTest, ReleasesAPictureWhoseGraysAreBeingWritten) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
+TEST_F(PlanePanelTest, KeepsThePictureInBothPlanesWhenItLeavesTheGraysOutBeforeWritingAny) {
+  UseLevels(4);
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  Picture squares(2, Squares);
+  for (const bool abandoned : {false, true}) {
+    SCOPED_TRACE(abandoned ? "abandoned" : "hurried");
+    ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kHalf, 0));
+    const int asked = bands.asked;
+    panel.Tick(clock.now + 10'000);
+    ASSERT_EQ(bands.asked, asked + 3);
+    // The refresh is over, and the panel waits for the first strip of the
+    // grays, when it is told to leave them out.
+    bands.ready = 0;
+    fake.busy = false;
+    panel.Tick(clock.now + 10'000);
+    ASSERT_TRUE(panel.Busy());
+    ASSERT_EQ(bands.asked, asked + 3);
+    if (abandoned) {
+      EXPECT_TRUE(panel.Abandon());
+    } else {
+      panel.Hurry();
+    }
+    bands.ready = bands.StripCount();
+    RunOut();
+
+    // Both planes hold the picture since its refresh. The panel writes neither
+    // again, and shows the next picture by the fast refresh requested.
+    EXPECT_TRUE(panel.LastShow().graysLeftOut);
+    EXPECT_FALSE(panel.LastShow().settled);
+    EXPECT_EQ(bands.asked, asked + 3);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+    RunOut();
+    EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+    EXPECT_TRUE(Shows(Squares, 2));
+  }
+}
+
+TEST_F(PlanePanelTest, WritesThePictureAgainWhenItLeavesTheGraysOutAfterWritingSome) {
+  UseLevels(4);
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kHalf, 0));
+  panel.Tick(clock.now + 10'000);
+  bands.ready = 1;
+  fake.busy = false;
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(bands.asked, 4);
+  panel.Hurry();
+  bands.ready = bands.StripCount();
+  RunOut();
+
+  EXPECT_TRUE(panel.LastShow().graysLeftOut);
+  EXPECT_TRUE(panel.LastShow().settled);
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
 TEST_F(PlanePanelTest, ReleasesAPictureThatItIsWritingAgainAndMakesTheNextFastRefreshAHalfOne) {
   fake.keeping = PlaneKeeping::kSwapping;
   ASSERT_TRUE(panel.Start());
@@ -1228,6 +1291,62 @@ TEST_F(PlanePanelTest, StopsAControllerThatRejectsAWriteWhileItsVoltagesAreOn) {
   EXPECT_TRUE(panel.Failed());
   EXPECT_EQ(fake.Count(Op::kStop), 1U);
   EXPECT_FALSE(fake.powered);
+}
+
+TEST_F(PlanePanelTest, RecordsWhatTheControllerWasToDoWhenThePanelFails) {
+  test::TraceFixture<512> trace;
+  UseLevels(4);
+  Picture bands(4, Bands);
+  // Lets the controller finish everything until it has begun `op`, which it
+  // never finishes.
+  const auto neverFinishes = [this, &bands](Op op) {
+    fake.calls.clear();
+    ASSERT_TRUE(panel.Start());
+    ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+    StepWhile([this, op] { return fake.Count(op) == 0; });
+    fake.busy = true;
+    panel.Tick(clock.now);
+    EXPECT_FALSE(panel.Failed());
+    clock.now += PlanePanel::kGiveUpUs + 1;
+    panel.Tick(clock.now);
+    EXPECT_TRUE(panel.Failed());
+  };
+
+  fake.present = false;
+  EXPECT_FALSE(panel.Start());
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{0}));
+  fake.present = true;
+
+  fake.failWrites = true;
+  ASSERT_TRUE(panel.Start());
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  panel.Tick(clock.now);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{1}));
+  fake.failWrites = false;
+
+  ASSERT_NO_FATAL_FAILURE(neverFinishes(Op::kRefresh));
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{2}));
+  ASSERT_NO_FATAL_FAILURE(neverFinishes(Op::kGrayRefresh));
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{3}));
+
+  // The panel keeps the voltages up after this picture, and then switches them
+  // off.
+  ASSERT_TRUE(panel.Start());
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 1'000'000));
+  StepWhile([this] { return panel.Busy(); });
+  clock.now += 1'000'000;
+  panel.Tick(clock.now);
+  ASSERT_TRUE(fake.busy);
+  clock.now += PlanePanel::kGiveUpUs + 1;
+  panel.Tick(clock.now);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{4}));
+
+  ASSERT_TRUE(panel.Start());
+  fake.failSleep = true;
+  EXPECT_FALSE(panel.Sleep());
+  EXPECT_EQ(test::ArgsOf(trace, kInstantPanelFailed), (std::vector<std::uint32_t>{5}));
 }
 
 TEST_F(PlanePanelTest, ForgetsWhatThePlanesHoldWhenItSleeps) {

@@ -96,8 +96,9 @@ class PolledInput : public core::Input {
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
   TouchGate gate_;
-  // Written by the timer's task, and read from the application's.
+  // Only the timer's task uses it.
   std::uint64_t lastReadUs_ = 0;
+  // Written by the timer's task, and read from the application's.
   std::atomic<std::uint32_t> readings_{0};
   std::atomic<std::uint32_t> unsettled_{0};
   std::atomic<std::uint32_t> longestGapUs_{0};

@@ -977,6 +977,38 @@ TEST(FormatEvent, NamesAnEsp32S3sRegistersAndFindsItsWindowedReturnAddresses) {
       << text;
 }
 
+TEST(FormatEvent, NamesAnEsp32S31sRegistersAndFindsTheReturnAddressesInItsOwnMemory) {
+  bn::core::CrashReport report = SmallCrashReport();
+  report.arch = bn::core::CrashArch::kEsp32S31;
+  report.registers[0] = 0x4008A1B2;  // mepc
+  report.registers[2] = 0x2F03F000;  // sp
+  report.stackAddress = 0x2F03F000;
+  // A return address into flash above the C3's ROM, a pointer into the heap,
+  // return addresses into RAM code and into the ROM, an odd value in the flash
+  // range, and an address in the C3's data.
+  const std::array<std::uint32_t, 6> words = {0x4008C3D4, 0x2F03F040, 0x2F001234, 0x2F801234, 0x40081123, 0x3FC9F040};
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    bn::core::StoreLe32(std::span(report.stack).subspan(i * 4).first<4>(), words[i]);
+  }
+  Device<> device;
+  device.stream.SendHello("0.1.0-test");
+  device.SendCrash(report);
+  const std::vector<Event> events = Decode(device.sink.received);
+  ASSERT_EQ(events.size(), 2u);
+  const std::string text = bn::trace_tool::FormatEvent(events[1]);
+  const auto has = [&text](std::string_view piece) { return text.find(piece) != std::string::npos; };
+  EXPECT_TRUE(has("  registers  mepc    0x4008a1b2  ra      0x4200c3d4  sp      0x2f03f000  gp      0x00000000\n"))
+      << text;
+  EXPECT_TRUE(has("mcause  0x00000005  mtval   0x00000010\n")) << text;
+  EXPECT_TRUE(
+      has("  stack      24 bytes saved from 0x2f03f000; values in them that could be return addresses:\n"
+          "             sp+0x000  0x4008c3d4\n"
+          "             sp+0x008  0x2f001234\n"
+          "             sp+0x00c  0x2f801234\n"
+          "  trace "))
+      << text;
+}
+
 TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
   Device<> device;
   device.stream.SendHello("0.1.0-test");
@@ -1056,7 +1088,7 @@ TEST(FormatEvent, PlacesCrashTraceCorrectlyWhenTheClockWrappedBeforeTheCrash) {
   EXPECT_NE(text.find("[  4292.967296] task 0  reader/heartbeat uptime_s=4292"), std::string::npos) << text;
 }
 
-TEST(IsCodeAddress, KnowsWhereAnEsp32C3AndAnEsp32S3RunCodeFromButNotAnUnknownChip) {
+TEST(IsCodeAddress, KnowsWhereEachChipRunsCodeFromButNotAnUnknownOne) {
   using bn::core::CrashArch;
   using bn::trace_tool::IsCodeAddress;
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32C3, 0x42000020));   // Flash.
@@ -1070,6 +1102,17 @@ TEST(IsCodeAddress, KnowsWhereAnEsp32C3AndAnEsp32S3RunCodeFromButNotAnUnknownChi
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x43FFFFFF));   // The last of flash's space.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x3FC90000));  // Data.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x82001234));  // A windowed call's return.
+
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x40000020));   // Flash.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x43FFFFFE));   // The last of flash's space.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F000322));   // Code in RAM.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F800000));   // ROM.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x40000021));  // Odd.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F018000));  // Data and the heap, above the code in RAM.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F850000));  // Past the end of the ROM.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x44000000));  // Past the end of flash.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x50000000));  // PSRAM.
+
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0));
   EXPECT_FALSE(IsCodeAddress(CrashArch::kUnknown, 0x42000020));
 }

@@ -91,8 +91,7 @@ class XteinkInput final : public PolledInput {
     if (Started()) {
       return true;
     }
-    adc_ = XteinkAdc();
-    if (adc_ == nullptr || !XteinkAdcUse(kFrontButtons) || !XteinkAdcUse(kSideButtons)) {
+    if (!XteinkAdcUse(kFrontButtons) || !XteinkAdcUse(kSideButtons)) {
       return false;
     }
 
@@ -135,13 +134,12 @@ class XteinkInput final : public PolledInput {
   template <std::size_t Count>
   core::ButtonSet ReadPin(adc_channel_t pin, const std::array<Level, Count>& levels) noexcept {
     int reading = 0;
-    if (adc_oneshot_read(adc_, pin, &reading) != ESP_OK) {
+    if (!XteinkAdcRead(pin, reading)) {
       return 0;
     }
     return ButtonAt(reading, levels);
   }
 
-  adc_oneshot_unit_handle_t adc_ = nullptr;
   AwakeHold watching_{"buttons"};
 };
 

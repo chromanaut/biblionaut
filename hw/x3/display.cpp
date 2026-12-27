@@ -357,9 +357,13 @@ class X3Display final : public hw::PlaneController {
       }
     }
     // Deep sleep, which leaves the picture on the panel. Only a reset wakes
-    // the controller.
-    Command(kCmdDeepSleep, kDeepSleepCheck);
+    // the controller. A controller that did not get the command is awake and
+    // still set up, so Stop() can reset it.
+    const bool asleep = Command(kCmdDeepSleep, kDeepSleepCheck);
     spi_device_release_bus(device_);
+    if (!asleep) {
+      return false;
+    }
     started_ = false;
     analogOn_ = false;
     length_ = 0;

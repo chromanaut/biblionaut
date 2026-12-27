@@ -56,6 +56,8 @@ class Controller {
   // How long another task keeps the driver from running after it has sent the
   // command that starts an activation.
   std::int64_t heldAfterActivationUs = 0;
+  // A command that the bus does not carry to the controller, or -1.
+  int lostCommand = -1;
 
   int refreshes = 0;  // Refreshes that the controller has begun.
   int resets = 0;
@@ -87,6 +89,8 @@ class Controller {
       }
     }
   }
+
+  bool Loses(std::span<const std::uint8_t> bytes) const { return !data_ && int{bytes.front()} == lostCommand; }
 
   void Receive(std::span<const std::uint8_t> bytes) {
     if (data_) {
@@ -349,6 +353,21 @@ TEST_P(Ssd1677Test, AcceptsARefreshThatEndedBeforeTheDriverCouldLook) {
   EXPECT_EQ(picture.shown, 1);
 }
 
+TEST_P(Ssd1677Test, FailsThePanelAndResetsTheControllerWhenTheSleepCommandCannotBeSent) {
+  constexpr int kDeepSleep = 0x10;
+  ASSERT_TRUE(panel.Start());
+  controller.lostCommand = kDeepSleep;
+  const int resets = controller.resets;
+  EXPECT_FALSE(panel.Sleep());
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(controller.resets, resets + 1);
+
+  controller.lostCommand = -1;
+  ASSERT_TRUE(panel.Start());
+  EXPECT_TRUE(panel.Sleep());
+  EXPECT_FALSE(panel.Failed());
+}
+
 INSTANTIATE_TEST_SUITE_P(Panels, Ssd1677Test, ::testing::Values(Waveforms::kStored, Waveforms::kSent),
                          [](const auto& waveforms) { return ::testing::PrintToString(waveforms.param); });
 
@@ -432,7 +451,11 @@ esp_err_t spi_device_polling_transmit(spi_device_handle_t device, spi_transactio
   const bool inside = (transaction->flags & SPI_TRANS_USE_TXDATA) != 0;
   const auto* bytes = inside ? &transaction->tx_data[0] : static_cast<const std::uint8_t*>(transaction->tx_buffer);
   wired->Advance(1);
-  wired->Receive(std::span(bytes, transaction->length / 8));
+  const std::span<const std::uint8_t> sent(bytes, transaction->length / 8);
+  if (wired->Loses(sent)) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  wired->Receive(sent);
   return ESP_OK;
 }
 

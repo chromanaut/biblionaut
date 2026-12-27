@@ -133,7 +133,13 @@
   X(46, kInstantPanelRowsLost, "panel_rows_lost", "rows")                     \
   /* The drive voltages of such a panel could not be switched off, and may */ \
   /* still be up: how many times in a row that has failed.                 */ \
-  X(47, kInstantPanelPowerStuck, "panel_power_stuck", "tries")
+  X(47, kInstantPanelPowerStuck, "panel_power_stuck", "tries")                \
+  /* A panel whose controller holds two planes failed (hw/plane_panel.h):  */ \
+  /* the controller rejected what it was to do, or did not finish it. The  */ \
+  /* argument is what that was: 0 start, 1 accept rows into a plane, 2 the */ \
+  /* refresh of a picture, 3 the gray pass, 4 switch the drive voltages    */ \
+  /* off, 5 enter its lowest-power state.                                  */ \
+  X(48, kInstantPanelFailed, "panel_failed", "step")
 
 namespace bn::hw {
 

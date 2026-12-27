@@ -25,6 +25,7 @@ const char* PortName() noexcept { return BoardName(FindBoard()); }
 void BringUpBoard() noexcept {
   InstallFlashMappingPool();
   if (FindBoard() == Board::kX4) {
+    X4ReleaseHoldPin();
     X4ConfirmPowerOn();
     return;
   }

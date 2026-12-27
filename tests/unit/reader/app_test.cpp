@@ -46,6 +46,7 @@ using bn::test::StreamItem;
 
 constexpr auto kStartId = std::to_underlying(bn::reader::kSpanAppStart);
 constexpr auto kHeartbeatId = std::to_underlying(bn::reader::kInstantHeartbeat);
+constexpr auto kPanelFailedId = std::to_underlying(bn::hw::kInstantPanelFailed);
 
 // What the application asked of a check or a screen of a test's own. It
 // outlives the check or the screen, which the application destroys.
@@ -1201,17 +1202,19 @@ TEST(App, TickSendsTheStartSpanAndAHeartbeatEverySecond) {
   fixture.app.Start();
   fixture.RunFor(3'500'000);
 
-  // Start, getting storage ready, then the heartbeats.
+  // Start, the panel that does not answer (the fixture has none), getting
+  // storage ready, then the heartbeats.
   auto records = fixture.TraceRecords();
 #if BN_TRACE_LEVEL >= 3
   std::erase_if(records, [](const auto& item) { return item.first == std::to_underlying(bn::reader::kSpanAppTurn); });
 #endif
-  ASSERT_EQ(records.size(), 5u);
+  ASSERT_EQ(records.size(), 6u);
   EXPECT_EQ(records[0].first, kStartId);
-  EXPECT_EQ(records[1].first, std::to_underlying(bn::reader::kSpanStorageStart));
-  EXPECT_EQ(records[2], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 1}));
-  EXPECT_EQ(records[3], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 2}));
-  EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
+  EXPECT_EQ(records[1], (std::pair<std::uint16_t, std::uint32_t>{kPanelFailedId, 0}));
+  EXPECT_EQ(records[2].first, std::to_underlying(bn::reader::kSpanStorageStart));
+  EXPECT_EQ(records[3], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 1}));
+  EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 2}));
+  EXPECT_EQ(records[5], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
 }
 
 TEST(App, SendsMetricsEveryFiveSeconds) {
@@ -1315,11 +1318,12 @@ TEST(App, SendsBufferedTraceBeforeTheMetricsOfTheSameTick) {
       argsBefore.push_back(bn::core::LoadLe32(payload.subspan(at + 8).first<4>()));
     }
   }
-  // Start, storage, heartbeats 1 to 5, then the memory sample.
-  ASSERT_EQ(idsBefore.size(), 8u);
-  EXPECT_EQ(idsBefore[6], kHeartbeatId);
-  EXPECT_EQ(argsBefore[6], 5u);
-  EXPECT_EQ(idsBefore[7], std::to_underlying(bn::reader::kSpanSampleMemory));
+  // Start, the panel that does not answer, storage, heartbeats 1 to 5, then
+  // the memory sample.
+  ASSERT_EQ(idsBefore.size(), 9u);
+  EXPECT_EQ(idsBefore[7], kHeartbeatId);
+  EXPECT_EQ(argsBefore[7], 5u);
+  EXPECT_EQ(idsBefore[8], std::to_underlying(bn::reader::kSpanSampleMemory));
 }
 
 TEST(App, KeepsTraceWhileTheSerialLineIsBlockedAndSendsItLater) {
@@ -1335,9 +1339,9 @@ TEST(App, KeepsTraceWhileTheSerialLineIsBlockedAndSendsItLater) {
 #if BN_TRACE_LEVEL >= 3
   std::erase_if(records, [](const auto& item) { return item.first == std::to_underlying(bn::reader::kSpanAppTurn); });
 #endif
-  ASSERT_EQ(records.size(), 5u);
+  ASSERT_EQ(records.size(), 6u);
   EXPECT_EQ(records[0].first, kStartId);
-  EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
+  EXPECT_EQ(records[5], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
 }
 
 TEST(App, IsIdleOnlyWhenNoWorkIsPending) {

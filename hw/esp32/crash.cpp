@@ -2,6 +2,7 @@
 #include <esp_attr.h>
 #include <esp_memory_utils.h>
 #include <esp_private/panic_internal.h>
+#include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -10,22 +11,25 @@
 #elif defined(__XTENSA__)
 #include <xtensa_context.h>
 #endif
+#include <sdkconfig.h>
 #include <soc/soc.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <type_traits>
 
 #include "core/checksum.h"
 #include "core/trace.h"
 #include "esp32/crash_action.h"
+#include "hw/late_tasks.h"
 #include "hw/platform.h"
 
-// Crash reports on the ESP32-C3 and the ESP32-S3.
+// Crash reports on the ESP32-C3, the ESP32-S3 and the ESP32-S31.
 //
-// Every fatal error on this chip (a processor fault, abort(), a failed
+// Every fatal error on these chips (a processor fault, abort(), a failed
 // assertion, a watchdog, a stack overflow) ends in ESP-IDF's panic handler,
 // which prints what it knows on the console and restarts the chip. The
 // firmware is linked so that calls to that handler come here first (the
@@ -39,10 +43,6 @@
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C" void __real_esp_panic_handler(panic_info_t* info);
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info);
-// If the firmware defines this function, ESP-IDF calls it from the interrupt
-// that finds that a watched task has not reported in time, before it does
-// anything else.
-extern "C" void esp_task_wdt_isr_user_handler(void);
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 
 namespace bn::hw {
@@ -54,9 +54,16 @@ namespace {
 constexpr std::uint32_t kMagic = 0x31434E42;  // "BNC1"
 
 #if defined(__riscv)
-// The C3's exception frame.
+// The exception frame of the C3 and the S31, which are both RISC-V. A report
+// names the chip, because the two run code from different addresses.
 using Frame = RvExcFrame;
+#if CONFIG_IDF_TARGET_ESP32C3
 constexpr core::CrashArch kArch = core::CrashArch::kEsp32C3;
+#elif CONFIG_IDF_TARGET_ESP32S31
+constexpr core::CrashArch kArch = core::CrashArch::kEsp32S31;
+#else
+#error "Name this chip in core::CrashArch, and its code's addresses in bn-trace."
+#endif
 // Registers of ESP-IDF's exception frame that go into a report: everything
 // up to and including mtval, in the frame's own order, from the first.
 constexpr std::size_t kFrameRegisters = 36;
@@ -94,7 +101,7 @@ std::uint32_t StackPointer(const Frame& frame) noexcept { return static_cast<std
 // handler has written every window out to the stack before this code runs.)
 constexpr std::uint32_t kStackBelowPointer = 16;
 #else
-#error "Crash reports are made for the ESP32-C3 and the ESP32-S3 only."
+#error "Crash reports are made for the ESP32-C3, the ESP32-S3 and the ESP32-S31 only."
 #endif
 static_assert(kFrameRegisters <= core::kCrashMaxRegisters);
 
@@ -112,8 +119,14 @@ static_assert(std::is_trivially_default_constructible_v<SavedCrash>);
 // magic number and checksum reject.
 RTC_NOINIT_ATTR SavedCrash saved;
 
-// The firmware's name for itself, from SetVersion().
-const char* firmwareVersion = nullptr;
+// The firmware's name for itself, from SetVersion(). The application's task
+// sets it, and the panic handler reads it, on either core.
+std::atomic<const char*> firmwareVersion{nullptr};
+
+// The tasks that the watchdog found late. Its interrupt lists them here before
+// it sets the flag below, and the panic handler reads them after it finds the
+// flag set.
+LateTasks lateTasks;
 
 // Set when the watchdog has found a task that did not report in time. When
 // the watchdog is configured to end in the panic handler, ESP-IDF reaches
@@ -143,14 +156,17 @@ void SaveCrash(const panic_info_t& info) noexcept {
 
   // abort() and failed assertions arrive as a deliberate fault with the real
   // cause in a side variable; ESP-IDF's handler makes the same substitution.
-  const char* reason = g_panic_abort ? g_panic_abort_details : info.reason;
+  std::string_view reason = g_panic_abort ? "abort() was called" : "unknown";
+  if (const char* given = g_panic_abort ? g_panic_abort_details : info.reason) {
+    reason = given;
+  }
   const bool watchdog = watchdogTimedOut.load(std::memory_order_acquire);
   if (watchdog) {
-    // The task, the registers and the stack below are those of whatever
-    // was running when the time ran out: the call that did not return.
-    reason = "watchdog: a watched task did not report in time";
-  } else if (reason == nullptr) {
-    reason = g_panic_abort ? "abort() was called" : "unknown";
+    // The task, the registers and the stack below are those of whatever was
+    // running when the time ran out. That is the call that did not return,
+    // unless the late task was waiting for something: then it is usually the
+    // idle task, and only the reason names the late one.
+    reason = lateTasks.Reason();
   }
   core::SetCrashText(report.reason, reason);
 
@@ -159,14 +175,14 @@ void SaveCrash(const panic_info_t& info) noexcept {
       core::SetCrashText(report.task, name);
     }
   }
-  if (firmwareVersion != nullptr) {
-    core::SetCrashText(report.version, firmwareVersion);
+  if (const char* version = firmwareVersion.load(std::memory_order_acquire)) {
+    core::SetCrashText(report.version, version);
   }
   core::SetCrashText(report.buildId, esp_app_get_elf_sha256_str());
 
   if (const auto* frame = static_cast<const Frame*>(info.frame)) {
     // The watchdog passes the frame of the task that was running when its
-    // interrupt fired, which on the C3 is the shorter kind. Read to its full
+    // interrupt fired, which on RISC-V is the shorter kind. Read to its full
     // length, its last four "registers" would be the first four words of
     // that task's stack. This code leaves them zero, because nothing is
     // known of them.
@@ -217,7 +233,7 @@ class RtcCrashStore final : public core::CrashStore {
 
   const core::CrashReport* Saved() noexcept override { return hasReport_ ? &saved.report : nullptr; }
 
-  void SetVersion(const char* version) noexcept override { firmwareVersion = version; }
+  void SetVersion(const char* version) noexcept override { firmwareVersion.store(version, std::memory_order_release); }
 
  private:
   bool hasReport_ = false;
@@ -234,7 +250,16 @@ void SetCrashAction(void (*action)() noexcept) noexcept { crashAction.store(acti
 
 }  // namespace bn::hw
 
-extern "C" void esp_task_wdt_isr_user_handler(void) { bn::hw::watchdogTimedOut.store(true, std::memory_order_release); }
+// ESP-IDF calls this function, because the firmware defines it, from the
+// interrupt that finds that a watched task has not reported in time. It has by
+// then listed the late tasks on the console, with the call that this makes, and
+// it enters the panic handler next.
+extern "C" void esp_task_wdt_isr_user_handler(void) {
+  (void)esp_task_wdt_print_triggered_tasks(
+      [](void* late, const char* message) { static_cast<bn::hw::LateTasks*>(late)->Take(message); }, &bn::hw::lateTasks,
+      nullptr);
+  bn::hw::watchdogTimedOut.store(true, std::memory_order_release);
+}
 
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
   // The exchange takes the action, so that it runs once at most, on one core.
@@ -250,7 +275,7 @@ extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
   // saves: the exchange sets the flag in one step, so the other core finds it
   // already set. (On the C3, which has no atomic instructions, ESP-IDF
   // performs the exchange with interrupts masked, as they already are here;
-  // the S3's two cores use an atomic instruction.)
+  // the two cores of the S3 and of the S31 use an atomic instruction.)
   static std::atomic<bool> entered{false};
   if (info != nullptr && !entered.exchange(true, std::memory_order_acq_rel)) {
     bn::hw::SaveCrash(*info);

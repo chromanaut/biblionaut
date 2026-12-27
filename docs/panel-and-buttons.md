@@ -333,9 +333,11 @@ It does this in two cases:
 
 Until then, the code that drew the picture keeps it (`Display::Holding()`), or releases it sooner (`Display::Abandon()`), as the viewers do when a press requests something else.
 After such a release, the panel lets a refresh in progress finish, but skips the picture's grays and the rewrite of the old-image plane, and shows the next picture with a half refresh where a fast refresh would not be correct.
+On a panel that copies, a picture whose grays are skipped before the panel has written any of them is still in both planes, so the panel does not write it again, and a fast refresh of the next picture is correct.
 The drawing code can have a picture written ahead of time (`Display::Prepare()`), as the pattern viewer does with the next picture, so that a refresh of it starts immediately; the panel tracks whether that picture is still where it was written.
 If the drawing code abandons a picture that is being written ahead (`Display::Abandon()`), the panel stops writing it and accepts the next picture immediately.
-The plane it was writing into then holds unknown contents, and the panel writes the picture again in full if it is shown.
+If the panel had written any of it, the plane then holds unknown contents.
+The panel writes the picture again in full if it is shown.
 If the drawing code shows the picture while the panel is still writing it ahead, the panel accepts it although it is busy (`Display::Show()`).
 The panel continues writing from the strip it had reached, and starts the refresh after the last strip.
 A refresh of any kind needs the picture only in the new-image plane: a half or full refresh ignores the old-image plane, and a fast one needs it to hold what the panel shows.
@@ -356,6 +358,7 @@ The driver's test (`tests/unit/hw/ssd1677_test.cpp`) runs the driver on the desk
 On the X3 and the Eegoread A4, the driver sends some commands after the refresh has started.
 If it cannot send one of them, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
 `PlanePanel` also treats a rejected sleep command as a failure.
+Each failure leaves a trace record, `hw/panel_failed`, whose `step` is what the controller was to do (`PlanePanel::Step`): 0 start, 1 accept rows into a plane, 2 make the refresh that shows a picture, 3 make the gray pass, 4 switch the drive voltages off, 5 sleep.
 A panel that has failed has stopped its controller (`PlaneController::Stop()`): the driver pulses the controller's reset line, which reaches a controller that accepts no command, and ends the refresh.
 Otherwise the drive voltages would stay on for as long as the device has power, because nothing else switches them off.
 The X3's controller disables every function on a reset and releases its outputs, as its datasheet states.

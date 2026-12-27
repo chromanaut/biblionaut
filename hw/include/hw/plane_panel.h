@@ -59,7 +59,8 @@ namespace bn::hw {
 // writes strips until the time it is given.
 //
 // If the controller rejects an operation, or stays busy for longer than
-// kGiveUpUs, the panel has failed (Failed()). It then stops the controller
+// kGiveUpUs, the panel has failed (Failed()), and the trace records what the
+// controller was to do (hw/panel_failed). The panel then stops the controller
 // (PlaneController::Stop()), so that the drive voltages do not stay on, and
 // does nothing more until Start(), which begins as after Sleep(): the panel
 // may show part of a picture, and the first picture is shown by a half or
@@ -147,6 +148,17 @@ class PlanePanel final : public core::Display {
     kPrepare = 3,  // Black and white, into the new-image plane only.
   };
 
+  // What the controller was to do when the panel failed. The trace records
+  // the number (hw/trace_ids.h, panel_failed), so never renumber one.
+  enum class Step : std::uint8_t {
+    kStart = 0,     // Start.
+    kWrite = 1,     // Accept rows of a picture into a plane.
+    kRefresh = 2,   // Make the refresh that shows a picture.
+    kGrayPass = 3,  // Make the gray pass.
+    kPowerOff = 4,  // Switch the drive voltages off.
+    kSleep = 5,     // Enter its lowest-power state.
+  };
+
   // What one of the controller's memories holds: not known, the marks of a
   // gray pass, blank (white), or a picture in black and white, identified by
   // the number that the panel gave the picture when it received it.
@@ -208,11 +220,13 @@ class PlanePanel final : public core::Display {
   void AtRest(std::uint64_t now) noexcept;
   // Releases the picture: the panel has finished with it.
   void Done() noexcept;
-  // Polls the controller. Returns true when it is free, and false while it
-  // is busy. If it has been busy too long, the panel fails, and this returns
-  // false.
-  bool ControllerFree(std::uint64_t now) noexcept;
-  void Fail() noexcept;
+  // Polls the controller, which is doing `step`. Returns true when it is
+  // free, and false while it is busy. If it has been busy too long, the panel
+  // fails, and this returns false.
+  bool ControllerFree(std::uint64_t now, Step step) noexcept;
+  // Stops the controller, which did not do `step`, and records the failure in
+  // the trace.
+  void Fail(Step step) noexcept;
   // Records that the planes have changed, so that the check reads them back
   // at the next rest.
   void Changed() noexcept;

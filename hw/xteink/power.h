@@ -16,6 +16,14 @@ core::Power& X4Power() noexcept;
 // The X3's port reads its battery gauge only (hw/x3/power.cpp).
 core::Power& X3Power() noexcept;
 
+// Releases the pin that keeps an X4's battery connected. Switching off pulls
+// that pin low and holds it there, and the hold outlasts the restart that
+// follows if USB power keeps the chip running. The device would then lose its
+// power as soon as the USB cable was unplugged. Released, the pin is as it is
+// at any other start. Does nothing where no hold is left. Call it on an X4
+// only, at every start (BringUpBoard()).
+void X4ReleaseHoldPin() noexcept;
+
 // On an X4 that started from power-off on its battery, which only its Power
 // button does: unless the button is still down core::kHoldUs after the
 // firmware started, switches the device off again, so that a bump of the

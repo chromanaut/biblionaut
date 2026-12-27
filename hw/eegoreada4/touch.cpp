@@ -100,7 +100,7 @@ bool EegoreadTouch::Read(std::uint8_t reg, std::span<std::uint8_t> data) noexcep
 }
 
 bool EegoreadTouch::Start() noexcept {
-  auto bus = EegoreadA4Bus();
+  auto bus = kEegoreadA4Board.Bus();
   i2c_device_config_t config{};
   config.device_address = kEegoreadTouchAddress;
   config.scl_speed_hz = 100'000;  // Keep the lab bus speed for this part only.

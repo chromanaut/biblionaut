@@ -13,6 +13,7 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "core/memory_probe.h"
+#include "core/power.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -507,9 +508,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
   // Whether to label the physical buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
-  void OfferSleep(bool offer, bool wakeOnPress) noexcept {
-    menu_.OfferSleep(offer);
-    desk_.wakeOnPress = wakeOnPress;
+  void SetPowerControls(core::PowerControls controls) noexcept {
+    menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
+    desk_.wake = controls.wake;
   }
   bool TakeSleepRequest() noexcept override { return menu_.TakeSleepRequest(); }
   bool ButtonRow() const noexcept { return menu_.ButtonRow(); }

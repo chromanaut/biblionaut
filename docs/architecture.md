@@ -51,6 +51,18 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
   The drivers of parts that more than one board has are in `hw/parts`, and a firmware includes a driver only if its board reads the part: the BQ27220 battery gauge, the GT911 touch controller, the TCA9555 expander, the TPS65185 that makes the panel's voltages on the T5 and the Metalio E-Ink 4 Plus, the SSD1677 panel controller of the X4 and the Metalio E-Ink 4, and the touch controllers of the two Metalio boards, which report alike (`hw/parts/point_touch.h`).
   The X4, the Eegoread A4 and the Metalio E-Ink 4, which sleep by switching off, share the wait that keeps the chip awake instead while USB power is present (`hw/esp32/usb_wait.h`).
 
+Each hardware port selects a description from `hw/device_traits.h`.
+The desktop profiles reuse the same panel kind, button layout, power controls and refresh settings.
+The reader gets the settings it uses through its services and the interfaces in `core`.
+It gets a light or a motor only when the hardware port provides one.
+The [responsiveness workload](x4-responsiveness.md) gets a profile name for its report and the experiments the port supports.
+
+On boards that keep their I2C bus, `I2cBoard` (`hw/esp32/i2c_board.h`) caches the result of the first probe, including failure.
+Each probe checks the parts on that board and sets up the pins in the order the hardware requires.
+Drivers can use the bus only after the probe succeeds.
+If it fails, the drivers leave the other pins alone and the port disables refresh trials.
+The Xteink firmware releases the probe pins because the X4 uses them to read its battery and USB supply.
+
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 

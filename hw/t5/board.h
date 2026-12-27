@@ -1,9 +1,9 @@
 #pragma once
 
-#include <driver/i2c_master.h>
-
 #include <array>
 #include <cstdint>
+
+#include "esp32/i2c_board.h"
 
 // LilyGo's T5 S3 Pro Lite (board H752-01): the parts of the board that the
 // rest of the T5's code shares. Its pins and parts follow LilyGo's
@@ -35,10 +35,7 @@ namespace bn::hw {
 // high (t5/expander_start.h). From then on, a crash while any of the panel's
 // outputs is high lowers them before the firmware restarts. Call it first
 // from one task, before other tasks can call it.
-bool IsT5() noexcept;
-
-// The I2C bus, once IsT5() has detected a T5; null if it has not.
-i2c_master_bus_handle_t T5Bus() noexcept;
+extern const I2cBoard kT5Board;
 
 // The addresses at which the touch controller may answer, in the order in
 // which the input and the startup report try them (parts/gt911.h).

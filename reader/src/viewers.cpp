@@ -97,7 +97,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   shell->Device().UseLight(device.light);
   shell->Device().UseHaptics(device.haptics);
   viewer->ObserveMemory(device.memory);
-  viewer->OfferSleep(device.power.WakeOnlyKey(), device.power.WakeOnPress());
+  viewer->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));
   // An alignment asked for wins over the one the settings keep.

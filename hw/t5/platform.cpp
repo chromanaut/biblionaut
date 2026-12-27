@@ -2,6 +2,7 @@
 
 #include "core/display.h"
 #include "core/power.h"
+#include "device_traits.h"
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
@@ -71,13 +72,11 @@ core::Light* SystemLight() noexcept { return T5Light(); }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-bool HasButtonRow() noexcept { return false; }
-
-const char* PortName() noexcept { return IsT5() ? "t5" : "not a t5"; }
+const DeviceTraits& SystemTraits() noexcept { return kT5Board.Found() ? kT5Traits : kUnknownTraits; }
 
 void BringUpBoard() noexcept {
   SayT5Board();
-  if (IsT5()) {
+  if (kT5Board.Found()) {
     // The build's percent, converted to thousandths.
     (void)StartT5Light(static_cast<std::uint16_t>(BN_T5_LIGHT * 10));
   }

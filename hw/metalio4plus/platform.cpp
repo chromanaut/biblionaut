@@ -2,6 +2,7 @@
 
 #include "core/display.h"
 #include "core/power.h"
+#include "device_traits.h"
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
@@ -70,9 +71,9 @@ core::Power& SystemPower() noexcept { return Metalio4PlusPower(); }
 
 core::Light* SystemLight() noexcept { return Metalio4PlusLight(); }
 
-bool HasButtonRow() noexcept { return false; }
-
-const char* PortName() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }
+const DeviceTraits& SystemTraits() noexcept {
+  return kMetalio4PlusBoard.Found() ? kMetalio4PlusTraits : kUnknownTraits;
+}
 
 // The power port starts first, so that the report finds the charger set up
 // and the USB socket following USB power (metalio4plus/power.cpp). The front

@@ -33,7 +33,10 @@ Old plans without a device identify X4 captures.
 | A4 | `--board eegoreada4` | `--device a4` | 5 |
 | A4 Lite | `--board eegoreada4` | `--device a4lite` | 3 |
 
+The hardware port supplies the profile name and the experiments it accepts (`hw::SystemRefreshTrials()`).
 The A4 firmware selects its profile by the detected front light.
+The workload uses the panel dimensions to choose the number of turns for the fixture.
+With the default Noto fonts, chapter two fills six pages at 960 by 540 and 768 by 552, and seven on the other panels in the suite.
 The Metalio menu includes Vibration.
 The workload injects logical buttons even on a touch device.
 It measures the reader after input generation, excluding physical touch sampling.

@@ -67,7 +67,7 @@ On other pins:
 
 ## Detecting the board
 
-Before the firmware drives anything, it checks that it is running in an E-Ink 4 (`IsMetalio4()`, `hw/metalio4/board.h`).
+Before the firmware drives anything, it checks that it is running in an E-Ink 4 (`kMetalio4Board.Found()`, `hw/metalio4/board.h`).
 It looks twice, 2 ms apart, for the expander and the clock on GPIO 41 and 42: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
 A PaperS3 has its I2C bus on the same two pins and a clock at the same address, but no expander, and there GPIO46 switches on the panel's high voltages.
 

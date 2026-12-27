@@ -336,7 +336,10 @@ TEST_F(EegoreadA4Display, StillStopsAControllerThatNeverFinishesWithinTheWatchdo
 
 }  // namespace
 
-bool IsEegoreadA4() noexcept { return true; }
+const I2cBoard kEegoreadA4Board{[]() noexcept {
+  static std::byte bus{};
+  return reinterpret_cast<i2c_master_bus_handle_t>(&bus);
+}};
 core::StartCause WhyStarted() noexcept { return startCause; }
 
 }  // namespace bn::hw

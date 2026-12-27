@@ -147,7 +147,7 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     if (device_ != nullptr) {
       return true;
     }
-    i2c_master_bus_handle_t bus = Metalio4PlusBus();
+    i2c_master_bus_handle_t bus = kMetalio4PlusBoard.Bus();
     if (bus == nullptr || !AddI2cPart(bus, Tps65185::kAddress, device_)) {
       device_ = nullptr;
       esp_rom_printf("Metalio 4 Plus: panel power failed: adding the TPS65185 to the bus\n");
@@ -296,7 +296,7 @@ bool VolumeKeyPressed() noexcept {
 }  // namespace
 
 void MeasureMetalio4PlusVcom() noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return;
   }
   esp_rom_printf(
@@ -369,9 +369,10 @@ void HoldMetalio4PlusPanelLow() noexcept {
 S3PanelController& Metalio4PlusPanel() noexcept {
   // The panel lies in the board a quarter-turn clockwise, as in the T5 and
   // the PaperS3 (docs/metalio4plus.md).
-  static S3PanelController instance(
-      Supply(), kPins, kE0470a14af,
-      {.found = &IsMetalio4Plus, .turn = core::PanelTurn::kClockwise, .taskName = "bn_metalio_panel"});
+  static S3PanelController instance(Supply(), kPins, kE0470a14af,
+                                    {.found = []() noexcept { return kMetalio4PlusBoard.Found(); },
+                                     .turn = core::PanelTurn::kClockwise,
+                                     .taskName = "bn_metalio_panel"});
   return instance;
 }
 

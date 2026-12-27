@@ -13,6 +13,7 @@
 #include "core/trace.h"
 #include "desktop/device_profile.h"
 #include "desktop/panel_ghosts.h"
+#include "device_traits.h"
 #include "hw/level_controller.h"
 #include "hw/plane_controller.h"
 
@@ -156,7 +157,7 @@ class SimDisplay final : public hw::PlaneController {
   // Applies what a refresh also leaves in the planes, on a panel that copies.
   void KeepAfterRefresh() noexcept;
   // Whether the panel is of planes, or of levels.
-  bool OfPlanes() const noexcept { return device_.kind == PanelKind::kPlanes; }
+  bool OfPlanes() const noexcept { return device_.traits.kind == PanelKind::kPlanes; }
   void Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRefresh after, Refresh refresh);
   // The memory currently in the role of `plane`.
   std::vector<std::uint8_t>& Memory(hw::DisplayPlane plane) noexcept;

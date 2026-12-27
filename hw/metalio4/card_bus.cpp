@@ -16,7 +16,7 @@
 // it is on the ESP32-S2. On the S3 it is an output too.
 //
 // The chip pulls D0 up, which the card drives only while it is selected.
-// IsMetalio4() has switched the card's power on.
+// kMetalio4Board.Found() has switched the card's power on.
 
 namespace bn::hw {
 
@@ -31,7 +31,7 @@ constinit OwnCardBus cardBus{
 
 bool StartCardBus(CardBus& bus) noexcept {
   // On another board these pins serve other purposes.
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     return false;
   }
   const bool first = !cardBus.Ready();

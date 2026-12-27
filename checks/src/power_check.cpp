@@ -554,9 +554,7 @@ void PowerCheck::SwitchOff() noexcept {
   // Still running. Sleep instead, as the application does at a low voltage.
   // If we reached the time limit with the panel still busy, give it more
   // time to finish before sleeping, and try switching off again in a minute.
-  // A board with a wake-only key sleeps by switching off on battery.
-  // On USB its Sleep() would restart the check each time it stopped.
-  const bool canSleep = power_.CanSleep() && (!power_.WakeOnlyKey() || power_.ConfirmOnBattery());
+  const bool canSleep = power_.CanSleepAfterFailedShutdown();
   if (canSleep && viewer_.CurrentState() == reader::PatternViewer::State::kReady) {
     closingSinceUs_ = clock_.NowUs();
     return;

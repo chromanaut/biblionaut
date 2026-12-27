@@ -20,7 +20,7 @@ constinit OwnCardBus cardBus{
 
 bool StartCardBus(CardBus& bus) noexcept {
   // On another board these pins serve other purposes.
-  return IsPaperS3() && cardBus.Start(bus);
+  return kPaperS3Board.Found() && cardBus.Start(bus);
 }
 
 }  // namespace bn::hw

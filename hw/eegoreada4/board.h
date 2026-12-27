@@ -1,9 +1,10 @@
 #pragma once
 
 #include <driver/gpio.h>
-#include <driver/i2c_master.h>
 
 #include <cstdint>
+
+#include "esp32/i2c_board.h"
 
 // Eegoread's A4 and A4 Lite: the parts of the board that the rest of their
 // code shares. The two are one board, which the A4 has with a front light. The
@@ -48,10 +49,7 @@ inline constexpr gpio_num_t kEegoreadA4Power = GPIO_NUM_8;
 // left on the two pins as it slept, since a hold outlasts a restart. It leaves
 // the panel's pins alone. Call it first from one task, before other tasks can
 // call it.
-bool IsEegoreadA4() noexcept;
-
-// The I2C bus, once IsEegoreadA4() has detected an A4; null if it has not.
-i2c_master_bus_handle_t EegoreadA4Bus() noexcept;
+extern const I2cBoard kEegoreadA4Board;
 
 // Makes the keys' pins and the charger's pin inputs, the keys' with the chip's
 // pulls toward the level of a key that is up. Only on an A4; calling it again

@@ -2,6 +2,7 @@
 
 #include <esp_rom_sys.h>
 
+#include "device_traits.h"
 #include "esp32/flash_mapping.h"
 #include "xteink/board.h"
 #include "xteink/power.h"
@@ -18,9 +19,7 @@ core::Light* SystemLight() noexcept { return nullptr; }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-bool HasButtonRow() noexcept { return true; }
-
-const char* PortName() noexcept { return BoardName(FindBoard()); }
+const DeviceTraits& SystemTraits() noexcept { return FindBoard() == Board::kX3 ? kX3Traits : kX4Traits; }
 
 void BringUpBoard() noexcept {
   InstallFlashMappingPool();

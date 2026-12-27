@@ -15,7 +15,7 @@ namespace bn::hw {
 
 bool T5PanelPower::AddChip() noexcept {
   report_ = {};
-  i2c_master_bus_handle_t bus = T5Bus();
+  i2c_master_bus_handle_t bus = kT5Board.Bus();
   if (bus == nullptr) {
     report_.failed = "not a T5";
     return false;

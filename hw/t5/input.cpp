@@ -54,7 +54,8 @@ class T5Input final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!IsT5()) {
+    const auto bus = kT5Board.Bus();
+    if (bus == nullptr) {
       return false;  // On another board, GPIO0 and the expander serve other purposes.
     }
     gpio_config_t boot = {};
@@ -63,16 +64,15 @@ class T5Input final : public PolledInput {
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);
 
-    FindTouch();
+    FindTouch(bus);
     return StartReading("buttons");
   }
 
  private:
   // Finds the touch panel and reads its largest x and y. Without a touch
   // panel, the timer reads only the buttons.
-  void FindTouch() noexcept {
-    i2c_master_bus_handle_t bus = T5Bus();
-    if (touch_.Found() || bus == nullptr || !touch_.Find(bus, kT5TouchAddresses)) {
+  void FindTouch(i2c_master_bus_handle_t bus) noexcept {
+    if (touch_.Found() || !touch_.Find(bus, kT5TouchAddresses)) {
       return;
     }
     touchFrame_ = {.xMax = touch_.XMax(),

@@ -119,8 +119,6 @@ constexpr std::int64_t kTouchStartMs = 2500;
 constexpr std::int64_t kTouchStopMs = 300;
 constexpr TickType_t kTouchLookTicks = pdMS_TO_TICKS(10);
 
-std::atomic<bool> looked{false};
-bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
 // The address at which an expander answered.
 std::uint8_t expanderAddress = 0;
@@ -299,14 +297,14 @@ void SelectUsbSerialJtag() noexcept {
   gpio_set_level(kPinUsbSwitch, 1);
 }
 
-void Look() noexcept {
+i2c_master_bus_handle_t Look() noexcept {
   // The maker's firmware holds these pins while it sleeps, and a hold
   // outlasts a restart of the processor.
   gpio_hold_dis(kPinData);
   gpio_hold_dis(kPinClock);
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
-    return;
+    return nullptr;
   }
   bool metalio = LooksLikeMetalio4Plus();
   esp_rom_delay_us(2000);
@@ -315,12 +313,12 @@ void Look() noexcept {
     // Not an E-Ink 4 Plus: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
-    return;
+    return nullptr;
   }
   HoldPanelOff();
   SetCrashAction(&LowerPanelLinesInCrash);
   SelectUsbSerialJtag();
-  found = true;
+  return bus;
 }
 
 // A line of the expander's port 0, as the TPS65185 sees it.
@@ -449,18 +447,10 @@ void SayBoot() noexcept {
 
 }  // namespace
 
-bool IsMetalio4Plus() noexcept {
-  if (!looked.load(std::memory_order_acquire)) {
-    Look();
-    looked.store(true, std::memory_order_release);
-  }
-  return found;
-}
-
-i2c_master_bus_handle_t Metalio4PlusBus() noexcept { return IsMetalio4Plus() ? bus : nullptr; }
+const I2cBoard kMetalio4PlusBoard{I2cBoard::DetectOnce<Look>};
 
 bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
   if ((lines & kTpsLines) != 0) {
@@ -474,7 +464,7 @@ bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
 }
 
 bool SetMetalio4PlusMotor(bool on) noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
   // The park sets `parked` before it takes the lock to drive the motor's
@@ -488,12 +478,14 @@ bool SetMetalio4PlusMotor(bool on) noexcept {
 
 void PulseMetalio4PlusOff() noexcept { expander.Pulse(1, kSwitchOffPulse, kSwitchOffPulses, kSwitchOffPulseMs); }
 
-bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept { return IsMetalio4Plus() && expander.Inputs(1, inputs); }
+bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {
+  return kMetalio4PlusBoard.Found() && expander.Inputs(1, inputs);
+}
 
 ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   // The sleep parks the board again after each wake that is not for the
   // power button: only the first park finds the board as it was.
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return parkedBoard;
   }
   if (parked.load(std::memory_order_acquire)) {
@@ -544,7 +536,7 @@ bool UnparkMetalio4PlusAfterSleep() noexcept {
 
 LightSleepTry LightSleepUntilExpanderChanges() noexcept {
   LightSleepTry tried;
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return tried;
   }
   gpio_config_t config = {};
@@ -586,7 +578,7 @@ LightSleepTry LightSleepUntilExpanderChanges() noexcept {
 }
 
 void ConnectMetalio4PlusUsb(bool connect) noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return;
   }
   if (connect) {
@@ -599,7 +591,7 @@ void ConnectMetalio4PlusUsb(bool connect) noexcept {
 }
 
 void SayMetalio4PlusBoard() noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     esp_rom_printf("Metalio 4 Plus: this is not an E-Ink 4 Plus (no TCA9555 and PCF8563 on GPIO 0 and 1)\n");
     return;
   }
@@ -613,6 +605,6 @@ void SayMetalio4PlusBoard() noexcept {
   SayPsram(kBoard);
 }
 
-const char* DeviceFound() noexcept { return IsMetalio4Plus() ? "metalio4plus" : "not a metalio4plus"; }
+const char* PortName() noexcept { return kMetalio4PlusBoard.Found() ? "metalio4plus" : "not a metalio4plus"; }
 
 }  // namespace bn::hw

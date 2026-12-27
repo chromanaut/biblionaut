@@ -53,7 +53,7 @@ bool Ready() noexcept {
     return ready;
   }
   attempted = true;
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     return false;
   }
   // The controller answers on the wire that carries data to it, so the bus

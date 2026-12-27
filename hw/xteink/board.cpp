@@ -114,6 +114,6 @@ i2c_master_bus_handle_t X3Bus() noexcept {
   return bus;
 }
 
-const char* DeviceFound() noexcept { return BoardName(FindBoard()); }
+const char* PortName() noexcept { return BoardName(FindBoard()); }
 
 }  // namespace bn::hw

@@ -94,17 +94,18 @@ constexpr GhostStrengths kX3Ghosts{.first = kUsualGhosts.first,
                                    .fade = kGhostWhole * 2 / 18,
                                    .grayAfterBlack = kUsualGhosts.grayAfterBlack};
 
-constexpr DeviceProfile Eegoread(const char* name, PanelTimes times, GhostStrengths ghosts) noexcept {
-  return {.name = name,
+constexpr DeviceProfile Eegoread(bool light, PanelTimes times, GhostStrengths ghosts) noexcept {
+  return {.name = light ? "a4" : "a4lite",
           .panel = {.width = 768, .height = 552, .cornerRadius = 64},
           .turn = ReadingTurn::kClockwise,
           .levels = 4,
+          .traits = light ? kA4Traits : kA4LiteTraits,
           .planes = hw::PlaneKeeping::kCopying,
           .times = times,
           .ghosts = ghosts,
           .buttons = kA4Buttons,
           .touch = true,
-          .light = std::string_view(name) == "a4",
+          .light = light,
           // The S3 has 512 mapping pages. PSRAM takes 128 and the reader
           // maps 11 pages of instructions and 3 of constants.
           .fontPages = 370,
@@ -119,6 +120,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
+     .traits = kX4Traits,
      // A fast refresh swaps the planes, and switching off puts them back:
      // found by reading an X4's planes back.
      .planes = hw::PlaneKeeping::kSwapping,
@@ -132,7 +134,6 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .powerOffUs = 139'000},
      .ghosts = kUsualGhosts,
      .buttons = kX4Buttons,
-     .buttonRow = true,
      // The processor's 128 pages, minus those that the firmware's own code
      // and constants occupy. An X4 with a 280 KB firmware had 123 free.
      .fontPages = 120,
@@ -147,6 +148,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
+     .traits = kX3Traits,
      // Every refresh copies the new image into the old-image plane, and
      // switching off changes nothing: determined from what an X3 drew.
      .planes = hw::PlaneKeeping::kCopying,
@@ -164,7 +166,6 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .powerOffUs = 51'000},
      .ghosts = kX3Ghosts,
      .buttons = kX3Buttons,
-     .buttonRow = true,
      // The same chip, and the same firmware, as the X4.
      .fontPages = 120,
      .heapPsramBytes = 0},
@@ -176,7 +177,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .levels = 4,
      // The firmware acts as the panel's controller, and keeps the picture
      // shown and the next one in four levels (hw/t5/panel_controller.h).
-     .kind = PanelKind::kLevels,
+     .traits = kT5Traits,
      // How long the caller waits, calculated: one capture of the book viewer
      // on a T5 measured each refresh until the voltages were down (a fast
      // refresh took 477 to 504 ms, a half refresh 743 to 751, a full refresh
@@ -208,7 +209,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
     // Their grays over black are from a photograph of patches drawn over a black
     // and a white page: each figure is the mean of the dark and the light gray's
     // (17% and 9% on the A4, 13% and 8% on the Lite).
-    Eegoread("a4",
+    Eegoread(true,
              {.fullRefreshUs = 1'603'000,
               .halfRefreshUs = 883'000,
               .fastRefreshUs = 318'000,
@@ -216,7 +217,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
               .powerOffUs = 51'000,
               .powerOnUs = 43'000},
              WithGrayAfterBlack(1300)),
-    Eegoread("a4lite",
+    Eegoread(false,
              {.fullRefreshUs = 1'478'000,
               .halfRefreshUs = 814'000,
               .fastRefreshUs = 293'000,
@@ -232,6 +233,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
+     .traits = kMetalio4Traits,
      // A fast refresh swaps the planes, and switching off puts them back, as
      // on the X4: found by reading an E-Ink 4's planes back.
      .planes = hw::PlaneKeeping::kSwapping,

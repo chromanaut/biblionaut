@@ -6,7 +6,7 @@
 #include "eegoreada4/board.h"
 
 // The card of the Eegoread A4 and A4 Lite has its own SPI bus (MOSI 38, SCK
-// 39, MISO 40, select 47). IsEegoreadA4() has switched the card's power on.
+// 39, MISO 40, select 47). kEegoreadA4Board.Found() has switched the card's power on.
 
 namespace bn::hw {
 
@@ -19,7 +19,7 @@ constinit OwnCardBus cardBus{
 
 bool StartCardBus(CardBus& bus) noexcept {
   // On another board these pins serve other purposes.
-  return IsEegoreadA4() && cardBus.Start(bus);
+  return kEegoreadA4Board.Found() && cardBus.Start(bus);
 }
 
 }  // namespace bn::hw

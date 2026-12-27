@@ -16,6 +16,10 @@ Three of these are easy to confuse:
   The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off (below, [The Eegoread A4 and A4 Lite](eegoreada4.md#power) and [The Metalio E-Ink 4](metalio4.md#power)), and the Metalio E-Ink 4 Plus sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 - **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5, PaperS3, Eegoread A4 and Metalio E-Ink 4.
 
+The power port describes its controls through `Power::Controls()`.
+If only the power controller can read the key, the book menu offers Sleep.
+The sleep screen separately tells the reader whether to press or hold the key to wake the device.
+
 ## The battery, and switching off
 
 On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
@@ -319,7 +323,8 @@ You build a T5's power check the same way, with `--board t5` before the other ar
 Use `--board papers3` for the [PaperS3](papers3.md#power).
 All three accept only `awake`.
 The check leaves the panel and its power circuits off unless the build enables the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`).
-If the T5 or PaperS3 stays on after a shutdown request, the check tries sleep only if the port confirms battery power again.
+If the board stays on after a shutdown request, the check asks the power port whether it can safely fall back to sleep (`CanSleepAfterFailedShutdown()`).
+The T5 and PaperS3 ports require a fresh reading that confirms battery power.
 This keeps USB power from restarting the check each time it stops.
 
 To find out what the refreshes cost, build the check with page turns: `-DBN_POWER_CHECK_TURN_S=10` has it alternate 15 minutes in which it turns no page with 15 minutes in which it turns the test pattern's page every 10 seconds, for as long as it runs.

@@ -47,18 +47,18 @@ class PaperS3Input final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!IsPaperS3()) {
+    const auto bus = kPaperS3Board.Bus();
+    if (bus == nullptr) {
       return false;  // On another board, the I2C pins serve other purposes.
     }
-    FindTouch();
+    FindTouch(bus);
     return StartReading("touch");
   }
 
  private:
   // Finds the touch panel and reads its largest x and y.
-  void FindTouch() noexcept {
-    i2c_master_bus_handle_t bus = PaperS3Bus();
-    if (touch_.Found() || bus == nullptr) {
+  void FindTouch(i2c_master_bus_handle_t bus) noexcept {
+    if (touch_.Found()) {
       return;
     }
     if (!touch_.Find(bus, kPaperS3TouchAddresses)) {

@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "core/clock.h"
+#include "core/power.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "reader/cover_search.h"
@@ -40,8 +41,8 @@ class SleepDrawer final {
   // The cover and the band show the whole line. The plain page already
   // has "Asleep" as its title, so it uses just the instruction.
   static constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
-  static constexpr std::string_view AsleepLine(bool wakeOnPress) noexcept {
-    return wakeOnPress ? "Asleep. Press the power button to wake." : kAsleepLine;
+  static constexpr std::string_view AsleepLine(core::WakeGesture wake) noexcept {
+    return wake == core::WakeGesture::kPress ? "Asleep. Press the power button to wake." : kAsleepLine;
   }
   // How many of the bundle's picture records a step reads as it looks for the
   // cover.
@@ -56,7 +57,7 @@ class SleepDrawer final {
     std::optional<std::size_t> chapter;
     PagePictures& pictures;
     std::uint16_t margin = 0;
-    bool wakeOnPress = false;
+    core::WakeGesture wake = core::WakeGesture::kHold;
   };
 
   // What a step came to.
@@ -83,7 +84,7 @@ class SleepDrawer final {
   // Draws the plain page.
   void DrawPlain(const Page& page) noexcept;
   // Draws the band over the page that the list holds.
-  void DrawBand(std::uint16_t margin, bool wakeOnPress = false) noexcept;
+  void DrawBand(std::uint16_t margin, core::WakeGesture wake = core::WakeGesture::kHold) noexcept;
 
  private:
   // Draws the line, and begins making the cover, picture `number` of the

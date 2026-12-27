@@ -62,7 +62,7 @@ void ViewerSleep::Plain(const SleepDrawer::Page& page) noexcept {
 }
 
 void ViewerSleep::Band(const SleepDrawer::Page& page) noexcept {
-  drawer_.DrawBand(page.margin, page.wakeOnPress);
+  drawer_.DrawBand(page.margin, page.wake);
   Show(SleepScreen::kBand);
 }
 

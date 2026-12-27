@@ -704,12 +704,12 @@ TEST(PowerCheck, NeverKeepsTheProcessorBusyWithNoBusyLines) {
   }
 }
 
-TEST(PowerCheck, FallsBackToSleepWithAWakeOnlyKeyOnlyOnBattery) {
+TEST(PowerCheck, HonorsThePortsBatteryRequirementEvenWithAReadableKey) {
   for (const bool external : {false, true}) {
     PowerFixture fixture;
     fixture.power.external = external;
     fixture.power.canSleep = true;
-    fixture.power.wakeOnlyKey = true;
+    fixture.power.requireBatteryForFallback = true;
     fixture.power.battery.millivolts = 3100;
     fixture.Make();
     fixture.check->Begin();
@@ -719,6 +719,21 @@ TEST(PowerCheck, FallsBackToSleepWithAWakeOnlyKeyOnlyOnBattery) {
     EXPECT_EQ(fixture.power.switchedOff, 1);
     EXPECT_EQ(fixture.power.sleeps, external ? 0 : 1);
   }
+}
+
+TEST(PowerCheck, AllowsSleepOnUsbWhenThePortAllowsItEvenWithAWakeOnlyKey) {
+  PowerFixture fixture;
+  fixture.power.external = true;
+  fixture.power.canSleep = true;
+  fixture.power.controls.key = bn::core::PowerKey::kWakeOnly;
+  fixture.power.battery.millivolts = 3100;
+  fixture.Make();
+  fixture.check->Begin();
+  for (int line = 0; line < PowerCheck::kStopAfterLines; ++line) {
+    fixture.TickAfter(kMinute);
+  }
+  EXPECT_EQ(fixture.power.switchedOff, 1);
+  EXPECT_EQ(fixture.power.sleeps, 1);
 }
 
 TEST(PowerCheck, SleepsIfSwitchingOffReturnsWithOrWithoutAPanel) {

@@ -2,6 +2,7 @@
 
 #include "core/display.h"
 #include "core/power.h"
+#include "device_traits.h"
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
@@ -63,9 +64,7 @@ core::Light* SystemLight() noexcept { return nullptr; }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-bool HasButtonRow() noexcept { return false; }
-
-const char* PortName() noexcept { return IsPaperS3() ? "papers3" : "not a papers3"; }
+const DeviceTraits& SystemTraits() noexcept { return kPaperS3Board.Found() ? kPaperS3Traits : kUnknownTraits; }
 
 void BringUpBoard() noexcept { SayPaperS3Board(); }
 

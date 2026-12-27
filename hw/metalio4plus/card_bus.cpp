@@ -53,7 +53,7 @@ void HoldMetalio4PlusCardLow() noexcept {
 
 bool StartCardBus(CardBus& bus) noexcept {
   // On another board these pins serve other purposes.
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
   const bool first = !cardBus.Ready();

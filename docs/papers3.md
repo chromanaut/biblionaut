@@ -27,7 +27,7 @@ M5Stack's factory firmware switches the board off when it has been idle for a wh
 
 ## Detecting the board and holding the panel's power off
 
-Before the firmware drives anything, it checks that it is running in a PaperS3 (`IsPaperS3()`, `hw/papers3/board.h`).
+Before the firmware drives anything, it checks that it is running in a PaperS3 (`kPaperS3Board.Found()`, `hw/papers3/board.h`).
 It looks twice, 2 ms apart, for the clock and the motion sensor on GPIO 41 and 42: the clock's seconds must be a valid BCD number, and the motion sensor's chip ID must be 0x24.
 On another board those pins may be connected to anything (on a T5, its panel's STH and LE), and the firmware does nothing else with them.
 
@@ -70,6 +70,9 @@ On battery, choose [Sleep](book-menu.md#its-lists) in the book menu or leave the
 The reader checks for USB power before saving the page and putting the panel to sleep.
 On USB power the device stays awake.
 Press the power button once to wake the device.
+The [schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/517/sch_papers3_V1.0.pdf) connects the button to the PMS150G.
+The ESP32 starts after the PMS150G switches on the supply and cannot measure how long the reader held the button.
+[M5Stack](https://docs.m5stack.com/en/core/PaperS3) assigns a single click to power on or reset, a double click to power off and a hold with a computer connected over USB to download mode.
 The reader has no low-battery cutoff for this board.
 
 Both the reader and the [power check](power.md#keeping-a-record-of-the-battery) ask the PMS150G to switch the PaperS3 off on battery.

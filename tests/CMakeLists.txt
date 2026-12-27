@@ -241,6 +241,7 @@ bn_add_unit_test(hw_tests
     unit/hw/flash_mapping_test.cpp
     unit/hw/folder_storage_test.cpp
     unit/hw/frame_clock_test.cpp
+    unit/hw/late_tasks_test.cpp
     unit/hw/level_frames_test.cpp
     unit/hw/level_panel_test.cpp
     unit/hw/light_mix_test.cpp

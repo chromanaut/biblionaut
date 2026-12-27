@@ -57,6 +57,7 @@ bool PlanePanel::Start() noexcept {
   if (!controller_.Start()) {
     started_ = false;
     phase_ = Phase::kFailed;
+    BN_TRACE_INSTANT(kInstantPanelFailed, std::uint32_t{std::to_underlying(Step::kStart)});
     return false;
   }
   started_ = true;
@@ -166,7 +167,7 @@ bool PlanePanel::Busy() const noexcept { return phase_ != Phase::kIdle && phase_
 
 bool PlanePanel::Abandon() noexcept {
   // Stop writing a picture that is being written ahead: the new-image plane,
-  // written in part, holds nothing known (BeginPass()).
+  // if any of it was written, holds nothing known (WritePlane()).
   const bool preparing = phase_ == Phase::kPreparing;
   if (preparing) {
     prepared_ = nullptr;
@@ -183,7 +184,7 @@ bool PlanePanel::Abandon() noexcept {
       report_.givenUp = true;
       if (powered_) {
         if (!controller_.PowerOff()) {
-          Fail();
+          Fail(Step::kPowerOff);
           return true;
         }
         waitSinceUs_ = clock_.NowUs();
@@ -256,7 +257,7 @@ bool PlanePanel::Sleep() noexcept {
     // sleep does not keep them.
     showing_ = nullptr;
     if (!controller_.PowerOff()) {
-      Fail();
+      Fail(Step::kPowerOff);
       return false;
     }
     waitSinceUs_ = clock_.NowUs();
@@ -264,7 +265,7 @@ bool PlanePanel::Sleep() noexcept {
     return false;
   }
   if (!controller_.Sleep()) {
-    Fail();
+    Fail(Step::kSleep);
     return false;
   }
   started_ = false;
@@ -311,7 +312,7 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
         break;
 
       case Phase::kRefreshing: {
-        if (!ControllerFree(now)) {
+        if (!ControllerFree(now, Step::kRefresh)) {
           return;
         }
         report_.refreshUs = now - report_.refreshAtUs;
@@ -345,7 +346,7 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
       }
 
       case Phase::kGrayRefreshing:
-        if (!ControllerFree(now)) {
+        if (!ControllerFree(now, Step::kGrayPass)) {
           return;
         }
         report_.grayPassUs = now - waitSinceUs_;
@@ -372,7 +373,7 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
           return;
         }
         if (!controller_.PowerOff()) {
-          Fail();
+          Fail(Step::kPowerOff);
           return;
         }
         waitSinceUs_ = now;
@@ -380,7 +381,7 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
         break;
 
       case Phase::kPoweringOff:
-        if (!ControllerFree(now)) {
+        if (!ControllerFree(now, Step::kPowerOff)) {
           return;
         }
         PoweredOff();
@@ -407,14 +408,6 @@ void PlanePanel::BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, b
   }
   passSum_ = {0, 0};
   Changed();
-  // A plane that is written in part holds neither what it held nor the
-  // picture.
-  if (toNew) {
-    memory_.at(newIs_) = kUnknown;
-  }
-  if (toOld) {
-    memory_.at(OldIs()) = kUnknown;
-  }
 }
 
 bool PlanePanel::WriteNextStrip() noexcept {
@@ -443,7 +436,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
   if (levels == 2 && !grays) {
     if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, rect.firstRow, rect.rows, pixels)) ||
         (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, rect.firstRow, rect.rows, pixels))) {
-      Fail();
+      Fail(Step::kWrite);
     }
     return pass_.next >= count;
   }
@@ -468,7 +461,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
     const std::span<const std::uint8_t> oldPart = grays ? std::span(oldBits_).first(rows * bitRowBytes) : newPart;
     if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, first, count16, newPart)) ||
         (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, first, count16, oldPart))) {
-      Fail();
+      Fail(Step::kWrite);
       return true;
     }
   }
@@ -477,6 +470,10 @@ bool PlanePanel::WriteNextStrip() noexcept {
 
 bool PlanePanel::WritePlane(DisplayPlane plane, const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
                             std::span<const std::uint8_t> bits) noexcept {
+  // From its first write until the pass ends (EndPass()), a plane holds
+  // neither what it held before nor the picture. A pass that ends before its
+  // first write leaves both planes as they were.
+  memory_.at(plane == DisplayPlane::kNew ? newIs_ : OldIs()) = kUnknown;
   const core::DisplaySize size = controller_.Size();
   if (checking_) {
     const std::size_t rowBytes = size.RowBytes();
@@ -560,7 +557,7 @@ void PlanePanel::EndPass(std::uint64_t now) noexcept {
       marksKnown_ = checking_;
       offAfterRefresh_ = restAfterUs_ == 0 || hurried_;
       if (!controller_.StartGrayRefresh(offAfterRefresh_ ? AfterRefresh::kPowerOff : AfterRefresh::kStayPowered)) {
-        Fail();
+        Fail(Step::kGrayPass);
         return;
       }
       waitSinceUs_ = now;
@@ -584,12 +581,8 @@ void PlanePanel::EndPass(std::uint64_t now) noexcept {
 
 void PlanePanel::LeaveGraysOut(std::uint64_t now) noexcept {
   report_.graysLeftOut = true;
-  // Marks written so far leave the planes holding neither picture.
-  if (pass_.next > 0) {
-    memory_ = {kUnknown, kUnknown};
-  }
   if (!controller_.PowerOff()) {
-    Fail();
+    Fail(Step::kPowerOff);
     return;
   }
   waitSinceUs_ = now;
@@ -603,7 +596,7 @@ void PlanePanel::GiveUpPass(std::uint64_t now) noexcept {
       showing_ = nullptr;
       if (powered_) {
         if (!controller_.PowerOff()) {
-          Fail();
+          Fail(Step::kPowerOff);
           return;
         }
         waitSinceUs_ = now;
@@ -635,7 +628,7 @@ void PlanePanel::StartRefresh(std::uint64_t now) noexcept {
   offAfterRefresh_ = !grayPass && (restAfterUs_ == 0 || hurried_);
   PowerOn();
   if (!controller_.StartRefresh(mode_, offAfterRefresh_ ? AfterRefresh::kPowerOff : AfterRefresh::kStayPowered)) {
-    Fail();
+    Fail(Step::kRefresh);
     return;
   }
   report_.refreshAtUs = now;
@@ -687,7 +680,7 @@ void PlanePanel::AfterShown(std::uint64_t now) noexcept {
     return;
   }
   if (!controller_.PowerOff()) {
-    Fail();
+    Fail(Step::kPowerOff);
     return;
   }
   waitSinceUs_ = now;
@@ -709,16 +702,16 @@ void PlanePanel::Done() noexcept {
   phase_ = Phase::kIdle;
 }
 
-bool PlanePanel::ControllerFree(std::uint64_t now) noexcept {
+bool PlanePanel::ControllerFree(std::uint64_t now, Step step) noexcept {
   if (controller_.Busy()) {
     if (now - waitSinceUs_ > kGiveUpUs) {
-      Fail();
+      Fail(step);
     }
     return false;
   }
   // Busy() can fail while sending the next command of a refresh.
   if (controller_.Failed()) {
-    Fail();
+    Fail(step);
     return false;
   }
   return true;
@@ -809,7 +802,8 @@ std::uint32_t PlanePanel::Sum(std::size_t position, std::uint8_t value) noexcept
   return x;
 }
 
-void PlanePanel::Fail() noexcept {
+void PlanePanel::Fail(Step step) noexcept {
+  BN_TRACE_INSTANT(kInstantPanelFailed, std::uint32_t{std::to_underlying(step)});
   // The controller may be in the middle of a refresh that never ends, or at
   // rest with its drive voltages on. Nothing else would ever switch them
   // off, so the panel stops the controller.

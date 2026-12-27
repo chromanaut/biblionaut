@@ -5,6 +5,7 @@ Its panel, an E0470A14-AF, has no built-in controller: the processor generates e
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
 The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+Nobody has yet tried a crash report on the device ([Crash reports](diagnostics.md#crash-reports)).
 In a build without that option, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
 

@@ -28,6 +28,8 @@ enum class CrashArch : std::uint8_t {
   // Xtensa. Registers: pc, ps, a0-a15, sar, exccause, excvaddr, lbeg, lend,
   // lcount.
   kEsp32S3 = 2,
+  // RISC-V, with the C3's registers.
+  kEsp32S31 = 3,
 };
 
 inline constexpr std::size_t kCrashMaxRegisters = 36;
@@ -47,7 +49,7 @@ struct CrashReport {
   std::uint8_t traceCount;     // Entries of `trace` in use.
 
   std::array<char, 96> reason;   // "Load access fault", "abort() was called at PC 0x42001234".
-  std::array<char, 16> task;     // Name of the task that was running.
+  std::array<char, 16> task;     // Name of the task that was running, whose registers and stack these are.
   std::array<char, 40> version;  // The firmware that crashed, as in its hello.
   std::array<char, 20> buildId;  // Start of the SHA-256 of that firmware's ELF file, as hex.
 

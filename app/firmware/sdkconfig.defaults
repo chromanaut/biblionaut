@@ -90,9 +90,10 @@ CONFIG_FATFS_USE_FASTSEEK=y
 # restarts. ESP-IDF's default is to print a warning and continue, which is
 # no use on a device with nobody watching its console. Five seconds is far
 # longer than any turn of the loop should take (a turn works for about
-# 20 ms), and longer than the longest wait a turn can make, which is two
-# seconds: for a panel that does not answer, or for a card that rejects a
-# write (hw/esp32/card_writes.h).
+# 20 ms), and longer than the longest wait a turn can make, which is three
+# seconds: starting the X4's panel waits up to a second for each of its three
+# steps (hw/parts/ssd1677.cpp). A card that rejects a write takes up to two
+# (hw/esp32/card_writes.h).
 CONFIG_ESP_TASK_WDT_EN=y
 CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_PANIC=y

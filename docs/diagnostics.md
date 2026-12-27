@@ -105,12 +105,20 @@ If a report comes from a build that is not in the archive, `bn-symbolize` leaves
 `bn-symbolize` looks addresses up with the RISC-V tools, so it handles the X4's and the X3's reports only.
 For a report from the T5, `bn-trace` names the ESP32-S3's registers (`pc`, `ps`, `a0` to `a15`, `sar`, `exccause`, `excvaddr`, `lbeg`, `lend` and `lcount`).
 Look up a T5 report's addresses by hand with `xtensa-esp32s3-elf-addr2line -pfiaC -e app/firmware/build-t5/biblionaut.elf ADDRESS`.
+For a report from the Metalio E-Ink 4 Plus, `bn-trace` names the same registers as for the X4, because both chips are RISC-V.
+Its ESP32-S31 runs code from other addresses than the X4's chip, so look them up by hand too, with `riscv32-esp-elf-addr2line -pfiaC -e app/firmware/build-metalio4plus/biblionaut.elf ADDRESS`.
+The ESP32-S31 keeps code and read-only data together in flash, so some of the values that `bn-trace` lists from the stack may point at data.
 
 The watchdog turns a hang into a crash.
 The application is one loop, and each turn of the loop reports to ESP-IDF's task watchdog.
 If no turn reports for five seconds, because something that a turn called has not returned, the firmware stops as it does for any other fatal error.
-The report then shows `watchdog: a watched task did not report in time`, with the registers and the stack of whatever was running, which is the call that did not return.
-On an X4 or an X3, the last four registers of such a report, `mstatus` to `mtval`, are zero.
+The report's reason then names each watched task that was late, as in `watchdog: main, IDLE did not report in time`.
+`main` is the task that the loop runs on, and `IDLE` is the idle task (`IDLE0` and `IDLE1` on a chip with two cores).
+The report's task, registers and stack are those of whatever was running when the time ran out.
+If a call kept the processor busy, that is the call that did not return, and the idle task is usually late too.
+If the loop was waiting for something that never came, the reason names `main` and the task is usually an idle one.
+The registers and the stack then show nothing of the loop, but the trace records show what the loop did last.
+On an X4, an X3 or a Metalio E-Ink 4 Plus, the last four registers of such a report, `mstatus` to `mtval`, are zero.
 They hold the machine's state at a fault, and nothing saves them when the watchdog interrupts the task.
 The T5's chip saves all of its registers in both cases.
 With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.

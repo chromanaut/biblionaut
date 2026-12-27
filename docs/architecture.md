@@ -145,6 +145,7 @@ Every task, and an interrupt handler too, records trace spans into one ring (`co
 Each record names the task that made it by a small number.
 A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and acquires the lock only the first time, to add itself.
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
+On the X4 and the X3, the task that reads the buttons shares the chip's analog converter with the loop, which reads the X4's battery with it, and a FreeRTOS mutex admits one reading at a time (`hw/xteink/adc.h`).
 The input task queues taps and holds of the T5 face button, the Metalio Menu button and the A4 Home sensor.
 The loop handles the [light shortcut](panel-and-buttons.md#front-light-shortcuts) and the menu through the same light port.
 Each port holds a FreeRTOS mutex while driving the light and recording its level.

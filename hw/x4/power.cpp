@@ -144,8 +144,7 @@ class X4PowerPort final : public core::Power {
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     core::BatteryReading result;
-    adc_oneshot_unit_handle_t adc = XteinkAdc();
-    if (!ready_ || adc == nullptr) {
+    if (!ready_) {
       return result;
     }
     reading_.Hold();
@@ -154,15 +153,11 @@ class X4PowerPort final : public core::Power {
     int most = INT_MIN;
     int taken = 0;
     for (int i = 0; i < kReadings; ++i) {
-      // The buttons' timer reads the same converter from its own task, and
-      // the converter rejects a reading while it is in use. So this code
-      // takes its reading while no other task can run: a rejected reading
-      // of the buttons would look like a released button.
+      // The buttons' timer reads the same converter from its own task. The
+      // converter's lock is free between these readings, so the timer waits
+      // for one of them at the most.
       int raw = 0;
-      vTaskSuspendAll();
-      const esp_err_t read = adc_oneshot_read(adc, kBattery, &raw);
-      (void)xTaskResumeAll();
-      if (read != ESP_OK) {
+      if (!XteinkAdcRead(kBattery, raw)) {
         continue;
       }
       int atPin = 0;
@@ -222,8 +217,8 @@ class X4PowerPort final : public core::Power {
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
     // Release the battery, and hold the pin at that level through what
-    // follows. (A hold left on the pin by an earlier switch-off, which a
-    // restart on USB power does not clear, would keep it from moving.)
+    // follows. (X4ReleaseHoldPin() has released a hold that an earlier
+    // switch-off left on the pin. A hold would keep it from moving.)
     gpio_hold_dis(kPinPowerHold);
     gpio_set_direction(kPinPowerHold, GPIO_MODE_OUTPUT);
     gpio_set_level(kPinPowerHold, 0);
@@ -269,6 +264,8 @@ class X4PowerPort final : public core::Power {
 };
 
 }  // namespace
+
+void X4ReleaseHoldPin() noexcept { (void)gpio_hold_dis(kPinPowerHold); }
 
 void X4ConfirmPowerOn() noexcept {
   if (esp_reset_reason() != ESP_RST_POWERON) {

@@ -20,6 +20,8 @@ Three of these are easy to confuse:
 
 On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
 The firmware reads both through one owner of the converter (`hw/xteink/adc.h`).
+ESP-IDF's timer task reads the buttons and the application's task reads the battery, and the converter rejects a reading while it makes another, so a FreeRTOS mutex admits one reading at a time.
+The battery's reading releases the mutex after each of its 64 readings, so the buttons wait for one of them at the most.
 The shared converter gets a second attempt at creation and at setting up each channel if the first fails.
 If a channel fails again, a later start can try it again using the same converter.
 On the X4, retrying the battery channel leaves the USB pin and sleep callbacks in place.
@@ -31,6 +33,8 @@ With the two working against each other, the pin reads high for an instant, thou
 Another pin keeps the battery connected for as long as the pin is high.
 The firmware switches the device off by pulling that pin low and entering the chip's deepest sleep.
 On battery the chip then has no power at all until someone presses the Power button, which starts the firmware from nothing.
+If someone plugs in a USB cable just as the firmware does this, the chip only sleeps, and the hold that keeps the pin low through that sleep outlasts the restart that ends it.
+So at every start the firmware releases the hold (`X4ReleaseHoldPin()`, `hw/xteink/power.h`); with the pin still low, the device would lose its power when the USB cable was unplugged.
 
 The X4 sleeps by switching off: Power held puts it to sleep ([The panel and the buttons](panel-and-buttons.md#sleep)), and once the panel shows the screen for sleep, the port switches the device off, so that it draws nothing until Power starts it again.
 On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile (`hw/esp32/usb_wait.h`).

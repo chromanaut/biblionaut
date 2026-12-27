@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -49,9 +49,14 @@ namespace bn::reader {
 // paragraph in the faces (layout/face_measure.h), and hyphenates it with the
 // built-in table of the application's default language, which the viewer
 // assumes plain text is in, if there is such a table. The viewer justifies
-// every line of a paragraph to the full width except the last. The viewer cuts
-// a paragraph longer than kMostParagraphBytes at that length. Paragraphs are a
+// every line of a paragraph to the full width except the last. Paragraphs are a
 // third of a line apart.
+//
+// The viewer lays out a paragraph up to kMostParagraphBytes of text,
+// kMostStyleChanges asterisks and kMostParagraphLines lines. At the first of
+// those limits it cuts the paragraph, and it goes on with the text after the
+// next empty line. So a file with no empty line needs no more memory than any
+// other.
 //
 // The viewer reads the image through a core::ByteMap, as a device does; an X4
 // or an X3 cannot map the whole of a large image. It holds only the faces it
@@ -91,8 +96,11 @@ namespace bn::reader {
 // long each part of showing it took.
 //
 // Start() allocates the memory for the glyphs of a page, a band, the breaker
-// and the setter: about 51 KB for the X4's panel, most of it the glyphs. The
-// viewer also keeps the paragraph it is laying out: its text and lines.
+// and the setter: about 51 KB for the X4's panel, most of it the glyphs. It
+// also allocates 140 KB for the paragraph it is laying out, enough for the
+// limits above. If the heap cannot supply either, the viewer logs that and
+// shows nothing. Laying out a page allocates nothing except a place in the list
+// of where the pages begin.
 class TextViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kTextPath = "/layout/paragraphs.txt";
@@ -110,8 +118,16 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   // that the viewer places.
   static constexpr std::size_t kBandRows = GlyphPanel::kBandRows;
   static constexpr std::size_t kMostGlyphs = GlyphPanel::kMostGlyphs;
-  // The most bytes of a paragraph that the viewer lays out.
+  // The most bytes of a paragraph that the viewer lays out, counting each line
+  // end inside it as one byte.
   static constexpr std::size_t kMostParagraphBytes = 65536;
+  // The most asterisks in a paragraph. Each one changes the style of the text
+  // after it.
+  static constexpr std::size_t kMostStyleChanges = 512;
+  // The most lines of a paragraph, as laid out. English prose in Noto Serif or
+  // Noto Sans on an X4 reaches kMostParagraphBytes first, even at 38 px, where a
+  // line holds about 22 bytes.
+  static constexpr std::size_t kMostParagraphLines = 3072;
   // Bytes of the file read in a step.
   static constexpr std::size_t kReadBytes = 256;
   // The penalty for a hyphen, the same as the layout check's.
@@ -179,21 +195,63 @@ class TextViewer final : public Screen, private layout::GlyphSink {
     std::uint32_t byte = 0;
   };
 
+  // A list with room for Most items, which Allocate() allocates once.
+  template <typename Item, std::size_t Most>
+  class BoundedList {
+   public:
+    // False if the heap cannot supply the memory.
+    [[nodiscard]] bool Allocate() noexcept {
+      items_.reset(new (std::nothrow) Item[Most]);
+      return items_ != nullptr;
+    }
+    void Clear() noexcept { size_ = 0; }
+    // False if the list is full; it then does not add the item.
+    [[nodiscard]] bool Add(const Item& item) noexcept {
+      if (Full()) {
+        return false;
+      }
+      items_[size_] = item;
+      ++size_;
+      return true;
+    }
+    bool Full() const noexcept { return size_ == Most; }
+    std::span<const Item> Items() const noexcept { return {items_.get(), size_}; }
+
+   private:
+    std::unique_ptr<Item[]> items_;
+    std::size_t size_ = 0;
+  };
+
+  using LineList = BoundedList<layout::TextLine, kMostParagraphLines>;
+
   // One paragraph, read and laid out.
   struct Paragraph {
     std::uint32_t offset = 0;  // Where it begins in the file,
     std::uint32_t next = 0;    // and where to look for the one after it.
     bool found = false;        // False at the end of the text.
-    std::string text;
-    std::vector<std::pair<std::uint32_t, std::uint16_t>> styles;  // From which byte, which style.
-    std::vector<std::uint32_t> breaks;                            // Where the text ends a line.
-    std::vector<layout::TextLine> lines;
+    bool cut = false;          // Whether something of it did not fit in `text` or `styles`.
+    // Its text, with a line feed where the file ends a line of it.
+    BoundedList<char, kMostParagraphBytes> text;
+    // From which byte, which style.
+    BoundedList<std::pair<std::uint32_t, std::uint16_t>, kMostStyleChanges> styles;
+    LineList lines;
+
+    [[nodiscard]] bool Allocate() noexcept { return text.Allocate() && styles.Allocate() && lines.Allocate(); }
+    // Empties it, for the paragraph that begins at `at` in the file.
+    void Begin(std::uint32_t at) noexcept;
+    std::string_view Text() const noexcept { return {text.Items().data(), text.Items().size()}; }
+    // Add a byte of its text, and a change of style at the text's end. Once
+    // one of them has had no room, the paragraph is cut and neither adds
+    // anything more.
+    void AddByte(char byte) noexcept;
+    void ChangeStyle(std::uint16_t style) noexcept;
   };
 
+  // Keeps the lines that the setter emits, until `into` is full.
   class LineKeeper final : public layout::TextLineSink {
    public:
     void OnLine(const layout::TextLine& line) noexcept override;
-    std::vector<layout::TextLine>* into = nullptr;
+    LineList* into = nullptr;
   };
 
   enum class Phase : std::uint8_t {
@@ -226,6 +284,8 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void BeginPage() noexcept;
   // One step of laying out the page. True when the page is laid out.
   bool SetStep() noexcept;
+  // The paragraph has every line that it will have: places them.
+  void LinesKept() noexcept;
   // Places the paragraph's lines from the one the page begins with.
   void BeginPlacing() noexcept;
   bool ReadStep() noexcept;  // True when the paragraph is read, or there is none.
@@ -295,7 +355,6 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   bool readCrWaiting_ = false;
   std::size_t feedAt_ = 0;
   std::size_t feedStyleAt_ = 0;
-  std::size_t feedBreakAt_ = 0;
   std::uint16_t feedStyle_ = 0;
 
   // The page being laid out, and the line of the paragraph to place next.

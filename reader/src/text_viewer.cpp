@@ -15,9 +15,25 @@ constexpr std::uint16_t kItalicStyle = 1;
 
 }  // namespace
 
+void TextViewer::Paragraph::Begin(std::uint32_t at) noexcept {
+  offset = at;
+  next = at;
+  found = false;
+  cut = false;
+  text.Clear();
+  styles.Clear();
+  lines.Clear();
+}
+
+void TextViewer::Paragraph::AddByte(char byte) noexcept { cut = cut || !text.Add(byte); }
+
+void TextViewer::Paragraph::ChangeStyle(std::uint16_t style) noexcept {
+  cut = cut || !styles.Add({static_cast<std::uint32_t>(Text().size()), style});
+}
+
 void TextViewer::LineKeeper::OnLine(const layout::TextLine& line) noexcept {
   if (into != nullptr) {
-    into->push_back(line);
+    static_cast<void>(into->Add(line));
   }
 }
 
@@ -78,7 +94,7 @@ void TextViewer::Start() noexcept {
   }
   nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
   records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
-  if (!nodes_ || !records_) {
+  if (!nodes_ || !records_ || !paragraph_.Allocate()) {
     stream_.SendText("text: the viewer cannot allocate the memory to set the text");
     Fail();
     return;
@@ -366,9 +382,7 @@ bool TextViewer::SetStep() noexcept {
         BeginPlacing();  // The paragraph already laid out: a page that begins inside it.
         return false;
       }
-      paragraph_ = Paragraph{};
-      paragraph_.offset = at_.offset;
-      paragraph_.next = at_.offset;
+      paragraph_.Begin(at_.offset);
       paragraphSet_ = false;
       readStyle_ = kRegular;
       readLineHasText_ = false;
@@ -392,30 +406,27 @@ bool TextViewer::SetStep() noexcept {
       settings.hyphenPenalty = kHyphenPenalty;
       lines_.into = &paragraph_.lines;
       if (!paragraph_.found || setter_->Begin(settings, measure_, lines_) != layout::ParagraphStatus::kOk) {
-        lines_.into = nullptr;
-        paragraphSet_ = true;
-        BeginPlacing();
+        LinesKept();
         return false;
       }
       feedAt_ = 0;
       feedStyleAt_ = 0;
-      feedBreakAt_ = 0;
       feedStyle_ = kRegular;
       making_ = Making::kFeeding;
       return false;
     }
 
     case Making::kFeeding:
-      if (FeedStep()) {
+      if (paragraph_.lines.Full()) {
+        LinesKept();  // The rest of the text has no line to go on.
+      } else if (FeedStep()) {
         making_ = Making::kFinishing;
       }
       return false;
 
     case Making::kFinishing:
       if (setter_->Finish()) {
-        lines_.into = nullptr;
-        paragraphSet_ = true;
-        BeginPlacing();
+        LinesKept();
       }
       return false;
 
@@ -424,8 +435,8 @@ bool TextViewer::SetStep() noexcept {
         atEnd_ = true;
         return true;
       }
-      if (lineAt_ < paragraph_.lines.size()) {
-        const layout::TextLine& line = paragraph_.lines[lineAt_];
+      if (lineAt_ < paragraph_.lines.Items().size()) {
+        const layout::TextLine& line = paragraph_.lines.Items()[lineAt_];
         // A page has at least one line, however tall a line is.
         if (lineCount_ > 0 && top_ + lineHeight_ > panel_.PageHeight() - kMargin) {
           at_.byte = line.begin;  // The next page begins with this line.
@@ -446,14 +457,21 @@ bool TextViewer::SetStep() noexcept {
   return true;
 }
 
+void TextViewer::LinesKept() noexcept {
+  lines_.into = nullptr;
+  paragraphSet_ = true;
+  BeginPlacing();
+}
+
 void TextViewer::BeginPlacing() noexcept {
   // The first line that holds the byte, or that comes after it. The lines
   // are in order, so a binary search finds it.
   const std::uint32_t byte = at_.byte;
-  const auto first =
-      std::partition_point(paragraph_.lines.begin(), paragraph_.lines.end(),
-                           [byte](const layout::TextLine& line) { return line.end <= byte && line.begin < byte; });
-  lineAt_ = static_cast<std::size_t>(first - paragraph_.lines.begin());
+  const std::span<const layout::TextLine> lines = paragraph_.lines.Items();
+  const auto first = std::partition_point(lines.begin(), lines.end(), [byte](const layout::TextLine& line) {
+    return line.end <= byte && line.begin < byte;
+  });
+  lineAt_ = static_cast<std::size_t>(first - lines.begin());
   making_ = Making::kPlacing;
 }
 
@@ -471,9 +489,7 @@ bool TextViewer::ReadStep() noexcept {
     }
     if (readCrWaiting_ && byte != '\n') {
       // A carriage return by itself is a character of the text.
-      if (paragraph_.text.size() < kMostParagraphBytes) {
-        paragraph_.text.push_back('\r');
-      }
+      paragraph_.AddByte('\r');
       readLineHasText_ = true;
     }
     readCrWaiting_ = false;
@@ -491,45 +507,34 @@ bool TextViewer::ReadStep() noexcept {
     }
     paragraph_.found = true;
     if (!readLineHasText_ && readLineBegun_) {
-      // A line end inside the paragraph ends a line of the text.
-      paragraph_.breaks.push_back(static_cast<std::uint32_t>(paragraph_.text.size()));
+      // A line end inside the paragraph ends a line of the text, as the setter
+      // does at a line feed.
+      paragraph_.AddByte('\n');
     }
     readLineHasText_ = true;
     if (byte == '*') {
       readStyle_ = readStyle_ == kRegular ? kItalicStyle : kRegular;
-      paragraph_.styles.emplace_back(static_cast<std::uint32_t>(paragraph_.text.size()), readStyle_);
+      paragraph_.ChangeStyle(readStyle_);
       continue;
     }
-    if (paragraph_.text.size() < kMostParagraphBytes) {
-      paragraph_.text.push_back(byte);
-    }
+    paragraph_.AddByte(byte);
   }
   return false;
 }
 
 bool TextViewer::FeedStep() noexcept {
-  const std::string_view text = paragraph_.text;
-  while (feedStyleAt_ < paragraph_.styles.size() && paragraph_.styles[feedStyleAt_].first <= feedAt_) {
-    feedStyle_ = paragraph_.styles[feedStyleAt_].second;
+  const std::string_view text = paragraph_.Text();
+  const auto styles = paragraph_.styles.Items();
+  while (feedStyleAt_ < styles.size() && styles[feedStyleAt_].first <= feedAt_) {
+    feedStyle_ = styles[feedStyleAt_].second;
     ++feedStyleAt_;
-  }
-  if (feedBreakAt_ < paragraph_.breaks.size() && paragraph_.breaks[feedBreakAt_] <= feedAt_) {
-    if (setter_->EndLine()) {
-      ++feedBreakAt_;
-    }
-    return false;
   }
   if (feedAt_ >= text.size()) {
     return true;
   }
-  // As far as the style next changes, or the text next ends a line.
-  std::size_t end = text.size();
-  if (feedStyleAt_ < paragraph_.styles.size()) {
-    end = std::min<std::size_t>(end, paragraph_.styles[feedStyleAt_].first);
-  }
-  if (feedBreakAt_ < paragraph_.breaks.size()) {
-    end = std::min<std::size_t>(end, paragraph_.breaks[feedBreakAt_]);
-  }
+  // As far as the style next changes.
+  const std::size_t end =
+      feedStyleAt_ < styles.size() ? std::min<std::size_t>(text.size(), styles[feedStyleAt_].first) : text.size();
   feedAt_ += setter_->AddText(text.substr(feedAt_, end - feedAt_), feedStyle_);
   return false;
 }
@@ -550,17 +555,17 @@ void TextViewer::PlaceLine(const layout::TextLine& line, std::int32_t baseline) 
   baseline_ = baseline;
   placer_.Begin(*this, kMargin, spread ? static_cast<std::uint32_t>(available - width) : 0, line.spaces);
   // The line's text, one run of a single style at a time.
-  const std::string_view text = paragraph_.text;
+  const std::string_view text = paragraph_.Text();
+  const auto styles = paragraph_.styles.Items();
   const std::size_t end = std::min<std::size_t>(line.end, text.size());
   std::size_t nextStyle = 0;
   std::uint16_t style = kRegular;
   for (std::size_t at = line.begin; at < end;) {
-    while (nextStyle < paragraph_.styles.size() && paragraph_.styles[nextStyle].first <= at) {
-      style = paragraph_.styles[nextStyle].second;
+    while (nextStyle < styles.size() && styles[nextStyle].first <= at) {
+      style = styles[nextStyle].second;
       ++nextStyle;
     }
-    const std::size_t until =
-        nextStyle < paragraph_.styles.size() ? std::min<std::size_t>(end, paragraph_.styles[nextStyle].first) : end;
+    const std::size_t until = nextStyle < styles.size() ? std::min<std::size_t>(end, styles[nextStyle].first) : end;
     placer_.Add(text.substr(at, until - at), style);
     at = until;
   }

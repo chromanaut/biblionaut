@@ -16,8 +16,9 @@
 //
 // One task at a time uses it: the task that starts a board's input calls
 // Find() before the timer starts, and from then on only the timer's task
-// calls Read(). Other tasks can share the bus, because ESP-IDF's driver
-// acquires the bus for each transfer.
+// calls Read(), and Find() again if the controller has not been found. Other
+// tasks can share the bus, because ESP-IDF's driver acquires the bus for each
+// transfer.
 
 namespace bn::hw {
 

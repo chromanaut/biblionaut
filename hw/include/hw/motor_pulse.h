@@ -18,9 +18,10 @@
 //
 // Before polling begins, Stop() switches off a motor that a restart may
 // have left running. The input's timer then calls Touch() and Tick(),
-// which drive the motor; any task may call On() and SetOn(), which read and
-// write only an atomic. `drive` switches the motor on (true) or off (false)
-// and returns false if the write failed.
+// which drive the motor. Once the timer has stopped for good, as before a
+// sleep, Stop() ends a buzz under way. Any task may call On() and SetOn(),
+// which read and write only an atomic. `drive` switches the motor on (true)
+// or off (false) and returns false if the write failed.
 //
 // Its tests turn the buzz on and off from one thread while another touches
 // and reads, under ThreadSanitizer (docs/checks.md).

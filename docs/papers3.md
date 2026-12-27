@@ -41,6 +41,7 @@ When a finger lands, the input queues a touch event with the place on the page, 
 As the finger slides, it queues move events, and when the finger lifts, a lift event, as the T5's input does ([The buttons and touch](t5.md#the-buttons-and-touch)).
 A finger counts as lifted 30 ms after a report shows no finger on the panel, or when no report has come for 100 ms (`hw/touch_contact.h`).
 The input ignores the glass until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
+If the touch controller does not answer as the input starts, the timer that reads it looks for it up to ten times a second until it does (`hw/look_again.h`).
 Tap the left third to go back a page and anywhere else, including the middle, to go forward.
 Swipe down from the top edge to open the [book menu](book-viewer.md), tap the item you want or Back, and drag [sliders](controls.md) to change their values.
 The [test pattern](panel-and-buttons.md), [drawings](drawing-viewer.md) and [text viewer](text-viewer.md) use the same swipe for their own actions.
@@ -62,6 +63,8 @@ If all samples of either voltage fail, the report marks that reading as unavaila
 - USB power reaches GPIO5 (USB_DET) through a divider, and the port counts it as present above 100 mV on the pin.
   The schematic's divider would put 2.5 V on the pin, but a PaperS3 measured about 290 mV with USB power present and 0 mV without, and M5Stack's pin map counts USB as present above 200 mV.
   A digital read of the pin always returns low, so the port measures its voltage with the converter.
+  The loop asks for USB power at every turn, and the port measures at most four times a second and keeps the last answer in between (`hw::SupplyPoll`, `hw/usb_supply.h`).
+  If the converter fails, that answer stays, so a failure does not let the chip sleep while a computer is connected.
 - The charger, an LGS4056H, pulls GPIO4 low while it charges.
   The port takes the charge to be done once USB power is present, the charger has not charged for 10 s, and the battery reads at least 4,050 mV.
   The charger begins again when the battery has fallen to 4.0 V (its datasheet).
@@ -120,7 +123,7 @@ While the chip sleeps, ESP-IDF switches its pins off, apart from those that the 
 - GPIO41 and GPIO42, the I2C bus.
 - GPIO38, GPIO39 and GPIO47, the card's data-out, clock and select lines.
 
-The loop asks at every turn whether USB power is present, and the port measures USB_DET at most four times a second.
+The port measures USB_DET at most four times a second ([Power](#power)).
 So the device notices a cable within about a quarter of a second, and then stays awake for as long as USB power is present.
 Before the port switches the board off, it measures again.
 

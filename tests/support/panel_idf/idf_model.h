@@ -6,6 +6,8 @@
 #include <span>
 #include <string_view>
 
+#include "stream_fakes.h"
+
 // The part of ESP-IDF that the panels' drivers, the power ports and front
 // lights of the boards that sleep lightly, and the Eegoread A4's input call, for
 // the desktop tests that compile them as the firmware does (panel_tests in
@@ -124,5 +126,8 @@ bool SleepLightly(std::int64_t us, int risingPin = -1);
 // whether it said so during the last SleepLightly().
 bool MarkedAsleep();
 bool WasMarkedAsleep();
+
+// What the drivers have sent on the USB port.
+FakeSink& Serial();
 
 }  // namespace bn::test::idf

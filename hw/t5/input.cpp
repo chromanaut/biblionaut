@@ -1,14 +1,15 @@
 #include "core/input.h"
 
 #include <driver/gpio.h>
-#include <esp_rom_sys.h>
 
 #include <cstdint>
 #include <utility>
 
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
-#include "hw/platform.h"
+#include "esp32/say_line.h"
+#include "hw/look_again.h"
+#include "hw/platform.h"  // IWYU pragma: keep (declares SystemInput(), which this file defines)
 #include "hw/touch_turns.h"
 #include "parts/gt911.h"
 #include "t5/board.h"
@@ -31,7 +32,9 @@
 // a timer reads them all every few milliseconds, as on every board
 // (esp32/polled_input.h): BOOT from its pin, the key over I2C, which takes
 // about a tenth of a millisecond, and then the touch panel's report over
-// I2C. The timer queues what the readings show as events.
+// I2C. The timer queues what the readings show as events. If the touch panel
+// does not answer as the input starts, the timer looks for it until it does
+// (hw/look_again.h).
 //
 // That timer does not wake a chip that sleeps lightly while the application is
 // idle. It then reads everything once each time something else wakes the chip,
@@ -81,8 +84,8 @@ class T5Input final : public PolledInput {
   }
 
  private:
-  // Finds the touch panel and reads its largest x and y. Without a touch
-  // panel, the timer reads only the buttons.
+  // Looks for the touch panel, and reads its largest x and y once it answers.
+  // Until then, the timer reads only the buttons.
   void FindTouch(i2c_master_bus_handle_t bus) noexcept {
     if (touch_.Found() || !touch_.Find(bus, kT5TouchAddresses)) {
       return;
@@ -92,8 +95,8 @@ class T5Input final : public PolledInput {
                    .swap = kTouchSwap,
                    .flipAcross = kTouchFlipAcross,
                    .flipDown = kTouchFlipDown};
-    esp_rom_printf("T5: touch panel at 0x%02X, x up to %u and y up to %u\n", static_cast<unsigned>(touch_.Address()),
-                   static_cast<unsigned>(touchFrame_.xMax), static_cast<unsigned>(touchFrame_.yMax));
+    (void)SayLine("T5: touch panel at 0x%02X, x up to %u and y up to %u", unsigned{touch_.Address()},
+                  unsigned{touchFrame_.xMax}, unsigned{touchFrame_.yMax});
   }
 
   void Read(std::uint64_t now) noexcept override {
@@ -111,11 +114,12 @@ class T5Input final : public PolledInput {
       const TouchReport report = touch_.Read();
       const auto event = contact_.Read(report, touchFrame_, now);
       if (event && event->kind == core::InputEventKind::kTouch) {
-        esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
-                       static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
-                       static_cast<unsigned>(event->across), static_cast<unsigned>(event->down));
+        (void)SayLine("touch: x %u, y %u; on the page %u across and %u down, in thousandths", unsigned{report.x},
+                      unsigned{report.y}, unsigned{event->across}, unsigned{event->down});
       }
       QueueFinger(event);
+    } else if (look_.Due(now)) {
+      FindTouch(kT5Board.Bus());
     }
     SampleButtons(reading, now);
     if (contact_.Following() || !Sampler().Settled() || Sampler().Down() != 0) {
@@ -125,8 +129,10 @@ class T5Input final : public PolledInput {
     }
   }
 
-  // The touch panel, which Start() finds and only the timer's task reads.
+  // The touch panel. Start() looks for it before the timer starts, and from
+  // then on only the timer's task looks for it and reads it.
   Gt911 touch_;
+  LookAgain look_;
   TouchFrame touchFrame_;
   T5Touch contact_{Gate()};
   // Keeps the chip awake while a button or a finger is down.

@@ -20,6 +20,7 @@
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "hw/charge_end.h"
+#include "hw/usb_supply.h"
 #include "papers3/board.h"
 
 // The PaperS3's power, as M5Stack's schematic for the board shows it
@@ -102,10 +103,6 @@ constexpr std::uint16_t kFullMv = 4050;
 // The power check asks whether the charge is done at every turn of the loop,
 // but the port measures only this often.
 constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
-// The loop calls ExternalPower() several times a turn, but the port measures
-// USB_DET only this often, so that a chip that sleeps between turns does not
-// spend much of each turn on it.
-constexpr std::uint64_t kLookAtUsbEveryUs = 250'000;
 
 class PaperS3PowerPort final : public DevicePower {
  public:
@@ -188,14 +185,19 @@ class PaperS3PowerPort final : public DevicePower {
   // The board has no gauge.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
+  // The loop calls this several times a turn, so one measurement serves for a
+  // while (SupplyPoll), and a chip that sleeps between turns does not spend
+  // much of each turn on it. If the converter fails, the answer stays as it
+  // was, so a failure does not let the chip sleep while a computer is
+  // connected.
   [[nodiscard]] bool ExternalPower() noexcept override {
-    const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
-    if (ready_ && (!lookedAtUsb_ || now - lookedAtUsbUs_ >= kLookAtUsbEveryUs)) {
-      lookedAtUsb_ = true;
-      lookedAtUsbUs_ = now;
-      external_ = UsbDetectMillivolts() > kPaperS3UsbPresentMv;
-    }
-    return external_;
+    return ready_ && supply_.Present(esp_timer_get_time(), [this] {
+      const int mv = UsbDetectMillivolts();
+      if (mv < 0) {
+        return Supply::kUnknown;
+      }
+      return mv > kPaperS3UsbPresentMv ? Supply::kUsb : Supply::kBattery;
+    });
   }
 
   // A mean is enough for the status report. To cut power, require every
@@ -336,10 +338,7 @@ class PaperS3PowerPort final : public DevicePower {
   adc_cali_handle_t calibration_ = nullptr;
   bool ready_ = false;
   LightSleepCount sleeps_;
-  // Whether USB power was present when the port last looked, and when that was.
-  bool external_ = false;
-  bool lookedAtUsb_ = false;
-  std::uint64_t lookedAtUsbUs_ = 0;
+  SupplyPoll supply_;
   // Whether the charge is done, and when the port last looked.
   ChargeEnd charge_{kFullMv};
   bool lookedAtCharge_ = false;

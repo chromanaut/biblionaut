@@ -1,7 +1,6 @@
 #include "core/input.h"
 
 #include <driver/gpio.h>
-#include <esp_rom_sys.h>
 
 #include <cstdint>
 #include <utility>
@@ -9,12 +8,15 @@
 #include "core/haptics.h"
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
+#include "esp32/say_line.h"
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
+#include "hw/look_again.h"
 #include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "hw/touch_contact.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/input.h"
 #include "metalio4plus/touch.h"
 #include "parts/point_touch.h"
 
@@ -37,7 +39,8 @@
 //
 // A timer reads the keys and the touch panel every few milliseconds, as on
 // every board (esp32/polled_input.h), and queues what the readings show as
-// events.
+// events. If the touch controller does not answer as the input starts, the
+// timer looks for it until it does (hw/look_again.h).
 //
 // That timer does not wake a chip that sleeps lightly while the application is
 // idle. It then reads everything once each time something else wakes the chip,
@@ -106,24 +109,34 @@ class Metalio4PlusInput final : public PolledInput {
   // the application's task turns it on and off (Buzz).
   MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
+  // StopMetalio4PlusInput(). Once the timer has stopped, the motor belongs to
+  // the task that calls this.
+  void Stop() noexcept {
+    StopReading();
+    buzz_.Stop(SetMetalio4PlusMotor);
+  }
+
  private:
+  // Looks for the touch controller, which has been found once it returns its
+  // chip ID. Logs the first look that misses it, and the one that then finds
+  // it.
   void FindTouch(i2c_master_bus_handle_t bus) noexcept {
-    if (touch_.Started()) {
-      return;
-    }
-    if (!touch_.Start(bus, kTouchAddress)) {
-      esp_rom_printf("Metalio 4 Plus: the touch panel cannot be added to the bus\n");
-      return;
-    }
     std::uint8_t id = 0;
-    if (!touch_.ReadRegister(kTouchChipId, &id, 1) || id != kFt6336uId) {
-      esp_rom_printf("Metalio 4 Plus: no FT6336U answers at 0x38 (chip ID %02X)\n", id);
-      touch_.Stop();
+    touchFound_ = touch_.Start(bus, kTouchAddress) && touch_.ReadRegister(kTouchChipId, &id, 1) && id == kFt6336uId;
+    if (touchFound_ && touchMissed_) {
+      (void)SayLine("Metalio 4 Plus: the FT6336U at 0x38 answers now");
+    }
+    if (!touchFound_ && !touchMissed_) {
+      touchMissed_ = true;
+      (void)SayLine("Metalio 4 Plus: no FT6336U answers at 0x38 (chip ID %02X), so the input keeps looking", id);
     }
   }
 
   void ReadTouchPanel(std::uint64_t now) noexcept {
-    if (!touch_.Started()) {
+    if (!touchFound_) {
+      if (look_.Due(now)) {
+        FindTouch(kMetalio4PlusBoard.Bus());
+      }
       return;
     }
     std::uint16_t x = 0;
@@ -180,8 +193,12 @@ class Metalio4PlusInput final : public PolledInput {
     }
   }
 
-  // The touch panel, which Start() finds and only the timer's task reads.
+  // The touch panel. Start() looks for it before the timer starts, and from
+  // then on only the timer's task looks for it and reads it.
   PointTouch touch_;
+  LookAgain look_;
+  bool touchFound_ = false;
+  bool touchMissed_ = false;  // A look has not found it.
   DebouncedMenuKey menuKey_{true};
   TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4PlusTouch};
@@ -198,6 +215,8 @@ Metalio4PlusInput& Input() noexcept {
 }  // namespace
 
 core::Input& SystemInput() noexcept { return Input(); }
+
+void StopMetalio4PlusInput() noexcept { Input().Stop(); }
 
 core::Haptics* SystemHaptics() noexcept {
   static MotorPulseSwitch instance(Input().TouchBuzz());

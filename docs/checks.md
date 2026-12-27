@@ -325,15 +325,27 @@ A file that needs an include although it names nothing from it marks the line `/
 
 `panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's and the Eegoread A4's, and the refresh task that the first three share.
 It also runs the T5's first light and the Metalio's measurement of VCOM.
-`panel_tests` also compiles the PaperS3's power port, and checks that it holds the power-off line through light sleep, when it measures USB power, and the pulses that switch the board off.
+`panel_tests` also compiles the PaperS3's power port, and checks that it holds the power-off line through light sleep, when it measures USB power and what it answers after a measurement that fails, and the pulses that switch the board off.
 It compiles the power ports and front lights of the T5 and the Metalio E-Ink 4 Plus too, and checks that the light goes on while the chip sleeps, and that it leaves nothing on in sleep once it is off.
 It compiles the power ports of the Eegoread A4 and the Metalio E-Ink 4, and checks that neither sleeps lightly once it begins to switch its board off.
+It also checks that the Metalio E-Ink 4's port confirms that the device is on its battery only when the gauge has just answered.
 It runs the Eegoread A4's input over a model of its touch controller, and checks that a finger wakes the chip from light sleep, reaches the application, and keeps the chip awake until it lifts.
 Small headers stand in for the parts of ESP-IDF that these drivers call (`tests/support/panel_idf/`).
 Behind them is a model of a clock, pins, buses and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.
 Time in the model is a number, and one task runs at a time until it waits, so every run goes the same way, and the tests show nothing about two cores.
 They show the order of what a driver sends and what it does when a part does not answer, and not what the parts then do.
 They are a separate test program because the stand-ins define functions that the desktop port defines as well.
+No firmware is built with MSVC, so MSVC does not build them.
+
+## The inputs, and sleep on the Metalio E-Ink 4 Plus
+
+`port_tests` compiles the inputs of the Metalio E-Ink 4 Plus, the PaperS3 and the T5, and the power port of the Metalio E-Ink 4 Plus, as the firmware compiles them, and runs them on the desktop.
+Small headers stand in for the parts of ESP-IDF that this code calls (`tests/support/port_idf/`).
+Behind them is a model of a board: the parts on its I2C bus, its pins, its timers and its clock (`port_model.h`).
+A test makes a part stop answering, or start late, and checks what the port or the input then does.
+On a device, a wake from sleep restarts the chip, so the tests of the Metalio E-Ink 4 Plus's sleep are GoogleTest death tests: the restart ends the program, and the test reads what led to it.
+The model runs the timers in the test's own thread, so it shows nothing about two cores.
+These tests are a separate program because the stand-ins define functions that the desktop port defines as well.
 No firmware is built with MSVC, so MSVC does not build them.
 
 ## Two tasks at once

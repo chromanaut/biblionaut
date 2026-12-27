@@ -24,7 +24,8 @@
 //
 // ESP-IDF's timer task calls Read() and SampleButtons(). Either the timer
 // or a board's touch task calls QueueFinger() once StartReading() succeeds.
-// The application's task calls Start(), Next(), TakeTouches() and Stats().
+// The application's task calls Start(), Next(), TakeTouches(), Stats() and
+// StopReading().
 //
 // A board passes what it reads from the glass through Gate(), which ignores
 // all of it until the application calls TakeTouches() (hw/touch_gate.h).
@@ -62,6 +63,12 @@ class PolledInput : public core::Input {
   // string literal). Returns false if either could not be made or started; a
   // later call tries again.
   [[nodiscard]] bool StartReading(const char* name) noexcept;
+
+  // Stops the timer, and returns once a reading under way has finished, so
+  // that nothing reads the keys or the touch panel after it. Call it from the
+  // application's task. Changes nothing if the timer was never started; Start()
+  // starts it again.
+  void StopReading() noexcept;
 
   // Gives the sampler the buttons that a reading at `nowUs` showed down.
   // Queues the events that the sampler returns, records a trace span for each

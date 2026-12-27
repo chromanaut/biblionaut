@@ -45,6 +45,14 @@ bool PolledInput::StartReading(const char* name) noexcept {
   return true;
 }
 
+void PolledInput::StopReading() noexcept {
+  // Returns at once unless the timer's task is in this timer's callback, and
+  // then waits for the callback to return.
+  (void)esp_timer_stop_blocking(timer_, portMAX_DELAY);
+  started_ = false;
+  lastReadUs_ = 0;
+}
+
 bool PolledInput::Next(core::InputEvent& event) noexcept {
   return queue_ != nullptr && xQueueReceive(queue_, &event, 0) == pdTRUE;
 }

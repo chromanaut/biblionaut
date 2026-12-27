@@ -11,7 +11,30 @@ namespace {
 // Frames sent by one Pump() call, so a long backlog cannot hold the caller.
 constexpr int kMaxFramesPerPump = 4;
 
+using TextFrameBuffer = std::array<std::uint8_t, MaxEncodedFrameSize(4 + kMaxTextLength)>;
+
+// A frame of text or metrics in `buffer`: the time, then `text`, cut to
+// kMaxTextLength.
+FrameWriter TextFrame(FrameType type, std::uint32_t timeUs, std::string_view text, TextFrameBuffer& buffer) noexcept {
+  // Not substr(): it can throw, which drags the C++ library's exception
+  // support into the firmware.
+  if (text.size() > kMaxTextLength) {
+    text.remove_suffix(text.size() - kMaxTextLength);
+  }
+  FrameWriter writer(type, buffer);
+  writer.PutU32(timeUs);
+  writer.Put(BytesOf(text));
+  return writer;
+}
+
 }  // namespace
+
+bool SendTextLine(ByteSink& sink, std::uint32_t timeUs, std::string_view text) noexcept {
+  TextFrameBuffer buffer{};
+  FrameWriter writer = TextFrame(FrameType::kText, timeUs, text, buffer);
+  const std::span<const std::uint8_t> frame = writer.Finish();
+  return !frame.empty() && sink.Write(frame);
+}
 
 bool TraceStream::SendFrame(FrameWriter& writer) noexcept {
   const std::span<const std::uint8_t> frame = writer.Finish();
@@ -23,15 +46,8 @@ bool TraceStream::SendFrame(FrameWriter& writer) noexcept {
 }
 
 bool TraceStream::SendTextFrame(FrameType type, std::uint32_t timeUs, std::string_view text) noexcept {
-  // Not substr(): it can throw, which drags the C++ library's exception
-  // support into the firmware.
-  if (text.size() > kMaxTextLength) {
-    text.remove_suffix(text.size() - kMaxTextLength);
-  }
-  std::array<std::uint8_t, MaxEncodedFrameSize(4 + kMaxTextLength)> buffer{};
-  FrameWriter writer(type, buffer);
-  writer.PutU32(timeUs);
-  writer.Put(BytesOf(text));
+  TextFrameBuffer buffer{};
+  FrameWriter writer = TextFrame(type, timeUs, text, buffer);
   return SendFrame(writer);
 }
 

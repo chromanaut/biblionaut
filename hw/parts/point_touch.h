@@ -24,9 +24,6 @@ class PointTouch {
   // rejects it. Whether the controller answers is known only when it is
   // read.
   [[nodiscard]] bool Start(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
-  // Removes the controller from the bus, after which every reading is
-  // kNoAnswer.
-  void Stop() noexcept;
   bool Started() const noexcept { return device_ != nullptr; }
 
   // Reads `count` bytes from register `reg`. Returns false if the controller

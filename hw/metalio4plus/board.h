@@ -65,8 +65,9 @@ extern const I2cBoard kMetalio4PlusBoard;
 // as they are. Returns false if the board was not detected, if the expander
 // did not take the change, or if `on` asks to switch the motor on while the
 // board is parked for sleep (ParkMetalio4PlusForSleep()), which holds the
-// motor off. The input calls it before starting its timer and then only
-// from the timer (metalio4plus/input.cpp).
+// motor off. Only the input calls it (metalio4plus/input.cpp): before it
+// starts its timer, then from the timer, and at last after it has stopped the
+// timer for the device's sleep.
 [[nodiscard]] bool SetMetalio4PlusMotor(bool on) noexcept;
 
 // The keys on the expander's port 1, as bits of the port: each reads low
@@ -86,10 +87,10 @@ inline constexpr unsigned kKeyPower = 0x80U;       // P17.
 // socket, goes high or low, and the unit's pad goes on or off. While no USB
 // power is present the socket must be disconnected, or a computer's USB-C
 // port does not attach the board when the cable is plugged in again
-// (board.cpp, kPinUsbSwitch, explains why). kMetalio4PlusBoard.Found() connects it
-// when it detects the board; after that, only the power port's timer
-// (metalio4plus/power.cpp) calls it. Does nothing if the board was not
-// detected.
+// (board.cpp, kPinUsbSwitch, explains why). kMetalio4PlusBoard.Found()
+// connects it when it detects the board; after that, only the power port
+// (metalio4plus/power.cpp) calls it: its timer, and its Sleep() once that has
+// stopped the timer. Does nothing if the board was not detected.
 void ConnectMetalio4PlusUsb(bool connect) noexcept;
 
 // Switches the board off, as the maker's firmware does: pulses on the
@@ -129,11 +130,11 @@ void PulseMetalio4PlusOff() noexcept;
 // UnparkMetalio4PlusAfterSleep() restores the expander's lines as the first
 // call found them, except the motor's and the TPS65185's, which stay low.
 // Then it wakes the touch controller with a reset and waits up to 2.5 s for
-// its chip ID, since the firmware looks for the controller only once, as it
-// starts. On the device the controller returned it 1.58 s after a reset. It
-// returns false if the expander did not take the change or the touch
-// controller did not answer. The pins stay held until the panel's power and
-// the card bus start again, as they do after a restart.
+// its chip ID, so that touch works as soon as the firmware has started again.
+// On the device the controller returned it 1.58 s after a reset. It returns
+// false if the expander did not take the change or the touch controller did
+// not answer. The pins stay held until the panel's power and the card bus
+// start again, as they do after a restart.
 enum class TouchPark : std::uint8_t {
   kNotTried,
   kNoAnswer,      // It returned no chip ID, before a reset or within 2.5 s of one.

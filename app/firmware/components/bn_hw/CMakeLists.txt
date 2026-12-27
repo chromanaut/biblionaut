@@ -19,6 +19,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/loop.cpp"
   "${bn_root}/hw/esp32/memory_probe.cpp"
   "${bn_root}/hw/esp32/polled_input.cpp"
+  "${bn_root}/hw/esp32/say_line.cpp"
   "${bn_root}/hw/esp32/sd_storage.cpp"
   "${bn_root}/hw/esp32/refresh_policy.cpp"
   "${bn_root}/hw/esp32/serial.cpp"

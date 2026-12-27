@@ -8,6 +8,7 @@
 #include "core/power.h"
 #include "idf_model.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/input.h"
 #include "metalio4plus/light.h"
 #include "metalio4plus/power.h"
 
@@ -200,5 +201,6 @@ bool UnparkMetalio4PlusAfterSleep() noexcept { return true; }
 LightSleepTry LightSleepUntilExpanderChanges() noexcept { return {}; }
 void PulseMetalio4PlusOff() noexcept {}
 void ConnectMetalio4PlusUsb(bool /*connect*/) noexcept {}
+void StopMetalio4PlusInput() noexcept {}
 
 }  // namespace bn::hw

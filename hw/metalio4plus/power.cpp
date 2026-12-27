@@ -22,8 +22,12 @@
 #include "device_power.h"
 #include "esp32/bring_up.h"
 #include "esp32/light_sleep.h"
+#include "esp32/say_line.h"
+#include "hw/usb_supply.h"
 #include "metalio4plus/board.h"
+#include "metalio4plus/input.h"
 #include "metalio4plus/light.h"
+#include "metalio4plus/light_sleep_gate.h"
 #include "parts/bq27220.h"
 
 // The E-Ink 4 Plus's power.
@@ -47,8 +51,9 @@
 // the application asks for it (SetMode()), with the front light on or off
 // (esp32/light_pwm.h). While it is awake, its clock stays at full speed.
 //
-// Sleep() waits for the power button and restarts the chip, sleeping
-// lightly meanwhile on the battery (Sleep(), below).
+// Sleep() stops the timer that asks the charger and the input's timer, waits
+// for the power button and restarts the chip, sleeping lightly meanwhile on
+// the battery (Sleep(), below).
 //
 // SwitchOff() sends the train of pulses on the expander's P13 with which the
 // maker's firmware switches the board off, after which the power key starts
@@ -119,9 +124,9 @@ constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 constexpr std::uint8_t kChargerInputFlags = 0x1F;
 constexpr unsigned kNoInput = 0x80U;
 
-// How often the port looks at the power button while it waits awake on USB
-// power, and how long it waits before it looks again when the chip would
-// not sleep.
+// How often the port looks at the power button and asks the charger while it
+// waits awake, and how long it waits before it looks again when the chip
+// would not sleep.
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
 // The record of the last sleep, in memory that a restart keeps (SleepReport,
@@ -276,8 +281,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     std::uint16_t millivolts = 0;
     if (gauge_.Millivolts(millivolts) && unsigned{millivolts} + kRechargeMv >= chargeVoltageMv_) {
       chargeDone_ = true;
-      esp_rom_printf("Metalio 4 Plus: charger: the charge is done: the battery reads %u mV, charged to %u mV\n",
-                     unsigned{millivolts}, chargeVoltageMv_);
+      (void)SayLine("Metalio 4 Plus: charger: the charge is done: the battery reads %u mV, charged to %u mV",
+                    unsigned{millivolts}, chargeVoltageMv_);
     }
     return chargeDone_;
   }
@@ -290,15 +295,23 @@ class Metalio4PlusPowerPort final : public DevicePower {
 
   // Waits for the power button, and then restarts the chip, which is how the
   // device wakes (core/power.h). On USB power the chip stays awake, so that a
-  // computer can still reach it, and looks at the button every 20 ms. On its
-  // battery it sleeps lightly with the board parked (ParkMetalio4PlusForSleep())
-  // until the expander's inputs change, and goes back to sleep unless the
-  // power button is down as it wakes: a volume key, or a key released, does
-  // not wake the device. Either way, the button must stay down for
-  // core::kHoldUs, or the port waits or sleeps again, so that a bump of the
-  // button does not wake the device. Before it restarts it records what the
-  // sleep cost (Metalio4PlusLastSleep()). The front light goes off first, on
-  // USB power as well.
+  // computer can still reach it, and looks at the button every 20 ms. It does
+  // the same while the charger does not say whether USB power is present, for
+  // up to a second (LightSleepGate). On its battery it sleeps lightly with the
+  // board parked (ParkMetalio4PlusForSleep()) until the expander's inputs
+  // change, and goes back to sleep unless the power button is down as it
+  // wakes: a volume key, or a key released, does not wake the device. Either
+  // way, the button must stay down for core::kHoldUs, or the port waits or
+  // sleeps again, so that a bump of the button does not wake the device.
+  // Before it restarts it records what the sleep cost
+  // (Metalio4PlusLastSleep()). The front light goes off first, on USB power
+  // as well.
+  //
+  // The input's timer and the charger's stop before anything is parked. They
+  // would otherwise use the I2C bus while the park changes the board's lines
+  // and as the chip goes to sleep, which can cut a transfer short and leave a
+  // part holding the bus. From then on this task asks the charger itself, so
+  // the USB socket still follows USB power (AskCharger()).
   void Sleep() noexcept override {
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
@@ -307,18 +320,22 @@ class Metalio4PlusPowerPort final : public DevicePower {
     // while the board is half parked.
     (void)SetMode(core::PowerMode::kAwake);
     HoldMetalio4PlusLightLow();
+    StopMetalio4PlusInput();
+    (void)esp_timer_stop_blocking(timer_, portMAX_DELAY);
     const auto mahBefore = Charge();
     const std::int64_t began = esp_timer_get_time();
     std::uint32_t wakes = 0;
     bool usbSeen = false;
+    LightSleepGate gate;
     // The press that asked for sleep ends first.
     std::uint8_t keys = 0;
     while (ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0) {
       vTaskDelay(kKeyLookTicks);
     }
     for (;;) {
-      if (ReadSupply() == Supply::kUsb) {
-        usbSeen = true;
+      const Supply supply = AskCharger();
+      if (!gate.MaySleep(supply, esp_timer_get_time())) {
+        usbSeen = usbSeen || supply == Supply::kUsb;
         if (ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0 && PowerHeld()) {
           Wake(began, mahBefore, wakes, usbSeen);
         }
@@ -332,6 +349,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
       lastError_ = tried.error;
       lastCauses_ = tried.causes;
       if (tried.slept) {
+        gate.Slept();
         ++wakes;
         if (tried.keysRead && tried.changed == 0) {
           ++unchanged_;
@@ -463,8 +481,6 @@ class Metalio4PlusPowerPort final : public DevicePower {
            i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
-  enum class Supply : std::uint8_t { kUnknown, kBattery, kUsb };
-
   Supply ReadSupply() noexcept {
     std::uint8_t flags = 0;
     if (!ReadCharger(kChargerInputFlags, flags)) {
@@ -535,7 +551,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
     if (charger_ == nullptr) {
       return;
     }
-    AskCharger();
+    (void)AskCharger();
     esp_timer_create_args_t timer = {};
     timer.callback = &OnTimer;
     timer.arg = this;
@@ -547,11 +563,13 @@ class Metalio4PlusPowerPort final : public DevicePower {
     }
   }
 
-  static void OnTimer(void* self) noexcept { static_cast<Metalio4PlusPowerPort*>(self)->AskCharger(); }
+  static void OnTimer(void* self) noexcept { (void)static_cast<Metalio4PlusPowerPort*>(self)->AskCharger(); }
 
-  // A failed read of either the input flags or the charging status breaks
-  // the run of consecutive idle readings on USB power.
-  void AskCharger() noexcept {
+  // Asks the charger whether USB power is present, keeps the answer for the
+  // loop, and connects or disconnects the USB socket if it has changed.
+  // Returns the answer. A failed read of either the input flags or the
+  // charging status breaks the run of consecutive idle readings on USB power.
+  Supply AskCharger() noexcept {
     const Supply supply = ReadSupply();
     const bool present = supply == Supply::kUsb;
     std::uint8_t status = 0;
@@ -563,7 +581,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
     // Leave the USB socket and the last known power source alone if the
     // charger could not tell us whether USB power is present.
     if (supply == Supply::kUnknown) {
-      return;
+      return supply;
     }
     external_.store(present, std::memory_order_relaxed);
     if (present != usbConnected_) {
@@ -581,6 +599,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
       hostAwaited_ = false;
       esp_rom_printf("Metalio 4 Plus: USB power is back, and a host is connected\n");
     }
+    return supply;
   }
 
   Bq27220 gauge_;
@@ -602,8 +621,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
   unsigned chargeVoltageMv_ = 0;
   // Whether the socket is connected. kMetalio4PlusBoard.Found() connected it; after
   // that, only AskCharger() reads or changes it, first in the task that
-  // calls Start() and then in the timer's task, which starts after that
-  // call.
+  // calls Start(), then in the timer's task, which starts after that call,
+  // and at last in the task that calls Sleep(), which stops the timer first.
   bool usbConnected_ = true;
   // Whether the socket was connected again and no host has connected since.
   // Only AskCharger() reads or changes it.

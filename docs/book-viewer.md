@@ -75,6 +75,7 @@ For example, `/books/Dune.epub` maps to `Dune~5dc9a6b3.bundle`.
 This keeps names short and distinguishes identical filenames in different folders.
 Changing the path can leave an unused bundle on the card until you delete it.
 
+The viewer saves [reading statistics](reading-stats.md#files-on-the-card) for each book under `/.biblionaut/stats`.
 The library keeps what it shows of each book in `/.biblionaut/library` ([The library's index](library-index.md)).
 
 ### Optional pre-import

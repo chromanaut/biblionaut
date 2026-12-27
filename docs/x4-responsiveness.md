@@ -5,7 +5,7 @@ The test expects the first two visible EPUBs in `/books` to be `01a.epub` and `0
 The 20-cycle card also works.
 Use the default Noto fonts and an 8 px margin.
 The firmware checks both filenames and sizes before preparing the card.
-It uses `/.biblionaut/test-places` and `/.biblionaut/test-settings` for reading positions and settings.
+It uses `/.biblionaut/test-places`, `/.biblionaut/test-stats` and `/.biblionaut/test-settings` for reading positions, statistics and settings.
 
 Follow the [X4 installation instructions](building.md#install-the-reader-on-an-x4-or-x3) for the toolchain and fonts.
 This command replaces the application on the registered X4.

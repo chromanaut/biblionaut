@@ -35,13 +35,14 @@ inline constexpr std::string_view kReaderFolder = "/.biblionaut";
 // (BundleName()).
 inline constexpr std::string_view kBundleFolder = "/.biblionaut/bundles";
 
-// Where each book was left (epub/place_file.h), a file for each book with
-// its bundle's name. The place is the one file on the card that nothing can
-// make again.
+// A book's place and statistics each use the bundle's name in their
+// own folder. Automated responsiveness runs leave the reader's files alone.
 #ifdef BN_BOOK_RESPONSIVENESS
 inline constexpr std::string_view kPlaceFolder = "/.biblionaut/test-places";
+inline constexpr std::string_view kStatsFolder = "/.biblionaut/test-stats";
 #else
 inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
+inline constexpr std::string_view kStatsFolder = "/.biblionaut/stats";
 #endif
 
 // Completed chapter counts, one file for each book and layout.
@@ -74,6 +75,7 @@ inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
 // Each is in the folder.
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');
 static_assert(kPlaceFolder.starts_with(kReaderFolder) && kPlaceFolder[kReaderFolder.size()] == '/');
+static_assert(kStatsFolder.starts_with(kReaderFolder) && kStatsFolder[kReaderFolder.size()] == '/');
 static_assert(kPageIndexFolder.starts_with(kReaderFolder) && kPageIndexFolder[kReaderFolder.size()] == '/');
 static_assert(kLibraryIndexPath.starts_with(kReaderFolder) && kLibraryIndexPath[kReaderFolder.size()] == '/');
 static_assert(kPicturesFolder.starts_with(kReaderFolder) && kPicturesFolder[kReaderFolder.size()] == '/');

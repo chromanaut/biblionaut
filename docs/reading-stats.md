@@ -3,7 +3,8 @@
 `BookViewer::Statistics()` reports estimated reading time in microseconds, pages and characters for the open book and the session.
 It includes the time so far on the current page.
 Asking twice leaves the counters unchanged.
-The viewer keeps the figures in memory and shows none on screen.
+The viewer saves each book's totals on the card and keeps the session in memory.
+It shows no figures on screen.
 
 ## Timing a page
 
@@ -27,7 +28,7 @@ Notes and automatic tours earn no time.
 The lower limit excludes rapid turns.
 The upper limit bounds the time a page can earn when someone sets the device down.
 Neither limit needs a timer to wake the device.
-The viewer uses the monotonic clock and does no extra card work.
+The viewer uses the monotonic clock and writes nothing just because time passes.
 
 ## Pages, characters and pace
 
@@ -43,13 +44,59 @@ Until a qualifying turn, both pace counters are zero.
 ## Lifetime
 
 The session covers all books since startup or the last card retry.
-The viewer keeps separate totals for the four most recently opened books, so switching books needs no growing list.
-Opening a fifth drops the least recently opened book's separate totals and leaves the session totals intact.
-The viewer matches a book by the hash of its filename, its EPUB size and the checksum of its ZIP directory.
-A rename starts a separate count.
-Restarting the viewer or retrying the card clears all figures.
+Past sessions contribute only to the book totals.
+The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
+It matches a book in memory by the hash of its filename, its EPUB size and the checksum of its ZIP directory.
+Renaming the EPUB can start a separate count.
+Replacing an EPUB with another of a different size or directory checksum starts a new count.
+
+## Saving totals
+
+After three minutes of credited time on completed pages since the last save attempt, the viewer saves the book totals with the next [reading position save](reading-progress.md).
+The viewer writes the place and settings first.
+Statistics have no deadline of their own and never keep an idle reader awake.
+If power fails, any reading since the last successful save can be lost.
+
+Leaving for the library, changing books and going to sleep also save changed totals.
+These saves include the current visit even if the reading position stayed the same.
+Returning from the library resumes the visit.
+The next save replaces the earlier snapshot, so the visit counts once.
+A tour neither reads nor writes statistics.
+
+After a read error, the viewer keeps new activity in memory and tries to read the file again before saving.
+Only once it knows the previous totals can it add the new activity and write the result.
+A failed write leaves the totals in memory for the next save attempt.
+A restart, a card retry or opening enough other books to evict the book discards any unsaved activity.
+The shelf logs errors and lets reading and sleep continue.
+
+## Files on the card
+
+Each file in `/.biblionaut/stats` has the [bundle's name](book-shelf.md).
+A responsiveness test build uses `/.biblionaut/test-stats`.
+Each file uses two 512-byte [slots](storage.md), written in turn.
+The first save writes one slot.
+A save writes one sector and syncs the file.
+After an interrupted write the viewer reads the newest whole slot.
+The table gives the byte offsets of the little-endian fields in each slot.
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 0 | 4 | `BNRS` |
+| 4 | 2 | Format version 1 |
+| 6 | 2 | Zeros |
+| 8 | 4 | Sequence number |
+| 12 | 4 | EPUB size in bytes |
+| 16 | 4 | EPUB ZIP directory checksum |
+| 20 | 8 | Credited microseconds |
+| 28 | 8 | Pages |
+| 36 | 8 | Characters |
+| 44 | 8 | Microseconds used for pace |
+| 52 | 8 | Characters used for pace |
+| 60 | 448 | Zeros |
+| 508 | 4 | CRC-32 of the preceding 508 bytes |
 
 ## Tests
 
 After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStats*'`.
 The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours and book changes.
+They also check restarts, a replaced EPUB, eviction, read and sync failures and a simulated loss of power during a sector write.

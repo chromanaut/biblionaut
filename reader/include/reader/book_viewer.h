@@ -721,9 +721,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void SleepStep(std::uint64_t until) noexcept;
   // What the sleep drawer draws from and with.
   SleepDrawer::Page SleepPage() noexcept;
-  // Saves where the open book was left and the settings, each if it
-  // changed since it was last saved.
-  void SaveWhereLeft() noexcept;
+  // Save the place and settings first. A forced save also writes changed
+  // statistics even before the next checkpoint.
+  void SaveWhereLeft(bool force = true) noexcept;
   // Saves them once the place of the page shown is due, while a page, the menu
   // or a chapter's import is up. It waits for a panel that is busy, unless the
   // panel is down, and for a commit.

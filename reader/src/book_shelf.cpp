@@ -509,12 +509,26 @@ std::string BookShelf::PlacePath() const {
   return path;
 }
 
+void BookShelf::ReadStats(ReadingStats& stats) noexcept {
+  if (!records_.emplace<ReadingStats::File>(storage_).Load(stats, name_)) {
+    stream_.SendText("book: could not read the reading statistics");
+  }
+}
+
+void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {
+  if ((force || stats.CheckpointDue()) &&
+      !records_.emplace<ReadingStats::File>(storage_).Save(stats, name_, force, clock_.NowUs())) {
+    stream_.SendText("book: could not save the reading statistics");
+  }
+}
+
 bool BookShelf::ReadPlace() noexcept {
+  auto& places = records_.emplace<epub::PlaceFile>(storage_);
   const std::string path = PlacePath();
-  std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
+  std::expected<epub::SavedPlace, epub::PlaceStatus> read = places.Read(path);
   if (!read && read.error() == epub::PlaceStatus::kStoreFailed) {
     // A card can fail one read and succeed at the next.
-    read = places_.Read(path);
+    read = places.Read(path);
   }
   if (!read && read.error() == epub::PlaceStatus::kNone) {
     return false;
@@ -527,7 +541,7 @@ bool BookShelf::ReadPlace() noexcept {
     line.Text("book: the shelf could not read where it was left (")
         .Text(epub::PlaceStatusName(read.error()))
         .Text(", ")
-        .Text(core::StorageStatusName(places_.StoreStatus()))
+        .Text(core::StorageStatusName(places.StoreStatus()))
         .Text("); the viewer opens it from its start");
     stream_.SendText(line.View());
     return false;
@@ -591,7 +605,8 @@ void BookShelf::SavePlace() noexcept {
     const core::StorageStatus made = core::MakeDirectories(storage_, kPlaces);
     placesMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
   }
-  const epub::PlaceStatus status = places_.Write(path, place);
+  auto& places = records_.emplace<epub::PlaceFile>(storage_);
+  const epub::PlaceStatus status = places.Write(path, place);
   core::LogLine line;
   if (status != epub::PlaceStatus::kOk) {
     // The place stays kept, so that the viewer's next request to save it, the
@@ -601,7 +616,7 @@ void BookShelf::SavePlace() noexcept {
     line.Text("book: the shelf could not save its place (")
         .Text(epub::PlaceStatusName(status))
         .Text(", ")
-        .Text(core::StorageStatusName(places_.StoreStatus()))
+        .Text(core::StorageStatusName(places.StoreStatus()))
         .Text(")");
     stream_.SendText(line.View());
     return;

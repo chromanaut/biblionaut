@@ -45,6 +45,8 @@ class PageRoute final {
     bool note = false;
     // A different layout can move the end of a remembered page.
     bool sameLayout = true;
+    // The line that the page must hold in another layout, if not its first.
+    std::optional<layout::ChapterPlace> line = std::nullopt;
   };
 
   // The first page of a newly opened book has no displayed predecessor.

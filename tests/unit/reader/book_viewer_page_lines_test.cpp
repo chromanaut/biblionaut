@@ -494,7 +494,7 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 2: 2 pages").size(), 1U);
 }
 
-TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFirstLine) {
+TEST(BookViewer, ReturnsToTheCountedPagesOnceItHasCountedAChapterThatUpEntered) {
   // A chapter of 20 paragraphs, counted as pages from paragraphs 0, 8 and 16,
   // read as the test above reads it.
   Fixture fixture;
@@ -510,9 +510,10 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   const std::vector<std::uint32_t> second = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(second.size(), 3U);
   // Up from the next chapter's first page fills the chapter's last page up
-  // from its end, from paragraph 12, and the page before it from paragraph 4.
-  // The viewer keeps the count of the chapter shown, so the first of these
-  // has no number: the viewer counts the chapter again once it is shown.
+  // from its end, from paragraph 12. The viewer keeps the count of the chapter
+  // shown, and this image has no checksum by which to save the others. So the
+  // page has no number, and the viewer counts the chapter again once it is
+  // shown. The page before is then the counted page that holds paragraph 11.
   fixture.Settle();
   fixture.Go(Button::kRight);
   fixture.Press(Button::kUp);
@@ -523,20 +524,26 @@ TEST(BookViewer, NumbersAPageThatBeginsInsideACountedPageAsThePageThatHoldsItsFi
   fixture.Settle();
   fixture.Press(Button::kUp);
   fixture.TickUntilShown();
-  EXPECT_EQ(fixture.viewer->First().block, 4U);
-  // Paragraph 4 is on the first page counted: "1/3".
+  EXPECT_EQ(fixture.viewer->First().block, 8U);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), second);
+  // "3/3".
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 16U);
+  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), (std::vector<std::uint32_t>{second[2], second[1], second[2]}));
+  // The first page of the chapter is the first: "1/3".
+  fixture.Settle();
+  fixture.Go(Button::kUp);
+  fixture.Press(Button::kUp);
+  fixture.TickUntilShown();
+  EXPECT_EQ(fixture.viewer->First().block, 0U);
   const std::vector<std::uint32_t> first = fixture.PicturesAt(kFootTop, 150);
   ASSERT_EQ(first.size(), 3U);
   EXPECT_NE(first[0], second[0]);
   EXPECT_NE(first[0], second[2]);
   EXPECT_EQ(first[1], second[1]);
   EXPECT_EQ(first[2], second[2]);
-  // Paragraph 12 is on the second: "2/3".
-  fixture.Settle();
-  fixture.Press(Button::kDown);
-  fixture.TickUntilShown();
-  EXPECT_EQ(fixture.viewer->First().block, 12U);
-  EXPECT_EQ(fixture.PicturesAt(kFootTop, 150), second);
 }
 
 // The serif, the sans and the monospace face in four styles each, at 20 and 30,

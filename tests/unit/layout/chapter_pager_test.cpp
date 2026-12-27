@@ -4144,6 +4144,47 @@ TEST(ChapterPager, RejectsWorkThatCannotBeDoneAndEndsWorkThatFailsOrIsGivenUp) {
   EXPECT_EQ(f.pager.BeginLines(0, sink, f.pageHeight), PagerStatus::kMisused);
 }
 
+TEST(ChapterPager, BeginsAnotherPageAfterGivingOneUpAtAnyStep) {
+  // Far more blocks than the pager keeps places for, so it looks each page's
+  // blocks up in the index.
+  PagerFixture f;
+  f.pageHeight = 200;
+  Chapter chapter;
+  for (int i = 0; i < 400; ++i) {
+    chapter.push_back(Paragraph("A line of a few words."));
+  }
+  f.Write(chapter);
+  const PagerFixture::Got want = f.Down({300, 0});
+  ASSERT_EQ(want.status, PagerStatus::kOk);
+  const auto begin = [&f](int work) {
+    switch (work) {
+      case 0:
+        return f.pager.BeginDown({100, 0}, f.pageHeight);
+      case 1:
+        return f.pager.BeginUp({100, 0}, f.pageHeight);
+      default:
+        return f.pager.BeginAbout({100, 0}, f.pageHeight);
+    }
+  };
+  for (int work = 0; work < 3; ++work) {
+    SCOPED_TRACE(work);
+    bool more = true;
+    for (int steps = 0; more; ++steps) {
+      ASSERT_LT(steps, 1000);
+      f.pager.Forget();
+      ASSERT_EQ(begin(work), PagerStatus::kOk);
+      for (int step = 0; step < steps && more; ++step) {
+        more = f.pager.Step();
+      }
+      f.pager.GiveUp();
+      const PagerFixture::Got got = f.Down({300, 0});
+      ASSERT_EQ(got.status, PagerStatus::kOk) << "after " << steps << " steps";
+      ASSERT_EQ(got.page.first, want.page.first);
+      ASSERT_EQ(got.page.next, want.page.next);
+    }
+  }
+}
+
 TEST(ChapterPager, RejectsTooFewRecordsAndTooFewEntries) {
   PagerFixture few(ChapterPager::kMinLines - 1);
   few.Write({Paragraph("One.")});

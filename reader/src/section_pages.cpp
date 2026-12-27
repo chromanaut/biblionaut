@@ -81,7 +81,7 @@ bool SectionPages::Pending(std::size_t document) const noexcept {
 
 std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::size_t document,
                                                       std::optional<ChapterTitles::Section> section,
-                                                      const PageCount& count, ChapterPlace first,
+                                                      const PageCount& count, const layout::ChapterPage& page,
                                                       std::optional<PaginationKey> key) noexcept {
   if (!section) {
     Interrupt();
@@ -102,20 +102,23 @@ std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::siz
     checked_ = false;
     state_ = State::kLocal;
   }
-  const auto number = count.NumberOf(document, first);
+  const auto number = count.NumberOf(document, page);
   if (!number) {
     return std::nullopt;
   }
   if (state_ == State::kLocal) {
     Local(count);
   }
-  if (state_ != State::kReady || !skip_) {
+  if (state_ != State::kReady || !skip_ || !end_) {
     return std::nullopt;
   }
-  // A jump to a heading between canonical page starts can place a line
-  // on screen before the section's first counted start. It opens page one.
-  const std::size_t page = number->page > *skip_ ? number->page - *skip_ : 1;
-  return PageCount::Number{.page = before_ + page, .pages = std::max<std::size_t>(total_, 1)};
+  // The page can run on past the next heading, into a counted page of the
+  // next section. It is then the last page of its own section.
+  const std::size_t last = std::min(number->page, *end_);
+  // A jump to a heading between canonical page starts can show a page that
+  // ends before the section's first counted start. It opens page one.
+  const std::size_t within = last > *skip_ ? last - *skip_ : 1;
+  return PageCount::Number{.page = before_ + within, .pages = std::max<std::size_t>(total_, 1)};
 }
 
 SectionPages::Part SectionPages::Portion(std::size_t document) const noexcept {

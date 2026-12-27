@@ -19,6 +19,7 @@ There are no more headings.
 
 `ChapterTitles::SectionAt` uses the first line of the displayed page.
 A heading partway down a page leaves that page with the earlier title and number.
+Such a page can end on a counted page that belongs to the next section, and then has the last number of its own section.
 Several contents entries at the same place make one boundary and the title lookup breaks the tie.
 A missing id follows the title lookup's fallback to the start of the document.
 With no preceding entry, each document's untitled pages form their own run, ending at its first heading if it has one.
@@ -32,7 +33,7 @@ Empty and refused documents contribute no pages.
 
 `SectionPages::Number` adds the earlier documents' contributions to the page number within the current document after subtracting the starts before the section.
 A jump can open a heading between counted starts, even in a section so short that it has no counted starts.
-The viewer treats a jump before the section's first counted start as page one and shows 1/1 if the entire section has no counted starts.
+The viewer treats a page that ends before the section's first counted start as page one and shows 1/1 if the entire section has no counted starts.
 It leaves the page breaks alone.
 
 ## When the number is available

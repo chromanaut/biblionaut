@@ -199,11 +199,14 @@ On a miss the viewer first shows the requested page and prepares the next one.
 It then counts from the chapter's first line, page by page as Down shows them, and records each page start (`reader/page_count.h`).
 It borrows the finder's pager for this, a turn at a time ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
 It releases no face as it counts, where the finder releases the faces held when it begins a page with more than eight, so the count holds every face that the chapter uses ([Reading the image](fonts.md#reading-the-image)).
-A page's number within the document is how many of the counted pages begin at or before its first line.
-So a page that begins inside a counted page, such as the page where a book was left in another size, or a page that Up filled anew from its end, has that page's number.
+The viewer shows the counted pages wherever it knows them, so each page has its own number and the last page of the chapter has the last ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).
+A page can still begin between two counted pages: the page of an entry of the contents begins with its heading, and the viewer may have shown a page before it had counted that far.
+Such a page has the number of the counted page that holds its last line, so the page that ends the chapter always has the last number, wherever it begins.
+Down from it continues with the next line, so two of these pages in a row can have the same number.
+Up from it returns to the counted pages.
 The viewer saves the completed count and its retained starts in the background.
 A tour skips the index, as does a font image without a layout checksum.
-The footer shows a number only once the viewer knows the total and can place the first line exactly.
+The footer shows a number only once the viewer knows the total and which counted page holds the page's last line.
 The viewer leaves a page already on the panel alone when its number becomes available.
 It redraws the next page ahead if that page now has a number, so Down can show it on the next turn.
 A jump or several quick presses can reach a page before the viewer knows its number.
@@ -215,7 +218,7 @@ The pages from one kept start to the next form a stretch.
 After the first compaction, the last 64 words of the same array hold the starts within four nearby stretches.
 When Down fills a page from a known start, its end supplies the next start without another layout.
 The viewer skips this shortcut for pages filled upward or cut short and if the font setting has reported a missing face.
-After a jump it lays out only enough pages to locate the next page, then fills the preceding stretch for Up.
+After a jump it lays out only enough pages to locate the end of the next page, then fills the preceding stretch for Up.
 Each takes at most 15 layouts.
 A successful lookup logs a line such as `book: chapter 2: restored 7 pages`.
 The viewer logs the initial count and its total time, for example `book: chapter 2: 7 pages, counted in 9 ms`.
@@ -274,8 +277,9 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
   The finder skips the other documents, except for a note and a chapter that has not been imported yet (below).
   Going forward, it fills the page down from the line after the page shown.
-  Going back, it uses the page shown before, with the lines it had (below), or, where there was none, fills the page up to the line before the page shown.
-  Where the size or the face has changed, it finds the page around the place where the page shown began.
+  Going back, it uses the page shown before, with the lines it had (below).
+  Where there was none, it uses the counted page that holds the line before the page shown, or fills the page up to that line if the viewer has no count of the chapter.
+  Where the size, the face or the margin has changed, it finds the counted page that holds the line at the top of the page shown, for which it counts up to that line first, for a second at most ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).
   It lays out each block as the block's record specifies ([The face setting](face-setting.md)), and hyphenates a run's words with the built-in table of the run's language.
   At either end of the book, the page shown stays, and the viewer logs a line that there is nothing further.
 - **Up shows the page shown before, as it was shown.**
@@ -284,7 +288,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   From a chapter's start, the page before is the page that ended the previous chapter, if that chapter was imported whole, so that the reader still reaches the note after a chapter that was cut short.
   If the finder filled that page upward anew, the page could hold a line or two more at its top, because the page shown there on the way forward ended early to keep lines together ([The page chooser](page-chooser.md)).
   Opening another book, or choosing another size, typeface or alignment, empties the history, and the viewer keeps none of it across sleep.
-  Where the history holds no page before the one shown, the finder fills the previous page upward, as it does for a page that was never shown.
+  Where the history holds no page before the one shown, the previous page is the counted page that holds the line above, and without a count the finder fills the page upward.
   The page's text is inset by the margin from each edge of the panel (above): 464 by 784 pixels on an X4, with a margin of 8 pixels.
 - **A note shows where the importer could not import all of a chapter**, and why, as the chapter's record in the bundle states it ([Importing a chapter](chapter-import.md)).
   The note is a page of the viewer's text, not the book's, drawn as the menu is ([Drawing a menu](menus.md#drawing-a-menu)), and its title names the chapter by its place in the book's spine.
@@ -548,7 +552,7 @@ It resumes at the first page it has yet to count.
 
 **The viewer lays out the page before ahead too.**
 Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, and has finished or paused counting, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
-It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the page filled up to the top of the page shown.
+It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the counted page that holds the line above, or without a count the page filled up to the top of the page shown.
 Up then uses that page, as Down uses the page after, and the viewer only draws it and writes its planes.
 The page's log line reports how long laying it out took before the press (`laid out ahead in`), as it does for the page after.
 The finder lays out the page before only in the chapter of the page shown, so Up from a chapter's first page lays out the last page of the chapter before after the press.
@@ -949,7 +953,9 @@ The tests of the suite `BookViewer` check:
   - the band for sleep over a page with the battery's charge, which leaves the charge out and keeps the book's title;
   - a title cut short with an ellipsis, and a title longer than the line reads;
   - which entry of the contents titles each page: with two entries at one id, an id that the chapter does not have, an entry placed at the chapter's start beside entries that the viewer could not place, a chapter with no entry of its own, and a chapter with more entries than the window holds, listed in the contents in the chapter's order and in reverse, read down to its end and back;
-  - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as that page;
+  - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as the one that holds its last line, up to the chapter's last;
+  - the counted pages, each with its own number, where Up enters a chapter counted before, after a change of size and back, where a book was left between counted pages, and where Up leaves the page of an entry of the contents;
+  - the page after a change of size begins with the line that was at the top, where counting up to that line takes longer than the viewer waits;
   - numbering through a section that crosses document boundaries, including partial documents at both ends, headings within a page and a continuation awaiting import;
   - the correct numbers on forward and backward turns, and either the correct number or a blank after rapid presses;
   - no extra layouts for numbering while turning forward through long paragraphs after the count;
@@ -958,7 +964,7 @@ The tests of the suite `BookViewer` check:
   - no count of a chapter that uses more faces than the image holds at once, though Down shows each of its pages with all of that page's faces held;
   - that a long count pauses for the device to sleep and resumes on the next page;
 - the count of a chapter's pages: a page's number from where the counted pages begin, no number before the count is done or for another chapter, and no count for a page that does not move on, for more pages than it counts, or for a page that begins too far into the chapter to keep;
-- in chapters of 1 to 15,360 pages, exact numbers for the next page and those just before it, at most two stretches of work after a jump, and no second layout when Down supplies the next start;
+- in chapters of 1 to 15,360 pages, exact numbers for the next page and those just before it, wherever they begin and end, at most two stretches of work after a jump, and no second layout when Down supplies the next start;
 - that a list item whose marker would pass the panel's edge moves in so that its marker begins at the edge, at either margin;
 - that the marker of an item with a drop cap stands a space outside the capital, whatever the item's indent, at either margin;
 - that the markers of outer items stand on the item's first line, each outside its own item and the marker inside it;
@@ -1037,7 +1043,7 @@ They check the following behavior.
 The tests of pages up check that:
 
 - each page back, and down again, is the page that was shown there on the way down, glyph for glyph, including where a page ended early to keep a block together, and the viewer logs the line that reports it;
-- where no page was shown before a page, after a start, the finder fills the previous page upward, and the viewer shows that page again as it was;
+- where no page was shown before a page and the chapter has no count, the finder fills the previous page upward, and the viewer shows that page again as it was;
 - the page before a chapter's start is the last page of the previous chapter as it was shown;
 - going back, the reader reaches the note after a chapter that was cut short, and then that chapter's last page as it was shown;
 - the viewer forgets the pages shown when the size changes;

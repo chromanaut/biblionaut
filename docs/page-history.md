@@ -19,5 +19,6 @@ At the start of a chapter it accepts only the last page of the chapter immediate
 This lets the reader reach the note at the end of a chapter that was cut short.
 
 For a match, the [page finder](page-finder.md) fills the page down from its first line or up from its end, just as it did before.
-Otherwise the viewer asks the finder to work backward from the current page or to open the preceding chapter at its end.
-The viewer clears the history with `Clear()` when the book, type size, typeface or alignment changes.
+Otherwise the viewer shows the [counted page](page-preparation.md#the-page-that-holds-a-line) that holds the line above.
+Without a count it asks the finder to work backward from the current page or to open the preceding chapter at its end.
+The viewer clears the history with `Clear()` when the book, type size, typeface, alignment or margin changes.

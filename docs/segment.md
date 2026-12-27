@@ -201,6 +201,8 @@ to read: Seek(place) or SeekStart(); then, for each block,
   is the block's end, asking again whenever it says kMore
 ```
 
+`GiveUp()` abandons whatever `Step()` had still to finish, so that the caller can begin something else.
+
 - **Whatever the bytes are, every request ends in a status.**
   A segment that fails a checksum, or that contains values that cannot be valid, is damaged.
   A checksum shows when a chapter needs to be imported again, but reading a chapter does not rely on its checksums to be safe.

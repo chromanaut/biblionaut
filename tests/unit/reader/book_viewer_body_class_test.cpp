@@ -280,10 +280,12 @@ TEST(BookViewer, FillsThePageBeforeAnewAfterDownHasChangedTheBodyClass) {
   ASSERT_EQ(fixture.viewer->First(), boundary);
   ASSERT_TRUE(fixture.Said(kChanged)) << fixture.AllLines();
   // The second page as the viewer remembers it would end elsewhere in the new
-  // faces. Up fills a page that ends where the page shown begins.
+  // faces. Up shows the page that holds the line above the page shown: it ends
+  // where that page begins, or further on where the counted pages do.
   fixture.sink.received.clear();
   fixture.Go(Button::kUp);
-  EXPECT_EQ(fixture.viewer->Next(), boundary) << fixture.AllLines();
+  EXPECT_LT(fixture.viewer->First(), boundary) << fixture.AllLines();
+  EXPECT_GE(fixture.viewer->Next(), boundary) << fixture.AllLines();
   EXPECT_FALSE(fixture.Said("(as it was shown)")) << fixture.AllLines();
 }
 

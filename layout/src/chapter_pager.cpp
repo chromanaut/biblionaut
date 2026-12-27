@@ -119,6 +119,8 @@ void ChapterPager::FailRead(SegmentStatus status) noexcept {
 
 void ChapterPager::GiveUp() noexcept {
   if (job_ != Job::kNone) {
+    // The reader may be looking a block up, and rejects other work until then.
+    reader_.GiveUp();
     Fail(PagerStatus::kGivenUp);
   }
 }

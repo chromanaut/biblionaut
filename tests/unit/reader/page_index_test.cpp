@@ -156,13 +156,17 @@ TEST_F(PageIndexTest, RejectsInvalidRequestsAndNeverOverwritesAnActiveCount) {
 TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
   auto entry = kEntry;
   entry.key = {};
+  // Its number depends on whether page two begins at block one, which the index
+  // does not keep in a long chapter.
+  ChapterPage between = Page(1, 1);
+  between.next.into = 1;
   for (const std::uint32_t pages : {1U, 120U, 121U, 1024U, 1025U, 1920U, 1921U, 3840U, 3841U, 7680U, 7681U, 15360U}) {
     SCOPED_TRACE(pages);
     entry.blocks = pages;
     Count(count_, entry);
     if (pages > 1024) {
       count_.Remember(Page(0, 1));
-      ASSERT_TRUE(count_.NumberOf(1, {.block = 1}));
+      ASSERT_TRUE(count_.NumberOf(1, between));
       count_.LayoutFailed();
       ASSERT_TRUE(count_.Paused());
     }
@@ -171,7 +175,7 @@ TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
     EXPECT_FALSE(count_.Paused());
     EXPECT_EQ(count_.Pages(), pages);
     if (pages > 1024) {
-      EXPECT_FALSE(count_.NumberOf(1, {.block = 1}));
+      EXPECT_FALSE(count_.NumberOf(1, between));
     }
     const ChapterPlace target{.block = pages - 1};
     int work = 0;
@@ -179,7 +183,7 @@ TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
       ASSERT_LE(++work, 30);
       count_.Add(target, Page(next->first.block, next->first.block + 1), {.block = pages});
     }
-    const auto number = count_.NumberOf(1, target);
+    const auto number = count_.NumberOf(1, Page(pages - 1, pages));
     if (!number) {
       FAIL() << "missing final page";
     }
@@ -197,7 +201,7 @@ TEST_F(PageIndexTest, ChecksKnownBoundariesAsTheViewerUsesThem) {
   count_.Add({}, Page(2, 3), {.block = 3});
   ASSERT_EQ(Complete(index_, index_.Save(kPath, kEntry, count_)), Status::kOk);
   ASSERT_EQ(Load(kEntry), Status::kOk);
-  EXPECT_FALSE(count_.NumberOf(1, {}));
+  EXPECT_FALSE(count_.NumberOf(1, Page(0, 2)));
   EXPECT_FALSE(count_.Fits(Page(0, 2)));
   EXPECT_TRUE(count_.Fits(Page(1, 3)));
   EXPECT_TRUE(count_.Fits(Page(2, 3)));
@@ -217,7 +221,7 @@ TEST_F(PageIndexTest, ChecksKnownBoundariesAsTheViewerUsesThem) {
   EXPECT_FALSE(count_.Fits(Page(0, 8)));
   EXPECT_TRUE(count_.Fits(Page(0, 1)));
   count_.Remember(Page(0, 1));
-  EXPECT_TRUE(count_.NumberOf(1, {}));
+  EXPECT_TRUE(count_.NumberOf(1, Page(0, 1)));
   EXPECT_FALSE(count_.Fits(Page(0, 2)));
   EXPECT_FALSE(count_.Fits(Page(1, 8)));
 }

@@ -114,6 +114,12 @@ SegmentStatus SegmentReader::Done(SegmentStatus status) noexcept {
   return status;
 }
 
+void SegmentReader::GiveUp() noexcept {
+  if (job_ != Job::kNone) {
+    Fail(SegmentStatus::kMisused);
+  }
+}
+
 bool SegmentReader::ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept {
   // Any read may overwrite the page, which then no longer holds an index
   // page.

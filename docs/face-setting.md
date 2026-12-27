@@ -62,6 +62,16 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 - **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
 - **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
+- **An optional paragraph face** can replace the regular face for a complete paragraph with normal line height.
+  The [pager](chapter-pager.md) and [drawer](page-drawer.md) offer consecutive plain text items together, with no style changes, links, pictures, marker, table, drop cap or continuation.
+  By default, the source multiplies the reading size by the block's CSS scale and rounds once to the nearest whole pixel, rounding a half up.
+  It can choose a fixed size for a particular scale or decline a scale with zero.
+  It must supply a held regular face of the chosen family class at the requested pixel size.
+  If the size is unavailable or its fixed selection cannot cover the text, the entire paragraph uses the installed faces.
+  The setting limits the experiment to the default family of that class.
+  The extra face supplies the line height, baseline, widths and size for hyphen costs.
+  Margins and paragraph spacing still use the reading size.
+  The setting distinguishes the extra face from an installed face at the same size and keeps it out of the catalog and the size steps.
 - **A line of screen text** such as a menu label names its own family, style and size (`LineIn()`).
   The catalog selects the nearest size in that family with an applicable style, preferring the smaller size on a tie.
   Only if the family has no such face does the setting try the reader's family at the nearest reading step.

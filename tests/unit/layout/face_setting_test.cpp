@@ -484,6 +484,101 @@ TEST_F(FaceSettingTest, DistinguishesTwoSerifsAtTheSameSizeAndKeepsTheirStylesSe
   EXPECT_TRUE(setting.Steps().empty());
 }
 
+// Deliberately returns its face even for a different requested size.
+// The setting must reject a mismatch before assigning a style number.
+class ExtraFace final : public bn::layout::ParagraphFace {
+ public:
+  bn::draw::Face For(std::string_view text, std::uint16_t) const noexcept override {
+    return text == "a" ? face : bn::draw::Face{};
+  }
+  bn::draw::Face face;
+};
+
+TEST_F(FaceSettingTest, KeepsTheScreenFaceWhenAParagraphUsesAnotherFaceAtTheSameSize) {
+  auto other = MadeFace(kSerif, kRegular, 30);
+  other.glyphs['a'] = bn::test::Block(44, 4, 4);
+  other.lineHeight = 48;
+  const auto bytes = bn::test::FontImageBytes({other});
+  FontImage image;
+  ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
+  ExtraFace extra;
+  extra.face = image.FaceAt(0);
+  FaceMeasure measure;
+  FaceSetting setting(fonts_, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 30)));
+  auto block = BlockOfSize(1000);
+  block.kind = std::to_underlying(bn::epub::SegmentBlockKind::kParagraph);
+  ASSERT_FALSE(setting.WantsParagraph(block));
+  setting.UseParagraphFace(extra);
+  ASSERT_TRUE(setting.WantsParagraph(block));
+  const auto before = setting.LineIn({FaceRole::kSerif}, kRegular, 30);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  RunMeasures run;
+  setting.MeasureRun(block, {}, run);
+  ASSERT_EQ(run.style, before.style);
+  EXPECT_FALSE(setting.MeasureParagraph(block, "ab", run.style, measures));
+  EXPECT_EQ(measures.lineHeight, before.lineHeight);
+  EXPECT_EQ(run.style, before.style);
+  ASSERT_TRUE(setting.MeasureParagraph(block, "a", run.style, measures));
+  EXPECT_NE(run.style, before.style);
+  EXPECT_EQ(measures.lineHeight, 48);
+  EXPECT_FALSE(measure.FallbackOf(run.style).Valid());
+  const auto after = setting.LineIn({FaceRole::kSerif}, kRegular, 30);
+  EXPECT_EQ(after.style, before.style);
+  EXPECT_EQ(after.lineHeight, before.lineHeight);
+  EXPECT_EQ(after.baseline, before.baseline);
+  bn::draw::Glyph glyph;
+  ASSERT_TRUE(measure.FaceOf(run.style).Find('a', glyph));
+  EXPECT_EQ(glyph.advance, 44U);
+  ASSERT_TRUE(measure.FaceOf(after.style).Find('a', glyph));
+  EXPECT_EQ(glyph.advance, WidthIn(kSerif, kRegular, 30) * 4);
+  EXPECT_TRUE(measure.FallbackOf(after.style).Valid());
+  for (const auto flag : {bn::epub::kBreakCarriesOn, bn::epub::kBreakDropped}) {
+    block.style.breaking = flag;
+    EXPECT_FALSE(setting.WantsParagraph(block));
+  }
+  block.style.breaking = 0;
+  block.style.size = 1250;
+  EXPECT_EQ(extra.SizeFor(30, block.style.size), 38);
+  EXPECT_FALSE(setting.MeasureParagraph(block, "a", run.style, measures));
+  block.style.size = 0;
+  EXPECT_FALSE(setting.WantsParagraph(block));
+  EXPECT_EQ(extra.SizeFor(65535, 65535), 0);
+}
+
+TEST_F(FaceSettingTest, ChangingTheBodySizeLeavesTheScreenFaceAlone) {
+  const auto bytes = bn::test::FontImageBytes({MadeFace(kSerif, kRegular, 24)});
+  FontImage image;
+  ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
+  ExtraFace extra;
+  extra.face = image.FaceAt(0);
+  setting_.UseParagraphFace(extra);
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  auto block = BlockOfSize(1200);
+  block.kind = std::to_underlying(bn::epub::SegmentBlockKind::kParagraph);
+  BlockMeasures measures;
+  std::uint16_t style = 0;
+  ASSERT_TRUE(setting_.MeasureParagraph(block, "a", style, measures));
+  const auto before = setting_.LineIn({FaceRole::kSans}, kRegular, 20);
+  bn::draw::Glyph original;
+  ASSERT_TRUE(measure_.FaceOf(before.style).Find('a', original));
+  ASSERT_FALSE(original.picture.empty());
+
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  EXPECT_FALSE(setting_.MeasureParagraph(block, "a", style, measures));
+  block.style.size = 800;
+  ASSERT_TRUE(setting_.MeasureParagraph(block, "a", style, measures));
+  const auto after = setting_.LineIn({FaceRole::kSans}, kRegular, 20);
+  EXPECT_EQ(after.lineHeight, before.lineHeight);
+  EXPECT_EQ(after.baseline, before.baseline);
+  bn::draw::Glyph glyph;
+  ASSERT_TRUE(measure_.FaceOf(after.style).Find('a', glyph));
+  EXPECT_EQ(glyph.advance, original.advance);
+  EXPECT_EQ(glyph.picture.data(), original.picture.data());
+  EXPECT_EQ(glyph.picture.size(), original.picture.size());
+}
+
 // ---- Numbers ----
 
 TEST_F(FaceSettingTest, AssignsARunsNumberItsFaceAndTheFallbackFaceOfItsSize) {

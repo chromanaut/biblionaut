@@ -200,6 +200,8 @@ class PageDrawer final : private layout::GlyphSink {
     kPassHead,   // or reading through a block before it.
     kPassItems,  //
     kHead,       // The drawer reads its head next.
+    kFirstItem,  // A plain paragraph may use the extra face.
+    kFace,       // Gather adjacent text before choosing the face.
     kItems,      // The drawer is reading its items.
     kText,       // The drawer is passing its text to the line placer.
     kLetter,     // The drawer is filling its drop cap's picture.

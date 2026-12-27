@@ -18,7 +18,11 @@ It checks the file once, a step at a time, and lists no folder.
 For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`reader/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
 It does not open the EPUB for a book whose pictures the cache already has.
 After a read of the EPUB that the card failed, it opens the file again before it reads the next picture ([Storage](storage.md)).
-It keeps the EPUB open while the book is open, except while it has freed its memory (`GiveBackMemory()` closes the EPUB), and looks for the EPUB again when it next needs it.
+It keeps the EPUB open until it gives back its memory or releases the decoder on request.
+When another worker needs the decoder's entire block, `ReleaseDecoderMemory()` closes the EPUB and returns the decoder buffers once the page's pictures are ready.
+The cache buffers stay live so the panel can still read the rows on every pass.
+The scaling sums share the cache buffers' region, which can reuse space only after its last allocation goes away, so the next decoder uses the same sums.
+The next uncached picture opens and checks the EPUB again.
 When the viewer frees its pages' memory for an import, it keeps the page's own bytes, and asks `GiveBackMemory()` to keep the records of the page's own pictures too (`keepOwn`).
 `GiveBackMemory()` keeps them only where the page has no boxes and every one of its own pictures is made, so that the viewer can still report them when it shows that page; otherwise it clears the page.
 

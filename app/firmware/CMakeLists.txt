@@ -199,7 +199,9 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
-set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated 31 px reader with the host runtime.epub")
+set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
+option(BN_RUNTIME_SIZES "Measure three sizes alongside the installed image for sizes.epub" OFF)
+option(BN_RUNTIME_MIXED "Use the installed image alongside the runtime face for mixed.epub" OFF)
 set(BN_READER_BOOK "" CACHE FILEPATH "Run the isolated illustrated reader trial with the host reader.epub")
 set(BN_READER_SEED "" CACHE FILEPATH "Embed the optional 30 px reader metric seed")
 set(BN_READER_PLAN "" CACHE FILEPATH "Embed the Noto Serif plan for the X4 glyph trial")
@@ -513,8 +515,14 @@ set(BN_HYPHEN_DEPENDS bn_host_tools)
 bn_add_portable_parts("${CMAKE_BINARY_DIR}/bn")
 
 # The render check draws with FreeType, compiled for the device.
+if(BN_RUNTIME_SIZES AND BN_RUNTIME_MIXED)
+  message(FATAL_ERROR "Choose either BN_RUNTIME_SIZES or BN_RUNTIME_MIXED.")
+endif()
+if((BN_RUNTIME_MIXED OR BN_RUNTIME_SIZES) AND NOT BN_RUNTIME_BOOK)
+  message(FATAL_ERROR "Set BN_RUNTIME_BOOK to mixed.epub for BN_RUNTIME_MIXED or sizes.epub for BN_RUNTIME_SIZES.")
+endif()
 if(BN_RUNTIME_BOOK AND (NOT BN_READER_PLAN OR BN_READER_BOOK OR BN_READER_SEED OR NOT EXISTS "${BN_RUNTIME_BOOK}"))
-  message(FATAL_ERROR "BN_RUNTIME_BOOK needs runtime.epub and BN_READER_PLAN, without BN_READER_BOOK or BN_READER_SEED.")
+  message(FATAL_ERROR "BN_RUNTIME_BOOK needs a sample EPUB and BN_READER_PLAN, without BN_READER_BOOK or BN_READER_SEED.")
 endif()
 if(BN_READER_BOOK AND (NOT BN_READER_SEED OR NOT EXISTS "${BN_READER_BOOK}"))
   message(FATAL_ERROR "BN_READER_BOOK needs the host reader.epub and BN_READER_SEED.")

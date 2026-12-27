@@ -1,4 +1,5 @@
 // Build the illustrated EPUB and the plain text book for the runtime face.
+#include <cstdint>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -34,6 +35,33 @@ auto ProseBook() {
   return test::Epub(files);
 }
 
+// The control asks for the same sizes through CSS. The trial must
+// choose them from the text alone, including after a mid-paragraph start.
+enum class Page : std::uint8_t { kMixed, kControl, kSizes };
+
+auto MixedBook(Page page) {
+  auto files = test::BookOfManyFiles(1, 1);
+  // Use CSS pixels for vertical margins in both books. The default
+  // one-em margins would also scale with the control's font size.
+  const std::string start =
+      page == Page::kControl ? R"(<p style="margin:8px 0;font-size:103.33%">)" : R"(<p style="margin:8px 0">)";
+  std::string text;
+  for (int i = 0; i < 8; ++i) {
+    text += "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof. ";
+  }
+  const std::string opening =
+      page == Page::kSizes
+          ? R"(<p style="font-size:0.83em">AV office</p><p>AV office</p><p style="font-size:1.23em">AV office</p>)"
+            R"(<p>office at the café</p>)"
+          : start + "AV office</p><p>office at the café</p>" + start + "A waffle.</p>";
+  const std::string last = page == Page::kSizes ? R"(<p style="font-size:0.83em">)" : start;
+  files.at(2).contents = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)" + opening +
+                         R"(<p><img src="p0.png" alt=""/></p>)" + last + text + "</p></body></html>";
+  const auto png = test::LevelsPng(40, 30);
+  files.push_back({.name = "p0.png", .contents = std::string(png.begin(), png.end())});
+  return test::Epub(files);
+}
+
 auto IllustratedBook() {
   auto files = test::BookOfManyFiles(2, 1);
   files.at(2).contents = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>AV office</p><p>Café</p><p>After</p>)"
@@ -58,11 +86,15 @@ auto IllustratedBook() {
 
 int main(int argc, char** argv) {
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
-  if (argc != 2 && !prose) {
+  const bool mixed = argc == 3 && std::string_view(argv[2]) == "--mixed";
+  const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
+  const bool sizes = argc == 3 && std::string_view(argv[2]) == "--sizes";
+  if (argc != 2 && !prose && !mixed && !control && !sizes) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
-  const auto book = prose ? ProseBook() : IllustratedBook();
+  const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
+  const auto book = mixed || control || sizes ? MixedBook(page) : (prose ? ProseBook() : IllustratedBook());
   for (const auto byte : book) {
     out.put(static_cast<char>(byte));
   }

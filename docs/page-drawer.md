@@ -14,6 +14,8 @@ The drawer starts the count again with each drawing.
   The pager records which lines are on a page, but not their text.
   So the drawer reads the blocks that the lines belong to again: the first by the chapter's index, and the rest in order after it.
   It queries the face setting for each block's record and then for its runs, in the same order as the pager, so that each run receives the face the pager laid it out in.
+  With an optional paragraph face the drawer [gathers adjacent text items](segment.md) one per step, using the same buffer limit and end check as the pager before placing any glyphs.
+  It checks the entire paragraph even when the page starts halfway through it, so a missing character on an earlier line still determines the face.
   It passes each line's text to the line placer ([The line placer](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
   The drawer aligns a line left, right or center as its block specifies.
 - **The drawer draws a row of a table laid out side by side** as the pager placed it.

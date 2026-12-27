@@ -350,7 +350,7 @@ void ChapterPager::TakeHead() noexcept {
   setter_.UseHyphenator(run.hyphenator);
   capitalStyle_ = style_;
   ++blocksSet_;
-  feed_ = Feed::kItems;
+  feed_ = !inRow_ && setting_.WantsParagraph(head_) ? Feed::kFirstItem : Feed::kItems;
 }
 
 bool ChapterPager::BeginSetter(TextMeasure* paragraph) noexcept {
@@ -429,6 +429,8 @@ bool ChapterPager::SettleCapital(const Capital& capital) noexcept {
 void ChapterPager::StepItems() noexcept {
   ++step_.readerCalls;
   SegmentItem item;
+  const bool first = feed_ == Feed::kFirstItem;
+  feed_ = Feed::kItems;
   const SegmentStatus status = reader_.NextItem(item);
   if (status == SegmentStatus::kMore) {
     return;
@@ -455,7 +457,11 @@ void ChapterPager::StepItems() noexcept {
                                head_.kind == std::to_underlying(epub::SegmentBlockKind::kParagraph) &&
                                !Has(head_.style.breaking, epub::kBreakCarriesOn);
         somethingSeen_ = true;
-        feed_ = candidate ? Feed::kParagraph : Feed::kText;
+        if (first) {
+          feed_ = Feed::kFace;
+        } else {
+          feed_ = candidate ? Feed::kParagraph : Feed::kText;
+        }
         if (endAfterLone_) {
           // The line of the picture before ends before the text's first byte
           // that is not a space, unless that byte is a line feed, which ends
@@ -603,6 +609,7 @@ void ChapterPager::FeedStep() noexcept {
     case Feed::kHead:
       StepHead();
       return;
+    case Feed::kFirstItem:
     case Feed::kItems:
       StepItems();
       return;
@@ -649,15 +656,25 @@ void ChapterPager::FeedStep() noexcept {
         feed_ = afterCapital_;
       }
       break;
+    case Feed::kFace:
     case Feed::kParagraph: {
       // No text has reached the setter. Its hyphenator survives Begin.
       ++step_.readerCalls;
       bool ends = false;
-      if (const auto status = reader_.PeekEnd(ends); status != SegmentStatus::kOk) {
+      const auto status = reader_.GatherText(text_, ends);
+      if (status == SegmentStatus::kMore) {
+        return;
+      }
+      if (status != SegmentStatus::kOk) {
         FailRead(status);
         return;
       }
-      if (ends && source_) {
+      if (ends && feed_ == Feed::kFace && setting_.MeasureParagraph(head_, text_, style_, measures_)) {
+        lineHeight_ = AtLeastOne(measures_.lineHeight);
+        if (!BeginSetter()) {
+          return;
+        }
+      } else if (ends && source_) {
         if (auto* paragraph = source_->Prepare(text_, style_); paragraph && !BeginSetter(paragraph)) {
           return;
         }

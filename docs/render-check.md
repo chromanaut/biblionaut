@@ -373,10 +373,11 @@ The trial checks replacement glyphs against the image separately.
 Neither check covers the final panel strips.
 Without an embedded plan the firmware recognizes none of the paragraph commands.
 
-The [pager](chapter-pager.md#how-a-chapter-is-read) offers whole paragraphs with one text item, so a paragraph longer than about a kilobyte keeps the installed measure.
+The [pager](chapter-pager.md#how-a-chapter-is-read) offers a whole paragraph of up to 4,088 bytes across consecutive text items.
 The trial accepts upright Noto Serif at 30 px with ordinary spacing and capitals.
 It accepts a paragraph whose style has old-style figures only if the paragraph has no digits.
 It accepts printable ASCII, curly quotes, en and em dashes and the ellipsis.
+A line feed forces a break and needs no glyph.
 In `BN-REUSE` the reader looks for a selection that covers the whole paragraph, including the hyphen and every ligature that could occur at a line cut.
 On a hit it can break lines even while the picture decoder holds the workspace.
 On a miss the worker opens the face, copies the metrics of glyphs already in the active selection and measures the rest.
@@ -486,6 +487,59 @@ It also reports new pictures before restart, warm hits, table bytes including in
 These byte counts exclude host container overhead, scratch space, the font and FreeType.
 This trial keeps the face open on the host and does not exercise mixed sizes, missing characters or the device memory limit.
 
+### Mixing a runtime face with installed glyphs
+
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.FallsBackForOneParagraphAndResumesAt31Pixels`.
+The `reader-book` target generates `mixed.epub` and `mixed-control.epub` with the same text and illustration.
+The control requests 31 px through CSS for the supported paragraphs and uses an offline image at 30 and 31 px.
+The trial installs only 30 px and measures the fixed 31 px selection from the TrueType file on each start.
+
+The [face setting](face-setting.md) asks for the extra face before layout and again before drawing.
+The selection must include every character, the hyphen and the possible ligatures at line breaks.
+The source rejects an unknown character even though every selection includes glyph zero.
+The panel identifies a runtime glyph by the address of the blank picture in its live tables because an installed image can reuse the same face and glyph numbers.
+Only runtime glyphs go to the simulated flash store.
+
+The check surrounds “office at the café” with supported paragraphs.
+It compares page boundaries, line widths, positions, each glyph picture and all displayed pixels, including the illustration.
+It turns forward, back and forward again, saves inside a paragraph and restarts with and without the cached pictures.
+The test XML reports the first page's installed and runtime glyph counts, the saved position and the warm hit count.
+This host check uses the device worker's request and drawing code but does not impose the device's memory limit.
+
+### Several sizes on one page
+
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage:FontReader.ScalesTheSameBookFromAnotherBodySize`.
+The trial and the offline control open the same `sizes.epub` from the `reader-book` target.
+It repeats “AV office” at 0.83 em, 1 em and 1.23 em, falls back to the installed face for “office at the café” and returns to 0.83 em after the PNG.
+The last paragraph continues on the next page.
+
+| Body | Trial image | Offline control and runtime selections |
+|---|---|---|
+| 30 px | 30 px | 25, 30 and 37 px |
+| 31 px | 31 px | 26, 31 and 38 px |
+
+The host measures the three sizes from one Noto Serif file before layout.
+They share one FreeType face and scratch area, with separate metric tables for each size.
+A page handle names a fixed selection and a glyph within it.
+The flash key uses the font checksum, original glyph number, pixel size and drawing rules, so it survives a restart without depending on the order of the selections.
+
+The check compares the lines, page boundaries, glyph pictures and displayed pixels on both pages.
+The test XML reports the total length of the three metric tables, excluding indices, unused capacity, FreeType and scratch space.
+It records both pages with selections in ascending size order because the placement checksum includes the handle.
+It reopens the illustrated page with warm pictures, turns forward, back and forward and resumes inside the small paragraph with warm and cold pictures.
+`FaceSettingTest.ChangingTheBodySizeLeavesTheScreenFaceAlone` checks the line metrics and glyph of a fixed sans screen face across two serif body sizes.
+The experiment covers plain paragraphs only and leaves the reader's size menu and saved settings unchanged.
+
+### Text across item boundaries
+
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ChoosesOneFaceAcrossTextItemsAndForcedBreaksEvenAfterResume`.
+The segment writer splits the paragraph inside the ffi of “office” after 1,020 bytes.
+The paragraph also includes two consecutive forced breaks.
+The trial has an installed 30 px face and a runtime selection at 37 px.
+The test compares every page to an offline control, including a restart inside the paragraph.
+With an unsupported é in the last item, the installed 30 px face must supply every glyph from the first page onward.
+The [segment reader](segment.md) and [pager](chapter-pager.md) tests check the exact buffer limit and fallback when a style or continuation follows the gathered text.
+
 ### Reading the same 31 px book on X4
 
 Use the X4 trial pack described above with its pinned Noto Serif Regular TrueType file and writable last MiB.
@@ -526,6 +580,66 @@ Compare each `glyph placements` CRC and `runtime page` CRC in hex with the corre
 The picture checksum covers the ordered raster bytes of every placed glyph, including repeats.
 Neither checksum measures panel output.
 Time the start of the full refresh and the end of its gray pass separately.
+
+### Mixed pages on X4
+
+Use the same trial pack and build the [desktop comparison](#mixing-a-runtime-face-with-installed-glyphs) first.
+Keep the prose build separate.
+
+```sh
+tools/idf -B "$PWD/build/x4-mixed" -DSDKCONFIG="$PWD/build/x4-mixed/sdkconfig" \
+    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_RUNTIME_BOOK="$PWD/build/host-release/mixed.epub" -DBN_RUNTIME_MIXED=ON build
+```
+
+Send `BN-MIXED` at the tour prompt to reset only the fixture under `/.bn-mixed` and visit pages 1, 2, 1 and 2.
+On a separate boot, send `BN-MIXED RESUME` to check the saved passage.
+A cold glyph run needs an empty experimental glyph store.
+The resume command preserves the book and its picture cache.
+The stock image supplies the installed glyphs, and the same 31 px selection as the prose trial supplies the runtime glyphs.
+
+The worker asks [page pictures](page-pictures.md) for the full decoder block only on a glyph miss.
+`mixed page` reports how many glyphs came from each source, two CRCs, available primary bytes after resolution and a failure count.
+The placement CRC includes the source and runtime handles but clears image offsets because the desktop installs a smaller image.
+The picture CRC includes the ordered bytes of both installed and runtime glyphs.
+After refresh, `picture trial` reads the 40 by 30 PNG from the cache through the panel's row interface and reports the CRC of the ink bytes, or zero for a text page.
+These checks cover the panel inputs, without reading the physical display.
+Require zero failures and a matching saved place.
+Compare the hex CRCs to the decimal `first_` and `second_` properties of `FallsBackForOneParagraphAndResumesAt31Pixels` in the desktop XML.
+
+### Three sizes on X4
+
+Build the [desktop comparison](#several-sizes-on-one-page) and use the same X4 trial pack as for [mixed pages](#mixed-pages-on-x4).
+Give this build its own directory and leave `BN_RUNTIME_MIXED` off.
+
+```sh
+cmake --build --preset host-release --target reader-plan reader-book font_reader_tests
+build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage --gtest_output=xml:build/sizes.xml
+tools/idf -B "$PWD/build/x4-sizes" -DSDKCONFIG="$PWD/build/x4-sizes/sdkconfig" \
+    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_RUNTIME_BOOK="$PWD/build/host-release/sizes.epub" -DBN_RUNTIME_SIZES=ON build
+```
+
+Send `BN-SIZES` at the tour prompt to reset the test files under `/.bn-sizes` and visit pages 1, 2, 1 and 2.
+Send `BN-SIZES RESUME` on separate boots to compare a cold and warm start inside the small paragraph.
+For a cold run clear only the trial pack's last MiB, which holds the experimental glyph store.
+Leave the store intact between the cold and warm resumes.
+
+The 30 px body setting gives the same 25, 30 and 37 px selections as the desktop check.
+The worker opens the TrueType file once at startup and packs the three metric tables consecutively into 3,584 bytes of RTC RAM.
+Each selection holds at most 40 glyphs from the fixed sample.
+If any selection exceeds the remaining space, the trial stops before opening the viewer.
+On a page with misses the worker opens the font once and draws the missing pictures in size order.
+On a warm page it skips the worker.
+Startup still measures all three sizes, even when the saved page uses only one.
+
+Check `runtime face` for total glyphs, used table bytes and the RTC bytes reserved for the selections and their table storage.
+Require zero failures, a nonzero viewer workspace and `saved place matches`.
+Compare the `mixed page` and `picture trial` records with the desktop XML as for mixed pages.
+The first page includes the installed fallback paragraph and the PNG.
+Only runtime glyphs appear on the second page.
 
 ### Measuring metric seed coverage across books
 

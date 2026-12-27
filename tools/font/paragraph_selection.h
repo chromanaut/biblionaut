@@ -16,7 +16,7 @@ namespace bn::font_tool {
 
 // Visit the same entries in the host and bounded trials, stopping as
 // soon as the caller runs out of room.
-bool CollectParagraph(const auto& plan, std::string_view text, const auto& add) {
+bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, bool requireCoverage = false) {
   const auto hyphen = plan.Index(0x2010);
   if (!add(0) || !add(plan.Index(' ')) || !add(plan.Index('x')) || !add(hyphen != 0 ? hyphen : plan.Index('-'))) {
     return false;
@@ -29,7 +29,18 @@ bool CollectParagraph(const auto& plan, std::string_view text, const auto& add) 
     const auto ch = core::CharacterAt(text, at);
     at += ch.bytes;
     const auto code = ch.good ? ch.codePoint : core::kReplacementCharacter;
+    // The setter consumes a forced break. It has no glyph, and a
+    // substitution cannot join letters on opposite sides of it.
+    if (code == '\n') {
+      first = second = 0;
+      continue;
+    }
     const auto current = code == 0xAD ? 0 : plan.Index(code);
+    // The missing glyph belongs to every selection. Its presence cannot
+    // prove that a fixed selection covers a character in the book.
+    if (requireCoverage && (!ch.good || (current == 0 && code != 0xAD))) {
+      return false;
+    }
     if (!add(current)) {
       return false;
     }

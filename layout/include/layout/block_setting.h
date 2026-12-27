@@ -287,6 +287,12 @@ class BlockSetting {
   // a block's text begins, with an empty style, and at every style item.
   virtual void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                           RunMeasures& measures) noexcept = 0;
+  // A setting can choose a different face for a complete plain paragraph.
+  // Both layout and drawing ask before consuming any of its text.
+  virtual bool WantsParagraph(const epub::SegmentBlock&) const noexcept { return false; }
+  virtual bool MeasureParagraph(const epub::SegmentBlock&, std::string_view, std::uint16_t&, BlockMeasures&) noexcept {
+    return false;
+  }
   // The measures of a block's drop cap, of letters or a picture.
   virtual void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                               DroppedMeasures& measures) noexcept = 0;

@@ -209,6 +209,11 @@ The viewer (`reader/book_viewer.h`) connects the [segment reader](segment.md) to
 The [face setting](face-setting.md) selects fonts for each block and the [line placer](line-placer.md) positions the glyphs.
 The [page drawer](page-drawer.md) combines text and pictures in the panel’s grays.
 
+The [mixed font check](render-check.md#mixing-a-runtime-face-with-installed-glyphs) calls `UseParagraphFace()` and supplies the matching panel glyph source before the viewer prepares its first page.
+Both sources must outlive the viewer and keep the same glyph selection at each size throughout.
+The [CSS size check](render-check.md#several-sizes-on-one-page) keeps three such selections available on one page, including [on the X4](render-check.md#three-sizes-on-x4).
+The check uses separate book files because the saved settings and page count keys describe only the installed faces.
+
 [The displayed page](displayed-page.md) records the page that reached the panel while the viewer prepares another.
 [The words of the notes](book-notes.md) describes what each note says.
 

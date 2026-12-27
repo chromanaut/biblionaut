@@ -134,7 +134,8 @@ def main() -> int:
         for name, definition in OPTIONAL.items():
             expect(definition in examined[project.main / name], f"the script examines {name} without {definition}")
         response = examined[project.main / "responsiveness.cpp"]
-        expect("-UBN_READER_PICTURES" in response and "-UBN_RUNTIME_BOOK" in response,
+        expect("-UBN_READER_PICTURES" in response and "-UBN_RUNTIME_BOOK" in response
+               and "-UBN_RUNTIME_MIXED" in response and "-UBN_RUNTIME_SIZES" in response,
                f"the responsiveness check can inherit the reader trial's card paths: {response}")
         expect(named(ran) == list(OTHERS), f"the script names {named(ran)} as not examined, and not {OTHERS}")
 

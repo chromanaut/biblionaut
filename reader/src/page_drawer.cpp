@@ -176,11 +176,32 @@ bool PageDrawer::Step() noexcept {
       readerPlaced_ = false;
       block_ = wanted;
       BlockBegun();
-      draw_ = Draw::kItems;
+      draw_ = setting_.WantsParagraph(head_) ? Draw::kFirstItem : Draw::kItems;
       return false;
     }
 
+    case Draw::kFace: {
+      bool ends = false;
+      const auto status = reader_->GatherText(text_, ends);
+      if (status == SegmentStatus::kMore) {
+        return false;
+      }
+      if (status != SegmentStatus::kOk) {
+        return Failed(status);
+      }
+      layout::BlockMeasures measures;
+      if (ends && setting_.MeasureParagraph(head_, text_, style_, measures)) {
+        lineHeight_ = measures.lineHeight;
+        textStyle_ = ownStyle_ = style_;
+      }
+      draw_ = Draw::kText;
+      return false;
+    }
+
+    case Draw::kFirstItem:
     case Draw::kItems: {
+      const bool first = draw_ == Draw::kFirstItem;
+      draw_ = Draw::kItems;
       epub::SegmentItem item;
       const SegmentStatus status = reader_->NextItem(item);
       if (status == SegmentStatus::kMore) {
@@ -205,7 +226,7 @@ bool PageDrawer::Step() noexcept {
             }
           }
           if (!text_.empty()) {
-            GoOn(Draw::kText);
+            GoOn(first ? Draw::kFace : Draw::kText);
           }
           break;
         case ItemKind::kStyle: {
@@ -508,7 +529,8 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   const std::uint32_t top = std::min<std::uint32_t>(line.top, height_);
   // The last line beside a capital may be taller than the block's lines, with
   // its text at its top.
-  baseline_ = top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
+  baseline_ =
+      top_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height, ownStyle_);
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarkers(beside);
   }

@@ -1223,6 +1223,37 @@ TEST(ChapterPager, OffersOnlyWholeParagraphsAndCanResumeAfterFallback) {
   EXPECT_EQ(source.measure.BytesMeasured(), 11U);
 }
 
+TEST(ChapterPager, OffersAdjacentTextOnceAndNeverOffersAPrefix) {
+  class Source final : public bn::layout::ParagraphSource {
+   public:
+    bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t) noexcept override {
+      offered.emplace_back(text);
+      return nullptr;
+    }
+    std::vector<std::string> offered;
+  };
+  Source source;
+  const auto text = WordsFrom(1, 2300) + "\n\nend";
+  auto styled = Paragraph(text);
+  styled.pieces.push_back(InStyle(1));
+  styled.pieces.push_back(Words("a change"));
+  auto continued = Paragraph(text);
+  continued.carriedOn = true;
+  PagerFixture f;
+  f.Write({Paragraph(text), styled, Paragraph(WordsFrom(2, 4200)), continued, Paragraph("rest", CarryingOn({}))});
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    f.pager.UseParagraphSource(nullptr);
+    const auto control = f.LinesOf(block);
+    f.pager.UseParagraphSource(&source);
+    const auto lines = f.LinesOf(block);
+    ASSERT_EQ(lines.size(), control.size());
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      ExpectSameLine(lines[i], control[i], "after gathering adjacent text");
+    }
+  }
+  EXPECT_EQ(source.offered, std::vector<std::string>{text});
+}
+
 TEST(ChapterPager, ReturnsEachBlocksLinesAsTheSetterLaysOutTheBlocksText) {
   PagerFixture f;
   f.Write(MadeUpChapter(11, 70), {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});

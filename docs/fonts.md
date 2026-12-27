@@ -513,6 +513,7 @@ This costs a pass over the chosen character set even for a short paragraph.
 For a single style, `PrepareParagraph(size, text, limit)` prepares the entries needed by a UTF-8 paragraph.
 It includes the missing glyph, space, x for the x-height and the hyphen the layout uses (U+2010 if available, otherwise U+002D).
 It keeps two- and three-letter substitutions in the font's order, including shorter ones that can occur at a line break.
+A line feed ends the line without requesting a glyph and prevents ligatures across the break.
 By default, at the same size it appends new entries, so a later paragraph can introduce an earlier character without changing any existing glyph index.
 Only the new entries need hinting and alignment, though growth rebuilds the layout tables.
 Reacquire the face after each call.

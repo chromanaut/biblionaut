@@ -930,6 +930,10 @@ class SegmentReader {
   // Sets ends only for an end that does not carry the block on. The
   // caller must still read the end with NextItem to check the block.
   [[nodiscard]] SegmentStatus PeekEnd(bool& ends) noexcept;
+  // Given the text from NextItem, append one adjacent text item in the
+  // same page and return kMore. Repeat until kOk. Then ends says whether
+  // the whole paragraph fits. The next record stays for NextItem.
+  [[nodiscard]] SegmentStatus GatherText(std::string_view& text, bool& ends) noexcept;
   // How many items of unknown kinds the segment reader has skipped since it
   // opened the segment.
   std::uint32_t UnknownItems() const noexcept { return unknownItems_; }
@@ -996,6 +1000,9 @@ class SegmentReader {
   // page is as it should be.
   SegmentStatus PassPage(std::span<const std::uint8_t, 4> head) noexcept;
   SegmentStatus PassAnchorPage() noexcept;
+  // Append a text record to the prefix held in the page. The caller
+  // has checked that both together fit in kSegmentMostText bytes.
+  SegmentStatus ReadText(std::span<const std::uint8_t, 4> head, std::string_view& text) noexcept;
   void SearchAnchorPage() noexcept;
   std::size_t RecordsInPage(std::size_t number) const noexcept;
 

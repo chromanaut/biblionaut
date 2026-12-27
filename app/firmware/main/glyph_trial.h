@@ -19,7 +19,7 @@ std::string_view GlyphTrialCommand() noexcept;
 // A resume comparison uses the ordinary reader and its saved place.
 bool GlyphTrialResumes() noexcept;
 #ifdef BN_RUNTIME_BOOK
-// Measure the only face before the shell opens its fonts map.
+// Measure the runtime face and return the fonts map the shell should open.
 core::ByteMap* PrepareRuntimeFonts() noexcept;
 #endif
 void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept;

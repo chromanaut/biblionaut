@@ -31,6 +31,12 @@
 #include <optional>
 
 #include "core/byte_map.h"
+#ifdef BN_RUNTIME_MIXED
+#include "font/mixed_page.h"
+#include "hw/platform.h"
+#include "reader/book_viewer.h"
+#include "reader/page_pictures.h"
+#endif
 #include "font/runtime_face.h"
 #endif
 #include "core/checksum.h"
@@ -89,7 +95,11 @@ extern const std::uint32_t kMetricSeedBytes asm("serif_seed_length");
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
-#ifdef BN_RUNTIME_BOOK
+#ifdef BN_RUNTIME_SIZES
+                                       {"BN-SIZES", "sizes", Mode::kRegion},
+#elif defined(BN_RUNTIME_MIXED)
+                                       {"BN-MIXED", "mixed", Mode::kRegion},
+#elif defined(BN_RUNTIME_BOOK)
                                        {"BN-RUNTIME", "runtime", Mode::kRegion},
 #endif
 #ifdef BN_READER_SEED
@@ -406,9 +416,18 @@ struct ParagraphJob {
 #endif
 
 #ifdef BN_RUNTIME_BOOK
-// Keep the small fixed selection out of the two contiguous RAM blocks
-// the viewer needs for import and layout. USB starts rebuild it each time.
-RTC_DATA_ATTR font_tool::RuntimeFace runtime;
+// Keep the selections out of the two contiguous blocks the viewer needs.
+// Use ascending sizes so page handles match the desktop control.
+#ifdef BN_RUNTIME_SIZES
+constexpr std::array<std::uint16_t, 3> kPixels{25, 30, 37};
+#else
+constexpr std::array<std::uint16_t, 1> kPixels{font_tool::kRuntimeSize};
+#endif
+constexpr std::size_t kStorageBytes =
+    kPixels.size() == 1 ? font_tool::ReaderMeasure::kTableBytes : font_tool::RuntimeSizes::kThreeSizeBytes;
+RTC_DATA_ATTR std::array<std::uint8_t, kStorageBytes> tableStorage;
+RTC_DATA_ATTR std::array<font_tool::RuntimeFace, kPixels.size()> selections;
+font_tool::RuntimeSizes runtime(selections);
 #endif
 
 // One temporary task on the C3. Its stack and FreeType's region come from
@@ -565,8 +584,9 @@ struct Misses {
     if (FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &font) == 0) {
       ++counts.opens;
 #ifdef BN_RUNTIME_BOOK
-      const bool ok = runtime.Count() == 0 ? runtime.Measure(font, *runtimePlan, *runtimeWork)
-                                           : runtime.Draw(font, store, *runtimeWork);
+      const bool ok = selections.front().Count() == 0
+                          ? runtime.Measure(font, *runtimePlan, *runtimeWork, tableStorage, kPixels)
+                          : runtime.Draw(font, store, *runtimeWork);
       if (!ok) {
         ++counts.failed;
       }
@@ -633,30 +653,58 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     Counts counts;
     reader::WorkspaceRegion region({bytes.get(), kTemporary});
     RunWorker(&region, {}, counts, nullptr);
-    esp_rom_printf("runtime face: glyphs %u tables %u startup-us %u peak %u stack %u failed %u\n",
-                   static_cast<unsigned>(runtime.Count()), static_cast<unsigned>(runtime.Tables().size()),
-                   static_cast<unsigned>(Now() - start), counts.peak, counts.stack, counts.failed);
-    if (counts.failed != 0 || runtime.Count() == 0) {
+    unsigned glyphs = 0;
+    unsigned tables = 0;
+    for (const auto& face : selections) {
+      glyphs += static_cast<unsigned>(face.Count());
+      tables += static_cast<unsigned>(face.Tables().size());
+    }
+    esp_rom_printf("runtime face: glyphs %u tables %u startup-us %u peak %u stack %u failed %u rtc %u\n", glyphs,
+                   tables, static_cast<unsigned>(Now() - start), counts.peak, counts.stack, counts.failed,
+                   static_cast<unsigned>(sizeof(selections) + sizeof(tableStorage)));
+    if (counts.failed != 0 || selections.back().Count() == 0) {
       return nullptr;
     }
-    static core::MemoryByteMap map(runtime.Tables());
+#ifdef BN_RUNTIME_MIXED
+    return &hw::SystemFonts();
+#else
+    static core::MemoryByteMap map(selections.front().Tables());
     return &map;
+#endif
   }
 
-  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override { return glyph.index; }
+  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override {
+#ifdef BN_RUNTIME_MIXED
+    return runtime.Handle(glyph);
+#else
+    return glyph.index;
+#endif
+  }
 
   void ResolveRuntime(std::span<const Placed> page) noexcept {
     const auto start = Now();
     runtime.Begin();
     Counts counts;
     for (const auto& placed : page) {
-      if (placed.kind == Placed::Kind::kGlyph ||
-          (placed.kind == Placed::Kind::kStored && !runtime.Request(placed.picture, store_))) {
+#ifndef BN_RUNTIME_MIXED
+      if (placed.kind == Placed::Kind::kGlyph) {
+        ++counts.failed;
+      }
+#endif
+      if (placed.kind == Placed::Kind::kStored && !runtime.Request(placed.picture, store_)) {
         ++counts.failed;
       }
     }
-    if (runtime.misses != 0) {
+    if (runtime.Totals().misses != 0) {
+#ifdef BN_RUNTIME_MIXED
+      if (book_->Pictures().ReleaseDecoderMemory()) {
+        RunWorker(workspace_, {}, counts, nullptr);
+      } else {
+        ++counts.failed;
+      }
+#else
       RunWorker(workspace_, {}, counts, nullptr);
+#endif
     }
     // Only the trial checks the pictures, so the time stops before the check.
     const auto us = static_cast<unsigned>(Now() - start);
@@ -670,10 +718,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
         sum = core::Crc32(picture, sum);
       }
     }
+    const auto totals = runtime.Totals();
     std::array<char, 180> line{};
     std::snprintf(line.data(), line.size(),
-                  "runtime page: hits %u misses %u drawn %u crc %08x us %u peak %u stack %u failed %u", runtime.hits,
-                  runtime.misses, runtime.drawn, static_cast<unsigned>(sum), us, counts.peak, counts.stack,
+                  "runtime page: hits %u misses %u drawn %u crc %08x us %u peak %u stack %u failed %u", totals.hits,
+                  totals.misses, totals.drawn, static_cast<unsigned>(sum), us, counts.peak, counts.stack,
                   counts.failed);
     stream_->SendText(line.data());
   }
@@ -721,6 +770,13 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       independent_ = shell.WorkspaceBytes() == 0;
       installed_ = &shell.Book().UseParagraphSource(*this);
     }
+#endif
+#elif defined(BN_RUNTIME_MIXED)
+    book_ = &shell.Book();
+#ifdef BN_RUNTIME_SIZES
+    book_->UseParagraphFace(runtime);
+#else
+    book_->UseParagraphFace(selections.front());
 #endif
 #endif  // BN_RUNTIME_BOOK
     stream_ = &stream;
@@ -796,10 +852,21 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     [[maybe_unused]] const auto start = esp_timer_get_time();
 #ifdef BN_READER_PLAN
+#ifdef BN_RUNTIME_MIXED
+    ResolveRuntime(page);
+    const font_tool::MixedPage check(page, fonts, *this);
+    std::array<char, 144> report{};
+    std::snprintf(report.data(), report.size(),
+                  "mixed page: runtime %u installed %u placements %08x pictures %08x primary %u failed %u",
+                  check.runtime, check.installed, static_cast<unsigned>(check.placements),
+                  static_cast<unsigned>(check.pictures), static_cast<unsigned>(workspace_->Available()), check.failed);
+    stream_->SendText(report.data());
+    return;
+#else
     // Compare positions and image offsets before replacing any pictures.
     std::uint32_t sum = 0;
     for (const auto& placed : page) {
-      sum = core::Crc32(std::bit_cast<std::array<std::uint8_t, sizeof(Placed)>>(placed), sum);
+      sum = core::Crc32(std::bit_cast<std::array<std::uint8_t, sizeof(Placed)> >(placed), sum);
     }
     std::array<char, 64> placements{};
     std::snprintf(placements.data(), placements.size(), "glyph placements: %u crc %08x",
@@ -809,6 +876,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     ResolveRuntime(page);
     return;
 #endif
+#endif  // BN_RUNTIME_MIXED
     if (selected->mode == Mode::kImage) {
       return;
     }
@@ -1169,6 +1237,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   bool prepared_ = false;
   Flash flash_;
   draw::GlyphStore store_;
+#ifdef BN_RUNTIME_MIXED
+  reader::BookViewer* book_ = nullptr;
+#endif
   reader::WorkspaceRegion* workspace_ = nullptr;
   core::TraceStream* stream_ = nullptr;
 };

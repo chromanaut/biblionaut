@@ -92,7 +92,7 @@ ReaderMeasure::Eligibility ReaderMeasure::Check(const layout::FaceMeasure& insta
     if (oldstyle) {
       return Eligibility::kOldstyleFigures;
     }
-    if (!ch.good || (!punctuation && (c < 32 || c > 126))) {
+    if (!ch.good || (!punctuation && c != '\n' && (c < 32 || c > 126))) {
       return Eligibility::kCharacter;
     }
     at += ch.bytes;

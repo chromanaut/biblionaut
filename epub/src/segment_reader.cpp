@@ -1018,6 +1018,11 @@ SegmentStatus SegmentReader::PassAnchorPage() noexcept {
 }
 
 SegmentStatus SegmentReader::PeekEnd(bool& ends) noexcept {
+  std::string_view empty;
+  return GatherText(empty, ends);
+}
+
+SegmentStatus SegmentReader::GatherText(std::string_view& text, bool& ends) noexcept {
   ends = false;
   if (!open_ || job_ != Job::kNone || !inBlock_) {
     return SegmentStatus::kMisused;
@@ -1032,9 +1037,37 @@ SegmentStatus SegmentReader::PeekEnd(bool& ends) noexcept {
   if (!ReadAt(position_, head)) {
     return SegmentStatus::kStoreFailed;
   }
+  if (!text.empty() && head[0] == std::to_underlying(ItemKind::kText)) {
+    if (text.data() != core::TextOf(page_).data() || text.size() > kSegmentMostText) {
+      return SegmentStatus::kMisused;
+    }
+    const auto length = LoadLe16(head, 2);
+    if (length != 0 && length <= kSegmentMostText - text.size()) {
+      const auto status = ReadText(head, text);
+      return status == SegmentStatus::kOk ? SegmentStatus::kMore : status;
+    }
+  }
   ends = head[0] == std::to_underlying(ItemKind::kEnd) && head[1] == 0 &&
          LoadLe16(head, 2) == segment_format::kEndBytes &&
          std::uint64_t{position_} + kHead + segment_format::kEndBytes <= directoryOffset_;
+  return SegmentStatus::kOk;
+}
+
+SegmentStatus SegmentReader::ReadText(std::span<const std::uint8_t, 4> head, std::string_view& text) noexcept {
+  const auto length = LoadLe16(head, 2);
+  if (std::uint64_t{position_} + kHead + length > directoryOffset_ ||
+      length > kSegmentMostBlockCharacters - blockCharacters_) {
+    inBlock_ = false;
+    return SegmentStatus::kDamaged;
+  }
+  const auto bytes = page_.subspan(text.size(), length);
+  if (!ReadAt(position_ + static_cast<std::uint32_t>(kHead), bytes)) {
+    return SegmentStatus::kStoreFailed;
+  }
+  position_ += static_cast<std::uint32_t>(kHead + length);
+  blockChecksum_ = core::Crc32(bytes, core::Crc32(head, blockChecksum_));
+  blockCharacters_ += length;
+  text = core::TextOf(page_.first(text.size() + length));
   return SegmentStatus::kOk;
 }
 
@@ -1068,6 +1101,11 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     inBlock_ = false;
     return SegmentStatus::kDamaged;
   }
+  if (kind == std::to_underlying(ItemKind::kText)) {
+    item = SegmentItem{};
+    item.kind = ItemKind::kText;
+    return ReadText(head, item.text);
+  }
   const std::span<std::uint8_t> bytes = page_.first(length);
   if (!ReadAt(position_ + static_cast<std::uint32_t>(kHead), bytes)) {
     return SegmentStatus::kStoreFailed;
@@ -1096,11 +1134,6 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   }
   blockChecksum_ = core::Crc32(bytes, core::Crc32(head, blockChecksum_));
   switch (kind) {
-    case std::to_underlying(ItemKind::kText):
-      item.kind = ItemKind::kText;
-      item.text = core::TextOf(bytes);
-      blockCharacters_ += static_cast<std::uint32_t>(length);
-      break;
     case std::to_underlying(ItemKind::kStyle):
       item.kind = ItemKind::kStyle;
       sound = length == segment_format::kStyleBytes;

@@ -119,11 +119,28 @@ void PagePictures::GiveBackMemory(bool keepOwn) noexcept {
   } else {
     epub_ = EpubFound() ? Epub::kClosed : Epub::kUnknown;
   }
+  cache_.GatherIn({});
+  FreeDecoder();
+  sums_.reset();
+  gather_.reset();
+  kept_.reset();
+}
+
+bool PagePictures::ReleaseDecoderMemory() noexcept {
+  if (!workspace_ || makingOn_) {
+    return false;
+  }
+  if (epubFile_) {
+    epub_ = EpubFound() ? Epub::kClosed : Epub::kUnknown;
+    FreeDecoder();
+  }
+  return workspace_->RejoinPrimary();
+}
+
+void PagePictures::FreeDecoder() noexcept {
   if (epubFile_) {
     epubFile_->Close();
   }
-  cache_.GatherIn({});
-  // Frees the objects that work in the other memory first.
   maker_.reset();
   entry_.reset();
   sum_.reset();
@@ -132,13 +149,10 @@ void PagePictures::GiveBackMemory(bool keepOwn) noexcept {
   errors_.reset();
   row_.reset();
   scaled_.reset();
-  sums_.reset();
   block_.reset();
   rows_.reset();
   pictureWindow_.reset();
   zipWindow_.reset();
-  gather_.reset();
-  kept_.reset();
 }
 
 std::uint32_t PagePictures::Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept {
@@ -248,7 +262,11 @@ bool PagePictures::MakingMemory() noexcept {
         ArrayIn<std::uint8_t, alignof(std::uint32_t)>(workspace_ ? &workspace_->Auxiliary() : nullptr, kBlockBytes);
     const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
     const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
-    sums_ = ArrayIn<std::uint32_t>(buffers, sums);
+    // The sums share a region with the cache buffers. Until both
+    // buffers go away the region cannot reuse the space for the sums.
+    if (!sums_) {
+      sums_ = ArrayIn<std::uint32_t>(buffers, sums);
+    }
     scaled_ = ArrayIn<std::uint8_t>(region, pageWidth_);
     row_ = ArrayIn<std::uint8_t>(region, pageWidth_);
     errors_ = ArrayIn<std::int16_t>(region, errors);
@@ -263,20 +281,10 @@ bool PagePictures::MakingMemory() noexcept {
     maker_ = MakeIn<Maker>(scratch, std::in_place_type<draw::PictureMaker>, PictureMemory(), &clock_);
   }
   if (!epubFile_ || !archive_ || !sum_ || !entry_ || !maker_) {
-    // All of it, or none: frees whatever was allocated.
-    maker_.reset();
-    entry_.reset();
-    sum_.reset();
-    archive_.reset();
-    epubFile_.reset();
-    zipWindow_.reset();
-    pictureWindow_.reset();
-    rows_.reset();
-    block_.reset();
-    sums_.reset();
-    scaled_.reset();
-    row_.reset();
-    errors_.reset();
+    FreeDecoder();
+    if (!workspace_) {
+      sums_.reset();
+    }
     return false;
   }
   return true;

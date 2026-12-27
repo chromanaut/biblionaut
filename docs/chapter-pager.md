@@ -221,11 +221,15 @@ A place in a chapter is a block and a count of characters into it, counted as th
   It reaches a block past the last one that the index lists by reading on from that last one.
   A `BlockCursor` (`layout/block_cursor.h`) does this for the pager, one call of the segment reader at a time, and keeps the locations and what each block passes to the next (below).
 - A caller can supply a `ParagraphSource` to choose a measure for a whole paragraph before the setter receives any text.
-  For a paragraph that begins with text and has no preceding continuation, the pager spends one extra step checking the next item header.
-  It offers the text and style to the source only if the block ends there without a continuation.
-  Rows laid out side by side, multiple text items, pictures and drop caps keep the usual measure.
+  For a paragraph that begins with text and has no preceding continuation, the pager [gathers adjacent text items](segment.md) in the reader's existing buffer, one item per step.
+  It offers the text and style only if the paragraph fits in 4,088 bytes and ends without a continuation.
+  A change of style after the text begins, a picture, a link between items or too much text leaves the whole paragraph with the usual measure.
+  The setter receives the gathered bytes first and then the remaining items in order.
+  Rows laid out side by side and drop caps also keep the usual measure.
   The source can decline by returning null or lend a measure until the next request or the end of the job.
-  Without a source the pager skips the extra step and read.
+  A [face setting](face-setting.md) with an extra paragraph face uses the same check and requires the first item to be text.
+  If it accepts the paragraph, the pager uses the new style, line height and hyphen costs from the first line onward and skips the separate measure source.
+  Without either source the pager reads items as usual and skips the check.
 - **The pager remembers four entries from the chapter's picture directory**, replacing the oldest entry first.
   Reading the directory displaces the text in the reader's buffer, so remembering the entries saves both reads when an icon appears again.
   Each occurrence still takes its own declared size and fits its own line.

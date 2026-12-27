@@ -389,6 +389,19 @@ struct DroppedCapital {
   std::array<std::int16_t, kMostDroppedGlyphs> pen{};
 };
 
+// Extra regular faces for plain paragraphs. SizeFor rounds the block's
+// thousandths of the body size once. A source can decline a scale with
+// zero. For must cover the entire text, including substitutions, or return
+// an invalid face. Keep one fixed selection per size through drawing.
+class ParagraphFace {
+ public:
+  virtual std::uint16_t SizeFor(std::uint16_t body, std::uint16_t scale) const noexcept;
+  virtual draw::Face For(std::string_view text, std::uint16_t pixels) const noexcept = 0;
+
+ protected:
+  ~ParagraphFace() = default;
+};
+
 class FaceSetting final : public BlockSetting {
  public:
   // The most sizes that text is laid out at.
@@ -472,7 +485,8 @@ class FaceSetting final : public BlockSetting {
   // lines of a block with a marker are moved in by the amount computed for the
   // marker of the block that MeasureBlock() measured last.
   BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
-  std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
+  std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight,
+                        std::size_t style = kMostFaces) const noexcept;
 
   // Measures a block's drop cap, and places its glyphs if it is of letters.
   // Returns false, with the capital beside no line, if it is not dropped. It
@@ -522,6 +536,14 @@ class FaceSetting final : public BlockSetting {
   // then to unstyled book text if the image cannot hold the face.
   FaceLine LineIn(draw::FamilyId family, std::uint8_t style, std::uint16_t size) noexcept;
 
+  // Attach before layout. The source outlives this setting.
+  void UseParagraphFace(const ParagraphFace& face) noexcept {
+    Forget();
+    paragraph_ = &face;
+  }
+  bool WantsParagraph(const epub::SegmentBlock& block) const noexcept override;
+  bool MeasureParagraph(const epub::SegmentBlock& block, std::string_view text, std::uint16_t& style,
+                        BlockMeasures& measures) noexcept override;
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
@@ -541,6 +563,7 @@ class FaceSetting final : public BlockSetting {
   // One of the measure's numbers.
   struct Number {
     bool has = false;        // It has a face,
+    bool paragraph = false;  // Distinguish the extra face at an installed size.
     Which which;             // which is this one;
     bool taken = false;      // a run of the current block has taken it;
     std::uint32_t used = 0;  // and when it was last taken.
@@ -591,15 +614,17 @@ class FaceSetting final : public BlockSetting {
   // The step nearest a size in thousandths of a pixel; 0 with no steps.
   std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;
   // The number that has `which`, or kMostFaces.
-  std::size_t NumberOf(const Which& which) const noexcept;
+  std::size_t NumberOf(const Which& which, bool paragraph = false) const noexcept;
   // Assigns `which` a number that no run of the current block has taken, holds
   // its face and sets it in the measure. Returns the number, or kMostFaces if
   // there is no number to assign (`full`) or the face cannot be held.
-  std::size_t Give(const Which& which, bool& full) noexcept;
+  std::size_t Give(const Which& which, bool& full, const draw::Face* supplied = nullptr) noexcept;
   std::uint16_t Take(std::size_t number) noexcept;
   // The number for runs that cannot have their own face.
   std::uint16_t OwnNumber(const epub::SegmentBlock& block) noexcept;
 
+  void SetHyphenCosts(const epub::SegmentBlock& block, std::uint16_t step, BlockMeasures& measures) const noexcept;
+  const ParagraphFace* paragraph_ = nullptr;
   draw::FontImage& image_;
   draw::FontCatalog catalog_;
   draw::FamilyId family_;

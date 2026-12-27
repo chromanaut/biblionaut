@@ -233,6 +233,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Book progress](docs/book-progress.md)
 - [Recovery from panel failures](docs/panel-recovery.md)
 - [Putting the reader to sleep](docs/viewer-sleep.md)
+- [The tour of the books](docs/book-tour.md)
 
 </details>
 

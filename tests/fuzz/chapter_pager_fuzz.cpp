@@ -53,9 +53,10 @@
 //     ends where the target requested;
 //   - with one bit of the chapter changed, the pager either returns no lines
 //     for a block (the segment reader reports why) or returns the lines it
-//     returned before, except for what the first of them inherits from the
-//     block before. The pager reads that block's head without the rest of
-//     the block, and so without its checksum;
+//     returned before, except for what the first two of them inherit from the
+//     block before: the space above the first, and whether each is kept with
+//     the line before it. The pager reads that block's head without the rest
+//     of the block, and so without its checksum;
 //   - paging down from the chapter's first line, each page begins where the
 //     one before ended: for the first 80 pages, or as many as the work
 //     allowed for an input permits (`kMostWork`, below), which in all but
@@ -864,6 +865,10 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
         ChapterLine want = all[at + i];
         if (i == 0) {
           got.gap = want.gap;
+        }
+        // The second line is kept with the first in a block that the block
+        // before is kept with.
+        if (i < 2) {
           got.flags = static_cast<std::uint8_t>(got.flags & ~fromBefore);
           want.flags = static_cast<std::uint8_t>(want.flags & ~fromBefore);
         }

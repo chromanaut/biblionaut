@@ -12,7 +12,6 @@
 #include "bundle_builder.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
-#include "epub/memory_budget.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
 #include "font_image.h"

@@ -1086,7 +1086,7 @@ TEST(BookImporter, AddsNothingToABundleWhosePathsItCannotRead) {
   expectFails(Failure::kCardNotRead, "failed");
   // One bit of the last hash. A path that led to another chapter or picture
   // would stay in the bundle.
-  ASSERT_TRUE(bn::test::FlipTableBit(card.storage, std::string(kBundle), bn::epub::BundleTable::kPaths, 9000));
+  ASSERT_TRUE(bn::test::FlipTableBit(card.storage, kBundle, bn::epub::BundleTable::kPaths, 9000));
   expectFails(Failure::kNotAddedTo, "damaged");
 }
 

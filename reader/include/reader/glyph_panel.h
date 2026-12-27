@@ -46,7 +46,9 @@ namespace bn::reader {
 // shown with a fast refresh, which drives only the pixels that change. Every
 // kHalfEvery-th page turned, and a page shown anew (Change::kAnew: another
 // chapter, another book), is shown with a half refresh instead, which clears
-// the slight ghosting that each fast refresh leaves. Where the panel could not
+// the slight ghosting that each fast refresh leaves. A page shown again with more
+// on it (Change::kMore) is not another page turned: this class does not count it,
+// and leaves a half refresh that is due to the next page. Where the panel could not
 // make a fast refresh correctly, it makes a half refresh, and this class counts
 // it as one. This class has the panel switch the drive voltages off as soon as
 // each page is shown.
@@ -107,6 +109,7 @@ class GlyphPanel {
   // How the page to be shown follows the one on the panel.
   enum class Change : std::uint8_t {
     kTurn,  // The page after it or the one before: with a fast refresh, as a rule.
+    kMore,  // The same page with more on it, such as covers: with a fast refresh.
     kAnew,  // Anything else, such as another chapter or book: with a half refresh.
   };
 
@@ -439,7 +442,9 @@ class GlyphPanel {
   bool refreshStarted_ = false;  // Of the page being shown.
   bool firstRefresh_ = true;
   core::RefreshMode asked_ = core::RefreshMode::kFull;  // The refresh requested for the page being shown.
-  std::uint32_t sinceHalf_ = 0;  // Pages shown with fast refreshes since the last half or full one.
+  // How the page being shown follows the one before it.
+  Change change_ = Change::kTurn;
+  std::uint32_t sinceHalf_ = 0;  // Pages turned with fast refreshes since the last half or full one.
   core::RefreshMode mode_ = core::RefreshMode::kFull;
   core::ShowReport report_;
   Press press_;

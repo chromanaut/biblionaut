@@ -284,9 +284,9 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
   if (!ahead) {
     LetGo();
   }
-  asked_ = firstRefresh_                                            ? core::RefreshMode::kFull
-           : change == Change::kTurn && sinceHalf_ + 1 < kHalfEvery ? core::RefreshMode::kFast
-                                                                    : core::RefreshMode::kHalf;
+  const bool fast = change == Change::kMore || (change == Change::kTurn && sinceHalf_ + 1 < kHalfEvery);
+  asked_ = firstRefresh_ ? core::RefreshMode::kFull : fast ? core::RefreshMode::kFast : core::RefreshMode::kHalf;
+  change_ = change;
   press_ = press;
   pressToRefreshUs_ = 0;
   pressToShownUs_ = 0;
@@ -420,10 +420,10 @@ void GlyphPanel::Page::RefreshStarted() noexcept {
   panel.firstRefresh_ = false;
   // The panel makes a half refresh where a fast one would not be correct.
   panel.mode_ = panel.display_.LastShow().mode;
-  if (panel.mode_ == core::RefreshMode::kFast) {
-    ++panel.sinceHalf_;
-  } else {
+  if (panel.mode_ != core::RefreshMode::kFast) {
     panel.sinceHalf_ = 0;
+  } else if (panel.change_ != Change::kMore) {
+    ++panel.sinceHalf_;
   }
   if (panel.press_.atUs != 0) {
     panel.pressToRefreshUs_ = panel.clock_.NowUs() - panel.press_.atUs;

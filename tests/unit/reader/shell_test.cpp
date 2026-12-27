@@ -15,6 +15,7 @@
 #include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/library_screen.h"
 #include "reader/screen.h"
 #include "test_books.h"
 #include "viewer_fixture.h"
@@ -24,6 +25,7 @@ namespace {
 using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::reader::BookViewer;
+using bn::reader::LibraryScreen;
 using bn::reader::Screen;
 using bn::reader::Shell;
 using bn::test::viewer::Fixture;
@@ -317,6 +319,7 @@ TEST(Shell, TheLibraryShowsTheOpenBooksCoverAndGivesTheViewerItsPicturesBack) {
     for (int visit = 0; visit < 4; ++visit) {
       SCOPED_TRACE(visit);
       ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      fixture.Wait(LibraryScreen::kCoverPauseUs);
       const auto* library = fixture.shell->Library();
       ASSERT_NE(library, nullptr);
       const auto picture = library->List().Source().MenuTextAt(0, 0).picture;
@@ -354,6 +357,7 @@ TEST(Shell, TheLibraryShowsTheCoversOfOtherBooksAndGivesTheViewerItsPicturesBack
     for (int visit = 0; visit < 3; ++visit) {
       SCOPED_TRACE(visit);
       ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      fixture.Wait(LibraryScreen::kCoverPauseUs);
       const auto* library = fixture.shell->Library();
       ASSERT_NE(library, nullptr);
       EXPECT_TRUE(library->Books().NameAt(0).starts_with('b'));
@@ -386,6 +390,7 @@ TEST(Shell, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.shell->Library(), nullptr);
   const auto check = [&fixture](const std::string& title) {
+    fixture.Wait(LibraryScreen::kCoverPauseUs);
     const auto row = [&fixture](std::size_t at) { return fixture.shell->Library()->List().Source().MenuTextAt(0, at); };
     EXPECT_EQ(fixture.LinesThatBegin("library: made 2 covers and found 0 in").size(), 1U) << fixture.AllLines();
     for (std::size_t at = 0; at < 2; ++at) {

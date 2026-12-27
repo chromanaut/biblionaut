@@ -666,6 +666,59 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAFullRefreshAndEveryFifteenthTurnedPageWit
   }
 }
 
+TEST(GlyphPanel, ShowsMoreOnAPageWithAFastRefreshAndCountsOnlyThePagesTurned) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  // The first page has a full refresh, whatever it is.
+  fixture.ShowAt(5, fixture.letter, Change::kMore);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFull);
+  // Each page is shown twice again with more on it, also the one before the half
+  // refresh and the one that had it.
+  for (std::uint32_t page = 1; page <= 2 * GlyphPanel::kHalfEvery; ++page) {
+    fixture.ShowAt(page % 2 == 0 ? 5 : 30, fixture.letter, Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    EXPECT_EQ(panel.Mode(), page % GlyphPanel::kHalfEvery == 0 ? RefreshMode::kHalf : RefreshMode::kFast) << page;
+    for (const std::int32_t more : {12, 20}) {
+      panel.Place(fixture.letter, more, 20);
+      panel.Show(Change::kMore);
+      ASSERT_EQ(fixture.Finish(), Turn::kShown);
+      EXPECT_EQ(panel.Mode(), RefreshMode::kFast) << page;
+    }
+  }
+}
+
+TEST(GlyphPanel, CountsFromAHalfRefreshThatShowingMoreNeeded) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  for (int page = 0; page < 3; ++page) {
+    fixture.ShowAt(page % 2 == 0 ? 30 : 5, fixture.gray, Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    ASSERT_EQ(panel.Mode(), RefreshMode::kFast);
+  }
+  // The list changes before the panel has written the old-image plane again, so
+  // that a fast refresh would not be correct.
+  fixture.ShowAt(5, fixture.gray, Change::kTurn);
+  const std::size_t grays = fixture.display.Count(Op::kGrayRefresh);
+  for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kGrayRefresh) == grays; ++turn) {
+    fixture.display.busy = false;
+    static_cast<void>(fixture.OneBand());
+  }
+  fixture.display.busy = false;
+  ASSERT_EQ(fixture.OneBand(), Turn::kWorking);
+  panel.Place(fixture.letter, 30, 20);
+  panel.Show(Change::kMore);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  ASSERT_EQ(panel.Mode(), RefreshMode::kHalf);
+  for (std::uint32_t page = 1; page <= GlyphPanel::kHalfEvery; ++page) {
+    fixture.ShowAt(page % 2 == 0 ? 5 : 30, fixture.letter, Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    EXPECT_EQ(panel.Mode(), page == GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast) << page;
+  }
+}
+
 TEST(GlyphPanel, StartsAgainAfterThePanelFailsKeepsTheListAndShowsTheNextPageWithAFullRefresh) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

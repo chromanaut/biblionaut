@@ -286,8 +286,10 @@ bool LibraryScreen::MoreToShow() const noexcept {
 }
 
 bool LibraryScreen::ShowsMore(std::uint64_t now) const noexcept {
-  return MoreToShow() && !PageNeedsTitles() && input_.Empty() &&
-         (titlesToShow_ || !covers_.Working() || now - drawnAt_ >= kCoverShowUs);
+  if (!MoreToShow() || PageNeedsTitles() || !input_.Empty()) {
+    return false;
+  }
+  return titlesToShow_ || (now - shownAt_ >= kCoverPauseUs && (!covers_.Working() || now - drawnAt_ >= kCoverShowUs));
 }
 
 void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
@@ -452,7 +454,7 @@ void LibraryScreen::DrawEmpty() noexcept {
   stream_.SendText(line.View());
 }
 
-void LibraryScreen::Draw() noexcept {
+void LibraryScreen::Draw(GlyphPanel::Change change) noexcept {
   titlesToShow_ = false;
   drawnAt_ = clock_.NowUs();
   for (std::size_t row = 0; row < shownCovers_.size(); ++row) {
@@ -471,7 +473,7 @@ void LibraryScreen::Draw() noexcept {
     return;
   }
   menu_.Draw(desk_.drawer, desk_.panel, margin_);
-  desk_.panel.Show(GlyphPanel::Change::kTurn);
+  desk_.panel.Show(change);
   showing_ = true;
   LogLine line;
   line.Text("library: ")
@@ -503,19 +505,23 @@ void LibraryScreen::Sleep() noexcept {
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !WorkDue() && sleep_ == SleepStage::kAwake && !done_ && !desk_.display.Busy();
+  return !showing_ && !WorkDue() && !MoreToShow() && sleep_ == SleepStage::kAwake && !done_ && !desk_.display.Busy();
 }
 
 bool LibraryScreen::WorkDue() const noexcept {
   return orderDue_ || listing_ || rowsDue_ || index_.Reading() || index_.SaveDue() || drawDue_ || titlesDue_ ||
-         covers_.Working() || MoreToShow() || !input_.Empty();
+         covers_.Working() || !input_.Empty();
 }
 
 bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  return showing_ ? desk_.panel.WorkWaiting() || BackgroundDue() : WorkDue() || sleep_ != SleepStage::kAwake;
+  if (showing_) {
+    return desk_.panel.WorkWaiting() || BackgroundDue();
+  }
+  // Nothing is to be done while covers that are ready wait for their time.
+  return WorkDue() || ShowsMore(clock_.NowUs()) || sleep_ != SleepStage::kAwake;
 }
 
 bool LibraryScreen::BackgroundDue() const noexcept {
@@ -584,6 +590,7 @@ void LibraryScreen::Tick() noexcept {
     } else if (turn == GlyphPanel::Turn::kShown) {
       showing_ = false;
       shown_ = true;
+      shownAt_ = clock_.NowUs();
     } else if (turn == GlyphPanel::Turn::kWaiting && BackgroundDue()) {
       BackgroundTurn(now);
     }
@@ -621,14 +628,15 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // It draws a page once more when every title of it that can be read has come, and
-  // the covers, before it reads the titles of the other books. A press comes before
-  // that drawing.
+  // It draws a page once more when every title of it that can be read has come,
+  // before it reads the titles of the other books, and with the covers after a pause.
+  // A press comes before that drawing.
   const bool busy = desk_.panel.Busy(now);
   const bool draws = drawDue_ ? !WaitsForMore(now) : ShowsMore(now);
   if (draws && awake && !busy) {
+    const GlyphPanel::Change change = drawDue_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kMore;
     drawDue_ = false;
-    Draw();
+    Draw(change);
     return;
   }
   if (busy && desk_.panel.Failed()) {

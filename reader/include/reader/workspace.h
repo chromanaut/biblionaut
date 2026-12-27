@@ -97,17 +97,45 @@ WorkspacePtr<T[]> ArrayIn(WorkspaceRegion* region, std::size_t count) noexcept {
   return WorkspacePtr<T[]>(at ? ::new (at) T[count] : nullptr, WorkspaceDelete<T[]>{region});
 }
 
+// How large a workspace's three blocks are, and how each use divides the first
+// two, in bytes. Code above every piece that borrows from the workspace adds
+// these up (reader/workspace_sizes.h), so the workspace knows none of them.
+struct WorkspaceSizes {
+  std::size_t first = 0;   // The first block.
+  std::size_t second = 0;  // The second block.
+  std::size_t small = 0;   // The third block, which Auxiliary() has in both uses.
+  // For pages, the part of the first block that PrepareDecoder() splits off as
+  // Scratch().
+  std::size_t scratch = 0;
+  // For an import, the part of the first block that Primary() has. Paths() has
+  // the rest.
+  std::size_t importer = 0;
+  // For pages, the parts of the second block that Secondary() and Check() have.
+  // PictureBuffers() has what is between them.
+  std::size_t layout = 0;
+  std::size_t check = 0;
+
+  // Whether there are three blocks, and each part fits in its block.
+  bool Fit() const noexcept {
+    return first > 0 && second > 0 && small > 0 && scratch <= first && importer <= first && layout <= second &&
+           check <= second - layout;
+  }
+};
+
 // The shell owns the workspace blocks. The viewer can change their use only
 // between page and import lifetimes, after every borrower has returned.
 class ReaderWorkspace final {
  public:
   enum class Use : std::uint8_t { kPages, kImport };
-  [[nodiscard]] bool Reserve(std::uint16_t pageWidth) noexcept;
+  // Allocates the blocks, for pages. Returns false, and allocates nothing, if
+  // they are allocated already, the sizes do not fit (WorkspaceSizes::Fit()) or
+  // the heap has no room.
+  [[nodiscard]] bool Reserve(const WorkspaceSizes& sizes) noexcept;
   [[nodiscard]] bool SwitchTo(Use use) noexcept;
   // Drop a reservation after a failed startup, once all borrowers have returned.
   [[nodiscard]] bool Unreserve() noexcept;
   bool Reserved() const noexcept { return primary_ != nullptr; }
-  std::size_t Bytes() const noexcept { return primaryBytes_ + secondaryBytes_ + auxiliary_.memory_.size(); }
+  std::size_t Bytes() const noexcept { return sizes_.first + sizes_.second + sizes_.small; }
 
   // Either ZIP / image decoding or a section lookup, never both.
   WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
@@ -135,8 +163,7 @@ class ReaderWorkspace final {
   std::unique_ptr<std::byte[]> primary_;
   std::unique_ptr<std::byte[]> secondary_;
   std::unique_ptr<std::byte[]> small_;
-  std::size_t primaryBytes_ = 0;
-  std::size_t secondaryBytes_ = 0;
+  WorkspaceSizes sizes_;
   bool split_ = false;
   WorkspaceRegion scratch_;
   WorkspaceRegion first_;

@@ -28,6 +28,7 @@
 #include "layout/reading_choices.h"
 #include "picture_books.h"
 #include "png_builder.h"
+#include "reader/asleep_line.h"
 #include "reader/page_pictures.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -247,14 +248,14 @@ TEST(SleepDrawer, MakesTheCoverAsLargeAsFitsAndPlacesItAboveTheLine) {
   EXPECT_EQ(fixture.pictures.Width(0), 380U);
   EXPECT_EQ(fixture.pictures.Height(0), 200U);
   EXPECT_EQ(fixture.panel.Pictures(), 1U);
-  EXPECT_EQ(fixture.Glyphs(), Letters(SleepDrawer::kAsleepLine));
+  EXPECT_EQ(fixture.Glyphs(), Letters(bn::reader::kAsleepLine));
 }
 
 TEST(SleepDrawer, CentersTheCoverInTheRoomAboveTheLineAndKeepsItOffTheLine) {
   // Where the line begins, and the height for the cover: from the margin to a
   // gap above the line.
   Fixture caption;
-  const std::int32_t line = caption.menuDrawer.DrawCaption(SleepDrawer::kAsleepLine, caption.panel, Fixture::kMargin);
+  const std::int32_t line = caption.menuDrawer.DrawCaption(bn::reader::kAsleepLine, caption.panel, Fixture::kMargin);
   const std::int32_t room = line - (line / 32) - Fixture::kMargin;
   ASSERT_GT(line / 32, 1);
   struct Cover {
@@ -433,7 +434,7 @@ TEST(SleepDrawer, PutsTheBandOverThePageThatTheListHolds) {
   const std::size_t page = fixture.Glyphs();
   ASSERT_EQ(page, Letters("Title Some words."));
   fixture.drawer.DrawBand(Fixture::kMargin);
-  EXPECT_EQ(fixture.Glyphs(), page + Letters(SleepDrawer::kAsleepLine));
+  EXPECT_EQ(fixture.Glyphs(), page + Letters(bn::reader::kAsleepLine));
 }
 
 }  // namespace

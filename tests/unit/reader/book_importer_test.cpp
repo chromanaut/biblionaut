@@ -21,6 +21,7 @@
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "reader/workspace.h"
+#include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 
@@ -308,7 +309,7 @@ TEST(BookImporter, KeepsPathsBeforeOptionalPictureSizesInTheWorkspace) {
   Card card(BookOfManyFiles(1000, 1661));
   bn::reader::ReaderWorkspace workspace;
   using Use = bn::reader::ReaderWorkspace::Use;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
   const auto bytes = workspace.Paths().Available();
   auto importer = bn::reader::MakeIn<BookImporter>(&workspace.Primary(), card.storage, kBudgetWithoutPsram, &workspace);
@@ -340,7 +341,7 @@ TEST(BookImporter, KeepsTheLargestTableOfPathsInTheWorkspace) {
   Card card(BookOfManyFiles(1, kPictures));
   bn::reader::ReaderWorkspace workspace;
   using Use = bn::reader::ReaderWorkspace::Use;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
   const auto bytes = workspace.Paths().Available();
   const auto importer =
@@ -360,7 +361,7 @@ TEST(BookImporter, ReportsThatATableOfPathsTooLargeForTheWorkspaceNeedsMoreMemor
   Card card(bn::test::BookOfTooManyPaths(1));
   bn::reader::ReaderWorkspace workspace;
   using Use = bn::reader::ReaderWorkspace::Use;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
   ASSERT_LT(workspace.Paths().Available(), 27975U);
   const auto importer =

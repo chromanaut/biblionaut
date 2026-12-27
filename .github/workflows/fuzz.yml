@@ -53,6 +53,7 @@ on:
       - "reader/src/reader_settings.cpp"
       - "reader/src/reading_order.cpp"
       - "reader/src/settings_file.cpp"
+      - "reader/src/workspace.cpp"
       - "third_party/**"
       - "tests/fuzz/**"
       - "tests/support/**"

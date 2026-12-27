@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string_view>
 
 #include "core/clock.h"
 #include "core/power.h"
@@ -38,12 +37,6 @@ namespace bn::reader {
 // task at a time.
 class SleepDrawer final {
  public:
-  // The cover and the band show the whole line. The plain page already
-  // has "Asleep" as its title, so it uses just the instruction.
-  static constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
-  static constexpr std::string_view AsleepLine(core::WakeGesture wake) noexcept {
-    return wake == core::WakeGesture::kPress ? "Asleep. Press the power button to wake." : kAsleepLine;
-  }
   // How many of the bundle's picture records a step reads as it looks for the
   // cover.
   static constexpr std::size_t kCoverRecordsPerStep = CoverSearch::kRecordsPerStep;

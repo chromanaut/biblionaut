@@ -32,6 +32,9 @@ Switching back from an import restores the original unsplit region.
 
 Each block fits the larger of its two layouts, including alignment padding.
 The page width determines how much space the decoder and scaler need.
+`WorkspaceSizesFor()` (`reader/workspace_sizes.h`) adds up what every borrower needs, and `PageMemory` passes the sizes to `ReaderWorkspace::Reserve()`.
+The workspace itself includes none of its borrowers, so the importer, the shelf and the library's index can use it without depending on the pieces that draw pages.
+A borrower must not include `workspace_sizes.h`, which includes all of them.
 While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
 The panel, letters and small pictures already on the page stay outside the workspace.
@@ -67,5 +70,6 @@ The viewer stops if any of these allocations fail.
 It loads picture buffers on demand.
 
 The `BookViewer` tests exercise both allocation paths, cancellation, sleep and a failure while restoring the drawer.
-The `ReaderWorkspace` tests also force a startup failure before and after the reservation, reopen illustrated books and decode a new picture after each of several imports.
+The `ReaderWorkspace` tests check how the workspace divides its blocks, and that it rejects sizes that do not fit in them.
+They also force a startup failure before and after the reservation, reopen illustrated books and decode a new picture after each of several imports.
 [Measuring page memory on the X4](memory-transitions.md) describes the reports for each step.

@@ -5,8 +5,8 @@
 #include <string_view>
 
 #include "epub/import_reason.h"
-#include "reader/book_menu.h"
 #include "reader/book_note.h"
+#include "reader/card_paths.h"
 #include "reader/shelf_importer.h"
 
 namespace bn::reader {
@@ -26,7 +26,7 @@ std::string ChapterTitle(std::string_view before, std::size_t chapter, std::size
 // The title of a note that the viewer cannot open the book whose file is
 // named `file`: the book's name, so that the reader knows which book it is.
 std::string CannotOpenTitle(std::string_view file) {
-  const std::string_view label = BookMenu::BookLabel(file);
+  const std::string_view label = BookLabel(file);
   return label.empty() ? std::string("This book cannot be opened") : std::string(label) + " cannot be opened";
 }
 

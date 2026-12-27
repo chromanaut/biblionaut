@@ -12,6 +12,7 @@
 #include "picture_books.h"
 #include "reader/epub_cover.h"
 #include "reader/workspace.h"
+#include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 
@@ -179,7 +180,7 @@ TEST(TitleReader, TellsABookItCannotReadFromACardThatFails) {
 TEST(TitleReader, BorrowsFromTheWorkspaceAndReturnsAllOfIt) {
   Card card;
   ReaderWorkspace workspace;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   const std::size_t primary = workspace.Primary().Available();
   TitleReader reader(card.storage, &workspace);
   // Before the first picture, one region serves both borrowers; after it, two.
@@ -208,7 +209,7 @@ TEST(TitleReader, BorrowsFromTheWorkspaceAndReturnsAllOfIt) {
 TEST(TitleReader, TakesNothingWhereTheWorkspaceIsInUse) {
   Card card;
   ReaderWorkspace workspace;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   TitleReader reader(card.storage, &workspace);
   auto other = bn::reader::ArrayIn<std::byte>(&workspace.Primary(), workspace.Primary().Available() - 40'000);
   ASSERT_NE(other, nullptr);

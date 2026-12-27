@@ -28,6 +28,7 @@
 #include "reader/card_paths.h"
 #include "reader/epub_cover.h"
 #include "reader/workspace.h"
+#include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"
 
@@ -171,7 +172,7 @@ TEST(PagePictures, BorrowsTheWorkspacesSmallestBlockForTheEpubUntilItFreesItsMem
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, true));
   fixture.Open("/pages/book.bundle");
   bn::reader::ReaderWorkspace workspace;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   const std::size_t room = workspace.Auxiliary().Available();
   PagePictures pictures(fixture.storage, fixture.clock, "/.picture-cache", 4, 480, &workspace);
   pictures.Book(fixture.bundle, "/pages/book.epub");

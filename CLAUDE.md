@@ -261,6 +261,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
 `ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls and the queue of presses; it knows no screen, no book and no setting, so a piece that needs one of those belongs in `reader`.
+`reader` is two libraries: `bn_reader_base` holds the pieces that need no screen and does not link `ui`, and `bn_reader` holds the screens; list a new source file in the first unless it needs a screen or `ui`.
 The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
 
 ### Rules for the portable parts

@@ -43,6 +43,13 @@ std::string BookPath(std::string_view name) {
   return path;
 }
 
+std::string_view BookLabel(std::string_view file) noexcept {
+  if (file.size() > kBookEnding.size()) {
+    file.remove_suffix(kBookEnding.size());
+  }
+  return file;
+}
+
 std::string BundleName(std::string_view epubPath) {
   constexpr std::string_view kBundleEnding = ".bundle";
   const std::size_t slash = epubPath.rfind('/');

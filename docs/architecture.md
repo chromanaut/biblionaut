@@ -74,6 +74,10 @@ The device checks are a part of their own (`checks/`), which uses the reader: th
 So the reader names no check.
 The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The text viewer](text-viewer.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
 It knows no screen, no book and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
+The reader itself is two libraries (`reader/CMakeLists.txt`), which share the directory `reader/include/reader`.
+`bn_reader_base` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page and the settings, and `bn_reader` holds the screens and what draws them.
+`bn_reader_base` does not link `ui`, so a file of it that includes one of `ui`'s headers, or a screen's, does not compile.
+The host build also links it without `bn_reader` (`reader_base_alone` in `tests/CMakeLists.txt`), and that link fails if one of its files calls a function of a screen.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
 `core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`); little-endian integers in buffers (`core/endian.h`); and a line of log text built piece by piece (`core/log_line.h`).
 

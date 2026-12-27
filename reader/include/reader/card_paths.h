@@ -23,6 +23,11 @@ constexpr bool IsBookName(std::string_view name) noexcept {
   return !name.empty() && name.front() != '.' && core::EndsWithButForCase(name, kBookEnding);
 }
 
+// What the reader's screens call the book whose file is named `file`, a book's
+// name (IsBookName()), where they do not know its title: the name that its owner
+// gave the file, without the ending.
+std::string_view BookLabel(std::string_view file) noexcept;
+
 // The folder at the top of the card that holds the files that the reader
 // makes for itself: the books' bundles and pictures, where each book was left,
 // and the drawing viewer's files. Its name begins with a dot, so a

@@ -237,10 +237,6 @@ class BookMenu final : private ui::MenuSource {
   std::uint8_t LightAt() const noexcept { return deviceMenu_.LightAt(); }
   std::uint8_t WarmthAt() const noexcept { return deviceMenu_.WarmthAt(); }
 
-  // A book's name as its owner named its file, without .epub, in any case:
-  // how the Books list and the notes about a book name it.
-  static std::string_view BookLabel(std::string_view file) noexcept;
-
  private:
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;

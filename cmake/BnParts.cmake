@@ -12,6 +12,9 @@
 #   epub, layout, draw  ->  core   (never hw)
 #   hw      ->  core
 #
+# reader is two libraries, and the one with the pieces that need no screen
+# does not link ui (reader/CMakeLists.txt).
+#
 # hw is not added here: the host build adds the desktop port (hw/), the device
 # build adds device support as an ESP-IDF component
 # (app/firmware/components/bn_hw).

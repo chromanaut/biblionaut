@@ -219,7 +219,7 @@ TEST(BookViewer, ChangesBodyClassOnlyWhereTheNextPageStartsABlockAndReusesItsSav
       fixture.Stop();
       fixture.EpubBook("book", kEpub, 3, 1, {0});
       fixture.StartAgain();
-      ASSERT_TRUE(fixture.Said("restored 20 pages")) << fixture.AllLines();
+      ASSERT_TRUE(fixture.Said("restored 19 pages")) << fixture.AllLines();
     }
     const auto split = fixture.viewer->Next();
     ASSERT_NE(split.into, 0U);
@@ -229,13 +229,13 @@ TEST(BookViewer, ChangesBodyClassOnlyWhereTheNextPageStartsABlockAndReusesItsSav
     EXPECT_EQ(fixture.viewer->First(), split) << fixture.AllLines();
     EXPECT_TRUE(fixture.Said("(drawn ahead in ")) << fixture.AllLines();
     EXPECT_FALSE(fixture.Said(kChanged));
-    EXPECT_FALSE(fixture.Said("30 pages"));
+    EXPECT_FALSE(fixture.Said("26 pages"));
     const auto boundary = fixture.viewer->Next();
     ASSERT_EQ(boundary.into, 0U) << fixture.AllLines();
     fixture.Go(Button::kDown);
     EXPECT_EQ(fixture.viewer->First(), boundary);
     EXPECT_TRUE(fixture.Said(kChanged)) << fixture.AllLines();
-    EXPECT_TRUE(fixture.Said(pass == 0 ? "30 pages, counted" : "restored 30 pages")) << fixture.AllLines();
+    EXPECT_TRUE(fixture.Said(pass == 0 ? "26 pages, counted" : "restored 26 pages")) << fixture.AllLines();
     EXPECT_FALSE(fixture.Said("page boundaries changed"));
     if (pass != 0) {
       EXPECT_FALSE(fixture.Said("pages, counted"));
@@ -290,11 +290,12 @@ TEST(BookViewer, FillsThePageBeforeAnewAfterDownHasChangedTheBodyClass) {
 TEST(BookViewer, RetriesInTheOldBodyClassWhenTheNewFacesFitTheWholeTableRow) {
   Fixture fixture;
   fixture.importAhead = ImportReach::kNextChapter;
-  // The row is too tall for one page in the original faces. With the
-  // narrower letters it fits, so the pager keeps all four blocks together.
+  // The row is too tall for one page in the original faces, and its first page
+  // ends between two paragraphs, since each stays whole. With the narrower
+  // letters it fits, so the pager keeps all four blocks together.
   std::string first = "<table><tr><td>";
   for (int i = 0; i < 4; ++i) {
-    first += "<p>xx xx xx xx xx xx</p>";
+    first += "<p style=\"page-break-inside:avoid\">xx xx xx xx xx xx</p>";
   }
   first += "</td></tr></table><p style=\"page-break-before:always\">xx</p>";
   OpenWithPageCounts(fixture, first, 1, 18);
@@ -335,10 +336,10 @@ TEST(BookViewer, KeepsTheDisplayedBodyClassWhenTheTurnLeadsNowhereOrIsReversed) 
   EXPECT_EQ(fixture.viewer->First(), first);
   EXPECT_EQ(fixture.viewer->Next(), boundary);
   EXPECT_FALSE(fixture.Said("page boundaries changed"));
-  EXPECT_FALSE(fixture.Said("30 pages, counted"));
+  EXPECT_FALSE(fixture.Said("26 pages, counted"));
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->First(), boundary);
-  EXPECT_TRUE(fixture.Said("30 pages, counted")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("26 pages, counted")) << fixture.AllLines();
 }
 
 TEST(BookViewer, TakesThePendingBodyClassWhenTheReaderChangesSize) {

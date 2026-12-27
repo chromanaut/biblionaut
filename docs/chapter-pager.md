@@ -61,10 +61,16 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Every other line of a block that requests its lines be kept together is kept with the line before it.
   A block that produces no line (a rule, or a block of nothing but spaces) becomes one empty line.
   A line is at least one pixel high.
-- **No paragraph is left with one line at the foot of a page, or with one line at the top of the next.**
-  Whatever a block requests, the pager keeps its second line with its first, and its last line with the one before it: two lines at each end, which is CSS's default for `orphans` and `widows`.
-  A block of three lines or fewer is on one page, if the page has room for it.
-  As a result, a page sometimes ends a line or two short of full: over the books of `corpus/`, laid out in the `noto` image at 30 pixels on an X4's page, this amounts to 0.7% more pages.
+- **Pages fill, even where that leaves one line of a paragraph at the foot of a page or at the top of the next.**
+  A page with as many lines as the pages beside it reads better on a small screen than one that ends a line or two short.
+  CSS's default for `orphans` and `widows` is two lines at each end; the pager keeps one, whatever a book sets.
+  It keeps more together in three places:
+  - In a heading, it keeps the second line with the first, and the last line with the one before it.
+    A block that the book keeps with the next is a heading here too, since many books mark their titles only that way.
+  - In a block that is kept with the one before it, it keeps the second line with the first.
+    So a heading has at least two lines under it, if the block there has them.
+  - In a block with a large picture on a line of its own (below), it keeps the last line with the one before it, and a picture that is the second line with the first.
+- **The pager holds back a line that may be the block's last.**
   The setter marks the last line of a block, as it marks a line that a line end in the text ends.
   So the pager holds back a line with that mark until the next line arrives or the block ends, and only then does it know whether the line is the block's last.
 - **The pager lays out a paragraph that continues in later blocks as one paragraph**, as far as it can while working one block at a time.
@@ -72,11 +78,11 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - A block whose end records that the next block continues it ends no paragraph.
     The pager reports to the setter that the paragraph continues (`ParagraphSetter::Finish()`), so the setter chooses and charges the block's last line as it would any other line, and does not leave it short, as a paragraph's last line may be.
     The setter does not mark the line as last, so where lines are spread, it is spread like the others.
-    The rule that keeps a paragraph's last line with the one before does not apply to it.
+    Even in a heading, the pager does not keep it with the line before.
   - The first line of a block that continues another has no space above it, whatever either block's record specifies.
     It is kept with the line before only where its own block keeps its lines together, whatever either block requests about being kept with the other.
     The block's second line is not kept with its first.
-  - The paragraph's last line is kept with the one before it even where that line is in the block before, so no paragraph ends with one line at the top of a page.
+  - Where the last line of a heading, or of a block with a large picture, is kept with the one before it, that holds even where the line before is in the block before.
   - A cut can still show in the lines near it.
     The setter chooses the lines on either side of the cut separately, so a line or two near the cut may end at a different word from where the cheapest breaking of the whole paragraph would end it, as can also happen where a long paragraph outgrows the breaker's nodes ([The line breaker](line-breaker.md)).
     In text with spaces, the importer never cuts a word there, and the line ends where it would anyway.
@@ -309,7 +315,9 @@ The implementation leaves a table's rows laid out side by side to the unit tests
 The tests compare the two in this way on four made-up chapters, with pages from 33 to 760 pixels high, and on two more that have some of their paragraphs cut into blocks that continue them.
 For each, they compare every page going down from the first line, the page above each of those pages and above sixty other places (where a line begins, inside a line, past its block's end), and the page about 120 places.
 Other tests check the pager against the behavior described above:
-- a paragraph's first two lines and its last two kept on one page, going down, going up, and opened at either;
+- a page filled where that leaves a paragraph's first line at its foot or its last line at its top, going down, going up, and opened at either;
+- a heading's lines kept together, and the first two lines under it, for a heading by its kind and for a title marked only by being kept with the next block;
+- a large picture kept with the line above it, and with both lines of its caption;
 - a paragraph continued across three blocks, with the seam between each two laid out and kept as inside a paragraph;
 - a paragraph of 120,000 characters opened at every fifth line, going down, going up and about, with each page checked against the bound on what it may lay out and not show;
 - a page with more lines than there are records, going down and going up;

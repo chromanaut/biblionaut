@@ -22,6 +22,13 @@ constexpr bool Has(std::uint16_t bits, std::uint16_t bit) noexcept {
   return (std::uint32_t{bits} & std::uint32_t{bit}) != 0;
 }
 
+// A heading, or a title that the book marks only by keeping it with the text
+// under it.
+constexpr bool IsHeading(const epub::SegmentBlock& head) noexcept {
+  return head.kind == std::to_underlying(epub::SegmentBlockKind::kHeading) ||
+         Has(head.style.breaking, epub::kBreakKeepWithNext);
+}
+
 constexpr std::uint16_t AtLeastOne(std::uint16_t height) noexcept { return height == 0 ? std::uint16_t{1} : height; }
 
 }  // namespace
@@ -705,14 +712,16 @@ void ChapterPager::FeedStep() noexcept {
           OnLine(TextLine{.last = !carriedOn_});
         }
         if (hasHeld_ && !stop_) {
-          // The held line is the block's last. The pager keeps it with the
+          // The held line is the block's last. In a heading, and in a block
+          // with a picture on a line of its own, the pager keeps it with the
           // line before it, if there is one, unless the paragraph continues
           // in the next block; for a block that continues another, the line
           // before can be that block's last. If the block has fewer lines
           // than its capital stands beside, the pager also makes the line
           // higher by the lines it lacks.
           hasHeld_ = false;
-          if ((blockLines_ > 1 || Has(head_.style.breaking, epub::kBreakCarriesOn)) && !carriedOn_) {
+          if ((IsHeading(head_) || lones_ != 0) &&
+              (blockLines_ > 1 || Has(head_.style.breaking, epub::kBreakCarriesOn)) && !carriedOn_) {
             held_.flags = static_cast<std::uint8_t>(std::uint32_t{held_.flags} | std::uint32_t{kLineKept});
           }
           if (blockLines_ < beside_) {
@@ -793,15 +802,18 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
       made.begin = 0;  // The capital's characters are the line's first.
     }
   } else {
-    // The block's second line is kept with its first, unless the block
-    // continues another, which holds the paragraph's second line. A line
-    // beside a drop cap is kept with the one above it. Keep the first line
-    // of a caption with its picture even after several lines of text.
+    // The second line is kept with the first in a heading, and in a block that
+    // is kept with the one before, such as the one under a heading, unless the
+    // block continues another, which holds the paragraph's second line. So is
+    // a picture under a caption of one line. A line beside a drop
+    // cap is kept with the one above it. Keep the first line of a caption with
+    // its picture even after several lines of text.
     const bool caption = !lone && hasHeld_ && held_.Is(kLinePicture);
-    flags |=
-        Has(breaking, epub::kBreakKeepTogether) || (blockLines_ == 1 && !carriesOn) || blockLines_ < beside_ || caption
-            ? std::uint32_t{kLineKept}
-            : 0U;
+    const bool second = blockLines_ == 1 && !carriesOn &&
+                        (lone || keptWithBefore_ || Has(breaking, epub::kBreakKeepWithPrevious) || IsHeading(head_));
+    flags |= Has(breaking, epub::kBreakKeepTogether) || second || blockLines_ < beside_ || caption
+                 ? std::uint32_t{kLineKept}
+                 : 0U;
   }
   if (blockLines_ < beside_) {
     made.beside = static_cast<std::uint8_t>(beside_ - blockLines_);

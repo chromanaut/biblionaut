@@ -400,7 +400,7 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
         reference.Go(Button::kDown);
       }
       ASSERT_TRUE(reference.ChooseText("Size", "Small"));
-      EXPECT_EQ(reference.Where(), "chapter 1 at 2+0");
+      EXPECT_EQ(reference.Where(), "chapter 1 at 2+20");
       EXPECT_EQ(fixture.Where(), reference.Where());
     } else {
       EXPECT_EQ(fixture.Where(), where);

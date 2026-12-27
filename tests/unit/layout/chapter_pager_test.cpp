@@ -1307,21 +1307,18 @@ TEST(ChapterPager, MarksWhatIsKeptWithTheLineBeforeAndWhatStartsAPage) {
   const int kept = bn::layout::kLineKept;
   const int starts = bn::layout::kLineStarts;
   EXPECT_EQ(flagsOf(0), std::vector<int>({starts}));
-  // The line under the heading, the paragraph's second line, and its last line.
+  // The line under the heading, and the paragraph's second line.
   const std::vector<int> under = flagsOf(1);
   ASSERT_GT(under.size(), 3U);
   EXPECT_EQ(under[0], kept);
   EXPECT_EQ(under[1], kept);
-  EXPECT_EQ(under.back(), kept);
-  EXPECT_EQ(std::count(under.begin(), under.end(), 0), static_cast<std::ptrdiff_t>(under.size() - 3));
+  EXPECT_EQ(std::count(under.begin(), under.end(), 0), static_cast<std::ptrdiff_t>(under.size() - 2));
   const std::vector<int> together = flagsOf(2);
   EXPECT_EQ(together[0], 0);
   EXPECT_EQ(std::count(together.begin(), together.end(), kept), static_cast<std::ptrdiff_t>(together.size() - 1));
   const std::vector<int> broken = flagsOf(3);
   EXPECT_EQ(broken[0], starts);
-  EXPECT_EQ(broken[1], kept);
-  EXPECT_EQ(broken.back(), kept);
-  EXPECT_EQ(std::count(broken.begin(), broken.end(), 0), static_cast<std::ptrdiff_t>(broken.size() - 3));
+  EXPECT_EQ(std::count(broken.begin(), broken.end(), 0), static_cast<std::ptrdiff_t>(broken.size() - 1));
   EXPECT_EQ(flagsOf(4), std::vector<int>({0}));
 }
 
@@ -1353,84 +1350,94 @@ TEST(ChapterPager, KeepsABlocksFirstLineWithTheLineBeforeIfEitherBlockIsKeptWith
   EXPECT_EQ(page.page.next, (ChapterPlace{4, 0}));
 }
 
-TEST(ChapterPager, KeepsAParagraphsFirstTwoLinesTogetherAndItsLastTwo) {
-  PagerFixture f;
-  // Lines of words all one width: "abcd " is 162 and a line 1,200 wide
-  // holds seven words, so a paragraph of 7n words is n lines.
-  const auto paragraph = [](int lines) {
-    std::string text;
-    for (int i = 0; i < 7 * lines; ++i) {
-      text += i == 0 ? "abcd" : " abcd";
-    }
-    return Paragraph(text);
-  };
-  f.Write({paragraph(1), paragraph(2), paragraph(3), paragraph(4), paragraph(5), paragraph(1)});
-  const auto marks = [&f](std::uint32_t block) {
-    std::vector<bool> kept;
-    for (const ChapterLine& line : f.LinesOf(block)) {
-      kept.push_back(line.Is(bn::layout::kLineKept));
-    }
-    return kept;
-  };
-  // The second line and the last line are kept with the one before. So a
-  // paragraph of one line keeps nothing, one of two keeps both lines, one of
-  // three keeps the whole paragraph, and ones of four and five keep two lines
-  // at each end.
-  EXPECT_EQ(marks(0), (std::vector<bool>{false}));
-  EXPECT_EQ(marks(1), (std::vector<bool>{false, true}));
-  EXPECT_EQ(marks(2), (std::vector<bool>{false, true, true}));
-  EXPECT_EQ(marks(3), (std::vector<bool>{false, true, false, true}));
-  EXPECT_EQ(marks(4), (std::vector<bool>{false, true, false, false, true}));
+// A block of `lines` lines on a page 1,200 wide. "abcd " is 162 wide, so a line
+// holds seven words.
+TestBlock BlockOfLines(int lines, SegmentBlockKind kind = SegmentBlockKind::kParagraph, const BlockStyle& style = {}) {
+  std::string text;
+  for (int i = 0; i < 7 * lines; ++i) {
+    text += i == 0 ? "abcd" : " abcd";
+  }
+  TestBlock block = Paragraph(text, style);
+  block.kind = kind;
+  return block;
+}
 
-  // Pages of 20-pixel lines. On a page of four lines, the first line and
-  // two of the paragraph of two fit, but the third paragraph's first line
-  // would be left by itself at the foot: the page ends before it.
+std::vector<bool> KeptLines(PagerFixture& fixture, std::uint32_t block) {
+  std::vector<bool> kept;
+  for (const ChapterLine& line : fixture.LinesOf(block)) {
+    kept.push_back(line.Is(bn::layout::kLineKept));
+  }
+  return kept;
+}
+
+TEST(ChapterPager, FillsAPageEvenWhereThatLeavesOneLineOfAParagraph) {
+  PagerFixture f;
+  f.Write({BlockOfLines(3), BlockOfLines(2), BlockOfLines(4), BlockOfLines(1)});
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    const std::vector<bool> kept = KeptLines(f, block);
+    EXPECT_EQ(std::count(kept.begin(), kept.end(), true), 0) << block;
+  }
+  const Lines two = f.LinesOf(1);
+  const Lines four = f.LinesOf(2);
+  ASSERT_EQ(two.size(), 2U);
+  ASSERT_EQ(four.size(), 4U);
+
+  // Pages of four 20-pixel lines. The first ends with the first line of the
+  // paragraph of two, and the second begins with its last.
   f.pageHeight = 80;
   PagerFixture::Got page = f.Down({0, 0});
-  ASSERT_TRUE(page.page.found);
-  EXPECT_EQ(page.page.lines, 3U);
-  EXPECT_EQ(page.page.next, (ChapterPlace{2, 0}));
-  // The paragraph of three is whole on the next, with the first line of
-  // the paragraph of four; but not two of it, which would leave two of it
-  // and no more for the page after: the four are split two and two.
-  page = f.Down({2, 0});
-  EXPECT_EQ(page.page.lines, 3U);
-  EXPECT_EQ(page.page.next, (ChapterPlace{3, 0}));
-  page = f.Down({3, 0});
   EXPECT_EQ(page.page.lines, 4U);
-  EXPECT_EQ(page.page.next, (ChapterPlace{4, 0}));
-  // The paragraph of five on a page of four: its last line would be by
-  // itself at the top of the next page, so three go here and two there.
-  page = f.Down({4, 0});
-  EXPECT_EQ(page.page.lines, 3U);
-  const Lines five = f.LinesOf(4);
-  EXPECT_EQ(page.page.next, five[3].Place());
+  EXPECT_EQ(page.page.next, two[1].Place());
+  page = f.Down(two[1].Place());
+  EXPECT_EQ(page.page.lines, 4U);
+  EXPECT_EQ(page.page.next, four[3].Place());
 
-  // The same holds when filling up: the page above the paragraph of five's
-  // fourth line does not begin with that paragraph's second line.
-  page = f.Up(five[3].Place());
-  EXPECT_EQ(page.page.first, (ChapterPlace{4, 0}));
-  EXPECT_EQ(page.page.lines, 3U);
-  // And a chapter opened at a paragraph's last line is shown from the line
-  // before it, and one opened at its second line is shown from its first.
-  EXPECT_EQ(f.About(five[4].Place()).page.first, five[3].Place());
-  EXPECT_EQ(f.About(five[1].Place()).page.first, five[0].Place());
-  EXPECT_EQ(f.About(five[2].Place()).page.first, five[2].Place());
-  // A page exactly as high as the paragraph's last two lines shows both, and
-  // adding the heights up chooses the same page.
-  f.pageHeight = 40;
-  EXPECT_EQ(f.About(five[4].Place()).page.first, five[3].Place());
-  const Lines all = f.ByHand();
-  const std::size_t asked = LineHolding(all, five[4].Place());
-  ASSERT_LT(asked, all.size());
-  EXPECT_EQ(all[HoldingByHand(all, asked, f.pageHeight)].Place(), five[3].Place());
+  // A page filled up from there is as full, and so is one that a chapter opens
+  // at: it begins with the line it is opened at.
+  page = f.Up(four[3].Place());
+  EXPECT_EQ(page.page.first, two[1].Place());
+  EXPECT_EQ(page.page.lines, 4U);
+  EXPECT_EQ(f.About(two[1].Place()).page.first, two[1].Place());
+  EXPECT_EQ(f.About(four[3].Place()).page.first, four[3].Place());
+}
 
-  // On a page of one line, the pager cannot keep to the rule: each line has a
-  // page.
-  f.pageHeight = 20;
-  page = f.Down({4, 0});
-  EXPECT_EQ(page.page.lines, 1U);
-  EXPECT_EQ(page.page.next, five[1].Place());
+TEST(ChapterPager, KeepsAHeadingsLinesAndTheFirstTwoUnderItTogether) {
+  // A heading by its kind, and a title that is one only by being kept with
+  // what follows.
+  const BlockStyle withNext = StyleThat({.breaking = bn::epub::kBreakKeepWithNext});
+  for (const SegmentBlockKind kind : {SegmentBlockKind::kHeading, SegmentBlockKind::kParagraph}) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    PagerFixture f;
+    f.Write({BlockOfLines(2), BlockOfLines(3, kind, withNext), BlockOfLines(4), BlockOfLines(2)});
+    EXPECT_EQ(KeptLines(f, 1), (std::vector<bool>{false, true, true}));
+    EXPECT_EQ(KeptLines(f, 2), (std::vector<bool>{true, true, false, false}));
+    // Six lines fill the page, but the sixth would leave the heading with one
+    // line under it.
+    f.pageHeight = 120;
+    PagerFixture::Got page = f.Down({0, 0});
+    EXPECT_EQ(page.page.lines, 2U);
+    EXPECT_EQ(page.page.next, (ChapterPlace{1, 0}));
+    f.pageHeight = 140;
+    page = f.Down({0, 0});
+    EXPECT_EQ(page.page.lines, 7U);
+    // Opened at its last line, the heading is shown from its first.
+    EXPECT_EQ(f.About(f.LinesOf(1)[2].Place()).page.first, (ChapterPlace{1, 0}));
+  }
+  // A heading that is not kept with what follows keeps its own lines together.
+  PagerFixture alone;
+  alone.Write({BlockOfLines(4, SegmentBlockKind::kHeading), BlockOfLines(2)});
+  EXPECT_EQ(KeptLines(alone, 0), (std::vector<bool>{false, true, false, true}));
+  EXPECT_EQ(KeptLines(alone, 1), (std::vector<bool>{false, false}));
+
+  // Where the heading goes on in the next block, the last line of the first is
+  // not the heading's last, even one that a line feed ends.
+  TestBlock begun = BlockOfLines(3, SegmentBlockKind::kParagraph, withNext);
+  begun.pieces.push_back(Words("\n"));
+  begun.carriedOn = true;
+  PagerFixture carried;
+  carried.Write({begun, BlockOfLines(2, SegmentBlockKind::kParagraph, CarryingOn(withNext))});
+  EXPECT_EQ(KeptLines(carried, 0), (std::vector<bool>{false, true, false}));
+  EXPECT_EQ(KeptLines(carried, 1), (std::vector<bool>{false, true}));
 }
 
 TEST(ChapterPager, MakesTheLinesOfABlockThatIsAPictureAsHighAsThePicture) {
@@ -1569,6 +1576,21 @@ TEST(ChapterPager, GivesALargePictureAmongTheWordsALineOfItsOwn) {
       EXPECT_EQ(got[i].flags, want[i].flags) << which;
     }
   }
+}
+
+TEST(ChapterPager, KeepsALargePictureWithTheTwoLinesOfItsCaption) {
+  PagerFixture f;
+  // Seven words to a line, as in BlockOfLines().
+  const std::string line = "abcd abcd abcd abcd abcd abcd abcd";
+  f.Write({ParagraphOf({Picture(1), Words(line + " " + line)}), ParagraphOf({Words(line), Picture(1)}),
+           ParagraphOf({Words(line + " " + line + " " + line), Picture(1)}),
+           ParagraphOf({Words(line + " " + line + " " + line), Picture(1), Words(line + " " + line)})},
+          {{1, {300, 200}}});
+  EXPECT_EQ(KeptLines(f, 0), (std::vector<bool>{false, true, true}));
+  EXPECT_EQ(KeptLines(f, 1), (std::vector<bool>{false, true}));
+  // The picture is the last line, and the lines above it are ordinary text.
+  EXPECT_EQ(KeptLines(f, 2), (std::vector<bool>{false, false, false, true}));
+  EXPECT_EQ(KeptLines(f, 3), (std::vector<bool>{false, false, false, false, true, true}));
 }
 
 TEST(ChapterPager, ReusesPictureSizesForRepeatedIconsUntilItForgetsTheChapter) {
@@ -2998,9 +3020,8 @@ TEST(ChapterPager, BeginsAPageWithTheLineThatHoldsAPlace) {
   // past the block's end, with the last.
   EXPECT_EQ(f.Down({1, 0}).page.first, lines[0].Place());
   EXPECT_EQ(f.Down({1, 1'000'000}).page.first, lines.back().Place());
-  // Opened there, the page shows the last line with the line before it, which
-  // it is kept with.
-  EXPECT_EQ(f.About({1, 1'000'000}).page.first, lines[lines.size() - 2].Place());
+  // Opened there, the page begins with the last line.
+  EXPECT_EQ(f.About({1, 1'000'000}).page.first, lines.back().Place());
   // The page above a place ends with the last line that begins before it:
   // on a page two lines high, the two above.
   f.pageHeight = 40;
@@ -3499,8 +3520,7 @@ TEST(ChapterPager, NarrowsTheLinesBesideADropCapAndKeepsThemTogether) {
     EXPECT_LE(lines[i].width, i < 3 ? 1080U : 1200U) << what;
     EXPECT_EQ(lines[i].height, 20) << what;
     if (i > 0) {
-      // Beside the capital, and the block's last line.
-      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3 || i + 1 == lines.size()) << what;
+      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3) << what;
       EXPECT_GE(lines[i].begin, lines[i - 1].end) << what;
     }
     wider = wider || lines[i].width > 1080U;
@@ -3647,7 +3667,7 @@ TEST(ChapterPager, DropsAPictureThatComesBeforeAnyCharacterOfABlockThatBeginsWit
     EXPECT_LE(lines[i].width, i < 3 ? 1040U : 1200U) << what;
     EXPECT_EQ(lines[i].height, 20) << what;
     if (i > 0) {
-      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3 || i + 1 == lines.size()) << what;
+      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3) << what;
     }
     wider = wider || lines[i].width > 1040U;
   }

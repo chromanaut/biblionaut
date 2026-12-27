@@ -39,7 +39,7 @@ struct Inputs {
 
 TEST(PaginationKey, HasAStableEncodingAcrossBuilds) {
   // Computed independently from the little-endian numbers for rules 4.
-  constexpr PaginationKey kExpected{.layout = 0x30A221AFU, .chapter = 0x5899C775U};
+  constexpr PaginationKey kExpected{.layout = 0x676769B6U, .chapter = 0x5899C775U};
   EXPECT_EQ(Inputs().Key(), kExpected);
 }
 

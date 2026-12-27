@@ -72,17 +72,21 @@
 //     returns for the picture.
 //   - A block that produces no line (a rule, or a block of nothing but
 //     spaces) becomes one empty line.
-//   - No page ends after a block's first line, and no page begins with its
-//     last line: the pager keeps the second line with the first, and the
-//     last line with the one before it. So no paragraph is left with one
-//     line at the foot of a page, or with one line at the top of the next
-//     (two lines at each end, which is what CSS sets for `orphans` and
-//     `widows` unless a book sets them), and a block of three lines or
-//     fewer is on one page. The pager knows which line is the block's last
-//     only when the block ends. The setter marks that line, as it marks a
-//     line that ends at a forced break (TextLine::last), and the pager holds
-//     back a line with that mark until the next line arrives or the block
-//     ends.
+//   - Pages fill: a page may end after a paragraph's first line, and may
+//     begin with its last (CSS's `orphans` and `widows` of one line each,
+//     whatever a book sets). The pager keeps more together in three places.
+//     In a heading, or a title that the book marks only by keeping it with
+//     what follows, it keeps the second line with the first, and the last
+//     line with the one before it. In a block that is kept with the one before
+//     it, such as the one under a heading, it keeps the second line with the
+//     first. In a block with a picture on a line of its
+//     own, it keeps the last line with the one before it, and a picture that
+//     is the second line with the first, so that a caption of one or two lines
+//     is on the picture's page.
+//   - The pager knows which line is the block's last only when the block
+//     ends. The setter marks that line, as it marks a line that ends at a
+//     forced break (TextLine::last), and the pager holds back a line with
+//     that mark until the next line arrives or the block ends.
 //   - The importer stores a paragraph longer than a block may be in blocks
 //     that each continue the one before (epub::kBreakCarriesOn), and the
 //     pager lays it out as one paragraph as far as it can while working one
@@ -90,13 +94,14 @@
 //     it (SegmentItem::carriedOn) ends no paragraph: the setter chooses and
 //     lays out its last line as any other line (ParagraphSetter::Finish())
 //     and does not mark it last, and the pager does not keep it with the
-//     line before. The first line of a block that continues another has no
+//     line before, in a heading either. The first line of a block that continues another has no
 //     space above it, whatever either block's record sets, and is kept with
 //     the line before only where its own block keeps its lines together,
 //     whatever the block before sets. The block's second line is not kept
 //     with its first.
-//     The block's last line, where the paragraph ends, is kept with the line
-//     before even where that line is in the block before.
+//     Where the last line of a heading, or of a block with a picture on a
+//     line of its own, is kept with the line before, it is so even where that
+//     line is in the block before.
 //   - A drop cap. Where a block's record states that a number of its first
 //     characters form one (epub::kBreakDropped), the pager queries the setting
 //     for what the capital needs: how many of the block's first lines stand

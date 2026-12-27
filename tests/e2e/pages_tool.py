@@ -17,8 +17,10 @@ that the script makes up and `bn-bundle write-chapter` writes:
     width, the lines are as full as that allows. A line is as high as
     the block's record says, with the space above it that the block and
     the one before ask for. It is kept with the line before, or starts a
-    page, where the records say, and a block's second line and its last
-    are kept with the line before whatever the records say;
+    page, where the records say. A heading's second line and its last are
+    kept with the line before whatever the records say, and so are the
+    second line of a block that is kept with the one before, and what
+    keeps a picture on a line of its own with its caption;
   - the marker before a block whose record marks it as the first block of
     a list item, which this script writes as CSS's counter styles do;
   - a drop cap that a block's record asks for, which this script works
@@ -469,6 +471,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["gap"] = 0 if made["carries"] else held(space + after_before, 0, 65535)
         made["kept"] = made["together"] if made["carries"] else kept or bool(breaking & 0x800)
         made["starts"] = number == 0 or bool(breaking & 1)
+        made["heading"] = made["kind"] == 2 or bool(breaking & 2)
         after_before = held(pixels(said["after"][0], width), 0, most_space) if "after" in said else 0
         kept = bool(breaking & 2)
         # The capital is as many of the block's first characters as its record states. A character is a lead byte and
@@ -783,10 +786,11 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect("cell" not in block or block["rest"] >= block["page_rest"] or
                    not cuts_a_word(characters, line["end"]), f"{here}: the line cuts a word in a cell of a row laid "
                    "out side by side")
-            # A block's second line and its last line are kept with the line before, so that no page ends after
-            # the block's first line or begins with its last. Where a block continues the one before or continues
-            # in the next, this applies to the paragraph: its second line may be in the block before, and its
-            # last line in the block after.
+            # A heading's second line and its last line are kept with the line before, and so are the second line of
+            # a block that is kept with the one before, a picture under a caption of one line, and the last line of a block with a
+            # picture on a line of its own. Where a block continues the one before or continues in the next, this
+            # applies to the paragraph: its second line may be in the block before, and its last line in the block
+            # after.
             # A picture that begins a block of a table's row after the row's first, as a block that is a picture
             # or on a line of its own, is kept with the end of the cell before it.
             carries, carried_on, final = block.get("carries", False), block.get("carried_on", False), \
@@ -794,9 +798,11 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             picture_block = (block["kind"] == 4 and block["pictures"] and block["pictures"][0][2] == 0
                              and not block["picture_beside"])
             later_in_row = starts_of(block) is not None and starts_of(block)[0] != 0
-            kept = (block["kept"] or (final and carries and not carried_on)
+            end_kept = final and not carried_on and (block["heading"] or bool(lone))
+            second_kept = index == 1 and not carries and (block["heading"] or block["kept"] or alone[1])
+            kept = (block["kept"] or (carries and end_kept)
                     or ((alone[0] or picture_block) and later_in_row) if index == 0 else
-                    block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on)
+                    block["together"] or index < beside or second_kept or end_kept
                     or (alone[index - 1] and not alone[index]))
             expect(line["keep"] == (not in_row and kept), f"{here}: bn-pages marks wrongly whether the line is kept")
             expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: bn-pages marks "

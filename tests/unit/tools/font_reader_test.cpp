@@ -4,26 +4,31 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "core/checksum.h"
 #include "core/nor_flash.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/build.h"
+#include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/reader_measure.h"
 #include "font/size_metrics.h"
 #include "font_image.h"
 #include "layout/chapter_pager.h"
+#include "reader/viewers.h"
 #include "reader/workspace.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
@@ -159,6 +164,212 @@ std::vector<std::uint8_t> ReadBytes(const std::string& path) {
   return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
+// This viewer has one measured face. Keep the selection fixed until the
+// viewer stops, so a local index names the same glyph throughout the page.
+class RuntimeSource final : public ui::GlyphPanel::GlyphSource {
+ public:
+  RuntimeSource(SizeMetrics& metrics, draw::GlyphStore& store) : metrics_(metrics), store_(store) {}
+
+  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override {
+    EXPECT_EQ(glyph.face, 0U);
+    EXPECT_NE(glyph.index, 0U);
+    return glyph.index;
+  }
+
+  void Resolve(const draw::FontImage&, std::span<Placed> page) noexcept override {
+    for (const auto& placed : page) {
+      ASSERT_NE(placed.kind, Placed::Kind::kGlyph);
+      if (placed.kind != Placed::Kind::kStored) {
+        continue;
+      }
+      ASSERT_LT(placed.picture, pictures_.size());
+      auto& bytes = pictures_[placed.picture];
+      if (!bytes.empty()) {
+        continue;
+      }
+      draw::StoredGlyph picture;
+      const auto result = metrics_.PictureFor(placed.picture, store_, picture);
+      ASSERT_NE(result, SizeMetrics::Result::kFailed);
+      if (result == SizeMetrics::Result::kDrawn) {
+        ++drawn;
+      } else {
+        ++hits;
+      }
+      ASSERT_EQ(picture.picture.size(), draw::PictureBytes(placed.width, placed.height));
+      // PictureFor can return scratch space shared by all misses.
+      pageBytes_ += picture.picture.size();
+      peakBytes = std::max(peakBytes, pageBytes_);
+      bytes.assign(picture.picture.begin(), picture.picture.end());
+    }
+  }
+
+  std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override { return pictures_.at(handle); }
+
+  void Clear() noexcept override {
+    pageBytes_ = 0;
+    for (auto& bytes : pictures_) {
+      bytes.clear();
+    }
+  }
+
+  std::size_t peakBytes = 0;
+  std::size_t drawn = 0;
+  std::size_t hits = 0;
+
+ private:
+  std::size_t pageBytes_ = 0;
+  SizeMetrics& metrics_;
+  draw::GlyphStore& store_;
+  std::array<std::vector<std::uint8_t>, font_tool::kTrialGlyphs> pictures_;
+};
+
+void CompareRuntimePage(Fixture& control, Fixture& trial, const RuntimeSource& source) {
+  ASSERT_NO_FATAL_FAILURE(ComparePage(control, trial));
+  const auto actual = trial.viewer->Glyphs();
+  const auto expected = control.viewer->Glyphs();
+  ASSERT_FALSE(actual.empty());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (std::size_t i = 0; i < actual.size(); ++i) {
+    const auto& placed = actual[i];
+    auto reference = expected[i];
+    if (reference.kind == Placed::Kind::kGlyph) {
+      ASSERT_EQ(placed.kind, Placed::Kind::kStored);
+      const auto length = draw::PictureBytes(reference.width, reference.height);
+      ASSERT_LE(reference.picture + length, control.image.size());
+      ASSERT_TRUE(std::ranges::equal(source.Picture(placed.picture),
+                                     std::span(control.image).subspan(reference.picture, length)));
+      reference.kind = Placed::Kind::kStored;
+      reference.picture = placed.picture;
+    }
+    ASSERT_EQ(placed, reference) << i;
+  }
+}
+
+void ErasePictures(draw::GlyphStore& store) {
+  auto status = draw::GlyphStoreStatus::kMore;
+  while (status == draw::GlyphStoreStatus::kMore) {
+    status = store.EraseStep(0);
+  }
+  ASSERT_EQ(status, draw::GlyphStoreStatus::kOk);
+}
+
+TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
+  // One bounded alphabet for the whole book. No chapter scan or reference
+  // pixels are needed to prepare the reader's layout image.
+  constexpr std::string_view kSample = "abcdefghijklmnopqrstuvwxyz ATVW,. office flight waffle";
+  const auto book = ReadBytes(BN_TEST_RUNTIME_BOOK);
+  ASSERT_FALSE(book.empty());
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  const auto built = font_tool::BuildImage(font_tool::ReadPreset(
+      "sizes 31\ncharacters U+0020-U+007E U+2010\nserif regular NotoSerif-Regular.ttf\n", BN_TEST_NOTO_DIR));
+  ASSERT_TRUE(built.ok) << built.error;
+
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  std::array<std::uint8_t, 8192> scratch{};
+  std::array<std::uint8_t, ReaderMeasure::kTableBytes> tables{};
+  SizeMetrics metrics;
+  RuntimeSource source(metrics, store);
+  Fixture control;
+  Fixture trial;
+  control.image = built.image;
+  for (auto* fixture : {&control, &trial}) {
+    fixture->display.turn = core::PanelTurn::kClockwise;
+    fixture->display.Resize({.width = 800, .height = 480});
+    fixture->margin = reader::kBookMargin;
+    fixture->storage.Put(Fixture::EpubOf("book"), book);
+  }
+  const auto start = [&] {
+    trial.Stop();
+    source.Clear();
+    store.Close();
+    ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+    ASSERT_TRUE(metrics.OpenMapped(plan, draw::FaceRole::kSerif, {scratch, tables}));
+    ASSERT_EQ(metrics.PrepareParagraph(31, kSample, font_tool::kTrialGlyphs), SizeMetrics::Preparation::kReady);
+    ASSERT_EQ(metrics.Face().Size(), 31U);
+    ASSERT_GT(metrics.LastMeasured(), 0U);
+    trial.image.assign(tables.begin(), tables.end());
+    trial.Start();
+    trial.shell->UseGlyphSource(source);
+    trial.Settle();
+  };
+  control.StartAgain();
+  ASSERT_NO_FATAL_FAILURE(start());
+  ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+  ASSERT_GT(source.drawn, 0U);
+  const auto face = metrics.Face();
+  draw::Glyph a, v;
+  ASSERT_TRUE(face.Find('A', a) && face.Find('V', v));
+  EXPECT_NE(face.Kern(a, v), 0);
+  EXPECT_EQ(a.pictureAt, v.pictureAt);
+  std::array<draw::Glyph, 3> letters{};
+  ASSERT_TRUE(face.Find('f', letters[0]) && face.Find('i', letters[2]));
+  letters[1] = letters[0];
+  draw::Glyph ligature;
+  ASSERT_EQ(face.Ligature(letters, ligature), 3U);
+  EXPECT_TRUE(std::ranges::any_of(trial.viewer->Glyphs(), [&](const Placed& glyph) {
+    return glyph.kind == Placed::Kind::kStored && glyph.picture == ligature.index;
+  }));
+
+  // Use the same placement checksum as the X4 trace. It includes the
+  // handle, so the device must use this selection and local numbering.
+  const auto record = [&](const char* name) {
+    const auto page = trial.viewer->Glyphs();
+    std::uint32_t sum = 0;
+    for (const auto& placed : page) {
+      sum = core::Crc32(std::bit_cast<std::array<std::uint8_t, sizeof(Placed)>>(placed), sum);
+    }
+    RecordProperty(name, trial.Where() + " placements " + std::to_string(page.size()) + " crc " + std::to_string(sum));
+  };
+  record("first_page");
+  const auto turn = [&](core::Button button) {
+    const auto before = control.Where();
+    control.Go(button);
+    trial.Go(button);
+    ASSERT_NE(control.Where(), before);
+    CompareRuntimePage(control, trial, source);
+  };
+  ASSERT_NO_FATAL_FAILURE(turn(core::Button::kDown));
+  record("second_page");
+  const auto where = control.Where();
+  const auto shown = control.display.shownLevels;
+  ASSERT_GT(control.viewer->First().into, 0U);
+  ASSERT_NO_FATAL_FAILURE(turn(core::Button::kDown));
+  record("third_page");
+  ASSERT_NO_FATAL_FAILURE(turn(core::Button::kUp));
+  ASSERT_EQ(trial.Where(), where);
+  ASSERT_EQ(trial.display.shownLevels, shown);
+  for (auto* fixture : {&control, &trial}) {
+    fixture->Wait(reader::BookViewer::kSaveAfterUs + 20000);
+    ASSERT_EQ(fixture->LeftAt("book"), where);
+  }
+  const auto drawn = source.drawn;
+  const auto hits = source.hits;
+  control.StartAgain();
+  ASSERT_NO_FATAL_FAILURE(start());
+  ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+  EXPECT_EQ(trial.Where(), where);
+  EXPECT_EQ(trial.display.shownLevels, shown);
+  EXPECT_EQ(source.drawn, drawn);
+  EXPECT_GT(source.hits, hits);
+  const auto warmHits = source.hits - hits;
+  trial.Stop();
+  ASSERT_NO_FATAL_FAILURE(ErasePictures(store));
+  ASSERT_NO_FATAL_FAILURE(start());
+  ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+  EXPECT_EQ(trial.Where(), where);
+  EXPECT_EQ(trial.display.shownLevels, shown);
+  EXPECT_EQ(source.drawn - drawn, warmHits);
+  RecordProperty("peak_picture_bytes", static_cast<int>(source.peakBytes));
+  RecordProperty("drawn", static_cast<int>(drawn));
+  RecordProperty("resume_hits", static_cast<int>(warmHits));
+  RecordProperty("table_bytes", static_cast<int>(metrics.TableBytes()));
+}
+
 TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
   const auto data = ReadBytes(BN_TEST_READER_PLAN);
@@ -289,11 +500,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
   for (int pass = 0; pass < 3; ++pass) {
     SCOPED_TRACE(pass);
     if (pass == 2) {
-      auto status = draw::GlyphStoreStatus::kMore;
-      while (status == draw::GlyphStoreStatus::kMore) {
-        status = store.EraseStep(0);
-      }
-      ASSERT_EQ(status, draw::GlyphStoreStatus::kOk);
+      ASSERT_NO_FATAL_FAILURE(ErasePictures(store));
     }
     Source source(face, plan, pictures, store);
     if (pass == 1) {

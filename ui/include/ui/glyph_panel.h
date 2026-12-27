@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "core/clock.h"
@@ -181,6 +182,11 @@ class GlyphPanel {
   // including through preparation, changes to the list and the gray pass.
   class GlyphSource {
    public:
+    // A measured face can share one blank picture among all its glyphs.
+    // Keep a source handle while we still know the face and glyph index.
+    // Return nullopt for the usual image offset. Resolve receives these
+    // handles as kStored and must make their pictures ready before drawing.
+    virtual std::optional<std::uint32_t> Handle(const draw::Glyph&) noexcept { return std::nullopt; }
     virtual void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
     // The bytes beginning at this picture, or an empty span if unavailable.
     virtual std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept = 0;

@@ -1,12 +1,38 @@
-// The host viewer test and the X4 trial read the same illustrated EPUB.
+// Build the illustrated EPUB and the plain text book for the runtime face.
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include "png_builder.h"
 #include "test_books.h"
 
 namespace {
 namespace test = bn::test;
+
+// The first paragraph crosses a page boundary on the X4. Keep the
+// vocabulary within the trial face and exercise AV, ffi, fl and ffl.
+auto ProseBook() {
+  auto files = test::BookOfChapters(1, 0);
+  files.back().contents =
+      R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)"
+      "<p>The initials AV were painted on the office door. The office was still dark when the first flight came in. "
+      "A soft wind ruffled the flags on the roof. We followed the narrow track along the river, past the mill and "
+      "the old bridge. The train was late, so we had time for coffee and a waffle. At the far end of the platform "
+      "a small dog sat beside a stack of mail. When the whistle sounded, it stood up and trotted off in search of "
+      "its owner. We watched it try one carriage after another until it came to the last one. There it stopped, "
+      "put its front paws up on the step and looked back at us. The guard seemed to know what was wanted. "
+      "Without a word he picked up the smallest parcel and carried it over to the dog.</p>"
+      "<p>We had just found our seats when the dog appeared in the aisle. The little parcel hung from a loop of "
+      "string between its teeth. At each compartment the dog stopped and waited until someone opened the sliding "
+      "door. Then it looked at each face in turn and moved on. The guard followed at a distance, punching tickets "
+      "and looking out of the window from time to time. The river was on our left now. The last houses of the town "
+      "gave way to high banks of yellow grass.</p>"
+      "<p>At our door the dog came straight in. The parcel landed on my shoes. A corner of the paper had come "
+      "loose and through it we could see the dull brass of a key. There were two letters on the tag, the same "
+      "ones we had seen on the office door. We looked at the dog. The dog looked at the guard. The guard took "
+      "a seat opposite us and opened his newspaper.</p></body></html>";
+  return test::Epub(files);
+}
 
 auto IllustratedBook() {
   auto files = test::BookOfManyFiles(2, 1);
@@ -31,11 +57,13 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
+  const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
+  if (argc != 2 && !prose) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
-  for (const auto byte : IllustratedBook()) {
+  const auto book = prose ? ProseBook() : IllustratedBook();
+  for (const auto byte : book) {
     out.put(static_cast<char>(byte));
   }
   out.close();

@@ -166,8 +166,14 @@ void GlyphPanel::Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t 
   if (glyph.picture.empty()) {
     return;  // A space, or the like: nothing to draw.
   }
-  Keep(Placed{.width = glyph.width, .height = glyph.height, .picture = glyph.pictureAt}, pen + glyph.left,
-       baseline - glyph.top);
+  Placed placed{.width = glyph.width, .height = glyph.height, .picture = glyph.pictureAt};
+  if (source_ != nullptr) {
+    if (const auto handle = source_->Handle(glyph)) {
+      placed.kind = Placed::Kind::kStored;
+      placed.picture = *handle;
+    }
+  }
+  Keep(placed, pen + glyph.left, baseline - glyph.top);
 }
 
 void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,

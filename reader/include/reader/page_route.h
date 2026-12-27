@@ -53,6 +53,7 @@ class PageRoute final {
   enum class Decision : std::uint8_t { kWait, kAdvance, kReverse };
   Decision Pending(Asked asked, Progress progress, bool fromShown) const noexcept;
   bool Reverses(Asked asked) const noexcept;
+  bool SinglePageForward() const noexcept { return count_ == 1 && legs_[0].asked == Asked::kNextPage; }
   bool Full() const noexcept { return count_ == legs_.size(); }
   void Clear() noexcept { count_ = 0; }
   void Start(const Leg& leg) noexcept {

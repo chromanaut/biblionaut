@@ -359,6 +359,11 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
 
 The drawer's own document lists what it does not draw ([The page drawer](page-drawer.md)).
 
+## Reading statistics
+
+The viewer measures [reading time and characters](reading-stats.md) from the pages that reach the panel.
+It pauses timing at the press that requests another page or opens the menu.
+
 ## Where a book was left
 
 [Saving reading progress](reading-progress.md) describes how the viewer schedules a save after a page reaches the panel.

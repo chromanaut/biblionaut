@@ -228,6 +228,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Tracking the displayed page](docs/displayed-page.md)
 - [The words of the notes](docs/book-notes.md)
 - [Saving reading progress](docs/reading-progress.md)
+- [Reading statistics](docs/reading-stats.md)
 - [Book progress](docs/book-progress.md)
 - [Recovery from panel failures](docs/panel-recovery.md)
 - [Putting the reader to sleep](docs/viewer-sleep.md)

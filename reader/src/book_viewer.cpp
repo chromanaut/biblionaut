@@ -137,6 +137,7 @@ void BookViewer::RetryCard() noexcept {
   displayed_.ForgetCard();
   hasPage_ = false;
   progress_.ForgetCard();
+  stats_ = {};
   finder_.Close();
   contents_.Forget();
   memory_.Pictures().NoBook();
@@ -224,6 +225,7 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   background_.HandOver();
   route_.ForgetHistory();
   contents_.Forget();
+  stats_.CloseBook(clock_.NowUs());
   displayed_.OpeningBook();
   fastSelectionPending_ = fastSelection;
   route_.Clear();
@@ -264,6 +266,9 @@ void BookViewer::BookOpened() noexcept {
   }
   memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
   titles_.Forget();
+  if (!tour_) {
+    stats_.OpenBook(shelf_.Name(), shelf_.Bundle().Book());
+  }
   background_.BookOpened();
   bookProgress_.Forget();
   estimatedAhead_ = false;
@@ -395,6 +400,7 @@ void BookViewer::TakeWaiting() noexcept {
     asked_ = AskedOf(oldest.action);
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
+      stats_.Pause(pressAsked_.atUs);
     }
   }
 }
@@ -568,6 +574,9 @@ void BookViewer::BackToShown() noexcept {
   press_ = {};
   route_.Clear();
   phase_ = Phase::kIdle;
+  if (displayed_.Visible()) {
+    stats_.Resume(clock_.NowUs());
+  }
 }
 
 // ---- The pages shown, for the page before ----
@@ -1143,6 +1152,7 @@ void BookViewer::Tick() noexcept {
 void BookViewer::Sleep() noexcept {
   if (state_ == State::kReady) {
     preparation_.CancelLoad();
+    stats_.EndPage(clock_.NowUs());
     sleep_.Request();
   }
 }
@@ -1344,6 +1354,7 @@ void BookViewer::Stay() noexcept {
   }
   route_.Clear();
   phase_ = Phase::kIdle;
+  stats_.Resume(clock_.NowUs());
   if (tour_ && !tourDone_) {
     TourOn();
   }
@@ -2084,10 +2095,26 @@ void BookViewer::Finished() noexcept {
                       .asShown = asShown_,
                       .press = press_},
                      times_, finder_, drawer_, panel_);
+  restSinceUs_ = clock_.NowUs();
+  if (!tour_ && !sleep_.Requested()) {
+    const bool text = hasPage_ && note_ == Note::kNone;
+    const bool same = text && displayed_.HasText() && displayed_.Chapter() == chapter_ &&
+                      displayed_.Page().first == page_.first && displayed_.Page().next == page_.next;
+    if (same) {
+      stats_.Resume(restSinceUs_);
+    } else {
+      stats_.EndPage(restSinceUs_, text && route_.SinglePageForward());
+      if (text) {
+        stats_.BeginPage(restSinceUs_, drawer_.PageCharacters());
+      }
+    }
+    if (asked_ != Asked::kNothing) {
+      stats_.Pause(pressAsked_.atUs);
+    }
+  }
   displayedBody_ = choices_.body;
   displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_, shareDrawn_);
   menuChanged_ = false;
-  restSinceUs_ = clock_.NowUs();
   preparation_.PageShown();
   RememberShown();
   asShown_ = false;
@@ -2452,12 +2479,14 @@ bool BookViewer::ChooseSetting() noexcept {
 }
 
 void BookViewer::Fail() noexcept {
+  stats_.EndPage(clock_.NowUs());
   preparation_.ResetCount();
   shelf_.File().Close();
   state_ = State::kFailed;
 }
 
 void BookViewer::PanelFailed() noexcept {
+  stats_.Pause(clock_.NowUs());
   if (!recovery_.Down()) {
     stream_.SendText("book: the panel failed: the next press starts it again");
   }

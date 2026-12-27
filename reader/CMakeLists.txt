@@ -68,6 +68,7 @@ add_library(bn_reader STATIC
   src/reader_settings.cpp
   src/reading_order.cpp
   src/reading_progress.cpp
+  src/reading_stats.cpp
   src/screen_text.cpp
   src/settings_file.cpp
   src/settings_keeper.cpp

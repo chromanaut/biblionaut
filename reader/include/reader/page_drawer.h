@@ -185,6 +185,7 @@ class PageDrawer final : private layout::GlyphSink {
   // place with, and where that is; and what the drawer left out.
   bool SourceKnown() const noexcept { return sourceKnown_; }
   std::uint32_t Source() const noexcept { return source_; }
+  std::uint32_t PageCharacters() const noexcept { return pageCharacters_; }
   // The furthest character reached by a complete drawing, in chapter order.
   std::optional<std::uint32_t> Through() const noexcept {
     return readStatus_ != epub::SegmentStatus::kOk || lineAt_ != lines_.size() ? std::nullopt : std::optional{through_};
@@ -314,6 +315,7 @@ class PageDrawer final : private layout::GlyphSink {
   bool sourceKnown_ = false;
   std::uint32_t source_ = 0;
   std::uint32_t through_ = 0;
+  std::uint32_t pageCharacters_ = 0;
   LeftOut left_;
 
   // The capital that the current block begins with, if it is a drop cap.

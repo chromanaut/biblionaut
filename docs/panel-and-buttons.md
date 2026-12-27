@@ -303,7 +303,11 @@ Its output includes:
 
 `reader/press_to_sleep` spans the time from the press of Power to the moment the application puts the device to sleep.
 Where the application put the device to sleep by itself, the span begins when the application decided to.
-The second run shows its first picture with a full refresh, as every start does.
+The second run shows its first picture with a full refresh, as the test pattern does at every start.
+The X4 shows the first page of a book or of the library with a half refresh when it wakes, because its full refresh takes 3.6 to 4.7 s and its half refresh 1.6 s (measured on the device).
+A full refresh loads the waveform for the temperature that the panel's sensor reads, and its time varies from one start to another; a half refresh always loads the waveform for the same temperature.
+A run after a crash, a watchdog's reset or a computer's reset still begins with a full refresh, because the run before may have ended in the middle of one (`core::EndedInOrder()`).
+The other devices keep the full refresh at every start: theirs take 1.6 s or less.
 The end-to-end test `e2e.PowerSleep` makes this run and checks the two runs in the trace.
 It also checks that the panel received four pictures in order: the first picture, the next picture (which the Down press steps to), the first picture again on waking, and the next picture again.
 

@@ -86,6 +86,8 @@ bool GlyphPanel::StartAgain() noexcept {
   prepared_ = false;
   refreshStarted_ = false;
   firstRefresh_ = true;
+  // The refresh that failed may have left part of a picture.
+  firstMode_ = core::RefreshMode::kFull;
   sinceHalf_ = 0;
   return true;
 }
@@ -285,7 +287,7 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
     LetGo();
   }
   const bool fast = change == Change::kMore || (change == Change::kTurn && sinceHalf_ + 1 < kHalfEvery);
-  asked_ = firstRefresh_ ? core::RefreshMode::kFull : fast ? core::RefreshMode::kFast : core::RefreshMode::kHalf;
+  asked_ = firstRefresh_ ? firstMode_ : fast ? core::RefreshMode::kFast : core::RefreshMode::kHalf;
   change_ = change;
   press_ = press;
   pressToRefreshUs_ = 0;

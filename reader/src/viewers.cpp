@@ -93,6 +93,9 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   }
   viewer->PageLines(lines);
   viewer->UseFastBookSelection(device.fastBookSelection);
+  if (device.halfAtStart) {
+    shell->StartWithHalfRefresh();
+  }
   viewer->ShowBattery(&app.Battery());
   shell->Device().UseLight(device.light);
   shell->Device().UseHaptics(device.haptics);

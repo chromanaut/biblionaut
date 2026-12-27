@@ -630,7 +630,7 @@ The viewer shows a page on the panel with:
   When reading a page, choosing a book from Books can use the same fast refresh as returning from a menu.
   An intervening preparation notice or a destination that is itself a note keeps the half refresh.
   The fifteenth refresh and a panel without the correct old image still require a half refresh;
-- a full refresh for the first page of all.
+- a full refresh for the first page of all, or on an X4 a half refresh, where the run before ended in order ([Sleep](panel-and-buttons.md#sleep)).
 
 After the gray pass, or, on a panel that swaps its planes as the X4's does, after every switch-off of the drive voltages, the panel requests the page once more and writes it into the old-image plane in black and white before the next page begins, so that the next fast refresh leaves no trace of this one.
 
@@ -752,7 +752,7 @@ book: from the tour's request, 0 ms to the refresh and 503 ms to the page
 ...
 ```
 
-The pages are the ones the desktop shows for the same bundle, and so are the refreshes, except the first: on the desktop that page is the first page of all, which the viewer shows with a full refresh.
+The pages are the ones the desktop shows for the same bundle, and so are the refreshes, except the first: on the desktop that page is the first page of all, which the viewer shows with the refresh for a start.
 Over the tour's 16 pages of Alice and of Pride and Prejudice, the work took these times:
 
 - Once a page was requested, opening a chapter, choosing a page and placing its glyphs took 0 to 71 ms together, and no time for the seven pages turned forward in a chapter, which the viewer had laid out, drawn and written ahead.

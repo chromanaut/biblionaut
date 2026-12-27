@@ -771,6 +771,12 @@ def main() -> int:
         expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
                after[0]["chapter"] == before[-1]["chapter"],
                f"the viewer woke at {after[:1]}, not at the last page it showed before the sleep, {before[-1:]}")
+        # An X4 shows the first page of each of the two runs with a half refresh.
+        panel = [line for line in slept if line.startswith("book: the panel: ")]
+        first = [next((line for line in lines if line.startswith("book: the panel: ")), "")
+                 for lines in (slept[:woken[0]], slept[woken[0]:])]
+        expect(all(", half refresh " in line for line in first) and not any(", full refresh " in line for line in panel),
+               f"the first pages before and after the sleep did not have a half refresh: {panel}")
 
         # Down twice and then nothing, on the battery: the application puts
         # the device to sleep by itself, and the run that Power then starts

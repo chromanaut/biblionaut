@@ -71,4 +71,18 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(given.buttonRow, own.buttonRow);
 }
 
+TEST(DefaultServices, StartWithAHalfRefreshOnlyAfterARunThatEndedInOrder) {
+  using bn::core::StartCause;
+  bn::test::FakeInput buttons;
+  // The desktop simulates an X4, whose policy asks for it. An X4 that wakes on
+  // its battery reports a power-on, and on USB power a software restart.
+  for (const StartCause cause : {StartCause::kPowerOn, StartCause::kSoftware, StartCause::kDeepSleep}) {
+    EXPECT_TRUE(bn::app::DefaultServices(buttons, cause).halfAtStart) << bn::core::StartCauseName(cause);
+  }
+  for (const StartCause cause : {StartCause::kUnknown, StartCause::kResetPin, StartCause::kHost, StartCause::kCrash,
+                                 StartCause::kWatchdog, StartCause::kBrownout}) {
+    EXPECT_FALSE(bn::app::DefaultServices(buttons, cause).halfAtStart) << bn::core::StartCauseName(cause);
+  }
+}
+
 }  // namespace

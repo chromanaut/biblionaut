@@ -63,7 +63,9 @@ What powers the clock while the device is off decides whether it keeps the time:
 This project has no schematic for the X3, the Eegoreads or the Metalio boards.
 It has not measured the T5, the PaperS3 or either Metalio while they were switched off; [the clock check](#the-clock-check) finds out.
 
-A clock drifts by some seconds a week, as its crystal's rate differs a little from its nominal one: a T5's gained about 3 seconds in 35 hours.
+A clock drifts, as its crystal's rate differs a little from its nominal one: a T5's gained about 3 seconds in 35 hours.
+A Metalio E-Ink 4 Plus's gains far more, about 23 seconds a day (measured over two hours on one device).
+The PCF8563 has no register that adjusts its rate, and the firmware does not correct the drift.
 Nothing corrects that but setting the clock again.
 
 ### The PCF8563

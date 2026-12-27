@@ -13,6 +13,21 @@ tool = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/clock-che
 ClockError = tool["ClockError"]
 
 
+class SteadyTime(datetime):
+    """This computer's time, without the jump that a correction of its clock during a test would cause."""
+
+    BEGAN = datetime.now()
+    BEGAN_MONOTONIC = time.monotonic()
+
+    @classmethod
+    def now(cls):
+        return cls.BEGAN + timedelta(seconds=time.monotonic() - cls.BEGAN_MONOTONIC)
+
+
+# The script and the simulated device must agree on the time.
+tool["Device"].ahead.__globals__["datetime"] = SteadyTime
+
+
 class Port:
     """A serial port with the clock check's firmware behind it."""
 
@@ -26,7 +41,7 @@ class Port:
         self.requests = []
         self.out = bytearray(b"left over\n")
         self.started = time.monotonic()
-        self.frozen = datetime.now()
+        self.frozen = SteadyTime.now()
 
     @property
     def rts(self):
@@ -59,11 +74,11 @@ class Port:
             if self.ahead is None:
                 self.say("time not set")
             else:
-                now = self.frozen if self.stopped else datetime.now()
+                now = self.frozen if self.stopped else SteadyTime.now()
                 self.say("time " + (now + timedelta(seconds=self.ahead)).strftime("%Y-%m-%d %H:%M:%S"))
         elif text.startswith("SET "):
             if self.accepts == "ok":
-                self.ahead = (datetime.strptime(text[4:].strip(), "%Y-%m-%d %H:%M:%S") - datetime.now()).total_seconds()
+                self.ahead = (datetime.strptime(text[4:].strip(), "%Y-%m-%d %H:%M:%S") - SteadyTime.now()).total_seconds()
             self.say("set " + self.accepts)
         elif text == "END\n":
             self.say("done")

@@ -20,7 +20,7 @@
 //
 // The drawing uses the viewer's own code. reader::PageDrawer places the
 // page's glyphs, capitals, markers, rules, lines under text and pictures in
-// a reader::GlyphPanel, reader::PagePictures makes the pictures from the
+// a ui::GlyphPanel, reader::PagePictures makes the pictures from the
 // book's EPUB, and the glyph panel hands over the page in strips, as it does
 // to a device's panel. The strips go to a panel that keeps them
 // (image_panel.h).

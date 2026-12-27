@@ -9,15 +9,15 @@
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "reader/cover_search.h"
-#include "reader/glyph_panel.h"
-#include "reader/menu_drawer.h"
 #include "reader/page_pictures.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu_drawer.h"
 
 namespace bn::reader {
 
 // Draws each of the screens that the device may show while it sleeps
 // (reader::SleepScreen, reader/reader_settings.h) into the book viewer's panel
-// list (reader/glyph_panel.h). Each screen says how to wake the device. The
+// list (ui/glyph_panel.h). Each screen says how to wake the device. The
 // screens are:
 //
 //   - the book's cover, as large as fits above a line at the page's foot, with
@@ -67,7 +67,7 @@ class SleepDrawer final {
   };
 
   // All four must outlast it.
-  SleepDrawer(core::Clock& clock, core::TraceStream& stream, MenuDrawer& drawer, GlyphPanel& panel) noexcept
+  SleepDrawer(core::Clock& clock, core::TraceStream& stream, ui::MenuDrawer& drawer, ui::GlyphPanel& panel) noexcept
       : clock_(clock), stream_(stream), drawer_(drawer), panel_(panel) {}
 
   // Begins looking for the cover. False, with the reason logged and nothing
@@ -93,8 +93,8 @@ class SleepDrawer final {
 
   core::Clock& clock_;
   core::TraceStream& stream_;
-  MenuDrawer& drawer_;
-  GlyphPanel& panel_;
+  ui::MenuDrawer& drawer_;
+  ui::GlyphPanel& panel_;
 
   // Whether the cover is being made; before that, the search for it.
   bool making_ = false;

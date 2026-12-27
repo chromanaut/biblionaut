@@ -5,10 +5,10 @@
 #include <string_view>
 #include <utility>
 
+#include "core/log_line.h"
 #include "core/metrics.h"
-#include "reader/log_line.h"
-#include "reader/screen.h"
 #include "reader/trace_ids.h"
+#include "ui/screen.h"
 
 namespace bn::reader {
 
@@ -119,7 +119,7 @@ bool App::Add(DeviceCheck* check) noexcept {
   return false;
 }
 
-bool App::Show(Screen* screen) noexcept {
+bool App::Show(ui::Screen* screen) noexcept {
   if (screen == nullptr) {
     return false;
   }
@@ -166,7 +166,7 @@ void App::Start() noexcept {
     BN_TRACE_TOP_SCOPE(kSpanAppStart);
     stream_.SendHello(Version(), services_.startCause);
     if (services_.startDetail != nullptr && *services_.startDetail != '\0') {
-      LogLine line;
+      core::LogLine line;
       line.Text("start: ").Text(services_.startDetail);
       (void)stream_.SendText(line.View());
     }
@@ -421,7 +421,7 @@ void App::SleepIfUnused(std::uint64_t now) noexcept {
     usedAtUs_ = now;
     return;
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("power: no press or touch for ")
       .Number((now - usedAtUs_) / 1'000'000)
       .Text(" s, so the device goes to sleep");
@@ -461,7 +461,7 @@ void App::SwitchOffIfLow(std::uint64_t now) noexcept {
     lowReadings_ = 0;
     return;
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("power: the battery has read under ")
       .Number(limitMv)
       .Text(" mV ")
@@ -508,7 +508,7 @@ void App::ReadBattery() noexcept {
   batteryLoggedPercent_ = percent;
   batteryLoggedFrom_ = from;
 
-  LogLine line;
+  core::LogLine line;
   line.Text("battery: ");
   if (!percent) {
     line.Text("no level until the charge is done or USB power goes");
@@ -548,7 +548,7 @@ void App::LogLightSleep(std::uint64_t now) noexcept {
   const core::SleepStats stats = services_.power.Sleeping();
   // Nothing for a minute without sleep, such as every minute on USB power.
   if (stats.sleeps != sleepLogged_.sleeps) {
-    LogLine line;
+    core::LogLine line;
     line.Text("power: asleep ")
         .Number((stats.asleepUs - sleepLogged_.asleepUs) / 1'000'000)
         .Text(" s of the last ")

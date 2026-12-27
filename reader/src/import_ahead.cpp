@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "epub/bundle.h"
 #include "reader/import_ahead_chooser.h"
-#include "reader/log_line.h"
 #include "reader/page_finder.h"
 #include "reader/shelf_importer.h"
 
@@ -62,7 +62,7 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
       if (showedKeptPage) {
         return Work::kEnd;
       }
-      LogLine line;
+      core::LogLine line;
       line.Text("book: chapter ").Number(*next + 1).Text(" has not been imported: the viewer imports it ahead");
       stream_.SendText(line.View());
       if (!Active()) {
@@ -126,7 +126,7 @@ ImportAhead::Response ImportAhead::Press(std::size_t chapter, Destination destin
   if (!Active()) {
     return Response::kPass;
   }
-  LogLine line;
+  core::LogLine line;
   if (!memoryOut) {
     if (state_ == State::kImporting) {
       state_ = State::kPaused;

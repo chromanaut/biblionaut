@@ -24,13 +24,13 @@
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_count.h"
 #include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/glyph_panel.h"
 
 namespace {
 
@@ -469,7 +469,7 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   // The viewer draws the page after, and that takes every face.
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, fixture.clock};
-  bn::reader::GlyphPanel panel{planes, fixture.clock, fixture.fonts};
+  bn::ui::GlyphPanel panel{planes, fixture.clock, fixture.fonts};
   bn::reader::PagePictures pictures{fixture.storage, fixture.clock, "/cache", 4, 400};
   ASSERT_TRUE(preparation.DrawStep(UINT64_MAX, pictures, panel, planes, [&holdEveryFace](bool) {
     holdEveryFace();

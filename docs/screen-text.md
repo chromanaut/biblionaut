@@ -1,6 +1,6 @@
 # The text of a screen
 
-`reader::ScreenText` (`reader/screen_text.h`) measures and places the text of the reader's own screens, such as a menu's labels and a note's lines, in a [glyph panel](text-viewer.md).
+`ui::ScreenText` (`ui/screen_text.h`) measures and places the text of the reader's own screens, such as a menu's labels and a note's lines, in a [glyph panel](text-viewer.md).
 A book's text goes through the pager and the page drawer ([The page drawer](page-drawer.md)); a screen's text is a few short strings, or a sample of a book's text, and needs neither.
 Both are laid out by the same face setting and the same line placer, in the same faces ([The face setting](face-setting.md), [The line placer](line-placer.md)).
 
@@ -46,7 +46,7 @@ A text's width counts its glyphs' pictures from its first glyph's pen to the end
 
 ## Tests
 
-`tests/unit/reader/screen_text_test.cpp` places text in a made-up fonts image and checks where each glyph goes.
+`tests/unit/ui/screen_text_test.cpp` places text in a made-up fonts image and checks where each glyph goes.
 It covers a line from either edge of its room and centered in it, a line and a word too long for their room, a text shortened to the pixel and at a whole character, the lines that end above a row, and each weight at each size.
 It checks that a screen's own text is in the sans, and a book's text in the typeface that the reader chose, in a book whose body is in a serif, in a sans or not yet known, and that an image with no sans has all of it in the reader's typeface.
 It lays out paragraphs with a setter, and checks that their lines are aligned as the reader chose, with a paragraph's last line never widened, that a word is broken where the hyphenation table breaks it, that a glyph that reaches past its line is not cut off, and where the lines stop.

@@ -23,7 +23,7 @@
 // a touch event where it lands, move events as it slides, and a lift event
 // where it lifts, each with where it is on the page in reading orientation
 // (core::InputEventKind::kTouch, TouchTrail). The screen decides what they
-// do (reader/actions.h). The key below the panel opens the
+// do (ui/actions.h). The key below the panel opens the
 // book menu on a tap and toggles the front light on a hold (t5/touch.h).
 //
 // None of these can raise an interrupt the way the firmware reads them, so

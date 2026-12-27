@@ -12,6 +12,7 @@
 #include "hw/trace_ids.h"
 #include "reader/trace_ids.h"
 #include "trace/names.h"
+#include "ui/trace_ids.h"
 
 namespace bn::trace_tool {
 namespace {
@@ -19,9 +20,9 @@ namespace {
 // These measure elapsed time from an earlier request, sometimes across
 // several turns. They cannot identify which operation occupied the loop.
 bool Latency(core::SpanId id) {
-  return id == reader::kSpanPressToDispatch || id == reader::kSpanHoldToDispatch || id == reader::kSpanPressToRefresh ||
-         id == reader::kSpanPressToShown || id == reader::kSpanPressToSleep || id == reader::kSpanAskedToRefresh ||
-         id == reader::kSpanAskedToShown || id == hw::kSpanButtonPress || id == hw::kSpanButtonRelease;
+  return id == reader::kSpanPressToDispatch || id == reader::kSpanHoldToDispatch || id == ui::kSpanPressToRefresh ||
+         id == ui::kSpanPressToShown || id == reader::kSpanPressToSleep || id == ui::kSpanAskedToRefresh ||
+         id == ui::kSpanAskedToShown || id == hw::kSpanButtonPress || id == hw::kSpanButtonRelease;
 }
 
 struct Edge {

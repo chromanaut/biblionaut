@@ -23,8 +23,8 @@
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/epub_cover.h"
-#include "reader/glyph_panel.h"
 #include "reader/workspace.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -141,10 +141,10 @@ namespace bn::reader {
 // the last row shows that the rows are damaged.
 //
 // One task uses it.
-class PagePictures final : public GlyphPanel::PictureRows {
+class PagePictures final : public ui::GlyphPanel::PictureRows {
  public:
   // The most pictures placed as boxes on a page.
-  static constexpr std::size_t kMostPictures = GlyphPanel::kMostPictures;
+  static constexpr std::size_t kMostPictures = ui::GlyphPanel::kMostPictures;
   // The least space for a picture's rows as they are read.
   static constexpr std::size_t kLeastRowBytes = 16384;
   // The space for them on a page `pageWidth` pixels wide. PagePictures does

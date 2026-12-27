@@ -550,7 +550,7 @@ TEST(TextViewer, TurnsToTheNextPageAndBackThroughThePagesShown) {
     ++pages;
     ASSERT_EQ(fixture.viewer->Shown(), pages);
     ASSERT_EQ(fixture.viewer->Page(), pages - 1);
-    EXPECT_EQ(fixture.Last(Op::kRefresh).mode, (pages - 1) % bn::reader::GlyphPanel::kHalfEvery == 0
+    EXPECT_EQ(fixture.Last(Op::kRefresh).mode, (pages - 1) % bn::ui::GlyphPanel::kHalfEvery == 0
                                                    ? bn::core::RefreshMode::kHalf
                                                    : bn::core::RefreshMode::kFast);
     letters += fixture.viewer->Glyphs().size();

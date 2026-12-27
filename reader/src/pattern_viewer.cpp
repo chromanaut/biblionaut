@@ -12,7 +12,7 @@
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "draw/test_pattern.h"
-#include "reader/trace_ids.h"
+#include "ui/trace_ids.h"
 
 namespace bn::reader {
 
@@ -261,7 +261,7 @@ void PatternViewer::RefreshStarted() noexcept {
   if (pressedAtUs_ != 0) {
     // From the button going down to the start of the refresh. Trace times are
     // the low half of the clock that timed the press.
-    BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(pressedAtUs_),
+    BN_TRACE_TOP_SPAN_SINCE(ui::kSpanPressToRefresh, static_cast<std::uint32_t>(pressedAtUs_),
                             std::uint32_t{std::to_underlying(pressed_)});
     pressedAtUs_ = 0;
   }

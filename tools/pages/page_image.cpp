@@ -27,7 +27,7 @@ constexpr std::string_view kPictures = reader::kPicturesFolder;
 
 bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& drawn, std::string& error) {
   ImageDesk desk(panel, source.fonts);
-  reader::GlyphPanel& glyphs = desk.Glyphs();
+  ui::GlyphPanel& glyphs = desk.Glyphs();
   reader::PageDrawer drawer(desk.Clock(), desk.Stream(), source.setting, source.measure);
   std::vector<std::uint8_t> own(kOwnBytes);
   if (!desk.Start() || !drawer.Start()) {

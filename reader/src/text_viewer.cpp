@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <new>
 
+#include "core/log_line.h"
 #include "reader/built_in_tables.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -56,7 +56,7 @@ void TextViewer::Start() noexcept {
   }
   const draw::FontStatus status = fonts_.Open(fontMap_);
   if (status != draw::FontStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("text: the fonts image is not valid (").Text(draw::FontStatusName(status)).Text(").");
     stream_.SendText(line.View());
     Fail();
@@ -110,7 +110,7 @@ void TextViewer::Start() noexcept {
 
   const core::StorageStatus opened = file_.Open(storage_, kTextPath, core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("text: the viewer cannot open ")
         .Text(kTextPath)
         .Text(" (")
@@ -147,7 +147,7 @@ void TextViewer::UseFaces() noexcept {
   ascent_ = static_cast<std::uint16_t>(std::max<std::int16_t>(regular.Ascent(), 0));
   paragraphSet_ = false;
 
-  LogLine line;
+  core::LogLine line;
   line.Text("text: ")
       .Text(role_ == draw::FaceRole::kSerif ? "serif " : "sans ")
       .Number(size)
@@ -340,15 +340,15 @@ void TextViewer::Tick() noexcept {
         return;
       }
       switch (panel_.Tick(now + kSliceUs, asked_ != Asked::kNothing || sleepAsked_)) {
-        case GlyphPanel::Turn::kShown:
+        case ui::GlyphPanel::Turn::kShown:
           Finished();
           return;
-        case GlyphPanel::Turn::kFailed:
+        case ui::GlyphPanel::Turn::kFailed:
           Fail();
           return;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
+        case ui::GlyphPanel::Turn::kIdle:
+        case ui::GlyphPanel::Turn::kWorking:
+        case ui::GlyphPanel::Turn::kWaiting:
           return;
       }
       return;
@@ -543,7 +543,7 @@ void TextViewer::PageSet() noexcept {
   if (!atEnd_ && page_ + 1 >= pages_.size()) {
     pages_.push_back(at_);
   }
-  panel_.Show(GlyphPanel::Change::kTurn);
+  panel_.Show(ui::GlyphPanel::Change::kTurn);
   phase_ = Phase::kShowing;
 }
 
@@ -578,7 +578,7 @@ void TextViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_
 
 void TextViewer::Finished() noexcept {
   ++shown_;
-  LogLine line;
+  core::LogLine line;
   line.Text("text: page ")
       .Number(page_ + 1)
       .Text(", ")

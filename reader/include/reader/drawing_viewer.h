@@ -25,8 +25,8 @@
 #include "draw/spool.h"
 #include "draw/svg_render.h"
 #include "reader/card_paths.h"
-#include "reader/screen.h"
 #include "reader/viewer_menu.h"
+#include "ui/screen.h"
 
 namespace bn::reader {
 
@@ -120,7 +120,7 @@ namespace bn::reader {
 // for the buffer it reads the file through: these lie in the memory for what a
 // drawing defines and for reading a drawing's file, since the viewer shows one
 // thing at a time.
-class DrawingViewer final : public Screen {
+class DrawingViewer final : public ui::Screen {
  public:
   // The folder on storage in which the firmware and the desktop look for
   // drawings when they run this viewer.

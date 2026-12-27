@@ -23,8 +23,8 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "desk_fixture.h"
 #include "display_fakes.h"
-#include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
 #include "epub/import_reason.h"
@@ -41,7 +41,6 @@
 #include "reader/book_importer.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
-#include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "reader/shell.h"
@@ -49,6 +48,7 @@
 #include "stream_fakes.h"
 #include "test_books.h"
 #include "trace_fakes.h"
+#include "ui/menu_drawer.h"
 
 // What the book viewer's tests share (tests/unit/reader/book_viewer*_test.cpp):
 // a viewer over a simulated panel, a card in memory and a fonts image written
@@ -69,21 +69,19 @@ using bn::reader::BookViewer;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
 using bn::test::FakeDisplay;
+using bn::test::HeightIn;
 using bn::test::ImageFace;
+using bn::test::kFallback;
+using bn::test::kMono;
+using bn::test::kRegular;
+using bn::test::kSans;
+using bn::test::kSerif;
+using bn::test::SteppingClock;
+using bn::test::TestFace;
+using bn::test::TestFaces;
+using bn::test::WidthIn;
 using Op = FakeDisplay::Op;
 using State = BookViewer::State;
-
-// A clock that advances a little each time it is read, so that whatever the
-// viewer times takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 10;
-};
 
 // The margin that most tests pass to the viewer, which the places that they
 // look for assume. The application passes the viewer a margin that it chooses.
@@ -96,63 +94,6 @@ inline constexpr bn::layout::SpacingLimits kSpacing{};
 inline constexpr int kMostMargin = (192 * kSpacing.mostMargin) / 1000;
 inline constexpr int kMostIndent = (192 * kSpacing.mostIndent) / 1000;
 inline constexpr int kMostSpace = (352 * kSpacing.mostSpace) / 1000;
-inline constexpr std::uint8_t kSerif = 0;
-inline constexpr std::uint8_t kSans = 1;
-inline constexpr std::uint8_t kMono = 2;
-inline constexpr std::uint8_t kFallback = 3;
-inline constexpr std::uint8_t kRegular = 0;
-
-// How wide and high a letter's picture is in a face. It is two fifths of the
-// size wide, plus a pixel for each style in turn, and half the size high, plus
-// a pixel in the sans and two in the monospace face. So a glyph on a page shows
-// which face it belongs to.
-inline int WidthIn(std::uint8_t style, int size) { return (size * 2 / 5) + style; }
-inline int HeightIn(std::uint8_t role, int size) { return (size / 2) + role; }
-
-// A face with the letters a to z, each advancing the pen half the size; a y
-// three pixels taller than the rest; a space of a quarter of the size; a
-// hyphen; an ascent of four fifths of the size, a descent of a quarter, and a
-// line height of one and a fifth times the size. A face of the serif or the
-// sans also has a small capital x, four pixels wider than its x, which advances
-// the pen as far.
-inline ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
-  ImageFace face = bn::test::EmptyFace(role, style, size);
-  face.ascent = static_cast<std::int16_t>(size * 4 / 5);
-  face.descent = static_cast<std::int16_t>(size / 4);
-  face.lineHeight = static_cast<std::uint16_t>(size * 6 / 5);
-  const auto width = static_cast<std::uint8_t>(WidthIn(style, size));
-  const auto height = static_cast<std::uint8_t>(HeightIn(role, size));
-  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
-    face.glyphs[letter] = bn::test::Block(static_cast<std::uint16_t>(size * 2), width, height, 3);
-  }
-  face.glyphs['y'] =
-      bn::test::Block(static_cast<std::uint16_t>(size * 2), width, static_cast<std::uint8_t>(height + 3), 2);
-  face.glyphs[' '] = bn::test::Blank(size);
-  face.glyphs['-'] = bn::test::Block(size, 5, 2);
-  if (role == kSerif || role == kSans) {
-    face.glyphs[bn::draw::kFirstSmallCapital + ('x' - 'a')] =
-        bn::test::Block(static_cast<std::uint16_t>(size * 2), static_cast<std::uint8_t>(width + 4), height, 3);
-  }
-  return face;
-}
-
-// The serif in its four styles, the sans, the monospace face and the
-// fallback, each at 20 and 30.
-inline std::vector<ImageFace> TestFaces() {
-  std::vector<ImageFace> faces;
-  for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
-    for (std::uint8_t style = 0; style < 4; ++style) {
-      faces.push_back(TestFace(kSerif, style, size));
-    }
-    faces.push_back(TestFace(kSans, kRegular, size));
-    faces.push_back(TestFace(kMono, kRegular, size));
-    ImageFace fallback = bn::test::EmptyFace(kFallback, kRegular, size);
-    fallback.glyphs['#'] = bn::test::Block(static_cast<std::uint16_t>(size * 2), 3, 3, 3);
-    faces.push_back(fallback);
-  }
-  return faces;
-}
-
 // The same faces, where each of the serif's and the sans's also has the
 // digits, a tilde and a percent sign, as wide as a letter, and an ellipsis two pixels
 // wider, for the lines above and below a page. In the other faces, a list's
@@ -511,9 +452,8 @@ struct Fixture {
   // A finger that lands in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {
-    const bn::reader::MenuDrawer::Spots& spots =
-        shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
-    const bn::reader::PartSpots::Row& row = spots.parts.rows.at(index - spots.first);
+    const bn::ui::MenuDrawer::Spots& spots = shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
+    const bn::ui::PartSpots::Row& row = spots.parts.rows.at(index - spots.first);
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
   void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }

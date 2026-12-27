@@ -9,10 +9,10 @@
 #include "core/clock.h"
 #include "core/storage.h"
 #include "layout/hyphenator.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -44,7 +44,7 @@ class PageMemory {
   // `hyphenators`, which outlast this; the drawer's; the letters; and the
   // page's pictures, with what PagePictures takes. Returns false if any of it
   // could not be allocated.
-  [[nodiscard]] bool Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
+  [[nodiscard]] bool Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                               std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
                               std::string_view picturesFolder, std::uint32_t levels,
                               ReaderWorkspace* workspace = nullptr) noexcept;
@@ -64,12 +64,12 @@ class PageMemory {
   // that and the panel's memory and the letters. Each stops the finder and the
   // drawer.
   void GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept;
-  void GiveUpAll(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
+  void GiveUpAll(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
   // Allocates again what GivePagesUp() or GiveUpAll() freed, the letters first,
   // from the memory that the importer used, and starts the finder and the
   // drawer. The pictures' memory waits until a picture needs it. Returns false
   // if any of the rest could not be allocated.
-  [[nodiscard]] bool TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
+  [[nodiscard]] bool TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
 
   // The page's pictures and its own pictures' bytes, once Allocate() has
   // succeeded.
@@ -82,7 +82,7 @@ class PageMemory {
 
  private:
   // The panel places its own pictures from the letters.
-  void UseLetters(GlyphPanel& panel) noexcept;
+  void UseLetters(ui::GlyphPanel& panel) noexcept;
 
   ReaderWorkspace* workspace_ = nullptr;
   std::unique_ptr<PagePictures> pictures_;

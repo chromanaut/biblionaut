@@ -23,9 +23,9 @@
 #include "font/reader_measure.h"
 #include "font/size_metrics.h"
 #include "layout/chapter_pager.h"
-#include "reader/glyph_panel.h"
 #include "reader/workspace.h"
 #include "test_books.h"
+#include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -35,14 +35,15 @@ namespace font_tool = bn::font_tool;
 namespace layout = bn::layout;
 namespace reader = bn::reader;
 namespace test = bn::test;
+namespace ui = bn::ui;
 using font_tool::ReaderMeasure;
 using font_tool::SizeMetrics;
 using test::viewer::Fixture;
-using Placed = reader::GlyphPanel::Placed;
+using Placed = ui::GlyphPanel::Placed;
 
 // The device opens the font in a separate task. On the host keep it
 // open and borrow the reader's workspace just for paragraph preparation.
-class Source final : public layout::ParagraphSource, public reader::GlyphPanel::GlyphSource {
+class Source final : public layout::ParagraphSource, public ui::GlyphPanel::GlyphSource {
  public:
   Source(FT_Face face, const draw::FacePlan& plan, SizeMetrics& pictures, draw::GlyphStore& store)
       : measure(plan), face_(face), pictures_(pictures), store_(store) {}

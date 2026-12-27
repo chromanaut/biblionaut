@@ -814,7 +814,7 @@ TEST(BookViewer, WritesAheadThePageTheCadenceShowsByAHalfRefreshToo) {
   // with nothing drawn ahead, and then with every page after the first written
   // ahead. The panel shows the same after each press, whichever way it keeps
   // its planes.
-  constexpr std::size_t kTurns = bn::reader::GlyphPanel::kHalfEvery + 1;
+  constexpr std::size_t kTurns = bn::ui::GlyphPanel::kHalfEvery + 1;
   for (const bn::hw::PlaneKeeping keeping : {bn::hw::PlaneKeeping::kSwapping, bn::hw::PlaneKeeping::kCopying}) {
     SCOPED_TRACE(int{std::to_underlying(keeping)});
     std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
@@ -834,7 +834,7 @@ TEST(BookViewer, WritesAheadThePageTheCadenceShowsByAHalfRefreshToo) {
       const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
       ASSERT_EQ(panel.size(), modes.size());
       for (std::size_t turn = 1; turn <= kTurns; ++turn) {
-        EXPECT_EQ(modes[turn], turn == bn::reader::GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast)
+        EXPECT_EQ(modes[turn], turn == bn::ui::GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast)
             << turn;
         EXPECT_EQ(panel[turn].find("planes 0 ms (written ahead in ") != std::string::npos, run == 1) << panel[turn];
       }

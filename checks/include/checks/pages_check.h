@@ -26,9 +26,9 @@
 #include "reader/device_check.h"
 #include "reader/storage_meter.h"
 
-namespace bn::reader {
+namespace bn::core {
 class LogLine;
-}  // namespace bn::reader
+}  // namespace bn::core
 
 namespace bn::checks {
 
@@ -279,7 +279,7 @@ class PagesCheck final : public reader::DeviceCheck {
   Mark Now() const noexcept;
   // Puts line `index` of the current bundle's figures into `line`. Returns
   // false if there is no such line.
-  bool BundleLine(std::size_t index, reader::LogLine& line) const noexcept;
+  bool BundleLine(std::size_t index, core::LogLine& line) const noexcept;
   // When the check cannot walk the current bundle: logs that, and
   // moves on to the next.
   void FailBundle(std::string_view why, std::string_view status) noexcept;

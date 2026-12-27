@@ -5,11 +5,11 @@
 #include <string>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "core/trace_stream.h"
-#include "reader/control_session.h"
 #include "reader/device_settings.h"
-#include "reader/log_line.h"
-#include "reader/menu.h"
+#include "ui/control_session.h"
+#include "ui/menu.h"
 
 namespace bn::reader {
 
@@ -47,30 +47,30 @@ class DeviceMenu final {
   static constexpr std::string_view kLightTitle = "Light";
 
   // The settings, the page of controls and the stream outlast it.
-  DeviceMenu(DeviceSettings& settings, ControlSession& controls, core::TraceStream& stream) noexcept
+  DeviceMenu(DeviceSettings& settings, ui::ControlSession& controls, core::TraceStream& stream) noexcept
       : settings_(settings), controls_(controls), stream_(stream) {}
 
   // What the lists hold (MenuSource). The screen gives kSettings a title itself.
   // Only rows of that list have a second line, which says what is in force.
   std::string Title(std::uint16_t list) const;
   std::size_t Count(std::uint16_t list) const noexcept;
-  MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
-  MenuText TextAt(std::uint16_t list, std::size_t index) const;
+  ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
+  ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
   // Applies a choice, even the one in force, because any choice makes the
   // settings the reader's own. Light opens its page.
-  MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
+  ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
 
   // Whether the page of controls open is the light's; and the text of its rows,
   // and the light's position and warmth, while it is.
   bool LightOpen() const noexcept { return controls_.Shows(kLightPage); }
-  MenuText LightText(std::size_t row) const;
+  ui::MenuText LightText(std::size_t row) const;
   std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_.ValueAt(kBrightnessRow)); }
   std::uint8_t WarmthAt() const noexcept { return static_cast<std::uint8_t>(controls_.ValueAt(kWarmthRow)); }
   // Adds to `line` what the light's page shows.
-  void AddLight(LogLine& line) const noexcept;
+  void AddLight(core::LogLine& line) const noexcept;
   // Sets the light as its page says after `done`: at once, and for good where
   // the reader has left the control there, which it logs.
-  void SetLight(const ControlSession::Done& done) noexcept;
+  void SetLight(const ui::ControlSession::Done& done) noexcept;
 
   // Reads the light's level again, which a key may have changed, and moves the
   // slider of its page if that is open. Returns whether what the rows or the
@@ -87,7 +87,7 @@ class DeviceMenu final {
   void OpenLight() noexcept;
 
   DeviceSettings& settings_;
-  ControlSession& controls_;
+  ui::ControlSession& controls_;
   core::TraceStream& stream_;
   // The light's level, as the rows and the page say it.
   std::uint16_t lightLevel_ = 0;

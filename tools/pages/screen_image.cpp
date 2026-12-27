@@ -18,29 +18,29 @@
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
-#include "reader/actions.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_viewer.h"
-#include "reader/controls.h"
 #include "reader/device_settings.h"
-#include "reader/glyph_panel.h"
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
 #include "reader/listed_book.h"
-#include "reader/menu.h"
-#include "reader/menu_drawer.h"
-#include "reader/part_spots.h"
-#include "reader/row_picture.h"
-#include "reader/screen_text.h"
 #include "reader/sleep_drawer.h"
+#include "ui/actions.h"
+#include "ui/controls.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu.h"
+#include "ui/menu_drawer.h"
+#include "ui/part_spots.h"
+#include "ui/row_picture.h"
+#include "ui/screen_text.h"
 
 namespace bn::tools {
 
 namespace {
 
-using reader::Action;
-using reader::MenuDrawer;
+using ui::Action;
+using ui::MenuDrawer;
 
 // The books on the card: more than a page has room for, one of them with a
 // name too long for a line.
@@ -100,7 +100,7 @@ class SteadyHaptics final : public core::Haptics {
 // and has chosen nothing else.
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
-  MenuOwner(const ScreenSource& source, const reader::GlyphPanel& panel)
+  MenuOwner(const ScreenSource& source, const ui::GlyphPanel& panel)
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   reader::BookMenu::Chosen MenuChosen() const noexcept override {
@@ -179,27 +179,27 @@ void FindTaps(const Drawing& drawing, Does does) {
 }
 
 // The page of `menu`'s list that holds the mark, drawn as `frame` states.
-void DrawList(const Drawing& drawing, const reader::Menu& menu, const MenuDrawer::Frame& frame) {
+void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Frame& frame) {
   const MenuDrawer::Spots spots = drawing.drawer.Draw(menu, drawing.desk.Glyphs(), drawing.source.margin, frame);
   if (!drawing.source.touch) {
     return;
   }
   FindTaps(drawing, [&spots](std::int32_t x, std::int32_t y) -> std::string {
-    const reader::MenuTap tap = spots.At(x, y);
+    const ui::MenuTap tap = spots.At(x, y);
     switch (tap.kind) {
-      case reader::MenuTap::Kind::kNothing:
+      case ui::MenuTap::Kind::kNothing:
         break;
-      case reader::MenuTap::Kind::kItem:
+      case ui::MenuTap::Kind::kItem:
         return "item " + std::to_string(tap.index);
-      case reader::MenuTap::Kind::kBack:
+      case ui::MenuTap::Kind::kBack:
         return "back";
-      case reader::MenuTap::Kind::kEarlier:
+      case ui::MenuTap::Kind::kEarlier:
         return "previous, item " + std::to_string(tap.index);
-      case reader::MenuTap::Kind::kLater:
+      case ui::MenuTap::Kind::kLater:
         return "next, item " + std::to_string(tap.index);
-      case reader::MenuTap::Kind::kTab:
+      case ui::MenuTap::Kind::kTab:
         return "tab " + std::to_string(tap.index);
-      case reader::MenuTap::Kind::kDetail:
+      case ui::MenuTap::Kind::kDetail:
         return "detail, item " + std::to_string(tap.index);
     }
     return {};
@@ -210,7 +210,7 @@ void DrawList(const Drawing& drawing, const reader::Menu& menu, const MenuDrawer
 class SampleSetter {
  public:
   explicit SampleSetter(layout::Hyphenator* hyphenator) : hyphenator_(hyphenator) {}
-  reader::ScreenText::PageSetter Page() { return {.setter = &setter_, .hyphenator = hyphenator_}; }
+  ui::ScreenText::PageSetter Page() { return {.setter = &setter_, .hyphenator = hyphenator_}; }
 
  private:
   layout::Hyphenator* hyphenator_;
@@ -264,7 +264,7 @@ void DrawText(const Drawing& drawing) {
 
 // A cover `size` large, as a glyph's picture holds one: a dark title and a gray
 // square on white, so that only the outline around it shows where it ends.
-std::vector<std::uint8_t> PlainCover(reader::RowPictureSize size) {
+std::vector<std::uint8_t> PlainCover(ui::RowPictureSize size) {
   std::vector<std::uint8_t> bytes(draw::PictureBytes(size.width, size.height));
   for (std::size_t y = 0; y < size.height; ++y) {
     for (std::size_t x = 0; x < size.width; ++x) {
@@ -309,19 +309,19 @@ void DrawBooks(const Drawing& drawing) {
   // The first two books have their covers, the open one's not as high as its room, as
   // where a book is wider than most. The third has the frame of a cover that is still
   // to come, and the others, which have none, only the room for one.
-  std::vector<std::optional<reader::RowPicture>> pictures(books.size(), reader::RowPicture{.blank = true});
+  std::vector<std::optional<ui::RowPicture>> pictures(books.size(), ui::RowPicture{.blank = true});
   for (std::size_t at = 0; at < 2; ++at) {
-    reader::RowPictureSize size =
+    ui::RowPictureSize size =
         drawing.drawer.PictureRoom(list.MenuItemAt(0, at), drawing.desk.Glyphs(), drawing.source.margin);
     size.height = static_cast<std::uint8_t>(at == 0 ? size.height - (size.height / 8) : size.height);
-    pictures[at] = reader::RowPicture{.at = static_cast<std::uint32_t>(drawing.own.size()), .size = size};
+    pictures[at] = ui::RowPicture{.at = static_cast<std::uint32_t>(drawing.own.size()), .size = size};
     const std::vector<std::uint8_t> cover = PlainCover(size);
     drawing.own.insert(drawing.own.end(), cover.begin(), cover.end());
   }
-  pictures[2] = reader::RowPicture{};
+  pictures[2] = ui::RowPicture{};
   drawing.desk.Glyphs().UseOwnPictures(drawing.own);
   list.UsePictures(0, pictures);
-  reader::Menu menu(list);
+  ui::Menu menu(list);
   menu.Open(0);
   DrawList(drawing, menu,
            {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch});
@@ -329,16 +329,16 @@ void DrawBooks(const Drawing& drawing) {
 
 // A row of the list below.
 struct ListRow {
-  reader::MenuItem item;
+  ui::MenuItem item;
   std::string_view label;
   std::string_view second = "";
   std::string_view value = "";
   std::size_t indent = 0;
   bool italic = false;
 };
-constexpr reader::MenuItem kOneLine{};
-constexpr reader::MenuItem kTwoLines{.second = true};
-constexpr reader::MenuItem kInForce{.kind = reader::MenuItem::Kind::kOption, .current = true};
+constexpr ui::MenuItem kOneLine{};
+constexpr ui::MenuItem kTwoLines{.second = true};
+constexpr ui::MenuItem kInForce{.kind = ui::MenuItem::Kind::kOption, .current = true};
 // Everything that a row can have: a value; a second line, upright and italic;
 // room for a second line without one; texts too long for their room, with and
 // without a value beside them; the option in force, in bold; and nesting, one
@@ -359,7 +359,7 @@ constexpr std::array<ListRow, 7> kEveryRow = {
 
 // A list with a title too long for its bar and the rows of kEveryRow, with
 // rows that have only a label before and after them.
-class EveryRow final : public reader::MenuSource {
+class EveryRow final : public ui::MenuSource {
  public:
   // `before` plain rows come first, and `after` last.
   EveryRow(std::size_t before, std::size_t after) : before_(before), after_(after) {}
@@ -368,11 +368,10 @@ class EveryRow final : public reader::MenuSource {
     return "Every kind of row that a list of the reader can have";
   }
   std::size_t MenuCount(std::uint16_t /*list*/) const override { return before_ + kEveryRow.size() + after_; }
-  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
-    return index < before_ || index >= before_ + kEveryRow.size() ? reader::MenuItem{}
-                                                                  : kEveryRow[index - before_].item;
+  ui::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
+    return index < before_ || index >= before_ + kEveryRow.size() ? ui::MenuItem{} : kEveryRow[index - before_].item;
   }
-  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+  ui::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
     if (index < before_ || index >= before_ + kEveryRow.size()) {
       return {.label = "Plain " + std::to_string(index)};
     }
@@ -383,9 +382,7 @@ class EveryRow final : public reader::MenuSource {
             .indent = row.indent,
             .secondItalic = row.italic};
   }
-  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
-    return reader::MenuAfter::kStay;
-  }
+  ui::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return ui::MenuAfter::kStay; }
 
  private:
   std::size_t before_;
@@ -393,19 +390,17 @@ class EveryRow final : public reader::MenuSource {
 };
 
 // A list of `count` rows of two lines with a value, as the library's are.
-class TwoLineRows final : public reader::MenuSource {
+class TwoLineRows final : public ui::MenuSource {
  public:
   explicit TwoLineRows(std::size_t count) : count_(count) {}
 
   std::string MenuTitle(std::uint16_t /*list*/) const override { return "Two lines"; }
   std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
-  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return kTwoLines; }
-  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+  ui::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override { return kTwoLines; }
+  ui::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
     return {.label = "Row " + std::to_string(index), .second = "Its second line", .value = "Value"};
   }
-  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
-    return reader::MenuAfter::kStay;
-  }
+  ui::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return ui::MenuAfter::kStay; }
 
  private:
   std::size_t count_;
@@ -418,13 +413,13 @@ MenuDrawer::Frame MarkedFrame(const Drawing& drawing) {
 }
 
 // The room for a list's rows.
-reader::MenuRoom RoomFor(const Drawing& drawing) {
+ui::MenuRoom RoomFor(const Drawing& drawing) {
   return drawing.drawer.ListRoom(drawing.desk.Glyphs(), drawing.source.margin, MarkedFrame(drawing));
 }
 
 // Draws the page of `list` that holds its item `mark`, in `frame`.
-void DrawPageWith(const Drawing& drawing, reader::MenuSource& list, std::size_t mark, const MenuDrawer::Frame& frame) {
-  reader::Menu menu(list);
+void DrawPageWith(const Drawing& drawing, ui::MenuSource& list, std::size_t mark, const MenuDrawer::Frame& frame) {
+  ui::Menu menu(list);
   menu.Open(0);
   menu.MarkAt(mark);
   DrawList(drawing, menu, frame);
@@ -432,7 +427,7 @@ void DrawPageWith(const Drawing& drawing, reader::MenuSource& list, std::size_t 
 
 // How many plain rows fill the first page of the list EveryRow, however tall
 // the panel is, so that the other rows begin its second page.
-std::size_t PlainRowsOnAPage(const reader::MenuRoom& room) { return static_cast<std::size_t>(room.footed / room.row); }
+std::size_t PlainRowsOnAPage(const ui::MenuRoom& room) { return static_cast<std::size_t>(room.footed / room.row); }
 
 // The first page of two, with its first row marked, in a list with no screen to
 // go back to.
@@ -446,14 +441,14 @@ void DrawListFirst(const Drawing& drawing) {
 // The page after it, with every kind of row, and one of two lines marked, in a
 // list with as many more rows as a page can have, so that a third page follows.
 void DrawListMiddle(const Drawing& drawing) {
-  const reader::MenuRoom room = RoomFor(drawing);
+  const ui::MenuRoom room = RoomFor(drawing);
   const std::size_t before = PlainRowsOnAPage(room);
   EveryRow list(before, room.most);
   DrawPageWith(drawing, list, before + 1, MarkedFrame(drawing));
 }
 
 // How many rows of two lines fill a page that has no foot.
-std::size_t RowsOnAFullPage(const reader::MenuRoom& room) {
+std::size_t RowsOnAFullPage(const ui::MenuRoom& room) {
   return static_cast<std::size_t>(room.whole / (room.row + room.second));
 }
 
@@ -481,7 +476,7 @@ constexpr std::array<std::string_view, 3> kTabs = {"Library", "Stats", "Settings
 // A list in groups of rows, each group with a heading over its first row: a
 // heading whose detail a finger acts on, and one too long to fit before a
 // detail that nothing acts on. Every row but the last few has two lines.
-class GroupedRows final : public reader::MenuSource {
+class GroupedRows final : public ui::MenuSource {
  public:
   // The first heading is over the row `first`.
   GroupedRows(std::size_t first, std::size_t count) : first_(first), count_(count) {}
@@ -489,21 +484,19 @@ class GroupedRows final : public reader::MenuSource {
   std::string MenuTitle(std::uint16_t /*list*/) const override { return "Go on with the book that was last open"; }
   std::string MenuDetail(std::uint16_t /*list*/) const override { return "12 books"; }
   std::size_t MenuCount(std::uint16_t /*list*/) const override { return count_; }
-  reader::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
+  ui::MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t index) const override {
     return {.second = index < first_ + 2, .heading = index == first_ || index == first_ + 2};
   }
-  reader::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+  ui::MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
     return {.label = "Row " + std::to_string(index), .second = "Its second line", .value = "Value"};
   }
-  reader::MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override {
+  ui::MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override {
     if (index == first_) {
       return {.text = "All books", .detail = "Sort: Recent", .acts = true};
     }
     return {.text = "A heading that is too long to fit before its detail", .detail = "3 rows"};
   }
-  reader::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override {
-    return reader::MenuAfter::kStay;
-  }
+  ui::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return ui::MenuAfter::kStay; }
 
  private:
   std::size_t first_;
@@ -513,7 +506,7 @@ class GroupedRows final : public reader::MenuSource {
 // The first page of a list under tabs, the first of them shown, with a title
 // bar that has a detail, one row before the first heading, and a foot.
 void DrawTabsList(const Drawing& drawing) {
-  GroupedRows list(1, 2 * reader::PartSpots::kMostRows);
+  GroupedRows list(1, 2 * ui::PartSpots::kMostRows);
   MenuDrawer::Frame frame = MarkedFrame(drawing);
   frame.back = false;
   frame.tabs = {.names = kTabs, .shown = 0};
@@ -540,12 +533,12 @@ void DrawLight(const Drawing& drawing) {
 // `controls` that the drawer drew at `spots`: goes back, takes hold of a
 // slider, or changes a control, with "nothing" for a step button of a slider
 // that is already at that end.
-std::string LandingOn(std::span<const reader::Control> controls, const reader::PartSpots& spots, std::int32_t x,
+std::string LandingOn(std::span<const ui::Control> controls, const ui::PartSpots& spots, std::int32_t x,
                       std::int32_t y) {
-  std::array<reader::Control, reader::ControlPage::kMostControls> held{};
+  std::array<ui::Control, ui::ControlPage::kMostControls> held{};
   std::ranges::copy(controls, held.begin());
-  reader::ControlPage page(std::span<reader::Control>(held).first(controls.size()));
-  if (page.Finger({.kind = core::InputEventKind::kTouch}, x, y, spots) == reader::ControlPage::Result::kLeft) {
+  ui::ControlPage page(std::span<ui::Control>(held).first(controls.size()));
+  if (page.Finger({.kind = core::InputEventKind::kTouch}, x, y, spots) == ui::ControlPage::Result::kLeft) {
     return "back";
   }
   const std::optional<std::size_t> row = spots.RowAt(y);
@@ -556,9 +549,9 @@ std::string LandingOn(std::span<const reader::Control> controls, const reader::P
   if (page.Held()) {
     return name + " slides";
   }
-  const reader::Control& before = controls[*row];
-  const reader::Control& after = held[*row];
-  if (before.kind == reader::Control::Kind::kOption) {
+  const ui::Control& before = controls[*row];
+  const ui::Control& after = held[*row];
+  if (before.kind == ui::Control::Kind::kOption) {
     return name + " next choice";
   }
   return name + (after.value < before.value ? " less" : after.value > before.value ? " more" : " nothing");
@@ -568,10 +561,10 @@ std::string LandingOn(std::span<const reader::Control> controls, const reader::P
 // second of them marked and with a second line; an option; and a sample of
 // text in the room below them.
 void DrawControls(const Drawing& drawing) {
-  constexpr std::array<reader::Control, 4> kControls = {
-      reader::Control{.value = 0, .most = 100, .step = 5}, reader::Control{.value = 3, .most = 10, .step = 1},
-      reader::Control{.value = 4, .most = 4, .step = 1},
-      reader::Control{.value = 1, .most = 2, .kind = reader::Control::Kind::kOption}};
+  constexpr std::array<ui::Control, 4> kControls = {
+      ui::Control{.value = 0, .most = 100, .step = 5}, ui::Control{.value = 3, .most = 10, .step = 1},
+      ui::Control{.value = 4, .most = 4, .step = 1},
+      ui::Control{.value = 1, .most = 2, .kind = ui::Control::Kind::kOption}};
   constexpr std::array<MenuDrawer::Row, 4> kRows = {
       MenuDrawer::Row{.label = "Light", .value = "0", .control = kControls[0]},
       MenuDrawer::Row{.label = "Warmth", .second = "From cool to warm", .value = "3", .control = kControls[1]},
@@ -584,7 +577,7 @@ void DrawControls(const Drawing& drawing) {
       "property "
       "of some one or other of their daughters.";
   SampleSetter setter(drawing.source.hyphenator);
-  const reader::PartSpots spots = drawing.drawer.DrawRows(
+  const ui::PartSpots spots = drawing.drawer.DrawRows(
       "Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
       {.touch = drawing.source.touch, .hints = drawing.source.buttonRow}, MenuDrawer::kControlHints,
       {.text = kSample, .page = setter.Page(), .margin = drawing.source.margin});

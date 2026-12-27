@@ -44,7 +44,7 @@ In a justified line, the line placer spreads the leftover width between the word
 
 The viewer keeps no picture of the page.
 Laying out a page produces a list of its glyphs, each with the position of its picture (12 bytes per glyph, at most 3,072 glyphs).
-The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`reader/glyph_panel.h`, which the book viewer also uses to show its pages).
+The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`ui/glyph_panel.h`, which the book viewer also uses to show its pages).
 The glyph panel makes them one band of 16 rows at a time, as the panel requests them, rotated to the orientation in which the device is held for reading, with the darker ink where two glyphs overlap.
 
 A layout can ask `GlyphPanel::SafeHorizontalInset(top, height)` how many pixels to leave on each side of a horizontal band in reading orientation.

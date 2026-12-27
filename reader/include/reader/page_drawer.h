@@ -17,9 +17,9 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/line_placer.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_pictures.h"
 #include "reader/workspace.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -27,7 +27,7 @@ namespace bn::reader {
 // Its input is the lines that the chapter pager chose for the page
 // (layout/chapter_pager.h). Its output is their glyphs, drop caps, markers,
 // rules, lines under text and pictures, placed in a glyph panel
-// (reader/glyph_panel.h).
+// (ui/glyph_panel.h).
 //
 // The pager records which lines are on a page, but not their text. So the
 // drawer reads the blocks that the lines belong to again from the chapter: the
@@ -138,7 +138,7 @@ class PageDrawer final : private layout::GlyphSink {
   // panel receives. Each must stay unchanged until the panel has shown the page
   // or released it.
   struct Target {
-    GlyphPanel& panel;
+    ui::GlyphPanel& panel;
     std::span<std::uint8_t> own;
     PagePictures& pictures;
   };
@@ -280,7 +280,7 @@ class PageDrawer final : private layout::GlyphSink {
   epub::SegmentReader* reader_ = nullptr;
   std::size_t chapter_ = 0;
   std::span<const layout::ChapterLine> lines_;
-  GlyphPanel* panel_ = nullptr;
+  ui::GlyphPanel* panel_ = nullptr;
   std::span<std::uint8_t> own_;
   PagePictures* pictures_ = nullptr;
   std::int32_t margin_ = 0;

@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "layout/chapter_hyphenators.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -186,7 +186,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       }
       if (const epub::BundleStatus status = bundle_->ReadChapter(goal_.chapter, record_);
           status != epub::BundleStatus::kOk) {
-        LogLine line;
+        core::LogLine line;
         line.Text("book: the finder could not read the record of chapter ")
             .Number(goal_.chapter + 1)
             .Text(" (")
@@ -210,7 +210,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       }
       chapterOpen_ = false;
       if (const SegmentStatus status = reader_.BeginOpen(*file_, record_); status != SegmentStatus::kOk) {
-        LogLine line;
+        core::LogLine line;
         line.Text("book: the finder could not open chapter ")
             .Number(goal_.chapter + 1)
             .Text(" (")
@@ -228,7 +228,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         return Found::kSeeking;
       }
       if (reader_.Status() != SegmentStatus::kOk || reader_.Blocks() == 0) {
-        LogLine line;
+        core::LogLine line;
         line.Text("book: the finder could not open chapter ")
             .Number(goal_.chapter + 1)
             .Text(" (")
@@ -311,7 +311,7 @@ void PageFinder::FindId() noexcept {
 }
 
 void PageFinder::NoId(std::string_view why) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: the finder could not find the id in chapter ")
       .Number(goal_.chapter + 1)
       .Text(" (")
@@ -396,7 +396,7 @@ PageFinder::Found PageFinder::BeginPaging() noexcept {
       break;
   }
   if (begun != PagerStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the finder could not lay out chapter ")
         .Number(goal_.chapter + 1)
         .Text(" (")
@@ -419,7 +419,7 @@ bool PageFinder::PageStep() noexcept { return pager_->Step(); }
 PageFinder::Found PageFinder::PagingDone() noexcept {
   const PagerStatus status = pager_->Status();
   if (status != PagerStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the finder could not lay out chapter ")
         .Number(goal_.chapter + 1)
         .Text(" (")

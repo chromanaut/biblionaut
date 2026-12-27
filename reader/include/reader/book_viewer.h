@@ -23,9 +23,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
-#include "reader/actions.h"
 #include "reader/battery_level.h"
-#include "reader/book_input.h"
 #include "reader/book_menu.h"
 #include "reader/book_note.h"
 #include "reader/book_notes.h"
@@ -33,14 +31,10 @@
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
-#include "reader/desk.h"
 #include "reader/displayed_page.h"
 #include "reader/foreground_import.h"
-#include "reader/glyph_panel.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
-#include "reader/menu.h"
-#include "reader/menu_drawer.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_history.h"
@@ -51,12 +45,18 @@
 #include "reader/reader_settings.h"
 #include "reader/reading_progress.h"
 #include "reader/reading_stats.h"
-#include "reader/screen.h"
 #include "reader/settings_session.h"
 #include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
 #include "reader/viewer_diagnostics.h"
 #include "reader/viewer_sleep.h"
+#include "ui/actions.h"
+#include "ui/desk.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu.h"
+#include "ui/menu_drawer.h"
+#include "ui/screen.h"
+#include "ui/screen_input.h"
 
 namespace bn::reader {
 
@@ -66,7 +66,7 @@ namespace bn::reader {
 // reader/book_shelf.h), one page at a time, laid out in the faces of the
 // fonts image as a book's styles request (layout/face_setting.h).
 //
-// The actions (reader/actions.h) move through it:
+// The actions (ui/actions.h) move through it:
 //
 //   at start            the shell resumes a saved book or opens the library
 //   next                the next page, by a half refresh
@@ -342,7 +342,7 @@ namespace bn::reader {
 // same blocks between pages. The glyph list, band and page's own pictures
 // stay separate. If the reservation fails or leaves too little room to
 // start, the viewer uses individual heap allocations (docs/import-memory.md).
-class BookViewer final : public Screen, private BookMenu::Owner {
+class BookViewer final : public ui::Screen, private BookMenu::Owner {
  public:
   static constexpr std::string_view kFolder = BookShelf::kFolder;
   // The folder where the viewer saves the books' places, a file for each book,
@@ -423,7 +423,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // before as it was shown.
   static constexpr std::size_t kPagesRemembered = PageHistory::kCapacity;
   // The most presses that wait to be taken.
-  static constexpr std::size_t kMostWaiting = BookInput::kCapacity;
+  static constexpr std::size_t kMostWaiting = ui::ScreenInput::kCapacity;
   // The most pages that the route from the page shown holds: the pending page
   // and the pages skipped before it.
   static constexpr std::size_t kMostLegs = PageRoute::kCapacity;
@@ -431,16 +431,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // viewer looks at, for one under it that does.
   static constexpr std::size_t kMostUnderHeading = 16;
 
-  using Placed = GlyphPanel::Placed;
+  using Placed = ui::GlyphPanel::Placed;
 
   // `desk` holds the panel and the fonts that the viewer draws with
-  // (reader/desk.h). The viewer starts it in Start(). The desk, shelf,
+  // (ui/desk.h). The viewer starts it in Start(). The desk, shelf,
   // settings session and default language must outlast the viewer. The viewer
   // uses `defaultLanguage` for a book that names none. `margin` is the space
   // around the page's text, in pixels, on every side, which Start() limits to
   // MostMargin(). `budget` is the memory budget that the importer imports a
   // chapter with: the device's (epub/memory_budget.h).
-  BookViewer(Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock, core::Storage& storage,
+  BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock, core::Storage& storage,
              core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
   ~BookViewer() override;
@@ -661,16 +661,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // that it shows: its title, how many items or rows it has, each one's text,
   // and which is marked.
   bool MenuOpen() const noexcept { return menu_.IsOpen(); }
-  const Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
+  const ui::Menu& TheMenu() const noexcept { return menu_.TheMenu(); }
   std::string ShownMenuTitle() const { return menu_.ShownTitle(); }
   std::size_t ShownMenuCount() const { return menu_.ShownCount(); }
   std::string ShownMenuLabel(std::size_t index) const { return menu_.ShownLabel(index); }
-  MenuText ShownMenuText(std::size_t index) const { return menu_.ShownText(index); }
+  ui::MenuText ShownMenuText(std::size_t index) const { return menu_.ShownText(index); }
   std::size_t ShownMenuMark() const noexcept { return menu_.ShownMark(); }
   // Where the menu last drawn has its parts, and where its page of controls
   // last drawn has its rows.
-  const MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
-  const PartSpots& ShownPageSpots() const noexcept { return menu_.PageSpots(); }
+  const ui::MenuDrawer::Spots& ShownMenuSpots() const noexcept { return menu_.Spots(); }
+  const ui::PartSpots& ShownPageSpots() const noexcept { return menu_.PageSpots(); }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position while it shows the light's.
   bool TextOpen() const noexcept { return menu_.TextOpen(); }
@@ -741,7 +741,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the image has no face to lay out text in.
   bool Choose() noexcept;
   // What a press of `action` requests on a page: nothing for Back.
-  static Asked AskedOf(Action action) noexcept;
+  static Asked AskedOf(ui::Action action) noexcept;
   // The id that a page requested by `asked` is at in its chapter: the chosen
   // entry's, or none.
   std::string_view IdOf(Asked asked) const noexcept;
@@ -749,7 +749,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // and the menu is not open.
   void TakeWaiting() noexcept;
   // Adds a press to those that wait, and handles it if nothing is pending.
-  void AddWaiting(const BookPress& waiting) noexcept;
+  void AddWaiting(const ui::ScreenPress& waiting) noexcept;
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
@@ -952,7 +952,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // What the viewer draws with. The references below to the faces, the panel
   // and the menu's drawer are to the desk's.
-  Desk& desk_;
+  ui::Desk& desk_;
   core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;
@@ -977,9 +977,9 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   std::size_t entryIndex_ = 0;
   std::string entryId_;
   std::uint64_t sleepAfterUs_ = kSleepAfterUs;
-  GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
+  ui::GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
-  BookInput input_;
+  ui::ScreenInput input_;
   PageRoute route_;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in
@@ -1012,10 +1012,10 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   bool hasPage_ = false;
   bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
   std::size_t chapter_ = 0;
-  Note note_ = Note::kNone;  // It is a note,
-  NoteReason noteReason_;    // for this reason.
-  NoteWords noteWords_;      // The words of the last note drawn.
-  GlyphPanel::Press press_;  // The press that requested it, if any.
+  Note note_ = Note::kNone;      // It is a note,
+  NoteReason noteReason_;        // for this reason.
+  NoteWords noteWords_;          // The words of the last note drawn.
+  ui::GlyphPanel::Press press_;  // The press that requested it, if any.
   DisplayedPage displayed_;
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
@@ -1033,16 +1033,16 @@ class BookViewer final : public Screen, private BookMenu::Owner {
 
   // The page's glyphs and the panel, and what draws a page, or the menu,
   // into them.
-  GlyphPanel& panel_;
+  ui::GlyphPanel& panel_;
   PageDrawer drawer_;
-  MenuDrawer& menuDrawer_;
+  ui::MenuDrawer& menuDrawer_;
   ViewerSleep sleep_{desk_, finder_, clock_, stream_};
   // The lines above and below a book's page: how much room each takes from
   // the page's text, the book's title, the chapter's titles, and the
   // battery's level.
   bool pageLines_ = true;
   std::uint16_t lineRoom_ = 0;
-  std::array<std::uint8_t, MenuDrawer::kLinePartRoom> bookTitleRoom_{};
+  std::array<std::uint8_t, ui::MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
   // The share of the book that the page drawn last shows at its foot.
   std::optional<BookProgress::Share> shareDrawn_;

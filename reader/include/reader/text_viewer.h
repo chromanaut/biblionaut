@@ -23,9 +23,9 @@
 #include "layout/line_breaker.h"
 #include "layout/line_placer.h"
 #include "layout/paragraph_setter.h"
-#include "reader/glyph_panel.h"
-#include "reader/screen.h"
 #include "reader/viewer_menu.h"
+#include "ui/glyph_panel.h"
+#include "ui/screen.h"
 
 namespace bn::reader {
 
@@ -71,7 +71,7 @@ namespace bn::reader {
 // its glyphs, each with the position of its picture on the page
 // (layout/line_placer.h computes the positions), and the panel shows the page
 // from that list, in black and white and then, on a panel that has grays, in
-// its grays (reader/glyph_panel.h). On a page with more glyphs than the list
+// its grays (ui/glyph_panel.h). On a page with more glyphs than the list
 // holds, the viewer leaves out the rest and logs a line that states this.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns. The viewer
@@ -101,7 +101,7 @@ namespace bn::reader {
 // limits above. If the heap cannot supply either, the viewer logs that and
 // shows nothing. Laying out a page allocates nothing except a place in the list
 // of where the pages begin.
-class TextViewer final : public Screen, private layout::GlyphSink {
+class TextViewer final : public ui::Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kTextPath = "/layout/paragraphs.txt";
 
@@ -116,8 +116,8 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::uint16_t kMargin = 24;
   // Rows of the panel made and written at a time, and the most glyphs of a page
   // that the viewer places.
-  static constexpr std::size_t kBandRows = GlyphPanel::kBandRows;
-  static constexpr std::size_t kMostGlyphs = GlyphPanel::kMostGlyphs;
+  static constexpr std::size_t kBandRows = ui::GlyphPanel::kBandRows;
+  static constexpr std::size_t kMostGlyphs = ui::GlyphPanel::kMostGlyphs;
   // The most bytes of a paragraph that the viewer lays out, counting each line
   // end inside it as one byte.
   static constexpr std::size_t kMostParagraphBytes = 65536;
@@ -136,7 +136,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::uint64_t kSliceUs = 20'000;
 
   // A glyph of the page.
-  using Placed = GlyphPanel::Placed;
+  using Placed = ui::GlyphPanel::Placed;
 
   // The pages a tour shows in each face at each size.
   static constexpr std::size_t kTourPages = 2;
@@ -372,7 +372,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
 
   // The page's glyphs and the panel, and the line placer, which positions a
   // line's glyphs.
-  GlyphPanel panel_;
+  ui::GlyphPanel panel_;
   layout::LinePlacer placer_;
 
   // How long laying out the page took.

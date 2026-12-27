@@ -36,6 +36,7 @@
 #include "trace/slow_turns.h"
 #include "trace/summary.h"
 #include "trace_fakes.h"
+#include "ui/trace_ids.h"
 
 namespace {
 
@@ -667,10 +668,10 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_EQ(refresh.argument, "power_off_after");
   EXPECT_EQ(bn::trace_tool::Describe(bn::hw::kSpanPanelWrite).argument, "bytes");
   EXPECT_EQ(bn::trace_tool::Describe(bn::hw::kSpanButtonPress).name, "button_press");
-  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanPressToRefresh).name, "press_to_refresh");
-  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanPressToRefresh).argument, "button");
-  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanAskedToRefresh).name, "asked_to_refresh");
-  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanAskedToRefresh).argument, "");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::ui::kSpanPressToRefresh).name, "press_to_refresh");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::ui::kSpanPressToRefresh).argument, "button");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::ui::kSpanAskedToRefresh).name, "asked_to_refresh");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::ui::kSpanAskedToRefresh).argument, "");
   const bn::trace_tool::SpanInfo findFiles = bn::trace_tool::Describe(bn::epub::kSpanPackageFindFiles);
   EXPECT_TRUE(findFiles.known);
   EXPECT_EQ(findFiles.part, "epub");
@@ -788,7 +789,7 @@ TEST(SlowTurns, ChargesNestedReadsAndPanelWritesOnlyOnceOnTheLoopTask) {
   device.Span(bn::reader::kSpanViewerPage, 5200, 3800);
   device.Span(bn::hw::kSpanPanelWrite, 9100, 600);
   device.Span(bn::reader::kSpanViewerPanel, 9000, 1000);
-  device.Span(bn::reader::kSpanPressToShown, 5000, 5100);
+  device.Span(bn::ui::kSpanPressToShown, 5000, 5100);
   device.PumpAll();
   device.Span(bn::reader::kSpanAppTurn, 5000, 6000, 5200);
   device.PumpAll();

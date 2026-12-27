@@ -5,9 +5,9 @@
 #include <utility>
 
 #include "core/block_file.h"
+#include "core/log_line.h"
 #include "draw/font.h"
 #include "reader/card_paths.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -86,7 +86,7 @@ void LibraryCovers::AddRow(std::size_t row, const BookRow& known) noexcept {
     return;
   }
   // A row with a frame or a cover needs nothing more.
-  if (const std::optional<RowPicture>& picture = rows_[row]; picture && !picture->blank) {
+  if (const std::optional<ui::RowPicture>& picture = rows_[row]; picture && !picture->blank) {
     return;
   }
   Expect(row, known);
@@ -106,10 +106,10 @@ void LibraryCovers::Expect(std::size_t row, const BookRow& known) noexcept {
   }
   for (std::size_t other = openFirst_ ? 1 : 0; other < count_; ++other) {
     if (!rows_[other]) {
-      rows_[other] = RowPicture{.blank = true};
+      rows_[other] = ui::RowPicture{.blank = true};
     }
   }
-  rows_[row] = RowPicture{};
+  rows_[row] = ui::RowPicture{};
   due_.set(row);
   hasNew_.set(row, isNew);
 }
@@ -139,7 +139,7 @@ bool LibraryCovers::BeginRow() noexcept {
 }
 
 template <typename Source>
-void LibraryCovers::BeginCover(Source& source, std::string_view epubPath, RowPictureSize room) noexcept {
+void LibraryCovers::BeginCover(Source& source, std::string_view epubPath, ui::RowPictureSize room) noexcept {
   pictures_->Book(source, epubPath);
   cover_.Use(source, *pictures_, room_.subspan(used_));
   cover_.Begin(room);
@@ -157,7 +157,7 @@ bool LibraryCovers::Step() noexcept {
         return true;
       }
       LogFailure("the card failed");
-      return EndRow(RowPicture{});
+      return EndRow(ui::RowPicture{});
     case Stage::kOpen:
       if (!OpenBundle()) {
         return EndRow(NoCover());
@@ -180,15 +180,15 @@ bool LibraryCovers::Step() noexcept {
       if (cover_.Step()) {
         return true;
       }
-      if (const RowPictureSize size = cover_.Size(); !size.Empty()) {
-        const RowPicture picture{.at = used_, .size = size};
+      if (const ui::RowPictureSize size = cover_.Size(); !size.Empty()) {
+        const ui::RowPicture picture{.at = used_, .size = size};
         used_ += static_cast<std::uint32_t>(draw::PictureBytes(size.width, size.height));
         ++(cover_.Made() ? made_ : found_);
         return EndRow(picture);
       }
       if (cover_.Why() != nullptr) {
         LogFailure(cover_.Why());
-        return EndRow(RowPicture{});
+        return EndRow(ui::RowPicture{});
       }
       return EndRow(NoCover());
   }
@@ -210,11 +210,11 @@ bool LibraryCovers::OpenBundle() noexcept {
          other_->bundle.BeginOpen(other_->file) == epub::BundleStatus::kOk;
 }
 
-std::optional<RowPicture> LibraryCovers::NoCover() const noexcept {
-  return AtOpenBook() ? std::nullopt : std::optional(RowPicture{.blank = true});
+std::optional<ui::RowPicture> LibraryCovers::NoCover() const noexcept {
+  return AtOpenBook() ? std::nullopt : std::optional(ui::RowPicture{.blank = true});
 }
 
-bool LibraryCovers::EndRow(std::optional<RowPicture> picture) noexcept {
+bool LibraryCovers::EndRow(std::optional<ui::RowPicture> picture) noexcept {
   if (!picture || picture->blank) {
     ++without_;
   }
@@ -246,7 +246,7 @@ void LibraryCovers::Stop() noexcept {
   stage_ = Stage::kIdle;
 }
 
-std::optional<RowPicture> LibraryCovers::Picture(std::size_t row) const noexcept {
+std::optional<ui::RowPicture> LibraryCovers::Picture(std::size_t row) const noexcept {
   if (row >= count_) {
     return std::nullopt;
   }
@@ -257,13 +257,13 @@ std::optional<RowPicture> LibraryCovers::Picture(std::size_t row) const noexcept
 }
 
 void LibraryCovers::LogFailure(std::string_view why) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("library: could not make the cover in row ").Number(row_ + 1).Text(" of the page (").Text(why).Text(")");
   stream_.SendText(line.View());
 }
 
 void LibraryCovers::LogEnd() noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("library: made ")
       .Count(made_, " cover", " covers")
       .Text(" and found ")

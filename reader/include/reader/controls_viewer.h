@@ -10,23 +10,23 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
-#include "reader/actions.h"
-#include "reader/controls.h"
-#include "reader/desk.h"
-#include "reader/glyph_panel.h"
-#include "reader/screen.h"
+#include "ui/actions.h"
+#include "ui/controls.h"
+#include "ui/desk.h"
+#include "ui/glyph_panel.h"
+#include "ui/screen.h"
 
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is asked to
-// (ViewControls(), reader/viewers.h): a page of controls (reader/controls.h)
+// (ViewControls(), reader/viewers.h): a page of controls (ui/controls.h)
 // that sets nothing, for trying the controls on a panel, with the buttons and
 // with a finger, apart from the screens that use them. It has two sliders:
 //
 //   Light     0 to 100, in steps of 5
 //   Warmth    0 to 10, in steps of 1
 //
-// The buttons act on the page as its actions do (reader/actions.h): Right
+// The buttons act on the page as its actions do (ui/actions.h): Right
 // raises the marked slider, Left lowers it, and Up, Down and Confirm mark the
 // other. On a touch panel, a finger sets a slider where it lands on its
 // row and follows the finger as it slides (ControlPage::Finger()). Back, by
@@ -50,7 +50,7 @@ namespace bn::reader {
 // sliders' rows are on the page.
 //
 // Nothing here waits: Tick() works for about kSliceUs and returns.
-class ControlsViewer final : public Screen {
+class ControlsViewer final : public ui::Screen {
  public:
   enum class State : std::uint8_t {
     kNotStarted,
@@ -88,13 +88,13 @@ class ControlsViewer final : public Screen {
 
   State CurrentState() const noexcept { return state_; }
   // The sliders, as the buttons and the finger have left them.
-  std::span<const Control> Sliders() const noexcept { return sliders_; }
+  std::span<const ui::Control> Sliders() const noexcept { return sliders_; }
   // How many pages have been shown, and where the last one drawn put its
   // rows.
   std::size_t Shown() const noexcept { return shown_; }
-  const PartSpots& Spots() const noexcept { return spots_; }
+  const ui::PartSpots& Spots() const noexcept { return spots_; }
   // The page laid out last.
-  std::span<const GlyphPanel::Placed> Glyphs() const noexcept { return desk_.panel.Glyphs(); }
+  std::span<const ui::GlyphPanel::Placed> Glyphs() const noexcept { return desk_.panel.Glyphs(); }
 
  private:
   enum class Phase : std::uint8_t {
@@ -113,7 +113,7 @@ class ControlsViewer final : public Screen {
   core::Clock& clock_;
   core::TraceStream& stream_;
   // What the viewer draws with.
-  Desk desk_;
+  ui::Desk desk_;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
@@ -125,11 +125,11 @@ class ControlsViewer final : public Screen {
   bool firstShown_ = false;
   std::size_t shown_ = 0;
 
-  std::array<Control, 2> sliders_{Control{.value = 50, .most = 100, .step = 5},
-                                  Control{.value = 5, .most = 10, .step = 1}};
-  ControlPage page_{sliders_, ControlPage::Select::kChange};  // As for a device without a row of buttons.
-  PartSpots spots_;
-  MenuFinger finger_;
+  std::array<ui::Control, 2> sliders_{ui::Control{.value = 50, .most = 100, .step = 5},
+                                      ui::Control{.value = 5, .most = 10, .step = 1}};
+  ui::ControlPage page_{sliders_, ui::ControlPage::Select::kChange};  // As for a device without a row of buttons.
+  ui::PartSpots spots_;
+  ui::MenuFinger finger_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the page drawn last.
 };
 

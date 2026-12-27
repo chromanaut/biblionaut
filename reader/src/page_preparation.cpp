@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <optional>
 
+#include "core/log_line.h"
 #include "core/storage.h"
 #include "reader/book_shelf.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -27,7 +27,7 @@ bool PagePreparation::NeedsDrawing(std::size_t chapter, layout::ChapterPlace fir
   return drawnAhead_ != DrawnAhead::kDone && finder_.AheadSet(chapter, first);
 }
 
-bool PagePreparation::DrawReady(const GlyphPanel& panel, const core::Display& display) const noexcept {
+bool PagePreparation::DrawReady(const ui::GlyphPanel& panel, const core::Display& display) const noexcept {
   switch (drawnAhead_) {
     case DrawnAhead::kDrawn:
       return !display.Busy();
@@ -43,8 +43,8 @@ bool PagePreparation::DrawReady(const GlyphPanel& panel, const core::Display& di
   return drawnAhead_ != DrawnAhead::kDone;
 }
 
-bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
-                                    const core::Display& display) noexcept {
+bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures,
+                                    ui::GlyphPanel& panel, const core::Display& display) noexcept {
   switch (drawnAhead_) {
     case DrawnAhead::kPicturing: {
       bool more = true;
@@ -70,14 +70,14 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
       return true;
     case DrawnAhead::kWriting:
       switch (panel.Tick(until, false)) {
-        case GlyphPanel::Turn::kFailed:
+        case ui::GlyphPanel::Turn::kFailed:
           return false;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kShown:
+        case ui::GlyphPanel::Turn::kIdle:
+        case ui::GlyphPanel::Turn::kShown:
           drawnAhead_ = DrawnAhead::kDone;
           break;
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
+        case ui::GlyphPanel::Turn::kWorking:
+        case ui::GlyphPanel::Turn::kWaiting:
           break;
       }
       ahead_.writtenUs += clock_.NowUs() - began;
@@ -151,7 +151,7 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   if (status != PageIndexStatus::kOk) {
     indexState_ = IndexState::kNone;
     if (status == PageIndexStatus::kStoreFailed) {
-      LogLine line;
+      core::LogLine line;
       line.Text("book: could not load page count (").Text(core::StorageStatusName(index_.StoreStatus())).Text(")");
       stream_.SendText(line.View());
     }
@@ -171,7 +171,7 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   if (drawnAhead_ != DrawnAhead::kNone && count_.NumberOf(chapter, page.next)) {
     Discard();
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(chapter + 1).Text(": restored ").Count(count_.Pages(), " page", " pages");
   stream_.SendText(line.View());
 }
@@ -205,7 +205,7 @@ void PagePreparation::SaveStep() noexcept {
     return;
   }
   if (status == PageIndexStatus::kStoreFailed) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: could not save page count (").Text(core::StorageStatusName(index_.StoreStatus())).Text(")");
     stream_.SendText(line.View());
   }
@@ -225,7 +225,7 @@ void PagePreparation::Recount(std::size_t chapter) noexcept {
   count_.Begin(chapter);
   countUs_ = 0;
   Discard();
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(chapter + 1).Text(": page boundaries changed, counting again");
   stream_.SendText(line.View());
 }
@@ -291,7 +291,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     }
   }
   if (count_.Paused()) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: chapter ")
         .Number(chapter + 1)
         .Text(": paused finding nearby page numbers at page ")
@@ -318,13 +318,13 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     if (location_) {
       indexState_ = IndexState::kPending;
     }
-    LogLine line;
+    core::LogLine line;
     line.Text("book: chapter ").Number(chapter + 1).Text(": ").Count(count_.Pages(), " page", " pages");
     line.Text(", counted in ").Number(countUs_ / 1000).Text(" ms");
     stream_.SendText(line.View());
     countUs_ = 0;
   } else if (!count_.Next(page.next)) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: chapter ")
         .Number(chapter + 1)
         .Text(": found nearby page numbers in ")
@@ -341,7 +341,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
 }
 
 void PagePreparation::SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(chapter + 1).Text(": its pages are not counted, since ");
   if (count_.TooLong()) {
     line.Text("it is too long");

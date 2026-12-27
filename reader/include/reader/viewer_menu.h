@@ -9,7 +9,7 @@
 
 #include "core/display.h"
 #include "core/input.h"
-#include "reader/actions.h"
+#include "ui/actions.h"
 
 namespace bn::reader {
 
@@ -46,7 +46,7 @@ class ViewerMenu final : private core::PanelPicture {
   Kind kind_;
   State state_ = State::kClosed;
   std::optional<core::InputEvent> edge_;
-  MenuFinger finger_;
+  ui::MenuFinger finger_;
   core::DisplaySize size_{};
   core::PanelTurn turn_ = core::PanelTurn::kNone;
   core::PanelRect strip_{};

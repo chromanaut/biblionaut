@@ -25,16 +25,16 @@
 #include "reader/cover_search.h"
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
-#include "reader/row_picture.h"
 #include "storage_fakes.h"
+#include "ui/row_picture.h"
 
 namespace {
 
 using bn::reader::CoverSearch;
 using bn::reader::LibraryCover;
-using bn::reader::RowPicture;
-using bn::reader::RowPictureSize;
 using bn::test::PictureFile;
+using bn::ui::RowPicture;
+using bn::ui::RowPictureSize;
 
 constexpr std::string_view kEpub = "/books/book.epub";
 // The room for a cover on an X4.

@@ -12,19 +12,19 @@
 #include "core/input.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
-#include "reader/book_input.h"
 #include "reader/book_shelf.h"
-#include "reader/desk.h"
 #include "reader/library_covers.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
-#include "reader/menu.h"
-#include "reader/menu_drawer.h"
-#include "reader/menu_session.h"
-#include "reader/part_spots.h"
 #include "reader/reading_order.h"
-#include "reader/row_picture.h"
 #include "reader/title_reader.h"
+#include "ui/desk.h"
+#include "ui/menu.h"
+#include "ui/menu_drawer.h"
+#include "ui/menu_session.h"
+#include "ui/part_spots.h"
+#include "ui/row_picture.h"
+#include "ui/screen_input.h"
 
 namespace bn::reader {
 
@@ -36,7 +36,7 @@ namespace bn::reader {
 // shows how much has been read as a bar. The others are under a second heading.
 // Each row can show its book's cover.
 // A row whose book it does not hold has no label.
-class LibraryList final : public MenuSource {
+class LibraryList final : public ui::MenuSource {
  public:
   void Set(std::size_t books, std::size_t first, std::span<const ListedBook> held, bool openFirst) noexcept {
     books_ = books;
@@ -68,7 +68,7 @@ class LibraryList final : public MenuSource {
   void UsePart(std::string_view part) noexcept { part_ = part; }
   // What the rows from the place `first` have for a picture
   // (reader/library_covers.h). `pictures` must outlast the list's use of them.
-  void UsePictures(std::size_t first, std::span<const std::optional<RowPicture>> pictures) noexcept {
+  void UsePictures(std::size_t first, std::span<const std::optional<ui::RowPicture>> pictures) noexcept {
     picturesFirst_ = first;
     pictures_ = pictures;
   }
@@ -97,11 +97,11 @@ class LibraryList final : public MenuSource {
   std::size_t MenuCount(std::uint16_t) const override { return books_; }
   std::size_t MenuMark(std::uint16_t) const override { return 0; }
   bool MenuAllSecond(std::uint16_t) const override { return !openFirst_; }
-  MenuItem MenuItemAt(std::uint16_t, std::size_t index) const override;
-  MenuHeading MenuHeadingAt(std::uint16_t, std::size_t index) const override;
-  MenuText MenuTextAt(std::uint16_t, std::size_t index) const override;
+  ui::MenuItem MenuItemAt(std::uint16_t, std::size_t index) const override;
+  ui::MenuHeading MenuHeadingAt(std::uint16_t, std::size_t index) const override;
+  ui::MenuText MenuTextAt(std::uint16_t, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t) const override { return "Open"; }
-  MenuAfter MenuChoose(std::uint16_t, std::size_t index) override;
+  ui::MenuAfter MenuChoose(std::uint16_t, std::size_t index) override;
 
  private:
   std::size_t books_ = 0;
@@ -113,7 +113,7 @@ class LibraryList final : public MenuSource {
   std::span<const BookRow> rows_;
   std::string_view part_;
   std::size_t picturesFirst_ = 0;
-  std::span<const std::optional<RowPicture>> pictures_;
+  std::span<const std::optional<ui::RowPicture>> pictures_;
 };
 
 // The books on the card, one page at a time: the open book, then the others that
@@ -162,10 +162,10 @@ class LibraryScreen final {
   static constexpr std::uint64_t kCoverPauseUs = 700'000;
 
   // The most books that the library lists at once.
-  static constexpr std::size_t kMostListed = PartSpots::kMostRows;
+  static constexpr std::size_t kMostListed = ui::PartSpots::kMostRows;
   static_assert(kMostListed <= BookShelf::kMostListed);
 
-  LibraryScreen(Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
+  LibraryScreen(ui::Desk& desk, BookShelf& shelf, core::Storage& storage, core::Clock& clock,
                 core::TraceStream& stream) noexcept;
   LibraryScreen(const LibraryScreen&) = delete;
   LibraryScreen& operator=(const LibraryScreen&) = delete;
@@ -206,9 +206,9 @@ class LibraryScreen final {
   // Whether the library ended on its note that it found no books, or no
   // card or folder to read.
   bool Empty() const noexcept { return empty_; }
-  const Menu& List() const noexcept { return menu_.TheMenu(); }
+  const ui::Menu& List() const noexcept { return menu_.TheMenu(); }
   const LibraryList& Books() const noexcept { return list_; }
-  const MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
+  const ui::MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
   // The order that it lists the books in, whose memory it frees as it ends.
   const ReadingOrder& Order() const noexcept { return order_; }
   // How many times the library has listed the books folder since it entered.
@@ -224,7 +224,7 @@ class LibraryScreen final {
   void Listed(core::StorageStatus status) noexcept;
   // Reads what is known of the books on `page`, whose names the list holds, and
   // then has the page drawn.
-  void BeginRows(const Menu::Page& page) noexcept;
+  void BeginRows(const ui::Menu::Page& page) noexcept;
   void RowsRead() noexcept;
   void SaveOpenBook() noexcept;
   // The place in the list of the next book whose title is to be read, or
@@ -257,9 +257,9 @@ class LibraryScreen final {
   // Ends the reading of titles, and gives up the covers that are not ready.
   void EndExtras() noexcept;
   // Draws the page, which follows the one on the panel as `change` states.
-  void Draw(GlyphPanel::Change change = GlyphPanel::Change::kTurn) noexcept;
+  void Draw(ui::GlyphPanel::Change change = ui::GlyphPanel::Change::kTurn) noexcept;
   void DrawEmpty() noexcept;
-  void Take(const BookPress& press) noexcept;
+  void Take(const ui::ScreenPress& press) noexcept;
   void PanelFailed() noexcept;
   // Whether it has work to do now, apart from the panel's, sleep's, and drawing the
   // page again with more on it.
@@ -269,7 +269,7 @@ class LibraryScreen final {
   bool BackgroundDue() const noexcept;
   void BackgroundTurn(std::uint64_t now) noexcept;
 
-  Desk& desk_;
+  ui::Desk& desk_;
   BookShelf& shelf_;
   core::Clock& clock_;
   core::TraceStream& stream_;
@@ -290,9 +290,9 @@ class LibraryScreen final {
   LibraryCovers covers_;
   // What each row of the page had for a picture as the page was last drawn, or
   // nothing before that. A row that had one shows only that, or paper, in its place.
-  std::array<std::optional<RowPicture>, LibraryCovers::kMostRows> shownCovers_{};
-  MenuSession menu_{list_};
-  BookInput input_;
+  std::array<std::optional<ui::RowPicture>, LibraryCovers::kMostRows> shownCovers_{};
+  ui::MenuSession menu_{list_};
+  ui::ScreenInput input_;
   std::uint16_t margin_ = 0;
   core::StorageStatus status_ = core::StorageStatus::kOk;
   core::InputEvent last_{};

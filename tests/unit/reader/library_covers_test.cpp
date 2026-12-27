@@ -26,9 +26,9 @@
 #include "reader/listed_book.h"
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
-#include "reader/row_picture.h"
 #include "reader/title_reader.h"
 #include "storage_fakes.h"
+#include "ui/row_picture.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -36,9 +36,9 @@ namespace {
 using bn::reader::BookRow;
 using bn::reader::LibraryCovers;
 using bn::reader::ListedBook;
-using bn::reader::RowPicture;
-using bn::reader::RowPictureSize;
 using bn::test::PictureFile;
+using bn::ui::RowPicture;
+using bn::ui::RowPictureSize;
 
 // The room for a cover in the open book's row and in another, on an X4.
 constexpr RowPictureSize kOpenRoom{.width = 67, .height = 101};

@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "core/light.h"
-#include "reader/log_line.h"
+#include "core/log_line.h"
 #include "reader/reader_settings.h"
 
 namespace bn::reader {
@@ -42,7 +42,7 @@ void DeviceSettings::ChooseSleepScreen(SleepScreen screen) noexcept {
   chosen_ = true;
   if (screen != sleepScreen_) {
     sleepScreen_ = screen;
-    LogLine line;
+    core::LogLine line;
     line.Text("book: sleep screen chosen: ").Text(SleepScreenName(screen));
     stream_.SendText(line.View());
   }

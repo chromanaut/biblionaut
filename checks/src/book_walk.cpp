@@ -4,8 +4,8 @@
 #include <span>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "reader/card_paths.h"
-#include "reader/log_line.h"
 
 namespace bn::checks {
 
@@ -56,7 +56,7 @@ BookWalk::Found BookWalk::OpenDirectory() noexcept {
   if (status != StorageStatus::kOk) {
     listings_[0] = core::kNoDirectory;
     if (status == StorageStatus::kNotFound && !inTopDirectory_) {
-      reader::LogLine line;
+      core::LogLine line;
       line.Text(check_).Text(": there is no /books. Looking in the top directory.");
       (void)stream_.SendText(line.View());
       inTopDirectory_ = true;
@@ -140,7 +140,7 @@ BookWalk::Found BookWalk::EndDirectory() noexcept {
     depth_ = 0;  // Back to the directory the folder is in.
     return Found::kNothing;
   }
-  reader::LogLine line;
+  core::LogLine line;
   if (!foundHere_ && !inTopDirectory_) {
     line.Text(check_).Text(": no book in /books. Looking in the top directory.");
     (void)stream_.SendText(line.View());
@@ -158,7 +158,7 @@ BookWalk::Found BookWalk::EndDirectory() noexcept {
   return Found::kNoMore;
 }
 
-void BookWalk::AddFailure(reader::LogLine& line) const noexcept {
+void BookWalk::AddFailure(core::LogLine& line) const noexcept {
   switch (work_) {
     case Work::kOpenDirectory:
       line.Text("The check cannot list ").Text(inTopDirectory_ ? kTopDirectory : reader::kBooksFolder);

@@ -5,13 +5,13 @@
 #include <iterator>
 #include <optional>
 
+#include "core/log_line.h"
 #include "core/text.h"
 #include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 #include "epub/chapter_import.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -362,7 +362,7 @@ bool BookShelf::TableChecked(epub::BundleStatus status) noexcept {
     return true;
   }
   table_ = kTables.size();
-  LogLine line;
+  core::LogLine line;
   if (status == epub::BundleStatus::kDamaged) {
     line.Text("book: the ")
         .Text(epub::BundleTableName(table))
@@ -414,7 +414,7 @@ bool BookShelf::BeginCheck() noexcept {
     // The importer would add chapters under its own rules to those the bundle
     // has under others, and a chapter the bundle has would stay as the older
     // rules made it.
-    LogLine line;
+    core::LogLine line;
     line.Text("book: its bundle was made under text rules ")
         .Number(book.textRules)
         .Text(" and import version ")
@@ -436,7 +436,7 @@ bool BookShelf::BeginCheck() noexcept {
   if (const core::StorageStatus opened = check_->file.Open(storage_, path, core::OpenMode::kRead);
       opened != core::StorageStatus::kOk) {
     check_.reset();
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the shelf cannot open the EPUB of its bundle (")
         .Text(core::StorageStatusName(opened))
         .Text("); it uses the bundle as it is");
@@ -518,7 +518,7 @@ bool BookShelf::ReadPlace() noexcept {
   if (!read && read.error() == epub::PlaceStatus::kNone) {
     return false;
   }
-  LogLine line;
+  core::LogLine line;
   if (!read) {
     // The file may hold a place, so the shelf does not save the book's first
     // page over it (KeepPlace()).
@@ -591,7 +591,7 @@ void BookShelf::SavePlace() noexcept {
     placesMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
   }
   const epub::PlaceStatus status = places_.Write(path, place);
-  LogLine line;
+  core::LogLine line;
   if (status != epub::PlaceStatus::kOk) {
     // The place stays kept, so that the viewer's next request to save it, the
     // one before the device sleeps at the latest, tries again.

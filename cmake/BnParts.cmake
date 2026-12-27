@@ -4,9 +4,10 @@
 # Dependency rules. Each part can only include headers
 # from the parts it links, because every part has its own include directory:
 #
-#   app     ->  checks, reader, hw (the entry points)
+#   app     ->  checks, reader, ui, hw (the entry points)
 #   checks  ->  reader, layout, draw, epub
-#   reader  ->  layout, draw, epub (never hw, never checks)
+#   reader  ->  ui, layout, draw, epub (never hw, never checks)
+#   ui      ->  layout, draw, epub (never reader, never hw)
 #   layout  ->  draw, epub
 #   epub, layout, draw  ->  core   (never hw)
 #   hw      ->  core
@@ -25,7 +26,7 @@ function(bn_add_portable_parts binary_root)
   add_subdirectory("${BN_ROOT}/third_party/expat" "${binary_root}/third_party/expat")
   add_subdirectory("${BN_ROOT}/third_party/unicode" "${binary_root}/third_party/unicode")
   add_subdirectory("${BN_ROOT}/third_party/hyph-en-us" "${binary_root}/third_party/hyph-en-us")
-  foreach(part core epub draw layout reader checks)
+  foreach(part core epub draw layout ui reader checks)
     add_subdirectory("${BN_ROOT}/${part}" "${binary_root}/${part}")
   endforeach()
 endfunction()

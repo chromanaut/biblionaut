@@ -16,8 +16,8 @@
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/library_screen.h"
-#include "reader/screen.h"
 #include "test_books.h"
+#include "ui/screen.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -26,12 +26,12 @@ using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::reader::BookViewer;
 using bn::reader::LibraryScreen;
-using bn::reader::Screen;
 using bn::reader::Shell;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::kMargin;
 using bn::test::viewer::LongChapter;
 using bn::test::viewer::Short;
+using bn::ui::Screen;
 using Op = bn::test::FakeDisplay::Op;
 
 // Runs turns of the loop until `shell` has nothing more to do. Through each
@@ -619,7 +619,7 @@ TEST(Shell, ATouchThatChoosesTheFirstBookAlsoEnablesBackInTheMenu) {
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->HasPage());
   fixture.Go(Button::kConfirm);
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
 }  // namespace

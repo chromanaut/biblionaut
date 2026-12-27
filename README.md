@@ -213,7 +213,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 <summary>Input, menus and page turns</summary>
 
 - [Button mappings and menus](docs/menus.md)
-- [Presses, taps and swipes](docs/book-input.md)
+- [Presses, taps and swipes](docs/screen-input.md)
 - [Sliders and options](docs/controls.md)
 - [Text on interface screens](docs/screen-text.md)
 - [The parts of interface screens and their sizes](docs/page-parts.md)

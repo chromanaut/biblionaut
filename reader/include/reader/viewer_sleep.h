@@ -4,10 +4,10 @@
 
 #include "core/clock.h"
 #include "core/trace_stream.h"
-#include "reader/desk.h"
 #include "reader/page_finder.h"
 #include "reader/reader_settings.h"
 #include "reader/sleep_drawer.h"
+#include "ui/desk.h"
 
 namespace bn::reader {
 
@@ -16,7 +16,7 @@ namespace bn::reader {
 // and power-down. See docs/viewer-sleep.md.
 class ViewerSleep final {
  public:
-  ViewerSleep(Desk& desk, PageFinder& finder, core::Clock& clock, core::TraceStream& stream) noexcept
+  ViewerSleep(ui::Desk& desk, PageFinder& finder, core::Clock& clock, core::TraceStream& stream) noexcept
       : desk_(desk), finder_(finder), stream_(stream), drawer_(clock, stream, desk.drawer, desk.panel) {}
 
   // Repeated requests cannot restart a redraw or a refresh.
@@ -47,7 +47,7 @@ class ViewerSleep final {
   void Show(SleepScreen screen) noexcept;
   Turn PowerDown() noexcept;
 
-  Desk& desk_;
+  ui::Desk& desk_;
   PageFinder& finder_;
   core::TraceStream& stream_;
   SleepDrawer drawer_;

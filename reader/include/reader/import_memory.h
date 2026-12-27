@@ -2,12 +2,12 @@
 
 #include "core/clock.h"
 #include "core/trace_stream.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_memory.h"
 #include "reader/shelf_importer.h"
 #include "reader/viewer_diagnostics.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -15,7 +15,7 @@ namespace bn::reader {
 // PageMemory records which buffers the viewer has released.
 struct ImportMemory {
   PageMemory& pages;
-  GlyphPanel& panel;
+  ui::GlyphPanel& panel;
   PageFinder& finder;
   PageDrawer& drawer;
   ShelfImporter& importer;

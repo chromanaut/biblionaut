@@ -45,7 +45,7 @@ Where to start:
 | Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
-| Book input and menus | `docs/book-input.md`, `docs/book-menu.md` |
+| Presses, touches and the book's menu | `docs/screen-input.md`, `docs/book-menu.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/reading-stats.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |
 | The library, the book shelf and imports | `docs/library-index.md`, `docs/title-reader.md`, `docs/library-cover.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |
@@ -96,7 +96,7 @@ To run one test, run its test program directly, or name it to CTest:
 ctest --preset host -R e2e.BookCheck
 ```
 
-The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
+The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `ui_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
 With `BN_FONT_TOOL` enabled the build also includes `font_reader_tests`, which compares the two font paths in the viewer.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
@@ -238,9 +238,10 @@ The check requires every setting that a defaults file names to have that file's 
 ### Parts and their dependencies
 
 ```
-app     ->  checks, reader, hw    (the entry points)
+app     ->  checks, reader, ui, hw    (the entry points)
 checks  ->  reader, layout, draw, epub
-reader  ->  layout, draw, epub    (never hw, never checks)
+reader  ->  ui, layout, draw, epub    (never hw, never checks)
+ui      ->  layout, draw, epub        (never reader, never hw)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -258,6 +259,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 `core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
+`ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls and the queue of presses; it knows no screen, no book and no setting, so a piece that needs one of those belongs in `reader`.
 The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
 
 ### Rules for the portable parts
@@ -276,7 +278,7 @@ The device checks are a part of their own (`checks/`, namespace `bn::checks`), w
   A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
-`reader`, `checks`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
+`ui`, `reader`, `checks`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
 The function that sets up a check or a viewer for `reader::App` (`checks/setup.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 

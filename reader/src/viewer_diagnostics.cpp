@@ -2,9 +2,9 @@
 
 #include <string_view>
 
+#include "core/log_line.h"
 #include "core/trace_stream.h"
 #include "draw/svg_render.h"
-#include "reader/log_line.h"
 
 #if BN_TRACE_LEVEL >= 3
 #include "reader/trace_ids.h"
@@ -19,7 +19,7 @@ void ViewerDiagnostics::SampleMemory(std::string_view point) const noexcept {
   }
   BN_TRACE_PROFILE_SCOPE(kSpanViewerMemory);
   const auto report = [this, point](std::string_view heap, const core::HeapStats& stats) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: memory ")
         .Text(point)
         .Text(" ")
@@ -44,12 +44,12 @@ void ViewerDiagnostics::SampleMemory(std::string_view point) const noexcept {
 void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t total, const PageTimes& elapsed) noexcept {
   if (pictures.EpubFound() && !epubSaid_) {
     epubSaid_ = true;
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the viewer reads its pictures from ").Text(pictures.EpubPath());
     stream_.SendText(line.View());
   }
   for (std::uint32_t i = 0; i < pictures.Count(); ++i) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: picture ")
         .Number(pictures.Number(i) + 1U)
         .Text(" of ")
@@ -143,7 +143,7 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
   }
   for (std::size_t i = 0; i < pictures.OwnCount(); ++i) {
     const PagePictures::OwnPicture own = pictures.Own(i);
-    LogLine line;
+    core::LogLine line;
     line.Text("book: picture ")
         .Number(own.number + 1U)
         .Text(" of ")
@@ -174,7 +174,7 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
     }
     stream_.SendText(line.View());
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ")
       .Count(pictures.Count() + pictures.OwnCount(), " picture", " pictures")
       .Text(" on the page, ready in ")
@@ -187,8 +187,8 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
 }
 
 void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const PageFinder& finder,
-                              const PageDrawer& drawer, const GlyphPanel& panel) const noexcept {
-  LogLine line;
+                              const PageDrawer& drawer, const ui::GlyphPanel& panel) const noexcept {
+  core::LogLine line;
   if (page.note == BookNote::kBookNotImported || page.note == BookNote::kBookNotOpened) {
     if (page.note == BookNote::kBookNotOpened) {
       line.Text("book: ").Text(page.book).Text(": the note that it cannot be opened (").Text(page.notOpened).Text(")");
@@ -275,7 +275,7 @@ void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const 
   // another page.
   const PageDrawer::LeftOut left = page.note == BookNote::kNone ? drawer.Left() : PageDrawer::LeftOut{};
   if (panel.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.pictures > 0) {
-    LogLine notes;
+    core::LogLine notes;
     notes.Text("book: of that page, ");
     bool first = true;
     const auto note = [&notes, &first](std::size_t count, const char* one, const char* many, const char* what) {
@@ -291,7 +291,7 @@ void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const 
     stream_.SendText(notes.View());
   }
   if (page.press.atUs != 0) {
-    LogLine pressed;
+    core::LogLine pressed;
     pressed.Text(page.press.asked ? "book: from the tour's request, " : "book: from the press, ")
         .Number(panel.PressToRefreshUs() / 1000)
         .Text(" ms to the refresh and ")
@@ -301,12 +301,12 @@ void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const 
   }
 }
 
-void ViewerDiagnostics::Faces(const Desk& desk) noexcept {
+void ViewerDiagnostics::Faces(const ui::Desk& desk) noexcept {
   if (desk.fonts.Held() == facesSaid_) {
     return;
   }
   facesSaid_ = desk.fonts.Held();
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ")
       .Count(desk.fonts.Held(), " face", " faces")
       .Text(" held, ")

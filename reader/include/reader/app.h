@@ -23,9 +23,11 @@
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 
-namespace bn::reader {
-
+namespace bn::ui {
 class Screen;
+}  // namespace bn::ui
+
+namespace bn::reader {
 
 // Everything the application needs from the device, as interfaces. Tests
 // pass fakes. An entry point passes the services of the hardware layer that
@@ -206,7 +208,7 @@ class App {
   [[nodiscard]] bool Add(DeviceCheck* check) noexcept;
 
   // Gives the application a screen to show in place of the test pattern
-  // (reader/screen.h). Start() then starts storage before the panel, since
+  // (ui/screen.h). Start() then starts storage before the panel, since
   // what a screen shows comes from storage. The application owns the screen
   // from this call on, and destroys the screen when it is destroyed itself.
   // Returns false if `screen` is null. Returns false, and destroys the
@@ -214,7 +216,7 @@ class App {
   // not combine a screen with the checks, which would use the card while the
   // screen reads from it. reader/viewers.h sets up each of the viewers this
   // way.
-  [[nodiscard]] bool Show(Screen* screen) noexcept;
+  [[nodiscard]] bool Show(ui::Screen* screen) noexcept;
 
  private:
   void SampleMemory() noexcept;
@@ -264,7 +266,7 @@ class App {
   // DeviceCheck, so that a build that requests no check contains none.
   std::array<DeviceCheck*, kMostChecks> checks_{};
   // In place of the test pattern, if it was given one.
-  Screen* screen_ = nullptr;
+  ui::Screen* screen_ = nullptr;
   bool storageReady_ = false;
   std::uint64_t startedAtUs_ = 0;
   std::uint64_t nextHeartbeatUs_ = 0;

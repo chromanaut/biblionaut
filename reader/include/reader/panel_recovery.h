@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <optional>
 
-#include "reader/glyph_panel.h"
 #include "reader/page_route.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -15,7 +15,7 @@ class PanelRecovery final {
   using Asked = PageRoute::Asked;
   struct Resume {
     Asked destination = Asked::kReturn;
-    GlyphPanel::Press press;
+    ui::GlyphPanel::Press press;
   };
 
   bool Down() const noexcept { return state_ != State::kUp; }
@@ -23,9 +23,9 @@ class PanelRecovery final {
 
   // Decide whether a press was waiting before closing the menu, which
   // can set the request for the page to show on recovery.
-  static bool PressWaiting(bool queued, Asked pending, GlyphPanel::Press press) noexcept;
+  static bool PressWaiting(bool queued, Asked pending, ui::GlyphPanel::Press press) noexcept;
   void Failed(Asked afterMenu, bool pressWaiting) noexcept;
-  void Request(GlyphPanel::Press press) noexcept;
+  void Request(ui::GlyphPanel::Press press) noexcept;
   // Each attempt consumes its press. Only success releases the request.
   [[nodiscard]] std::optional<Resume> Tried(bool started) noexcept;
 

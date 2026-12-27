@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <span>
@@ -24,6 +23,7 @@
 #include "layout/line_digest.h"
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
+#include "support/read_file.h"
 
 namespace {
 
@@ -36,6 +36,7 @@ using bn::layout::ParagraphSetter;
 using bn::layout::ParagraphSettings;
 using bn::layout::ParagraphStatus;
 using bn::layout::TextLine;
+using bn::tools::ReadFile;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
@@ -163,16 +164,6 @@ class Printer final : public bn::layout::TextLineSink {
   LineDigest digest_;
 };
 
-bool ReadFile(const std::string& path, std::string& contents) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    std::fprintf(stderr, "bn-lines: cannot read %s\n", path.c_str());
-    return false;
-  }
-  contents.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-  return true;
-}
-
 // Reads the number given to an option, from 0 to `most`. Returns false if
 // the text is not such a number.
 bool Number(const std::string& text, unsigned long most, unsigned long& number) {
@@ -260,13 +251,13 @@ int SetFile(const Options& options) {
   std::string contents;
   if (options.path.empty()) {
     contents.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
-  } else if (!ReadFile(options.path, contents)) {
+  } else if (!ReadFile("bn-lines", options.path, contents)) {
     return 1;
   }
   std::string tableBytes;
   Hyphenator hyphenator;
   if (!options.tablePath.empty()) {
-    if (!ReadFile(options.tablePath, tableBytes)) {
+    if (!ReadFile("bn-lines", options.tablePath, tableBytes)) {
       return 1;
     }
     const std::span<const std::uint8_t> table(

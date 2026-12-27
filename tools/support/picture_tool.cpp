@@ -14,13 +14,14 @@
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/checksum.h"
-#include "core/inflate.h"
 #include "core/storage.h"
 #include "core/text.h"
 #include "draw/row_sink.h"
 #include "draw/scale.h"
 #include "epub/zip.h"
 #include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace bn::tools {
 
@@ -36,24 +37,6 @@ constexpr std::uint64_t kMostRoom = 268435456;
 // How much a tool passes to a reader at a time unless told otherwise, as the
 // card's driver does.
 constexpr std::size_t kPieceBytes = 4096;
-
-std::string Escaped(std::string_view raw) {
-  std::string out;
-  for (const char ch : raw) {
-    if (ch == '\n') {
-      out += "\\n";
-    } else if (ch == '\t') {
-      out += "\\t";
-    } else if (ch == '\r') {
-      out += "\\r";
-    } else if (ch == '\\') {
-      out += "\\\\";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
 
 // A picture in a file on the computer, opened to be read as files on the card
 // are. Returns at most `piece` bytes per call, and counts the bytes it has
@@ -177,25 +160,10 @@ int Header(PictureFormat& format, const std::string& path) {
 }
 
 int Book(PictureFormat& format, const std::string& path, const PictureOptions& options) {
-  OneFile storage(path);
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  core::BlockFile directory{directoryBuffer};
-  core::BlockFile entries{entryBuffer};
-  epub::ZipArchive archive;
-  if (storage.Start() != StorageStatus::kOk ||
-      directory.Open(storage, "/zip", core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(storage, "/zip", core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+  OpenZip zip(path);
+  if (!zip.Open()) {
     return 1;
   }
-  if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> zipWindow(core::Inflater::kWindowBytes);
-  epub::ZipEntryReader entryReader{zipWindow};
-  std::vector<char> name(65536);
   epub::ZipArchive::Cursor cursor;
   std::uint32_t files = 0;
   std::uint32_t failed = 0;
@@ -204,7 +172,7 @@ int Book(PictureFormat& format, const std::string& path, const PictureOptions& o
   std::uint64_t mostRoom = 0;
   for (;;) {
     epub::ZipEntry entry;
-    const ZipStatus next = archive.Next(cursor, entry, name);
+    const ZipStatus next = zip.archive.Next(cursor, entry, zip.name);
     if (next == ZipStatus::kEnd) {
       break;
     }
@@ -212,12 +180,12 @@ int Book(PictureFormat& format, const std::string& path, const PictureOptions& o
       std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(), epub::ZipStatusName(next));
       return 1;
     }
-    const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
+    const std::string_view entryName(zip.name.data(), std::min<std::size_t>(entry.nameLength, zip.name.size()));
     if (!format.Has(entryName)) {
       continue;
     }
     ++files;
-    EntryPicture picture(entryReader, entries, entry, next == ZipStatus::kOk);
+    EntryPicture picture(zip.reader, zip.entries, entry, next == ZipStatus::kOk);
     PictureRows rows(false);
     const PictureReport report = format.Read(picture, options, rows);
     // If a picture stopped where its entry could not be read further, the

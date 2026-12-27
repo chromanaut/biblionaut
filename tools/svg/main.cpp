@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +26,7 @@
 #include "draw/svg_path.h"
 #include "draw/svg_render.h"
 #include "draw/svg_transform.h"
+#include "support/read_file.h"
 
 namespace {
 
@@ -41,6 +41,7 @@ using bn::draw::SvgPathReader;
 using bn::draw::SvgPathStatus;
 using bn::draw::SvgRenderer;
 using bn::draw::SvgStatus;
+using bn::tools::ReadFile;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
@@ -239,21 +240,9 @@ class MemorySpool final : public bn::draw::SpoolStore {
   std::vector<std::uint8_t> bytes_;
 };
 
-// Reads a whole file. Reports the error and returns false if the file
-// cannot be read.
-bool Read(const std::string& path, std::string& data) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return false;
-  }
-  data.assign((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-  return true;
-}
-
 int Path(const Options& options) {
   std::string data;
-  if (!Read(options.file, data)) {
+  if (!ReadFile("error", options.file, data)) {
     return 1;
   }
 
@@ -291,7 +280,7 @@ int Path(const Options& options) {
 
 int Fill(const Options& options) {
   std::string data;
-  if (!Read(options.file, data)) {
+  if (!ReadFile("error", options.file, data)) {
     return 1;
   }
   Matrix matrix;
@@ -379,7 +368,7 @@ std::size_t PixelsFor(std::int64_t length) {
 
 int Draw(const Options& options) {
   std::string data;
-  if (!Read(options.file, data)) {
+  if (!ReadFile("error", options.file, data)) {
     return 1;
   }
   const std::size_t piece = options.pieces == 0 ? 1024 : options.pieces;

@@ -15,7 +15,6 @@
 // values written as \\, \n, \t and \r.
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -27,21 +26,20 @@
 #include <string_view>
 #include <vector>
 
-#include "core/block_file.h"
 #include "core/checksum.h"
-#include "core/inflate.h"
-#include "core/storage.h"
 #include "epub/xml.h"
 #include "epub/xml_digest.h"
 #include "epub/zip.h"
-#include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace {
 
-using bn::core::StorageStatus;
 using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::ZipStatus;
+using bn::tools::OpenZip;
+using bn::tools::Printable;
 
 // Far more than a device would provide the parser, so that the memory a
 // document uses is the memory it needs, not a limit it reached, and so that
@@ -257,45 +255,13 @@ int Events(const std::string& path, std::size_t memoryBytes, bn::epub::XmlRepair
   return 0;
 }
 
-// A name as the tool prints it: the tool writes as its number every byte
-// that could confuse a program that reads the output line by line.
-std::string Printable(std::string_view name) {
-  std::string out;
-  for (const char ch : name) {
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < 0x20 || byte == '\\') {
-      std::array<char, 8> escaped{};
-      std::snprintf(escaped.data(), escaped.size(), "\\x%02X", static_cast<unsigned>(byte));
-      out += escaped.data();
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
 int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
-  bn::tools::OneFile storage(path);
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory{directoryBuffer};
-  bn::core::BlockFile entries{entryBuffer};
-  bn::epub::ZipArchive archive;
-  if (storage.Start() != StorageStatus::kOk ||
-      directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+  OpenZip zip(path);
+  if (!zip.Open()) {
     return 1;
   }
-  if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> window(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader reader{window};
   std::vector<std::uint8_t> memory(memoryBytes);
   XmlParser parser(memory);
-  std::vector<char> name(65536);
 
   const auto start = std::chrono::steady_clock::now();
   bn::epub::ZipArchive::Cursor cursor;
@@ -307,7 +273,7 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
   Both both;
   for (;;) {
     bn::epub::ZipEntry entry;
-    const ZipStatus next = archive.Next(cursor, entry, name);
+    const ZipStatus next = zip.archive.Next(cursor, entry, zip.name);
     if (next == ZipStatus::kEnd) {
       break;
     }
@@ -316,12 +282,12 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
                    bn::epub::ZipStatusName(next));
       return 1;
     }
-    const std::string_view entryName(name.data(), entry.nameLength);
+    const std::string_view entryName(zip.name.data(), entry.nameLength);
     if (!bn::epub::HasXmlFileEnding(entryName)) {
       continue;
     }
     ++documents;
-    if (next != ZipStatus::kOk || reader.Open(entries, entry) != ZipStatus::kOk) {
+    if (next != ZipStatus::kOk || zip.reader.Open(zip.entries, entry) != ZipStatus::kOk) {
       std::printf("unreadable -------- %8u %8u %6u %s\n", 0U, 0U, 0U, Printable(entryName).c_str());
       ++failed;
       continue;
@@ -329,13 +295,13 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
     both.one.Reset();
     const bool page = entryName.ends_with(".xhtml") || entryName.ends_with(".html") || entryName.ends_with(".htm");
     const XmlStatus status =
-        Parse(parser, reader, both, repair && page ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
+        Parse(parser, zip.reader, both, repair && page ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
     both.one.EndDocument();
     both.all.EndDocument();
     const bn::epub::XmlEventDigest& writer = both.one;
     // A document that the parser accepted may still have failed to read
     // correctly from the ZIP file.
-    const bool readWell = status != XmlStatus::kOk || reader.Status() == ZipStatus::kOk;
+    const bool readWell = status != XmlStatus::kOk || zip.reader.Status() == ZipStatus::kOk;
     bytes += entry.size;
     // Each document starts with all of the parser's memory free again.
     const std::size_t used = parser.Memory().HighWaterSinceReset();

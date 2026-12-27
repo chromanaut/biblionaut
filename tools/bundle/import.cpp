@@ -9,9 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "chapter.h"
 #include "core/block_file.h"
-#include "core/inflate.h"
 #include "core/storage.h"
 #include "draw/picture_size.h"
 #include "epub/book_files.h"
@@ -23,9 +21,10 @@
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
-#include "epub/zip.h"
 #include "support/device_budget.h"
 #include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 // bn-bundle import: imports a book's chapters into segments of its bundle,
 // with the code that the firmware imports with.
@@ -71,27 +70,11 @@ std::string StateWord(ChapterState state) {
 
 int ImportChapters(const std::string& bookPath, const std::string& bundlePath, const std::string& which,
                    std::size_t rulesBytes) {
-  // The book, opened as the firmware opens it: the ZIP file twice, once for
-  // its directory and once for its entries.
-  OneFile book(bookPath);
-  alignas(4) static std::array<std::uint8_t, 4096> directoryBuffer{};
-  alignas(4) static std::array<std::uint8_t, 4096> entryBuffer{};
-  core::BlockFile directory(directoryBuffer);
-  core::BlockFile entries(entryBuffer);
-  if (book.Start() != StorageStatus::kOk ||
-      directory.Open(book, "/book", core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(book, "/book", core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", bookPath.c_str());
+  OpenZip book(bookPath);
+  if (!book.Open()) {
     return 1;
   }
-  epub::ZipArchive archive;
-  if (const epub::ZipStatus status = archive.Open(directory); status != epub::ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> window(core::Inflater::kWindowBytes);
-  epub::ZipEntryReader reader(window);
-  epub::ZipBookFiles files(archive, entries, reader);
+  epub::ZipBookFiles files(book.archive, book.entries, book.reader);
 
   // The code that finds a document's sheets, and the table that they go
   // into.
@@ -107,7 +90,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::Package package(packageMemory, lentMemory);
   std::vector<std::uint8_t> packageXmlMemory(budget.xmlBytes);
   epub::XmlParser packageXml(packageXmlMemory);
-  if (const epub::PackageStatus status = package.Read(archive, entries, reader, packageXml);
+  if (const epub::PackageStatus status = package.Read(book.archive, book.entries, book.reader, packageXml);
       status != epub::PackageStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
     return 1;
@@ -247,14 +230,14 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
 
   // The memory that the import was given to work in, and how much it used
   // of the two regions whose use depends on the book.
-  const std::size_t buffers = directoryBuffer.size() + entryBuffer.size() + bundleBuffer.size();
+  const std::size_t buffers = book.directoryBuffer.size() + book.entryBuffer.size() + bundleBuffer.size();
   const std::size_t finder = names.size() + style.size();
   std::printf(
       "memory work=%zu parser=%zu parser_used=%zu rules=%zu rules_used=%zu window=%zu buffers=%zu sheets=%zu "
       "page=%zu all=%zu\n",
-      work.size(), xmlMemory.size(), mostParser, rulesMemory.size(), mostRules, window.size(), buffers, finder,
+      work.size(), xmlMemory.size(), mostParser, rulesMemory.size(), mostRules, book.window.size(), buffers, finder,
       page.size(),
-      work.size() + xmlMemory.size() + rulesMemory.size() + window.size() + buffers + finder + page.size());
+      work.size() + xmlMemory.size() + rulesMemory.size() + book.window.size() + buffers + finder + page.size());
   return 0;
 }
 

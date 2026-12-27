@@ -23,7 +23,6 @@
 #include "characters.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
-#include "core/inflate.h"
 #include "core/storage.h"
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
@@ -32,11 +31,12 @@
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
-#include "epub/zip.h"
 #include "import.h"
 #include "reader/card_paths.h"
 #include "support/device_budget.h"
 #include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace {
 
@@ -49,7 +49,6 @@ using bn::epub::BundleFile;
 using bn::epub::BundleStatus;
 using bn::epub::BundleTable;
 using bn::epub::PackageStatus;
-using bn::epub::ZipStatus;
 using bn::tools::Printable;
 
 // The memory that the package reader and the XML parser receive: the budget
@@ -198,31 +197,18 @@ void PrintUsage(const char* program) {
 std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
 
 int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWritten, std::uint32_t written) {
-  bn::tools::OneFile book(bookPath);
-  alignas(4) static std::array<std::uint8_t, 4096> directoryBuffer{};
-  alignas(4) static std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory(directoryBuffer);
-  bn::core::BlockFile entries(entryBuffer);
-  if (book.Start() != StorageStatus::kOk ||
-      directory.Open(book, "/book", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(book, "/book", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", bookPath.c_str());
+  bn::tools::OpenZip book(bookPath);
+  if (!book.Open()) {
     return 1;
   }
-  bn::epub::ZipArchive archive;
-  if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), bn::epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> window(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader reader(window);
   const bn::epub::MemoryBudget budget = bn::tools::DeviceBudget().value_or(kWithoutDevice);
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   bn::epub::XmlParser xml(xmlMemory);
   std::vector<std::uint8_t> memory(budget.packageBytes);
   std::vector<std::uint8_t> lent(bn::tools::DeviceLentPackageBytes());
   bn::epub::Package package(memory, lent);
-  if (const PackageStatus status = package.Read(archive, entries, reader, xml); status != PackageStatus::kOk) {
+  if (const PackageStatus status = package.Read(book.archive, book.entries, book.reader, xml);
+      status != PackageStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), bn::epub::PackageStatusName(status));
     return 1;
   }
@@ -237,13 +223,13 @@ int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWri
   BundleBook about;
   about.textRules = kTextRules;
   about.importer = kImporter;
-  about.epubModified = hasWritten ? written : book.Modified();
+  about.epubModified = hasWritten ? written : book.storage.Modified();
   const std::string_view madeBy = "bn-bundle";
   std::copy(madeBy.begin(), madeBy.end(), about.madeBy.begin());
   alignas(4) static std::array<std::uint8_t, 4096> page{};
   alignas(4) static std::array<std::uint8_t, 4096> records{};
   bn::epub::BookBundler bundler(page, records);
-  const BookBundleStatus status = bundler.Make(package, archive, entries, reader, xml, bundle, about);
+  const BookBundleStatus status = bundler.Make(package, book.archive, book.entries, book.reader, xml, bundle, about);
   if (status != BookBundleStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), bn::epub::BookBundleStatusName(status));
     return 1;

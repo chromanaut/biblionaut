@@ -12,23 +12,19 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
-#include <vector>
 
-#include "core/block_file.h"
-#include "core/inflate.h"
 #include "core/metrics.h"
-#include "core/storage.h"
 #include "epub/zip.h"
-#include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace {
 
-using bn::core::StorageStatus;
 using bn::epub::ZipArchive;
 using bn::epub::ZipEntry;
-using bn::epub::ZipEntryReader;
 using bn::epub::ZipStatus;
-using bn::tools::OneFile;
+using bn::tools::OpenZip;
+using bn::tools::Printable;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
@@ -49,23 +45,6 @@ void PrintUsage(const char* program) {
                program, program, program);
 }
 
-// A name as the tool prints it: the tool writes as its number every byte
-// that could confuse a program that reads the output line by line.
-std::string Printable(std::string_view name) {
-  std::string out;
-  for (const char ch : name) {
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < 0x20 || byte == '\\') {
-      std::array<char, 8> escaped{};
-      std::snprintf(escaped.data(), escaped.size(), "\\x%02X", static_cast<unsigned>(byte));
-      out += escaped.data();
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
 std::string MethodName(const ZipEntry& entry) {
   if (entry.method == bn::epub::kZipStored) {
     return "stored";
@@ -75,39 +54,6 @@ std::string MethodName(const ZipEntry& entry) {
   }
   return "method-" + std::to_string(entry.method);
 }
-
-// The ZIP file, opened as the firmware would open it.
-struct OpenZip {
-  explicit OpenZip(const std::string& path) : storage(path) {}
-
-  // Reports what is wrong and returns false if the file cannot be opened.
-  bool Open(const std::string& path) {
-    const StorageStatus started = storage.Start();
-    if (started != StorageStatus::kOk ||
-        directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-        entries.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-      std::fprintf(stderr, "error: cannot read %s%s\n", path.c_str(),
-                   started == StorageStatus::kTooBig ? ": it is 4 GB or more" : "");
-      return false;
-    }
-    const ZipStatus status = archive.Open(directory);
-    if (status != ZipStatus::kOk) {
-      std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
-      return false;
-    }
-    return true;
-  }
-
-  OneFile storage;
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory{directoryBuffer};
-  bn::core::BlockFile entries{entryBuffer};
-  ZipArchive archive;
-  std::vector<std::uint8_t> window = std::vector<std::uint8_t>(bn::core::Inflater::kWindowBytes);
-  ZipEntryReader reader{window};
-  std::vector<char> name = std::vector<char>(65536);  // Room for the longest name there can be.
-};
 
 int List(OpenZip& zip) {
   ZipArchive::Cursor cursor;
@@ -235,9 +181,8 @@ int main(int argc, char** argv) {
     PrintUsage(argv[0]);
     return 2;
   }
-  const std::string path = argv[2];
-  OpenZip zip(path);
-  if (!zip.Open(path)) {
+  OpenZip zip(argv[2]);
+  if (!zip.Open()) {
     return 1;
   }
   if (command == "list") {

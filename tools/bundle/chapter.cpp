@@ -21,6 +21,7 @@
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "support/one_file.h"
+#include "support/text.h"
 
 namespace bn::tools {
 
@@ -550,21 +551,6 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
 }
 
 }  // namespace
-
-std::string Printable(std::string_view text) {
-  std::string out;
-  for (const char ch : text) {
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < 0x20 || byte == '\\') {
-      std::array<char, 8> escaped{};
-      std::snprintf(escaped.data(), escaped.size(), "\\x%02X", static_cast<unsigned>(byte));
-      out += escaped.data();
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
 
 int PrintChapter(const std::string& path, std::size_t number) {
   OpenBundle opened(path, false);

@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <string>
-#include <string_view>
 
 // What bn-bundle does with a chapter of a bundle: prints one as text,
 // writes one from the same text, and looks for a place in one.
@@ -37,10 +36,6 @@
 // neither kind of line.
 
 namespace bn::tools {
-
-// Returns text as the tool prints it: each byte that could confuse a program
-// that reads the lines is written as its number.
-std::string Printable(std::string_view text);
 
 // Prints chapter `number` of the bundle at `path`. Returns the exit status.
 int PrintChapter(const std::string& path, std::size_t number);

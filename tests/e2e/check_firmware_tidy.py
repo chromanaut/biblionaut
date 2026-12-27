@@ -133,6 +133,9 @@ def main() -> int:
                f"{sorted(map(str, usual))}")
         for name, definition in OPTIONAL.items():
             expect(definition in examined[project.main / name], f"the script examines {name} without {definition}")
+        response = examined[project.main / "responsiveness.cpp"]
+        expect("-UBN_READER_PICTURES" in response and "-UBN_RUNTIME_BOOK" in response,
+               f"the responsiveness check can inherit the reader trial's card paths: {response}")
         expect(named(ran) == list(OTHERS), f"the script names {named(ran)} as not examined, and not {OTHERS}")
 
         # A build that compiles two of them itself, one that the script lists and one that it does not.

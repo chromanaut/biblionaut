@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/byte_map.h"
 #include "core/input.h"
 #include "core/start.h"
 #include "hw/platform.h"
@@ -23,7 +24,8 @@ namespace bn::app {
 // rather than copying the first run's services field by field, so that this
 // function is the only code that lists them and no run can be left without
 // one.
-inline reader::Services DefaultServices(core::Input& input, core::StartCause startCause) noexcept {
+inline reader::Services DefaultServices(core::Input& input, core::StartCause startCause,
+                                        core::ByteMap& fonts = hw::SystemFonts()) noexcept {
   return reader::Services{.clock = hw::SystemClock(),
                           .traceSync = hw::SystemTraceSync(),
                           .serial = hw::SystemSerial(),
@@ -32,7 +34,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .display = hw::SystemDisplay(),
                           .input = input,
                           .storage = hw::SystemStorage(),
-                          .fonts = hw::SystemFonts(),
+                          .fonts = fonts,
                           .power = hw::SystemPower(),
                           .light = hw::SystemLight(),
                           .haptics = hw::SystemHaptics(),

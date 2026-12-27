@@ -18,6 +18,9 @@
 
 namespace bn::font_tool {
 
+// One fixed selection for the host and X4 runtime.epub comparisons.
+inline constexpr std::uint16_t kRuntimeSize = 31;
+inline constexpr std::string_view kRuntimeSample = "abcdefghijklmnopqrstuvwxyz ATVW,. office flight waffle";
 inline constexpr auto kTrialGlyphs = draw::KerningTable::kMostGlyphs;
 inline constexpr std::size_t kTrialPages = 3;
 inline constexpr std::size_t kDefaultPages = 6;

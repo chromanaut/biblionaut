@@ -24,6 +24,15 @@
 #include <string_view>
 #include <utility>
 
+#ifdef BN_RUNTIME_BOOK
+#include <esp_attr.h>
+#include <esp_rom_sys.h>
+
+#include <optional>
+
+#include "core/byte_map.h"
+#include "font/runtime_face.h"
+#endif
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/nor_flash.h"
@@ -80,6 +89,9 @@ extern const std::uint32_t kMetricSeedBytes asm("serif_seed_length");
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
+#ifdef BN_RUNTIME_BOOK
+                                       {"BN-RUNTIME", "runtime", Mode::kRegion},
+#endif
 #ifdef BN_READER_SEED
                                        {"BN-METRICS", "metrics", Mode::kRegion},
 #endif
@@ -393,6 +405,12 @@ struct ParagraphJob {
 };
 #endif
 
+#ifdef BN_RUNTIME_BOOK
+// Keep the small fixed selection out of the two contiguous RAM blocks
+// the viewer needs for import and layout. USB starts rebuild it each time.
+RTC_DATA_ATTR font_tool::RuntimeFace runtime;
+#endif
+
 // One temporary task on the C3. Its stack and FreeType's region come from
 // the otherwise idle picture decoder. Only the caller touches the viewer.
 struct Misses {
@@ -406,6 +424,10 @@ struct Misses {
 
 #ifdef BN_READER_PLAN
   ParagraphJob* paragraph = nullptr;
+#endif
+#ifdef BN_RUNTIME_BOOK
+  font_tool::RuntimeFace::Work* runtimeWork = nullptr;
+  const draw::FacePlan* runtimePlan = nullptr;
 #endif
 
   void Write(const draw::Face& face, std::uint8_t character, const font_tool::Picture& picture) noexcept {
@@ -519,7 +541,7 @@ struct Misses {
     flash.UnmapFont();
   }
 
-  void Render(std::span<const std::uint8_t> file, std::int64_t start) noexcept {
+  void Render(std::span<const std::uint8_t> file, [[maybe_unused]] std::int64_t start) noexcept {
     Allocator state{.region = core::RegionHeap(memory)};
     FT_MemoryRec_ allocator{
         .user = &state,
@@ -542,6 +564,13 @@ struct Misses {
     FT_Face font = nullptr;
     if (FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &font) == 0) {
       ++counts.opens;
+#ifdef BN_RUNTIME_BOOK
+      const bool ok = runtime.Count() == 0 ? runtime.Measure(font, *runtimePlan, *runtimeWork)
+                                           : runtime.Draw(font, store, *runtimeWork);
+      if (!ok) {
+        ++counts.failed;
+      }
+#else
 #ifdef BN_READER_PLAN
       if (paragraph) {
         counts.openUs += static_cast<unsigned>(esp_timer_get_time() - start);
@@ -552,6 +581,7 @@ struct Misses {
       {
         Draw(library, font, start);
       }
+#endif
     } else {
       ++counts.failed;
     }
@@ -586,7 +616,71 @@ class Trial final : public ui::GlyphPanel::GlyphSource, public layout::Paragraph
 class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
  public:
+#ifdef BN_RUNTIME_BOOK
+  core::ByteMap* MeasureRuntime() noexcept {
+    const auto start = Now();
+    if (!flash_.Open() || !flash_.BindPlan(plan_) || store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
+      return nullptr;
+    }
+    flash_.PinFont(plan_);
+    // The viewer has not allocated its decoder workspace yet. Release
+    // this temporary block before creating the shell.
+    constexpr std::size_t kTemporary = 108 * 1024;
+    const std::unique_ptr<std::byte[]> bytes(new (std::nothrow) std::byte[kTemporary]);
+    if (!bytes) {
+      return nullptr;
+    }
+    Counts counts;
+    reader::WorkspaceRegion region({bytes.get(), kTemporary});
+    RunWorker(&region, {}, counts, nullptr);
+    esp_rom_printf("runtime face: glyphs %u tables %u startup-us %u peak %u stack %u failed %u\n",
+                   static_cast<unsigned>(runtime.Count()), static_cast<unsigned>(runtime.Tables().size()),
+                   static_cast<unsigned>(Now() - start), counts.peak, counts.stack, counts.failed);
+    if (counts.failed != 0 || runtime.Count() == 0) {
+      return nullptr;
+    }
+    static core::MemoryByteMap map(runtime.Tables());
+    return &map;
+  }
+
+  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override { return glyph.index; }
+
+  void ResolveRuntime(std::span<const Placed> page) noexcept {
+    const auto start = Now();
+    runtime.Begin();
+    Counts counts;
+    for (const auto& placed : page) {
+      if (placed.kind == Placed::Kind::kGlyph ||
+          (placed.kind == Placed::Kind::kStored && !runtime.Request(placed.picture, store_))) {
+        ++counts.failed;
+      }
+    }
+    if (runtime.misses != 0) {
+      RunWorker(workspace_, {}, counts, nullptr);
+    }
+    // Only the trial checks the pictures, so the time stops before the check.
+    const auto us = static_cast<unsigned>(Now() - start);
+    std::uint32_t sum = 0;
+    for (const auto& placed : page) {
+      if (placed.kind == Placed::Kind::kStored) {
+        const auto picture = runtime.PictureAt(placed.picture);
+        if (picture.size() != draw::PictureBytes(placed.width, placed.height)) {
+          ++counts.failed;
+        }
+        sum = core::Crc32(picture, sum);
+      }
+    }
+    std::array<char, 180> line{};
+    std::snprintf(line.data(), line.size(),
+                  "runtime page: hits %u misses %u drawn %u crc %08x us %u peak %u stack %u failed %u", runtime.hits,
+                  runtime.misses, runtime.drawn, static_cast<unsigned>(sum), us, counts.peak, counts.stack,
+                  counts.failed);
+    stream_->SendText(line.data());
+  }
+#endif
+
   bool Start(reader::Shell& shell, core::TraceStream& stream, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
+#ifndef BN_RUNTIME_BOOK
     if (selected->mode == Mode::kImage) {
 #ifdef BN_READER_PLAN
       // Include the placement checksum in the control without mapping the store.
@@ -628,6 +722,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       installed_ = &shell.Book().UseParagraphSource(*this);
     }
 #endif
+#endif  // BN_RUNTIME_BOOK
     stream_ = &stream;
     workspace_ = &shell.UseGlyphSource(*this);
     return true;
@@ -699,7 +794,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
-    const auto start = esp_timer_get_time();
+    [[maybe_unused]] const auto start = esp_timer_get_time();
 #ifdef BN_READER_PLAN
     // Compare positions and image offsets before replacing any pictures.
     std::uint32_t sum = 0;
@@ -710,6 +805,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     std::snprintf(placements.data(), placements.size(), "glyph placements: %u crc %08x",
                   static_cast<unsigned>(page.size()), static_cast<unsigned>(sum));
     stream_->SendText(placements.data());
+#ifdef BN_RUNTIME_BOOK
+    ResolveRuntime(page);
+    return;
+#endif
     if (selected->mode == Mode::kImage) {
       return;
     }
@@ -809,10 +908,14 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
   std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override {
+#ifdef BN_RUNTIME_BOOK
+    return runtime.PictureAt(handle);
+#else
     const bool staged = handle >= kMiB;
     const auto bytes = staged ? deferred_.Bytes() : flash_.Bytes();
     const auto at = staged ? handle - kMiB : handle;
     return at < bytes.size() ? bytes.subspan(at) : std::span<const std::uint8_t>{};
+#endif
   }
 
   bool WorkWaiting() const noexcept override { return !carry_ && deferred_.Waiting(); }
@@ -894,14 +997,20 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     const auto task = reader::MakeIn<StaticTask_t>(region);
 #ifdef BN_READER_PLAN
     reader::WorkspacePtr<font_tool::ReaderMeasure::Work> work;
+#ifndef BN_RUNTIME_BOOK
     if (paragraph) {
+#else
+    {
+#endif
       work = reader::MakeIn<font_tool::ReaderMeasure::Work>(region);
       // Keep at least 64 KiB for the pinned Latin face after allowing
       // for alignment. The standalone check uses a 65,232-byte region.
       if (!work || region->Available() < 64 * 1024 + 8) {
         return;
       }
+#ifndef BN_RUNTIME_BOOK
       paragraph->work = work.get();
+#endif
     }
 #endif
     const std::size_t bytes = region->Available() - 8;
@@ -919,6 +1028,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     Misses job{flash_, store_, requests, counts, {memory.get(), bytes}, done, defer ? &deferred_ : nullptr};
     const auto start = esp_timer_get_time();
 #ifdef BN_READER_PLAN
+#ifdef BN_RUNTIME_BOOK
+    job.runtimeWork = work.get();
+    job.runtimePlan = &plan_;
+#endif
     job.paragraph = paragraph;
 #endif
     const auto put = counts.putUs;
@@ -1060,6 +1173,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   core::TraceStream* stream_ = nullptr;
 };
 
+Trial& CurrentTrial() noexcept {
+  static Trial trial;
+  return trial;
+}
+
 }  // namespace
 
 bool SelectGlyphTrial(std::string_view request) noexcept {
@@ -1082,8 +1200,12 @@ std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 
 bool GlyphTrialResumes() noexcept { return resume; }
 
+#ifdef BN_RUNTIME_BOOK
+core::ByteMap* PrepareRuntimeFonts() noexcept { return CurrentTrial().MeasureRuntime(); }
+#endif
+
 void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept {
-  static Trial trial;
+  auto& trial = CurrentTrial();
   const char* name = selected->name;
   if (resume && shell.Library() != nullptr) {
     name = "no saved book";

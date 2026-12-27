@@ -74,39 +74,47 @@ inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
 
 // Which chapter and which picture of a book each path is: the numbers that a
 // bundle made from the book's package uses for them, which are those of the
-// package (Package::SpineIndexOf(), Package::PictureOf()). It copies what it
-// needs out of the package, so that the package can forget the book's files
-// (Package::ForgetFiles()), and the memory that they were in is free while the
-// chapters are imported.
+// package (Package::SpineIndexOf(), Package::PictureOf()). It reads them from
+// the bundle's paths table (BundleTable::kPaths), which BookBundler copies out
+// of the package (CopyTable()). So importing a chapter needs no package, and
+// the memory of a package that has just been read is free meanwhile
+// (Package::ForgetFiles()).
 //
-// Memory: the caller's, 6 bytes for each chapter and each picture, and a bit
-// for each chapter. The package needs 24 bytes for a chapter and 16 for a
-// picture. A lookup walks the chapters, or the pictures, once.
+// The table, and its memory, which is the caller's: the hash of the path of
+// each chapter and then of each picture, 6 bytes each
+// (Package::CopyPathHashes()), and then a bit for each chapter, from the lowest
+// bit of the first byte, set for a chapter that is not linear. The package
+// needs 24 bytes for a chapter and 16 for a picture. A lookup walks the
+// chapters, or the pictures, once.
 //
 // Used by one task.
 class BookPaths final : public BookChapters {
  public:
   BookPaths() noexcept = default;
 
-  // How many bytes Take() needs for the book that `package` has read; 0 if it
-  // has read none, or has forgotten the book's files.
-  static std::size_t BytesFor(const Package& package) noexcept;
-  // The most that BytesFor() returns for a package whose records fit in
-  // `packageBytes`, where the spine lists no file twice and none of the
-  // pictures. A picture uses the least of the package's memory for each byte
-  // here, so that is the table of a book of one chapter whose other files are
-  // all pictures. A file that is both a chapter and a picture, and a chapter
+  // The most bytes that the table (BundlePathsBytes()) has for a package whose
+  // records fit in `packageBytes`, where the spine lists no file twice and none
+  // of the pictures. A picture uses the least of the package's memory for each
+  // byte here, so that is the table of a book of one chapter whose other files
+  // are all pictures. A file that is both a chapter and a picture, and a chapter
   // that the spine lists again, need more here for the memory they use there.
   static constexpr std::size_t MostBytesFor(std::size_t packageBytes) noexcept {
     constexpr std::size_t kChapterBytes = Package::kBytesPerFile + sizeof(SpineItem);
-    return packageBytes < kChapterBytes ? 0 : BytesFor(1, (packageBytes - kChapterBytes) / Package::kBytesPerFile);
+    return packageBytes < kChapterBytes ? 0
+                                        : BundlePathsBytes(1, (packageBytes - kChapterBytes) / Package::kBytesPerFile);
   }
-  // Copies the paths of the book that `package` has read into `memory`, at any
-  // alignment, in place of any book's before. `memory` must stay alive, and
-  // nothing else may use it, until the next Take() or Clear(). Returns false,
-  // and then no path is a chapter or a picture, if `package` has read no book
-  // or `memory` has fewer than BytesFor() bytes.
-  [[nodiscard]] bool Take(const Package& package, std::span<std::uint8_t> memory) noexcept;
+  // Writes the table of the book that `package` has read, a part at a time: as
+  // much of it as `out` holds, in whole hashes, from `at` on, where `at` counts
+  // the bytes that the calls before wrote. Returns how many bytes it wrote: 0
+  // at the table's end, or if `package` has read no book.
+  static std::size_t CopyTable(const Package& package, std::size_t at, std::span<std::uint8_t> out) noexcept;
+
+  // Looks paths up in `table`, at any alignment, in place of any book's before:
+  // the table of a book of so many chapters and pictures. `table` must stay
+  // alive and unchanged until the next Use() or Clear(). Returns false, and then
+  // no path is a chapter or a picture, if `table` is not BundlePathsBytes()
+  // long. Any bytes are safe to look a path up in.
+  [[nodiscard]] bool Use(std::size_t chapters, std::size_t pictures, std::span<const std::uint8_t> table) noexcept;
   // Forgets the book, and stops using the memory.
   void Clear() noexcept;
 
@@ -116,12 +124,10 @@ class BookPaths final : public BookChapters {
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept;
 
  private:
-  static constexpr std::size_t BytesFor(std::size_t chapters, std::size_t pictures) noexcept {
-    return ((chapters + pictures) * Package::kPathHashBytes) + ((chapters + 7) / 8);
-  }
+  static_assert(kBundlePathBytes == Package::kPathHashBytes);
 
-  // The hashes of the paths (Package::CopyPathHashes()), and the chapters that
-  // are not linear, a bit each from the lowest bit of the first byte.
+  // The parts of the table: the hashes, and the bits of the chapters that are
+  // not linear.
   std::span<const std::uint8_t> chapters_;
   std::span<const std::uint8_t> pictures_;
   std::span<const std::uint8_t> aside_;

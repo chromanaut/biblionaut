@@ -47,7 +47,7 @@ def bundle_input(choices: int, file: bytes) -> bytes:
 def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
                 chapters: list[tuple[int, bytes | None]] = (), first_sequence: int = 2, entries: int = 7) -> bytes:
     """A bundle (epub/bundle.h) written in the simplest way: its header
-    page, its four tables, its two slots and its segments. The header says
+    page, its five tables, its two slots and its segments. The header says
     that the contents table holds `entries` entries. The function
     commits `chapters` one after another, each a chapter's number and its
     segment, or None for a chapter that has no segment."""
@@ -56,7 +56,8 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
                            8 if number % 2 else 0, 0x0800, 20 + number % 30, kind, number % 3)
 
     tables = [strings, b"".join(file_record(number, 1) for number in range(documents)),
-              b"".join(file_record(number, 4) for number in range(pictures)), contents]
+              b"".join(file_record(number, 4) for number in range(pictures)), contents,
+              bytes(range(1, 7)) * (documents + pictures) + bytes((documents + 7) // 8)]
     body = b"".join(tables)
     body += bytes(-len(body) % 4096)
     slot_offset = 4096 + len(body)
@@ -74,7 +75,7 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
     for number, table in enumerate(tables):
         struct.pack_into("<III", header, 48 + 12 * number, at, len(table), zlib.crc32(table))
         at += len(table)
-    header[96:101] = b"seeds"
+    header[108:113] = b"seeds"
     struct.pack_into("<I", header, 4092, zlib.crc32(bytes(header[:4092])))
 
     def slot(sequence: int, data_end: int, records: list[bytes]) -> bytes:

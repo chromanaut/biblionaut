@@ -41,7 +41,7 @@ constexpr std::size_t kAtSlotOffset = 36;
 constexpr std::size_t kAtSlotBytes = 40;
 constexpr std::size_t kAtDataBegin = 44;
 constexpr std::size_t kAtTables = 48;  // Twelve bytes each: offset, length, checksum.
-constexpr std::size_t kAtMadeBy = 96;
+constexpr std::size_t kAtMadeBy = 108;
 constexpr std::size_t kAtHeaderChecksum = 4092;
 
 // A slot: the offset of each field in it. Its checksum is the last four of
@@ -181,6 +181,8 @@ const char* BundleTableName(BundleTable table) noexcept {
       return "pictures";
     case BundleTable::kContents:
       return "contents";
+    case BundleTable::kPaths:
+      return "paths";
   }
   return "?";
 }
@@ -364,7 +366,8 @@ BundleStatus BundleMaker::WriteFile(const BundleFile& file) noexcept {
 BundleStatus BundleMaker::Finish(const BundleBook& book) noexcept {
   if (stage_ != Stage::kTables || tablesBegun_ != kBundleTables ||
       tableBytes_[std::to_underlying(BundleTable::kSpine)] != book.documents * kFileBytes ||
-      tableBytes_[std::to_underlying(BundleTable::kPictures)] != book.pictures * kFileBytes) {
+      tableBytes_[std::to_underlying(BundleTable::kPictures)] != book.pictures * kFileBytes ||
+      tableBytes_[std::to_underlying(BundleTable::kPaths)] != BundlePathsBytes(book.documents, book.pictures)) {
     return BundleStatus::kMisused;
   }
   book_ = book;
@@ -664,6 +667,7 @@ void Bundle::OpenHeader() noexcept {
   }
   if (tables_[std::to_underlying(BundleTable::kSpine)].bytes != book_.documents * kFileBytes ||
       tables_[std::to_underlying(BundleTable::kPictures)].bytes != book_.pictures * kFileBytes ||
+      tables_[std::to_underlying(BundleTable::kPaths)].bytes != BundlePathsBytes(book_.documents, book_.pictures) ||
       slotOffset_ != RoundUp(end, kPage) || slotBytes_ != BundleSlotBytes(book_.documents) ||
       dataBegin_ != std::uint64_t{slotOffset_} + (std::uint64_t{slotBytes_} * 2) || file_->Size() < dataBegin_) {
     End(BundleStatus::kDamaged);

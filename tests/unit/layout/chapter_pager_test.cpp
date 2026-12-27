@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -674,6 +675,7 @@ struct PagerFixture {
     ASSERT_EQ(maker.WriteFile(BundleFile{}), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+    ASSERT_EQ(bn::test::WriteBlankPaths(maker, 1), BundleStatus::kOk);
     BundleBook book;
     book.documents = 1;
     ASSERT_EQ(maker.Finish(book), BundleStatus::kOk);

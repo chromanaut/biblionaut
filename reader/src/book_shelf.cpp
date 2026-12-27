@@ -89,7 +89,8 @@ bool IsUnusable(epub::BundleStatus status) noexcept {
 
 // A bundle's tables, in the order in which the shelf checks them.
 constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
-    epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents};
+    epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents,
+    epub::BundleTable::kPaths};
 
 }  // namespace
 

@@ -37,7 +37,7 @@
 //     about it: as many documents and pictures as the package has, the
 //     EPUB's size, the package's checksum, and the checksum of the ZIP
 //     file's directory, as the target computes it from the file's bytes;
-//   - each of its four tables passes its checksum;
+//   - each of its five tables passes its checksum;
 //   - its strings are the package's title, author, language and
 //     identifier;
 //   - a document's record holds the location of its file as the package
@@ -48,6 +48,8 @@
 //     picture, and every picture with such a file has such a record. Only
 //     the picture that the package names as the cover is marked as the
 //     cover. BookBundler walked the directory once for every 170 pictures;
+//   - its table of paths gives the name of each of the ZIP file's entries the
+//     document and the picture that the package gives it;
 //   - its contents are the entries that the target's own reading of the
 //     table of contents produces, in their order, and the header records
 //     that they are not all of the book's entries if that reading did not
@@ -71,8 +73,10 @@
 #include "core/storage.h"
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
+#include "epub/import_sources.h"
 #include "epub/package.h"
 #include "epub/package_digest.h"
+#include "epub/segment.h"
 #include "epub/toc.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
@@ -317,6 +321,10 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   BN_FUZZ_CHECK(present == making.bundler.PicturesPresent(), "not as many pictures have files as the making said");
   BN_FUZZ_CHECK(making.bundler.Passes() == (pictures.size() + 169) / 170,
                 "the directory was not gone through once for every 170 pictures");
+  // The paths, in which every name of the directory is looked up below.
+  const Bytes pathTable = Table(bundle, BundleTable::kPaths);
+  bn::epub::BookPaths paths;
+  BN_FUZZ_CHECK(paths.Use(book.documents, book.pictures, pathTable), "the table of paths is not the book's size");
   std::vector<bool> met(pictures.size(), false);
   bn::epub::ZipArchive::Cursor cursor;
   for (;;) {
@@ -334,7 +342,18 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
     if (status != ZipStatus::kOk || entry.nameLength > name.size()) {
       continue;
     }
-    const Package::Picture picture = package.PictureOf(std::string_view(name.data(), entry.nameLength));
+    const std::string_view path(name.data(), entry.nameLength);
+    const Package::Picture picture = package.PictureOf(path);
+    const std::size_t document = package.SpineIndexOf(path);
+    bool linear = true;
+    BN_FUZZ_CHECK(
+        paths.ChapterNumber(path, linear) == (document == Package::kNotInSpine ? bn::epub::kNoChapterNumber : document),
+        "a path is not the document in the bundle that it is in the package");
+    BN_FUZZ_CHECK(document == Package::kNotInSpine || linear == package.Spine()[document].linear,
+                  "the table of paths does not have a document in the run as it is");
+    BN_FUZZ_CHECK(paths.PictureNumber(path) ==
+                      (picture.index == Package::kNotPicture ? bn::epub::kSegmentNoPicture : picture.index),
+                  "a path is not the picture in the bundle that it is in the package");
     if (picture.index == Package::kNotPicture) {
       continue;
     }

@@ -71,7 +71,7 @@ How it works:
   Once the reading is over, the caller can have `Package` forget the records (`ForgetFiles()`).
   Both blocks are then free for another use, and `Package` keeps what it holds in itself, such as the title, the language and the cover.
   `UseMemory()` gives `Package` memory to read the next book in.
-  A caller that still needs to look paths up copies their hashes first (`CopyPathHashes()`), 6 bytes for each document and each picture, as `BookPaths` does for the importer ([Importing a chapter](chapter-import.md#where-a-path-leads)).
+  A caller that needs to look paths up without the package copies their hashes first (`CopyPathHashes()`), 6 bytes for each document and each picture, as `BookBundler` does for the bundle's table of paths ([Importing a chapter](chapter-import.md#where-a-path-leads)).
 - **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).
   The card accounts for nearly half of the time, at about 5 ms a read, and parsing the package file for most of the rest.
   Matching the spine to the manifest takes a few milliseconds at most.
@@ -156,5 +156,5 @@ For a file that it cannot read as a book, `bn-epub` prints the reason and exits 
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.
 They read a book with its memory divided into two blocks at every place between two files, each block exactly as large as its records: the reading must be the same as in one block, and must fail with four bytes less in either.
-They also check that `BookPaths`, in memory at any alignment, gives each path the chapter and the picture that `Package` gave it, once `Package` has forgotten the files and its block is overwritten; that `Package` keeps everything else when it forgets them; and that it reads the next book in the memory that `UseMemory()` gives it.
+They also check that `BookPaths`, over a table at any alignment, gives each path the chapter and the picture that `Package` gave it, once `Package` has forgotten the files and its block is overwritten; that `Package` keeps everything else when it forgets them; and that it reads the next book in the memory that `UseMemory()` gives it.
 An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader (`tests/e2e/reference/package.py`): the title, author, cover, tables of contents and every document of the spine must agree, and so must the title, the author and the cover read alone.

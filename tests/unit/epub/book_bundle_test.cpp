@@ -12,13 +12,16 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "epub/import_sources.h"
 #include "epub/package.h"
 #include "epub/package_digest.h"
+#include "epub/segment.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "storage_fakes.h"
@@ -374,8 +377,8 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
     ASSERT_EQ(f.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
     EXPECT_EQ(record, BundleChapter{});
   }
-  for (const BundleTable table :
-       {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
+  for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
+                                  BundleTable::kContents, BundleTable::kPaths}) {
     EXPECT_EQ(f.bundle.Check(table), BundleStatus::kOk);
   }
 }
@@ -584,6 +587,42 @@ TEST(BookBundler, ReadsTheDirectoryAtMostOnceForEachPageOfTheSpine) {
   EXPECT_LE(f.storage.reads.size() - before, 5 * blocks);
 }
 
+TEST(BookBundler, RecordsWhichDocumentAndWhichPictureEachPathIs) {
+  BookFixture f;
+  ASSERT_EQ(f.ReadBook(SmallBook()), PackageStatus::kOk);
+  ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
+  ASSERT_EQ(f.Open(), BundleStatus::kOk);
+  const Bytes table = f.Table(BundleTable::kPaths);
+  ASSERT_EQ(table.size(), (7u * 6u) + 1u) << "a hash for each of 4 documents and 3 pictures, and 4 bits";
+  bn::epub::BookPaths paths;
+  EXPECT_FALSE(paths.Use(4, 4, table)) << "of a book with another picture";
+  ASSERT_TRUE(paths.Use(4, 3, table));
+  const std::array<std::string_view, 4> documents = {"OPS/text/one.xhtml", "OPS/text/gone.xhtml", "OPS/text/two.xhtml",
+                                                     "OPS/text/notes.xhtml"};
+  bool linear = true;
+  for (std::uint16_t i = 0; i < 4; ++i) {
+    linear = true;
+    EXPECT_EQ(paths.ChapterNumber(documents.at(i), linear), i);
+    EXPECT_EQ(linear, i != 3) << i;
+    EXPECT_EQ(paths.PictureNumber(documents.at(i)), bn::epub::kSegmentNoPicture) << i;
+  }
+  const std::array<std::string_view, 3> pictures = {"OPS/images/plate.png", "OPS/images/cover.jpg",
+                                                    "OPS/images/lost.gif"};
+  for (std::uint16_t i = 0; i < 3; ++i) {
+    EXPECT_EQ(paths.PictureNumber(pictures.at(i)), i);
+    EXPECT_EQ(paths.ChapterNumber(pictures.at(i), linear), bn::epub::kNoChapterNumber) << i;
+  }
+  EXPECT_EQ(paths.ChapterNumber("OPS/toc.ncx", linear), bn::epub::kNoChapterNumber);
+
+  // A table of several pages, written a page at a time.
+  ASSERT_EQ(f.ReadBook(BigBook(600, 400, 1), 131'072), PackageStatus::kOk);
+  ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
+  ASSERT_EQ(f.Open(), BundleStatus::kOk);
+  const Bytes big = f.Table(BundleTable::kPaths);
+  ASSERT_EQ(big.size(), (1000u * 6u) + 75u);
+  EXPECT_EQ(big, bn::test::PathsOf(*f.package, 6));
+}
+
 TEST(BookBundler, BoundsEachStepsWorkHoweverLargeTheBook) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(BigBook(600, 400, 900), 131'072), PackageStatus::kOk);
@@ -598,8 +637,8 @@ TEST(BookBundler, BoundsEachStepsWorkHoweverLargeTheBook) {
   BundleFile file;
   ASSERT_EQ(f.bundle.ReadSpine(599, file), BundleStatus::kOk);
   EXPECT_EQ(f.Holds(file), "document 599");
-  for (const BundleTable table :
-       {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
+  for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
+                                  BundleTable::kContents, BundleTable::kPaths}) {
     EXPECT_EQ(f.bundle.Check(table), BundleStatus::kOk);
   }
 }

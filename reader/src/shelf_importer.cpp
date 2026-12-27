@@ -89,7 +89,9 @@ ShelfImporter::Result ShelfImporter::Step() noexcept {
       return LendStep();
     case State::kChapter:
       return ChapterStep();
-    case State::kPlaces:
+    case State::kPaths:
+      return PathsStep();
+    case State::kHeadings:
       if (titles_->Step()) {
         return Result::kWorking;
       }
@@ -181,7 +183,18 @@ ShelfImporter::Result ShelfImporter::LendStep() noexcept {
   }
   lent_ = true;
   bundlePath_ = shelf_.BundlePath();
-  if (!importer_->BeginAddingTo(shelf_.Bundle(), shelf_.File(), bundlePath_) || !importer_->BeginChapter(chapter_)) {
+  if (!importer_->BeginAddingTo(shelf_.Bundle(), shelf_.File(), bundlePath_)) {
+    return Failed(WhyNotRead());
+  }
+  state_ = State::kPaths;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::PathsStep() noexcept {
+  if (importer_->Step()) {
+    return Result::kWorking;
+  }
+  if (importer_->CurrentState() != BookImporter::State::kAdding || !importer_->BeginChapter(chapter_)) {
     return Failed(WhyNotRead());
   }
   state_ = State::kChapter;
@@ -225,7 +238,7 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
     if (titles_) {
       titles_->Begin(shelf_.Bundle(), shelf_.File(), chapter_, record, {}, false);
       titles_->UsePlaces(storage_, shelf_, true);
-      state_ = State::kPlaces;
+      state_ = State::kHeadings;
       return Result::kWorking;
     }
     window_.reset();

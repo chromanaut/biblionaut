@@ -48,7 +48,8 @@ constexpr std::size_t kNotDocument = std::to_underlying(ChapterState::kNotDocume
 constexpr std::size_t kRefused = std::to_underlying(ChapterState::kRefused);
 
 constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
-    epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents};
+    epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents,
+    epub::BundleTable::kPaths};
 
 std::uint64_t Each(std::uint64_t total, std::uint64_t count) noexcept { return count == 0 ? 0 : total / count; }
 

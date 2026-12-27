@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
@@ -1105,6 +1106,7 @@ struct SegmentFixture {
     }
     ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+    ASSERT_EQ(bn::test::WriteBlankPaths(maker, documents), BundleStatus::kOk);
     BundleBook book;
     book.documents = documents;
     ASSERT_EQ(maker.Finish(book), BundleStatus::kOk);

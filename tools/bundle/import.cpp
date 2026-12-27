@@ -19,7 +19,6 @@
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
 #include "epub/memory_budget.h"
-#include "epub/package.h"
 #include "epub/xml.h"
 #include "support/device_budget.h"
 #include "support/one_file.h"
@@ -39,17 +38,6 @@ using epub::BundleStatus;
 using epub::ChapterImporter;
 using epub::ChapterState;
 using epub::ImportStatus;
-
-// The memory that the parser, the table of a book's rules and the package
-// reader receive: the budget of the device that BN_DEVICE names. Without
-// BN_DEVICE, the first two receive what the X4 provides them, and the
-// package reader receives as much as any book could need, as `bn-bundle
-// make` provides it, so that the pictures' numbers match the ones that the
-// bundle was built with.
-constexpr std::size_t kPackageBytes = 1024UL * 1024UL;
-constexpr epub::MemoryBudget kWithoutDevice{.packageBytes = kPackageBytes,
-                                            .xmlBytes = epub::kBudgetWithoutPsram.xmlBytes,
-                                            .rulesBytes = epub::kBudgetWithoutPsram.rulesBytes};
 
 // A reason as one word: "not-XML".
 std::string ReasonWord(std::uint8_t reason) {
@@ -77,33 +65,12 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::ZipBookFiles files(book.archive, book.entries, book.reader);
 
   // The code that finds a document's sheets, and the table that they go
-  // into.
-  const epub::MemoryBudget budget = DeviceBudget().value_or(kWithoutDevice);
+  // into, in the memory that the device that BN_DEVICE names provides, or the
+  // X4.
+  const epub::MemoryBudget budget = DeviceBudget().value_or(epub::kBudgetWithoutPsram);
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   epub::XmlParser xml(xmlMemory);
 
-  // The book's package, which maps a file to one of the book's pictures.
-  // The tool reads it with a separate parser, so that the memory that the
-  // import's parser reports as used is the import's alone.
-  std::vector<std::uint8_t> packageMemory(budget.packageBytes);
-  std::vector<std::uint8_t> lentMemory(DeviceLentPackageBytes());
-  epub::Package package(packageMemory, lentMemory);
-  std::vector<std::uint8_t> packageXmlMemory(budget.xmlBytes);
-  epub::XmlParser packageXml(packageXmlMemory);
-  if (const epub::PackageStatus status = package.Read(book.archive, book.entries, book.reader, packageXml);
-      status != epub::PackageStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
-    return 1;
-  }
-  // Which chapter a link leads to, and which picture a file is, copied out of
-  // the package as the firmware copies them.
-  std::vector<std::uint8_t> pathMemory(epub::BookPaths::BytesFor(package));
-  epub::BookPaths paths;
-  if (!paths.Take(package, pathMemory)) {
-    std::fprintf(stderr, "error: %s: no memory to keep its paths\n", bookPath.c_str());
-    return 1;
-  }
-  package.ForgetFiles();
   std::vector<std::uint8_t> rulesMemory(rulesBytes != 0 ? rulesBytes : budget.rulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
@@ -125,6 +92,16 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   }
   if (const BundleStatus status = bundle.Open(file); status != BundleStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bundlePath.c_str(), epub::BundleStatusName(status));
+    return 1;
+  }
+
+  // Which chapter a link leads to, and which picture a file is.
+  std::vector<std::uint8_t> pathTable(bundle.Table(epub::BundleTable::kPaths).bytes);
+  epub::BookPaths paths;
+  if (bundle.Check(epub::BundleTable::kPaths) != BundleStatus::kOk ||
+      bundle.ReadTable(epub::BundleTable::kPaths, 0, pathTable) != BundleStatus::kOk ||
+      !paths.Use(bundle.Book().documents, bundle.Book().pictures, pathTable)) {
+    std::fprintf(stderr, "error: %s: cannot read a table\n", bundlePath.c_str());
     return 1;
   }
 

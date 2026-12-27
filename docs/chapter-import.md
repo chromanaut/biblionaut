@@ -287,12 +287,14 @@ The importer writes a link's text between a link start and a link end ([Segments
 
 A picture's address and a link's `href` each become a path within the book, and the importer asks which of the book's pictures or chapters is the file at that path.
 `BookPaths` (`epub/import_sources.h`) answers both, as the book's package would (`Package::PictureOf()`, `Package::SpineIndexOf()`, [The package](package.md)).
+It looks paths up in the bundle's table of paths, so an import into a bundle that exists needs no package ([The bundle](bundle.md#a-bundle-made-from-a-book)).
 
-- **It copies only what the answers need** out of the package: the 48-bit hash of the path of each chapter, in the spine's order, and of each picture, in the manifest's order, with a bit for each chapter that is not linear.
+- **The table holds only what the answers need**: the 48-bit hash of the path of each chapter, in the spine's order, and of each picture, in the manifest's order, with a bit for each chapter that is not linear.
+  `BookPaths::CopyTable()` writes it from the package, a part at a time, as `BookBundler` makes the bundle.
   The number of a chapter or a picture is the place of its hash, so `BookPaths` stores no number.
   Where the spine lists a file again, the hash of the later chapter is that of the book's first chapter, so a search never ends there.
-- **Memory**: 6 bytes for each chapter and each picture, and a bit for each chapter, in memory that the caller provides, at any alignment.
-  The package itself needs 24 bytes for a chapter and 16 for a picture, and once the paths are copied, it can forget the book's files (`Package::ForgetFiles()`).
+- **Memory**: the table, 6 bytes for each chapter and each picture, and a bit for each chapter, in memory that the caller provides, at any alignment.
+  The package itself needs 24 bytes for a chapter and 16 for a picture.
 - **A lookup** walks the chapters, or the pictures, once, from the first.
 
 ## Drop caps
@@ -599,7 +601,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
-- `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
+- `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, from a table written in parts of any size, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) compares each chapter of a book with a second working-out of it in Python, by a different method (`tests/e2e/reference/chapter.py`).
   The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, one picture, and a letter with the marks after it.
   The second working-out instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.

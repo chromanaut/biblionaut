@@ -19,8 +19,8 @@
 // the segment's position.
 //
 //   0          the header page                4,096 bytes
-//   4,096      the book's four tables         one after another: strings,
-//                                             spine, pictures, contents
+//   4,096      the book's five tables         one after another: strings,
+//                                             spine, pictures, contents, paths
 //   A          slot 0                         a whole number of pages
 //   A + S      slot 1                         the same size
 //   A + 2S     the chapters' segments         each begins on a multiple of 512
@@ -105,7 +105,7 @@ const char* BundleStatusName(BundleStatus status) noexcept;
 inline constexpr std::size_t kBundlePageBytes = 4096;
 inline constexpr std::size_t kBundleSectorBytes = 512;
 // The version of the format that this code reads and writes.
-inline constexpr std::uint16_t kBundleFormat = 9;
+inline constexpr std::uint16_t kBundleFormat = 10;
 // The sizes of a file's record in the spine and pictures tables, of a
 // chapter's record in a slot, and of what a slot holds besides its records.
 inline constexpr std::size_t kBundleFileBytes = 24;
@@ -124,11 +124,20 @@ enum class BundleTable : std::uint8_t {
   kSpine,        // A record of kBundleFileBytes for each document of the spine.
   kPictures,     // The same for each picture.
   kContents,     // The entries of the table of contents.
+  kPaths,        // The path of each document and picture, as a hash (BundlePathsBytes()).
 };
-inline constexpr std::size_t kBundleTables = 4;
+inline constexpr std::size_t kBundleTables = 5;
 // The name of a table, for diagnostics: "strings", "spine", "pictures",
-// "contents".
+// "contents", "paths".
 const char* BundleTableName(BundleTable table) noexcept;
+
+// The size of the hash of a path in the paths table.
+inline constexpr std::size_t kBundlePathBytes = 6;
+// The size of the paths table: a hash for each document of the spine and then
+// for each picture, and a bit for each document.
+constexpr std::size_t BundlePathsBytes(std::size_t documents, std::size_t pictures) noexcept {
+  return ((documents + pictures) * kBundlePathBytes) + ((documents + 7) / 8);
+}
 
 // The strings of the table of strings, in their order.
 enum class BundleString : std::uint8_t {
@@ -293,9 +302,9 @@ class BundleMaker {
   [[nodiscard]] BundleStatus WriteFile(const BundleFile& file) noexcept;
 
   // Ends the tables, and records which book the bundle holds. Returns
-  // kMisused, and does nothing more, unless all four tables were begun and
-  // the spine and pictures tables have a record for each document and
-  // picture that `book` counts.
+  // kMisused, and does nothing more, unless all five tables were begun, the
+  // spine and pictures tables have a record for each document and picture
+  // that `book` counts, and the paths table has the size for them.
   [[nodiscard]] BundleStatus Finish(const BundleBook& book) noexcept;
   // Does the next piece of the remaining work. Returns true if there is
   // more to do, false once it is over: Status() reports how it ended.

@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
@@ -158,6 +159,8 @@ struct BundleFixture {
     }
     status = good() ? maker.BeginTable(BundleTable::kContents) : status;
     status = good() ? maker.Write(contents) : status;
+    status = good() ? maker.BeginTable(BundleTable::kPaths) : status;
+    status = good() ? maker.Write(Pattern(bn::epub::BundlePathsBytes(documents, pictures), 3)) : status;
     status = good() ? maker.Finish(BookOf(documents, pictures)) : status;
     if (good()) {
       while (maker.Step()) {
@@ -208,6 +211,7 @@ TEST(BundleTable, EveryTableHasAName) {
   EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kSpine), "spine");
   EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kPictures), "pictures");
   EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kContents), "contents");
+  EXPECT_STREQ(bn::epub::BundleTableName(BundleTable::kPaths), "paths");
 }
 
 TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
@@ -241,6 +245,9 @@ TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
   EXPECT_EQ(pictures.bytes, 3u * 24u);
   EXPECT_EQ(contents.offset, pictures.offset + pictures.bytes);
   EXPECT_EQ(contents.bytes, 900u);
+  const Bundle::Place paths = fixture.bundle.Table(BundleTable::kPaths);
+  EXPECT_EQ(paths.offset, contents.offset + contents.bytes);
+  EXPECT_EQ(paths.bytes, (8u * 6u) + 1u) << "six bytes for each file, and a bit for each document";
   Bytes got(900);
   ASSERT_EQ(fixture.bundle.ReadTable(BundleTable::kContents, 0, got), BundleStatus::kOk);
   EXPECT_EQ(got, Pattern(900, 2));
@@ -353,17 +360,17 @@ TEST(Bundle, IsLaidOutAsTheFormatDefines) {
   EXPECT_EQ(U32(bytes, 36), 8192u) << "the slots begin on the page after the tables";
   EXPECT_EQ(U32(bytes, 40), 4096u) << "a slot of five records is one page";
   EXPECT_EQ(U32(bytes, 44), 16384u);
-  // The four tables: where, how long, checksum.
-  const std::array<std::uint32_t, 4> lengths = {70, 120, 72, 900};
+  // The five tables: where, how long, checksum.
+  const std::array<std::uint32_t, 5> lengths = {70, 120, 72, 900, 49};
   std::uint32_t at = 4096;
-  for (std::size_t table = 0; table < 4; ++table) {
+  for (std::size_t table = 0; table < 5; ++table) {
     EXPECT_EQ(U32(bytes, 48 + (table * 12)), at) << table;
     EXPECT_EQ(U32(bytes, 52 + (table * 12)), lengths[table]) << table;
     EXPECT_EQ(U32(bytes, 56 + (table * 12)), Crc(bytes, at, at + lengths[table])) << table;
     at += lengths[table];
   }
-  EXPECT_EQ(std::string(bytes.begin() + 96, bytes.begin() + 105), "tests 1.0");
-  EXPECT_TRUE(std::all_of(bytes.begin() + 105, bytes.begin() + 4092, [](std::uint8_t byte) { return byte == 0; }));
+  EXPECT_EQ(std::string(bytes.begin() + 108, bytes.begin() + 117), "tests 1.0");
+  EXPECT_TRUE(std::all_of(bytes.begin() + 117, bytes.begin() + 4092, [](std::uint8_t byte) { return byte == 0; }));
   EXPECT_EQ(U32(bytes, 4092), Crc(bytes, 0, 4092));
   EXPECT_TRUE(std::all_of(bytes.begin() + at, bytes.begin() + 8192, [](std::uint8_t byte) { return byte == 0; }))
       << "nothing between the tables and the slots";
@@ -460,18 +467,18 @@ TEST(Bundle, ChecksATableAgainstItsChecksum) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(400, 300, Pattern(70, 1), Pattern(9'000, 2)), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-  for (const BundleTable table :
-       {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
+  for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
+                                  BundleTable::kContents, BundleTable::kPaths}) {
     EXPECT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << int{std::to_underlying(table)};
   }
   // One bit of each table changed in turn, and only that table is found
   // damaged. The bundle stays open: its header and slots are unchanged.
-  for (std::size_t spoiled = 0; spoiled < 4; ++spoiled) {
+  for (std::size_t spoiled = 0; spoiled < 5; ++spoiled) {
     const Bundle::Place place = fixture.bundle.Table(static_cast<BundleTable>(spoiled));
     Bytes& bytes = fixture.storage.entries.at(kPath).data;
     bytes[place.offset + place.bytes - 1] ^= 0x10U;
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << "opening does not read the tables";
-    for (std::size_t table = 0; table < 4; ++table) {
+    for (std::size_t table = 0; table < 5; ++table) {
       EXPECT_EQ(fixture.bundle.Check(static_cast<BundleTable>(table)),
                 table == spoiled ? BundleStatus::kDamaged : BundleStatus::kOk)
           << spoiled << " " << table;
@@ -1039,13 +1046,14 @@ TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
     std::uint32_t add;
     const char* what;
   };
-  for (const Change& change :
-       {Change{48, 1, "the first table does not follow the header page"},
-        Change{52, 1, "a table is longer, so the next does not follow it"},
-        Change{28, 1, "more documents than the spine's table has records"},
-        Change{30, 1, "more pictures than their table has records"}, Change{36, 4096, "the slots a page further on"},
-        Change{40, 4096, "slots a page longer than their records want"},
-        Change{44, 512, "segments that do not begin after the slots"}}) {
+  for (const Change& change : {Change{48, 1, "the first table does not follow the header page"},
+                               Change{52, 1, "a table is longer, so the next does not follow it"},
+                               Change{28, 1, "more documents than the spine's table has records"},
+                               Change{30, 1, "more pictures than their table has records"},
+                               Change{100, 1, "a table of paths a byte longer than the book's"},
+                               Change{36, 4096, "the slots a page further on"},
+                               Change{40, 4096, "slots a page longer than their records want"},
+                               Change{44, 512, "segments that do not begin after the slots"}}) {
     BundleFixture fixture;
     ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);
     Bytes& bytes = fixture.storage.entries.at(kPath).data;
@@ -1133,6 +1141,7 @@ TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
   }
   ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
   ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+  ASSERT_EQ(bn::test::WriteBlankPaths(maker, 2014), BundleStatus::kOk);
   ASSERT_EQ(maker.Finish(BookOf(2014, 0)), BundleStatus::kOk);
   FakeStorage& storage = fixture.storage;
   const auto stepped = [&storage](const auto& step, const char* what) {
@@ -1344,6 +1353,10 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   ASSERT_EQ(maker.WriteFile(FileNumber(0, 4)), BundleStatus::kOk);
   EXPECT_EQ(maker.Finish(BookOf(2, 1)), BundleStatus::kMisused) << "the contents table is not begun";
   ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+  EXPECT_EQ(maker.Finish(BookOf(1, 1)), BundleStatus::kMisused) << "the paths table is not begun";
+  ASSERT_EQ(maker.BeginTable(BundleTable::kPaths), BundleStatus::kOk);
+  ASSERT_EQ(maker.Write(Pattern(12, 1)), BundleStatus::kOk);
+  EXPECT_EQ(maker.Finish(BookOf(1, 1)), BundleStatus::kMisused) << "the hashes, without the byte of bits";
   EXPECT_EQ(maker.Finish(BookOf(2, 1)), BundleStatus::kMisused) << "one document's record where the book has two";
   EXPECT_EQ(maker.Finish(BookOf(1, 2)), BundleStatus::kMisused) << "and one picture's where it has two";
   EXPECT_FALSE(maker.Step());
@@ -1371,6 +1384,7 @@ TEST(BundleMaker, LeavesNoBundleUntilItWritesTheHeaderPage) {
     }
     ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+    ASSERT_EQ(bn::test::WriteBlankPaths(maker, 100), BundleStatus::kOk);
     ASSERT_EQ(maker.Finish(BookOf(100, 0)), BundleStatus::kOk);
     bool more = true;
     for (int step = 0; step < steps && more; ++step) {
@@ -1528,8 +1542,8 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
             }
           }
           ASSERT_EQ(fixture.bundle.DataEnd() % 512, 0u) << what;
-          for (const BundleTable table :
-               {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
+          for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
+                                          BundleTable::kContents, BundleTable::kPaths}) {
             ASSERT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << what;
           }
 

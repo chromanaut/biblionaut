@@ -892,7 +892,7 @@ TEST(BookViewer, ShowsTheSkippedPageWhenAPressTheOtherWayCancelsTheImportOfTheCh
 // (`drawn`) and the panel is writing it.
 template <typename Drawn>
 void PressDownAndWaitUntilANoteIsWritten(Fixture& fixture, Drawn drawn) {
-  fixture.clock.step = 100'000;
+  fixture.clock.step = 300'000;
   fixture.Press(Button::kDown);
   std::size_t written = SIZE_MAX;
   for (int turn = 0; turn < 100'000 && fixture.display.Count(Op::kWrite) <= written; ++turn) {

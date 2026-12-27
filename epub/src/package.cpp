@@ -624,34 +624,37 @@ Package::Picture Package::PictureOf(std::string_view path) const noexcept {
   return picture;
 }
 
-bool Package::CopyPathHashes(std::span<std::uint8_t> documents, std::span<std::uint8_t> pictures) const noexcept {
-  if (Reading() || spineCount_ == 0 || documents.size() != spineCount_ * kPathHashBytes ||
-      pictures.size() != std::size_t{pictureCount_} * kPathHashBytes) {
+bool Package::CopyPathHashes(std::size_t first, std::span<std::uint8_t> out) const noexcept {
+  const std::size_t all = std::size_t{spineCount_} + pictureCount_;
+  const std::size_t count = out.size() / kPathHashBytes;
+  if (Reading() || spineCount_ == 0 || out.size() % kPathHashBytes != 0 || first > all || count > all - first) {
     return false;
   }
-  const auto store = [](const Item& item, std::span<std::uint8_t> out, std::size_t index) {
-    const std::span<std::uint8_t> at = out.subspan(index * kPathHashBytes, kPathHashBytes);
-    core::StoreLe32(at.first<4>(), item.pathLow);
-    core::StoreLe16(at.last<2>(), item.pathHigh);
+  const auto store = [&](const Item& item, std::size_t number) {
+    if (number >= first && number - first < count) {
+      const std::span<std::uint8_t> at = out.subspan((number - first) * kPathHashBytes, kPathHashBytes);
+      core::StoreLe32(at.first<4>(), item.pathLow);
+      core::StoreLe16(at.last<2>(), item.pathHigh);
+    }
   };
   // The first document's hash for every document, and then each file's own for
   // the first document that is that file.
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     if (ItemAt(index).spineIndex == 0) {
-      for (std::size_t document = 0; document < spineCount_; ++document) {
-        store(ItemAt(index), documents, document);
+      for (std::size_t document = first; document < std::min<std::size_t>(spineCount_, first + count); ++document) {
+        store(ItemAt(index), document);
       }
       break;
     }
   }
-  std::size_t picture = 0;
+  std::size_t picture = spineCount_;
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     const Item& item = ItemAt(index);
     if (item.spineIndex != kNoSpineIndex) {
-      store(item, documents, item.spineIndex);
+      store(item, item.spineIndex);
     }
     if (IsPicture(item.type)) {
-      store(item, pictures, picture);
+      store(item, picture);
       ++picture;
     }
   }

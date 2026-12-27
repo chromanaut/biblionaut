@@ -61,6 +61,7 @@
 #include <string_view>
 #include <vector>
 
+#include "book_paths.h"
 #include "epub/import_sources.h"
 #include "epub/package.h"
 #include "epub/xml.h"
@@ -285,17 +286,15 @@ Answer AnswerOf(const bn::epub::BookPaths& paths, std::string_view path) {
   return answer;
 }
 
-// Copies the paths of the book that the package read into memory of exactly
-// their size, has the package forget the book's files, checks that each path
-// has the chapter and the picture that the package gave it. A package that has
-// read no book has no paths. Returns what the package said of each path.
+// Copies the table of the paths of the book that the package read, has the
+// package forget the book's files, and checks that each path has the chapter
+// and the picture that the package gave it. A package that has read no book has
+// no paths. Returns what the package said of each path.
 std::vector<Answer> CheckPaths(Reading& reading) {
   Package& package = reading.package;
   bn::epub::BookPaths paths;
   if (package.Status() != PackageStatus::kOk) {
-    std::array<std::uint8_t, 64> some{};
-    BN_FUZZ_CHECK(bn::epub::BookPaths::BytesFor(package) == 0 && !paths.Take(package, some),
-                  "a package that read no book has paths");
+    BN_FUZZ_CHECK(bn::test::PathsOf(package).empty(), "a package that read no book has paths");
     return {};
   }
   // The name of each entry of the ZIP file, which is the path of every file
@@ -320,10 +319,13 @@ std::vector<Answer> CheckPaths(Reading& reading) {
   }
   const std::string title(package.Title());
   const bool cover = package.Cover() != nullptr;
-  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(package), 0xEE);
-  BN_FUZZ_CHECK(!memory.empty() && memory.size() <= package.MemoryUsed(), "a book's paths need more than its package");
-  BN_FUZZ_CHECK(!paths.Take(package, std::span(memory).first(memory.size() - 1)), "paths fit in too little memory");
-  BN_FUZZ_CHECK(paths.Take(package, memory), "a book's paths would not go into memory of their size");
+  const std::vector<std::uint8_t> table = bn::test::PathsOf(package);
+  const std::size_t documents = package.Spine().size();
+  const std::size_t pictures = package.Pictures();
+  BN_FUZZ_CHECK(table.size() == bn::epub::BundlePathsBytes(documents, pictures) && table.size() <= package.MemoryUsed(),
+                "a book's table of paths has another size than its files need");
+  BN_FUZZ_CHECK(bn::test::PathsOf(package, 6 + (asked.size() % 7)) == table, "a table copied in parts is another");
+  BN_FUZZ_CHECK(paths.Use(documents, pictures, table), "a book's table of paths was refused");
   package.ForgetFiles();
   std::fill(reading.packageMemory.begin(), reading.packageMemory.end(), std::uint8_t{0x55});
   std::fill(reading.lentMemory.begin(), reading.lentMemory.end(), std::uint8_t{0x55});

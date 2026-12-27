@@ -11,6 +11,7 @@
 #include "core/endian.h"
 #include "core/text.h"
 #include "epub/book_path.h"
+#include "epub/import_sources.h"
 
 namespace bn::epub {
 
@@ -148,6 +149,9 @@ bool BookBundler::Step() noexcept {
       break;
     case Stage::kContents:
       ReadContents();
+      break;
+    case Stage::kPaths:
+      WritePaths();
       break;
     case Stage::kFinish:
       if (!maker_.Step()) {
@@ -383,6 +387,20 @@ void BookBundler::ReadContents() noexcept {
     book_.amiss |= kBundleContentsNotWhole;
   }
   book_.contents = static_cast<std::uint16_t>(contents_);
+  if (Wrote(maker_.BeginTable(BundleTable::kPaths))) {
+    pathsWritten_ = 0;
+    stage_ = Stage::kPaths;
+  }
+}
+
+void BookBundler::WritePaths() noexcept {
+  // The page of the files' records holds a part of the table at a time.
+  const std::size_t part = BookPaths::CopyTable(*package_, pathsWritten_, records_);
+  if (part != 0) {
+    pathsWritten_ += part;
+    Wrote(maker_.Write(records_.first(part)));
+    return;
+  }
   if (Wrote(maker_.Finish(book_))) {
     stage_ = Stage::kFinish;
   }

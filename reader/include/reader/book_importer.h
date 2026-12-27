@@ -39,7 +39,7 @@ namespace bn::reader {
 // reports that there is no more to do. In the order the caller does them:
 //
 //   OpenBook()      opens the EPUB and reads its package
-//   OpenBookOf()    the same, if it is the EPUB a bundle was built from
+//   OpenBookOf()    opens the EPUB that a bundle was built from
 //   BeginBundle()   builds its bundle, and closes the file once it is built
 //   BeginAdding()   opens a bundle of the book for adding chapters
 //   BeginAddingTo() adds chapters to a bundle that the caller has open
@@ -53,8 +53,11 @@ namespace bn::reader {
 // opens an EPUB only if a bundle records that it was built from that EPUB:
 // the EPUB must have the length the bundle records, and its ZIP directory
 // the checksum the bundle records (epub::ZipDirectorySum). The importer
-// computes that checksum first, a step at a time, unless the caller has
-// computed it already (Check::kLengthOnly).
+// computes that checksum a step at a time, unless the caller has computed it
+// already (Check::kLengthOnly). It does not read the EPUB's package, which
+// took up to a third of a second on an X4: the bundle records what a chapter
+// needs of it, the book's language and which chapter and which picture each
+// path is (epub::BookPaths), and the importer reads those from there.
 //
 // A step is one call into one of the readers: a step of the package reader,
 // of the bundle builder, of opening the bundle, of the chapter importer or
@@ -88,11 +91,10 @@ namespace bn::reader {
 // book, and building the bundle reads the package there. For the same reason
 // the importer lends the package reader the chapter importer's working memory,
 // so that a device without PSRAM opens a book of twice as many files. Before
-// the first chapter uses either, the importer copies the little of the
-// package that chapters need, which chapter and which picture each path is,
-// into a piece of exactly that size (epub::BookPaths), and the package
-// forgets the book's files. The importer does all its reading and writing of
-// the card through the storage that the caller passes.
+// the first chapter uses either, the package forgets the book's files. The
+// importer reads the bundle's table of the book's paths into a piece of
+// exactly its size. The importer does all its reading and writing of the card
+// through the storage that the caller passes.
 //
 // One task uses it. With the smaller budget the importer occupies about
 // 40 KB and needs another 109 KB for its inflater, XML parser, package,
@@ -105,10 +107,11 @@ class BookImporter {
   enum class State : std::uint8_t {
     kNothing,         // No book is open.
     kSumming,         // Opening a book: computing its ZIP directory's checksum,
-    kReadingPackage,  // then reading its package.
+    kReadingPackage,  // or reading its package.
     kBookOpen,        // A book is open, and no bundle.
     kMakingBundle,    // Building its bundle.
-    kOpeningToAdd,    // Opening a bundle for adding chapters.
+    kOpeningToAdd,    // Opening a bundle for adding chapters,
+    kReadingPaths,    // then reading its table of the book's paths.
     kAdding,          // The bundle is open for adding chapters.
     kImporting,       // Importing a chapter,
     kCommitting,      // or committing it.
@@ -168,20 +171,21 @@ class BookImporter {
   // started (core::Storage::Start()) and found it to be the one the bundle
   // records.
   enum class Check : std::uint8_t { kDirectory, kLengthOnly };
-  // Opens the EPUB at `path` as OpenBook() does, and keeps `path` in the same
-  // way, if it is the EPUB that
+  // Opens the EPUB at `path` for adding chapters to a bundle, without reading
+  // its package, and keeps `path` as OpenBook() does, if it is the EPUB that
   // `book` records a bundle was built from. It fails with kNotTheBook if the
   // EPUB's length differs, or, once it has computed the checksum of the
-  // EPUB's directory, if that checksum differs. False if it failed at once.
+  // EPUB's directory, if that checksum differs. With kLengthOnly the book is
+  // open at once, with no step. False if it failed at once.
   [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book,
                                 Check check = Check::kDirectory) noexcept;
   // Begins building, at `path`, the bundle of the open book, and rebuilds
   // whatever is there from nothing. The bundle records that the EPUB was
   // last written at `epubModified`, and that `madeBy` built it, as much of
-  // `madeBy` as a bundle has room for. False if it failed at once. Once a
-  // bundle of the open book has been opened for adding chapters, the importer
-  // no longer has the package that a bundle is built from, and this is out of
-  // turn until the caller opens the book again.
+  // `madeBy` as a bundle has room for. False if it failed at once. The
+  // importer has the package that a bundle is built from only after
+  // OpenBook(), and until a bundle of the book has been opened for adding
+  // chapters. Without it, this is out of turn.
   [[nodiscard]] bool BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept;
   // Begins opening the bundle at `path`, which belongs to the open book,
   // for adding chapters. The importer keeps `path` as a view, as OpenBook()
@@ -189,8 +193,8 @@ class BookImporter {
   [[nodiscard]] bool BeginAdding(std::string_view path) noexcept;
   // Adds chapters to `bundle`, which belongs to the open book and which the
   // caller has open through `file`, open for update, in place of opening the
-  // bundle itself: the bundle is then open for adding chapters at once, with
-  // no step. The importer reads and writes the bundle through the caller's
+  // bundle itself: what is left to do is to read the bundle's table of the
+  // book's paths. The importer reads and writes the bundle through the caller's
   // objects until CloseBundle() or Close(), and closes neither of them. After
   // a read that the card failed, it opens `file` again at `path`, which it
   // keeps as a view until then; if that fails, `file` stays closed. Once a
@@ -229,14 +233,14 @@ class BookImporter {
   // not tell a full card from any other failed write, and the caller can tell
   // the reader what to do about a full one.
   bool CardFull() const noexcept { return cardFull_; }
-  // Whether the package, paths or workspace picture-size reader ran out
+  // Whether the package, the paths or the workspace's picture-size reader ran out
   // of memory. Trying again with the same memory fails the same way,
   // and the caller can tell the reader that the book is too large for the
   // device.
   bool OutOfMemory() const noexcept { return outOfMemory_; }
 
-  // For the open book: its package, once read, which forgets the book's files
-  // once a bundle is open for adding chapters; what the bundle builder
+  // For the open book: its package, once OpenBook() has read it, which forgets
+  // the book's files once a bundle is open for adding chapters; what the bundle builder
   // built, once it has built it; and the open bundle, for adding chapters
   // or reading, which is the caller's after BeginAddingTo().
   const epub::Package& Package() const noexcept { return package_; }
@@ -298,16 +302,21 @@ class BookImporter {
   // Closes whatever was open, then opens the EPUB at `path` twice and reads
   // its ZIP directory. False if it failed.
   bool OpenFiles(std::string_view path) noexcept;
-  // Begins reading the package of the open EPUB.
-  bool BeginPackage() noexcept;
+  // The open EPUB is the one asked for, and nothing more of it is read yet.
+  void HaveBook() noexcept;
   // One step of each piece of work.
   bool SumDirectory() noexcept;
   bool ReadPackage() noexcept;
-  // Copies the book's paths out of the package, unless it has already, and
-  // has the package forget the book's files, so that the table of rules can
-  // use the memory the two share. Fails, and returns false, if there is not
-  // the memory.
-  bool KeepPaths() noexcept;
+  // Fail() with kNotAddedTo, unless the card failed a read of the bundle: then
+  // that is what failed.
+  void FailToAdd(epub::BundleStatus status) noexcept;
+  // Once the bundle in use is open: has the package forget the book's files,
+  // so that the table of rules and the chapter importer can use its memory,
+  // reads the book's language, and begins reading the book's paths, unless it
+  // has them already. False if that is all, or if it failed.
+  bool BeginPaths() noexcept;
+  bool ReadPaths() noexcept;
+  void ForgetPaths() noexcept;
   bool MakeBundle() noexcept;
   bool OpenBundle() noexcept;
   // Once the bundle in use is open for adding chapters, and the book's paths
@@ -379,6 +388,14 @@ class BookImporter {
   std::span<std::uint8_t> rulesMemory_;
   WorkspaceRegion* pathSpace_;
   WorkspacePtr<std::uint64_t[]> pathWords_;
+  // The bundle's table of the book's paths, in `pathWords_`, how many of its
+  // bytes have been read, and their checksum.
+  std::span<std::uint8_t> pathTable_;
+  std::size_t pathsRead_ = 0;
+  std::uint32_t pathsSum_ = 0;
+  // The book's language, as its bundle records it.
+  std::array<std::uint8_t, epub::kSegmentMostLanguage> languageRoom_{};
+  std::string_view language_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
   WorkspacePtr<Piece<epub::ChapterImporter::kWorkBytes>> work_;

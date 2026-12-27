@@ -39,34 +39,40 @@ std::size_t FirstOf(std::span<const std::uint8_t> hashes, std::string_view path)
 
 }  // namespace
 
-std::size_t BookPaths::BytesFor(const Package& package) noexcept {
-  const std::size_t chapters = package.Spine().size();
-  return chapters == 0 ? 0 : BytesFor(chapters, package.Pictures());
+std::size_t BookPaths::CopyTable(const Package& package, std::size_t at, std::span<std::uint8_t> out) noexcept {
+  const std::span<const SpineItem> spine = package.Spine();
+  const std::size_t hashes = (spine.size() + package.Pictures()) * kHashBytes;
+  std::size_t written = 0;
+  if (at < hashes) {
+    written = std::min(hashes - at, (out.size() / kHashBytes) * kHashBytes);
+    if (!package.CopyPathHashes(at / kHashBytes, out.first(written))) {
+      return 0;
+    }
+    at += written;
+  }
+  if (at < hashes) {
+    return written;
+  }
+  for (std::size_t chapter = (at - hashes) * 8; chapter < spine.size() && written < out.size(); chapter += 8) {
+    unsigned aside = 0;
+    const std::span<const SpineItem> eight = spine.subspan(chapter, std::min<std::size_t>(spine.size() - chapter, 8));
+    for (std::size_t bit = 0; bit < eight.size(); ++bit) {
+      aside |= eight[bit].linear ? 0U : 1U << bit;
+    }
+    out[written] = static_cast<std::uint8_t>(aside);
+    ++written;
+  }
+  return written;
 }
 
-bool BookPaths::Take(const Package& package, std::span<std::uint8_t> memory) noexcept {
+bool BookPaths::Use(std::size_t chapters, std::size_t pictures, std::span<const std::uint8_t> table) noexcept {
   Clear();
-  const std::size_t bytes = BytesFor(package);
-  if (bytes == 0 || memory.size() < bytes) {
+  if (table.size() != BundlePathsBytes(chapters, pictures)) {
     return false;
   }
-  const std::span<const SpineItem> spine = package.Spine();
-  const std::span<std::uint8_t> chapters = memory.first(spine.size() * kHashBytes);
-  const std::span<std::uint8_t> pictures =
-      memory.subspan(chapters.size(), std::size_t{package.Pictures()} * kHashBytes);
-  const std::span<std::uint8_t> aside = memory.subspan(chapters.size() + pictures.size(), (spine.size() + 7) / 8);
-  if (!package.CopyPathHashes(chapters, pictures)) {
-    return false;
-  }
-  std::fill(aside.begin(), aside.end(), std::uint8_t{0});
-  for (std::size_t chapter = 0; chapter < spine.size(); ++chapter) {
-    if (!spine[chapter].linear) {
-      aside[chapter / 8] = static_cast<std::uint8_t>(aside[chapter / 8] | (1U << (chapter % 8)));
-    }
-  }
-  chapters_ = chapters;
-  pictures_ = pictures;
-  aside_ = aside;
+  chapters_ = table.first(chapters * kHashBytes);
+  pictures_ = table.subspan(chapters_.size(), pictures * kHashBytes);
+  aside_ = table.subspan(chapters_.size() + pictures_.size());
   return true;
 }
 

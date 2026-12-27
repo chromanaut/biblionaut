@@ -122,7 +122,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     info = said([bundle_tool, "info", made])
     expect("made by: import check" in info,
            f"{book}: the import check's bundle does not record that the import check made it")
-    expect(info[-1] == "tables: ok ok ok ok",
+    expect(info[-1] == "tables: ok ok ok ok ok",
            f"{book}: bn-bundle info reports the tables of the import check's bundle as "
            f"{info[-1]!r}")
 

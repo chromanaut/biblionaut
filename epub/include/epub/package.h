@@ -260,16 +260,17 @@ class Package final : private XmlHandler {
   // What CopyPathHashes() writes for a path: its PathHash(), low byte first.
   static constexpr std::size_t kPathHashBytes = 6;
   // Copies the hash of the path of each document of the spine, in its order,
-  // and of each of the manifest's pictures, in the manifest's order, so that
-  // a caller can look a path up once Package has forgotten them
-  // (BookPaths, epub/import_sources.h). The first match from the front is the
-  // document that SpineIndexOf() returns and the picture that PictureOf()
-  // returns. Where the spine lists a file again, the later document has the
-  // hash of the spine's first one, which no search from the front stops at.
-  // `documents` and `pictures` are kPathHashBytes for each document and each
-  // picture, exactly. Returns false, and writes nothing, for other sizes, or
-  // if no book has been read.
-  [[nodiscard]] bool CopyPathHashes(std::span<std::uint8_t> documents, std::span<std::uint8_t> pictures) const noexcept;
+  // and then of each of the manifest's pictures, in the manifest's order, so
+  // that a caller can look a path up without the package (BookPaths,
+  // epub/import_sources.h). The first match from the front is the document
+  // that SpineIndexOf() returns and the picture that PictureOf() returns.
+  // Where the spine lists a file again, the later document has the hash of the
+  // spine's first one, which no search from the front stops at.
+  // Writes the hashes of as many documents and pictures as `out` holds,
+  // beginning with number `first` of them all. `out` is a whole number of
+  // hashes. Returns false, and writes nothing, if it is not, if there are
+  // fewer hashes from `first` on, or if no book has been read.
+  [[nodiscard]] bool CopyPathHashes(std::size_t first, std::span<std::uint8_t> out) const noexcept;
 
   // The cover picture; the EPUB 3 table of contents, which is a document of
   // its own (the "nav"); and the EPUB 2 table of contents (the "NCX"). Each

@@ -54,7 +54,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 Each hardware port selects a description from `hw/device_traits.h`.
 The desktop profiles reuse the same panel kind, button layout, power controls and refresh settings.
 The reader gets the settings it uses through its services and the interfaces in `core`.
-It gets a light or a motor only when the hardware port provides one.
+It gets a light, a motor or a clock only when the hardware port provides one.
 The [responsiveness workload](x4-responsiveness.md) gets a profile name for its report and the experiments the port supports.
 
 On boards that keep their I2C bus, `I2cBoard` (`hw/esp32/i2c_board.h`) caches the result of the first probe, including failure.

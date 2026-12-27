@@ -501,6 +501,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
   // Whether a direct book switch can use the menu refresh policy.
   void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
+  // Whether a turn from a page of one chapter to a page of another is shown as
+  // a page turned within a chapter is, with a fast refresh as a rule.
+  void UseFastChapters(bool allow) noexcept { fastChapters_ = allow; }
   // Whether to label the physical buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
   void SetPowerControls(core::PowerControls controls) noexcept {
@@ -776,17 +779,20 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void RememberShown() noexcept;
   // The work that the viewer does ahead of a press, for the page shown, in the
   // order in which it does it: laying out the page after, drawing it, counting
-  // the chapter's pages, and laying out the page before. Each kind waits
-  // until the kinds before it are done or not wanted, and importing a chapter
-  // ahead waits until all of them are (ImportAheadWanted()). NextPageWork()
-  // returns the kind that is next, with the page before's goal in `before`
-  // for kLayOutBefore, and is the only place that puts them in that order.
+  // the chapter's pages, laying out the first page of the next chapter, which
+  // it then draws as the page after, and laying out the page before. Each kind
+  // waits until the kinds before it are done or not wanted, and importing a
+  // chapter ahead waits until all of them are (ImportAheadWanted()).
+  // NextPageWork() returns the kind that is next, with the page before's goal
+  // in `before` for kLayOutBefore, and is the only place that puts them in that
+  // order.
   enum class RestWork : std::uint8_t {
     kNone,
     kLayOutAfter,
     kDrawAfter,
     kSaveCount,
     kCount,
+    kFindNextChapter,
     kLayOutBefore,
     kImport,
     kTour
@@ -811,7 +817,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // puts first.
   bool BeforeWanted(Goal& goal) const noexcept;
   bool CountWanted() const noexcept;
-  bool LoadCountStep() noexcept;
+  // Whether the finder should look ahead for the first page of the next
+  // chapter, once the work before it in NextPageWork() is done.
+  bool NextChapterWanted() const noexcept;
+  // Loads the saved count of `chapter`, which holds `page`, unless the viewer
+  // has the chapter's count. False once there is nothing to load.
+  bool LoadCountStep(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   // The goal of the counted page for a goal that no page shown before gives,
   // or the same goal (PagePreparation::CountedGoal()).
   Goal CountedGoal(const Leg& leg) const noexcept;
@@ -897,16 +908,16 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // Continues opening the chapter shown again after an import ahead for which
   // the viewer freed the finder's memory.
   void ReseatStep(std::uint64_t until) noexcept;
-  void BeginDrawing(layout::ChapterPlace first) noexcept;
-  // Begins finding the titles around the page that begins at `first` in the
-  // chapter of the page found, unless the titles found, or being found, serve
+  void BeginDrawing(std::size_t chapter, layout::ChapterPlace first) noexcept;
+  // Begins finding the titles around the page that begins at `first` in
+  // `chapter`, which is open, unless the titles found, or being found, serve
   // that page.
-  void BeginTitles(layout::ChapterPlace first) noexcept;
+  void BeginTitles(std::size_t chapter, layout::ChapterPlace first) noexcept;
   // Find the titles and book position, then draw the text and place the
   // header and footer, which a page that is not whole does not get.
-  PagePreparation::Drawing DrawStep(const layout::ChapterPage& page) noexcept;
+  PagePreparation::Drawing DrawStep(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   // Places the lines above and below the page.
-  void PlacePageLines(const layout::ChapterPage& page) noexcept;
+  void PlacePageLines(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   // The viewer has made the page's pictures, or abandoned them: logs what
   // happened to each.
   void SayPictures() noexcept;
@@ -1074,10 +1085,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // one page without picture boxes and recognize the end of a whole chapter.
   KeptPage keptAhead_ = KeptPage::kNone;
   layout::ChapterPage keptPage_;
+  std::size_t keptChapter_ = 0;  // The chapter that it is in.
   std::optional<layout::ChapterPlace> aheadEnd_;
   // Do not attempt to remake a bundle twice on the same open.
   bool madeBook_ = false;
   bool fastBookSelection_ = false;
+  bool fastChapters_ = false;
   bool fastSelectionPending_ = false;
 };
 

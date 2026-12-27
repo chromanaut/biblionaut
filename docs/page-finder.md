@@ -4,7 +4,7 @@
 It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
 The viewer passes it a goal: a chapter, and how to enter the chapter.
 The finder reports what the search found: either the page, with a copy of its lines, from which the [drawer](page-drawer.md) draws the page for the viewer, or that there is no page.
-While the viewer shows a page, the finder also lays out the page after it, and then the page before it, ahead of time.
+While the viewer shows a page, the finder also lays out the page after it, in that chapter or the next, and then the page before it, ahead of time.
 
 ## What it does
 
@@ -65,13 +65,27 @@ If more than eight faces are held when it begins that page, it releases them fir
 The pager returns a page's lines in its own records, and the page found is a copy of them, so that the finder can lay out the next page while the viewer draws and shows the current one.
 Once the next page is laid out (`AheadSet()`), the finder can copy its lines into the page found before the viewer requests it (`CopyAhead()`), so that the viewer can draw it ahead once the current page no longer needs its own lines.
 The page stays laid out ahead after the copy: the viewer can still use it, and the finder discards it in the same cases as a page that it has not copied (below).
-The finder lays out ahead only within the current page's chapter: it does not lay out the first page of the next chapter ahead.
+At the end of the current page's chapter, the page after is in the next chapter, and the finder looks for it in another way (below).
 When the viewer requests the page that was laid out ahead, the finder returns that page, whether it is finished or still being laid out (`TakeAhead()`), and the viewer's log line for that page reports how long laying it out took before the viewer requested it.
 A search for any other page discards the page laid out ahead, and so does any change to how pages are laid out (`Forget()`).
 Discarding it also abandons the pager's work on it if the page is still being laid out.
 A search for a page also abandons the pager's work on any page that was left partly laid out, such as a page that was being found when a press in the other direction abandoned it.
 The finder must do this because the pager rejects a new page while another is under way, and would then reject every page after it.
 The viewer decides when the finder lays out ahead, and for how long in each turn ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
+
+## Finding the first page of the next chapter ahead
+
+Where the current page ends its chapter, `AheadStep()` only finds that out, and `CanFindNext()` then returns true.
+`NextChapterStep()` does ahead, one turn at a time, the same search that a press for the page after would begin at the next chapter: it finds the next chapter that has something to show, opens it and lays out its first page.
+The page's lines are then in the page found, as `CopyAhead()` leaves them, and `AheadChapter()` names its chapter.
+`TakeAhead()` returns that page when the viewer requests the page after, or continues the search where it stopped.
+The finder looks no further ahead where the page after is a note, where there is no further chapter, or where the card failed a read; the press then searches again.
+Where the next chapter has not been imported yet, the finder waits until the viewer has imported chapters and calls `Book()` again.
+
+The finder has one segment reader, so it closes the current page's chapter as this search begins.
+From then on it cannot lay out the page before ahead or count the pages of that chapter, and `HasOpen()` returns false for it.
+So the viewer counts the chapter's pages first, and a press for the page before opens the chapter again.
+A second segment reader would avoid that, for another 4 KB of memory.
 
 ## Laying out the previous page ahead
 
@@ -137,6 +151,9 @@ They check that:
 - it finds a refused chapter as its note from either side, and finds the note after a chapter that was cut short both down from the chapter's last line and at its end;
 - it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
 - a page laid out ahead, one turn at a time, is returned as the requested page, and is the same, line for line, as the page laid out on request;
+- it finds the first page of the next chapter ahead, and returns it as the requested page at whatever step of the search the viewer requests it;
+- any other page that the viewer requests after that search is the page that the finder finds without it;
+- it looks for that page once the next chapter is imported, and never where the page after is a note;
 - it discards what it laid out ahead when how pages are laid out changes;
 - where more faces are held than it keeps, it releases none for a page ahead while the viewer has drawn the page after, and releases them once the viewer has discarded the drawing;
 - it finds the page where a book was left in its chapter;

@@ -93,6 +93,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   }
   viewer->PageLines(lines);
   viewer->UseFastBookSelection(device.fastBookSelection);
+  viewer->UseFastChapters(device.fastChapters);
   if (device.halfAtStart) {
     shell->StartWithHalfRefresh();
   }

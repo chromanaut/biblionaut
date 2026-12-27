@@ -71,6 +71,9 @@ struct Services {
   std::size_t heapPsramBytes = 0;
   // Allow the usual fast menu refresh when switching books from the library.
   bool fastBookSelection = false;
+  // Show the first page of another chapter as a page turned
+  // (BookViewer::UseFastChapters()).
+  bool fastChapters = false;
   // Whether a half refresh shows the first page of a book or of the library, in
   // place of a full one.
   bool halfAtStart = false;

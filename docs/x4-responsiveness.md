@@ -51,7 +51,9 @@ python tools/x4-responsiveness.py run COM9 --device metalio4 --case burst advanc
 
 Repeat with `-DBN_REFRESH_TRIAL=both`, a fresh output directory and the same card, fonts and delay.
 The `turns` and `books` settings isolate the two effects.
-With an empty setting, only the X4 enables them by default.
+With an empty setting, only the X4 enables them by default, and it alone also shows a page turned into another chapter with a fast refresh.
+The report calls that policy `default`.
+To measure what the fast refresh saves at a chapter, compare the `boundary` case of an X4 firmware built with an empty setting with one built with `both`.
 Clear the cached trial with `-DBN_REFRESH_TRIAL=` when returning to regular firmware.
 Compare the reported refresh sequences, pictures, power-offs and final action times.
 Inspect residual images after returning from the library and check idle power on each physical panel before changing a default.

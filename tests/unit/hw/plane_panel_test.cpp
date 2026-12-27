@@ -412,6 +412,22 @@ TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
   }
 }
 
+TEST(RefreshPolicy, OnlyTheX4ShowsAnotherChapterWithAFastRefreshAndNoTrialDoes) {
+  EXPECT_TRUE(RefreshFor(kX4Traits).fastChapters);
+  // The trials compare the queued wait and the fast book selection alone:
+  // "both" is the X4's own policy with a half refresh for another chapter.
+  for (const auto* trial : {"baseline", "turns", "books", "both"}) {
+    EXPECT_FALSE(RefreshFor(kX4Traits, trial).fastChapters) << trial;
+  }
+  for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits, kT5Traits, kPaperS3Traits,
+                             kMetalio4PlusTraits, kUnknownTraits}) {
+    for (const auto* trial : {"", "baseline", "turns", "books", "both"}) {
+      EXPECT_FALSE(RefreshFor(device, trial).fastChapters)
+          << (device.trials.profile != nullptr ? device.trials.profile : "no profile") << " " << trial;
+    }
+  }
+}
+
 TEST(RefreshPolicy, OnlyTheX4StartsWithAHalfRefreshWhateverTheTrial) {
   for (const auto* trial : {"", "baseline", "turns", "books", "both"}) {
     EXPECT_TRUE(RefreshFor(kX4Traits, trial).halfAtStart) << trial;

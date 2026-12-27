@@ -347,11 +347,11 @@ layout::ChapterPlace PagePreparation::LineToKeep(std::size_t chapter, const layo
 }
 
 layout::ChapterPlace PagePreparation::CountTo(std::size_t chapter, layout::ChapterPlace next) const noexcept {
-  return finder_.AheadSet(chapter, next) ? finder_.AheadPage().next : next;
+  return AheadInChapter(chapter, next) ? finder_.AheadPage().next : next;
 }
 
 bool PagePreparation::AheadHasNumber(std::size_t chapter, layout::ChapterPlace next) const noexcept {
-  return drawnAhead_ != DrawnAhead::kNone && finder_.AheadSet(chapter, next) &&
+  return drawnAhead_ != DrawnAhead::kNone && AheadInChapter(chapter, next) &&
          count_.NumberOf(chapter, finder_.AheadPage()).has_value();
 }
 

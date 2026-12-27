@@ -66,11 +66,16 @@ namespace bn::reader {
 // The pager returns a page's lines in its own records, and the page found is a
 // copy of them (Lines()), so that the pager can lay out the page after it ahead
 // (AheadStep()) while the viewer draws and shows the page found. The finder
-// lays out ahead from the end of the page shown, and only in that page's
-// chapter: it does not lay out the first page of the next chapter ahead. The
-// finder returns a page laid out ahead as the requested page if it is that page
+// returns a page laid out ahead as the requested page if it is that page
 // (TakeAhead()). It discards the page when the viewer requests anything else,
 // or when anything changes how pages are laid out (Forget()).
+//
+// The page after a chapter's last page is another chapter's first page. For
+// that page the finder does ahead the search that the press would begin
+// (NextChapterStep()). The finder has one chapter open at a time, so from then
+// on that chapter is open and the chapter of the page shown is not: the finder
+// cannot lay out the page before ahead, or count the pages of the chapter
+// shown, and a press the other way opens that chapter again.
 //
 // Once the finder has copied the lines of the page after into the page found
 // (CopyAhead()), it keeps that page's ChapterPage beside them, and the pager is
@@ -173,7 +178,9 @@ class PageFinder final {
 
   // Sets the book whose pages the finder finds: `bundle`, which is open and
   // read through `file`, in `language` as its bundle names it (empty if it
-  // names none). All three must stay unchanged until Close().
+  // names none). All three must stay unchanged until Close(). Call it again once
+  // the viewer has imported chapters of the same book: the finder then looks
+  // again for the first page of a next chapter that had not been imported.
   void Book(epub::Bundle& bundle, core::BlockFile& file, std::string_view language) noexcept;
   // Leaves the finder with no book: no chapter open, nothing laid out ahead,
   // and no page found.
@@ -232,7 +239,7 @@ class PageFinder final {
   // after that it copied into the page found.
   void ForgetPage() noexcept {
     lineCount_ = 0;
-    if (ahead_ == Ahead::kCopied) {
+    if (ahead_ == Ahead::kCopied || ahead_ == Ahead::kFinding) {
       DropAhead();
     }
   }
@@ -244,8 +251,9 @@ class PageFinder final {
   const epub::BundleChapter& OpenRecord() const noexcept { return openRecord_; }
   layout::ChapterPlace End() const noexcept { return pager_->End(); }
   // Whether `chapter` is the open chapter, so that OpenRecord() and End() are
-  // its. Never true between Stop() and the next Start(), when the finder has
-  // no pager.
+  // its. The chapter of the page shown is, until the finder looks for the first
+  // page of the next one ahead. Never true between Stop() and the next Start(),
+  // when the finder has no pager.
   bool HasOpen(std::size_t chapter) const noexcept { return chapterOpen_ && openChapter_ == chapter && pager_; }
 
   // The identity of this chapter's pagination, if it is open and the reader
@@ -257,8 +265,22 @@ class PageFinder final {
   // laid out ahead. And whether the finder is laying it out.
   bool CanSetAhead(std::size_t chapter) const noexcept;
   bool SettingAhead() const noexcept { return ahead_ == Ahead::kSetting; }
-  // Lays it out ahead for one turn, until `until`.
+  // Lays it out ahead for one turn, until `until`. Where the chapter ends at
+  // `from`, this only finds that out: NextChapterStep() looks for the page.
   void AheadStep(std::size_t chapter, layout::ChapterPlace from, std::uint64_t until) noexcept;
+  // Whether the page after the one shown, the last page of `chapter`, is in the
+  // next chapter, and the finder can look for it now or is looking for it.
+  bool CanFindNext(std::size_t chapter) const noexcept {
+    return aheadChapter_ == chapter && (ahead_ == Ahead::kFinding || (ahead_ == Ahead::kInNext && HasOpen(chapter)));
+  }
+  // Finds and lays out that page for one turn, until `until`: the first page of
+  // the next chapter that has something to show, whose lines are then in the
+  // page found (Lines()), as CopyAhead() leaves them. Where the page after is a
+  // note, or there is no further chapter, the finder does nothing more ahead,
+  // and searches again once the viewer requests it. It does the same where the
+  // next chapter has not been imported yet, until the viewer has imported
+  // chapters (Book()).
+  void NextChapterStep(std::uint64_t until) noexcept;
   // Whether the page after or the page before that the finder laid out ahead is
   // the page of `goal`. TakeAhead() uses it as that page, and returns kPaging
   // while the pager is still laying it out, or the result of PagingDone() once
@@ -268,9 +290,10 @@ class PageFinder final {
   // laid out ahead and has lines. CopyAhead() copies those lines into the page
   // found (Lines()), so that the viewer can draw the page before it requests
   // it. The page stays laid out ahead, and the finder uses it or discards it
-  // as before.
+  // as before. AheadChapter() is the chapter that the page is in.
   bool AheadSet(std::size_t chapter, layout::ChapterPlace from) const noexcept;
   void CopyAhead() noexcept;
+  std::size_t AheadChapter() const noexcept { return aheadPageChapter_; }
   // The page after laid out ahead: where it begins and ends. Call it only
   // while AheadSet() is true.
   const layout::ChapterPage& AheadPage() const noexcept {
@@ -347,7 +370,10 @@ class PageFinder final {
     kSetting,  // The pager is laying it out.
     kSet,      // The pager has it, or has found that there is no page there.
     kCopied,   // Its lines are in the page found, and its page in aheadPage_: the pager is free.
-    kDone,     // It is in the next chapter, or could not be laid out: the finder does not try again.
+    kInNext,   // It is in the next chapter, where the finder has not looked for it yet.
+    kFinding,  // The finder is looking for it there, as a search of its own (goal_).
+    kWaiting,  // The next chapter has not been imported yet.
+    kDone,     // It is a note, there is none, or it could not be laid out: the finder does not try again.
   };
   // How far the finder has laid out the page before the one shown ahead.
   enum class Before : std::uint8_t {
@@ -357,6 +383,10 @@ class PageFinder final {
     kDone,     // It could not be laid out: the finder does not try again.
   };
   static bool SameGoal(const Goal& a, const Goal& b) noexcept;
+  // Whether the pager has nothing to keep of the page after.
+  bool PagerFree() const noexcept {
+    return ahead_ == Ahead::kCopied || ahead_ == Ahead::kInNext || ahead_ == Ahead::kWaiting || ahead_ == Ahead::kDone;
+  }
 
   // What the finder finds in a chapter once it is open, for the goal's place.
   enum class InChapter : std::uint8_t {
@@ -433,10 +463,13 @@ class PageFinder final {
   // page before it.
   Ahead ahead_ = Ahead::kNone;
   Before before_ = Before::kNone;
-  // The page after: its chapter, where it begins, and how long laying it out
-  // has taken.
+  // The page after: the chapter of the page shown and where that page ends,
+  // the chapter that the page after is in, whether the pager is laying it out
+  // in the next chapter (kFinding), and how long laying it out has taken.
   std::size_t aheadChapter_ = 0;
   layout::ChapterPlace aheadFrom_;
+  std::size_t aheadPageChapter_ = 0;
+  bool findingPages_ = false;
   std::uint64_t aheadUs_ = 0;
   // The page before: its goal, and how long laying it out has taken.
   Goal beforeGoal_;

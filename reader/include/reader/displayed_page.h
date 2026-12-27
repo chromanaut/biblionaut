@@ -32,6 +32,8 @@ class DisplayedPage final {
     return state_ != State::kNone && book_ == book && chapter_ == chapter;
   }
   bool HasText() const noexcept { return state_ == State::kCurrent && note_ == BookNote::kNone; }
+  // Whether the panel shows a page of the book's text, with nothing over it.
+  bool ShowsText(std::size_t book) const noexcept { return HasText() && !covered_ && book_ == book; }
 
   std::size_t Chapter() const noexcept { return chapter_; }
   const layout::ChapterPage& Page() const noexcept { return page_; }

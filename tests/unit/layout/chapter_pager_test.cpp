@@ -4129,6 +4129,16 @@ TEST(ChapterPager, RejectsWorkThatCannotBeDoneAndEndsWorkThatFailsOrIsGivenUp) {
   EXPECT_FALSE(f.pager.Step());
   EXPECT_EQ(f.pager.Status(), PagerStatus::kGivenUp);
   EXPECT_EQ(f.Down({0, 0}).page.lines, 5U);
+  // Also where the segment reader was looking a block up for it, in the index.
+  for (int steps = 0; steps < 2; ++steps) {
+    f.pager.Forget();
+    ASSERT_EQ(f.pager.BeginDown({1, 0}, 100), PagerStatus::kOk);
+    for (int step = 0; step < steps; ++step) {
+      ASSERT_TRUE(f.pager.Step());
+    }
+    f.pager.GiveUp();
+    EXPECT_EQ(f.Down({0, 0}).page.lines, 5U) << "given up after " << steps << " steps";
+  }
 
   // Lines that no setter will lay out.
   f.rules.badWidths = true;

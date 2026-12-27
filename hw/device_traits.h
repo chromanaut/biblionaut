@@ -24,7 +24,7 @@ struct DeviceTraits {
 // panels' full refreshes take 1.6 s or less, so those devices start with one.
 inline constexpr DeviceTraits kX4Traits{
     .buttonRow = true,
-    .defaults = {.turnWaitUs = kTurnWaitUs, .fastBookSelection = true, .halfAtStart = true},
+    .defaults = {.turnWaitUs = kTurnWaitUs, .fastBookSelection = true, .fastChapters = true, .halfAtStart = true},
     .trials = {.profile = "x4", .pressure = true}};
 inline constexpr DeviceTraits kX3Traits{.buttonRow = true, .trials = {.profile = "x3", .pressure = true}};
 inline constexpr DeviceTraits kT5Traits{.kind = PanelKind::kLevels,
@@ -41,7 +41,8 @@ inline constexpr DeviceTraits kA4LiteTraits{.trials = {.profile = "a4lite"}};
 inline constexpr DeviceTraits kUnknownTraits{};
 
 // Only a panel with planes can wait for a queued turn. An unrecognized
-// trial leaves the device's defaults in force.
+// trial leaves the device's defaults in force. No trial shows another chapter
+// with a fast refresh, so "both" is the X4's own policy with a half refresh there.
 constexpr RefreshPolicy RefreshFor(const DeviceTraits& device, std::string_view trial = {}) noexcept {
   if (device.trials.profile == nullptr ||
       (trial != "baseline" && trial != "books" && trial != "turns" && trial != "both")) {

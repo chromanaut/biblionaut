@@ -11,7 +11,6 @@
 #include "epub/bundle.h"
 #include "layout/chapter_lines.h"
 #include "reader/workspace.h"
-#include "ui/menu_drawer.h"
 
 namespace bn::reader {
 
@@ -87,10 +86,11 @@ class ChapterTitles {
   // pages, and the most bytes of their ids, which hold the longest id.
   static constexpr std::size_t kMostGathered = 48;
   static constexpr std::size_t kMostGatheredIdBytes = 640;
-  // The most bytes of a title that it reads: the room that the drawer of the
-  // line below the page asks for, so that the drawer cuts a longer title
-  // short at a whole character.
-  static constexpr std::size_t kMostTitleBytes = ui::MenuDrawer::kLinePartRoom;
+  // The most bytes of a title that it reads. The line below the page shows the
+  // title, so this is the room that the line's drawer asks for, which cuts a
+  // longer title short at a whole character. The book viewer, which passes the
+  // title to the drawer, checks that the two are equal.
+  static constexpr std::size_t kMostTitleBytes = 161;
 
   explicit ChapterTitles(WorkspaceRegion* scratch = nullptr) noexcept;
   ~ChapterTitles();

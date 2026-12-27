@@ -18,6 +18,7 @@
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
+#include "reader/asleep_line.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_viewer.h"
@@ -25,7 +26,6 @@
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
 #include "reader/listed_book.h"
-#include "reader/sleep_drawer.h"
 #include "ui/actions.h"
 #include "ui/controls.h"
 #include "ui/glyph_panel.h"
@@ -609,15 +609,14 @@ void DrawPageLines(const Drawing& drawing) {
 
 // The line at the foot of the sleep screen that shows a cover.
 void DrawCaption(const Drawing& drawing) {
-  static_cast<void>(
-      drawing.drawer.DrawCaption(reader::SleepDrawer::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin));
+  static_cast<void>(drawing.drawer.DrawCaption(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin));
 }
 
 // The band over a page, which leaves out the line below the page and the
 // battery's charge above it, and keeps the book's title.
 void DrawBand(const Drawing& drawing) {
   DrawPageLines(drawing);
-  drawing.drawer.DrawBand(reader::SleepDrawer::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
+  drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
 struct Screen {

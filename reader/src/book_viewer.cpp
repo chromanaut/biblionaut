@@ -34,6 +34,11 @@ namespace {
 
 using layout::ChapterPlace;
 
+// The viewer passes the title that ChapterTitles reads to the menu's drawer,
+// which ends a text that the room cut short with an ellipsis.
+static_assert(ChapterTitles::kMostTitleBytes == ui::MenuDrawer::kLinePartRoom,
+              "ChapterTitles must read as much of a title as the drawer of the line below the page asks for");
+
 // A tilde, up to three digits, a percent sign and the terminator.
 using PercentText = std::array<char, 6>;
 

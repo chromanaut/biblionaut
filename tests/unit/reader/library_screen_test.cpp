@@ -24,7 +24,6 @@
 #include "epub/bundle.h"
 #include "picture_books.h"
 #include "reader/app.h"
-#include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
@@ -138,7 +137,7 @@ struct Library {
 std::vector<std::string> Labels(const std::vector<std::string>& names, std::size_t first, std::size_t count) {
   std::vector<std::string> labels;
   for (std::size_t index = first; index < first + count && index < names.size(); ++index) {
-    labels.emplace_back(bn::reader::BookMenu::BookLabel(names[index]));
+    labels.emplace_back(bn::reader::BookLabel(names[index]));
   }
   return labels;
 }
@@ -289,7 +288,7 @@ void ReadAndLeave(Library& library, const std::string& book) {
   library.screen.Index().SetOpen({.name = book,
                                   .epub = {.bytes = 1},
                                   .row = {.known = true,
-                                          .title = bn::reader::BookMenu::BookLabel(book),
+                                          .title = bn::reader::BookLabel(book),
                                           .share = BookProgress::Share{.percent = 10, .exact = true}}});
   library.screen.Enter(true, 8, false, false);
   library.Settle();

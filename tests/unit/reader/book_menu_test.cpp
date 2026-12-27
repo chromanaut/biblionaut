@@ -1311,10 +1311,7 @@ TEST(BookMenu, FollowsTheWarmthSliderWhenAVolumeKeyMarksBrightnessDuringADrag) {
   EXPECT_TRUE(fixture.light.sets.empty());
 }
 
-TEST(BookMenu, NamesABookAsItsFileIsNamedWithoutTheEnding) {
-  EXPECT_EQ(BookMenu::BookLabel("Emma.epub"), "Emma");
-  EXPECT_EQ(BookMenu::BookLabel("Emma.EPUB"), "Emma");
-  EXPECT_EQ(BookMenu::BookLabel(".epub"), ".epub");
+TEST(BookMenu, NamesTheKindsOfFaces) {
   EXPECT_STREQ(bn::reader::FaceKindName(FaceRole::kSerif), "serif");
   EXPECT_STREQ(bn::reader::FaceKindName(FaceRole::kSans), "sans");
 }

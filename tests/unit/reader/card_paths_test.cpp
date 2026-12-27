@@ -21,6 +21,13 @@ TEST(CardPaths, TakesAFileForABookByItsEndingInAnyCaseUnlessItIsHidden) {
   EXPECT_FALSE(bn::reader::IsBookName(""));
 }
 
+TEST(CardPaths, NamesABookAsItsFileIsNamedWithoutTheEnding) {
+  EXPECT_EQ(bn::reader::BookLabel("Emma.epub"), "Emma");
+  EXPECT_EQ(bn::reader::BookLabel("Emma.EPUB"), "Emma");
+  EXPECT_EQ(bn::reader::BookLabel("a.b.epub"), "a.b");
+  EXPECT_EQ(bn::reader::BookLabel(".epub"), ".epub");
+}
+
 TEST(BundleName, IsTheEpubsNameAndTheChecksumOfItsPath) {
   EXPECT_EQ(BundleName("/books/Dune.epub"), "Dune~5dc9a6b3.bundle");
   EXPECT_EQ(BundleName("/books/a.b.epub"), "a.b~37581491.bundle");

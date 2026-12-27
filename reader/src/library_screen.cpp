@@ -14,10 +14,10 @@
 #include "core/storage.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
-#include "reader/book_menu.h"
+#include "reader/asleep_line.h"
 #include "reader/book_shelf.h"
+#include "reader/card_paths.h"
 #include "reader/reading_order.h"
-#include "reader/sleep_drawer.h"
 #include "ui/actions.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
@@ -405,7 +405,7 @@ ui::MenuHeading LibraryList::MenuHeadingAt(std::uint16_t, std::size_t index) con
 ui::MenuText LibraryList::MenuTextAt(std::uint16_t, std::size_t index) const {
   const BookRow row = index >= rowsFirst_ && index - rowsFirst_ < rows_.size() ? rows_[index - rowsFirst_] : BookRow{};
   ui::MenuText text;
-  text.label = std::string(row.title.empty() ? BookMenu::BookLabel(NameAt(index)) : row.title);
+  text.label = std::string(row.title.empty() ? BookLabel(NameAt(index)) : row.title);
   text.second = std::string(row.author);
   if (openFirst_ && index == 0) {
     text.third = std::string(part_);
@@ -662,7 +662,7 @@ void LibraryScreen::Tick() noexcept {
       sleep_ = SleepStage::kBand;
       return;
     }
-    desk_.drawer.DrawBand(SleepDrawer::AsleepLine(desk_.wake), desk_.panel, margin_);
+    desk_.drawer.DrawBand(AsleepLine(desk_.wake), desk_.panel, margin_);
     desk_.panel.Show(ui::GlyphPanel::Change::kTurn);
     showing_ = true;
     sleep_ = SleepStage::kBand;

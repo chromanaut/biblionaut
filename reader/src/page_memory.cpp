@@ -12,6 +12,7 @@
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
+#include "reader/workspace_sizes.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::reader {
@@ -29,7 +30,7 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
     // Claim the letters before the small workspace block can split the
     // last free span big enough for them. Keep the heap fallback's order.
     letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-    if (!letters_ || !workspace->Reserve(panel.PageWidth())) {
+    if (!letters_ || !workspace->Reserve(WorkspaceSizesFor(panel.PageWidth()))) {
       letters_.reset();
       return false;
     }

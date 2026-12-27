@@ -17,7 +17,6 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
-#include "reader/card_paths.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "ui/actions.h"
@@ -101,13 +100,6 @@ constexpr std::string_view kTextSample =
 
 BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept
     : owner_(owner), stream_(stream), deviceMenu_(device, controls_, stream) {}
-
-std::string_view BookMenu::BookLabel(std::string_view file) noexcept {
-  if (file.size() > kBookEnding.size()) {
-    file.remove_suffix(kBookEnding.size());
-  }
-  return file;
-}
 
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;

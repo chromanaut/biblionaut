@@ -350,7 +350,7 @@ bn_add_unit_test(ui_tests
 target_link_libraries(ui_tests PRIVATE bn_hyph_en_us)
 
 # Keep the failure local to one viewer and out of firmware builds.
-target_compile_definitions(bn_reader PUBLIC BN_TEST_PAGE_RESTORE)
+target_compile_definitions(bn_reader_base PUBLIC BN_TEST_PAGE_RESTORE)
 bn_add_unit_test(reader_tests
   SOURCES
     unit/app/default_services_test.cpp
@@ -423,6 +423,15 @@ bn_add_unit_test(reader_tests
 # file or a PNG, and the settings file's tests, use zlib. The tests of a
 # screen's text break words with the built-in hyphenation table.
 target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
+
+# Every object of bn_reader_base, linked without bn_reader: the link fails if
+# one of them calls a function of bn_reader. The compiler rejects most such
+# files, because bn_reader_base does not see ui's headers, but it accepts one
+# that includes only a header of bn_reader that needs nothing of ui
+# (reader/workspace_sizes.h).
+add_executable(reader_base_alone unit/reader/base_alone.cpp $<TARGET_OBJECTS:bn_reader_base>)
+target_link_libraries(reader_base_alone
+  PRIVATE bn_layout bn_epub bn_draw bn_core bn_hyph_en_us bn_core_runtime bn_options)
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB bn_hyph_en_us)
 
 bn_add_unit_test(checks_tests

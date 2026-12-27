@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
+
+#include "reader/asleep_line.h"
 
 namespace bn::reader {
 
@@ -90,6 +93,8 @@ void SleepDrawer::DrawPlain(const Page& page) noexcept {
       text += "Chapter " + std::to_string(*page.chapter + 1) + " of " + std::to_string(chapters) + ". ";
     }
   }
+  // The page already has "Asleep" as its title, so it shows just the
+  // instruction. The cover and the band show the whole line.
   auto instruction = AsleepLine(page.wake);
   instruction.remove_prefix(std::string_view("Asleep. ").size());
   text += instruction;

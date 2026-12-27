@@ -834,7 +834,6 @@ With stand-ins for the engine, it also checks what the summary reports, and that
 In a pull request's run, replaying the kept inputs tests the changed code on all of them, so a target that had no time for more gets a warning, and the run passes.
 A run for main fails there, because it looked for nothing new.
 The workflow's path filter names what the targets are built from, and CTest's `e2e.FuzzFilter` compares it with the files that the targets include: a target that tests more of the reader fails that test until the filter names the code that it reaches.
-The test leaves out `reader/src/workspace.cpp`, which includes everything that shares the reader's workspace to add up its sizes, because no target uses a workspace.
 A run that finds something fails.
 Its summary names the target and the input, in the lines that `tools/fuzz.py` ends with.
 The input is among the run's files, along with what each run printed.

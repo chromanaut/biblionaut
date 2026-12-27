@@ -7,79 +7,98 @@
 # does not link the hardware layer: it reaches the hardware
 # through the interfaces of core that an entry point passes it
 # (reader::Services, app/include/app/default_services.h).
-add_library(bn_reader STATIC
-  src/app.cpp
+#
+# The reader is two libraries, and both have their headers in include/reader.
+# bn_reader_base holds the pieces that need no screen: the importer, the book
+# shelf and the library's index, the search for a page, the settings and the
+# reading statistics. It does not link ui, so a file of it that includes a
+# header of ui, or a header of a screen, does not compile. A file that needs
+# one belongs in bn_reader, below. A few headers of bn_reader include nothing
+# of ui, so tests/CMakeLists.txt also links bn_reader_base without bn_reader.
+add_library(bn_reader_base STATIC
   src/battery_level.cpp
   src/card_paths.cpp
   src/tour_cache.cpp
   src/book_importer.cpp
-  src/book_menu.cpp
   src/book_notes.cpp
   src/book_progress.cpp
   src/book_shelf.cpp
   src/book_tour.cpp
-  src/book_viewer.cpp
   src/built_in_tables.cpp
   src/chapter_titles.cpp
   src/contents_places.cpp
-  src/controls_viewer.cpp
   src/cover_search.cpp
-  src/device_menu.cpp
   src/device_settings.cpp
   src/displayed_page.cpp
-  src/drawing_viewer.cpp
   src/foreground_import.cpp
   src/gray_rows.cpp
   src/import_ahead.cpp
-  src/import_memory.cpp
   src/import_ahead_chooser.cpp
-  src/library_cover.cpp
-  src/library_covers.cpp
   src/library_index.cpp
-  src/library_screen.cpp
   src/title_reader.cpp
   src/page_count.cpp
   src/page_index.cpp
-  src/page_drawer.cpp
   src/page_finder.cpp
   src/page_history.cpp
-  src/page_memory.cpp
   src/workspace.cpp
-  src/page_pictures.cpp
-  src/page_preparation.cpp
   src/section_pages.cpp
   src/page_route.cpp
   src/pagination_key.cpp
-  src/panel_recovery.cpp
-  src/pattern_viewer.cpp
   src/reader_settings.cpp
   src/reading_order.cpp
-  src/reading_progress.cpp
   src/reading_stats.cpp
   src/settings_file.cpp
   src/settings_keeper.cpp
   src/settings_session.cpp
   src/shelf_importer.cpp
+  src/storage_meter.cpp)
+target_include_directories(bn_reader_base PUBLIC include)
+# A definition that a header of the reader reads goes on bn_reader_base, which
+# passes it to bn_reader and to everything that uses the reader. Set on
+# bn_reader alone, it would leave the two libraries with different versions of
+# the same header.
+if(BN_BOOK_RESPONSIVENESS)
+  target_compile_definitions(bn_reader_base PUBLIC BN_BOOK_RESPONSIVENESS=1)
+endif()
+# Only the reader's sources use the built-in hyphenation tables.
+target_link_libraries(bn_reader_base
+  PUBLIC bn_core bn_draw bn_layout bn_epub
+  PRIVATE bn_hyph_en_us bn_options)
+
+# The screens, what draws them, and the application that runs them.
+add_library(bn_reader STATIC
+  src/app.cpp
+  src/book_menu.cpp
+  src/book_viewer.cpp
+  src/controls_viewer.cpp
+  src/device_menu.cpp
+  src/drawing_viewer.cpp
+  src/import_memory.cpp
+  src/library_cover.cpp
+  src/library_covers.cpp
+  src/library_screen.cpp
+  src/page_drawer.cpp
+  src/page_memory.cpp
+  src/workspace_sizes.cpp
+  src/page_pictures.cpp
+  src/page_preparation.cpp
+  src/panel_recovery.cpp
+  src/pattern_viewer.cpp
+  src/reading_progress.cpp
   src/shell.cpp
   src/sleep_drawer.cpp
-  src/storage_meter.cpp
   src/text_viewer.cpp
   src/viewer_diagnostics.cpp
   src/viewer_menu.cpp
   src/viewer_sleep.cpp
   src/viewers.cpp)
-target_include_directories(bn_reader PUBLIC include)
-if(BN_BOOK_RESPONSIVENESS)
-  target_compile_definitions(bn_reader PUBLIC BN_BOOK_RESPONSIVENESS=1)
-endif()
 # Only app.cpp uses the version. The string changes with every commit
 # (cmake/BnVersion.cmake), so a definition for the whole part would compile
 # every file of it again after each one.
 set_source_files_properties(src/app.cpp PROPERTIES COMPILE_DEFINITIONS BN_VERSION_STRING="${BN_VERSION_STRING}")
 # The reader's headers include headers of every part listed as PUBLIC: many
 # of them include epub, layout and ui headers. So whatever includes a reader
-# header gets those parts' include directories with it. Only the reader's
-# sources use the built-in hyphenation tables.
+# header gets those parts' include directories with it.
 target_link_libraries(bn_reader
-  PUBLIC bn_core bn_draw bn_layout bn_epub bn_ui
+  PUBLIC bn_reader_base bn_core bn_draw bn_layout bn_epub bn_ui
   PRIVATE bn_hyph_en_us bn_options)

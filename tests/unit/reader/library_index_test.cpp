@@ -24,6 +24,7 @@
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
 #include "reader/workspace.h"
+#include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -794,7 +795,7 @@ TEST(LibraryIndex, BorrowsItsMemoryFromTheWorkspaceUntilItIsReleased) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), StorageStatus::kOk);
   bn::reader::ReaderWorkspace workspace;
-  ASSERT_TRUE(workspace.Reserve(480));
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   LibraryIndex index(storage, &workspace);
   const std::vector<ListedBook> books = {{.name = "a.epub"}};
   index.SetOpen({.name = books[0].name, .row = {.known = true, .title = "A"}});

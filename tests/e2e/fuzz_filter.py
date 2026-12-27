@@ -10,8 +10,7 @@ This test compares the two:
     starts at the target's own source (tests/fuzz/<target>_fuzz.cpp) and
     follows each include of a file of the repository, and, from a part's
     header, goes on to the source of the same name, which defines what the
-    header declares. It leaves out the sources in NOT_RUN, which no target
-    runs, and fails when a target uses what one of them defines;
+    header declares;
   - every path that the filter names exists;
   - every source or header that the filter names by itself is one that a
     target is built from, so that the list does not grow stale.
@@ -31,12 +30,6 @@ from pathlib import Path
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.MULTILINE)
 PATH = re.compile(r'^ +- "([^"]+)"$')
 CODE = (".h", ".cpp")
-# Sources that the headers lead to and that no target runs, each with the name of what it defines.
-NOT_RUN = {
-    # Adds up the sizes of everything that shares the reader's workspace, and so includes all of it. A target makes
-    # what it tests on the heap, without a workspace.
-    "reader/src/workspace.cpp": "ReaderWorkspace",
-}
 
 
 class Unreadable(Exception):
@@ -69,7 +62,7 @@ class Repository:
         inside = file.relative_to(self.root).parts
         if len(inside) > 3 and inside[1] == "include" and file.suffix == ".h":
             source = self.root.joinpath(inside[0], "src", *inside[3:]).with_suffix(".cpp")
-            if source.is_file() and self.named(source) not in NOT_RUN:
+            if source.is_file():
                 found.append(source)
         self.known[file] = found
         return found
@@ -140,15 +133,6 @@ def problems_of(root: Path, paths: list[str], built_from: dict[str, set[str]]) -
     return problems
 
 
-def run_after_all(root: Path, built_from: dict[str, set[str]]) -> list[str]:
-    """The sources in NOT_RUN that a target may run, because the target's own code, or the tests' code that it uses,
-    names what the source defines."""
-    ours = {file for files in built_from.values() for file in files if file.startswith("tests/")}
-    return [f"{file} names {name}, so {source} does not belong in this test's NOT_RUN"
-            for source, name in NOT_RUN.items() for file in sorted(ours)
-            if re.search(rf"\b{name}\b", (root / file).read_text(encoding="utf-8"))]
-
-
 def unnoticed(root: Path, paths: list[str], built_from: dict[str, set[str]]) -> list[str]:
     """What problems_of() does not notice about a right filter that is then made wrong, in one way at a time."""
 
@@ -180,7 +164,7 @@ def main() -> int:
         print(f"FAILED: {error}", file=sys.stderr)
         return 1
     # The trials mean nothing while the filter itself is wrong.
-    failures = run_after_all(root, built_from) + problems_of(root, paths, built_from)
+    failures = problems_of(root, paths, built_from)
     failures = failures or unnoticed(root, paths, built_from)
     for failure in failures:
         print(f"FAILED: {failure}", file=sys.stderr)

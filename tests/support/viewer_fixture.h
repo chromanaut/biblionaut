@@ -449,7 +449,7 @@ struct Fixture {
     Touch(500, 400, InputEventKind::kTouchMove);
     Touch(500, 400, InputEventKind::kTouchLift);
   }
-  // A finger that lands in the middle of the row of item `index` of the menu
+  // A tap in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {
     const bn::ui::MenuDrawer::Spots& spots = shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
@@ -457,13 +457,15 @@ struct Fixture {
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
   void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }
-  // A finger that lands on the pixel at `x` and `y`, rounded up to the next
+  // A tap on the pixel at `x` and `y`, rounded up to the next
   // thousandth of the page.
   void TouchAt(std::int32_t x, std::int32_t y) {
     const std::int32_t width = viewer->PageWidth();
     const std::int32_t height = viewer->PageHeight();
-    Touch(static_cast<std::uint16_t>(((x * 1000) + width - 1) / width),
-          static_cast<std::uint16_t>(((y * 1000) + height - 1) / height));
+    const auto across = static_cast<std::uint16_t>(((x * 1000) + width - 1) / width);
+    const auto down = static_cast<std::uint16_t>(((y * 1000) + height - 1) / height);
+    Touch(across, down);
+    Touch(across, down, InputEventKind::kTouchLift);
   }
   // Opens the menu and, in each list shown in turn, moves the mark down to the
   // item whose text begins with the next string of `path` and chooses it. Then,

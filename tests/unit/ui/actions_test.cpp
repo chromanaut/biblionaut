@@ -88,6 +88,24 @@ TEST(Actions, AMenuTapKeepsItsLandingAndASidewaysDragChoosesNothing) {
   EXPECT_TRUE(finger.Read(start, {}));
 }
 
+TEST(Actions, SinglePageListsDiscardDragsButLiveControlsStillTrackTheFinger) {
+  using enum InputEventKind;
+  bn::ui::MenuFinger finger;
+  const bn::ui::MenuGestures list{.list = true, .leftEdge = true};
+  const InputEvent start{.kind = kTouch, .across = 500, .down = 400};
+  const InputEvent move{.kind = kTouchMove, .across = 600, .down = 400};
+  const InputEvent lift{.kind = kTouchLift, .across = 500, .down = 400};
+  EXPECT_FALSE(finger.Read(start, list));
+  EXPECT_FALSE(finger.Read(move, list));
+  EXPECT_FALSE(finger.Read(lift, list));
+  EXPECT_FALSE(finger.Read(start, list));
+  EXPECT_FALSE(finger.Read({.kind = kTouchCancel}, list));
+  EXPECT_FALSE(finger.Read(lift, list));
+  EXPECT_TRUE(finger.Read(start, {.leftEdge = true}));
+  EXPECT_TRUE(finger.Read(move, {.leftEdge = true}));
+  EXPECT_TRUE(finger.Read(lift, {.leftEdge = true}));
+}
+
 TEST(Actions, DetectsARightwardSwipeOnlyFromTheLeftEdge) {
   using enum InputEventKind;
   using bn::ui::Swipe;

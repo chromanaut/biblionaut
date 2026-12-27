@@ -75,6 +75,7 @@ bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t 
 enum class Swipe : std::uint8_t { kNone, kUp, kDown, kRight };
 
 struct MenuGestures {
+  bool list = false;  // Even a single page of rows must distinguish taps from drags.
   bool paged = false;
   bool leftEdge = false;
 };
@@ -85,7 +86,7 @@ struct MenuInput {
   Swipe swipe = Swipe::kNone;
 };
 
-// Paged lists accept vertical swipes. Track rightward swipes from the
+// List taps resolve on lift. Paged lists also accept vertical swipes. Track rightward swipes from the
 // left edge separately so that the menu can check for a visible Back
 // button. Other touches pass through immediately for live sliders.
 class MenuFinger final {

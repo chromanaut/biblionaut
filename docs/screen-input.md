@@ -43,7 +43,8 @@ When a menu choice changes the items on the screen, the next tap waits for the n
 A swipe can reach the application as two contacts if tracking briefly breaks.
 When a swipe opens the menu, changes the list or goes Back, `ScreenInput` ignores a tap that landed before the new picture appeared.
 It compares the original landing time with `shownAtUs` from the first refresh, even if the finger lifted later.
-A tap at that instant or during the gray pass counts. Button presses and additional swipes still queue.
+A tap at that instant or during the gray pass counts.
+Button presses and additional swipes still queue.
 The same rule applies when a swipe turns a page of the library.
 
 Clearing queued presses after a panel failure leaves a finger already on the edge free to request a restart when it lifts.

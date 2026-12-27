@@ -4,7 +4,7 @@
 It includes the time so far on the current page.
 Asking twice leaves the counters unchanged.
 The viewer saves each book's totals on the card and keeps the session in memory.
-It shows no figures on screen.
+The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed and estimated time left.
 
 ## Timing a page
 
@@ -40,6 +40,20 @@ The pace counters pair characters with time for completed visits that meet both 
 A turn from the last page of one chapter to the first page of the next qualifies.
 A backward turn, a chapter or contents jump, skipped pages and a page without characters supply no sample.
 Until a qualifying turn, both pace counters are zero.
+
+## Speed and time left
+
+The menu divides the book's total time on qualifying pages by their total characters to get microseconds per character.
+It uses this average across sessions to show characters per minute and to estimate the time to read the remaining characters.
+The current visit can count toward time and pages before it supplies a pace sample.
+**Learning** means the book needs a qualifying turn.
+**Unavailable** means the viewer lacks a usable count of the remaining text.
+
+The viewer records characters remaining in the chapter and book with the [displayed page](displayed-page.md#the-percentage).
+The book count uses the same [estimate for missing chapters](book-progress.md#calculation) as the percentage, before rounding.
+Opening the statistics needs no additional reads from the card.
+A tilde marks an estimated percentage or time.
+The menu rounds time left to the nearest minute, shows **<1 min** for a shorter passage and **Done** at the end.
 
 ## Lifetime
 
@@ -97,6 +111,7 @@ The table gives the byte offsets of the little-endian fields in each slot.
 
 ## Tests
 
-After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStats*'`.
+After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
 The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours and book changes.
+They check the figures on screen after a restart and while the next page is being prepared.
 They also check restarts, a replaced EPUB, eviction, read and sync failures and a simulated loss of power during a sector write.

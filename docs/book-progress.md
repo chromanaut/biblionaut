@@ -12,6 +12,8 @@ It needs no page counts and makes no changes to the [saved place](place-file.md)
 It divides that sum by the number of characters in the book and rounds the percentage down.
 For example, a page ending at character 150 in a chapter that follows 100 characters of a 1,000-character book shows 25%.
 The last page reaches 100%.
+For [time left](reading-stats.md#speed-and-time-left), the viewer also takes the difference between the same total and position, before rounding the percentage.
+The difference never falls below zero.
 The viewer omits the percentage if the book has no characters or a read fails.
 
 While chapters remain to import, the viewer prefixes the percentage with a tilde, such as "~25%".

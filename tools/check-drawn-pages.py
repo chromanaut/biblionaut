@@ -147,6 +147,7 @@ SCREENS = (
     Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),
     Screen("menu-text", "x4", 8, 30, "justified"),
+    Screen("menu-statistics", "x4", 8, 30, "ragged"),
     # The library, with the row of the open book.
     *on_each("menu-books", 34),
     Screen("menu-light", "t5", 8, 30),

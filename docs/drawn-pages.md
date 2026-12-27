@@ -54,6 +54,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
 | `menu-text` | X4, size 30, justified | The Text page: its options, its sliders and its sample |
+| `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
 | `menu-books` | Each device, size 34 | The library: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 

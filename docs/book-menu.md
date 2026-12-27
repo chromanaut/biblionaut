@@ -14,6 +14,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 - **Turn light on** or **Turn light off** switches the front light and returns to the book.
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
+- **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
 - **Sleep** appears on the T5 and PaperS3 because the firmware cannot read their power keys.
@@ -24,6 +25,14 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, "55" under Light, and "On" under Vibration.
 An item that opens a list or a page has `›` at the right of its row.
 A list of options opens with its mark on the option in force.
+
+## Reading statistics
+
+Open **Reading statistics** in a book to see the reading time and number of pages for this session and for the open book.
+The book also has a progress bar and a speed in characters per minute.
+**Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
+The [reading statistics](reading-stats.md#speed-and-time-left) use the pace of forward turns in this book.
+Back, Done or tapping a row returns to the same item in the top list.
 
 ## The Text page
 
@@ -195,7 +204,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
   A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
-- **Flash**: about 14 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
+- **Flash**: about 21 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests
@@ -214,6 +223,7 @@ The tests check the following behavior.
 - Size labels reflect the number of available sizes, with numbers for more than seven and the nearest label for a missing size.
 - The Text page draws a sample below the controls, as far in from the side as the margin chosen, and keeps the rows in place at every size.
 - A single available typeface leaves no alternative on its row.
+- Reading statistics groups the two sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
 - The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.

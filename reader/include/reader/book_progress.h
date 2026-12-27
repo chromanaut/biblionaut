@@ -29,6 +29,14 @@ class BookProgress final {
     bool operator==(const Share& other) const noexcept = default;
   };
 
+  // Progress through the end of the displayed page. The book's remaining
+  // characters are known only when there is a share.
+  struct Page {
+    std::uint64_t bookLeft = 0;
+    std::optional<std::uint32_t> chapterLeft;
+    std::optional<Share> share;
+  };
+
   // The whole percentage that `part` is of `whole`, rounded down and at most
   // 100; nothing where `whole` is 0.
   static std::optional<std::uint8_t> PercentOf(std::uint64_t part, std::uint64_t whole) noexcept;
@@ -54,7 +62,8 @@ class BookProgress final {
   // The share of the book that comes before the place `through` characters
   // into the chapter that it worked out for. Nothing while the work is under
   // way, where it failed, or where the book has no characters.
-  std::optional<Share> ShareAt(std::uint32_t through) const noexcept;
+  // With a share, also supply the characters left before rounding to a percent.
+  std::optional<Share> ShareAt(std::uint32_t through, std::uint64_t* left = nullptr) const noexcept;
   // How many records it has read, of chapters and of the spine.
   std::uint64_t RecordsRead() const noexcept { return recordsRead_; }
 

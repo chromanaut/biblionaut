@@ -2097,7 +2097,16 @@ PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout:
 void BookViewer::PlacePageLines(std::size_t chapter, const layout::ChapterPage& page) noexcept {
   const auto first = page.first;
   entryDrawn_ = titles_.EntryAt(first);
-  shareDrawn_.reset();
+  progressDrawn_ = {};
+  if (const auto end = drawer_.Through(); end && finder_.HasOpen(chapter)) {
+    // Even if the last line ends early, the last page covers the whole chapter.
+    const auto characters = finder_.OpenRecord().characters;
+    const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
+    progressDrawn_.chapterLeft = characters - through;
+    if (lineRoom_ != 0) {
+      progressDrawn_.share = bookProgress_.ShareAt(through, &progressDrawn_.bookLeft);
+    }
+  }
   if (lineRoom_ == 0) {
     return;
   }
@@ -2110,14 +2119,8 @@ void BookViewer::PlacePageLines(std::size_t chapter, const layout::ChapterPage& 
   }
   PercentText percentText{};
   std::string_view progress;
-  if (const auto end = drawer_.Through(); end && finder_.HasOpen(chapter)) {
-    // Even if the last line ends early, the last page covers the whole chapter.
-    const auto characters = finder_.OpenRecord().characters;
-    const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
-    shareDrawn_ = bookProgress_.ShareAt(through);
-    if (shareDrawn_) {
-      progress = FormatPercent(percentText, shareDrawn_->percent, shareDrawn_->exact);
-    }
+  if (const auto share = progressDrawn_.share) {
+    progress = FormatPercent(percentText, share->percent, share->exact);
   }
   std::array<char, 24> number{};
   menuDrawer_.DrawPageLines(
@@ -2192,7 +2195,8 @@ void BookViewer::Finished() noexcept {
     }
   }
   displayedBody_ = choices_.body;
-  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_, shareDrawn_);
+  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_,
+                    progressDrawn_);
   menuChanged_ = false;
   preparation_.PageShown();
   RememberShown();

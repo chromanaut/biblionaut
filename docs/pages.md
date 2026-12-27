@@ -387,6 +387,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 |---|---|
 | `menu`, `menu-contents` | The menu's top list, and a table of contents with nested entries |
 | `menu-text`, `menu-books` | The Text page with its sample paragraph and the [library](screens.md#the-library) with more books than fit on a page |
+| `menu-statistics` | The [reading statistics](reading-stats.md) for a sample session and book |
 | `menu-light` | The page for the front light, on a device that has one |
 | `list-first`, `list-middle` | The first page of a made-up list of two pages ([Menus](menus.md)), with plain rows, and the second page of a longer one, with a row of every kind |
 | `list-full`, `list-last` | A made-up list that just fills its one page, and the second page of a list with one row more |

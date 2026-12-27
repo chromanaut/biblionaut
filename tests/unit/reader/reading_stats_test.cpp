@@ -156,6 +156,31 @@ TEST(BookViewer, ReadingStatsShareOneCapAcrossMenuAndRedraw) {
   EXPECT_EQ(totals.paceTimeUs, 0U);
 }
 
+TEST(BookViewer, ReadingStatisticsUseTheDisplayedPageAndPauseInTheMenu) {
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(1), Short(1), Short(58)});
+  fixture.StartAgain();
+  fixture.Wait(5'000'000);
+  fixture.Go(Button::kDown);
+  fixture.Wait(3'000'000);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "2");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "2");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(4).value, "3%");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(6).value, "Done");
+  // 58 paragraphs remain at five seconds each, or 4 minutes 50 seconds.
+  EXPECT_EQ(fixture.viewer->ShownMenuText(7).value, "~5 min");
+  const auto before = fixture.viewer->Statistics().book.timeUs;
+  fixture.Wait(300'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().book.timeUs, before);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+}
+
 TEST(BookViewer, ReadingStatsResumeAfterCancellationAndStopAtSleep) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});
@@ -280,6 +305,10 @@ TEST(BookViewer, ReadingStatsCheckpointOnlyCompletedVisitsWithADuePlace) {
   EXPECT_EQ(restored.book.timeUs, saved.timeUs);
   EXPECT_EQ(restored.book.paceCharacters, saved.paceCharacters);
   EXPECT_EQ(restored.book.paceTimeUs, saved.paceTimeUs);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "0");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "3");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(5).value, "18 chars/min");
 }
 
 TEST(BookViewer, ReadingStatsSaveOnSleepEvenWhenThePlaceIsUnchanged) {

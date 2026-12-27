@@ -187,7 +187,7 @@ TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   fixture.Settle();
   EXPECT_FALSE(fixture.Choose({"Contents"}, true));
   EXPECT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 4U);
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {

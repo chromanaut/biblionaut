@@ -1,0 +1,46 @@
+screen menu-statistics --device x4 --margin 8 --size 30 --justify ragged
+image screen-menu-statistics-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 173, checksum 28eadb44
+text 20 35 306 sans bold 26 |Reading statistics
+area 0 54 480 57 ink 3
+text 21 90 176 sans bold 22 |This session
+area 0 114 480 116 ink 3
+area 0 114 480 117 ink 3
+area 0 114 3 172 ink 3
+area 477 114 480 172 ink 3
+text 20 152 71 sans regular 22 |Time
+text 390 152 460 sans regular 22 |22 min
+area 0 169 480 172 ink 3
+area 0 170 480 172 ink 1
+text 22 208 82 sans regular 22 |Pages
+text 435 208 460 sans regular 22 |32
+area 0 226 480 228 ink 1
+text 21 261 137 sans bold 22 |This book
+area 0 285 480 287 ink 3
+text 20 323 71 sans regular 22 |Time
+text 386 323 460 sans regular 22 |1h 32m
+area 0 341 480 343 ink 1
+text 22 379 82 sans regular 22 |Pages
+text 424 379 460 sans regular 22 |124
+area 0 397 480 399 ink 1
+text 22 435 112 sans regular 22 |Progress
+text 405 435 460 sans regular 22 |~43%
+area 20 447 178 452 ink 3
+area 178 447 389 452 ink 1
+area 0 464 480 466 ink 1
+text 21 502 83 sans regular 22 |Speed
+text 301 502 460 sans regular 22 |1000 chars/min
+area 0 520 480 522 ink 1
+text 21 555 136 sans bold 22 |Time left
+area 0 579 480 581 ink 3
+text 21 617 103 sans regular 22 |Chapter
+text 390 617 460 sans regular 22 |~7 min
+area 0 635 480 637 ink 1
+text 22 673 72 sans regular 22 |Book
+text 385 673 460 sans regular 22 |~2h 2m
+area 0 691 480 693 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 154 788 207 sans regular 22 |Done

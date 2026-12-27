@@ -18,9 +18,9 @@ class I2cBoard {
 
   // Cache failure too. Repeating a probe could reconfigure pins while a
   // driver uses them. Each board owns its probe and its startup sequence.
-  template <Probe probe>
+  template <Probe ProbeBoard>
   static i2c_master_bus_handle_t DetectOnce() noexcept {
-    static const auto kBus = probe();
+    static const auto kBus = ProbeBoard();
     return kBus;
   }
 

@@ -143,7 +143,7 @@ def main() -> int:
                "build that compiles render_check.cpp")
 
         # The device code alone, in a build whose definitions the chip's other builds share, and in one that has its own.
-        shared = ("-DBN_VERSION_STRING=\"1\"", "-DBN_UNICODE_VERSION=\"17\"", "-DOTHER=1")
+        shared = ("-DBN_VERSION_STRING=\"1\"", "-DBN_COMMIT_TIME=1", "-DBN_UNICODE_VERSION=\"17\"", "-DOTHER=1")
         ran, examined = project.examine(options=("--device-only",), portable=shared)
         expect(ran.returncode == 0 and set(examined) == usual - {project.compiled[0]}, f"with --device-only the script "
                f"examines {sorted(map(str, examined))}, and exits with {ran.returncode}: {ran.stdout}{ran.stderr}")

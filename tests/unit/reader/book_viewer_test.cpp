@@ -835,6 +835,43 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
   EXPECT_EQ(fixture.BookPlace(), 0U);
 }
 
+TEST(BookViewer, GoesPastABookThatItCannotOpenOnATour) {
+  Fixture fixture;
+  fixture.storage.Put(Fixture::EpubOf("a"), std::vector<std::uint8_t>(64, 0x33));
+  fixture.Book("b", {Short(2)});
+  fixture.tour = true;
+  fixture.Start();
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNotABook);
+  // The note counts as the first page, and no request leads to a page of this
+  // book. The tour then opens the next book.
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0"}));
+  EXPECT_TRUE(fixture.viewer->TourDone());
+}
+
+TEST(BookViewer, GoesOnWithATourWhenTheCardFailsToReadAPage) {
+  Fixture fixture;
+  fixture.Book("a", {Short(18), Short(30)});
+  fixture.tour = true;
+  fixture.Start();
+  fixture.TickUntilShown();
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.PagesSaid().back(), "chapter 1 at 9+0");
+  // The tour requests the next chapter, and the card fails to read it, twice.
+  fixture.storage.failReadAfter = 0;
+  fixture.storage.failReadCount = 2;
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: the viewer could not read the card: it keeps the page shown")) << fixture.AllLines();
+  // The page that stayed counts as the third, so the tour goes on to a sixth
+  // and then two back.
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 2 at 0+0", "chapter 2 at 9+0",
+                                      "chapter 2 at 18+0", "chapter 2 at 9+0", "chapter 2 at 0+0"}));
+  EXPECT_TRUE(fixture.viewer->TourDone());
+}
+
 TEST(BookViewer, SortsTheBooksByNameInWhicheverOrderTheCardListsThem) {
   Fixture fixture;
   fixture.Book("b", {Short(1)});

@@ -118,7 +118,7 @@ void BookViewer::StartCard() noexcept {
   choices_.kind = draw::FaceRole::kSerif;
   choices_.size = kFirstSize;
   choices_.pageMargin = defaultMargin_;
-  if (!tour_) {
+  if (!tour_.On()) {
     settings_.Read();
   }
   if (!ChooseKept()) {
@@ -169,7 +169,7 @@ bool BookViewer::ChooseKept() noexcept {
 }
 
 void BookViewer::SaveWhereLeft() noexcept {
-  if (!tour_ && state_ != State::kNotStarted) {
+  if (!tour_.On() && state_ != State::kNotStarted) {
     BN_TRACE_PROFILE_SCOPE(kSpanViewerSave);
     progress_.Save(setting_, choices_);
   }
@@ -201,7 +201,7 @@ bool BookViewer::Choose() noexcept {
 }
 
 bool BookViewer::RetrySettings() noexcept {
-  if (tour_ || settings_.Known() || !settings_.Read()) {
+  if (tour_.On() || settings_.Known() || !settings_.Read()) {
     return false;
   }
   // The panel is at rest. Release the startup faces before selecting the
@@ -266,7 +266,7 @@ void BookViewer::BookOpened() noexcept {
   }
   memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
   titles_.Forget();
-  if (!tour_) {
+  if (!tour_.On()) {
     stats_.OpenBook(shelf_.Name(), shelf_.Bundle().Book());
   }
   background_.BookOpened();
@@ -297,7 +297,7 @@ void BookViewer::BookOpened() noexcept {
       .Number(setting_.Size())
       .Text(" px");
   stream_.SendText(line.View());
-  if (!tour_ && shelf_.ReadPlace()) {
+  if (!tour_.On() && shelf_.ReadPlace()) {
     finder_.GoWhereLeft(shelf_.Left());
     fromWhereLeft_ = true;
     phase_ = Phase::kSeeking;
@@ -439,7 +439,7 @@ bool BookViewer::TakeAsked() noexcept {
       panel_.GiveUp();
     }
     SaveWhereLeft();
-    nextBookAsked_ = true;
+    tour_.AskForBook();
     return true;
   }
   if (!hasPage_ && (asked == Asked::kAgain || asked == Asked::kReturn)) {
@@ -458,9 +458,7 @@ bool BookViewer::TakeAsked() noexcept {
   }
   const Leg* leg = hasPage_ ? route_.Append(asked, CurrentPage(), entryChapter_, !entryId_.empty()) : nullptr;
   if (leg == nullptr) {
-    if (tour_ && !tourDone_) {
-      TourOn();
-    }
+    tour_.MoveOn();
     return false;
   }
   BeginPage(*leg, drawn);
@@ -620,7 +618,7 @@ BookViewer::RestWork BookViewer::NextRestWork(Goal& before, bool busy) const noe
   if (ImportAheadWanted(clock_.NowUs(), busy)) {
     return RestWork::kImport;
   }
-  return !busy && tourAsk_ != Asked::kNothing ? RestWork::kTour : RestWork::kNone;
+  return !busy && tour_.Waiting() ? RestWork::kTour : RestWork::kNone;
 }
 
 BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
@@ -700,7 +698,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
 // ---- Counting the chapter's pages ----
 
 bool BookViewer::LoadCountStep() noexcept {
-  if (tour_ || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || !preparation_.NeedsLoad(chapter_)) {
+  if (tour_.On() || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || !preparation_.NeedsLoad(chapter_)) {
     return false;
   }
   BN_TRACE_PROFILE_SCOPE(kSpanViewerLoadCount);
@@ -822,7 +820,7 @@ bool BookViewer::Idle() const noexcept {
   // WorkWaiting covers runnable work. The panel is at rest here, so no
   // drawing can still be waiting on it. A deferred save prevents light
   // sleep even before its deadline. An import still in its delay does not.
-  return tourAsk_ == Asked::kNothing && !progress_.Pending();
+  return !tour_.Waiting() && !progress_.Pending();
 }
 
 void BookViewer::Tick() noexcept {
@@ -941,8 +939,7 @@ void BookViewer::Tick() noexcept {
           return;
         case RestWork::kTour:
           // Time the page from this turn as for a button press.
-          asked_ = tourAsk_;
-          tourAsk_ = Asked::kNothing;
+          asked_ = tour_.Take();
           pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
           return;
         case RestWork::kNone:
@@ -1307,9 +1304,7 @@ void BookViewer::CardFailed() noexcept {
   // press searches again.
   BackToShown();
   stream_.SendText("book: the viewer could not read the card: it keeps the page shown");
-  if (tour_ && !tourDone_) {
-    TourOn();
-  }
+  tour_.MoveOn();
 }
 
 void BookViewer::Stay() noexcept {
@@ -1355,9 +1350,7 @@ void BookViewer::Stay() noexcept {
   route_.Clear();
   phase_ = Phase::kIdle;
   stats_.Resume(clock_.NowUs());
-  if (tour_ && !tourDone_) {
-    TourOn();
-  }
+  tour_.MoveOn();
 }
 
 void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
@@ -1735,7 +1728,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
       (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) || !background_.MayRun(chapter_)) {
     return false;
   }
-  return now >= restSinceUs_ + (tour_ && !tourDone_ ? 0 : kImportAheadAfterUs);
+  return now >= restSinceUs_ + (tour_.Running() ? 0 : kImportAheadAfterUs);
 }
 
 void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
@@ -2096,7 +2089,7 @@ void BookViewer::Finished() noexcept {
                       .press = press_},
                      times_, finder_, drawer_, panel_);
   restSinceUs_ = clock_.NowUs();
-  if (!tour_ && !sleep_.Requested()) {
+  if (!tour_.On() && !sleep_.Requested()) {
     const bool text = hasPage_ && note_ == Note::kNone;
     const bool same = text && displayed_.HasText() && displayed_.Chapter() == chapter_ &&
                       displayed_.Page().first == page_.first && displayed_.Page().next == page_.next;
@@ -2123,40 +2116,11 @@ void BookViewer::Finished() noexcept {
   finder_.ForgetCameAhead();
   times_.ahead.reset();
   diagnostics_.Faces(desk_);
-  if (!tour_) {
+  if (!tour_.On()) {
     progress_.Keep(displayed_, drawer_);
   }
   phase_ = Phase::kIdle;
-  if (tour_ && !tourDone_) {
-    TourOn();
-  }
-}
-
-void BookViewer::TourOn() noexcept {
-  // The first page of a book counts as one of the pages turned forward.
-  ++tourSteps_;
-  // Tick() requests it once nothing is left to do ahead.
-  if (tourSteps_ < kTourForward) {
-    tourAsk_ = Asked::kNextPage;
-  } else if (tourSteps_ < kTourForward + kTourBack) {
-    tourAsk_ = Asked::kPreviousPage;
-  } else {
-    tourSteps_ = 0;
-    tourAsk_ = Asked::kBook;
-  }
-}
-
-bool BookViewer::NextBookAsked() noexcept { return std::exchange(nextBookAsked_, false); }
-
-void BookViewer::EndTour(core::StorageStatus status) noexcept {
-  tourDone_ = true;
-  if (status == core::StorageStatus::kOk) {
-    stream_.SendText("book: the tour is done.");
-    return;
-  }
-  core::LogLine line;
-  line.Text("book: the tour stopped: cannot list the books (").Text(core::StorageStatusName(status)).Text(")");
-  stream_.SendText(line.View());
+  tour_.MoveOn();
 }
 
 // ---- The menu ----
@@ -2505,7 +2469,7 @@ void BookViewer::PanelFailed() noexcept {
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   input_.ClearQueue();
-  tourAsk_ = Asked::kNothing;
+  tour_.Drop();
   preparation_.PanelFailed();
   importNoteOn_ = false;
   menuShown_ = false;

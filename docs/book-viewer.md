@@ -729,8 +729,7 @@ book: from the press, 43 ms to the refresh and 1629 ms to the page
 
 Writing the planes of a page with a picture box takes longer, because the page's bands are windows, and the glyph panel reads the picture's rows from the cache as the panel writes the planes.
 
-With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons: in each book, it goes six pages forward from the start and two back, and logs a line when it is done.
-It begins with the first book, and the shell lists the folder for the book after each one ([The shell](screens.md#the-shell)).
+With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons ([The tour of the books](book-tour.md)).
 The viewer times each page except the first page of all from when the tour requested it, as it times a page that a button requests from the press, so the tour's log reports how long after the tour's request each page's refresh began.
 This run is on an X4, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in the viewer's folder by the [import check](import-check.md), Alice among them as `pg11-images-3.epub`, with its cover in the cache from an earlier run.
 The log below runs as far as the first page that the viewer showed with a fast refresh, and the viewer logged the rest of the pages in lines of the same form:
@@ -973,7 +972,7 @@ The tests of the suite `BookViewer` check:
 - a page that the viewer abandons for a request that arrives meanwhile, and shows again when that request leads nowhere;
 - faces released and held again;
 - a card that stops reading;
-- a tour.
+- a tour, also past a book that the viewer cannot open, and where the card fails to read a page.
 
 The tests of chapters that have not been imported yet use bundles that the book importer makes from EPUBs that the tests write.
 They check that:

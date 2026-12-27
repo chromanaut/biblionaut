@@ -30,6 +30,7 @@
 #include "reader/book_notes.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
+#include "reader/book_tour.h"
 #include "reader/card_paths.h"
 #include "reader/chapter_titles.h"
 #include "reader/displayed_page.h"
@@ -416,10 +417,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // Check the count's budget between turns so a long chapter leaves
   // time for imports and light sleep while the reader stays on a page.
   static constexpr std::uint64_t kCountPerPageUs = kImportAheadAfterUs;
-  // On a tour: how many pages the viewer turns forward in each book, and then
-  // back.
-  static constexpr std::size_t kTourForward = 6;
-  static constexpr std::size_t kTourBack = 2;
   // How many of the pages shown the viewer keeps, so that Up shows the page
   // before as it was shown.
   static constexpr std::size_t kPagesRemembered = PageHistory::kCapacity;
@@ -448,13 +445,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
 
-  // Makes the viewer move through the books by itself, to time it on a device
-  // with nobody at the buttons: in each book, kTourForward pages forward from
-  // its start and then kTourBack back. The viewer times each page from when the
-  // tour requested it, as it times a page that a button requests from the
-  // press. It logs a line when the tour is done, and the buttons then work as
-  // usual. Call before Start().
-  void Tour() noexcept { tour_ = true; }
+  // Makes the viewer move through the books by itself (reader/book_tour.h). The
+  // viewer times each page from when the tour requested it, as it times a page
+  // that a button requests from the press. Once the tour is done, the buttons
+  // work as usual. Call before Start().
+  void Tour() noexcept { tour_.Begin(); }
   // How the viewer justifies lines to begin with (layout::Justification),
   // whatever the settings keep; without this, as the settings keep, or
   // ragged where they keep none. The settings go on keeping their own
@@ -467,7 +462,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   layout::Justification Justification() const noexcept { return choices_.justification; }
   // What the screen shows while the device sleeps.
   SleepScreen SleepScreenChosen() const noexcept { return settings_.Device().SleepScreenChosen(); }
-  bool TourDone() const noexcept { return tourDone_; }
+  bool TourDone() const noexcept { return tour_.Done(); }
   // Makes the viewer free its pages' memory for every chapter or book that
   // it imports, and all the memory it can where the importer does not fit
   // even so, after it shows its note. The application calls it on a device
@@ -543,7 +538,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool WantsLightSleep() const noexcept override { return true; }
   // Never on a tour, which shows its pages with nobody at the buttons, until
   // the tour is done.
-  std::uint64_t SleepAfterUs() const noexcept override { return tour_ && !tourDone_ ? 0 : sleepAfterUs_; }
+  std::uint64_t SleepAfterUs() const noexcept override { return tour_.Running() ? 0 : sleepAfterUs_; }
 
   ReadingStats::Snapshot Statistics() const noexcept { return stats_.Read(clock_.NowUs()); }
   State CurrentState() const noexcept { return state_; }
@@ -624,14 +619,14 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void SaveCountStep() noexcept;
   // The shell starts the viewer once and then chooses a book, by its EPUB's
   // name.
-  bool Touring() const noexcept { return tour_; }
+  bool Touring() const noexcept { return tour_.On(); }
   void BeginReading(std::string_view name) noexcept { OpenBook(name); }
   // On a tour, once the viewer has shown its pages of a book: the shell lists
   // the book after it, and opens it with BeginReading(), or ends the tour with
   // EndTour() where there is none. True once for each request.
-  bool NextBookAsked() noexcept;
+  bool NextBookAsked() noexcept { return tour_.TakeBookAsked(); }
   // A failed listing stops the tour and logs the storage error.
-  void EndTour(core::StorageStatus status) noexcept;
+  void EndTour(core::StorageStatus status) noexcept { tour_.End(status, stream_); }
   void ReleaseDesk() noexcept;
   // How much of the open book ends with the page last shown, if that is known.
   std::optional<BookProgress::Share> ShownShare() const noexcept {
@@ -913,8 +908,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void Drawn() noexcept;
   void ShowDrawn() noexcept;
   void Finished() noexcept;
-  // What a tour does once the viewer has done what the tour requested.
-  void TourOn() noexcept;
   // The viewer cannot go on: it does nothing more, and rests.
   void Fail() noexcept;
   // The panel failed after the viewer started: the viewer abandons what was on
@@ -961,10 +954,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   std::string_view defaultLanguage_;
   std::uint16_t defaultMargin_;
 
-  bool tour_ = false;
-  bool tourDone_ = false;
-  std::size_t tourSteps_ = 0;
-  Asked tourAsk_ = Asked::kNothing;  // What the tour requests once nothing is left to do ahead.
+  BookTour tour_;
 
   bool drawAhead_ = true;
   bool layoutDuringRefresh_ = true;
@@ -972,7 +962,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   Asked asked_ = Asked::kNothing;
-  bool nextBookAsked_ = false;  // Asked::kBook has been taken, and the shell has not yet seen it.
   // The chapter that Asked::kEntry goes to, and the id there, if any.
   std::size_t entryChapter_ = 0;
   std::size_t entryIndex_ = 0;

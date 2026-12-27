@@ -459,9 +459,10 @@ TEST(BookViewer, OpensABookAtItsStartWhenNothingFromWhereItWasLeftHasAnythingToS
   fixture.Stop();
   fixture.Book("book",
                {{.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
+  SavedPlace place{.chapter = 1, .block = 9, .source = 1000};
+  bn::epub::PlaceTheBook(fixture.AboutOf("book"), place);
   bn::epub::PlaceFile file(fixture.storage);
-  ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), SavedPlace{.chapter = 1, .block = 9, .source = 1000}),
-            bn::epub::PlaceStatus::kOk);
+  ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), place), bn::epub::PlaceStatus::kOk);
   fixture.StartAgain();
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
@@ -471,9 +472,12 @@ TEST(BookViewer, NeitherReadsNorSavesAPlaceOnATour) {
   Fixture fixture;
   fixture.Book("a", {Short(30), Short(30)});
   ASSERT_EQ(bn::core::MakeDirectories(fixture.storage, bn::reader::kPlaceFolder), bn::core::StorageStatus::kOk);
+  // The place is this book's, so the viewer would open the book there if this
+  // were not a tour.
+  SavedPlace place{.chapter = 1, .block = 9, .source = 1000};
+  bn::epub::PlaceTheBook(fixture.AboutOf("a"), place);
   bn::epub::PlaceFile file(fixture.storage);
-  ASSERT_EQ(file.Write(Fixture::PlaceOf("a"), SavedPlace{.chapter = 1, .block = 9, .source = 1000}),
-            bn::epub::PlaceStatus::kOk);
+  ASSERT_EQ(file.Write(Fixture::PlaceOf("a"), place), bn::epub::PlaceStatus::kOk);
   const int writes = fixture.storage.writes;
   fixture.tour = true;
   fixture.Start();

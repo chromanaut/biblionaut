@@ -38,8 +38,10 @@ PageRoute::Leg PageRoute::Previous(Page page) const noexcept {
 }
 
 PageRoute::Goal PageRoute::ReturnTo(Page page, bool changed) noexcept {
-  return {
-      .chapter = page.chapter, .entry = changed ? Entry::kAbout : Entry::kDown, .place = page.first, .direction = 0};
+  return {.chapter = page.chapter,
+          .entry = changed ? Entry::kAbout : Entry::kDown,
+          .place = changed && page.line ? *page.line : page.first,
+          .direction = 0};
 }
 
 const PageRoute::Leg* PageRoute::Append(Asked asked, Page page, std::size_t entryChapter, bool hasId) noexcept {

@@ -16,7 +16,8 @@ namespace bn::reader {
 class BookShelf;
 class PageFinder;
 
-// Translates a document number to the section owning its first line.
+// Translates a page's number in its document to its number in the section
+// that owns the page's first line.
 // One document can contribute its beginning to one section and its end
 // to another. Keep document counts independent of those boundaries.
 class SectionPages final {
@@ -33,7 +34,7 @@ class SectionPages final {
   void Imported() noexcept;
   std::optional<PageCount::Number> Number(BookShelf& shelf, std::size_t document,
                                           std::optional<ChapterTitles::Section> section, const PageCount& count,
-                                          layout::ChapterPlace first, std::optional<PaginationKey> key) noexcept;
+                                          const layout::ChapterPage& page, std::optional<PaginationKey> key) noexcept;
   bool Ready() const noexcept { return state_ == State::kReady; }
   bool Pending(std::size_t document) const noexcept;
   // A first footer may use saved siblings without borrowing the pager.

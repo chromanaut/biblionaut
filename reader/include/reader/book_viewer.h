@@ -702,7 +702,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
             .first = page_.first,
             .next = page_.next,
             .note = note_ != Note::kNone,
-            .sameLayout = setting_.Choices().body == choices_.body};
+            .sameLayout = setting_.Choices().body == choices_.body,
+            .line = preparation_.LineToKeep(chapter_, page_)};
   }
 
   void ReclaimDesk() noexcept;
@@ -811,6 +812,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool BeforeWanted(Goal& goal) const noexcept;
   bool CountWanted() const noexcept;
   bool LoadCountStep() noexcept;
+  // The goal of the counted page for a goal that no page shown before gives,
+  // or the same goal (PagePreparation::CountedGoal()).
+  Goal CountedGoal(const Leg& leg) const noexcept;
+  // A turn of the same before the pager lays out the page. Returns false once
+  // the pager can.
+  bool AlignStep(std::uint64_t until) noexcept;
   bool DrawAheadWanted() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
   // Continue the requested page at the point its preparation reached.

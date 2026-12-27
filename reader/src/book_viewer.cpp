@@ -229,8 +229,7 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   displayed_.OpeningBook();
   fastSelectionPending_ = fastSelection;
   route_.Clear();
-  preparation_.Discard();
-  preparation_.LeaveCount();
+  preparation_.LeaveBook();
   memory_.Pictures().NoBook();
   diagnostics_.SampleMemory("open_book");
   diagnostics_.NewBook();
@@ -466,7 +465,7 @@ bool BookViewer::TakeAsked() noexcept {
 }
 
 void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
-  const Goal& goal = leg.goal;
+  const Goal goal = CountedGoal(leg);
   const Asked asked = leg.asked;
   // The viewer abandons a page that the drawer is drawing, whose pictures the
   // viewer is making, or whose rows the panel is writing, for the requested
@@ -691,7 +690,7 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   }
   // The finder lays it out only in the open chapter: not the last page of the
   // chapter before.
-  goal = route_.Previous(CurrentPage()).goal;
+  goal = CountedGoal(route_.Previous(CurrentPage()));
   return finder_.CanSetBefore(goal);
 }
 
@@ -704,6 +703,32 @@ bool BookViewer::LoadCountStep() noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerLoadCount);
   preparation_.LoadStep(shelf_, chapter_, page_);
   return true;
+}
+
+BookViewer::Goal BookViewer::CountedGoal(const Leg& leg) const noexcept {
+  // Up shows a page as it was shown, and a page tried in other faces has no
+  // count.
+  if (leg.asShown || setting_.Choices().body != choices_.body) {
+    return leg.goal;
+  }
+  return preparation_.CountedGoal(leg.goal, false).value_or(leg.goal);
+}
+
+bool BookViewer::AlignStep(std::uint64_t until) noexcept {
+  if (tour_.On() || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || asShown_ ||
+      setting_.Choices().body != choices_.body) {
+    return false;
+  }
+  switch (preparation_.AlignStep(shelf_, finder_.Wanted(), fromWhereLeft_, until)) {
+    case PagePreparation::Aligning::kMore:
+      return true;
+    case PagePreparation::Aligning::kRedirected:
+      phase_ = Phase::kSeeking;
+      return true;
+    case PagePreparation::Aligning::kDone:
+      break;
+  }
+  return false;
 }
 
 void BookViewer::SaveCountStep() noexcept {
@@ -971,6 +996,10 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kPaging: {
+      if (AlignStep(until)) {
+        times_.pagedUs += clock_.NowUs() - now;
+        return;
+      }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerPage);
       bool more = true;
       do {
@@ -1233,6 +1262,7 @@ void BookViewer::Go(const Goal& goal, std::string_view id) noexcept {
 void BookViewer::BeginAttempts() noexcept {
   cardRetried_ = false;
   shelf_.MendFile();
+  preparation_.BeginAligning();
 }
 
 void BookViewer::Looked(PageFinder::Found found) noexcept {
@@ -1997,8 +2027,8 @@ void BookViewer::BeginTitles(layout::ChapterPlace first) noexcept {
 PagePreparation::Drawing BookViewer::DrawStep(const layout::ChapterPage& page) noexcept {
   using Drawing = PagePreparation::Drawing;
   if (titles_.Step() ||
-      (lineRoom_ != 0 && (bookProgress_.Step() ||
-                          preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page.first, kSectionRestoreUs))) ||
+      (lineRoom_ != 0 &&
+       (bookProgress_.Step() || preparation_.RestoreSectionStep(shelf_, chapter_, titles_, page, kSectionRestoreUs))) ||
       !drawer_.Step()) {
     return Drawing::kMore;
   }
@@ -2038,7 +2068,7 @@ void BookViewer::PlacePageLines(const layout::ChapterPage& page) noexcept {
   std::array<char, 24> number{};
   menuDrawer_.DrawPageLines(
       {.head = bookTitle_,
-       .page = PageCount::Write(preparation_.SectionNumber(shelf_, chapter_, titles_, first), number),
+       .page = PageCount::Write(preparation_.SectionNumber(shelf_, chapter_, titles_, page), number),
        .chapter = titles_.TitleAt(first),
        .battery = level,
        .progress = progress},

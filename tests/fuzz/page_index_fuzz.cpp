@@ -11,6 +11,7 @@
 #include "core/endian.h"
 #include "core/storage.h"
 #include "fuzz_support.h"
+#include "layout/chapter_lines.h"
 #include "reader/card_paths.h"
 #include "reader/page_count.h"
 #include "reader/page_index.h"
@@ -62,9 +63,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (result == PageIndexStatus::kOk) {
     BN_FUZZ_CHECK(count.Done() && count.Chapter() == 0 && count.Pages() > 0 && count.Pages() <= PageCount::kMostPages,
                   "invalid count");
-    const auto last = count.NumberOf(0, {.block = kEntry.blocks - 1});
+    // The last block can begin before the first page that the file holds.
+    const auto last = count.NumberOf(0, {.first = {.block = kEntry.blocks - 1}, .next = {.block = kEntry.blocks}});
     if (last) {
-      BN_FUZZ_CHECK(last->page > 0 && last->page <= count.Pages(), "bad page number");
+      BN_FUZZ_CHECK(last->page == count.Pages(), "the chapter's last page has another number");
     }
     BN_FUZZ_CHECK(
         Complete(index, index.Save(kBook, kEntry, count), card) == PageIndexStatus::kOk && card.written.empty(),
@@ -73,12 +75,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(result == PageIndexStatus::kMiss && !count.Chapter() && !count.Done(), "partly loaded count");
   }
   count.Begin(0);
-  count.Add({}, {.found = true, .first = {}, .next = {.block = kEntry.blocks}, .lines = 1}, {.block = kEntry.blocks});
+  const bn::layout::ChapterPage whole{.found = true, .first = {}, .next = {.block = kEntry.blocks}, .lines = 1};
+  count.Add({}, whole, whole.next);
   BN_FUZZ_CHECK(Complete(index, index.Save(kBook, kEntry, count), card) == PageIndexStatus::kOk, "save failed");
   card.PowerOff();
   card.PowerOn();
   count.Reset();
   BN_FUZZ_CHECK(Complete(index, index.Load(kBook, kEntry, count), card) == PageIndexStatus::kOk, "lost count");
-  BN_FUZZ_CHECK(count.Done() && count.Pages() == 1 && count.NumberOf(0, {}), "wrong count");
+  BN_FUZZ_CHECK(count.Done() && count.Pages() == 1 && count.NumberOf(0, whole), "wrong count");
   return 0;
 }

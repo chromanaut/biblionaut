@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -423,18 +424,59 @@ TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
   preparation.CountStep(0, page, UINT64_MAX);
   EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
-  EXPECT_FALSE(preparation.NumberOf(0, page.next));
+  EXPECT_FALSE(preparation.NumberOf(0, fixture.finder.AheadPage()));
   preparation.PageShown();
   ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
   for (int turn = 0; turn < 10 && preparation.CanCount(0, page.next, UINT64_MAX); ++turn) {
     preparation.CountStep(0, page, UINT64_MAX);
   }
-  const auto number = preparation.NumberOf(0, page.next).value_or(bn::reader::PageCount::Number{});
+  const auto number = preparation.NumberOf(0, fixture.finder.AheadPage()).value_or(bn::reader::PageCount::Number{});
   EXPECT_EQ(number.page, 2U);
   EXPECT_EQ(number.pages, 3U);
   EXPECT_TRUE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kDown, .place = page.next, .direction = 1}));
   preparation.ResetCount();
-  EXPECT_FALSE(preparation.NumberOf(0, page.next));
+  EXPECT_FALSE(preparation.NumberOf(0, fixture.finder.AheadPage()));
+}
+
+TEST(PagePreparation, ReturnsACountedPageOnlyForARequestThatCouldBeginBetweenTwo) {
+  // Pages counted from paragraphs 0, 5, 10 and 15.
+  Fixture fixture;
+  fixture.Open({Paragraphs(20), Paragraphs(20)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const bn::layout::ChapterPage page = fixture.finder.Page();
+  bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
+                                          fixture.storage);
+  const auto counted = [&preparation](Entry entry, std::uint32_t block, int direction, bool left = false,
+                                      std::size_t chapter = 0) -> std::optional<std::uint32_t> {
+    const auto goal = preparation.CountedGoal(
+        {.chapter = chapter, .entry = entry, .place = {.block = block}, .direction = direction}, left);
+    if (!goal) {
+      return std::nullopt;
+    }
+    EXPECT_EQ(goal->chapter, chapter);
+    EXPECT_EQ(goal->entry, Entry::kDown);
+    EXPECT_EQ(goal->direction, direction);
+    return goal->place.block;
+  };
+  EXPECT_FALSE(counted(Entry::kUp, 12, -1)) << "before the count";
+  for (int turn = 0; turn < 10 && !preparation.NumberOf(0, page); ++turn) {
+    preparation.CountStep(0, page, UINT64_MAX);
+  }
+  ASSERT_TRUE(preparation.NumberOf(0, page));
+  EXPECT_EQ(counted(Entry::kUp, 12, -1), 10U);
+  EXPECT_EQ(counted(Entry::kUp, 10, -1), 5U);
+  EXPECT_EQ(counted(Entry::kEnd, 0, -1), 15U);
+  // A page laid out again, and the page of an entry of the contents, which
+  // begins with its heading.
+  EXPECT_EQ(counted(Entry::kAbout, 12, 0), 10U);
+  EXPECT_FALSE(counted(Entry::kAbout, 12, 1));
+  // A page down, and the page where a book was left.
+  EXPECT_FALSE(counted(Entry::kDown, 12, 1));
+  EXPECT_EQ(counted(Entry::kDown, 12, 1, true), 10U);
+  EXPECT_FALSE(counted(Entry::kDown, 10, 1, true)) << "it begins there already";
+  EXPECT_FALSE(counted(Entry::kStart, 0, 1));
+  EXPECT_FALSE(counted(Entry::kUp, 12, -1, false, 1)) << "another chapter";
 }
 
 TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken) {
@@ -570,6 +612,32 @@ TEST(PageFinder, AbandonsThePageItIsLayingOutAheadAsItLendsItsSetter) {
   // With its memory freed, it has none to lend.
   fixture.finder.Stop();
   EXPECT_EQ(fixture.finder.LendSetter(), nullptr);
+}
+
+TEST(PageFinder, FindsAPageAfterASearchForAnotherStoppedAtAnyStep) {
+  // As when a press asks for another page while the pager looks a block up. The
+  // finder must not take the chapter for one that it cannot read, and skip it.
+  bool more = true;
+  for (int steps = 0; more; ++steps) {
+    ASSERT_LT(steps, 1000);
+    Fixture f;
+    f.Open({Paragraphs(400), Paragraphs(1)});
+    f.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+    ASSERT_EQ(f.Look(), Found::kPage);
+    f.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 200}, .direction = 1});
+    Found found = f.finder.SeekStep();
+    while (found == Found::kSeeking) {
+      found = f.finder.SeekStep();
+    }
+    ASSERT_EQ(found, Found::kPaging);
+    for (int step = 0; step < steps && more; ++step) {
+      more = f.finder.PageStep();
+    }
+    f.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 300}, .direction = 1});
+    ASSERT_EQ(f.Look(), Found::kPage) << "after " << steps << " steps";
+    ASSERT_EQ(f.finder.Chapter(), 0U) << "after " << steps << " steps";
+    ASSERT_EQ(f.finder.Page().first, (ChapterPlace{.block = 300})) << "after " << steps << " steps";
+  }
 }
 
 TEST(PageFinder, FindsThePageWhereABookWasLeft) {

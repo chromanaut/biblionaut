@@ -1,5 +1,6 @@
 #pragma once
 
+#include <compare>
 #include <cstdint>
 
 namespace bn::layout {
@@ -16,7 +17,8 @@ struct ChapterPlace {
   std::uint32_t block = 0;
   std::uint32_t into = 0;
 
-  bool operator==(const ChapterPlace&) const noexcept = default;
+  // In reading order.
+  constexpr auto operator<=>(const ChapterPlace&) const noexcept = default;
 };
 
 // The flags of a line (ChapterLine::flags).

@@ -790,6 +790,9 @@ class SegmentReader {
   // it ended.
   [[nodiscard]] bool Step() noexcept;
   SegmentStatus Status() const noexcept { return status_; }
+  // Abandons the piece of work in progress, if there is one, so that the caller
+  // can begin another. An opening that is abandoned leaves the segment closed.
+  void GiveUp() noexcept;
 
   // The functions below apply to an open segment, and must not be called
   // while a piece of work is in progress.

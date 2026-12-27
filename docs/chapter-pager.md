@@ -28,6 +28,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   The caller then calls `Step()` until it reports that there is no more to do.
   If the caller begins another piece of work while one is under way, the pager rejects it (`misused`), and the piece under way continues unchanged.
   `GiveUp()` abandons the piece under way, as if it had failed between two steps (`given up`), and the caller may then begin another.
+  It also has the segment reader abandon a block that it is looking up, since the reader would reject the next piece's lookup until then.
 - **The pager returns a page as its lines**, in records that the caller provides, 32 bytes each.
   Each record holds:
   - the block;

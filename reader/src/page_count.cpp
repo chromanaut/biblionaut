@@ -13,9 +13,7 @@ using layout::ChapterPlace;
 
 namespace {
 
-bool Before(ChapterPlace a, ChapterPlace b) noexcept {
-  return a.block < b.block || (a.block == b.block && a.into < b.into);
-}
+bool Before(ChapterPlace a, ChapterPlace b) noexcept { return a < b; }
 
 }  // namespace
 
@@ -206,7 +204,7 @@ std::optional<PageCount::Page> PageCount::Next(ChapterPlace target) const noexce
 }
 
 void PageCount::Remember(const ChapterPage& page) noexcept {
-  if (state_ != State::kDone || apart_ == 1 || !page.filledDown || page.cutShort) {
+  if (state_ != State::kDone || apart_ == 1 || !page.found || !page.filledDown || page.cutShort) {
     return;
   }
   // Up can fill a different page. Even Down after a jump can start inside
@@ -288,26 +286,52 @@ void PageCount::AddToStretch(std::size_t which, ChapterPlace next, ChapterPlace 
 
 // ---- Numbers ----
 
-std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, ChapterPlace first) const noexcept {
-  if (!Done() || chapter_ != chapter || !Before(first, next_)) {
+std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, const ChapterPage& page) const noexcept {
+  if (!Done() || chapter_ != chapter || !Before(page.first, page.next) || Before(next_, page.next)) {
     return std::nullopt;
   }
-  const std::uint32_t packed = PackOrLast(first);
-  if (packed < kept_[0]) {
+  const std::uint32_t first = PackOrLast(page.first);
+  if (first < kept_[0]) {
     return std::nullopt;
   }
-  const std::size_t which = StretchAt(packed);
+  if (const auto number = StartsBefore(page.next)) {
+    return Number{.page = *number, .pages = pages_};
+  }
+  // The pages around the page's end are still to be laid out again. A page that
+  // begins where a counted page does is that page, wherever it ends.
+  const std::size_t which = StretchAt(first);
   const std::size_t number = (which * apart_) + 1;
-  if (packed == kept_[which]) {
+  if (first == kept_[which]) {
     return Number{.page = number, .pages = pages_};
   }
   const std::span<const std::uint32_t> starts = StartsIn(which);
-  // A partial stretch already answers every query up to its last known start.
-  if (starts.size() < PagesAfterFirst(which) && (starts.empty() || packed > starts.back())) {
+  const auto at = std::ranges::lower_bound(starts, first);
+  if (at == starts.end() || *at != first) {
     return std::nullopt;
   }
-  const auto after = static_cast<std::size_t>(std::ranges::upper_bound(starts, packed) - starts.begin());
-  return Number{.page = number + after, .pages = pages_};
+  return Number{.page = number + 1 + static_cast<std::size_t>(at - starts.begin()), .pages = pages_};
+}
+
+std::optional<ChapterPlace> PageCount::StartAt(ChapterPlace place) const noexcept {
+  return Before(place, next_) ? LastStart(PackOrLast(place)) : std::nullopt;
+}
+
+std::optional<ChapterPlace> PageCount::StartBefore(ChapterPlace place) const noexcept {
+  const std::uint32_t packed = PackOrLast(place);
+  return packed != 0 && !Before(next_, place) ? LastStart(packed - 1) : std::nullopt;
+}
+
+std::optional<ChapterPlace> PageCount::LastStart(std::uint32_t packed) const noexcept {
+  if (!chapter_ || state_ == State::kTooLong || state_ == State::kFailed || pages_ == 0 || packed < kept_[0]) {
+    return std::nullopt;
+  }
+  const std::size_t which = StretchAt(packed);
+  const auto starts = StartsIn(which);
+  if (packed != kept_[which] && starts.size() < PagesAfterFirst(which) && (starts.empty() || packed > starts.back())) {
+    return std::nullopt;
+  }
+  const auto after = std::ranges::upper_bound(starts, packed);
+  return Unpack(after == starts.begin() ? kept_[which] : *(after - 1));
 }
 
 std::optional<std::size_t> PageCount::StartsBefore(ChapterPlace boundary) const noexcept {

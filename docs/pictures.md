@@ -71,6 +71,8 @@ With `--out`, it writes the rows to a PGM file for viewing.
 `--rows` reduces `PngReader`'s memory for rows, and `--pieces` feeds it the file in smaller pieces.
 `--width` and `--height` pass the rows through the scaler, as the firmware does to show the picture at another size; when only one of them is given, the tool keeps the picture's aspect ratio.
 `header` reads only the header, as a book's importer would.
+`bn-png`, `bn-jpeg` and `bn-gif` share the code of their commands, their common options and the line they print (`tools/support/picture_tool.h`).
+Each tool adds its format's reader, the fields of its header, its counts and any options of its own.
 For the logo of a book from Standard Ebooks:
 
 ```

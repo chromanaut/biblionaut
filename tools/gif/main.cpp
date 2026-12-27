@@ -23,476 +23,136 @@
 //
 //   scaled NEWWIDTH NEWHEIGHT
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "core/block_file.h"
 #include "core/byte_source.h"
-#include "core/checksum.h"
-#include "core/inflate.h"
-#include "core/storage.h"
-#include "core/text.h"
 #include "draw/gif.h"
-#include "draw/scale.h"
-#include "epub/zip.h"
-#include "support/one_file.h"
+#include "support/picture_tool.h"
 
 namespace {
 
-using bn::core::StorageStatus;
 using bn::draw::GifReader;
 using bn::draw::GifStatus;
-using bn::draw::Scaler;
-using bn::draw::ScaleStatus;
-using bn::epub::ZipStatus;
+using bn::tools::PictureReport;
 
-void PrintUsage(const char* program) {
-  std::fprintf(stderr,
-               "usage: %s read FILE [--pieces BYTES] [--rows BYTES] [--width W] [--height H] [--out PICTURE]\n"
-               "       %s header FILE\n"
-               "       %s book FILE [--rows BYTES]\n"
-               "\n"
-               "Reads GIF pictures the way the firmware does.\n"
-               "\n"
-               "  read    reads the picture in FILE to its end, and prints a line:\n"
-               "              STATUS CRC WIDTH HEIGHT VERSION COLORS ROWS ROOM PASSED\n"
-               "          the status that the reading ended with; the CRC-32 of the gray rows\n"
-               "          that the GIF reader produced, one after another; the header's fields\n"
-               "          (the logical screen's size, 87a or 89a, and the number of entries in\n"
-               "          the global color table); the number of rows it produced; the memory\n"
-               "          its rows need; and the number of extensions before the image that it\n"
-               "          skipped\n"
-               "\n"
-               "  --pieces BYTES  pass the file to the GIF reader BYTES bytes at a time\n"
-               "                  (default: 4096, as the card's driver does)\n"
-               "  --rows BYTES    allocate BYTES bytes for the GIF reader's rows (default: as\n"
-               "                  many as the picture needs)\n"
-               "  --width W       scale the picture to W pixels wide, and\n"
-               "  --height H      H pixels high, with the firmware's scaler; given only one of\n"
-               "                  them, the tool keeps the picture's aspect ratio. The CRC, ROWS\n"
-               "                  and the PGM file then describe the scaled picture, and the\n"
-               "                  line ends with `scaled W H`\n"
-               "  --out PICTURE   write the rows to PICTURE as a PGM file, one byte per pixel\n"
-               "\n"
-               "  header  reads only the header of the picture in FILE, with no memory for\n"
-               "          rows, as a book's importer does, and prints a line:\n"
-               "              STATUS WIDTH HEIGHT VERSION COLORS BYTES\n"
-               "          where BYTES is the number of bytes that the GIF reader read from\n"
-               "          the file\n"
-               "\n"
-               "  book    reads every GIF in the EPUB (or ZIP) FILE, one entry at a time, as\n"
-               "          `read` does, and prints a line for each, followed by the entry's\n"
-               "          name; then it prints a line of totals\n"
-               "\n"
-               "Exits with 0 if the GIF reader read every picture to its end, 1 if it did not\n"
-               "or if a file cannot be read or written, and 2 if the command line is invalid.\n",
-               program, program, program);
+void SetStatus(PictureReport& report, GifStatus status) {
+  report.ok = status == GifStatus::kOk;
+  report.status = bn::tools::OneWord(bn::draw::GifStatusName(status));
 }
 
-// A status as one word.
-std::string Word(GifStatus status) {
-  std::string word = bn::draw::GifStatusName(status);
-  std::replace(word.begin(), word.end(), ' ', '-');
-  return word;
+// Reports how `reader` ended, and the header it read.
+void Describe(PictureReport& report, const GifReader& reader) {
+  SetStatus(report, reader.Status());
+  report.headerKnown = reader.HeaderKnown();
+  const bn::draw::GifHeader& header = reader.Header();
+  report.width = header.width;
+  report.height = header.height;
+  report.fields =
+      report.headerKnown ? std::string(header.version89 ? "89a " : "87a ") + std::to_string(header.colours) : "- -";
 }
 
-const char* VersionName(const bn::draw::GifHeader& header) { return header.version89 ? "89a" : "87a"; }
-
-std::string Escaped(std::string_view raw) {
-  std::string out;
-  for (const char ch : raw) {
-    if (ch == '\n') {
-      out += "\\n";
-    } else if (ch == '\t') {
-      out += "\\t";
-    } else if (ch == '\r') {
-      out += "\\r";
-    } else if (ch == '\\') {
-      out += "\\\\";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
-// Returns at most `piece` bytes per call, and counts the bytes it has
-// returned.
-class Pieces final : public bn::core::ByteSource {
+class GifFormat final : public bn::tools::PictureFormat {
  public:
-  Pieces(bn::core::ByteSource& source, std::size_t piece) : source_(source), piece_(std::max<std::size_t>(piece, 1)) {}
-
-  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    const std::ptrdiff_t read = source_.Read(dst.first(std::min(dst.size(), piece_)));
-    if (read > 0) {
-      taken_ += static_cast<std::size_t>(read);
-    }
-    return read;
+  void PrintUsage(const char* program) const override {
+    std::fprintf(stderr,
+                 "usage: %s read FILE [--pieces BYTES] [--rows BYTES] [--width W] [--height H] [--out PICTURE]\n"
+                 "       %s header FILE\n"
+                 "       %s book FILE [--rows BYTES]\n"
+                 "\n"
+                 "Reads GIF pictures the way the firmware does.\n"
+                 "\n"
+                 "  read    reads the picture in FILE to its end, and prints a line:\n"
+                 "              STATUS CRC WIDTH HEIGHT VERSION COLORS ROWS ROOM PASSED\n"
+                 "          the status that the reading ended with; the CRC-32 of the gray rows\n"
+                 "          that the GIF reader produced, one after another; the header's fields\n"
+                 "          (the logical screen's size, 87a or 89a, and the number of entries in\n"
+                 "          the global color table); the number of rows it produced; the memory\n"
+                 "          its rows need; and the number of extensions before the image that it\n"
+                 "          skipped\n"
+                 "\n"
+                 "  --pieces BYTES  pass the file to the GIF reader BYTES bytes at a time\n"
+                 "                  (default: 4096, as the card's driver does)\n"
+                 "  --rows BYTES    allocate BYTES bytes for the GIF reader's rows (default: as\n"
+                 "                  many as the picture needs)\n"
+                 "  --width W       scale the picture to W pixels wide, and\n"
+                 "  --height H      H pixels high, with the firmware's scaler; given only one of\n"
+                 "                  them, the tool keeps the picture's aspect ratio. The CRC, ROWS\n"
+                 "                  and the PGM file then describe the scaled picture, and the\n"
+                 "                  line ends with `scaled W H`\n"
+                 "  --out PICTURE   write the rows to PICTURE as a PGM file, one byte per pixel\n"
+                 "\n"
+                 "  header  reads only the header of the picture in FILE, with no memory for\n"
+                 "          rows, as a book's importer does, and prints a line:\n"
+                 "              STATUS WIDTH HEIGHT VERSION COLORS BYTES\n"
+                 "          where BYTES is the number of bytes that the GIF reader read from\n"
+                 "          the file\n"
+                 "\n"
+                 "  book    reads every GIF in the EPUB (or ZIP) FILE, one entry at a time, as\n"
+                 "          `read` does, and prints a line for each, followed by the entry's\n"
+                 "          name; then it prints a line of totals\n"
+                 "\n"
+                 "Exits with 0 if the GIF reader read every picture to its end, 1 if it did not\n"
+                 "or if a file cannot be read or written, and 2 if the command line is invalid.\n",
+                 program, program, program);
   }
 
-  std::size_t Taken() const { return taken_; }
+  const char* Name() const override { return "gif"; }
+  bool Has(std::string_view fileName) const override { return bn::tools::HasEnding(fileName, ".gif"); }
 
- private:
-  bn::core::ByteSource& source_;
-  std::size_t piece_;
-  std::size_t taken_ = 0;
-};
-
-// Keeps the rows, and their checksum.
-class Rows final : public bn::draw::RowSink {
- public:
-  explicit Rows(bool keep) : keep_(keep) {}
-
-  void Row(std::uint32_t /*y*/, std::span<const std::uint8_t> gray) noexcept override {
-    crc_ = bn::core::Crc32(gray, crc_);
-    if (keep_) {
-      pixels_.insert(pixels_.end(), gray.begin(), gray.end());
-    }
-  }
-
-  std::uint32_t Crc() const { return crc_; }
-  const std::vector<std::uint8_t>& Pixels() const { return pixels_; }
-
- private:
-  bool keep_;
-  std::uint32_t crc_ = 0;
-  std::vector<std::uint8_t> pixels_;
-};
-
-// A requested size; 0 for a side that was not requested.
-struct Size {
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-
-  bool Asked() const { return width > 0 || height > 0; }
-};
-
-struct Result {
-  GifStatus status = GifStatus::kOk;
-  // The size the picture was scaled to, if it was.
-  Size scaled;
-  bool headerKnown = false;
-  bn::draw::GifHeader header;
-  std::uint32_t crc = 0;
-  std::uint32_t rows = 0;
-  std::uint64_t room = 0;
-  std::uint32_t passed = 0;
-};
-
-std::string Line(const Result& result) {
-  std::array<char, 160> text{};
-  if (!result.headerKnown) {
-    std::snprintf(text.data(), text.size(), "%s %08x - - - - 0 0 %u", Word(result.status).c_str(),
-                  static_cast<unsigned>(result.crc), static_cast<unsigned>(result.passed));
-  } else {
-    std::snprintf(text.data(), text.size(), "%s %08x %u %u %s %u %u %llu %u", Word(result.status).c_str(),
-                  static_cast<unsigned>(result.crc), static_cast<unsigned>(result.header.width),
-                  static_cast<unsigned>(result.header.height), VersionName(result.header),
-                  static_cast<unsigned>(result.header.colours), static_cast<unsigned>(result.rows),
-                  static_cast<unsigned long long>(result.room), static_cast<unsigned>(result.passed));
-  }
-  std::string line = text.data();
-  if (result.scaled.Asked()) {
-    line += " scaled " + std::to_string(result.scaled.width) + " " + std::to_string(result.scaled.height);
-  }
-  return line;
-}
-
-// The size to scale a picture to: the requested size, where a side that
-// was not requested keeps the picture's shape, rounded to the nearest pixel
-// and at least one pixel.
-Size NewSize(const bn::draw::GifHeader& header, Size asked) {
-  Size size = asked;
-  if (size.width == 0) {
-    size.width = static_cast<std::uint32_t>(std::max<std::uint64_t>(
-        1, ((std::uint64_t{asked.height} * header.width * 2) + header.height) / (std::uint64_t{header.height} * 2)));
-  } else if (size.height == 0) {
-    size.height = static_cast<std::uint32_t>(std::max<std::uint64_t>(
-        1, ((std::uint64_t{asked.width} * header.height * 2) + header.width) / (std::uint64_t{header.width} * 2)));
-  }
-  return size;
-}
-
-// Reads the picture that `open` returns a source for, twice: once for its
-// header, to learn what its rows need, and once to its end. It calls `open`
-// once for each reading.
-template <typename Open>
-Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size asked, Rows& rows) {
-  Result result;
-  {
-    GifReader peek({}, {});
-    bn::core::ByteSource* source = open();
+  PictureReport Read(bn::tools::PictureSource& picture, const bn::tools::PictureOptions& options,
+                     bn::tools::PictureRows& rows) override {
+    PictureReport report;
+    report.fields = "- -";
+    report.counts = "0";
+    bn::core::ByteSource* source = picture.Open();
     if (source == nullptr) {
-      result.status = GifStatus::kSourceFailed;
-      return result;
+      SetStatus(report, GifStatus::kSourceFailed);
+      return report;
     }
+    GifReader peek({}, {});
     peek.Read(*source, nullptr);
-    result.headerKnown = peek.HeaderKnown();
-    result.header = peek.Header();
-    result.room = result.headerKnown ? GifReader::RowBytesFor(peek.Header()) : 0;
-  }
-  std::vector<std::uint8_t> tables(GifReader::kTableBytes);
-  std::vector<std::uint8_t> rowMemory(rowLimit > 0 ? rowLimit : static_cast<std::size_t>(result.room));
-  GifReader reader(tables, rowMemory);
-  bn::core::ByteSource* source = open();
-  if (source == nullptr) {
-    result.status = GifStatus::kSourceFailed;
-    return result;
-  }
-  Pieces piecewise(*source, pieces);
-  // To scale the picture, GifReader's rows pass through the scaler on their
-  // way to `rows`.
-  if (asked.Asked() && result.headerKnown) {
-    result.scaled = NewSize(result.header, asked);
-  }
-  const std::uint32_t scaledWidth = std::min(result.scaled.width, Scaler::kMaxSide);
-  std::vector<std::uint32_t> sums(Scaler::SumsFor(scaledWidth));
-  std::vector<std::uint8_t> scaledRow(scaledWidth);
-  Scaler scaler(sums, scaledRow);
-  bn::draw::RowSink* sink = &rows;
-  if (result.scaled.Asked()) {
-    const ScaleStatus begun =
-        scaler.Begin(result.header.width, result.header.height, result.scaled.width, result.scaled.height, rows);
-    if (begun != ScaleStatus::kOk) {
-      std::fprintf(stderr, "error: cannot scale to %ux%u: %s\n", static_cast<unsigned>(result.scaled.width),
-                   static_cast<unsigned>(result.scaled.height), bn::draw::ScaleStatusName(begun));
-      result.status = GifStatus::kNoRoom;
-      return result;
-    }
-    sink = &scaler;
-  }
-  reader.Begin(piecewise, sink);
-  // After each step of GifReader, the last one included, the loop takes
-  // from the scaler the new rows that the step made ready.
-  bool more = true;
-  while (more) {
-    more = reader.Step();
-    while (scaler.Step()) {
-    }
-  }
-  result.status = reader.Status();
-  result.headerKnown = reader.HeaderKnown();
-  result.header = reader.Header();
-  result.crc = rows.Crc();
-  result.rows = result.scaled.Asked() ? scaler.RowsGiven() : reader.RowsGiven();
-  result.passed = reader.ExtensionsPassedOver();
-  return result;
-}
+    Describe(report, peek);
+    report.room = report.headerKnown ? GifReader::RowBytesFor(peek.Header()) : 0;
+    report.scaled = bn::tools::NewSize(report, options.size);
 
-bool WritePgm(const std::string& path, std::size_t width, std::size_t height, const std::vector<std::uint8_t>& pixels) {
-  std::FILE* out = std::fopen(path.c_str(), "wb");
-  if (out == nullptr) {
-    return false;
-  }
-  std::fprintf(out, "P5\n%zu %zu\n255\n", width, height);
-  // With no rows there is nothing to write, and no memory to point at.
-  const bool written = pixels.empty() || std::fwrite(pixels.data(), 1, pixels.size(), out) == pixels.size();
-  return std::fclose(out) == 0 && written;
-}
-
-// A file on the computer, opened to be read as files on the card are.
-class FileOnDisk {
- public:
-  explicit FileOnDisk(const std::string& path) : storage_(path), file_(buffer_) {}
-
-  bn::core::ByteSource* Open() {
-    file_.Close();
-    if (!started_) {
-      started_ = storage_.Start() == StorageStatus::kOk;
+    std::vector<std::uint8_t> tables(GifReader::kTableBytes);
+    std::vector<std::uint8_t> rowMemory = bn::tools::RowMemory(options, report.room);
+    GifReader reader(tables, rowMemory);
+    source = picture.Open();
+    if (source == nullptr) {
+      SetStatus(report, GifStatus::kSourceFailed);
+      return report;
     }
-    if (!started_ || file_.Open(storage_, "/gif", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-      return nullptr;
+    bn::tools::PictureOutput output(report.scaled, rows);
+    if (!output.Begin(report.width, report.height)) {
+      SetStatus(report, GifStatus::kNoRoom);
+      return report;
     }
-    return &file_;
+    reader.Begin(*source, output.Whole());
+    report.rows = output.ReadToEnd(reader);
+    Describe(report, reader);
+    report.rowWidth = report.width;
+    report.counts = std::to_string(reader.ExtensionsPassedOver());
+    return report;
   }
 
- private:
-  bn::tools::OneFile storage_;
-  std::array<std::uint8_t, 4096> buffer_{};
-  bn::core::BlockFile file_;
-  bool started_ = false;
+  PictureReport ReadHeader(bn::core::ByteSource& source) override {
+    PictureReport report;
+    GifReader reader({}, {});
+    reader.Read(source, nullptr);
+    Describe(report, reader);
+    return report;
+  }
 };
-
-int Read(const std::string& path, std::size_t pieces, std::size_t rowLimit, Size asked, const std::string& out) {
-  FileOnDisk file(path);
-  if (file.Open() == nullptr) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return 1;
-  }
-  Rows rows(!out.empty());
-  const Result result = ReadPicture([&] { return file.Open(); }, pieces, rowLimit, asked, rows);
-  std::printf("%s\n", Line(result).c_str());
-  const std::uint32_t width = result.scaled.Asked() ? result.scaled.width : result.header.width;
-  if (!out.empty() && !WritePgm(out, result.headerKnown ? width : 0, result.rows, rows.Pixels())) {
-    std::fprintf(stderr, "error: cannot write %s\n", out.c_str());
-    return 1;
-  }
-  return result.status == GifStatus::kOk ? 0 : 1;
-}
-
-int Header(const std::string& path) {
-  FileOnDisk file(path);
-  bn::core::ByteSource* source = file.Open();
-  if (source == nullptr) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return 1;
-  }
-  Pieces counted(*source, 4096);
-  GifReader reader({}, {});
-  const GifStatus status = reader.Read(counted, nullptr);
-  if (reader.HeaderKnown()) {
-    const bn::draw::GifHeader& header = reader.Header();
-    std::printf("%s %u %u %s %u %zu\n", Word(status).c_str(), static_cast<unsigned>(header.width),
-                static_cast<unsigned>(header.height), VersionName(header), static_cast<unsigned>(header.colours),
-                counted.Taken());
-  } else {
-    std::printf("%s - - - - %zu\n", Word(status).c_str(), counted.Taken());
-  }
-  return status == GifStatus::kOk ? 0 : 1;
-}
-
-bool HasGifEnding(std::string_view name) {
-  constexpr std::string_view kEnding = ".gif";
-  return name.size() > kEnding.size() && bn::core::EndsWithButForCase(name, kEnding);
-}
-
-int Book(const std::string& path, std::size_t rowLimit) {
-  bn::tools::OneFile storage(path);
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory{directoryBuffer};
-  bn::core::BlockFile entries{entryBuffer};
-  bn::epub::ZipArchive archive;
-  if (storage.Start() != StorageStatus::kOk ||
-      directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return 1;
-  }
-  if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> zipWindow(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader entryReader{zipWindow};
-  std::vector<char> name(65536);
-  bn::epub::ZipArchive::Cursor cursor;
-  std::uint32_t files = 0;
-  std::uint32_t failed = 0;
-  std::uint64_t bytes = 0;
-  std::uint64_t pixels = 0;
-  std::uint64_t mostRoom = 0;
-  for (;;) {
-    bn::epub::ZipEntry entry;
-    const ZipStatus next = archive.Next(cursor, entry, name);
-    if (next == ZipStatus::kEnd) {
-      break;
-    }
-    if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
-      std::fprintf(stderr, "error: %s: cannot read the ZIP directory: %s\n", path.c_str(),
-                   bn::epub::ZipStatusName(next));
-      return 1;
-    }
-    const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
-    if (!HasGifEnding(entryName)) {
-      continue;
-    }
-    ++files;
-    bool opened = next == ZipStatus::kOk;
-    Rows rows(false);
-    const Result result = ReadPicture(
-        [&]() -> bn::core::ByteSource* {
-          opened = opened && entryReader.Open(entries, entry) == ZipStatus::kOk;
-          return opened ? &entryReader : nullptr;
-        },
-        4096, rowLimit, Size{}, rows);
-    // If a picture stopped where its entry could not be read further, the
-    // fault is the ZIP file's, and the tool reports the entry as unreadable.
-    const bool entryFailed = !opened || entryReader.Status() != ZipStatus::kOk;
-    if (result.status != GifStatus::kOk || entryFailed) {
-      ++failed;
-    }
-    bytes += entry.size;
-    if (result.headerKnown) {
-      pixels += std::uint64_t{result.header.width} * result.header.height;
-      mostRoom = std::max(mostRoom, result.room);
-    }
-    std::printf("%s %s\n", (entryFailed ? std::string("unreadable") : Line(result)).c_str(),
-                Escaped(entryName).c_str());
-  }
-  std::printf("gif_files=%u gif_failed=%u gif_bytes=%llu gif_pixels=%llu gif_most_room=%llu\n",
-              static_cast<unsigned>(files), static_cast<unsigned>(failed), static_cast<unsigned long long>(bytes),
-              static_cast<unsigned long long>(pixels), static_cast<unsigned long long>(mostRoom));
-  return failed == 0 ? 0 : 1;
-}
-
-bool Number(const char* text, std::size_t& value) {
-  char* end = nullptr;
-  const unsigned long long parsed = std::strtoull(text, &end, 10);
-  if (end == text || *end != '\0') {
-    return false;
-  }
-  value = static_cast<std::size_t>(parsed);
-  return true;
-}
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string command = argc > 1 ? argv[1] : "";
-  if (argc < 3) {
-    PrintUsage(argv[0]);
-    return 2;
-  }
-  const std::string path = argv[2];
-  std::size_t pieces = 4096;
-  std::size_t rowLimit = 0;
-  std::size_t width = 0;
-  std::size_t height = 0;
-  std::string out;
-  // Each option is followed by its value.
-  for (int i = 3; i < argc; i += 2) {
-    const std::string_view option = argv[i];
-    const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
-    bool understood = false;
-    if (value == nullptr) {
-      understood = false;
-    } else if (option == "--pieces" && command == "read") {
-      understood = Number(value, pieces);
-    } else if (option == "--rows" && command != "header") {
-      understood = Number(value, rowLimit);
-    } else if (option == "--width" && command == "read") {
-      understood = Number(value, width) && width > 0 && width <= UINT32_MAX;
-    } else if (option == "--height" && command == "read") {
-      understood = Number(value, height) && height > 0 && height <= UINT32_MAX;
-    } else if (option == "--out" && command == "read") {
-      out = value;
-      understood = true;
-    }
-    if (!understood) {
-      PrintUsage(argv[0]);
-      return 2;
-    }
-  }
-  if (command == "read") {
-    return Read(path, pieces, rowLimit, Size{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)},
-                out);
-  }
-  if (command == "header") {
-    return Header(path);
-  }
-  if (command == "book") {
-    return Book(path, rowLimit);
-  }
-  PrintUsage(argv[0]);
-  return 2;
+  GifFormat format;
+  return bn::tools::RunPictureTool(argc, argv, format);
 }

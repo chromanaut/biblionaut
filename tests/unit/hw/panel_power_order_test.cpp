@@ -232,6 +232,10 @@ TEST_F(PanelPowerOrder, DrivesTheMetalio4PlussPanelOnlyBetweenTheVoltagesUpAndDo
                    "write 01 3F", "read 0F", "lines WAKEUP PWRUP VCOM_CTRL", "XOE high", "MODE high", "rows",
                    "MODE low", "XOE low", "lines WAKEUP PWRUP", "lines WAKEUP", "read 0F", "lines low"}));
   EXPECT_EQ(metalioPort, 0U);
+  // Low by then, XOE, MODE and the border stay low while the chip sleeps.
+  for (const int pin : {GPIO_NUM_18, GPIO_NUM_19, GPIO_NUM_37}) {
+    EXPECT_TRUE(idf::KeptThroughSleep(pin)) << pin;
+  }
 }
 
 TEST_F(PanelPowerOrder, DrivesThePaperS3sPanelOnlyBetweenTheVoltagesUpAndDown) {
@@ -409,8 +413,9 @@ TEST(I2cBoard, ProbesOnceEvenWhenTheBoardDoesNotMatch) {
 
 }  // namespace
 
-const I2cBoard kT5Board{[]() noexcept { return board == Board::kT5 ? TestBus() : nullptr; }};
-const I2cBoard kMetalio4PlusBoard{[]() noexcept { return board == Board::kMetalio4Plus ? TestBus() : nullptr; }};
+const I2cBoard kT5Board{[]() noexcept { return board == Board::kT5 || idf::InT5() ? TestBus() : nullptr; }};
+const I2cBoard kMetalio4PlusBoard{
+    []() noexcept { return board == Board::kMetalio4Plus || idf::InMetalio4Plus() ? TestBus() : nullptr; }};
 const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   if (board != Board::kPaperS3 && !idf::InPaperS3()) {
     return nullptr;
@@ -421,7 +426,12 @@ const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   return TestBus();
 }};
 
-const DeviceTraits& SystemTraits() noexcept { return idf::InPaperS3() ? kPaperS3Traits : kUnknownTraits; }
+const DeviceTraits& SystemTraits() noexcept {
+  if (idf::InT5()) {
+    return kT5Traits;
+  }
+  return idf::InPaperS3() ? kPaperS3Traits : kUnknownTraits;
+}
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
   if (refusals > 0) {

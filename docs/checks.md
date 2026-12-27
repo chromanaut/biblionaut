@@ -314,6 +314,7 @@ A file that needs an include although it names nothing from it marks the line `/
 `panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's and the Eegoread A4's, and the refresh task that the first three share.
 It also runs the T5's first light and the Metalio's measurement of VCOM.
 `panel_tests` also compiles the PaperS3's power port, and checks that it holds the power-off line through light sleep, when it measures USB power, and the pulses that switch the board off.
+It compiles the power ports and front lights of the T5 and the Metalio E-Ink 4 Plus too, and checks that the light goes on while the chip sleeps, and that it leaves nothing on in sleep once it is off.
 Small headers stand in for the parts of ESP-IDF that these drivers call (`tests/support/panel_idf/`).
 Behind them is a model of a clock, pins, buses and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.
 Time in the model is a number, and one task runs at a time until it waits, so every run goes the same way, and the tests show nothing about two cores.

@@ -49,6 +49,10 @@ class TouchContact {
     return finger == Finger::kUnsure || gate_.Takes(finger == Finger::kDown) ? finger : Finger::kUp;
   }
 
+  // Whether a finger is down, or may have lifted (kUnsure), also one that the
+  // gate does not take. While one is, the readings after it decide when it
+  // lifted, so they must keep coming.
+  bool Following() const noexcept { return down_; }
   // Whether the latest readings showed no finger where one was, for less than
   // kLiftUs so far.
   bool Lifting() const noexcept { return lifting_; }

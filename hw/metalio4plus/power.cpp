@@ -20,6 +20,7 @@
 
 #include "core/input.h"
 #include "esp32/bring_up.h"
+#include "esp32/light_sleep.h"
 #include "metalio4plus/board.h"
 #include "metalio4plus/light.h"
 #include "parts/bq27220.h"
@@ -41,9 +42,12 @@
 // it is not, without which a computer's USB-C port would not attach the
 // board again after an unplug (metalio4plus/board.h).
 //
+// Between turns of the application's loop the chip can sleep lightly, once
+// the application asks for it (SetMode()), with the front light on or off
+// (esp32/light_pwm.h). While it is awake, its clock stays at full speed.
+//
 // Sleep() waits for the power button and restarts the chip, sleeping
-// lightly meanwhile on the battery (Sleep(), below). Otherwise the device
-// stays awake and at full speed.
+// lightly meanwhile on the battery (Sleep(), below).
 //
 // SwitchOff() sends the train of pulses on the expander's P13 with which the
 // maker's firmware switches the board off, after which the power key starts
@@ -59,6 +63,8 @@ namespace {
 constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint8_t kChargerStatus = 0x1E;
 constexpr std::uint8_t kChargerPart = 0x38;
+
+constexpr int kFullSpeedMhz = 320;
 
 constexpr unsigned kInputMask = 0x07U;
 constexpr unsigned kInputOtg = 7;
@@ -211,7 +217,13 @@ class Metalio4PlusPowerPort final : public core::Power {
     return ready_;
   }
 
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+  // Nobody has tried a lowered clock on this board, so the port refuses it.
+  // Each part's code exempts its own pins from being switched off in light
+  // sleep.
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+    return kMetalio4PlusBoard.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_)
+                                      : mode == core::PowerMode::kAwake;
+  }
 
   // The gauge's own measurement, made with its own calibration. The gauge
   // measures once a second, so a single reading is enough.
@@ -271,7 +283,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4PlusBattery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kMetalio4PlusBoard.Found(); }
 
@@ -289,6 +301,10 @@ class Metalio4PlusPowerPort final : public core::Power {
   void Sleep() noexcept override {
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
+    // From here on, the chip sleeps only where this function says so: a light
+    // sleep between two of its steps would cut a computer off, and could come
+    // while the board is half parked.
+    (void)SetMode(core::PowerMode::kAwake);
     HoldMetalio4PlusLightLow();
     const auto mahBefore = Charge();
     const std::int64_t began = esp_timer_get_time();
@@ -567,6 +583,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   }
 
   Bq27220 gauge_;
+  LightSleepCount sleeps_;
   i2c_master_dev_handle_t charger_ = nullptr;
   esp_timer_handle_t timer_ = nullptr;
   // Written by the timer's task and read by the loop's. Nothing else depends

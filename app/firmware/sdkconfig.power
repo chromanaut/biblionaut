@@ -1,13 +1,14 @@
-# Settings added to sdkconfig.defaults for every firmware of the X4, the X3
-# and the PaperS3, and for the two kinds of power check that need ESP-IDF's
-# power management, BN_POWER_CHECK=light and clock, on any board (see the
-# project file). The book viewer, on the X4 and the PaperS3, and those power
-# checks request a mode; every other firmware stays awake.
+# Settings added to sdkconfig.defaults for every firmware of the X4, the X3,
+# the T5, the PaperS3 and the Metalio E-Ink 4 Plus, and for the two kinds of
+# power check that need ESP-IDF's power management, BN_POWER_CHECK=light and
+# clock, on any board (see the project file). The book viewer, on all of those
+# but the X3, and those power checks request a mode; every other firmware
+# stays awake.
 
 # Power management itself: when the firmware requests it (hw/x4/power.cpp,
-# hw/papers3/power.cpp), ESP-IDF can lower the chip's clock and, with the next
-# setting, put the chip to sleep. Until the firmware requests it, nothing
-# changes.
+# hw/t5/power.cpp, hw/papers3/power.cpp, hw/metalio4plus/power.cpp), ESP-IDF
+# can lower the chip's clock and, with the next setting, put the chip to
+# sleep. Until the firmware requests it, nothing changes.
 CONFIG_PM_ENABLE=y
 
 # Lets the chip enter light sleep when no task has work to do for this many
@@ -35,7 +36,7 @@ CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y
 
 # ESP-IDF switches every pin off while the chip sleeps. On the ESP32-C3 it
 # offers no setting to change that: an input left on can restart the chip as
-# it wakes. On the ESP32-S3 it is the default. The firmware exempts each pin
+# it wakes. On the ESP32-S3 and the ESP32-S31 it is the default. The firmware exempts each pin
 # that something outside the chip depends on, including the one that keeps the
 # X4's battery connected and the one whose pulses switch the PaperS3 off, one
 # at a time (KeepPinThroughSleep() in hw/esp32/loop.h).

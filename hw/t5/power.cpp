@@ -13,6 +13,7 @@
 
 #include "device_traits.h"
 #include "esp32/bring_up.h"
+#include "esp32/light_sleep.h"
 #include "parts/bq27220.h"
 #include "t5/board.h"
 #include "t5/light.h"
@@ -25,8 +26,15 @@
 // (t5/board.h). The charger's registers are as in TI's datasheet (SLUSC76C,
 // section 9.4).
 //
-// The T5 stays at full speed between turns. The power key wakes the board
-// but the firmware cannot read it, so the book menu offers Sleep.
+// Between turns the chip sleeps lightly while the application is idle, if
+// the application asks for it (SetMode()). Its pins keep their state in light
+// sleep where something outside the chip depends on them: the I2C bus
+// (t5/board.cpp), the card (t5/card_bus.cpp), BOOT (t5/input.cpp) and the
+// front light, whose PWM goes on (esp32/light_pwm.h). The expander keeps the
+// panel's power chip asleep whatever the processor does.
+//
+// The power key wakes the board but the firmware cannot read it, so the book
+// menu offers Sleep.
 //
 // Switching off uses the charger's ship mode: on battery, the board then
 // has no power at all until the power key is pressed or USB power arrives,
@@ -37,6 +45,9 @@
 namespace bn::hw {
 
 namespace {
+
+// The chip's clock, which the port never lowers.
+constexpr int kFullSpeedMhz = 240;
 
 constexpr std::uint8_t kCharger = 0x6B;
 
@@ -93,7 +104,10 @@ class T5PowerPort final : public core::Power {
     return ready_;
   }
 
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+  // Nobody has tried a lowered clock on this board.
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+    return kT5Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
+  }
 
   // The gauge's own measurement, made with its own calibration. The gauge
   // measures once a second, so a single reading is enough.
@@ -142,7 +156,7 @@ class T5PowerPort final : public core::Power {
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kT5Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kT5Board.Found() && charger_ != nullptr; }
   [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
@@ -196,6 +210,7 @@ class T5PowerPort final : public core::Power {
            i2c_master_transmit_receive(charger_, &reg, 1, &value, 1, kBoardI2cTimeoutMs) == ESP_OK;
   }
 
+  LightSleepCount sleeps_;
   Bq27220 gauge_;
   i2c_master_dev_handle_t charger_ = nullptr;
   std::int64_t askedUs_ = 0;

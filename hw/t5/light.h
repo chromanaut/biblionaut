@@ -6,9 +6,10 @@
 
 // The T5's warm front light: a PT4103 LED driver with its enable on GPIO 11,
 // dimmed by a PWM at or below about 1 kHz, as LilyGo's pin map specifies
-// (THIRD_PARTY.md). It starts at the level the firmware was built with,
-// -DBN_T5_LIGHT=PERCENT. The application sets it from the menu or toggles
-// it when the reader holds the key below the panel (docs/t5.md).
+// (THIRD_PARTY.md), also while the chip sleeps lightly (esp32/light_pwm.h).
+// It starts at the level the firmware was built with, -DBN_T5_LIGHT=PERCENT.
+// The application sets it from the menu or toggles it when the reader holds
+// the key below the panel (docs/t5.md).
 // Both operations use the same hw::LightLevel under a FreeRTOS mutex.
 
 namespace bn::hw {

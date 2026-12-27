@@ -18,6 +18,7 @@
 
 #include "core/display.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "metalio4plus/board.h"
@@ -138,6 +139,10 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     gpio_set_level(kPinOutputEnable, 0);
     gpio_set_level(kPinMode, 0);
     gpio_set_level(kPinBorder, 0);
+    // They stay low while the chip sleeps lightly between refreshes too.
+    for (const gpio_num_t pin : {kPinOutputEnable, kPinMode, kPinBorder}) {
+      KeepPinThroughSleep(pin);
+    }
   }
 
   // Everything that comes before the chip's first line rises.

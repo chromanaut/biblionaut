@@ -2,7 +2,9 @@
 
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
+#include <driver/ledc.h>
 #include <driver/spi_master.h>
+#include <driver/usb_serial_jtag.h>
 #include <esp_adc/adc_cali.h>
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
@@ -12,7 +14,9 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_pm.h>
 #include <esp_rom_sys.h>
+#include <esp_sleep.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -69,10 +73,33 @@ namespace {
 
 constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
 constexpr std::size_t kPins = 64;
+constexpr std::size_t kPwmChannels = 2;
+
+// What a part on the I2C bus is known by: its place here is its address.
+std::array<std::byte, 128> i2cParts{};
+
+std::uint8_t AddressOf(i2c_master_dev_handle_t device) {
+  return static_cast<std::uint8_t>(reinterpret_cast<const std::byte*>(device) - i2cParts.data());
+}
 
 struct Event {
   std::uint64_t atUs;
   std::function<void()> run;
+};
+
+struct PwmChannel {
+  std::uint32_t next = 0;
+  std::uint32_t duty = 0;
+  bool accepts = true;
+  // Whether it was set up to go on in light sleep.
+  bool keptAlive = false;
+};
+
+struct PwmTimer {
+  bool setUp = false;
+  bool paused = false;
+  bool fromCrystal = false;
+  std::uint64_t periodUs = 0;
 };
 
 // The whole model. Only the task whose turn it is touches it. The mutex
@@ -89,7 +116,14 @@ struct Model {
   Hardware hardware;
   int awakeHolds = 0;
   unsigned loopWakes = 0;
+  bool inT5 = false;
   bool inPaperS3 = false;
+  bool inMetalio4Plus = false;
+  std::uint8_t i2cAddress = 0;
+  std::array<PwmChannel, kPwmChannels> pwm{};
+  PwmTimer pwmTimer;
+  // The requests that the domain of the low-power pins stay on.
+  unsigned lowPowerPinRequests = 0;
   PowerManagement power;
   std::array<bool, kPins> kept{};
   std::vector<esp_pm_sleep_cbs_register_config_t> sleepCallbacks;
@@ -247,8 +281,21 @@ bool Driven(int pin) { return Get().driven.at(static_cast<std::size_t>(pin)); }
 bool IsOutput(int pin) { return Get().outputs.at(static_cast<std::size_t>(pin)); }
 int& AwakeHolds() { return Get().awakeHolds; }
 unsigned& LoopWakes() { return Get().loopWakes; }
+bool& InT5() { return Get().inT5; }
 bool& InPaperS3() { return Get().inPaperS3; }
+bool& InMetalio4Plus() { return Get().inMetalio4Plus; }
+std::uint8_t I2cAddress() { return Get().i2cAddress; }
+std::uint32_t PwmDuty(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).duty; }
+bool& PwmAccepts(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).accepts; }
 const PowerManagement& Power() { return Get().power; }
+bool CrystalStaysOn() {
+  const auto keptAlive = [](const PwmChannel& channel) { return channel.keptAlive; };
+  return Get().pwmTimer.setUp && Get().pwmTimer.fromCrystal && std::ranges::any_of(Get().pwm, keptAlive);
+}
+bool LowPowerPinsStayOn() { return Get().lowPowerPinRequests > 0; }
+bool PwmGoesOnInSleep() {
+  return CrystalStaysOn() && !Get().pwmTimer.paused && (!Get().inMetalio4Plus || LowPowerPinsStayOn());
+}
 bool KeptThroughSleep(int pin) { return Get().kept.at(static_cast<std::size_t>(pin)); }
 void SleepLightly(std::int64_t us) {
   for (const auto& callbacks : Get().sleepCallbacks) {
@@ -264,10 +311,13 @@ bool WasMarkedAsleep() { return Get().wasMarkedAsleep; }
 
 }  // namespace bn::test::idf
 
+using bn::test::idf::AddressOf;
 using bn::test::idf::CountUpTo;
 using bn::test::idf::Get;
+using bn::test::idf::i2cParts;
 using bn::test::idf::Model;
 using bn::test::idf::NextTask;
+using bn::test::idf::PwmChannel;
 using bn::test::idf::SendNextRow;
 using bn::test::idf::TakeRowBack;
 using bn::test::idf::TicksUs;
@@ -342,6 +392,17 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t wait) {
   return std::exchange(semaphore->given, false) ? pdTRUE : pdFALSE;
 }
 
+// A mutex is free until it is taken.
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t* memory) {
+  *memory = {.given = true};
+  return memory;
+}
+
+BaseType_t xSemaphoreGive(SemaphoreHandle_t semaphore) {
+  semaphore->given = true;
+  return pdTRUE;
+}
+
 BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t semaphore, BaseType_t* /*woken*/) {
   semaphore->given = true;
   return pdTRUE;
@@ -353,6 +414,13 @@ std::int64_t esp_timer_get_time() {
   CountUpTo(Get().nowUs + 1);
   return static_cast<std::int64_t>(Get().nowUs);
 }
+
+esp_err_t esp_timer_create(const esp_timer_create_args_t* /*config*/, esp_timer_handle_t* timer) {
+  static std::byte made{};
+  *timer = reinterpret_cast<esp_timer_handle_t>(&made);
+  return ESP_OK;
+}
+esp_err_t esp_timer_start_periodic(esp_timer_handle_t /*timer*/, std::uint64_t /*periodUs*/) { return ESP_OK; }
 
 void esp_rom_delay_us(std::uint32_t us) { CountUpTo(Get().nowUs + us); }
 
@@ -435,19 +503,118 @@ esp_err_t esp_pm_light_sleep_register_cbs(esp_pm_sleep_cbs_register_config_t* ca
 }
 
 void esp_restart() { std::abort(); }
+esp_err_t esp_task_wdt_delete(TaskHandle_t /*task*/) { return ESP_OK; }
+bool usb_serial_jtag_is_connected() { return false; }
 
 // I2C.
 
-esp_err_t i2c_master_transmit(i2c_master_dev_handle_t /*device*/, const std::uint8_t* bytes, std::size_t count,
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
                               int /*timeoutMs*/) {
+  Get().i2cAddress = AddressOf(device);
   const auto& write = Get().hardware.i2cWrite;
   return count == 2 && write && write(bytes[0], bytes[1]) ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t /*device*/, const std::uint8_t* bytes, std::size_t count,
+// Each byte after the first comes from the register after it.
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
                                       std::uint8_t* out, std::size_t outCount, int /*timeoutMs*/) {
+  Get().i2cAddress = AddressOf(device);
   const auto& read = Get().hardware.i2cRead;
-  return count == 1 && outCount == 1 && read && read(bytes[0], out[0]) ? ESP_OK : ESP_FAIL;
+  if (count != 1 || !read) {
+    return ESP_FAIL;
+  }
+  for (std::size_t i = 0; i < outCount; ++i) {
+    if (!read(static_cast<std::uint8_t>(bytes[0] + i), out[i])) {
+      return ESP_FAIL;
+    }
+  }
+  return ESP_OK;
+}
+
+// The PWM.
+
+namespace {
+
+// Gives `channel` a duty, which it puts out once the timer's next period
+// begins.
+void PutOut(PwmChannel& channel, std::uint32_t duty) {
+  bn::test::idf::After(Get().pwmTimer.periodUs, [&channel, duty] {
+    if (Get().pwmTimer.setUp && !Get().pwmTimer.paused) {
+      channel.duty = duty;
+    }
+  });
+}
+
+}  // namespace
+
+esp_err_t ledc_timer_config(const ledc_timer_config_t* config) {
+  auto& timer = Get().pwmTimer;
+  if (config->deconfigure) {
+    if (!timer.setUp || !timer.paused) {
+      return ESP_FAIL;
+    }
+    timer = {};
+    return ESP_OK;
+  }
+  timer = {.setUp = true,
+           .paused = false,
+           .fromCrystal = config->clk_cfg == LEDC_USE_XTAL_CLK,
+           .periodUs = 1'000'000 / config->freq_hz};
+  return ESP_OK;
+}
+
+esp_err_t ledc_timer_pause(ledc_mode_t /*mode*/, ledc_timer_t /*timer*/) {
+  Get().pwmTimer.paused = true;
+  return ESP_OK;
+}
+
+esp_err_t ledc_channel_config(const ledc_channel_config_t* config) {
+  PwmChannel& channel = Get().pwm.at(static_cast<std::size_t>(config->channel));
+  channel.keptAlive = config->sleep_mode == LEDC_SLEEP_MODE_KEEP_ALIVE;
+  if (channel.keptAlive) {
+    Get().kept.at(static_cast<std::size_t>(config->gpio_num)) = true;
+    if (Get().inMetalio4Plus) {
+      // The driver does this for a low-power pin of an ESP32-S31.
+      return esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+    }
+  }
+  return ESP_OK;
+}
+
+esp_err_t esp_sleep_pd_config(esp_sleep_pd_domain_t /*domain*/, esp_sleep_pd_option_t option) {
+  unsigned& requests = Get().lowPowerPinRequests;
+  if (option == ESP_PD_OPTION_ON) {
+    ++requests;
+  } else if (option == ESP_PD_OPTION_AUTO) {
+    requests = 0;
+  } else if (requests > 0) {
+    --requests;
+  }
+  return ESP_OK;
+}
+
+esp_err_t ledc_set_duty(ledc_mode_t /*mode*/, ledc_channel_t channel, std::uint32_t duty) {
+  PwmChannel& set = Get().pwm.at(static_cast<std::size_t>(channel));
+  if (!set.accepts) {
+    return ESP_FAIL;
+  }
+  set.next = duty;
+  return ESP_OK;
+}
+
+esp_err_t ledc_update_duty(ledc_mode_t /*mode*/, ledc_channel_t channel) {
+  PwmChannel& updated = Get().pwm.at(static_cast<std::size_t>(channel));
+  PutOut(updated, updated.next);
+  return ESP_OK;
+}
+
+esp_err_t ledc_stop(ledc_mode_t /*mode*/, ledc_channel_t channel, std::uint32_t /*idleLevel*/) {
+  PwmChannel& stopped = Get().pwm.at(static_cast<std::size_t>(channel));
+  if (!stopped.accepts) {
+    return ESP_FAIL;
+  }
+  PutOut(stopped, 0);
+  return ESP_OK;
 }
 
 // SPI.
@@ -553,9 +720,8 @@ void WakeLoopFromIsr() noexcept { ++test::idf::LoopWakes(); }
 
 esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept { return gpio_config(&config); }
 
-bool AddI2cPart(i2c_master_bus_handle_t /*bus*/, std::uint8_t /*address*/, i2c_master_dev_handle_t& device) noexcept {
-  static std::byte made{};
-  device = reinterpret_cast<i2c_master_dev_handle_t>(&made);
+bool AddI2cPart(i2c_master_bus_handle_t /*bus*/, std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
+  device = reinterpret_cast<i2c_master_dev_handle_t>(&i2cParts.at(address));
   return true;
 }
 

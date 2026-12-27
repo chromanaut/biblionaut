@@ -29,6 +29,10 @@ class DebouncedMenuKey {
     return key_.Read(down, down != key_.IsDown() ? changedUs_ : now, hasLight_);
   }
 
+  // Whether the key is down or changing, so that its next readings must come
+  // soon. True until it has been seen up twice.
+  [[nodiscard]] bool Following() const noexcept { return candidate_.value_or(true) || key_.IsDown(); }
+
  private:
   MenuLightKey key_;
   bool hasLight_;

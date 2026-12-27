@@ -42,7 +42,7 @@ On a device, the application sends a line of text right after the hello, with wh
 The line begins `start: chip reset`, then gives the chip's own reason for its last reset: its number, as the chip's ROM prints it at start, and what the number means, as ESP-IDF's `soc/reset_reasons.h` describes it for that chip.
 The start cause puts several of the chip's reasons under one name (every watchdog's reset is "a watchdog"), and the chip's reason tells them apart: the RTC watchdog from the main watchdogs, and which part of the chip each reset.
 The line ends `; in light sleep` or `; awake` where the firmware finds a mark that it keeps in RTC memory, which a reset leaves as it was.
-The power ports of the X4 and the PaperS3 set the mark on the way into each light sleep and clear it on the way out (`hw/esp32/light_sleep.h`), so the mark shows whether a reset came while the chip slept.
+The power ports of the X4, the T5, the PaperS3 and the Metalio E-Ink 4 Plus set the mark on the way into each light sleep and clear it on the way out (`hw/esp32/light_sleep.h`), so the mark shows whether a reset came while the chip slept.
 Each start clears the mark, so where no light sleep has set it since, as after power comes on or on a board that does not mark its sleeps, the line has neither ending.
 The desktop sends no such line.
 

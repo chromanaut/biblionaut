@@ -42,6 +42,8 @@ set(bn_hw_level_sources
 if(BN_BOARD STREQUAL "t5")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
+    "${bn_root}/hw/esp32/light_pwm.cpp"
+    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
@@ -64,6 +66,8 @@ elseif(BN_BOARD STREQUAL "papers3")
 elseif(BN_BOARD STREQUAL "metalio4plus")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
+    "${bn_root}/hw/esp32/light_pwm.cpp"
+    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/metalio4plus/board.cpp"
     "${bn_root}/hw/metalio4plus/card_bus.cpp"
     "${bn_root}/hw/metalio4plus/input.cpp"

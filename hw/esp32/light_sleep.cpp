@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "core/power.h"
 #include "esp32/loop.h"
 
 namespace bn::hw {
@@ -40,6 +41,23 @@ esp_err_t LightSleepCount::OnWake(std::int64_t sleptUs, void* self) noexcept {
     count->sleeps_.fetch_add(1, std::memory_order_relaxed);
   }
   return ESP_OK;
+}
+
+bool SetModeAtFullSpeed(core::PowerMode mode, [[maybe_unused]] int mhz,
+                        [[maybe_unused]] LightSleepCount& sleeps) noexcept {
+#if CONFIG_PM_ENABLE
+  if (mode != core::PowerMode::kLowClock) {
+    esp_pm_config_t config = {};
+    config.max_freq_mhz = mhz;
+    config.min_freq_mhz = mhz;
+    config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
+    if (config.light_sleep_enable) {
+      sleeps.Start();
+    }
+    return esp_pm_configure(&config) == ESP_OK;
+  }
+#endif
+  return mode == core::PowerMode::kAwake;
 }
 
 }  // namespace bn::hw

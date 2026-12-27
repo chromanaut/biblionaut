@@ -48,6 +48,10 @@ class T5Touch {
     return report.key ? key_.Read(true, now) : finger_.Down(PlaceOnPage(report.x, report.y, frame), now);
   }
 
+  // Whether a finger is on the page or on the key, or may have lifted, so that
+  // the readings must keep coming (TouchContact::Following()).
+  bool Following() const noexcept { return contact_.Following(); }
+
  private:
   TouchContact contact_;
   TouchTrail finger_;

@@ -2,14 +2,15 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
-#include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 
+#include "esp32/light_pwm.h"
 #include "hw/light_level.h"
 
 namespace bn::hw {
@@ -20,6 +21,7 @@ constexpr gpio_num_t kPinLight = GPIO_NUM_11;
 constexpr std::uint32_t kLightHz = 1'000;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_10_BIT;
 constexpr std::uint32_t kFullDuty = (1U << 10U) - 1U;
+constexpr std::array kOutputs = {LightPwm::Output{.channel = LEDC_CHANNEL_0, .pin = kPinLight}};
 
 std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
   return (kFullDuty * std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
@@ -28,14 +30,6 @@ std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
 // Under the light lock. A toggle that already passed the startup check
 // must not turn the light back on while the charger disconnects the battery.
 bool stopped = false;
-
-bool Drive(std::uint16_t thousandths) noexcept {
-  if (stopped) {
-    return false;
-  }
-  return ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, DutyOf(thousandths)) == ESP_OK &&
-         ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0) == ESP_OK;
-}
 
 // Each change holds this mutex while it writes the duty and records the level.
 class LightLock {
@@ -54,6 +48,17 @@ class LightLock {
 
 LightLevel level(core::kFirstLightLevel);
 LightLock lock;
+// Under the light lock, but for its start.
+LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/false, kOutputs);
+
+// Under the light lock.
+bool Drive(std::uint16_t thousandths) noexcept {
+  if (stopped) {
+    return false;
+  }
+  return pwm.Drive(std::array{DutyOf(thousandths)});
+}
+
 // Set at startup and cleared when the power port stops the light.
 std::atomic<bool> started{false};
 
@@ -84,22 +89,9 @@ Light light;
 }  // namespace
 
 bool StartT5Light(std::uint16_t thousandths) noexcept {
-  ledc_timer_config_t timer = {};
-  timer.speed_mode = LEDC_LOW_SPEED_MODE;
-  timer.duty_resolution = kResolution;
-  timer.timer_num = LEDC_TIMER_0;
-  timer.freq_hz = kLightHz;
-  timer.clk_cfg = LEDC_AUTO_CLK;
-  ledc_channel_config_t channel = {};
-  channel.gpio_num = kPinLight;
-  channel.speed_mode = LEDC_LOW_SPEED_MODE;
-  channel.channel = LEDC_CHANNEL_0;
-  channel.timer_sel = LEDC_TIMER_0;
-  channel.duty = 0;
-  channel.hpoint = 0;
-  if (!lock.Make() || ledc_timer_config(&timer) != ESP_OK || ledc_channel_config(&channel) != ESP_OK ||
-      !level.Set(thousandths, lock, Drive)) {
+  if (!lock.Make() || !pwm.Start() || !level.Set(thousandths, lock, Drive)) {
     // If the PWM cannot be set up, holds the pin low, with the light off.
+    static_cast<void>(pwm.Off());
     gpio_set_level(kPinLight, 0);
     gpio_set_direction(kPinLight, GPIO_MODE_OUTPUT);
     return false;
@@ -114,7 +106,7 @@ void StopT5Light() noexcept {
   if (started.exchange(false, std::memory_order_acq_rel)) {
     (void)level.Set(0, lock, [](std::uint16_t) {
       stopped = true;
-      return ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0) == ESP_OK;
+      return pwm.Off();
     });
   }
 }

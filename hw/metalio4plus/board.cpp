@@ -296,6 +296,8 @@ void SelectUsbSerialJtag() noexcept {
   config.mode = GPIO_MODE_OUTPUT;
   (void)gpio_config(&config);
   gpio_set_level(kPinUsbSwitch, 1);
+  // The socket must stay disconnected through a light sleep on the battery.
+  KeepPinThroughSleep(kPinUsbSwitch);
 }
 
 i2c_master_bus_handle_t Look() noexcept {
@@ -316,6 +318,8 @@ i2c_master_bus_handle_t Look() noexcept {
     bus = nullptr;
     return nullptr;
   }
+  KeepPinThroughSleep(kPinData);
+  KeepPinThroughSleep(kPinClock);
   HoldPanelOff();
   SetCrashAction(&LowerPanelLinesInCrash);
   SelectUsbSerialJtag();

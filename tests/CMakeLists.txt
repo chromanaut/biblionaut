@@ -270,9 +270,10 @@ bn_add_unit_test(hw_tests
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
 
-# The panel drivers that switch a panel's high voltages, and the PaperS3's
-# power port, each compiled as the firmware compiles it, over stand-ins for
-# the parts of ESP-IDF that it calls (support/panel_idf/idf_model.h). They are
+# The panel drivers that switch a panel's high voltages, and the power ports
+# and front lights of the boards that sleep lightly with such a panel, each
+# compiled as the firmware compiles it, over stand-ins for the parts of
+# ESP-IDF that it calls (support/panel_idf/idf_model.h). They are
 # a program of their own because the stand-ins define functions that the
 # desktop port defines as well. No firmware is built with MSVC, so these
 # drivers are not either.
@@ -281,24 +282,32 @@ if(NOT MSVC)
     SOURCES
       support/panel_idf/idf_model.cpp
       unit/hw/eegoreada4_display_test.cpp
+      unit/hw/metalio4plus_power_test.cpp
       unit/hw/panel_power_order_test.cpp
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
+      unit/hw/t5_power_test.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/display.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/light_pwm.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_sleep.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/light.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/panel.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/drive_codes.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/frame_clock.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_frames.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_controller.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/first_light.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/light.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_controller.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/power.cpp
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)

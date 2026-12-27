@@ -54,6 +54,7 @@
 #include "reader/page_finder.h"
 #include "screen_image.h"
 #include "support/one_file.h"
+#include "support/text.h"
 
 namespace {
 
@@ -76,6 +77,7 @@ using bn::tools::LineRef;
 using bn::tools::Page;
 using bn::tools::PageGeometry;
 using bn::tools::Pager;
+using bn::tools::Printable;
 using bn::tools::SetBlock;
 
 void PrintUsage(const char* program) {
@@ -230,23 +232,6 @@ void PrintUsage(const char* program) {
                "wide they may be; and after a bar, the line's text. A picture prints as \\x1A,\n"
                "and a backslash or any other byte below a space as \\xNN.\n",
                program, program, program, program, program, program, program, program, program, program);
-}
-
-// Returns text as the tool prints it: each byte that could confuse a program
-// that reads the lines is written as its number.
-std::string Printable(std::string_view text) {
-  std::string out;
-  for (const char ch : text) {
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < 0x20 || byte == '\\') {
-      std::array<char, 8> escaped{};
-      std::snprintf(escaped.data(), escaped.size(), "\\x%02X", static_cast<unsigned>(byte));
-      out += escaped.data();
-    } else {
-      out += ch;
-    }
-  }
-  return out;
 }
 
 bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {

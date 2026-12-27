@@ -63,7 +63,6 @@
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/checksum.h"
-#include "core/inflate.h"
 #include "core/storage.h"
 #include "core/text.h"
 #include "epub/book_files.h"
@@ -80,6 +79,8 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace {
 
@@ -88,6 +89,8 @@ using bn::epub::CssDropped;
 using bn::epub::CssReader;
 using bn::epub::CssStatus;
 using bn::epub::ZipStatus;
+using bn::tools::Escaped;
+using bn::tools::OpenZip;
 
 // The most bytes of a skipped item's text that the tool writes out.
 constexpr std::size_t kMostDroppedText = 80;
@@ -208,24 +211,6 @@ void PrintUsage(const char* program) {
                "\n"
                "Exits with 0 if all went well, 1 if something could not be read.\n",
                program, program, program, program, program, program, program);
-}
-
-std::string Escaped(std::string_view raw) {
-  std::string out;
-  for (const char ch : raw) {
-    if (ch == '\n') {
-      out += "\\n";
-    } else if (ch == '\t') {
-      out += "\\t";
-    } else if (ch == '\r') {
-      out += "\\r";
-    } else if (ch == '\\') {
-      out += "\\\\";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
 }
 
 // A number of thousandths, as a decimal: 1500 is "1.5".
@@ -1046,25 +1031,10 @@ bool HasCssEnding(std::string_view name) {
 }
 
 int Book(const std::string& path, bool printDropped) {
-  bn::tools::OneFile storage(path);
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory{directoryBuffer};
-  bn::core::BlockFile entries{entryBuffer};
-  bn::epub::ZipArchive archive;
-  if (storage.Start() != StorageStatus::kOk ||
-      directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-      entries.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+  OpenZip zip(path);
+  if (!zip.Open()) {
     return 1;
   }
-  if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
-    return 1;
-  }
-  std::vector<std::uint8_t> window(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader entryReader{window};
-  std::vector<char> name(65536);
 
   Writer writer(false);
   // Every sheet's rules also go into one table, as large as a table can
@@ -1083,7 +1053,7 @@ int Book(const std::string& path, bool printDropped) {
   std::uint32_t dropped = 0;
   for (;;) {
     bn::epub::ZipEntry entry;
-    const ZipStatus next = archive.Next(cursor, entry, name);
+    const ZipStatus next = zip.archive.Next(cursor, entry, zip.name);
     if (next == ZipStatus::kEnd) {
       break;
     }
@@ -1092,18 +1062,18 @@ int Book(const std::string& path, bool printDropped) {
                    bn::epub::ZipStatusName(next));
       return 1;
     }
-    const std::string_view entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
+    const std::string_view entryName(zip.name.data(), std::min<std::size_t>(entry.nameLength, zip.name.size()));
     if (!HasCssEnding(entryName)) {
       continue;
     }
     ++sheets;
     writer.Restart();
-    const bool opened = next == ZipStatus::kOk && entryReader.Open(entries, entry) == ZipStatus::kOk;
+    const bool opened = next == ZipStatus::kOk && zip.reader.Open(zip.entries, entry) == ZipStatus::kOk;
     std::uint8_t number = 0;
     const bool numbered = table.BeginSheet(number);
     unnumbered += numbered ? 0 : 1;
     const bool read =
-        opened && reader.Read(entryReader, both) == CssStatus::kOk && entryReader.Status() == ZipStatus::kOk;
+        opened && reader.Read(zip.reader, both) == CssStatus::kOk && zip.reader.Status() == ZipStatus::kOk;
     table.EndSheet();
     if (!read) {
       std::printf("unreadable -------- %6u %6u %6u %s\n", 0U, 0U, 0U, Escaped(entryName).c_str());
@@ -1158,28 +1128,21 @@ int Book(const std::string& path, bool printDropped) {
 // ZIP file.
 class Reading {
  public:
-  explicit Reading(const std::string& book) : inBook_(!book.empty()), storage_(book) {}
+  explicit Reading(const std::string& book) : inBook_(!book.empty()), zip_(book) {}
 
-  // Opens the book, if there is one.
-  bool Start() {
-    if (!inBook_) {
-      return true;
-    }
-    return storage_.Start() == StorageStatus::kOk &&
-           directory_.Open(storage_, "/zip", bn::core::OpenMode::kRead) == StorageStatus::kOk &&
-           entries_.Open(storage_, "/zip", bn::core::OpenMode::kRead) == StorageStatus::kOk &&
-           archive_.Open(directory_) == ZipStatus::kOk;
-  }
+  // Opens the book, if there is one. If it cannot, it reports why and returns
+  // false.
+  bool Start() { return !inBook_ || zip_.Open(); }
 
   // Returns the source for the file at `name`, or null if it cannot be
   // read. The source stays valid until the next call.
   bn::core::ByteSource* Open(const std::string& name) {
     if (inBook_) {
       bn::epub::ZipEntry entry;
-      if (archive_.Find(name, entry) != ZipStatus::kOk || entryReader_.Open(entries_, entry) != ZipStatus::kOk) {
+      if (zip_.archive.Find(name, entry) != ZipStatus::kOk || zip_.reader.Open(zip_.entries, entry) != ZipStatus::kOk) {
         return nullptr;
       }
-      return &entryReader_;
+      return &zip_.reader;
     }
     file_.emplace(name);
     fileBlock_.emplace(fileBuffer_);
@@ -1191,19 +1154,12 @@ class Reading {
   }
 
   // Whether the file opened last was read without a fault in the ZIP file.
-  bool Sound() const { return !inBook_ || entryReader_.Status() == ZipStatus::kOk; }
+  bool Sound() const { return !inBook_ || zip_.reader.Status() == ZipStatus::kOk; }
 
  private:
   bool inBook_;
-  bn::tools::OneFile storage_;
-  std::array<std::uint8_t, 4096> directoryBuffer_{};
-  std::array<std::uint8_t, 4096> entryBuffer_{};
+  OpenZip zip_;
   std::array<std::uint8_t, 4096> fileBuffer_{};
-  bn::core::BlockFile directory_{directoryBuffer_};
-  bn::core::BlockFile entries_{entryBuffer_};
-  bn::epub::ZipArchive archive_;
-  std::vector<std::uint8_t> window_ = std::vector<std::uint8_t>(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader entryReader_{window_};
   std::optional<bn::tools::OneFile> file_;
   std::optional<bn::core::BlockFile> fileBlock_;
 };
@@ -1212,7 +1168,6 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
             const std::vector<std::string>& sheets) {
   Reading reading(book);
   if (!reading.Start()) {
-    std::fprintf(stderr, "error: cannot read %s\n", book.c_str());
     return 1;
   }
 
@@ -1288,40 +1243,35 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
 // file, and its entries as a book's files.
 class OpenBook {
  public:
-  explicit OpenBook(const std::string& path) : storage_(path) {}
+  explicit OpenBook(const std::string& path) : zip_(path) {}
 
-  bool Start() {
-    return storage_.Start() == StorageStatus::kOk &&
-           directory_.Open(storage_, "/zip", bn::core::OpenMode::kRead) == StorageStatus::kOk &&
-           entries_.Open(storage_, "/zip", bn::core::OpenMode::kRead) == StorageStatus::kOk &&
-           archive_.Open(directory_) == ZipStatus::kOk;
-  }
+  // Opens the ZIP file. If it cannot, it reports why and returns false.
+  bool Start() { return zip_.Open(); }
 
   bn::epub::ZipBookFiles& Files() { return files_; }
   // The objects that the book is read through, for code that reads its
   // package.
-  bn::epub::ZipArchive& Archive() { return archive_; }
-  bn::core::BlockFile& Entries() { return entries_; }
-  bn::epub::ZipEntryReader& Reader() { return entryReader_; }
+  bn::epub::ZipArchive& Archive() { return zip_.archive; }
+  bn::core::BlockFile& Entries() { return zip_.entries; }
+  bn::epub::ZipEntryReader& Reader() { return zip_.reader; }
   // The number of reads of the file so far, and the bytes they returned.
-  std::uint32_t Reads() const { return storage_.Reads(); }
-  std::uint64_t ReadBytes() const { return storage_.ReadBytes(); }
+  std::uint32_t Reads() const { return zip_.storage.Reads(); }
+  std::uint64_t ReadBytes() const { return zip_.storage.ReadBytes(); }
 
   // Adds the names of its documents to `names`, in the ZIP file's order.
   // Returns false if its directory cannot be read.
   bool Documents(std::vector<std::string>& names) {
-    std::vector<char> name(65536);
     bn::epub::ZipArchive::Cursor cursor;
     for (;;) {
       bn::epub::ZipEntry entry;
-      const ZipStatus next = archive_.Next(cursor, entry, name);
+      const ZipStatus next = zip_.archive.Next(cursor, entry, zip_.name);
       if (next == ZipStatus::kEnd) {
         return true;
       }
       if (next != ZipStatus::kOk && next != ZipStatus::kUnsupported) {
         return false;
       }
-      const std::string entryName(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
+      const std::string entryName(zip_.name.data(), std::min<std::size_t>(entry.nameLength, zip_.name.size()));
       if (bn::core::EndsWithButForCase(entryName, ".xhtml") || bn::core::EndsWithButForCase(entryName, ".html") ||
           bn::core::EndsWithButForCase(entryName, ".htm")) {
         names.push_back(entryName);
@@ -1330,15 +1280,8 @@ class OpenBook {
   }
 
  private:
-  bn::tools::OneFile storage_;
-  std::array<std::uint8_t, 4096> directoryBuffer_{};
-  std::array<std::uint8_t, 4096> entryBuffer_{};
-  bn::core::BlockFile directory_{directoryBuffer_};
-  bn::core::BlockFile entries_{entryBuffer_};
-  bn::epub::ZipArchive archive_;
-  std::vector<std::uint8_t> window_ = std::vector<std::uint8_t>(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader entryReader_{window_};
-  bn::epub::ZipBookFiles files_{archive_, entries_, entryReader_};
+  OpenZip zip_;
+  bn::epub::ZipBookFiles files_{zip_.archive, zip_.entries, zip_.reader};
 };
 
 // What finding a document's sheets needs besides the book, and the
@@ -1407,7 +1350,6 @@ enum class Through : std::uint8_t {
 int Sheets(const std::string& path, bool printDropped, Through through) {
   OpenBook book(path);
   if (!book.Start()) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
     return 1;
   }
   Finder finder(book.Files());
@@ -1541,7 +1483,6 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
 int Document(const std::string& path, bool sum, Show show, const std::string& document) {
   OpenBook book(path);
   if (!book.Start()) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
     return 1;
   }
   Finder finder(book.Files());

@@ -22,6 +22,15 @@ The document of the piece that a program runs describes that program.
 | `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages, or draws one or a screen of the reader as a device shows it | [A chapter in pages](pages.md), [The face setting](face-setting.md) |
 | `bn-font` | `tools/font` | Builds the fonts image that the firmware draws text from | [Fonts](fonts.md) |
 
+The programs share these headers in `tools/support/`:
+
+- `one_file.h` holds the storage that stands in for a card: whatever path the code asks for, it opens one file on the computer.
+- `open_zip.h` opens a ZIP file, such as an EPUB, as the firmware does, and reports why if it cannot.
+- `read_file.h` reads a whole file into memory, for the programs that do not read their input in the small pieces in which the firmware reads a card.
+- `text.h` escapes the text of a book or a name in a ZIP file, so that each line a program prints stays one line.
+- `device_budget.h` holds the memory that a device gives to an import ([Memory budgets](memory-budgets.md)).
+- `picture_tool.h` declares the commands that `bn-png`, `bn-jpeg` and `bn-gif` have in common ([Pictures](pictures.md)).
+
 The scripts:
 
 | Script | What it does | Described in |

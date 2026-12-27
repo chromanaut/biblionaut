@@ -25,6 +25,7 @@
 #include "font/render_check.h"
 #include "font/resident_face.h"
 #include "font/sizes.h"
+#include "support/read_file.h"
 
 namespace {
 
@@ -34,6 +35,7 @@ using bn::font_tool::BuiltFace;
 using bn::font_tool::Preset;
 using bn::font_tool::RoleName;
 using bn::font_tool::StyleName;
+using bn::tools::ReadFile;
 
 // A face's lines, as `build` and `info` print them: "underline at -3, 2
 // thick, strike-out at 10, 2 thick", with "no underline" or "no strike-out"
@@ -155,16 +157,6 @@ void PrintUsage(const char* program) {
                program, program, program, program, program);
 }
 
-bool ReadFile(const std::string& path, std::string& contents) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    std::fprintf(stderr, "bn-font: cannot read %s\n", path.c_str());
-    return false;
-  }
-  contents.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-  return true;
-}
-
 std::string FolderOf(const std::string& path) {
 #ifdef _WIN32
   const std::size_t slash = path.find_last_of("/\\");  // Windows accepts either.
@@ -196,7 +188,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
   for (const std::string& path : presetPaths) {
     bn::font_tool::PresetText one{
         .name = path, .text = {}, .folder = fontsFolder.empty() ? FolderOf(path) : fontsFolder};
-    if (!ReadFile(path, one.text)) {
+    if (!ReadFile("bn-font", path, one.text)) {
       return 1;
     }
     texts.push_back(std::move(one));
@@ -442,7 +434,7 @@ int RunLetter(const std::vector<std::string>& arguments) {
     return -1;
   }
   std::string bytes;
-  if (!ReadFile(words[0], bytes)) {
+  if (!ReadFile("bn-font", words[0], bytes)) {
     return 1;
   }
   bn::draw::FontImage fonts;
@@ -580,7 +572,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
     return -1;  // An option with no characters after it.
   }
   std::string bytes;
-  if (!ReadFile(arguments[0], bytes)) {
+  if (!ReadFile("bn-font", arguments[0], bytes)) {
     return 1;
   }
   const std::span<const std::uint8_t> image(
@@ -633,7 +625,7 @@ int RunSizes(const std::vector<std::string>& arguments) {
     return -1;
   }
   std::string bytes;
-  if (!ReadFile(arguments[0], bytes)) {
+  if (!ReadFile("bn-font", arguments[0], bytes)) {
     return 1;
   }
   const bn::font_tool::ImageSizes sizes = bn::font_tool::MeasureImage(

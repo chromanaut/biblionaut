@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +16,7 @@
 
 #include "hyphen/pack.h"
 #include "layout/hyphenator.h"
+#include "support/read_file.h"
 
 namespace {
 
@@ -25,6 +25,7 @@ using bn::hyphen_tool::Packed;
 using bn::hyphen_tool::PackOptions;
 using bn::layout::Hyphenator;
 using bn::layout::HyphenStatus;
+using bn::tools::ReadFile;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
@@ -65,16 +66,6 @@ void PrintUsage(const char* program) {
                "Exits with 0 if all went well, 1 if pack cannot build a table from the\n"
                "patterns, the table is not valid, or a file cannot be read or written.\n",
                program, program, program);
-}
-
-bool ReadFile(const std::string& path, std::string& contents) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    std::fprintf(stderr, "bn-hyphen: cannot read %s\n", path.c_str());
-    return false;
-  }
-  contents.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-  return true;
 }
 
 // Reads an option's number, from 1 to 255. Returns false if the text is not
@@ -123,8 +114,9 @@ int RunPack(const std::vector<std::string>& arguments) {
   std::string patterns;
   std::string exceptions;
   std::string letters;
-  if (!ReadFile(patternsPath, patterns) || (!exceptionsPath.empty() && !ReadFile(exceptionsPath, exceptions)) ||
-      (!lettersPath.empty() && !ReadFile(lettersPath, letters))) {
+  if (!ReadFile("bn-hyphen", patternsPath, patterns) ||
+      (!exceptionsPath.empty() && !ReadFile("bn-hyphen", exceptionsPath, exceptions)) ||
+      (!lettersPath.empty() && !ReadFile("bn-hyphen", lettersPath, letters))) {
     return 1;
   }
   const Packed packed = Pack(patterns, exceptions, letters, options);
@@ -150,7 +142,7 @@ int RunPack(const std::vector<std::string>& arguments) {
 }
 
 bool OpenTable(const std::string& path, std::string& bytes, Hyphenator& hyphenator) {
-  if (!ReadFile(path, bytes)) {
+  if (!ReadFile("bn-hyphen", path, bytes)) {
     return false;
   }
   const std::span<const std::uint8_t> table(

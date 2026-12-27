@@ -16,9 +16,7 @@
 #include <vector>
 
 #include "core/block_file.h"
-#include "core/inflate.h"
 #include "core/metrics.h"
-#include "core/storage.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/package_digest.h"
@@ -27,15 +25,16 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "support/device_budget.h"
-#include "support/one_file.h"
+#include "support/open_zip.h"
+#include "support/text.h"
 
 namespace {
 
-using bn::core::StorageStatus;
 using bn::epub::PackageStatus;
 using bn::epub::TocKind;
 using bn::epub::TocStatus;
 using bn::epub::ZipStatus;
+using bn::tools::Printable;
 
 // More than any book needs, so that the memory a book uses is the memory it
 // needs. Where BN_DEVICE names a device, the default is instead what that
@@ -101,23 +100,6 @@ struct PackageMemory {
   std::size_t lent = 0;
 };
 
-// Text as the tool prints it: the tool writes as its number every byte
-// that could confuse a program that reads the output line by line.
-std::string Printable(std::string_view text) {
-  std::string out;
-  for (const char ch : text) {
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < 0x20 || byte == '\\') {
-      std::array<char, 8> escaped{};
-      std::snprintf(escaped.data(), escaped.size(), "\\x%02X", static_cast<unsigned>(byte));
-      out += escaped.data();
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
 // The path of an entry, read back from the file.
 std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
   std::vector<char> name(65536);
@@ -137,45 +119,30 @@ void PrintCover(const bn::epub::Package& package, bn::core::BlockFile& file) {
   }
 }
 
-// A book opened as the firmware opens one: twice, with its directory found
-// and its package read.
+// A book opened as the firmware opens one, with its package read.
 struct Book {
   Book(const std::string& path, const PackageMemory& bytes)
-      : storage(path), memory(bytes.own), lent(bytes.lent), package(memory, lent) {}
+      : zip(path), memory(bytes.own), lent(bytes.lent), package(memory, lent) {}
 
   // Opens the file and reads its package. If either fails, reports why and
   // returns false.
-  bool Open(const std::string& path) {
-    if (storage.Start() != StorageStatus::kOk ||
-        directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
-        entries.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-      std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+  bool Open() {
+    if (!zip.Open()) {
       return false;
     }
-    if (const ZipStatus status = archive.Open(directory); status != ZipStatus::kOk) {
-      std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
-      return false;
-    }
-    const PackageStatus status = package.Read(archive, entries, reader, xml);
+    const PackageStatus status = package.Read(zip.archive, zip.entries, zip.reader, xml);
     // Record what reading the package cost before printing anything:
     // printing a path reads it back from the file, which costs a read that
     // is not part of reading the package.
     bn::core::DefaultMetrics().FormatLine(cost);
     if (status != PackageStatus::kOk) {
-      std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::PackageStatusName(status));
+      std::fprintf(stderr, "error: %s: %s\n", zip.path.c_str(), bn::epub::PackageStatusName(status));
       return false;
     }
     return true;
   }
 
-  bn::tools::OneFile storage;
-  std::array<std::uint8_t, 4096> directoryBuffer{};
-  std::array<std::uint8_t, 4096> entryBuffer{};
-  bn::core::BlockFile directory{directoryBuffer};
-  bn::core::BlockFile entries{entryBuffer};
-  bn::epub::ZipArchive archive;
-  std::vector<std::uint8_t> window = std::vector<std::uint8_t>(bn::core::Inflater::kWindowBytes);
-  bn::epub::ZipEntryReader reader{window};
+  bn::tools::OpenZip zip;
   std::vector<std::uint8_t> xmlMemory = std::vector<std::uint8_t>(kXmlMemoryBytes);
   bn::epub::XmlParser xml{xmlMemory};
   std::vector<std::uint8_t> memory;
@@ -192,18 +159,12 @@ std::string Said(std::string_view text) { return text.empty() ? std::string("-")
 // for the entries, and no memory for the book's files.
 int Names(const std::string& path) {
   Book book(path, {});
-  if (book.storage.Start() != StorageStatus::kOk ||
-      book.directory.Open(book.storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return 1;
-  }
-  if (const ZipStatus status = book.archive.Open(book.directory); status != ZipStatus::kOk) {
-    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::ZipStatusName(status));
+  if (!book.zip.Open()) {
     return 1;
   }
   bn::epub::Package& package = book.package;
-  if (package.Begin(book.archive, book.directory, book.reader, book.xml, bn::epub::PackageExtent::kNamesAndCover) ==
-      PackageStatus::kOk) {
+  if (package.Begin(book.zip.archive, book.zip.directory, book.zip.reader, book.xml,
+                    bn::epub::PackageExtent::kNamesAndCover) == PackageStatus::kOk) {
     while (package.Step()) {
     }
   }
@@ -214,28 +175,28 @@ int Names(const std::string& path) {
   bn::core::DefaultMetrics().FormatLine(book.cost);
   std::printf("title: %s\n", Said(package.Title()).c_str());
   std::printf("author: %s\n", Said(package.Author()).c_str());
-  PrintCover(package, book.directory);
+  PrintCover(package, book.zip.directory);
   std::printf("cost: %s\n", book.cost.data());
   return 0;
 }
 
 int Info(const std::string& path, const PackageMemory& bytes) {
   Book book(path, bytes);
-  if (!book.Open(path)) {
+  if (!book.Open()) {
     return 1;
   }
   const bn::epub::Package& package = book.package;
-  bn::core::BlockFile& entries = book.entries;
+  bn::core::BlockFile& entries = book.zip.entries;
   // The entries of its documents, which the package leaves in the directory.
   std::vector<bn::epub::ZipEntry> documents(package.Spine().size());
   for (std::size_t i = 0; i < documents.size(); ++i) {
     if (package.Spine()[i].present &&
-        book.archive.ReadEntry(package.Spine()[i].record, documents[i]) != ZipStatus::kOk) {
+        book.zip.archive.ReadEntry(package.Spine()[i].record, documents[i]) != ZipStatus::kOk) {
       std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
       return 1;
     }
   }
-  const std::expected<std::uint32_t, ZipStatus> checksum = bn::epub::PackageChecksum(package, book.archive);
+  const std::expected<std::uint32_t, ZipStatus> checksum = bn::epub::PackageChecksum(package, book.zip.archive);
   if (!checksum) {
     std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
     return 1;
@@ -289,12 +250,12 @@ class EntryLines final : public bn::epub::TocHandler {
 
 int Toc(const std::string& path, const PackageMemory& bytes, TocKind kind) {
   Book book(path, bytes);
-  if (!book.Open(path)) {
+  if (!book.Open()) {
     return 1;
   }
   bn::epub::TocReader toc;
   EntryLines lines;
-  const TocStatus status = toc.Read(book.package, book.entries, book.reader, book.xml, lines, kind);
+  const TocStatus status = toc.Read(book.package, book.zip.entries, book.zip.reader, book.xml, lines, kind);
   if (status != TocStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::TocStatusName(status));
     return 1;

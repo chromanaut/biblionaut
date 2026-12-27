@@ -508,7 +508,7 @@ This host check uses the device worker's request and drawing code but does not i
 
 ### Several sizes on one page
 
-Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage:FontReader.ScalesTheSameBookFromAnotherBodySize`.
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage:FontReader.ScalesTheSameBookFromAnotherBodySize:FontReader.MeasuresOnlyTheSavedSizeUntilTurningBack`.
 The trial and the offline control open the same `sizes.epub` from the `reader-book` target.
 It repeats “AV office” at 0.83 em, 1 em and 1.23 em, falls back to the installed face for “office at the café” and returns to 0.83 em after the PNG.
 The last paragraph continues on the next page.
@@ -518,7 +518,7 @@ The last paragraph continues on the next page.
 | 30 px | 30 px | 25, 30 and 37 px |
 | 31 px | 31 px | 26, 31 and 38 px |
 
-The host measures the three sizes from one Noto Serif file before layout.
+The first two tests measure the three sizes from one Noto Serif file before layout.
 They share one FreeType face and scratch area, with separate metric tables for each size.
 A page handle names a fixed selection and a glyph within it.
 The flash key uses the font checksum, original glyph number, pixel size and drawing rules, so it survives a restart without depending on the order of the selections.
@@ -527,8 +527,25 @@ The check compares the lines, page boundaries, glyph pictures and displayed pixe
 The test XML reports the total length of the three metric tables, excluding indices, unused capacity, FreeType and scratch space.
 It records both pages with selections in ascending size order because the placement checksum includes the handle.
 It reopens the illustrated page with warm pictures, turns forward, back and forward and resumes inside the small paragraph with warm and cold pictures.
+The third test uses the same 30 px body setting and measures a size only when layout first requests a paragraph the fixed sample covers.
+It checks that the viewer can release the decoder workspace for each new size and for missing glyph pictures, but uses desktop memory for FreeType.
+Both warm and cold restarts must measure only 25 px until the viewer turns back.
+The test checks that the larger sizes keep their original handles even if the pager requests them in a different order on the way back.
 `FaceSettingTest.ChangingTheBodySizeLeavesTheScreenFaceAlone` checks the line metrics and glyph of a fixed sans screen face across two serif body sizes.
 The experiment covers plain paragraphs only and leaves the reader's size menu and saved settings unchanged.
+
+Run `build/host/tests/font_reader_tests --gtest_filter='Reader/RuntimeBodySize.*'` to check every whole body size from 22 through 38 px.
+Each case selects the body step in its offline image and supplies only that step in the trial image.
+For this book the three CSS scales span 18 through 47 px across the cases.
+These cases use `range.epub`, a copy of `sizes.epub` with twice as much text in the final paragraph.
+That paragraph continues onto a second page even at the smallest size on a full 480 by 800 display.
+Each case compares the opening, the saved continuation with cold and warm pictures and the first turn back.
+The XML reports the combined table bytes for the opening and the next reading position after each page at each body size.
+The reader still offers the steps from the installed image.
+
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.UsesTheBodySeedWithoutMeasuringOrCopyingTheMiddleSize` for the seeded 30 px case.
+The reader uses the 30 px tables directly from the seed and measures only 25 and 37 px over the whole tour.
+The check compares the same pages, cold and warm resumes and return turn against the offline image.
 
 ### Text across item boundaries
 
@@ -615,31 +632,87 @@ Give this build its own directory and leave `BN_RUNTIME_MIXED` off.
 
 ```sh
 cmake --build --preset host-release --target reader-plan reader-book font_reader_tests
-build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage --gtest_output=xml:build/sizes.xml
+build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage:FontReader.MeasuresOnlyTheSavedSizeUntilTurningBack:FontReader.UsesTheBodySeedWithoutMeasuringOrCopyingTheMiddleSize --gtest_output=xml:build/sizes.xml
 tools/idf -B "$PWD/build/x4-sizes" -DSDKCONFIG="$PWD/build/x4-sizes/sdkconfig" \
     -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
     -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_READER_SEED="$PWD/build/host-release/body.seed" \
     -DBN_RUNTIME_BOOK="$PWD/build/host-release/sizes.epub" -DBN_RUNTIME_SIZES=ON build
 ```
 
 Send `BN-SIZES` at the tour prompt to reset the test files under `/.bn-sizes` and visit pages 1, 2, 1 and 2.
 Send `BN-SIZES RESUME` on separate boots to compare a cold and warm start inside the small paragraph.
+Each resume checks the saved place, turns back to the illustrated page, then goes forward and checks the saved place again.
+Repeat both commands with `BN-DEMAND` and then `BN-BODY` in place of `BN-SIZES` in the same firmware.
+Omit `BN_READER_SEED` to build only the first two modes.
 For a cold run clear only the trial pack's last MiB, which holds the experimental glyph store.
 Leave the store intact between the cold and warm resumes.
 
 The 30 px body setting gives the same 25, 30 and 37 px selections as the desktop check.
-The worker opens the TrueType file once at startup and packs the three metric tables consecutively into 3,584 bytes of RTC RAM.
-Each selection holds at most 40 glyphs from the fixed sample.
+With `BN-SIZES` the worker opens the TrueType file once at startup and packs the three metric tables consecutively into 3,904 bytes of RTC RAM.
+The three sizes share one sorted list of up to 40 glyph indices from the fixed sample, including its ligatures.
+Each size keeps its own metrics, picture references and pending requests.
+The X4 build limits the shared list, three faces and table storage together to 6,116 bytes.
+The firmware uses a 30 px body for all three modes.
 If any selection exceeds the remaining space, the trial stops before opening the viewer.
 On a page with misses the worker opens the font once and draws the missing pictures in size order.
 On a warm page it skips the worker.
 Startup still measures all three sizes, even when the saved page uses only one.
 
-Check `runtime face` for total glyphs, used table bytes and the RTC bytes reserved for the selections and their table storage.
+With `BN-DEMAND` startup verifies the same font, plan and store but skips the temporary 108 KiB allocation.
+The first request for a covered paragraph at each size borrows the [decoder memory](page-pictures.md) and opens the font to measure just that size.
+The worker packs tables into the same space in request order and keeps handles in ascending size order.
+If the decoder cannot release the workspace or a table does not fit, that size keeps the installed fallback for the rest of the run so layout and drawing agree.
+An unsupported paragraph uses the installed face without preventing a later paragraph from requesting the same size.
+`BN-BODY` starts with the same policy as `BN-DEMAND` and loads the 30 px metrics from `body.seed` in the application.
+The `reader-plan` target builds this file alongside `serif.seed`, which uses a different selection for the paragraph trial.
+The body seed holds a layout image and a four-byte CRC-32 covering the plan checksum, drawing rules, ordered glyph indices and image.
+The reader verifies the checksum, face count, family class, style, pixel size and glyph count before using the tables directly in flash.
+A rejected seed leaves the slot available for ordinary measurement.
+The seeded face keeps the same handle and store keys as a measured face.
+All modes share the page worker for missing pictures and turn off drawing and importing ahead.
+
+Check `runtime face` for startup time and RTC bytes reserved for the shared selection, faces and tables.
+The startup control also reports total glyphs and used table bytes.
+For the on-demand modes each `runtime size` reports the requested pixels, pages shown so far, table bytes, elapsed microseconds, decoder release, available primary bytes, font opens, peak region and stack bytes and failures.
+On resume expect only a 25 px measurement before the first refresh.
+On the turn back `BN-DEMAND` measures 30 and 37 px in either order.
+In `BN-BODY` check `runtime seed` for the size, file length, load result and microseconds.
+With `loaded 1` only 37 px needs measurement on the turn back.
+The saved page uses only 25 px, so compare the illustrated opening and the turn back as well as the resume.
+Compare the first full refresh and the first fast refresh after the saved place check separately.
 Require zero failures, a nonzero viewer workspace and `saved place matches`.
 Compare the `mixed page` and `picture trial` records with the desktop XML as for mixed pages.
 The first page includes the installed fallback paragraph and the PNG.
 Only runtime glyphs appear on the second page.
+
+#### Body size range on X4
+
+Use a fresh build directory and replace `sizes.epub` with `range.epub` in the build above.
+Keep the same trial pack with installed steps of 22, 26, 30, 34 and 38 px.
+Generate the [desktop results](#several-sizes-on-one-page) with `build/host-release/tests/font_reader_tests --gtest_filter='Reader/RuntimeBodySize.*' --gtest_output=xml:build/range.xml`.
+Compare these three commands on the same firmware with the corresponding `value_param` cases in the XML.
+
+| Command | Body, px | Sizes on the opening, px | Size on resume, px |
+| --- | ---: | --- | ---: |
+| `BN-DEMAND-22` | 22 | 18, 22, 27 | 18 |
+| `BN-DEMAND` | 30 | 25, 30, 37 | 25 |
+| `BN-DEMAND-38` | 38 | 32, 38, 47 | 32 |
+
+For each row start a fresh tour, then append ` RESUME` to the same command for separate cold and warm boots.
+Clear the experimental store before the fresh tour and the cold resume only.
+A fresh tour writes the corresponding size step under `/.bn-sizes`.
+A resume checks the saved book and step before opening the viewer.
+Check `body` on every page and compare both `at` and `next` against `first_next` and `second_next` as well as the glyph and illustration checks above.
+The first page starts at `0+0` and the second starts at `first_next`.
+Check the sum of the three `tables` lengths against `table_bytes`.
+Only the smallest size should need measurement before the first refresh on resume.
+
+In `runtime size`, `loads` counts glyph loads during measurement.
+`first` and `later` give the hinting microseconds for the first load and all remaining loads combined.
+In `runtime page`, `written` counts bytes written to the glyph store during resolution, including record overhead.
+`largest` gives the largest runtime glyph picture on the page in bytes.
+A warm resume and both following turns should have zero misses and zero bytes written.
 
 ### Measuring metric seed coverage across books
 

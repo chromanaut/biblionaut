@@ -23,6 +23,7 @@
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/reader_measure.h"
+#include "font/runtime_face.h"
 #include "font/size_metrics.h"
 #include "hw/read_file.h"
 
@@ -30,20 +31,24 @@ namespace {
 namespace font = bn::font_tool;
 using Checksums = std::array<std::uint32_t, font::kDefaultPages>;
 
-bool WriteSeed(const char* path, const bn::draw::FacePlan& plan) {
+bool WriteSeed(const char* path, const bn::draw::FacePlan& plan, bool runtime) {
   using Reader = font::ReaderMeasure;
   Reader::Work work;
   std::array<std::uint8_t, Reader::kTableBytes> tables{};
   font::SizeMetrics face;
+  const auto text = runtime ? font::kRuntimeSample : Reader::kSeedText;
   if (!face.OpenMapped(plan, bn::draw::FaceRole::kSerif, {work.scratch, tables}) ||
-      face.PrepareParagraph(Reader::kSize, Reader::kSeedText, font::kTrialGlyphs) !=
-          font::SizeMetrics::Preparation::kReady) {
+      face.PrepareParagraph(Reader::kSize, text, font::kTrialGlyphs) != font::SizeMetrics::Preparation::kReady) {
     std::fprintf(stderr, "The reader metric seed does not fit.\n");
     return false;
   }
   const auto image = std::span(tables).first(bn::core::LoadLe32(tables, 8));
   std::array<std::uint8_t, 4> checksum{};
-  bn::core::StoreLe32(checksum, 0, Reader::SeedChecksum(plan, image));
+  font::RuntimeSelection selection;
+  if (runtime && !selection.Select(plan)) {
+    return false;
+  }
+  bn::core::StoreLe32(checksum, 0, runtime ? selection.SeedChecksum(image) : Reader::SeedChecksum(plan, image));
   std::ofstream out(path, std::ios::binary);
   for (const auto byte : image) {
     out.put(static_cast<char>(byte));
@@ -107,7 +112,7 @@ bool Check(const bn::draw::FacePlan& plan, bool full, bn::draw::Face fallback, s
 }  // namespace
 
 int main(int argc, char** argv) {
-  const bool reader = (argc == 4 || argc == 5) && std::string_view(argv[3]) == "--reader";
+  const bool reader = argc >= 4 && argc <= 6 && std::string_view(argv[3]) == "--reader";
   if (argc != 3 && !reader) {
     return 1;
   }
@@ -131,7 +136,10 @@ int main(int argc, char** argv) {
     if (!out || !bound.Bind(bytes, plan)) {
       return 1;
     }
-    return argc == 5 && !WriteSeed(argv[4], bound) ? 1 : 0;
+    if (argc >= 5 && !WriteSeed(argv[4], bound, false)) {
+      return 1;
+    }
+    return argc == 6 && !WriteSeed(argv[5], bound, true) ? 1 : 0;
   }
   constexpr std::array<font::CodePoints, 6> kSmall = {
       {{' ', '!'}, {',', '.'}, {'0', '9'}, {'A', 'P'}, {'V', 'V'}, {'a', 'z'}}};

@@ -19,6 +19,8 @@
 #include "bundle_builder.h"
 #include "core/checksum.h"
 #include "core/nor_flash.h"
+#include "core/slot_file.h"
+#include "core/storage.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
@@ -32,6 +34,10 @@
 #include "font/size_metrics.h"
 #include "font_image.h"
 #include "layout/chapter_pager.h"
+#include "reader/card_paths.h"
+#include "reader/page_pictures.h"
+#include "reader/reader_settings.h"
+#include "reader/settings_file.h"
 #include "reader/viewers.h"
 #include "reader/workspace.h"
 #include "ui/glyph_panel.h"
@@ -282,19 +288,33 @@ TEST(FontReader, SharesTheRuntimeGlyphKeysWithTheDeviceWorker) {
   ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
 
   std::array<std::uint8_t, ReaderMeasure::kTableBytes> storage{};
+  font_tool::RuntimeSelection sample;
+  EXPECT_FALSE(sample.Covers("office"));
+  ASSERT_TRUE(sample.Select(plan));
+  EXPECT_FALSE(sample.Select(plan));
   font_tool::RuntimeFace runtime;
   font_tool::RuntimeFace::Work work;
-  EXPECT_FALSE(runtime.Measure(face, plan, work, std::span(storage).first(128)));
+  // A valid seed for the wrong size must leave the slot reusable.
+  const auto bodySeed = ReadBytes(BN_TEST_BODY_SEED);
+  ASSERT_GT(bodySeed.size(), 4U);
+  EXPECT_FALSE(runtime.Seed(sample, font_tool::kRuntimeSize, bodySeed));
+  EXPECT_FALSE(runtime.Measure(face, sample, work, std::span(storage).first(128)));
   EXPECT_EQ(runtime.Count(), 0U);
   EXPECT_TRUE(runtime.Tables().empty());
-  ASSERT_TRUE(runtime.Measure(face, plan, work, storage));
-  ASSERT_FALSE(runtime.Measure(face, plan, work, storage));
+  ASSERT_TRUE(runtime.Measure(face, sample, work, storage));
+  ASSERT_FALSE(runtime.Measure(face, sample, work, storage));
   SizeMetrics host;
   std::array<std::uint8_t, ReaderMeasure::kTableBytes> tables{};
   ASSERT_TRUE(host.OpenMapped(plan, draw::FaceRole::kSerif, {work.scratch, tables}));
   ASSERT_EQ(host.PrepareParagraph(font_tool::kRuntimeSize, font_tool::kRuntimeSample, font_tool::kTrialGlyphs),
             SizeMetrics::Preparation::kReady);
   ASSERT_TRUE(std::ranges::equal(runtime.Tables(), std::span(tables).first(runtime.Tables().size())));
+  // Compare every byte of the embedded tables, including metrics for
+  // sample glyphs the illustrated book never draws.
+  font_tool::RuntimeFace body;
+  std::array<std::uint8_t, ReaderMeasure::kTableBytes> bodyTables{};
+  ASSERT_TRUE(body.Measure(face, sample, work, bodyTables, ReaderMeasure::kSize));
+  EXPECT_TRUE(std::ranges::equal(body.Tables(), std::span(bodySeed).first(bodySeed.size() - 4)));
   ASSERT_EQ(runtime.Count(), host.Face().Glyphs());
 
   runtime.Begin();
@@ -451,10 +471,18 @@ TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
   RecordProperty("table_bytes", static_cast<int>(metrics.TableBytes()));
 }
 
-class MixedSource final : public ui::GlyphPanel::GlyphSource {
+class MixedSource final : public ui::GlyphPanel::GlyphSource, public font_tool::DemandSizes::Worker {
  public:
   MixedSource(FT_Face face, draw::GlyphStore& store, std::size_t count)
       : faces(count), runtime(faces), face_(face), store_(store) {}
+
+  void MeasureSize(font_tool::RuntimeFace& selection, std::uint16_t pixels,
+                   std::span<std::uint8_t> remaining) noexcept override {
+    ASSERT_NE(decoder, nullptr);
+    ASSERT_TRUE(decoder->ReleaseDecoderMemory());
+    measured.push_back(pixels);
+    EXPECT_TRUE(selection.Measure(face_, sample, work, remaining, pixels));
+  }
 
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override { return runtime.Handle(glyph); }
 
@@ -466,6 +494,9 @@ class MixedSource final : public ui::GlyphPanel::GlyphSource {
       }
     }
     if (runtime.Totals().misses != 0) {
+      if (decoder) {
+        ASSERT_TRUE(decoder->ReleaseDecoderMemory());
+      }
       ASSERT_TRUE(runtime.Draw(face_, store_, work));
     }
     const auto counts = runtime.Totals();
@@ -478,8 +509,12 @@ class MixedSource final : public ui::GlyphPanel::GlyphSource {
   }
 
   std::array<std::uint8_t, font_tool::RuntimeSizes::kThreeSizeBytes> storage{};
+  font_tool::RuntimeSelection sample;
   std::vector<font_tool::RuntimeFace> faces;
   font_tool::RuntimeSizes runtime;
+  reader::PagePictures* decoder = nullptr;
+  std::optional<font_tool::DemandSizes> demand;
+  std::vector<std::uint16_t> measured;
   font_tool::RuntimeFace::Work work;
   unsigned drawn = 0;
   unsigned hits = 0;
@@ -489,7 +524,8 @@ class MixedSource final : public ui::GlyphPanel::GlyphSource {
   draw::GlyphStore& store_;
 };
 
-void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
+void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, bool onDemand = false,
+                    std::span<const std::uint8_t> bodySeed = {}, const char* sizesBook = BN_TEST_SIZES_BOOK) {
   const bool scaled = pixels.size() > 1;
   std::string offline;
   for (const auto size : pixels) {
@@ -515,6 +551,7 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
   std::unique_ptr<MixedSource> source;
   Fixture control;
   Fixture trial;
+  trial.giveUpMemory = onDemand;
   for (auto* fixture : {&control, &trial}) {
     const std::string sizes = fixture == &control ? offline : std::to_string(body);
     const auto built = font_tool::BuildImage(font_tool::ReadPreset(
@@ -524,32 +561,63 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
     fixture->image = built.image;
     fixture->display.Resize({.width = 480, .height = 800});
     fixture->margin = reader::kBookMargin;
-    const auto book =
-        ReadBytes(scaled ? BN_TEST_SIZES_BOOK : (fixture == &control ? BN_TEST_CONTROL_BOOK : BN_TEST_MIXED_BOOK));
+    const auto book = ReadBytes(scaled ? sizesBook : (fixture == &control ? BN_TEST_CONTROL_BOOK : BN_TEST_MIXED_BOOK));
     ASSERT_FALSE(book.empty());
     fixture->storage.Put(Fixture::EpubOf("book"), book);
+  }
+  if (scaled) {
+    // The default step nearest 30 px can pick a CSS size instead of the
+    // body. Select the middle step of the offline image explicitly.
+    const auto made = core::MakeDirectories(control.storage, reader::kReaderFolder);
+    ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
+    reader::ReaderSettings settings;
+    settings.sizeStep = 1;
+    reader::SettingsFile file(control.storage);
+    ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
   }
   const auto start = [&](bool reverse = false) {
     trial.Stop();
     store.Close();
     ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
     source = std::make_unique<MixedSource>(face, store, pixels.size());
-    std::vector<std::uint16_t> order(pixels.begin(), pixels.end());
-    if (reverse) {
-      std::ranges::reverse(order);
+    ASSERT_TRUE(source->sample.Select(plan));
+    if (onDemand) {
+      constexpr auto kCount = font_tool::DemandSizes::kSizes;
+      ASSERT_EQ(pixels.size(), kCount);
+      auto& demand = source->demand.emplace(*source, source->sample, std::span(source->faces).first<kCount>(),
+                                            pixels.first<kCount>(), source->storage);
+      if (!bodySeed.empty()) {
+        ASSERT_TRUE(demand.Seed(body, bodySeed));
+        EXPECT_EQ(source->faces[1].Tables().data(), bodySeed.data());
+        EXPECT_TRUE(demand.For("office", body).Valid());
+        EXPECT_FALSE(demand.Seed(body, bodySeed));
+      }
+      EXPECT_FALSE(demand.For("office", 17).Valid());
+      EXPECT_FALSE(demand.For("office at the café", pixels[1]).Valid());
+      EXPECT_FALSE(demand.For("office 9", pixels[2]).Valid());
+      EXPECT_TRUE(source->measured.empty());
+    } else {
+      std::vector<std::uint16_t> order(pixels.begin(), pixels.end());
+      if (reverse) {
+        std::ranges::reverse(order);
+      }
+      ASSERT_TRUE(source->runtime.Measure(face, source->sample, source->work, source->storage, order));
+      for (const auto size : pixels) {
+        ASSERT_TRUE(source->runtime.For("office", size).Valid());
+        EXPECT_FALSE(source->runtime.For("office at the café", size).Valid());
+        EXPECT_FALSE(source->runtime.For("office 9", size).Valid());
+        EXPECT_FALSE(source->runtime.For("office Ω", size).Valid());
+      }
+      EXPECT_FALSE(source->runtime.For("office", 17).Valid());
     }
-    ASSERT_TRUE(source->runtime.Measure(face, plan, source->work, source->storage, order));
-    for (const auto size : pixels) {
-      ASSERT_TRUE(source->runtime.For("office", size).Valid());
-      EXPECT_FALSE(source->runtime.For("office at the café", size).Valid());
-      EXPECT_FALSE(source->runtime.For("office 9", size).Valid());
-      EXPECT_FALSE(source->runtime.For("office Ω", size).Valid());
-    }
-    EXPECT_FALSE(source->runtime.For("office", 17).Valid());
     EXPECT_FALSE(source->runtime.Request(0xffffffffU, store));
     EXPECT_TRUE(source->runtime.PictureAt(0xffffffffU).empty());
     trial.Start();
-    if (scaled) {
+    if (source->demand) {
+      ASSERT_GT(trial.shell->WorkspaceBytes(), 0U);
+      source->decoder = &trial.viewer->Pictures();
+      trial.viewer->UseParagraphFace(*source->demand);
+    } else if (scaled) {
       trial.viewer->UseParagraphFace(source->runtime);
     } else {
       trial.viewer->UseParagraphFace(source->faces.front());
@@ -591,22 +659,35 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
   }
   draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(trial.image), draw::FontStatus::kOk);
-  const auto record = [&](const std::string& name, bool illustrated) {
-    const font_tool::MixedPage check(trial.viewer->Glyphs(), fonts, *source);
+  const auto record = [&](const std::string& name, bool illustrated, const font_tool::MixedPage& check) {
     EXPECT_EQ(check.failed, 0U);
     EXPECT_GT(check.runtime, 0U);
     EXPECT_EQ(check.installed != 0, illustrated);
     const auto picture = font_tool::MixedPage::Illustration(trial.viewer->Pictures());
     ASSERT_TRUE(picture);
     EXPECT_EQ(*picture != 0, illustrated);
+    const auto next = trial.viewer->Next();
+    testing::Test::RecordProperty(name + "_next", std::to_string(next.block) + "+" + std::to_string(next.into));
     testing::Test::RecordProperty(name + "_installed", std::to_string(check.installed));
     testing::Test::RecordProperty(name + "_runtime", std::to_string(check.runtime));
     testing::Test::RecordProperty(name + "_placements", std::to_string(check.placements));
     testing::Test::RecordProperty(name + "_pictures", std::to_string(check.pictures));
     testing::Test::RecordProperty(name + "_illustration", std::to_string(*picture));
   };
-  record("first", true);
-  if (scaled) {
+  const font_tool::MixedPage openingPage(trial.viewer->Glyphs(), fonts, *source);
+  record("first", true, openingPage);
+  std::size_t tables = 0;
+  for (const auto& selection : source->faces) {
+    tables += selection.Tables().size();
+  }
+  testing::Test::RecordProperty("table_bytes", std::to_string(tables));
+  std::vector<std::uint16_t> toMeasure(pixels.begin(), pixels.end());
+  if (!bodySeed.empty()) {
+    std::erase(toMeasure, body);
+  }
+  if (onDemand) {
+    EXPECT_EQ(source->measured, toMeasure);
+  } else if (scaled) {
     // Flash keys must survive a different slot order after restart.
     const auto drawn = source->drawn;
     ASSERT_NO_FATAL_FAILURE(start(true));
@@ -614,11 +695,6 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
     EXPECT_EQ(source->hits, drawn);
     EXPECT_EQ(trial.display.shownLevels, first);
     testing::Test::RecordProperty("first_hits", std::to_string(drawn));
-    std::size_t tables = 0;
-    for (const auto& selection : source->faces) {
-      tables += selection.Tables().size();
-    }
-    testing::Test::RecordProperty("table_bytes", std::to_string(tables));
     // The device comparison includes page handles in the placement CRC.
     // Keep the same order for the first and second page records.
     ASSERT_NO_FATAL_FAILURE(start());
@@ -632,7 +708,7 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
   };
   ASSERT_NO_FATAL_FAILURE(turn(core::Button::kDown));
   ASSERT_GT(trial.viewer->First().into, 0U) << trial.AllLines();
-  record("second", false);
+  record("second", false, {trial.viewer->Glyphs(), fonts, *source});
   const auto where = trial.Where();
   const auto shown = trial.display.shownLevels;
   ASSERT_NO_FATAL_FAILURE(turn(core::Button::kUp));
@@ -648,6 +724,9 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
   EXPECT_EQ(trial.Where(), where);
   EXPECT_EQ(trial.display.shownLevels, shown);
   EXPECT_EQ(source->drawn, 0U);
+  if (onDemand) {
+    EXPECT_EQ(source->measured, std::vector<std::uint16_t>{pixels.front()});
+  }
   const auto hits = source->hits;
   ASSERT_GT(hits, 0U);
   trial.Stop();
@@ -656,6 +735,22 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
   EXPECT_EQ(trial.Where(), where);
   EXPECT_EQ(trial.display.shownLevels, shown);
   EXPECT_EQ(source->drawn, hits);
+  if (onDemand) {
+    EXPECT_EQ(source->measured, std::vector<std::uint16_t>{pixels.front()});
+    ASSERT_NO_FATAL_FAILURE(turn(core::Button::kUp));
+    EXPECT_EQ(trial.display.shownLevels, first);
+    // Looking back can request the larger sizes in reverse order.
+    // Their handles must still agree with the opening page.
+    EXPECT_TRUE(std::ranges::is_permutation(source->measured, toMeasure));
+    const font_tool::MixedPage back(trial.viewer->Glyphs(), fonts, *source);
+    EXPECT_EQ(back.failed, 0U);
+    EXPECT_EQ(back.placements, openingPage.placements);
+    EXPECT_EQ(back.pictures, openingPage.pictures);
+    ASSERT_NO_FATAL_FAILURE(turn(core::Button::kDown));
+    EXPECT_EQ(trial.Where(), where);
+    EXPECT_EQ(trial.display.shownLevels, shown);
+    EXPECT_TRUE(std::ranges::is_permutation(source->measured, toMeasure));
+  }
   testing::Test::RecordProperty("resume", where);
   testing::Test::RecordProperty("resume_hits", std::to_string(hits));
 }
@@ -663,6 +758,60 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels) {
 TEST(FontReader, FallsBackForOneParagraphAndResumesAt31Pixels) { CheckMixedBook(30, std::array<std::uint16_t, 1>{31}); }
 
 TEST(FontReader, ReadsThreeSizesOnOnePage) { CheckMixedBook(30, std::array<std::uint16_t, 3>{25, 30, 37}); }
+
+TEST(FontReader, MeasuresOnlyTheSavedSizeUntilTurningBack) {
+  CheckMixedBook(30, std::array<std::uint16_t, 3>{25, 30, 37}, true);
+}
+
+TEST(FontReader, UsesTheBodySeedWithoutMeasuringOrCopyingTheMiddleSize) {
+  const auto seed = ReadBytes(BN_TEST_BODY_SEED);
+  ASSERT_FALSE(seed.empty());
+  CheckMixedBook(30, std::array<std::uint16_t, 3>{25, 30, 37}, true, seed);
+}
+
+class RuntimeBodySize : public testing::TestWithParam<std::uint16_t> {};
+
+TEST_P(RuntimeBodySize, FitsAllThreeSizesAndResumesWithOne) {
+  const auto body = GetParam();
+  const auto scaled = [body](unsigned percent) { return static_cast<std::uint16_t>((body * percent + 50) / 100); };
+  CheckMixedBook(body, std::array<std::uint16_t, 3>{scaled(83), body, scaled(123)}, true, {}, BN_TEST_RANGE_BOOK);
+}
+
+INSTANTIATE_TEST_SUITE_P(Reader, RuntimeBodySize, testing::Range<std::uint16_t>(22, 39));
+
+TEST(FontReader, KeepsTheSameFallbackIfTheWorkerCannotMeasureASize) {
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  struct Busy final : font_tool::DemandSizes::Worker {
+    void MeasureSize(font_tool::RuntimeFace&, std::uint16_t pixels, std::span<std::uint8_t>) noexcept override {
+      requests.push_back(pixels);
+    }
+    std::vector<std::uint16_t> requests;
+  } worker;
+  font_tool::RuntimeSelection sample;
+  ASSERT_TRUE(sample.Select(plan));
+  std::array<font_tool::RuntimeFace, font_tool::DemandSizes::kSizes> faces;
+  constexpr std::array<std::uint16_t, 3> kSizes{25, 30, 37};
+  font_tool::DemandSizes demand(worker, sample, faces, kSizes, {});
+  auto seed = ReadBytes(BN_TEST_BODY_SEED);
+  ASSERT_GT(seed.size(), 4U);
+  EXPECT_FALSE(demand.Seed(30, {}));
+  EXPECT_FALSE(demand.Seed(30, std::span(seed).first(seed.size() - 1)));
+  EXPECT_FALSE(demand.Seed(30, ReadBytes(BN_TEST_READER_SEED)));
+  seed.back() ^= 1U;
+  EXPECT_FALSE(demand.Seed(30, seed));
+  seed.back() ^= 1U;
+  EXPECT_FALSE(demand.Seed(25, seed));
+  EXPECT_FALSE(demand.For("office", 37).Valid());
+  EXPECT_FALSE(demand.For("office", 37).Valid());
+  EXPECT_FALSE(demand.For("flight", 25).Valid());
+  EXPECT_FALSE(demand.For("office", 30).Valid());
+  EXPECT_FALSE(demand.Seed(30, seed));
+  EXPECT_FALSE(demand.For("office", 30).Valid());
+  EXPECT_EQ(worker.requests, (std::vector<std::uint16_t>{37, 25, 30}));
+}
 
 TEST(FontReader, ScalesTheSameBookFromAnotherBodySize) { CheckMixedBook(31, std::array<std::uint16_t, 3>{26, 31, 38}); }
 
@@ -697,7 +846,9 @@ TEST(FontReader, ChoosesOneFaceAcrossTextItemsAndForcedBreaksEvenAfterResume) {
     draw::GlyphStore store;
     ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
     MixedSource source(face, store, 1);
-    ASSERT_TRUE(source.runtime.Measure(face, plan, source.work, source.storage, std::array<std::uint16_t, 1>{37}));
+    ASSERT_TRUE(source.sample.Select(plan));
+    ASSERT_TRUE(
+        source.runtime.Measure(face, source.sample, source.work, source.storage, std::array<std::uint16_t, 1>{37}));
     Fixture control;
     Fixture trial;
     for (auto* fixture : {&control, &trial}) {
@@ -778,6 +929,11 @@ TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   draw::FacePlan smaller;
   ASSERT_TRUE(smaller.Bind(bytes, other));
   ASSERT_EQ(smaller.Checksum(), plan.Checksum());
+  font_tool::RuntimeSelection sample;
+  ASSERT_TRUE(sample.Select(smaller));
+  font_tool::RuntimeFace runtime;
+  const auto bodySeed = ReadBytes(BN_TEST_BODY_SEED);
+  EXPECT_FALSE(runtime.Seed(sample, 30, bodySeed));
   ReaderMeasure different(smaller);
   EXPECT_EQ(different.Seed(seed), 0U);
 

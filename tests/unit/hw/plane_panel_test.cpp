@@ -412,6 +412,17 @@ TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
   }
 }
 
+TEST(RefreshPolicy, OnlyTheX4StartsWithAHalfRefreshWhateverTheTrial) {
+  for (const auto* trial : {"", "baseline", "turns", "books", "both"}) {
+    EXPECT_TRUE(RefreshFor(kX4Traits, trial).halfAtStart) << trial;
+    for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits, kT5Traits, kPaperS3Traits,
+                               kMetalio4PlusTraits, kUnknownTraits}) {
+      EXPECT_FALSE(RefreshFor(device, trial).halfAtStart)
+          << (device.trials.profile != nullptr ? device.trials.profile : "no profile") << " " << trial;
+    }
+  }
+}
+
 TEST(RefreshPolicy, LevelPanelsCanTryFastBookSelectionWithoutWaitingForTurns) {
   for (const auto& device : {kT5Traits, kPaperS3Traits}) {
     EXPECT_FALSE(RefreshFor(device).fastBookSelection);

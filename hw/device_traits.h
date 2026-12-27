@@ -20,9 +20,12 @@ struct DeviceTraits {
   RefreshTrials trials{};
 };
 
-inline constexpr DeviceTraits kX4Traits{.buttonRow = true,
-                                        .defaults = {.turnWaitUs = kTurnWaitUs, .fastBookSelection = true},
-                                        .trials = {.profile = "x4", .pressure = true}};
+// On an X4 a full refresh takes 3.6 to 4.7 s and a half one 1.6 s. The other
+// panels' full refreshes take 1.6 s or less, so those devices start with one.
+inline constexpr DeviceTraits kX4Traits{
+    .buttonRow = true,
+    .defaults = {.turnWaitUs = kTurnWaitUs, .fastBookSelection = true, .halfAtStart = true},
+    .trials = {.profile = "x4", .pressure = true}};
 inline constexpr DeviceTraits kX3Traits{.buttonRow = true, .trials = {.profile = "x3", .pressure = true}};
 inline constexpr DeviceTraits kT5Traits{.kind = PanelKind::kLevels,
                                         .power = {.key = core::PowerKey::kWakeOnly, .wake = core::WakeGesture::kHold},
@@ -45,7 +48,9 @@ constexpr RefreshPolicy RefreshFor(const DeviceTraits& device, std::string_view 
     return device.defaults;
   }
   const bool wait = device.kind == PanelKind::kPlanes && (trial == "turns" || trial == "both");
-  return {.turnWaitUs = wait ? kTurnWaitUs : 0, .fastBookSelection = trial == "books" || trial == "both"};
+  return {.turnWaitUs = wait ? kTurnWaitUs : 0,
+          .fastBookSelection = trial == "books" || trial == "both",
+          .halfAtStart = device.defaults.halfAtStart};
 }
 
 // Private to the hardware layer. A failed probe selects kUnknownTraits.

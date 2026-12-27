@@ -42,7 +42,10 @@ namespace bn::ui {
 // changes before then, this class passes the list as another picture, which the
 // panel writes like any other.
 //
-// The first page is shown with a full refresh. A page turned (Change::kTurn) is
+// The first page is shown with a full refresh, or with a half one where the owner
+// says that the panel holds a whole picture (StartWithHalfRefresh()). After the
+// panel fails and starts again (StartAgain()), it may hold part of a picture, and
+// the next page has a full refresh. A page turned (Change::kTurn) is
 // shown with a fast refresh, which drives only the pixels that change. Every
 // kHalfEvery-th page turned, and a page shown anew (Change::kAnew: another
 // chapter, another book), is shown with a half refresh instead, which clears
@@ -213,9 +216,12 @@ class GlyphPanel {
   [[nodiscard]] bool Start() noexcept;
   // Starts the panel again after it failed (Failed()), and keeps the memory and
   // the list. The panel may show part of a page, so the first page shown after
-  // it is shown with a full refresh, as the first page of all is. False if the
-  // panel did not start, and then it stays failed.
+  // it is shown with a full refresh. False if the panel did not start, and then
+  // it stays failed.
   [[nodiscard]] bool StartAgain() noexcept;
+  // Has a half refresh show the first page, in place of a full one. For a run that
+  // finds a whole picture on the panel, as after sleep. Call before the first page.
+  void StartWithHalfRefresh() noexcept { firstMode_ = core::RefreshMode::kHalf; }
 
   // The width and height of a page, in the orientation in which it is read.
   std::uint16_t PageWidth() const noexcept { return pageWidth_; }
@@ -441,7 +447,8 @@ class GlyphPanel {
   Phase phase_ = Phase::kIdle;
   bool refreshStarted_ = false;  // Of the page being shown.
   bool firstRefresh_ = true;
-  core::RefreshMode asked_ = core::RefreshMode::kFull;  // The refresh requested for the page being shown.
+  core::RefreshMode firstMode_ = core::RefreshMode::kFull;  // The refresh for that first page.
+  core::RefreshMode asked_ = core::RefreshMode::kFull;      // The refresh requested for the page being shown.
   // How the page being shown follows the one before it.
   Change change_ = Change::kTurn;
   std::uint32_t sinceHalf_ = 0;  // Pages turned with fast refreshes since the last half or full one.

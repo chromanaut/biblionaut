@@ -24,6 +24,28 @@ enum class StartCause : std::uint8_t {
 };
 inline constexpr std::size_t kStartCauses = 9;
 
+// Whether the run before ended in order, with its last picture whole on the
+// panel: the device slept, or was switched off, or the firmware restarted
+// itself. A device that sleeps by cutting its own power reports that it was
+// switched on when it wakes, as the X4 does on its battery. Any other cause can
+// end a run in the middle of a refresh.
+constexpr bool EndedInOrder(StartCause cause) noexcept {
+  switch (cause) {
+    case StartCause::kPowerOn:
+    case StartCause::kSoftware:
+    case StartCause::kDeepSleep:
+      return true;
+    case StartCause::kUnknown:
+    case StartCause::kResetPin:
+    case StartCause::kHost:
+    case StartCause::kCrash:
+    case StartCause::kWatchdog:
+    case StartCause::kBrownout:
+      break;
+  }
+  return false;
+}
+
 // "unknown", "power on", "the reset pin", ... ; "unknown" for a number
 // that is none of them.
 const char* StartCauseName(StartCause cause) noexcept;

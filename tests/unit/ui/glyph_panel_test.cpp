@@ -666,6 +666,29 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAFullRefreshAndEveryFifteenthTurnedPageWit
   }
 }
 
+TEST(GlyphPanel, ShowsTheFirstPageWithAHalfRefreshWhereItsOwnerAsksForIt) {
+  // Whatever the change, also one that would have a fast refresh later.
+  for (const Change change : {Change::kTurn, Change::kMore, Change::kAnew}) {
+    Fixture fixture;
+    GlyphPanel& panel = fixture.panel;
+    panel.StartWithHalfRefresh();
+    fixture.ShowAt(5, fixture.letter, change);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
+    // It counts as a half refresh: the next one is the fifteenth page after it.
+    for (std::uint32_t page = 1; page <= GlyphPanel::kHalfEvery; ++page) {
+      fixture.ShowAt(page % 2 == 0 ? 5 : 30, fixture.letter, Change::kTurn);
+      ASSERT_EQ(fixture.Finish(), Turn::kShown);
+      EXPECT_EQ(panel.Mode(), page == GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast) << page;
+    }
+    // A panel that has failed may show part of a page.
+    ASSERT_TRUE(panel.StartAgain());
+    fixture.ShowAt(5, fixture.letter, Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    EXPECT_EQ(panel.Mode(), RefreshMode::kFull);
+  }
+}
+
 TEST(GlyphPanel, ShowsMoreOnAPageWithAFastRefreshAndCountsOnlyThePagesTurned) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

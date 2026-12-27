@@ -53,6 +53,10 @@ class Shell final : public ui::Screen {
     return workspace_.Primary();
   }
 
+  // Has a half refresh show the first page, whichever screen draws it. Call
+  // before Start().
+  void StartWithHalfRefresh() noexcept { desk_.panel.StartWithHalfRefresh(); }
+
   DeviceSettings& Device() noexcept { return settings_.Device(); }
 
   // Automated page tests start with a book even on a fresh card.

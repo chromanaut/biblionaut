@@ -71,6 +71,9 @@ struct Services {
   std::size_t heapPsramBytes = 0;
   // Allow the usual fast menu refresh when switching books from the library.
   bool fastBookSelection = false;
+  // Whether a half refresh shows the first page of a book or of the library, in
+  // place of a full one.
+  bool halfAtStart = false;
 };
 
 // Trace records the application's ring holds: 4 KB.

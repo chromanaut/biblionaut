@@ -9,9 +9,17 @@
 
 namespace bn::reader {
 
+// Keep the illustrated trial's library, settings, places and generated
+// files together on a card that may also hold the owner's books.
+#ifdef BN_READER_PICTURES
+#define BN_CARD_ROOT "/.bn-pictures"
+#else
+#define BN_CARD_ROOT ""
+#endif
+
 // The folder of the books that the book viewer lists: the EPUBs at its top
 // level (reader/book_shelf.h). The checks that read books find them here too.
-inline constexpr std::string_view kBooksFolder = "/books";
+inline constexpr std::string_view kBooksFolder = BN_CARD_ROOT "/books";
 
 // The ending of a book's name, in any case.
 inline constexpr std::string_view kBookEnding = ".epub";
@@ -34,48 +42,50 @@ std::string_view BookLabel(std::string_view file) noexcept;
 // computer hides it, and code that lists a folder on the card skips it. The
 // code that writes a file in it creates the folders it needs first if they
 // are missing (core::MakeDirectories()).
-inline constexpr std::string_view kReaderFolder = "/.biblionaut";
+inline constexpr std::string_view kReaderFolder = BN_CARD_ROOT "/.biblionaut";
 
 // The books' bundles (epub/bundle.h), each named after its EPUB
 // (BundleName()).
-inline constexpr std::string_view kBundleFolder = "/.biblionaut/bundles";
+inline constexpr std::string_view kBundleFolder = BN_CARD_ROOT "/.biblionaut/bundles";
 
 // A book's place and statistics each use the bundle's name in their
 // own folder. Automated responsiveness runs leave the reader's files alone.
 #ifdef BN_BOOK_RESPONSIVENESS
-inline constexpr std::string_view kPlaceFolder = "/.biblionaut/test-places";
-inline constexpr std::string_view kStatsFolder = "/.biblionaut/test-stats";
+inline constexpr std::string_view kPlaceFolder = BN_CARD_ROOT "/.biblionaut/test-places";
+inline constexpr std::string_view kStatsFolder = BN_CARD_ROOT "/.biblionaut/test-stats";
 #else
-inline constexpr std::string_view kPlaceFolder = "/.biblionaut/places";
-inline constexpr std::string_view kStatsFolder = "/.biblionaut/stats";
+inline constexpr std::string_view kPlaceFolder = BN_CARD_ROOT "/.biblionaut/places";
+inline constexpr std::string_view kStatsFolder = BN_CARD_ROOT "/.biblionaut/stats";
 #endif
 
 // Completed chapter counts, one file for each book and layout.
-inline constexpr std::string_view kPageIndexFolder = "/.biblionaut/page-counts";
+inline constexpr std::string_view kPageIndexFolder = BN_CARD_ROOT "/.biblionaut/page-counts";
 
 // What the library shows of each book that has been opened
 // (reader/library_index.h).
-inline constexpr std::string_view kLibraryIndexPath = "/.biblionaut/library";
+inline constexpr std::string_view kLibraryIndexPath = BN_CARD_ROOT "/.biblionaut/library";
 
 // The pictures that the book viewer has made for the books' pages, a file for
 // each book (draw::PictureCache, PicturesPath()).
-inline constexpr std::string_view kPicturesFolder = "/.biblionaut/pictures";
+inline constexpr std::string_view kPicturesFolder = BN_CARD_ROOT "/.biblionaut/pictures";
 
 // The file of the drawings and pictures that the drawing viewer has shown
 // (draw::PictureCache).
-inline constexpr std::string_view kDrawingPicturesPath = "/.biblionaut/drawing-pictures";
+inline constexpr std::string_view kDrawingPicturesPath = BN_CARD_ROOT "/.biblionaut/drawing-pictures";
 
 // The file in which the drawing viewer records what the drawing it shows
 // draws (draw::SpoolWriter), rebuilt for each drawing.
-inline constexpr std::string_view kDrawingSpoolPath = "/.biblionaut/drawing-spool";
+inline constexpr std::string_view kDrawingSpoolPath = BN_CARD_ROOT "/.biblionaut/drawing-spool";
 
 // The reader's settings (reader/settings_file.h): the book that the book
 // viewer has open, and the size, typeface and alignment it shows books in.
 #ifdef BN_BOOK_RESPONSIVENESS
-inline constexpr std::string_view kSettingsPath = "/.biblionaut/test-settings";
+inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/test-settings";
 #else
-inline constexpr std::string_view kSettingsPath = "/.biblionaut/settings";
+inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/settings";
 #endif
+
+#undef BN_CARD_ROOT
 
 // Each is in the folder.
 static_assert(kBundleFolder.starts_with(kReaderFolder) && kBundleFolder[kReaderFolder.size()] == '/');

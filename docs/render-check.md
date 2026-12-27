@@ -318,7 +318,7 @@ The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinn
 Flashing the pack again clears the glyph store.
 Restarting preserves it, so the next tour can use the glyphs that the first one drew.
 The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, clear `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+To return to the reader, clear `BN_READER_BOOK`, `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
 ### Comparing runs
 
@@ -443,6 +443,8 @@ Other tasks can interrupt the worker, so a stage can vary by half a millisecond 
 
 The `paragraph memory` line reports available primary bytes at page resolution, the cumulative number of temporary blocks acquired and the number of offers excluded by style or text.
 It also reports the lowest free heap in bytes since boot.
+While the primary workspace is occupied, `busy-hits` counts paragraphs served from retained measurements and `busy-misses` counts those that need a worker and fall back to the installed image.
+Both counts are cumulative and exclude ineligible offers.
 Separate the runs that use temporary blocks from runs that borrow the reader's workspace.
 
 ### Comparing pages on the host
@@ -460,6 +462,37 @@ The viewer must continue to show the same pages when it declines an accented par
 While the picture decoder holds the workspace, a repeated paragraph must use the retained tables and an uncovered one must use the installed image.
 The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.
 This comparison does not exercise the X4 task stack, FreeType region or panel timing.
+
+### Checking the illustrated book on the X4
+
+Build the host test book alongside the plan and seed.
+The X4 reads the same EPUB as the desktop test.
+
+```sh
+cmake --build --preset host-release --target reader-plan reader-book
+tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_READER_SEED="$PWD/build/host-release/serif.seed" \
+    -DBN_READER_BOOK="$PWD/build/host-release/reader.epub" build
+```
+
+This firmware reserves `/.bn-pictures` on the card for its test book, settings, places, reading statistics and caches.
+Use the same trial pack and leave the glyph store in place.
+On separate USB resets, send `BN-IMAGE`, `BN-IMAGE RESUME`, `BN-METRICS` and `BN-METRICS RESUME` at the tour prompt, in that order.
+A fresh run writes the embedded EPUB and clears its generated files, settings and place.
+The viewer turns four pages and waits for each save.
+If a turn shows no new page, the run stops with `picture trial: missing page`.
+It disables drawing ahead, layout during refresh and background import to keep the chapter transition under the control of the test.
+The pager can still look past a page break or offer a paragraph twice, so count requests separately from distinct paragraphs.
+A resume run opens the saved page without turning.
+Without a selection the firmware stops before opening the viewer.
+
+Compare each `picture trial` chapter, start and next position and each `glyph placements` count and CRC between modes.
+Check for `saved place matches` on both boots of each pair and compare the resumed page with the last page before restart.
+After the PNG, look for a busy hit on “office” and busy misses on two pages containing the unseeded “ffl” ligature.
+Check that the next chapter import returns the workspace and the worker can measure that ligature.
+The placement CRC covers glyphs before substitution.
+Use the host test for the final pixel comparison.
 
 ### Preparing glyphs before a restart
 

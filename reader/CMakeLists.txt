@@ -58,6 +58,9 @@ target_include_directories(bn_reader_base PUBLIC include)
 # passes it to bn_reader and to everything that uses the reader. Set on
 # bn_reader alone, it would leave the two libraries with different versions of
 # the same header.
+if(BN_READER_BOOK)
+  target_compile_definitions(bn_reader_base PUBLIC BN_READER_PICTURES=1)
+endif()
 if(BN_BOOK_RESPONSIVENESS)
   target_compile_definitions(bn_reader_base PUBLIC BN_BOOK_RESPONSIVENESS=1)
 endif()

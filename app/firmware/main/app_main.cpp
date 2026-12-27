@@ -26,6 +26,9 @@
 #endif
 #include "hw/platform.h"
 #include "partition_check.h"
+#ifdef BN_READER_PICTURES
+#include "picture_trial.h"
+#endif
 #include "reader/app.h"
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
@@ -133,6 +136,11 @@ extern "C" void app_main() {
 
 #ifdef BN_BOOK_TOUR
   if (bn::firmware::RunTourCommand()) {
+    return;
+  }
+#endif
+#ifdef BN_READER_PICTURES
+  if (!bn::firmware::PreparePictureTrial()) {
     return;
   }
 #endif
@@ -251,7 +259,9 @@ extern "C" void app_main() {
   constexpr std::optional<std::uint32_t> kMargin;
 #endif
 #ifdef BN_BOOK_TOUR
-#ifdef BN_GLYPH_TRIAL
+#ifdef BN_READER_PICTURES
+  constexpr bool kBookTour = false;
+#elif defined(BN_GLYPH_TRIAL)
   const bool kBookTour = !bn::firmware::GlyphTrialResumes();
 #else
   constexpr bool kBookTour = true;
@@ -272,6 +282,13 @@ extern "C" void app_main() {
     esp_rom_printf("glyph trial: no room for the viewer.\n");
     return;
   }
+#ifdef BN_READER_PICTURES
+  // Leave the next page and import for the next scripted press.
+  shell->OpenFirstIfMissing();
+  shell->Book().DrawAhead(false);
+  shell->Book().LayoutDuringRefresh(false);
+  shell->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
+#endif
 #else
   if (bn::reader::ViewBook(app, kBookTour, "", kMargin) == nullptr) {
     esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
@@ -332,8 +349,12 @@ extern "C" void app_main() {
       taskYIELD();
     }
     app.Tick();
-#ifdef BN_BOOK_RESPONSIVENESS
+#if defined(BN_BOOK_RESPONSIVENESS) || defined(BN_READER_PICTURES)
+#ifdef BN_READER_PICTURES
+    if (bn::firmware::PictureTrialFinished(app, *shell)) {
+#else
     if (workload.Finished(app)) {
+#endif
       app.Flush();
       (void)esp_task_wdt_delete(nullptr);
       return;

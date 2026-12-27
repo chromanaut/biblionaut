@@ -640,17 +640,28 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       ++skipped_;
       return nullptr;
     }
+    const bool busy = !independent_ && !workspace_->Empty();
     if (selected->command != "BN-PARAGRAPH") {
       const auto start = Now();
       const bool hit = paragraph_->Reuse(text, *installed_);
       lookupUs_ += static_cast<unsigned>(Now() - start);
       if (hit) {
+        if (busy) {
+          ++busyHits_;
+        }
         ++reused_;
         ++preparedParagraphs_;
         return paragraph_.get();
       }
     } else {
       paragraph_->Forget();
+    }
+    if (busy) {
+      // A decoder still owns the shared region. Keep the installed
+      // measure for this paragraph and leave the selection intact.
+      ++busyMisses_;
+      ++skipped_;
+      return nullptr;
     }
     Counts counts;
     ParagraphJob paragraph{*paragraph_, *installed_, plan_, text};
@@ -714,9 +725,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
                     "paragraph cache: slots %u reused %u opens %u bind-us %u lookup-us %u open-us %u",
                     static_cast<unsigned>(paragraph_->Slots()), reused_, opens_, bindUs_, lookupUs_, openUs_);
       stream_->SendText(line.data());
-      std::snprintf(line.data(), line.size(), "paragraph memory: primary %u temporary %u ineligible %u heap-low %u",
+      std::snprintf(line.data(), line.size(),
+                    "paragraph memory: primary %u temporary %u ineligible %u heap-low %u busy-hits %u busy-misses %u",
                     static_cast<unsigned>(workspace_->Available()), borrowed_, ineligible_,
-                    static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)));
+                    static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)), busyHits_, busyMisses_);
       stream_->SendText(line.data());
     }
 #endif
@@ -1025,6 +1037,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   unsigned lookupUs_ = 0;
   unsigned openUs_ = 0;
   unsigned opens_ = 0;
+  unsigned busyHits_ = 0;
+  unsigned busyMisses_ = 0;
   unsigned reused_ = 0;
   unsigned preparedParagraphs_ = 0;
   unsigned skipped_ = 0;
@@ -1063,6 +1077,8 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
   }
   return false;
 }
+
+std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 
 bool GlyphTrialResumes() noexcept { return resume; }
 

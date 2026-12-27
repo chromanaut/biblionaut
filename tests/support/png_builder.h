@@ -282,4 +282,23 @@ inline std::vector<std::uint8_t> PngFor(
   return file.Bytes();
 }
 
+// The level of a test picture's pixel, one of four, and an 8-bit gray PNG of
+// such pixels. Made at its own size in the panel's four levels, the picture
+// comes out unchanged.
+inline unsigned PictureLevel(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
+
+inline std::vector<std::uint8_t> LevelsPng(std::uint32_t width, std::uint32_t height) {
+  constexpr std::array<std::uint8_t, 4> kGrays = {0, 85, 170, 255};
+  PngPicture picture;
+  picture.width = width;
+  picture.height = height;
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      picture.rows.push_back(kGrays[PictureLevel(x, y)]);
+    }
+  }
+  const std::vector<std::uint8_t> filters(height, 0);
+  return PngFor(picture, filters);
+}
+
 }  // namespace bn::test

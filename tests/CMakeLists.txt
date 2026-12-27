@@ -493,6 +493,14 @@ if(BN_FONT_TOOL)
   target_link_libraries(tools_tests PRIVATE bn_font_tool freetype ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
   add_dependencies(tools_tests bn_font_files_tests bn-paragraph-sample)
+  add_executable(bn-reader-book reader_book.cpp)
+  target_include_directories(bn-reader-book PRIVATE support)
+  target_link_libraries(bn-reader-book PRIVATE bn_options ZLIB::ZLIB)
+  set(bn_reader_book "${CMAKE_BINARY_DIR}/reader.epub")
+  add_custom_command(OUTPUT "${bn_reader_book}"
+    COMMAND bn-reader-book "${bn_reader_book}"
+    DEPENDS bn-reader-book VERBATIM)
+  add_custom_target(reader-book DEPENDS "${bn_reader_book}")
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp
@@ -500,7 +508,8 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_SEED=\"${CMAKE_BINARY_DIR}/serif.seed\"")
-  add_dependencies(font_reader_tests reader-plan)
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_BOOK=\"${bn_reader_book}\"")
+  add_dependencies(font_reader_tests reader-plan reader-book)
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph
     COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_CURRENT_BINARY_DIR}/paragraph.bin")

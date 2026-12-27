@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -14,9 +15,9 @@
 
 namespace bn::font_tool {
 
-// One paragraph of the experimental reader. Keep only its tables while
-// the pager breaks lines. The drawing pass uses the original image's
-// glyph numbers, so check every input to line breaking against it.
+// Keep the layout tables for one plan and size across paragraphs. The
+// drawing pass uses the installed image's glyph numbers, so check every
+// input to line breaking against it.
 class ReaderMeasure final : public layout::TextMeasure {
  public:
   struct Work {
@@ -24,11 +25,18 @@ class ReaderMeasure final : public layout::TextMeasure {
     ParagraphBuffers buffers;
   };
 
+  // The bound plan and its bytes outlive the trial and stay unchanged.
+  explicit ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes = 0) noexcept;
+  std::size_t Slots() const noexcept { return extra_ ? kMore + 1 : 1; }
+
   static bool Eligible(const layout::FaceMeasure& installed, std::uint16_t style, std::string_view text) noexcept;
-  // The caller checks eligibility and supplies the same upright serif
-  // file as the plan. Work and the open face can go away on return.
-  bool Prepare(FT_Face font, const draw::FacePlan& plan, std::string_view text, Work& work,
-               layout::FaceMeasure& installed) noexcept;
+  // After checking eligibility, try the resident tables before borrowing
+  // the decoder workspace or opening FreeType. On a miss, Prepare needs
+  // the plan's upright serif file. Work and the face can go away on return.
+  [[nodiscard]] bool Reuse(std::string_view text, layout::FaceMeasure& installed) noexcept;
+  [[nodiscard]] bool Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed) noexcept;
+  // Drop the selections after a worker error or for the uncached control.
+  void Forget() noexcept;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
                std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
                std::span<std::uint16_t> lineEnds) noexcept override;
@@ -39,8 +47,21 @@ class ReaderMeasure final : public layout::TextMeasure {
   std::size_t differences = 0;
 
  private:
-  std::array<std::uint8_t, 2048> tables_{};
-  draw::FontImage image_;
+  struct Selection {
+    std::array<std::uint8_t, 2048> tables{};
+    std::array<std::uint32_t, kTrialGlyphs> indices{};
+    std::size_t count = 0;
+    draw::FontImage image;
+    std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices).first(count); }
+  };
+  static constexpr std::size_t kMore = 7;
+  Selection& At(std::size_t slot) noexcept { return slot == 0 ? first_ : extra_[slot - 1]; }
+  void Use(std::size_t slot, layout::FaceMeasure& installed) noexcept;
+
+  const draw::FacePlan& plan_;
+  Selection first_;
+  std::unique_ptr<Selection[]> extra_;
+  std::size_t active_ = 0;
   layout::FaceMeasure runtime_;
   layout::FaceMeasure* installed_ = nullptr;
 };

@@ -1,6 +1,7 @@
 #include "font/reader_measure.h"
 
 #include <algorithm>
+#include <new>
 
 #include "core/arena.h"
 #include "core/utf8.h"
@@ -11,6 +12,13 @@
 #include "font/size_metrics.h"
 
 namespace bn::font_tool {
+
+ReaderMeasure::ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes) noexcept : plan_(plan) {
+  // The default slot stays usable if the larger allocation fails.
+  if (heapPsramBytes >= std::size_t{2} * 1024 * 1024) {
+    extra_.reset(new (std::nothrow) Selection[kMore]);
+  }
+}
 
 bool ReaderMeasure::Eligible(const layout::FaceMeasure& installed, std::uint16_t style,
                              std::string_view text) noexcept {
@@ -36,30 +44,80 @@ bool ReaderMeasure::Eligible(const layout::FaceMeasure& installed, std::uint16_t
   return true;
 }
 
-bool ReaderMeasure::Prepare(FT_Face font, const draw::FacePlan& plan, std::string_view text, Work& work,
-                            layout::FaceMeasure& installed) noexcept {
+void ReaderMeasure::Use(std::size_t slot, layout::FaceMeasure& installed) noexcept {
+  active_ = slot;
+  installed_ = &installed;
+  runtime_.SetFace(0, At(slot).image.FaceAt(0));
+}
+
+void ReaderMeasure::Forget() noexcept {
+  runtime_.SetFace(0, {});
+  for (std::size_t i = 0; i < Slots(); ++i) {
+    At(i).image.Close();
+    At(i).count = 0;
+  }
+}
+
+bool ReaderMeasure::Reuse(std::string_view text, layout::FaceMeasure& installed) noexcept {
   measured = 0;
-  core::Arena scratch(work.scratch.data(), work.scratch.size());
-  const auto selected = SelectParagraph(plan, scratch, {}, kTrialGlyphs, text);
-  if (selected.empty()) {
+  for (std::size_t i = 0; i < Slots(); ++i) {
+    const auto slot = (active_ + i) % Slots();
+    const auto indices = At(slot).Indices();
+    // Include the hyphen and all substitutions for possible line cuts.
+    if (!indices.empty() &&
+        CollectParagraph(plan_, text, [&](std::uint32_t index) { return std::ranges::contains(indices, index); })) {
+      Use(slot, installed);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed) noexcept {
+  measured = 0;
+  const auto& previous = At(active_);
+  const auto old = previous.Indices();
+  // MeasureParagraph normally extends a live face. The reader reopens
+  // FreeType on each miss, even when the old tables have the same size.
+  constexpr std::uint16_t kSize = 30;
+  if (!old.empty() && FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {
     return false;
   }
-  runtime_.SetFace(0, {});
-  image_.Close();
   GlyphWork glyph;
   Picture picture;
   work.buffers.Bind(glyph, picture);
   FaceFile file;
   file.role = draw::FaceRole::kSerif;
-  ParagraphFace face{selected, {}, {}, tables_};
-  if (MeasureParagraph(font, file, plan, 30, scratch, glyph, face) != SizeMetrics::Preparation::kReady ||
-      image_.Open(face.tables) != draw::FontStatus::kOk) {
-    return false;
+  using Preparation = SizeMetrics::Preparation;
+  const auto prepare = [&](std::size_t slot, std::span<const std::uint32_t> prefix) {
+    core::Arena scratch(work.scratch.data(), work.scratch.size());
+    const auto selected = SelectParagraph(plan_, scratch, prefix, kTrialGlyphs, text);
+    if (selected.empty()) {
+      return Preparation::kLimit;
+    }
+    auto& target = At(slot);
+    ParagraphFace face{selected, previous.image.FaceAt(0), old, target.tables};
+    const auto result = MeasureParagraph(font, file, plan_, kSize, scratch, glyph, face);
+    measured += face.measured;
+    if (result != Preparation::kReady) {
+      return result;
+    }
+    if (target.image.Open(face.tables) != draw::FontStatus::kOk) {
+      target.count = 0;
+      return Preparation::kFailed;
+    }
+    std::ranges::copy(selected, target.indices.begin());
+    target.count = selected.size();
+    Use(slot, installed);
+    return Preparation::kReady;
+  };
+  // A full selection must never exclude a paragraph that fits by itself.
+  // On a limit the previous tables are intact, even with just one slot.
+  auto result = prepare(active_, old);
+  if (result == Preparation::kLimit && !old.empty()) {
+    result = prepare((active_ + 1) % Slots(), {});
   }
-  measured = face.measured;
-  installed_ = &installed;
-  runtime_.SetFace(0, image_.FaceAt(0));
-  return true;
+  return result == Preparation::kReady;
 }
 
 void ReaderMeasure::Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,

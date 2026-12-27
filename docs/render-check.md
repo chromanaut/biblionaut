@@ -361,26 +361,41 @@ tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
     -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 build
 ```
 
-Select the default 30 px serif and resume the same saved page on three boots.
-Send `BN-IMAGE RESUME` for the installed image, `BN-REGION RESUME` to replace eligible pictures, then `BN-PARAGRAPH RESUME` to add runtime measurement.
-The last command reports `paragraph` and keeps the font mapped for the run.
-Compare the count and CRC in `glyph placements` for the same page across the three runs.
+Select the default 30 px serif and resume the same saved page on four boots.
+Send `BN-IMAGE RESUME` for the installed image, `BN-REGION RESUME` to replace eligible pictures, `BN-PARAGRAPH RESUME` to measure each paragraph afresh and `BN-REUSE RESUME` to reuse measurements.
+The last two commands report `paragraph` and `reuse` respectively.
+Both bind the plan once, check the verified font checksum against the trial pack and keep the file mapped for the run.
+Compare the count and CRC in `glyph placements` for the same page across all four runs.
 They cover the ordered list of positions, sizes and picture references before substitution.
 The trial checks replacement glyphs against the image separately.
 Neither check covers the final panel strips.
-Without an embedded plan the firmware does not recognize this command.
+Without an embedded plan the firmware recognizes neither paragraph command.
 
 The [pager](chapter-pager.md#how-a-chapter-is-read) offers whole paragraphs with one text item, so a paragraph longer than about a kilobyte keeps the installed measure.
 The trial accepts upright Noto Serif at 30 px with ordinary spacing and capitals.
 It accepts a paragraph whose style has old-style figures only if the paragraph has no digits.
 It accepts printable ASCII, curly quotes, en and em dashes and the ellipsis.
-The worker opens the face once per eligible paragraph and borrows the idle picture workspace for its stack, FreeType and scratch buffers.
-If the viewer reserved its workspace but the decoder still holds it, the trial declines the paragraph.
+In `BN-REUSE` the reader looks for a selection that covers the whole paragraph, including the hyphen and every ligature that could occur at a line cut.
+On a hit it can break lines even while the picture decoder holds the workspace.
+On a miss the worker opens the face, copies the metrics of glyphs already in the active selection and measures the rest.
+It rebuilds the kerning and ligature tables for the combined selection.
+If the union exceeds the glyph or table limit, it tries just the new paragraph, still reusing metrics by plan index.
+`BN-PARAGRAPH` discards the selection before every offer.
+
+The X4 retains one selection for the trial's single plan and size.
+The ESP32-C3 build uses 3,600 bytes for `ReaderMeasure`, including 2,600 bytes for that selection.
+The host also tests the policy for a heap with at least 2 MiB of PSRAM.
+It allows eight selections, falling back to one if the extra allocation fails.
+On a replacement the next slot after the active selection receives the new tables.
+The firmware trial still requires the Xteink build and trial pack.
+
+The worker borrows the idle picture workspace for its stack, FreeType and scratch buffers.
+If the viewer reserved its workspace but the decoder still holds it, the trial declines a paragraph that needs the worker.
 If the viewer had to start with separate heap allocations (`workspace 0`), the paragraph trial instead requests a temporary block of 108 KiB for one paragraph.
 This path can measure text on a page with cached pictures but cannot measure drawing misses.
 Both paths require at least 64 KiB for FreeType after reserving the worker stack, task and scratch buffers.
 It releases the workspace before the setter breaks lines.
-The measure keeps up to 2 KiB of tables for up to 64 glyphs including ligatures and the hyphen.
+Each selection keeps up to 2 KiB of tables for up to 64 glyphs including ligatures and the hyphen.
 If selection, memory or preparation falls short, the installed image supplies all measures for that paragraph.
 
 The trial checks each space, word piece, hyphen and line ending against the image and uses the image's values on disagreement.
@@ -391,6 +406,10 @@ The trace reports cumulative `paragraph totals` each time the viewer resolves a 
 Check that both `ready` and `checks` are positive before interpreting a zero difference count.
 `failed` counts worker errors, `us` sums worker time in microseconds, and `peak` and `stack` give the largest FreeType region use and stack use in bytes.
 Worker time excludes binding the plan, allocating the temporary block, comparing widths and refreshing the panel.
+The `paragraph cache` line reports the number of slots, paragraphs served without a worker (`reused`) and successful paragraph face opens (`opens`).
+`bind-us` measures the one-time mapping and plan verification.
+`lookup-us` sums time spent checking resident selections, outside the worker.
+`open-us` sums the part of worker time spent setting up FreeType through opening the face, before setting the size or loading a glyph.
 The `paragraph memory` line reports available primary bytes at page resolution, the cumulative number of temporary blocks acquired and the number of offers excluded by style or text.
 It also reports the lowest free heap in bytes since boot.
 Separate the runs that use temporary blocks from runs that borrow the reader's workspace.
@@ -406,7 +425,8 @@ It also saves a place inside a paragraph, restarts the viewers and compares the 
 
 The test starts with an empty glyph store, repeats with the same store and then erases its only group and repeats again.
 The warm run must draw no new glyphs.
-The viewer must continue to show the same pages when it declines an accented paragraph or the picture decoder still holds the workspace.
+The viewer must continue to show the same pages when it declines an accented paragraph.
+While the picture decoder holds the workspace, a repeated paragraph must use the retained tables and an uncovered one must use the installed image.
 The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.
 This comparison does not exercise the X4 task stack, FreeType region or panel timing.
 

@@ -571,7 +571,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   layout::FaceMeasure installed;
   installed.SetFace(2, image.FaceAt(0));
   using Trial = font_tool::ReaderMeasure;
-  Trial trial;
+  Trial trial(plan);
   Trial::Work work;
   EXPECT_TRUE(Trial::Eligible(installed, 2, kText));
   EXPECT_FALSE(Trial::Eligible(installed, 2, "AV and Αθήνα"));
@@ -588,9 +588,9 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_FALSE(Trial::Eligible(installed, 2, "5 officers"));
   installed.SetOldstyleFigures(2, false);
   EXPECT_TRUE(Trial::Eligible(installed, 2, "5 officers"));
-  EXPECT_FALSE(trial.Prepare(font.Face(), plan, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,",
-                             work, installed));
-  ASSERT_TRUE(trial.Prepare(font.Face(), plan, kText, work, installed));
+  EXPECT_FALSE(trial.Prepare(font.Face(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,", work,
+                             installed));
+  ASSERT_TRUE(trial.Prepare(font.Face(), kText, work, installed));
   EXPECT_EQ(trial.measured, 31U);
   EXPECT_EQ(trial.SpaceWidth(2), installed.SpaceWidth(2));
   const std::array<std::uint8_t, 3> ends{2, 3, 6};
@@ -611,6 +611,24 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   CompareLayout(control, actual);
   EXPECT_GT(trial.checks, 2U);
   EXPECT_EQ(trial.differences, 0U);
+  // A new face has no pixel size yet. Only the new digit needs measuring.
+  const OpenFont reopened("NotoSerif-Regular.ttf");
+  ASSERT_NE(reopened.Face(), nullptr);
+  EXPECT_FALSE(trial.Reuse("office 9", installed));
+  ASSERT_TRUE(trial.Prepare(reopened.Face(), "office 9", work, installed));
+  EXPECT_EQ(trial.measured, 1U);
+  work = {};
+  ASSERT_TRUE(trial.Reuse(kText, installed));
+  EXPECT_EQ(trial.measured, 0U);
+  Paragraph reused;
+  reused.Layout(trial, installed, 2);
+  CompareLayout(control, reused);
+  EXPECT_EQ(trial.differences, 0U);
+  ASSERT_TRUE(trial.Reuse("office 9", installed));
+  const std::array<std::uint8_t, 1> end{1};
+  std::array<std::uint16_t, 1> digit{}, hyphen{}, lineEnd{};
+  trial.Measure("9", 2, end, digit, hyphen, lineEnd);
+  EXPECT_EQ(trial.differences, 0U);
   // A different installed spacing must win if the two paths disagree.
   installed.SetLetterSpacing(2, 3);
   installed.Measure("office", 2, ends, expected, breaks, finalWidths);
@@ -619,6 +637,100 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_EQ(widths, expected);
   EXPECT_EQ(hyphens, breaks);
   EXPECT_EQ(last, finalWidths);
+}
+
+TEST(SizeMetrics, KeepsReaderSelectionsWithinTheAvailableMemoryBudget) {
+  using Trial = font_tool::ReaderMeasure;
+  const auto bytes = ReadFont("NotoSerif-Regular.ttf");
+  const OpenFont font("NotoSerif-Regular.ttf");
+  ASSERT_NE(font.Face(), nullptr);
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSerif, font_tool::DefaultCharacters()));
+  const auto data = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  layout::FaceMeasure installed;
+  Trial::Work work;
+  constexpr std::size_t kPsram = std::size_t{2} * 1024 * 1024;
+  for (const std::size_t memory : {kPsram - 1, kPsram}) {
+    SCOPED_TRACE(memory);
+    Trial trial(plan, memory);
+    EXPECT_EQ(trial.Slots(), memory < kPsram ? 1U : 8U);
+    // Knowing the individual characters does not cover their ligature.
+    ASSERT_TRUE(trial.Prepare(font.Face(), "f i", work, installed));
+    EXPECT_FALSE(trial.Reuse("ffi", installed));
+    ASSERT_TRUE(trial.Prepare(font.Face(), "ffi", work, installed));
+    EXPECT_GT(trial.measured, 0U);
+    EXPECT_TRUE(trial.Reuse("ffi", installed));
+    // Each selection fits on its own. Neither their union nor a single
+    // paragraph containing both can fit the 64-glyph layout limit.
+    constexpr std::string_view kFirst = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    constexpr std::string_view kSecond = "abcdefghijklmnopqrstuvwxyz!?.,;:";
+    ASSERT_TRUE(trial.Prepare(font.Face(), kFirst, work, installed));
+    EXPECT_FALSE(trial.Prepare(font.Face(), std::string(kFirst) + std::string(kSecond), work, installed));
+    EXPECT_TRUE(trial.Reuse(kFirst, installed));
+    ASSERT_TRUE(trial.Prepare(font.Face(), kSecond, work, installed));
+    EXPECT_TRUE(trial.Reuse(kSecond, installed));
+    EXPECT_EQ(trial.Reuse(kFirst, installed), memory >= kPsram);
+    trial.Forget();
+    EXPECT_FALSE(trial.Reuse(kFirst, installed));
+    EXPECT_FALSE(trial.Reuse(kSecond, installed));
+  }
+}
+
+TEST(SizeMetrics, KeepsReaderWidthsWhenItReplacesOrSwitchesSelections) {
+  using Trial = font_tool::ReaderMeasure;
+  const auto bytes = ReadFont("NotoSerif-Regular.ttf");
+  const OpenFont font("NotoSerif-Regular.ttf");
+  ASSERT_NE(font.Face(), nullptr);
+  SizeMetrics host;
+  ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSerif, font_tool::DefaultCharacters()));
+  const auto data = host.PlanImage();
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  const auto built = font_tool::BuildImage(font_tool::ReadPreset(
+      "sizes 30\ncharacters U+0020-U+007E U+2010\nserif regular NotoSerif-Regular.ttf\n", BN_TEST_NOTO_DIR));
+  ASSERT_TRUE(built.ok) << built.error;
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(built.image), draw::FontStatus::kOk);
+  layout::FaceMeasure installed;
+  installed.SetFace(0, image.FaceAt(0));
+  Trial::Work work;
+  // The two selections do not fit together. They share the letters of the
+  // last word, which have other places among the second one's glyphs.
+  constexpr std::string_view kFirst = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 dog";
+  constexpr std::string_view kSecond = "a lazy cat naps; quick brown foxes jump over the dog";
+  for (const std::size_t memory : {std::size_t{0}, std::size_t{2} * 1024 * 1024}) {
+    SCOPED_TRACE(memory);
+    Trial trial(plan, memory);
+    // The trial itself compares each width with the installed one.
+    const auto compare = [&](std::string_view text) {
+      std::array<std::uint8_t, 64> ends{};
+      std::array<std::uint16_t, 64> widths{};
+      std::array<std::uint16_t, 64> hyphens{};
+      std::array<std::uint16_t, 64> last{};
+      const auto count = text.size();
+      for (std::size_t i = 0; i < count; ++i) {
+        ends[i] = static_cast<std::uint8_t>(i + 1);
+      }
+      const auto before = trial.checks;
+      trial.Measure(text, 0, std::span(ends).first(count), std::span(widths).first(count),
+                    std::span(hyphens).first(count), std::span(last).first(count));
+      EXPECT_GT(trial.checks, before);
+      EXPECT_EQ(trial.differences, 0U) << text;
+    };
+    ASSERT_TRUE(trial.Prepare(font.Face(), kFirst, work, installed));
+    compare(kFirst);
+    ASSERT_TRUE(trial.Prepare(font.Face(), kSecond, work, installed));
+    EXPECT_FALSE(trial.Slots() == 1 && trial.Reuse(kFirst, installed));
+    compare(kSecond);
+    if (trial.Slots() > 1) {
+      ASSERT_TRUE(trial.Reuse(kFirst, installed));
+      compare(kFirst);
+      ASSERT_TRUE(trial.Reuse(kSecond, installed));
+      compare(kSecond);
+    }
+  }
 }
 
 TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {

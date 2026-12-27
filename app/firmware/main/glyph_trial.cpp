@@ -75,6 +75,7 @@ extern const std::uint32_t kPlanBytes asm("serif_plan_length");
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
+                                       {"BN-REUSE", "reuse", Mode::kRegion},
                                        {"BN-PARAGRAPH", "paragraph", Mode::kRegion},
 #endif
                                        {"BN-IMAGE", "image", Mode::kImage},
@@ -119,12 +120,10 @@ class Flash final : public core::NorFlash {
     if (!pinned_.empty()) {
       return pinned_;
     }
-    const void* mapped = nullptr;
-    if (esp_partition_mmap(partition_, kTrialAt, 4 + kFontBytes, ESP_PARTITION_MMAP_DATA, &mapped, &fontHandle_) !=
-        ESP_OK) {
+    const auto bytes = MapFile();
+    if (bytes.empty()) {
       return {};
     }
-    const auto bytes = std::span(static_cast<const std::uint8_t*>(mapped), 4 + kFontBytes).subspan(4);
     if (!verified_ && core::Crc32(bytes) != kFont) {
       UnmapFont();
       return {};
@@ -133,7 +132,24 @@ class Flash final : public core::NorFlash {
     return bytes;
   }
 
-  void PinFont(std::span<const std::uint8_t> file) noexcept { pinned_ = file; }
+#ifdef BN_READER_PLAN
+  bool BindPlan(draw::FacePlan& plan) noexcept {
+    const auto file = MapFile();
+    if (file.empty()) {
+      return false;
+    }
+    // Bind verifies the whole file. Check its verified identity against
+    // the trial pack without reading the font a second time.
+    if (!plan.Bind(file, {kPlan, kPlanBytes}) || plan.Checksum() != kFont) {
+      plan = {};
+      UnmapFont();
+      return false;
+    }
+    verified_ = true;
+    return true;
+  }
+  void PinFont(const draw::FacePlan& plan) noexcept { pinned_ = plan.Font(); }
+#endif
   void UnmapFont() const noexcept {
     if (pinned_.empty()) {
       esp_partition_munmap(fontHandle_);
@@ -152,6 +168,15 @@ class Flash final : public core::NorFlash {
   bool Erase(std::size_t) noexcept override { return false; }
 
  private:
+  std::span<const std::uint8_t> MapFile() noexcept {
+    const void* mapped = nullptr;
+    if (esp_partition_mmap(partition_, kTrialAt, 4 + kFontBytes, ESP_PARTITION_MMAP_DATA, &mapped, &fontHandle_) !=
+        ESP_OK) {
+      return {};
+    }
+    return std::span(static_cast<const std::uint8_t*>(mapped), 4 + kFontBytes).subspan(4);
+  }
+
   std::span<const std::uint8_t> pinned_;
   const esp_partition_t* partition_ = nullptr;
   esp_partition_mmap_handle_t handle_ = 0;
@@ -178,6 +203,7 @@ struct Request {
 
 struct Counts {
   unsigned opens = 0;
+  unsigned openUs = 0;
   unsigned sizes = 0;
   unsigned firstHintUs = 0;
   unsigned hintUs = 0;
@@ -509,8 +535,8 @@ struct Misses {
       ++counts.opens;
 #ifdef BN_READER_PLAN
       if (paragraph) {
-        paragraph->ready =
-            paragraph->measure.Prepare(font, paragraph->plan, paragraph->text, *paragraph->work, paragraph->installed);
+        counts.openUs += static_cast<unsigned>(esp_timer_get_time() - start);
+        paragraph->ready = paragraph->measure.Prepare(font, paragraph->text, *paragraph->work, paragraph->installed);
       } else
 #endif
       {
@@ -550,7 +576,7 @@ class Trial final : public reader::GlyphPanel::GlyphSource, public layout::Parag
 class Trial final : public reader::GlyphPanel::GlyphSource {
 #endif
  public:
-  bool Start(reader::Shell& shell, core::TraceStream& stream) noexcept {
+  bool Start(reader::Shell& shell, core::TraceStream& stream, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
     if (selected->mode == Mode::kImage) {
 #ifdef BN_READER_PLAN
       // Include the placement checksum in the control without mapping the store.
@@ -563,19 +589,19 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       return false;
     }
 #ifdef BN_READER_PLAN
-    if (selected->command == "BN-PARAGRAPH") {
-      // The plan borrows this mapping for the rest of the run.
-      const auto file = flash_.MapFont();
-      if (file.empty()) {
+    if (selected->command == "BN-PARAGRAPH" || selected->command == "BN-REUSE") {
+      const auto start = Now();
+      if (!flash_.BindPlan(plan_)) {
         return false;
       }
-      paragraph_.reset(new (std::nothrow) font_tool::ReaderMeasure);
-      if (!paragraph_ || !plan_.Bind(file, {kPlan, kPlanBytes})) {
+      bindUs_ = static_cast<unsigned>(Now() - start);
+      paragraph_.reset(new (std::nothrow) font_tool::ReaderMeasure(plan_, heapPsramBytes));
+      if (!paragraph_) {
+        plan_ = {};
         flash_.UnmapFont();
-        paragraph_.reset();
         return false;
       }
-      flash_.PinFont(file);
+      flash_.PinFont(plan_);
       independent_ = shell.WorkspaceBytes() == 0;
       installed_ = &shell.Book().UseParagraphSource(*this);
     }
@@ -592,6 +618,18 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
       ++skipped_;
       return nullptr;
     }
+    if (selected->command == "BN-REUSE") {
+      const auto start = Now();
+      const bool hit = paragraph_->Reuse(text, *installed_);
+      lookupUs_ += static_cast<unsigned>(Now() - start);
+      if (hit) {
+        ++reused_;
+        ++preparedParagraphs_;
+        return paragraph_.get();
+      }
+    } else {
+      paragraph_->Forget();
+    }
     Counts counts;
     ParagraphJob paragraph{*paragraph_, *installed_, plan_, text};
     Fill({}, counts, &paragraph);
@@ -602,6 +640,11 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
     } else {
       ++skipped_;
     }
+    if (counts.failed != 0) {
+      paragraph_->Forget();
+    }
+    opens_ += counts.opens;
+    openUs_ += counts.openUs;
     failed_ += counts.failed;
     measureUs_ += counts.drawUs;
     peak_ = std::max(peak_, counts.peak);
@@ -632,6 +675,10 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
           "paragraph totals: ready %u skipped %u measured %u checks %u differ %u failed %u us %u peak %u stack %u",
           preparedParagraphs_, skipped_, measured_, static_cast<unsigned>(paragraph_->checks),
           static_cast<unsigned>(paragraph_->differences), failed_, measureUs_, peak_, stack_);
+      stream_->SendText(line.data());
+      std::snprintf(line.data(), line.size(),
+                    "paragraph cache: slots %u reused %u opens %u bind-us %u lookup-us %u open-us %u",
+                    static_cast<unsigned>(paragraph_->Slots()), reused_, opens_, bindUs_, lookupUs_, openUs_);
       stream_->SendText(line.data());
       std::snprintf(line.data(), line.size(), "paragraph memory: primary %u temporary %u ineligible %u heap-low %u",
                     static_cast<unsigned>(workspace_->Available()), borrowed_, ineligible_,
@@ -940,6 +987,11 @@ class Trial final : public reader::GlyphPanel::GlyphSource {
   draw::FacePlan plan_;
   std::unique_ptr<font_tool::ReaderMeasure> paragraph_;
   layout::FaceMeasure* installed_ = nullptr;
+  unsigned bindUs_ = 0;
+  unsigned lookupUs_ = 0;
+  unsigned openUs_ = 0;
+  unsigned opens_ = 0;
+  unsigned reused_ = 0;
   unsigned preparedParagraphs_ = 0;
   unsigned skipped_ = 0;
   unsigned ineligible_ = 0;
@@ -980,12 +1032,12 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
 
 bool GlyphTrialResumes() noexcept { return resume; }
 
-void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream) noexcept {
+void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept {
   static Trial trial;
   const char* name = selected->name;
   if (resume && shell.Library() != nullptr) {
     name = "no saved book";
-  } else if (!trial.Start(shell, stream)) {
+  } else if (!trial.Start(shell, stream, heapPsramBytes)) {
     name = "no trial pack";
   }
   std::array<char, 96> line{};

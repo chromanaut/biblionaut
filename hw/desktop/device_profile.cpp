@@ -106,6 +106,7 @@ constexpr DeviceProfile Eegoread(bool light, PanelTimes times, GhostStrengths gh
           .buttons = kA4Buttons,
           .touch = true,
           .light = light,
+          .wallClock = true,
           // The S3 has 512 mapping pages. PSRAM takes 128 and the reader
           // maps 11 pages of instructions and 3 of constants.
           .fontPages = 370,
@@ -166,6 +167,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
                .powerOffUs = 51'000},
      .ghosts = kX3Ghosts,
      .buttons = kX3Buttons,
+     .wallClock = true,
      // The same chip, and the same firmware, as the X4.
      .fontPages = 120,
      .heapPsramBytes = 0},
@@ -196,6 +198,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .buttons = kT5Buttons,
      .touch = true,
      .light = true,
+     .wallClock = true,
      // The 512 pages in which an ESP32-S3 maps its flash and its PSRAM
      // together, minus the 128 that its 8 MB of PSRAM occupies and the 8
      // that a firmware with the book viewer occupies. Computed from that
@@ -257,6 +260,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .buttons = kMetalio4Buttons,
      .touch = true,
      .haptics = true,
+     .wallClock = true,
      // The S3 has 512 mapping pages. PSRAM takes 128, and a firmware with
      // the book viewer maps 11 pages of instructions and 3 of constants:
      // computed from that firmware's image, not measured.

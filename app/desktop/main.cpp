@@ -101,7 +101,10 @@ void PrintUsage(const char* program) {
                "every other phase (0, never), and BN_POWER_CHECK_PHASE_MS how long each\n"
                "phase lasts (900000). BN_POWER_CHECK_BUSY_LINES has it alternate, on the\n"
                "battery, that many lines for which a device keeps its processor busy (0,\n"
-               "never) with BN_POWER_CHECK_IDLE_LINES lines for which it does not (5).\n",
+               "never) with BN_POWER_CHECK_IDLE_LINES lines for which it does not (5).\n"
+               "Set BN_CLOCK to the time at which the simulated device's clock starts\n"
+               "(2026-12-24 13:45:10, or now for the computer's own time); without it the\n"
+               "clock is not set, and an X4 has none.\n",
                program);
 }
 

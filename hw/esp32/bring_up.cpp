@@ -12,7 +12,9 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "core/date_time.h"
 #include "core/power.h"
+#include "core/wall_clock.h"
 
 namespace bn::hw {
 
@@ -95,6 +97,15 @@ void SayI2cClock(const char* board, i2c_master_bus_handle_t bus, std::uint8_t ad
     length += static_cast<std::size_t>(std::snprintf(line + length, sizeof(line) - length, " %02X", value));
   }
   esp_rom_printf("%s: clock: registers 00 to 0F:%s\n", board, line);
+}
+
+void SayWallClock(const char* board, core::WallClock& clock) noexcept {
+  const auto time = clock.Read();
+  if (time) {
+    esp_rom_printf("%s: clock: %s\n", board, core::TextOfTime(*time).data());
+  } else {
+    esp_rom_printf("%s: clock: %s\n", board, core::WallClockStatusName(time.error()));
+  }
 }
 
 void SayI2cMotion(const char* board, i2c_master_bus_handle_t bus) noexcept {

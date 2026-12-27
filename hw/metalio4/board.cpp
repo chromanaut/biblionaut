@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 #include "metalio4/power.h"
@@ -275,7 +276,7 @@ void SayMetalio4Board() noexcept {
   }
   SayI2cAnswering(kBoard, bus);
   SayExpander();
-  SayI2cClock(kBoard, bus, kClock);
+  StartBoardClock(kBoard, bus);
   SayI2cMotion(kBoard, bus);
   SayTouch();
   SayPower();

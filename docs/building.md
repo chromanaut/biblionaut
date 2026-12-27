@@ -469,6 +469,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |
+| `-DBN_CLOCK_CHECK=ON` | Lets a computer read and set the device's clock over USB at start | [The clock that keeps the date](wall-clock.md#the-clock-check) |
 | `-DBN_PARTITION_CHECK=ON` | Makes flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_RENDER_CHECK=ON`, with `-DBN_RENDER_CHECK_FONTS` naming font files | Makes flashing write the font files to the fonts partition, and draws their glyphs with FreeType at start, timing them | [Drawing glyphs from font files on a device](render-check.md) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |

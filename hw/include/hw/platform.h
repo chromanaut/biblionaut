@@ -15,6 +15,7 @@
 #include "core/start.h"
 #include "core/storage.h"
 #include "core/trace.h"
+#include "core/wall_clock.h"
 #include "hw/plane_controller.h"
 
 namespace bn::hw {
@@ -149,6 +150,15 @@ core::Light* SystemLight() noexcept;
 // the buzz is on and buzzes nothing.
 core::Haptics* SystemHaptics() noexcept;
 
+// The clock that keeps the date and the time of day while the device is off
+// (core/wall_clock.h); null on a device without one, as the X4 is, and on an
+// X3 whose clock is a chip that the firmware does not know. On a device, call
+// it only after BringUpBoard(), which starts the clock. On the desktop, a
+// device that has a clock (hw/desktop/device_profile.h) has one that is not
+// set, unless the BN_CLOCK environment variable gives the time that it starts
+// at: "2026-12-24 13:45:10", or "now" for the computer's own time.
+core::WallClock* SystemWallClock() noexcept;
+
 // Whether Back, Confirm, Left and Right stand in a row below the page, in that
 // order from the left, each under about a quarter of the page's width, as the
 // X4's and the X3's do. A screen then says over each what it does there.
@@ -188,7 +198,8 @@ std::size_t HeapPsramBytes() noexcept;
 // E-Ink 4 Plus first starts its power port, which sets up its charger and
 // connects its USB socket only while USB power is present
 // (docs/metalio4plus.md). The X4 checks that the reader held Power long
-// enough to wake it. The X3 logs what its battery gauge reports.
+// enough to wake it. The X3 logs what its battery gauge and its
+// clock report. Every board with a clock starts it here (SystemWallClock()).
 void BringUpBoard() noexcept;
 
 }  // namespace bn::hw

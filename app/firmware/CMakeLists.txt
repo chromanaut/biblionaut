@@ -52,6 +52,14 @@ option(BN_WINDOW_CHECK "Check at start that the panel takes windows narrower tha
 # minutes, and then starts as usual.
 option(BN_GRAY_CHECK "Show a picture in the panel's grays at start, in stages, and time the gray pass" OFF)
 
+# For reading and setting, from a computer, the clock that keeps the date
+# and the time of day (docs/wall-clock.md): a firmware that answers
+# tools/clock-check.py over USB at start, before the application. It goes
+# with any other switch.
+#
+#   tools/idf -DBN_CLOCK_CHECK=ON build flash
+option(BN_CLOCK_CHECK "Let a computer read and set the device's clock over USB at start" OFF)
+
 # For checking, on a device, that the SD card is reliable, and how fast it
 # is (checks/storage_check.h describes the check):
 #

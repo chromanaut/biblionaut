@@ -31,7 +31,7 @@ On I2C (GPIO 2 for data, 1 for the clock):
 
 | Address | Part | What the firmware does with it |
 |---|---|---|
-| 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x51 | PCF8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x62 | CW2015 battery gauge | Detects the board by it, and reads the battery through it ([Power](#power)) |
 | 0x40 | GSLX680 touch controller | Checks it if the gauge does not answer and reads touch |
 | 0x36 | LM3630A, which drives the A4's front light | Checks the chip at startup and sets [brightness and warmth](#the-front-light) |
@@ -294,16 +294,15 @@ Turning the light off or putting the reader to sleep lowers GPIO12 even when USB
 ## What the firmware does not drive
 
 - The ways of using idle time: the processor stays awake and at full speed.
-- The clock, beyond the startup report.
 
 ## The startup report
 
 After the line that names the firmware, it prints on the console what it found on the board (`SayEegoreadA4Board()`, `hw/eegoreada4/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
 It prints:
 
 - which addresses answer on I2C;
-- the clock's first sixteen registers;
+- the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
 - the battery's voltage and charge, the gauge's version, and whether the battery is charging; on an older unit, only the voltage on GPIO10 and whether it is charging;
 - whether the light's driver answers, for which the firmware raises the driver's enable pin for a moment; the light stays off;
 - which keys are down;
@@ -317,16 +316,17 @@ A charge of 0 percent is a reading.
 For example, on an A4 Lite:
 
 ```
-Biblionaut 0.1.0-dev+e370cc60 (eegoreada4)
+Biblionaut 0.1.0-dev+6e023951 (eegoreada4)
 Eegoread A4: devices answer on I2C at 0x40 0x51 0x62
-Eegoread A4: clock: registers 00 to 0F: 08 00 84 42 09 10 03 00 00 80 80 80 80 80 03 00
-Eegoread A4: battery: 4189 mV, 100 percent, by a CW2015 (version 73); charging
+Eegoread A4: clock: registers 00 to 0F: 08 00 89 51 17 19 05 00 00 80 80 80 80 00 03 00
+Eegoread A4: clock: not set
+Eegoread A4: battery: 4158 mV, 94 percent, by a CW2015 (version 73); charging
 Eegoread A4: front light: no LM3630A answers at 0x36
 Eegoread A4: keys: Up (GPIO5) up, Down (GPIO7) up, Power (GPIO8) up
 Eegoread A4: power pins: the board's (GPIO4) high, held on; GPIO6 low, the card's power on
 Eegoread A4: PSRAM: 8192 KB, 8189 KB free; 256 KB written and read back correctly
 ```
 
-In this report the clock has never been set: the top bit of its seconds register (0x84) reports that its voltage dropped, and its month is 0.
+In this report the clock has never been set: the top bit of its seconds register (0x89) reports that its voltage dropped, and its month is 0.
 
 `bn-trace` shows the report among the console lines.

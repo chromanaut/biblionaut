@@ -4,6 +4,7 @@
 
 #include "device_traits.h"
 #include "esp32/flash_mapping.h"
+#include "x3/wall_clock.h"
 #include "xteink/board.h"
 #include "xteink/power.h"
 
@@ -19,6 +20,9 @@ core::Light* SystemLight() noexcept { return nullptr; }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
+// Null on an X4, which has no clock.
+core::WallClock* SystemWallClock() noexcept { return X3WallClock(); }
+
 const DeviceTraits& SystemTraits() noexcept { return FindBoard() == Board::kX3 ? kX3Traits : kX4Traits; }
 
 void BringUpBoard() noexcept {
@@ -28,6 +32,7 @@ void BringUpBoard() noexcept {
     X4ConfirmPowerOn();
     return;
   }
+  StartX3Clock();
   core::Power& power = X3Power();
   if (!power.Start()) {
     esp_rom_printf("X3: battery: the gauge does not answer\n");

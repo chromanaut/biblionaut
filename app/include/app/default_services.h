@@ -36,6 +36,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .power = hw::SystemPower(),
                           .light = hw::SystemLight(),
                           .haptics = hw::SystemHaptics(),
+                          .wallClock = hw::SystemWallClock(),
                           .buttonRow = hw::HasButtonRow(),
                           .startCause = startCause,
                           .startDetail = hw::StartDetail(),

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/power.h"
+#include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 #include "papers3/power.h"
@@ -157,7 +158,7 @@ void SayPaperS3Board() noexcept {
     return;
   }
   SayI2cAnswering(kBoard, bus);
-  SayI2cClock(kBoard, bus, kClock);
+  StartBoardClock(kBoard, bus);
   SayMotion();
   SayTouch();
   SayPower();

@@ -16,6 +16,7 @@
 #include "checks/power_check.h"
 #include "checks/setup.h"
 #include "checks/storage_check.h"
+#include "clock_check.h"
 #include "core/crash.h"
 #include "core/heap.h"
 #include "crash_test.h"
@@ -128,6 +129,7 @@ extern "C" void app_main() {
   bn::firmware::RunRenderCheck();
   bn::firmware::RunWindowCheck();
   bn::firmware::RunGrayCheck();
+  bn::firmware::RunClockCheck();
 
 #ifdef BN_BOOK_TOUR
   if (bn::firmware::RunTourCommand()) {

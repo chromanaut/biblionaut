@@ -7,6 +7,7 @@ add_library(bn_core STATIC
   src/byte_store.cpp
   src/checksum.cpp
   src/crash.cpp
+  src/date_time.cpp
   src/file_replacement.cpp
   src/frame.cpp
   src/inflate.cpp
@@ -22,9 +23,14 @@ add_library(bn_core STATIC
   src/storage.cpp
   src/text_search.cpp
   src/trace.cpp
-  src/trace_stream.cpp)
+  src/trace_stream.cpp
+  src/wall_clock.cpp)
 target_include_directories(bn_core PUBLIC include)
 target_link_libraries(bn_core PRIVATE bn_options)
+# The time of the commit, which bounds the times a clock can show
+# (core/wall_clock.h). Only this file has it, so that a new commit compiles
+# no other file of core again.
+set_source_files_properties(src/wall_clock.cpp PROPERTIES COMPILE_DEFINITIONS "BN_COMMIT_TIME=${BN_COMMIT_TIME}")
 
 # Global operator new / delete replacements and the heap-failure hook. An
 # OBJECT library, because replacement operators must be linked into the final

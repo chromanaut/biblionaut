@@ -31,8 +31,9 @@ const char* BoardName(Board board) noexcept;
 // took 22 ms. Call it first from one task, before other tasks can call it.
 Board FindBoard() noexcept;
 
-// The bus for the X3's gauge. Only the power port opens it, after board
-// detection has released the pins. Returns null on an X4 or on failure.
+// The bus for the X3's gauge and clock. The first call opens it, after board
+// detection has released the pins, so make it at start, from one task.
+// Returns null on an X4 or on failure.
 i2c_master_bus_handle_t X3Bus() noexcept;
 
 }  // namespace bn::hw

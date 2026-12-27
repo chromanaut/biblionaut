@@ -34,7 +34,7 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
-| The devices Biblionaut runs on, and their power | `docs/devices.md`, `docs/power.md`, `docs/battery-calibration.md` |
+| The devices Biblionaut runs on, their power, and their clocks | `docs/devices.md`, `docs/power.md`, `docs/battery-calibration.md`, `docs/wall-clock.md` |
 | The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | How much a card, a book or a page can hold, and what the reader sees past it | `docs/limits.md` |
@@ -256,7 +256,7 @@ Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
-`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
+`core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `WallClock`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
 `ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls and the queue of presses; it knows no screen, no book and no setting, so a piece that needs one of those belongs in `reader`.

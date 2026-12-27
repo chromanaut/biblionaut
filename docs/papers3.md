@@ -15,7 +15,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 
 | Address | Part | What the firmware does with it |
 |---|---|---|
-| 0x51 | BM8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x51 | BM8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x68 | BMI270 motion sensor | Detects the board by its chip ID, 0x24 |
 | 0x14 or 0x5D | GT911 touch controller | Reads it every 5 ms for touch ([Touch](#touch)) |
 
@@ -143,18 +143,18 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 - The panel, in a firmware built without `-DBN_PAPERS3_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/s3panel/absent_panel.h`).
 - The ways of using idle time: the processor stays awake and at full speed.
-- The clock, beyond the startup report, and the motion sensor, beyond detecting the board.
+- The motion sensor, beyond detecting the board.
 - The buzzer on GPIO21.
 
 ## The startup report
 
 After the line that names the firmware, the PaperS3's firmware prints on the console what it found on the board (`SayPaperS3Board()`, `hw/papers3/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
-It changes no setting on the board's chips.
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+It changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm and timer](wall-clock.md#the-pcf8563) if they are on.
 It prints:
 
 - which addresses answer on I2C;
-- the clock's first sixteen registers;
+- the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
 - the motion sensor's chip ID;
 - the touch controller's product;
 - the battery's voltage, whether USB power is present with the voltage on USB_DET, and whether the battery is charging;
@@ -164,16 +164,17 @@ It prints:
 For example:
 
 ```
-Biblionaut 0.1.0-dev+76fe7a4f (papers3)
+Biblionaut 0.1.0-dev+6e023951 (papers3)
 PaperS3: devices answer on I2C at 0x51 0x5D 0x68
-PaperS3: clock: registers 00 to 0F: 00 00 B2 55 13 00 00 00 00 80 80 80 80 80 00 00
+PaperS3: clock: registers 00 to 0F: 08 00 B3 00 00 00 00 00 00 80 80 80 80 00 03 00
+PaperS3: clock: not set
 PaperS3: motion sensor: chip ID 24, a BMI270
 PaperS3: touch: at 0x5D, product 39 31 31 00
-PaperS3: battery: 4130 mV (4120 to 4136); USB power present (292 mV on USB_DET); not charging
+PaperS3: battery: 3427 mV (3424 to 3436); USB power present (293 mV on USB_DET); charging
 PaperS3: panel's power pins: logic (GPIO45) low, off, high voltages (GPIO46) low, off
 PaperS3: PSRAM: 8192 KB, 8189 KB free; 256 KB written and read back correctly
 ```
 
-In this report the clock has never been set: the top bit of its seconds register (0xB2) reports that its voltage dropped, and its date is all zeros.
+In this report the clock is not set: the top bit of its seconds register (0xB3) reports that its voltage dropped, and its date is all zeros.
 
 `bn-trace` shows the report among the console lines.

@@ -74,6 +74,7 @@ HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 # glyph_trial.cpp, paragraph_check.cpp and render_check.cpp), because only
 # the builds with their switches download it.
 OPTIONAL_SOURCES = {
+    FIRMWARE_MAIN / "clock_check.cpp": ["-DBN_CLOCK_CHECK=1"],
     FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
     FIRMWARE_MAIN / "gray_check.cpp": ["-DBN_GRAY_CHECK=1"],
     FIRMWARE_MAIN / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],

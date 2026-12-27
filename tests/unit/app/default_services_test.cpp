@@ -35,6 +35,8 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   EXPECT_TRUE(services.buttonRow);
   // And no device it simulates has a vibration motor.
   EXPECT_EQ(services.haptics, nullptr);
+  // And an X4 has no clock that keeps the date.
+  EXPECT_EQ(services.wallClock, nullptr);
   // And nobody is pressing its buttons, unless a script says so.
   bn::core::InputEvent event{};
   EXPECT_TRUE(services.input.Start());
@@ -63,6 +65,7 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(&given.power, &own.power);
   EXPECT_EQ(given.light, bn::hw::SystemLight());
   EXPECT_EQ(given.haptics, bn::hw::SystemHaptics());
+  EXPECT_EQ(given.wallClock, bn::hw::SystemWallClock());
   EXPECT_EQ(given.startDetail, own.startDetail);
   EXPECT_EQ(given.heapPsramBytes, own.heapPsramBytes);
   EXPECT_EQ(given.buttonRow, own.buttonRow);

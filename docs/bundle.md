@@ -10,8 +10,8 @@ The book viewer reads a bundle to show the book ([The book viewer](book-viewer.m
 
 ```
 0          the header page                4,096 bytes
-4,096      the book's four tables         one after another: strings,
-                                          spine, pictures, contents
+4,096      the book's five tables         one after another: strings,
+                                          spine, pictures, contents, paths
 A          slot 0                         a whole number of pages
 A + S      slot 1                         the same size
 A + 2S     the chapters' segments         each begins on a multiple of 512
@@ -20,7 +20,7 @@ A + 2S     the chapters' segments         each begins on a multiple of 512
 Numbers are little-endian.
 A checksum is a CRC-32, the one a ZIP file uses.
 
-**The format's version** is `kBundleFormat`, 9, stored in the header page.
+**The format's version** is `kBundleFormat`, 10, stored in the header page.
 Any change to what a bundle or a segment holds, byte for byte, raises it.
 Opening a bundle of another version fails with `kOtherVersion`, and the bundle has to be rebuilt from its EPUB: no code reads an older version.
 
@@ -28,7 +28,8 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum.
   Its last four bytes are the checksum of the rest of the page.
   The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning the code that fills the table defines.
-  The container treats the other two tables as plain bytes.
+  The paths table holds 6 bytes for each document and each picture, and a bit for each document (`BundlePathsBytes()`), and a header that gives it any other size is damaged.
+  The container treats that table's bytes, and the other two tables, as plain bytes.
 - **A slot** holds an 88-byte record for each document of the spine.
   The record holds the chapter's state (not imported, imported whole, imported and cut short, not a document, refused because it could not be read at all), where its segment is, where the segment's directory is within the segment and the directory's checksum, how many blocks and characters the chapter has, its text counted by class of font family, and which rows of 256 characters it uses.
   Besides the records, a slot holds a sequence number, the offset where the segments end, and a checksum of the slot.
@@ -121,13 +122,16 @@ The fuzz target `bundle` opens a file, reads its records and the book's strings,
 
 ## A bundle made from a book
 
-`epub/book_bundle.h` (`BookBundler`) fills a new bundle from an EPUB whose package has been read: it writes the four tables, and what the header page records about the EPUB.
+`epub/book_bundle.h` (`BookBundler`) fills a new bundle from an EPUB whose package has been read: it writes the five tables, and what the header page records about the EPUB.
 It imports no chapter.
 
 - **The strings**: the title, the first author, the language and the identifier, as the package provides them ([The package](package.md)), each stored as a two-byte length followed by its bytes.
 - **The spine**: a record for each document, in reading order, with where its file is in the EPUB, its kind, and flag bits for "in the book's linear reading order" and "the file is in the EPUB".
 - **The pictures**: a record for each file in the manifest that is a picture (JPEG, PNG, GIF or SVG by its media type), in the manifest's order.
   Everywhere else, a picture is identified by its index in this table, which `Package::PictureOf()` computes from a path.
+- **The paths**: which document and which picture each path in the book is, as hashes of the paths (`BookPaths`, [Importing a chapter](chapter-import.md#where-a-path-leads)).
+  The [book importer](book-importer.md) looks up there what a chapter's links and pictures name, so it does not read the EPUB's package again to import a chapter.
+  The table takes 101 bytes at the median of the books in `corpus/`, and 931 at the most.
   The record holds where the file is, its kind, a bit for "the file is in the EPUB" and a bit for the cover.
 - **The contents**: the entries of the table of contents the book uses, one after another: the entry's depth, the document it points into, the place within that document, and the entry's title.
   A book without a table of contents has no entries.
@@ -210,7 +214,7 @@ contents: 3
 0	1	-	Two
 slot: sequence 2, 4096 bytes, segments from 16384 to 16384
 chapters: 3 not imported, 0 whole, 0 cut short, 0 no document, 0 refused
-tables: ok ok ok ok
+tables: ok ok ok ok ok
 ```
 
 **Tests.**
@@ -221,6 +225,7 @@ It checks that:
 - the spine's records are right for books of one to four pages of them, with the files of the ZIP file in three orders, a file that the spine lists three times and one that the ZIP file lacks;
 - `BookBundler` reads the directory at most once for each of those pages;
 - `BookBundler` puts 400 pictures, which the test adds to the ZIP file in reverse order, in the manifest's order, in three passes;
+- the table of paths gives each path the document and the picture that the package gives it;
 - `BookBundler` still makes a bundle for a book whose table of contents is missing, is not a table, fails partway or is too long;
 - storage that fails before any step, or that fails the reads of any one step, ends the work in a status and leaves no bundle;
 - and every step stays within what it may read and write, also where the documents' records are far apart in the directory.

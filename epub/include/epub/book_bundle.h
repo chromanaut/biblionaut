@@ -13,7 +13,7 @@
 #include "epub/zip.h"
 
 // Building a book's bundle from its EPUB: what BookBundler writes once,
-// before any chapter is imported. It fills the bundle's four tables from
+// before any chapter is imported. It fills the bundle's five tables from
 // the book, and records in the header page which EPUB the bundle was built
 // from.
 //
@@ -35,6 +35,9 @@
 //                 it points into (two bytes: its index in the spine, or
 //                 kBundleNoChapter), the length of its label (two bytes),
 //                 the fragment, and the label.
+//   The paths     Which document of the spine and which picture each path
+//                 is, as the importer looks them up while it imports a
+//                 chapter (BookPaths, epub/import_sources.h).
 //
 // BookBundler leaves every chapter not imported.
 //
@@ -173,6 +176,7 @@ class BookBundler final : private TocHandler {
     kPictures,   // Reading through the directory for some of the pictures,
     kDirectory,  // and through its bytes, for their checksum.
     kContents,
+    kPaths,
     kFinish,
   };
 
@@ -199,6 +203,7 @@ class BookBundler final : private TocHandler {
   void SumDirectory() noexcept;
   void BeginContents() noexcept;
   void ReadContents() noexcept;
+  void WritePaths() noexcept;
 
   std::span<std::uint8_t> records_;
   BundleMaker maker_;
@@ -231,6 +236,7 @@ class BookBundler final : private TocHandler {
   bool entriesWereSound_ = true;  // Storage had not failed on the EPUB when the contents began.
   bool writeFailed_ = false;
   std::uint32_t contents_ = 0;
+  std::size_t pathsWritten_ = 0;  // How many bytes of the paths table.
 };
 
 }  // namespace bn::epub

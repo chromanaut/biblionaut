@@ -21,7 +21,7 @@ from .package import entry_name, first_entries, folded, kind_of_file, local, pac
 
 PAGE = 4096
 # The version of the format this reads.
-FORMAT = 9
+FORMAT = 10
 # A file's kind, as a bundle stores it: the number that the package reader assigns it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
@@ -59,12 +59,12 @@ def read_bundle(data: bytes) -> dict:
     epub_bytes, epub_written, epub_directory, package = struct.unpack_from("<IIII", data, 12)
     documents, pictures, contents, amiss = struct.unpack_from("<HHHH", data, 28)
     slot_at, slot_bytes, data_begin = struct.unpack_from("<III", data, 36)
-    made_by = data[96:128].split(b"\0", 1)[0]
-    expect(not any(data[128:4092]), "the header page has nonzero bytes after its fields")
+    made_by = data[108:140].split(b"\0", 1)[0]
+    expect(not any(data[140:4092]), "the header page has nonzero bytes after its fields")
 
     tables = []
     at = PAGE
-    for number in range(4):
+    for number in range(5):
         offset, length, checksum = struct.unpack_from("<III", data, 48 + 12 * number)
         expect(offset == at, f"table {number} is at {offset}, and the one before ends at {at}")
         expect(zlib.crc32(data[offset:offset + length]) == checksum, f"table {number} fails its checksum")
@@ -110,10 +110,18 @@ def read_bundle(data: bytes) -> dict:
             "epub_written": epub_written, "epub_directory": epub_directory, "package": package, "amiss": amiss,
             "strings": strings, "spine": files(tables[1], documents, "the spine"),
             "pictures": files(tables[2], pictures, "the pictures"), "contents": entries, "slot_bytes": slot_bytes,
-            "data_begin": data_begin}
+            "data_begin": data_begin, "paths": tables[4]}
 
 
 # ---- The book, read by Python ----
+
+def path_hash(path: bytes) -> bytes:
+    """The hash of a path, folded(), as the paths table holds it: FNV-1a of 64 bits, folded to 48, low byte first."""
+    value = 0xCBF29CE484222325
+    for byte in path:
+        value = (value ^ byte) * 0x100000001B3 & 0xFFFFFFFFFFFFFFFF
+    return ((value ^ value >> 48) & 0xFFFFFFFFFFFF).to_bytes(6, "little")
+
 
 def directory_checksum(path: Path) -> int:
     """The CRC-32 of the ZIP file's directory, at the position that its end record gives."""
@@ -173,14 +181,25 @@ def book_says(path: Path) -> dict:
             cover = named
 
     spine = []
+    # The paths table: each document's path, except that a file that the spine
+    # lists again has the first document's there; each picture's; and a bit for
+    # each document, set for one that is not linear.
+    document_paths: list[bytes] = []
+    listed: list[ET.Element] = []
+    aside = 0
     for reference in next(e for e in package if local(e.tag) == "spine"):
         if local(reference.tag) == "itemref" and reference.get("idref") in by_id:
             item = by_id[reference.get("idref")]
+            again = any(item is before for before in listed)
+            document_paths.append(document_paths[0] if again else path_hash(folded(full(item.get("href")))))
+            aside |= (reference.get("linear") == "no") << len(listed)
+            listed.append(item)
             spine.append(record(full(item.get("href")), KIND_NUMBERS[kind_of_file(item)],
                                 0 if reference.get("linear") == "no" else IN_RUN))
     # A picture has its file if it is the first of the manifest's pictures
     # with that path, in any case of ASCII letters, and the EPUB has the file.
     pictures = []
+    picture_paths: list[bytes] = []
     seen = set()
     # Each picture's index by its path, folded(): the first, for one listed twice.
     numbers: dict[bytes, int] = {}
@@ -189,6 +208,7 @@ def book_says(path: Path) -> dict:
         if kind_of_file(item) not in PICTURES:
             continue
         file = folded(full(item.get("href")))
+        picture_paths.append(path_hash(file))
         numbers.setdefault(file, len(pictures))
         if file in seen or file not in names:
             pictures.append(record(None, 0, 0))
@@ -200,7 +220,9 @@ def book_says(path: Path) -> dict:
     lines = package_lines(path)
     return {"strings": [cut(first("title"), 256), cut(first("creator"), 128), cut(first("language"), 16),
                         cut(identifier, 128)],
-            "spine": spine, "pictures": pictures, "picture_numbers": numbers, "picture_files": picture_files, "epub_bytes": path.stat().st_size,
+            "spine": spine, "pictures": pictures, "picture_numbers": numbers, "picture_files": picture_files,
+            "paths": b"".join(document_paths + picture_paths) + aside.to_bytes((len(spine) + 7) // 8, "little"),
+            "epub_bytes": path.stat().st_size,
             "epub_directory": directory_checksum(path),
             "package": int(next(line for line in lines if line.startswith("checksum: ")).split()[1], 16),
             "package_cut_short": False}
@@ -232,5 +254,5 @@ def info_lines(bundle: dict) -> list[str]:
     lines += [f"slot: sequence 2, {bundle['slot_bytes']} bytes, segments from {bundle['data_begin']} to "
               f"{bundle['data_begin']}",
               f"chapters: {len(bundle['spine'])} not imported, 0 whole, 0 cut short, 0 no document, 0 refused",
-              "tables: ok ok ok ok"]
+              "tables: ok ok ok ok ok"]
     return lines

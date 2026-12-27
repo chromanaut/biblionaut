@@ -76,6 +76,9 @@ def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, con
             problems.append(f"bn-bundle make: {what} is {bundle[what]!r}, and the book has {expected[what]!r}")
     if bundle["epub_written"] != WRITTEN or bundle["made_by"] != b"bn-bundle":
         problems.append(f"bn-bundle make: written {bundle['epub_written']}, made by {bundle['made_by']!r}")
+    if bundle["paths"] != expected["paths"]:
+        problems.append(f"bn-bundle make: the paths table is {bundle['paths'][:60]!r}, and the book's is "
+                        f"{expected['paths'][:60]!r}")
     for what in ("spine", "pictures"):
         if len(bundle[what]) != len(expected[what]):
             problems.append(f"bn-bundle make: {len(bundle[what])} records of the {what}, and the book has "
@@ -223,7 +226,7 @@ def main() -> int:
         spoiled[4096 + 40] ^= 0x01  # In the spine's table.
         (work / "spoiled.bundle").write_bytes(spoiled)
         ran = run(tool, "info", work / "spoiled.bundle")
-        expect(ran.returncode == 1 and ran.stdout.endswith(b"tables: ok damaged ok ok\n"),
+        expect(ran.returncode == 1 and ran.stdout.endswith(b"tables: ok damaged ok ok ok\n"),
                f"bn-bundle info of a bundle with a damaged table: {ran.returncode} {ran.stdout[-60:]!r}")
         ran = run(tool, "make", books[0])
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")

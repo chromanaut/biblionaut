@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
@@ -106,6 +107,7 @@ inline void PutBundle(FakeStorage& storage, const std::string& path, const std::
     }
     ASSERT_EQ(maker.BeginTable(epub::BundleTable::kPictures), epub::BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(epub::BundleTable::kContents), epub::BundleStatus::kOk);
+    ASSERT_EQ(WriteBlankPaths(maker, chapters.size()), epub::BundleStatus::kOk);
     epub::BundleBook book;
     book.documents = static_cast<std::uint16_t>(chapters.size());
     ASSERT_EQ(maker.Finish(book), epub::BundleStatus::kOk);

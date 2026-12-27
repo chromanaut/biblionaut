@@ -100,6 +100,7 @@
 #include <vector>
 
 #include "book_fakes.h"
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/storage.h"
@@ -502,7 +503,8 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
                 maker.BeginTable(bn::epub::BundleTable::kSpine) == BundleStatus::kOk &&
                 maker.WriteFile(bn::epub::BundleFile{}) == BundleStatus::kOk &&
                 maker.BeginTable(bn::epub::BundleTable::kPictures) == BundleStatus::kOk &&
-                maker.BeginTable(bn::epub::BundleTable::kContents) == BundleStatus::kOk;
+                maker.BeginTable(bn::epub::BundleTable::kContents) == BundleStatus::kOk &&
+                bn::test::WriteBlankPaths(maker, 1) == BundleStatus::kOk;
     bn::epub::BundleBook madeOf;
     madeOf.documents = 1;
     made = made && maker.Finish(madeOf) == BundleStatus::kOk;

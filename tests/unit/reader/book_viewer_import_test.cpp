@@ -121,6 +121,8 @@ TEST(BookViewer, ImportsAChapterIntoTheBundleItHasOpenWithoutCheckingTheEpubAgai
     while (importer.Step()) {
     }
     ASSERT_TRUE(importer.BeginAddingTo(opened, file, bundle));
+    while (importer.Step()) {
+    }
     ASSERT_TRUE(importer.BeginChapter(1));
     while (importer.Step()) {
     }
@@ -1085,12 +1087,11 @@ TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheIm
       << fixture.AllLines();
 }
 
-TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheImporterHasToImportAChapter) {
+TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPathsNeedMoreMemoryThanTheImporterHasToImportAChapter) {
   Fixture fixture;
-  // The package reader keeps a book's documents in the piece that it shares with
-  // the table of rules, which here has room for one, and the book has two.
-  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 8, .xmlBytes = 24576, .rulesBytes = 8};
+  fixture.giveUpMemory = true;  // The importer works in the reader's workspace.
   // A bundle made elsewhere, with only the first chapter imported.
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfTooManyPaths(2)));
   fixture.EpubBook("book", "/books/book.epub", 2, 12, {0});
   fixture.Start();
   fixture.Settle();
@@ -1098,11 +1099,12 @@ TEST(BookViewer, ShowsThatABookIsTooLargeWhereItsPackageNeedsMoreMemoryThanTheIm
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kTooLarge);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 2 cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3001 cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(), "This book is too large for this device to prepare its chapters.");
   EXPECT_TRUE(
       fixture.Said("book: chapter 2: the viewer could not import it (the book is too large for the "
-                   "importer's memory: the importer cannot read the book's package, no memory)"))
+                   "importer's memory: the importer cannot open its bundle to add chapters, no memory to keep the "
+                   "book's paths)"))
       << fixture.AllLines();
 }
 

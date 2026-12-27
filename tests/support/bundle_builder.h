@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
@@ -199,7 +200,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
       ok = maker.Write(head) == epub::BundleStatus::kOk && maker.Write(id) == epub::BundleStatus::kOk &&
            maker.Write(label) == epub::BundleStatus::kOk;
     }
-    ok = ok && maker.Finish(book) == epub::BundleStatus::kOk;
+    ok = ok && WriteBlankPaths(maker, chapters.size(), pictures.size()) == epub::BundleStatus::kOk &&
+         maker.Finish(book) == epub::BundleStatus::kOk;
     if (!ok) {
       return false;
     }

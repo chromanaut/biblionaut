@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
@@ -71,6 +72,7 @@ struct ProgressFixture {
     }
     ASSERT_EQ(maker.BeginTable(bn::epub::BundleTable::kPictures), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(bn::epub::BundleTable::kContents), BundleStatus::kOk);
+    ASSERT_EQ(bn::test::WriteBlankPaths(maker, chapters.size()), BundleStatus::kOk);
     bn::epub::BundleBook book;
     book.documents = static_cast<std::uint16_t>(chapters.size());
     book.packageChecksum = 0x1234;

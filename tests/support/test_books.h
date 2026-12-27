@@ -180,6 +180,21 @@ inline std::vector<BookFile> BookOfManyFiles(std::size_t chapters, std::size_t p
   return files;
 }
 
+// The same with 1,600 pictures, whose spine lists the last chapter 3,000 times
+// in all. The package's memory holds that, but the reader's workspace has no
+// room for the table of the book's paths, of more than 27,000 bytes.
+inline std::vector<BookFile> BookOfTooManyPaths(std::size_t chapters) {
+  std::vector<BookFile> files = BookOfManyFiles(chapters, 1600);
+  std::string& package = files.at(1).contents;
+  const std::string last = "<itemref idref=\"c" + std::to_string(chapters - 1) + "\"/>";
+  std::string more;
+  for (int i = 1; i < 3000; ++i) {
+    more += last;
+  }
+  package.insert(package.find(last), more);
+  return files;
+}
+
 // A book of `chapters` documents, each of `paragraphs` paragraphs that hold
 // `text`, with no style sheet, picture or table of contents. With `backwards`,
 // the ZIP file holds its documents in reverse order: the same files, in a ZIP

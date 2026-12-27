@@ -59,7 +59,7 @@ For each target, the list below names the code that reads its input, and then wh
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name, and by that name with the case of each ASCII letter swapped.
-  `BookPaths`, in memory of exactly the size it reports, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
+  `BookPaths`, over a table of exactly the size that `BundlePathsBytes()` states, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
   The package then answers for no path, and keeps the title and the cover.
   The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
   The third reads the title, the author and the cover alone, in no memory for the book's files.
@@ -257,6 +257,7 @@ For each target, the list below names the code that reads its input, and then wh
   - the book's strings;
   - a record for each document, which records the location of its file as the package states it;
   - a record for each picture, of the first file that the ZIP directory has for it, and no such record for a picture that has no file;
+  - for the name of each entry of the ZIP file, the document and the picture that the package gives it;
   - the contents that a reading of the table of contents produces, also as the index of the contents reads them, and whether those contents are complete.
 
   Every table passes its checksum, the directory's checksum matches the one computed from the file's bytes, and the second build is identical to the first, byte for byte.

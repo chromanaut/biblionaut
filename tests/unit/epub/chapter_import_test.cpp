@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "book_fakes.h"
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/byte_source.h"
 #include "core/picture_size.h"
@@ -257,6 +258,7 @@ struct ImportFixture {
     }
     ASSERT_EQ(maker.BeginTable(BundleTable::kPictures), BundleStatus::kOk);
     ASSERT_EQ(maker.BeginTable(BundleTable::kContents), BundleStatus::kOk);
+    ASSERT_EQ(bn::test::WriteBlankPaths(maker, documents), BundleStatus::kOk);
     BundleBook made;
     made.documents = documents;
     ASSERT_EQ(maker.Finish(made), BundleStatus::kOk);

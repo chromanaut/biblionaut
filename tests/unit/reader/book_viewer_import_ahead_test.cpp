@@ -12,7 +12,6 @@
 #include "bundle_builder.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
-#include "epub/memory_budget.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
 #include "font_image.h"
@@ -651,17 +650,17 @@ TEST(BookViewer, HoldsAPressUntilTheShelfHasOpenedTheBundleAgainAfterACommitAhea
 TEST(BookViewer, ImportsNothingMoreAheadForABookTooLargeForTheImportersMemory) {
   Fixture fixture;
   fixture.importAhead = ImportReach::kRestOfBook;
-  // The package reader keeps a book's documents in the piece that it shares with
-  // the table of rules, which here has room for one, and the book has four.
-  fixture.budget = bn::epub::MemoryBudget{.packageBytes = 8, .xmlBytes = 24576, .rulesBytes = 8};
+  fixture.giveUpMemory = true;  // The importer works in the reader's workspace.
   // A bundle made elsewhere, with the first and the third chapters imported.
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(bn::test::BookOfTooManyPaths(4)));
   fixture.EpubBook("book", "/books/book.epub", 4, 5, {0, 2});
   fixture.Start();
   fixture.Settle();
   fixture.Wait(BookViewer::kImportAheadAfterUs);
   EXPECT_TRUE(
       fixture.Said("book: chapter 2: the viewer could not import it (the book is too large for the "
-                   "importer's memory: the importer cannot read the book's package, no memory)"))
+                   "importer's memory: the importer cannot open its bundle to add chapters, no memory to keep the "
+                   "book's paths)"))
       << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   // Past chapter 2, whose import at the press fails the same way, to chapter

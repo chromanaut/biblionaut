@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "byte_map_fakes.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
@@ -221,9 +222,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   Bundle bundle(page);
   EXPECT_EQ(bundle.Open(bundleFile), BundleStatus::kOk);
   bn::epub::ZipBookFiles files(archive, entries, reader);
-  std::vector<std::uint8_t> pathMemory(bn::epub::BookPaths::BytesFor(package));
+  const std::vector<std::uint8_t> pathTable = bn::test::PathsOf(package);
   bn::epub::BookPaths paths;
-  EXPECT_TRUE(paths.Take(package, pathMemory));
+  EXPECT_TRUE(paths.Use(bundle.Book().documents, bundle.Book().pictures, pathTable));
   {
     bn::epub::BundlePictures pictures(paths, bundle, files);
     for (std::uint32_t number = 0; number <= bundle.Book().pictures; ++number) {
@@ -543,8 +544,9 @@ TEST(ImportCheck, WritesABundleThatBundleAndSegmentReaderCanRead) {
   bn::epub::SegmentReader reader{readerPage};
   ASSERT_EQ(file.Open(fixture.storage, Imported("/books/a.epub"), OpenMode::kRead), StorageStatus::kOk);
   ASSERT_EQ(bundle.Open(file), BundleStatus::kOk);
-  for (const bn::epub::BundleTable table : {bn::epub::BundleTable::kStrings, bn::epub::BundleTable::kSpine,
-                                            bn::epub::BundleTable::kPictures, bn::epub::BundleTable::kContents}) {
+  for (const bn::epub::BundleTable table :
+       {bn::epub::BundleTable::kStrings, bn::epub::BundleTable::kSpine, bn::epub::BundleTable::kPictures,
+        bn::epub::BundleTable::kContents, bn::epub::BundleTable::kPaths}) {
     EXPECT_EQ(bundle.Check(table), BundleStatus::kOk);
   }
   BundleChapter notes;
@@ -1049,10 +1051,12 @@ TEST(ImportCheck, CountsAChaptersCommitInTheChaptersCost) {
 }
 
 TEST(ImportCheck, FailsABookWhoseTableDoesNotReadBackAsItWasWritten) {
-  // A book with a long table of contents, which is the last table of a bundle
-  // and here fills several pages. The card spoils the table's last page: the
-  // bundle opens, the check imports every chapter, and the table does not match
-  // what the bundle's first page records.
+  // A book with a long table of contents, which here fills several pages. The
+  // card spoils the last page that holds nothing else: the page after it can
+  // hold the start of the table of paths, which the importer checks before it
+  // imports a chapter. So the bundle opens, the check imports every chapter,
+  // and the table of contents does not match what the bundle's first page
+  // records.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   std::string ncx = "<?xml version=\"1.0\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap>\n";
   for (int entry = 0; entry < 400; ++entry) {
@@ -1072,9 +1076,9 @@ TEST(ImportCheck, FailsABookWhoseTableDoesNotReadBackAsItWasWritten) {
   const ByHand byHand = ImportByHand(fixture.storage, "/books/a.epub", "/by-hand/a.bundle");
   ASSERT_GT(byHand.contents.bytes, 3U * bn::epub::kBundlePageBytes);
   const auto pageBytes = static_cast<std::uint32_t>(bn::epub::kBundlePageBytes);
-  const std::uint32_t lastPage = ((byHand.contents.offset + byHand.contents.bytes - 1) / pageBytes) * pageBytes;
-  forgetful.spoilsFrom = lastPage;
-  forgetful.spoilsTo = lastPage + pageBytes;
+  const std::uint32_t wholePagesEnd = ((byHand.contents.offset + byHand.contents.bytes) / pageBytes) * pageBytes;
+  forgetful.spoilsFrom = wholePagesEnd - pageBytes;
+  forgetful.spoilsTo = wholePagesEnd;
   fixture.check = std::make_unique<ImportCheck>(forgetful, fixture.clock, fixture.stream);
   fixture.check->Begin();
   fixture.RunToTheEnd();

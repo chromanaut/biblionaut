@@ -41,8 +41,9 @@ class BookProgress;
 // just before the shelf lends the file: whatever else reads the bundle must
 // stop, or wait while the importer commits a chapter. Once a chapter is
 // imported, ImportNext() imports another with the same EPUB open and the same
-// file lent, so that a run of chapters opens the EPUB and reads its package
-// once.
+// file lent, so that a run of chapters opens the EPUB once. The importer does
+// not read the EPUB's package: what a chapter needs of it is in the bundle
+// (BookImporter::OpenBookOf()).
 //
 // A bundle: the importer opens the EPUB that the shelf listed, reads its
 // package, and makes the bundle at the shelf's path for it, in the reader's
@@ -178,9 +179,10 @@ class ShelfImporter final {
     kIdle,      // Nothing is begun.
     kLooking,   // A chapter: the importer opens the EPUB, if it has the length that the bundle records,
     kOpening,   // and checks that it is the bundle's EPUB.
-    kLending,   // The shelf lends the bundle's file, and the importer begins the chapter.
+    kLending,   // The shelf lends the bundle's file.
+    kPaths,     // The importer reads the book's paths from the bundle, and begins the chapter.
     kChapter,   // The importer imports the chapter into the shelf's bundle.
-    kPlaces,    // The chapter is committed. Cache headings in the idle ZIP window.
+    kHeadings,  // The chapter is committed. Cache headings in the idle ZIP window.
     kImported,  // The chapter is imported.
     kFinding,   // A bundle: the EPUB that the shelf listed is looked for,
     kReading,   // the importer opens it and reads its package,
@@ -193,6 +195,7 @@ class ShelfImporter final {
   Result LookStep() noexcept;
   Result OpenStep() noexcept;
   Result LendStep() noexcept;
+  Result PathsStep() noexcept;
   Result ChapterStep() noexcept;
   Result FindStep() noexcept;
   Result ReadStep() noexcept;

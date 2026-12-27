@@ -18,7 +18,7 @@ The viewer decides when to import, frees and allocates its own memory around the
   The viewer's finder does this while the viewer imports chapters ahead ([Importing ahead](book-viewer.md#importing-ahead)).
 - After a successful commit the shelf importer passes the chapter index, record and document size to the viewer's [book progress](book-progress.md) calculation.
   This updates the estimate without reading the spine again.
-- **A run of chapters**: once a chapter is imported, `ImportNext()` imports another with the same EPUB open and the same file lent, so that a run of chapters opens the EPUB and reads the book's package once.
+- **A run of chapters**: once a chapter is imported, `ImportNext()` imports another with the same EPUB open and the same file lent, so that a run of chapters opens the EPUB once.
   The viewer imports its chapters ahead in such runs, and imports one chapter at a time at the press.
 - **A bundle**: for a book whose bundle the viewer cannot use (`BookShelf::ToBeMade()`), the importer finds the EPUB that the shelf listed, opens it, reads its package, and makes the bundle at the shelf's path for it, in `/.biblionaut/bundles`, which it creates if it is missing ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
   The bundle records the viewer as its maker, and the time that the card records for the EPUB.

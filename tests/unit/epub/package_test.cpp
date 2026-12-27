@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "book_paths.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
@@ -37,6 +38,7 @@ using bn::epub::MediaType;
 using bn::epub::Package;
 using bn::epub::PackageStatus;
 using bn::test::FakeStorage;
+using bn::test::PathsOf;
 using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -944,9 +946,9 @@ TEST(BookPaths, NumbersEachPictureByItsIndexUpToTheLastValidNumber) {
                     {"a.xhtml", "a"}},
                    1'200'000),
             PackageStatus::kOk);
-  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
+  const std::vector<std::uint8_t> table = PathsOf(*f.package);
   bn::epub::BookPaths pictures;
-  ASSERT_TRUE(pictures.Take(*f.package, memory));
+  ASSERT_TRUE(pictures.Use(1, 65536, table));
   EXPECT_EQ(pictures.PictureNumber("0.png"), 0);
   EXPECT_EQ(pictures.PictureNumber("700.png"), 700);
   EXPECT_EQ(pictures.PictureNumber("65534.png"), 65534);
@@ -971,9 +973,9 @@ TEST(BookPaths, ReturnsAChaptersSpineIndexAndLinearity) {
                     {"OEBPS/text/b.xhtml", "b"},
                     {"OEBPS/p.png", "p"}}),
             PackageStatus::kOk);
-  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
+  const std::vector<std::uint8_t> table = PathsOf(*f.package);
   bn::epub::BookPaths chapters;
-  ASSERT_TRUE(chapters.Take(*f.package, memory));
+  ASSERT_TRUE(chapters.Use(4, 1, table));
   bool linear = false;
   EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/a.xhtml", linear), 0);  // The first of its two places.
   EXPECT_TRUE(linear);
@@ -1043,17 +1045,17 @@ TEST(BookPaths, AnswersAsThePackageDoesOnceThePackageHasForgottenTheBooksFiles) 
   const std::vector<std::string> before = Answers(asked, *f.package);
   // Four documents and two pictures, of 6 bytes each, and a bit for each
   // document.
-  const std::size_t bytes = bn::epub::BookPaths::BytesFor(*f.package);
-  ASSERT_EQ(bytes, (6U * 6U) + 1U);
+  const std::vector<std::uint8_t> table = PathsOf(*f.package);
+  ASSERT_EQ(table.size(), (6U * 6U) + 1U);
   for (std::size_t offset = 0; offset < 4; ++offset) {  // At any alignment.
-    std::vector<std::uint8_t> memory(offset + bytes, 0xEE);
+    std::vector<std::uint8_t> memory(offset, 0xEE);
+    memory.insert(memory.end(), table.begin(), table.end());
     bn::epub::BookPaths paths;
-    ASSERT_TRUE(paths.Take(*f.package, std::span(memory).subspan(offset)));
+    ASSERT_TRUE(paths.Use(4, 2, std::span<const std::uint8_t>(memory).subspan(offset)));
     EXPECT_EQ(Answers(asked, paths), before) << offset;
   }
-  std::vector<std::uint8_t> memory(bytes);
   bn::epub::BookPaths paths;
-  ASSERT_TRUE(paths.Take(*f.package, memory));
+  ASSERT_TRUE(paths.Use(4, 2, table));
   f.package->ForgetFiles();
   std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
   EXPECT_EQ(Answers(asked, paths), before);
@@ -1078,11 +1080,16 @@ TEST(BookPaths, KnowsWhichOfManyChaptersAreNotLinear) {
                     {"content.opf", Opf("", manifest.str(), spine.str())}}),
             PackageStatus::kOk);
   ASSERT_EQ(f.package->Spine().size(), 21U);
-  std::vector<std::uint8_t> memory(bn::epub::BookPaths::BytesFor(*f.package));
-  ASSERT_EQ(memory.size(), (21U * 6U) + 3U);
+  const std::vector<std::uint8_t> table = PathsOf(*f.package);
+  ASSERT_EQ(table.size(), (21U * 6U) + 3U);
   bn::epub::BookPaths paths;
-  ASSERT_TRUE(paths.Take(*f.package, memory));
+  ASSERT_TRUE(paths.Use(21, 0, table));
   EXPECT_EQ(Answers(asked, paths), Answers(asked, *f.package));
+  // The same table, in parts of any size that holds a hash.
+  for (const std::size_t part : {std::size_t{6}, std::size_t{7}, std::size_t{13}, std::size_t{126}, std::size_t{127},
+                                 std::size_t{128}, std::size_t{129}}) {
+    EXPECT_EQ(PathsOf(*f.package, part), table) << part;
+  }
 }
 
 TEST(BookPaths, NeedsNoMoreThanItsBoundForAnyBookThatFitsThePackage) {
@@ -1110,53 +1117,62 @@ TEST(BookPaths, NeedsNoMoreThanItsBoundForAnyBookThatFitsThePackage) {
                     {"a.xhtml", "a"}}),
             PackageStatus::kOk);
   ASSERT_EQ(f.package->MemoryUsed(), 56U);
-  EXPECT_EQ(bn::epub::BookPaths::BytesFor(*f.package), bn::epub::BookPaths::MostBytesFor(56));
+  EXPECT_EQ(PathsOf(*f.package).size(), bn::epub::BookPaths::MostBytesFor(56));
 }
 
-TEST(BookPaths, KnowsNoPathWithoutTheMemoryOrABook) {
+TEST(BookPaths, KnowsNoPathWithoutATableOfItsBooksSize) {
   PackageFixture f;
   bn::epub::BookPaths paths;
-  std::vector<std::uint8_t> memory(256);
   bool linear = false;
   const Package unread(f.memory);
-  EXPECT_EQ(bn::epub::BookPaths::BytesFor(unread), 0U) << "no book has been read";
-  EXPECT_FALSE(paths.Take(unread, memory));
+  EXPECT_TRUE(PathsOf(unread).empty()) << "no book has been read";
   ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
-  ASSERT_TRUE(paths.Take(*f.package, memory));
+  const std::vector<std::uint8_t> table = PathsOf(*f.package);
+  ASSERT_TRUE(paths.Use(4, 2, table));
   EXPECT_EQ(paths.ChapterNumber("OEBPS/text/b.xhtml", linear), 2);
-  // Too little memory, after a book that it knew.
-  EXPECT_FALSE(
-      paths.Take(*f.package, std::span<std::uint8_t>(memory).first(bn::epub::BookPaths::BytesFor(*f.package) - 1)));
+  // A table that is too short, or another book's, after a book that it knew.
+  EXPECT_FALSE(paths.Use(4, 2, std::span<const std::uint8_t>(table).first(table.size() - 1)));
   EXPECT_EQ(paths.ChapterNumber("OEBPS/text/b.xhtml", linear), bn::epub::kNoChapterNumber);
   EXPECT_EQ(paths.PictureNumber("OEBPS/images/one.jpg"), bn::epub::kSegmentNoPicture);
+  EXPECT_FALSE(paths.Use(4, 3, table));
+  EXPECT_FALSE(paths.Use(3, 2, table));
+  EXPECT_TRUE(paths.Use(0, 0, {}));
+  EXPECT_EQ(paths.ChapterNumber("OEBPS/text/b.xhtml", linear), bn::epub::kNoChapterNumber);
   // A package partway through a reading, and one that has forgotten the files.
   ASSERT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   ASSERT_TRUE(f.package->Step());
-  EXPECT_FALSE(paths.Take(*f.package, memory));
+  EXPECT_TRUE(PathsOf(*f.package).empty());
   while (f.package->Step()) {
   }
-  ASSERT_TRUE(paths.Take(*f.package, memory));
+  EXPECT_EQ(PathsOf(*f.package), table);
   f.package->ForgetFiles();
-  EXPECT_EQ(bn::epub::BookPaths::BytesFor(*f.package), 0U);
-  EXPECT_FALSE(paths.Take(*f.package, memory));
+  EXPECT_TRUE(PathsOf(*f.package).empty());
 }
 
-TEST(Package, CopiesPathHashesOnlyIntoExactlyTheirSize) {
+TEST(Package, CopiesAsManyPathHashesAsItIsAskedForFromAnyOfThem) {
   PackageFixture f;
   ASSERT_EQ(f.Read(BookWithPictures()), PackageStatus::kOk);
   constexpr std::size_t kBytes = Package::kPathHashBytes;
-  std::vector<std::uint8_t> documents(5 * kBytes, 0xEE);
-  std::vector<std::uint8_t> pictures(3 * kBytes, 0xEE);
-  const std::span<std::uint8_t> d(documents);
-  const std::span<std::uint8_t> p(pictures);
-  EXPECT_FALSE(f.package->CopyPathHashes(d, p.first(2 * kBytes)));
-  EXPECT_FALSE(f.package->CopyPathHashes(d.first(4 * kBytes), p));
-  EXPECT_EQ(documents, std::vector<std::uint8_t>(5 * kBytes, 0xEE)) << "it wrote nothing";
-  EXPECT_TRUE(f.package->CopyPathHashes(d.first(4 * kBytes), p.first(2 * kBytes)));
+  // Four documents and two pictures.
+  std::vector<std::uint8_t> all(6 * kBytes);
+  ASSERT_TRUE(f.package->CopyPathHashes(0, all));
   // The spine lists its first document again at its end.
-  EXPECT_TRUE(std::equal(d.begin(), d.begin() + kBytes, d.begin() + (3 * kBytes)));
-  EXPECT_EQ(documents.back(), 0xEE);
-  EXPECT_EQ(pictures.back(), 0xEE);
+  EXPECT_TRUE(std::equal(all.begin(), all.begin() + kBytes, all.begin() + (3 * kBytes)));
+  for (std::size_t first = 0; first <= 6; ++first) {
+    for (std::size_t count = 0; first + count <= 6; ++count) {
+      std::vector<std::uint8_t> some(count * kBytes);
+      ASSERT_TRUE(f.package->CopyPathHashes(first, some));
+      EXPECT_TRUE(std::equal(some.begin(), some.end(), all.begin() + static_cast<std::ptrdiff_t>(first * kBytes)))
+          << first << " " << count;
+    }
+  }
+  std::vector<std::uint8_t> untouched(7 * kBytes, 0xEE);
+  const std::span<std::uint8_t> out(untouched);
+  EXPECT_FALSE(f.package->CopyPathHashes(0, out)) << "more than there are";
+  EXPECT_FALSE(f.package->CopyPathHashes(5, out.first(2 * kBytes)));
+  EXPECT_FALSE(f.package->CopyPathHashes(7, out.first(0)));
+  EXPECT_FALSE(f.package->CopyPathHashes(0, out.first(kBytes + 1))) << "part of a hash";
+  EXPECT_EQ(untouched, std::vector<std::uint8_t>(7 * kBytes, 0xEE)) << "it wrote nothing";
 }
 
 TEST(Package, KeepsAllButTheBooksFilesWhenItForgetsThem) {

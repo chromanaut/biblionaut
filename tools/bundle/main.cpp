@@ -408,8 +408,8 @@ int Info(const std::string& path) {
   }
   std::printf("tables:");
   bool whole = true;
-  for (const BundleTable table :
-       {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
+  for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
+                                  BundleTable::kContents, BundleTable::kPaths}) {
     const BundleStatus status = bundle.Check(table);
     whole = whole && status == BundleStatus::kOk;
     std::printf(" %s", bn::epub::BundleStatusName(status));

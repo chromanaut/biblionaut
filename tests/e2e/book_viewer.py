@@ -688,18 +688,20 @@ def main() -> int:
         expect(touch_lines.count("book: the menu is closed") == 1,
                f"a touch on Back did not close the menu: {touch_lines}")
 
-        # Open the T5 menu on battery. The desktop's Up wraps to the last
+        # Give the T5 a date on battery. The desktop's Up wraps to the last
         # action, Sleep. Wake after the sleep screen and compare the pages.
         for apart in (1500, 5000, 20000):
             presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
                        f"{3 * apart}:up,{3 * apart + 200}:confirm,{4 * apart}:power:800")
             done = run_viewer(app, 6 * apart, work / "touch-card", image, BN_DEVICE="t5", BN_ON_BATTERY=1,
-                              BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
+                              BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "menu-sleep.bin")
             asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
             if asleep and len(pages_said(lines[:asleep[0]])) >= 2 and pages_said(lines[asleep[0]:]):
                 break
+        expect(any(line.startswith("book: menu: Menu, 10 items, ") for line in lines),
+               f"the T5 menu did not add Daily reading with a set clock: {lines}")
         expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
                f"the T5 did not sleep from its menu: {lines}")
         before, after = pages_said(lines[:asleep[0]]), pages_said(lines[asleep[0]:])

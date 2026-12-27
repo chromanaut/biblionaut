@@ -12,12 +12,14 @@
 #include <string>
 #include <string_view>
 
+#include "core/date_time.h"
 #include "core/input.h"
 #include "core/log_line.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/about.h"
+#include "reader/book_progress.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -88,6 +90,8 @@ std::size_t SizeIndex(std::span<const std::uint16_t> sizes, std::uint16_t size) 
   return nearest;
 }
 
+constexpr const char* kDailyTitle = "Daily reading";
+constexpr const char* kGoalTitle = "Daily goal";
 constexpr const char* kStatisticsTitle = "Reading statistics";
 enum Statistic : std::uint8_t {
   kSessionTime,
@@ -111,6 +115,28 @@ std::string Duration(std::uint64_t us) {
     return std::to_string(minutes) + " min";
   }
   return std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m";
+}
+
+std::string GoalLabel(std::uint8_t minutes) { return minutes == 0 ? "Off" : std::to_string(minutes) + " min"; }
+
+ui::MenuText DayText(ReadingStats::Day day, std::size_t daysAgo) {
+  if (day.number == 0) {
+    return {};
+  }
+  ui::MenuText row{.label = "Today", .value = Duration(day.timeUs)};
+  if (daysAgo == 1) {
+    row.label = "Yesterday";
+  } else if (daysAgo > 1) {
+    const auto date = core::TimeAfter2000((day.number - 1U) * ReadingStats::kSecondsPerDay);
+    row.label.assign(core::TextOfTime(date).data(), 10);
+  }
+  if (day.goalMinutes != 0) {
+    row.percent = BookProgress::PercentOf(day.timeUs, day.goalMinutes * kMinuteUs);
+    if (daysAgo == 0 && row.percent == 100) {
+      row.label = "Today (goal met)";
+    }
+  }
+  return row;
 }
 
 std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
@@ -188,6 +214,7 @@ BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stre
 
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
+  hasDaily_ = owner_.MenuDay(0).number != 0;
   static_cast<void>(deviceMenu_.SyncLight());
   menu_.Open(kTop);
 }
@@ -310,6 +337,10 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
   switch (list) {
     case kTop:
       return "Menu";
+    case kDaily:
+      return kDailyTitle;
+    case kGoal:
+      return kGoalTitle;
     case kStatistics:
       return kStatisticsTitle;
     case kContents:
@@ -329,7 +360,12 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
       // Text, Reading statistics, About and Books, plus the optional items.
-      return std::size_t{4} + (hasContents_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
+      return std::size_t{4} + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) +
+             (offerSleep_ ? 1 : 0);
+    case kDaily:
+      return 1 + std::min<std::size_t>(ReadingStats::kDays, owner_.MenuDay(0).number);
+    case kGoal:
+      return ReadingStats::kGoals.size();
     case kStatistics:
       return kStatisticCount;
     case kContents:
@@ -365,6 +401,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return deviceMenu_.TextAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kSleepNow:
           return {.label = "Sleep", .second = "On battery only"};
+        case TopItem::kDaily:
+          return {.label = kDailyTitle, .value = ui::MenuText::kOpens};
         case TopItem::kStatistics:
           return {.label = kStatisticsTitle, .value = ui::MenuText::kOpens};
         case TopItem::kBooks:
@@ -376,6 +414,13 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       }
       return {};
     }
+    case kDaily:
+      if (index == 0) {
+        return {.label = kGoalTitle, .value = GoalLabel(owner_.MenuDay(0).goalMinutes) + " " + ui::MenuText::kOpens};
+      }
+      return DayText(owner_.MenuDay(index - 1), index - 1);
+    case kGoal:
+      return {.label = GoalLabel(ReadingStats::kGoals[index])};
     case kStatistics:
       return StatisticAt(owner_.MenuStatistics(), index);
     case kContents:
@@ -392,6 +437,8 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
   switch (list) {
     case kTop:
       return "Open";
+    case kDaily:
+      return TheMenu().Mark() == 0 ? "Open" : "Done";
     case kStatistics:
       return "Done";
     case kContents:
@@ -437,6 +484,8 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return deviceMenu_.ItemAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kBooks:
           return {.kind = ui::MenuItem::Kind::kAction};
+        case TopItem::kDaily:
+          return {.kind = ui::MenuItem::Kind::kList, .list = kDaily};
         case TopItem::kStatistics:
           return {.kind = ui::MenuItem::Kind::kList, .list = kStatistics};
         case TopItem::kContents:
@@ -446,6 +495,14 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       }
       return {};
     }
+    case kDaily:
+      if (index == 0) {
+        return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
+      }
+      return {.bar = true};
+    case kGoal:
+      return {.kind = ui::MenuItem::Kind::kOption,
+              .current = ReadingStats::kGoals[index] == owner_.MenuDay(0).goalMinutes};
     case kStatistics:
       return {.bar = index == kProgress,
               .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft};
@@ -478,6 +535,7 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         case TopItem::kBooks:
           owner_.MenuBooks();
           return ui::MenuAfter::kClose;
+        case TopItem::kDaily:
         case TopItem::kStatistics:
         case TopItem::kContents:
         case TopItem::kAbout:
@@ -485,6 +543,10 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       }
       return ui::MenuAfter::kStay;
     }
+    case kGoal:
+      owner_.MenuChooseGoal(ReadingStats::kGoals[index]);
+      return ui::MenuAfter::kUp;
+    case kDaily:
     case kStatistics:
       return ui::MenuAfter::kUp;
     case kContents:
@@ -513,6 +575,12 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
   index -= settings;
   if (index == 0) {
     return {.item = TopItem::kStatistics};
+  }
+  if (hasDaily_) {
+    if (index == 1) {
+      return {.item = TopItem::kDaily};
+    }
+    --index;
   }
   if (index == 1) {
     return {.item = TopItem::kAbout};

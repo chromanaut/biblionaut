@@ -83,7 +83,8 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   It tries at most three times to save one place (`kMostPlaceTries`), so that a card that stores nothing costs no more than that, and then waits for the next place that it keeps.
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.
 - **The shelf reads and saves [reading statistics](reading-stats.md)** for the open book at the viewer's request.
-  The statistics and place files share their buffers, since only one file needs them at a time.
+  With a valid date it also reads and saves [daily reading](reading-stats.md#daily-reading) across books.
+  The statistics, daily and place files share their buffers, since only one file needs them at a time.
 
 ## Its limits
 

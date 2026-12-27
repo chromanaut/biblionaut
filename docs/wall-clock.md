@@ -3,7 +3,8 @@
 Every device but the X4 has a real-time clock: a small chip with a crystal of its own, which keeps the date and the time of day and goes on counting while the device is off, for as long as something powers it.
 `core::WallClock` (`core/wall_clock.h`) is the interface through which the rest of the firmware reads and sets it.
 The application receives it in its services (`reader::Services::wallClock`), as a null pointer on a device without one.
-No screen shows the time or sets the clock.
+The [book viewer](reading-stats.md#daily-reading) uses the local date for daily reading goals and history.
+No screen sets the clock.
 
 It is not the clock that times the firmware's work (`core/clock.h`), which starts from zero at every start.
 

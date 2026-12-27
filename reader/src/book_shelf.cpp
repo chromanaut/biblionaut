@@ -513,12 +513,19 @@ void BookShelf::ReadStats(ReadingStats& stats) noexcept {
   if (!records_.emplace<ReadingStats::File>(storage_).Load(stats, name_)) {
     stream_.SendText("book: could not read the reading statistics");
   }
+  if (stats.HasCalendar() && !records_.emplace<ReadingStats::DailyFile>(storage_).Load(stats)) {
+    stream_.SendText("book: could not read daily reading");
+  }
 }
 
 void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {
-  if ((force || stats.CheckpointDue()) &&
-      !records_.emplace<ReadingStats::File>(storage_).Save(stats, name_, force, clock_.NowUs())) {
+  const bool due = force || stats.CheckpointDue();
+  if (due && !records_.emplace<ReadingStats::File>(storage_).Save(stats, name_, force, clock_.NowUs())) {
     stream_.SendText("book: could not save the reading statistics");
+  }
+  if (stats.HasCalendar() && (due || stats.GoalChanged()) &&
+      !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
+    stream_.SendText("book: could not save daily reading");
   }
 }
 

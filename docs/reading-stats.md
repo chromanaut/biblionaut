@@ -55,10 +55,33 @@ Opening the statistics needs no additional reads from the card.
 A tilde marks an estimated percentage or time.
 The menu rounds time left to the nearest minute, shows **<1 min** for a shorter passage and **Done** at the end.
 
+## Daily reading
+
+With a [wall clock](wall-clock.md) that knows the local date, the [book menu](book-menu.md#daily-reading) offers a daily time goal and seven days of reading across books.
+The reader can change the goal or turn it off without changing the recorded times.
+The bars compare each day with the current goal.
+The viewer does not assign past book totals to dates.
+
+At startup and on a card retry the viewer reads the local date and time once.
+It advances that time with the monotonic clock, so a page turn makes no additional request to the clock chip.
+A restart picks up a corrected clock.
+Without a clock or a valid reading, the viewer leaves daily history alone and keeps measuring sessions and books.
+A tour skips the clock and daily file entirely.
+
+The same two-second minimum and two-minute cap apply to each visit, even across midnight.
+Only visible intervals contribute.
+For example, a page left up from 23:59:30 for ten minutes earns 30 seconds that evening and 90 seconds the next morning.
+A pause before the minimum keeps that time pending until the whole visit qualifies or ends.
+The viewer splits time at local midnight without scheduling a wakeup.
+It keeps seven records indexed by day number modulo seven, and checks the full day number before counting a record.
+A long gap therefore needs no work to fill in missed dates.
+
 ## Lifetime
 
+On the X3 and X4, `ReadingStats` takes 576 bytes in the viewer, including the seven days and the four books.
+The [shelf](book-shelf.md) uses the same space for the daily file, a book's statistics and its reading position.
 The session covers all books since startup or the last card retry.
-Past sessions contribute only to the book totals.
+Past sessions can contribute to book totals and daily history.
 The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
 It matches a book in memory by the hash of its filename, its EPUB size and the checksum of its ZIP directory.
 Renaming the EPUB can start a separate count.
@@ -85,7 +108,7 @@ The shelf logs errors and lets reading and sleep continue.
 
 ## Files on the card
 
-Each file in `/.biblionaut/stats` has the [bundle's name](book-shelf.md).
+Each book file in `/.biblionaut/stats` has the [bundle's name](book-shelf.md).
 A responsiveness test build uses `/.biblionaut/test-stats`.
 Each file uses two 512-byte [slots](storage.md), written in turn.
 The first save writes one slot.
@@ -109,9 +132,33 @@ The table gives the byte offsets of the little-endian fields in each slot.
 | 60 | 448 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
+### The daily file
+
+The file `daily` in the same folder uses two slots of its own with the same protection against interrupted writes.
+The viewer reads it once when it opens a book and retries a failed read before saving.
+It combines any new reading with the saved days only once.
+It writes changes at the same checkpoints as book totals, or at the next reading position save after a change of goal.
+The two files save independently, so an interrupted save can leave one more recent than the other.
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 0 | 4 | `BNRD` |
+| 4 | 2 | Format version 1 |
+| 6 | 1 | Goal in minutes, zero for Off |
+| 7 | 1 | Zero |
+| 8 | 4 | Sequence number |
+| 12 | 70 | Seven records, each a two-byte day number and eight bytes of credited microseconds |
+| 82 | 426 | Zeros |
+| 508 | 4 | CRC-32 of the preceding 508 bytes |
+
+Day 1 is 1 January 2000 and day 0 marks an empty record.
+The reader skips records with an invalid day, a day in the wrong position or more than 24 hours of reading.
+A goal outside the choices defaults to Off.
+
 ## Tests
 
 After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
 The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours and book changes.
 They check the figures on screen after a restart and while the next page is being prepared.
+They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page and simulate a missing or unset clock.
 They also check restarts, a replaced EPUB, eviction, read and sync failures and a simulated loss of power during a sector write.

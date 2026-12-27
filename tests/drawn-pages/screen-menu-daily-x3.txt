@@ -1,0 +1,48 @@
+screen menu-daily --device x3 --margin 8 --size 30 --justify ragged
+image screen-menu-daily-x3.png: 528x792, x3, margin 8, 4 levels: glyphs 198, checksum 50500f06
+text 20 41 254 sans bold 30 |Daily reading
+area 0 64 528 67 ink 3
+area 0 65 528 68 ink 3
+area 0 65 3 123 ink 3
+area 525 65 528 123 ink 3
+text 22 103 121 sans regular 22 |Daily goal
+text 423 103 508 sans regular 22 |30 min ›
+area 0 120 528 123 ink 3
+area 0 121 528 123 ink 1
+text 20 159 193 sans regular 22 |Today (goal met)
+text 437 159 508 sans regular 22 |37 min
+area 20 171 422 176 ink 3
+area 0 188 528 190 ink 1
+text 20 226 122 sans regular 22 |Yesterday
+text 439 226 508 sans regular 22 |18 min
+area 20 238 261 243 ink 3
+area 261 238 422 243 ink 1
+area 0 255 528 257 ink 1
+text 21 293 137 sans regular 22 |2026-12-24
+text 456 293 508 sans regular 22 |0 sec
+area 20 305 440 310 ink 1
+area 0 322 528 324 ink 1
+text 21 360 137 sans regular 22 |2026-12-23
+text 438 360 508 sans regular 22 |26 min
+area 20 372 365 377 ink 3
+area 365 372 422 377 ink 1
+area 0 389 528 391 ink 1
+text 21 427 137 sans regular 22 |2026-12-22
+text 439 427 508 sans regular 22 |13 min
+area 20 439 192 444 ink 3
+area 192 439 422 444 ink 1
+area 0 456 528 458 ink 1
+text 21 494 132 sans regular 22 |2026-12-21
+text 438 494 508 sans regular 22 |58 min
+area 20 506 422 511 ink 3
+area 0 523 528 525 ink 1
+text 21 561 137 sans regular 22 |2026-12-20
+text 437 561 508 sans regular 22 |30 min
+area 20 573 422 578 ink 3
+area 0 590 528 592 ink 1
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 171 780 225 sans regular 22 |Open

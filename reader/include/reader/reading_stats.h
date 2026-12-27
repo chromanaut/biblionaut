@@ -6,13 +6,14 @@
 #include <optional>
 #include <string_view>
 
+#include "core/date_time.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 
 namespace bn::reader {
 
-// Session activity and saved book totals. The viewer supplies times only at page
+// Session, book and daily activity. The viewer supplies times only at page
 // transitions and on request. See docs/reading-stats.md.
 class ReadingStats final {
  public:
@@ -34,6 +35,35 @@ class ReadingStats final {
     core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'S'}, .version = 1}};
     std::array<std::uint8_t, core::kSlotBytes> slot_{};
   };
+
+  // Days are numbered from 1 (1 January 2000). Zero means no local date.
+  static constexpr std::size_t kDays = 7;
+  static constexpr std::uint32_t kSecondsPerDay = 86'400;
+  static constexpr std::array<std::uint8_t, 8> kGoals = {0, 5, 10, 15, 20, 30, 45, 60};
+  struct Day {
+    std::uint64_t timeUs = 0;
+    std::uint16_t number = 0;
+    std::uint8_t goalMinutes = 0;
+  };
+
+  class DailyFile final {
+   public:
+    explicit DailyFile(core::Storage& storage) noexcept : storage_(storage) {}
+    [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
+    [[nodiscard]] bool Save(ReadingStats& stats) noexcept;
+
+   private:
+    core::Storage& storage_;
+    core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'D'}, .version = 1}};
+    std::array<std::uint8_t, core::kSlotBytes> slot_{};
+  };
+
+  // Anchor local time once on card startup. Elapsed time stays monotonic.
+  void StartCalendar(const core::DateTime& local, std::uint64_t now) noexcept;
+  bool HasCalendar() const noexcept { return localUs_ != 0; }
+  bool GoalChanged() const noexcept { return goalChanged_; }
+  void ChooseGoal(std::uint8_t minutes) noexcept;
+  Day DayAt(std::uint64_t now, std::size_t daysAgo) const noexcept;
 
   struct Totals {
     std::uint64_t timeUs = 0;
@@ -79,6 +109,26 @@ class ReadingStats final {
     std::uint64_t Elapsed(std::uint64_t now) const noexcept;
     void AddTo(Totals& totals, std::uint64_t now, bool forward) const noexcept;
   };
+
+  static constexpr std::uint64_t kDayUs = std::uint64_t{kSecondsPerDay} * 1'000'000;
+  static constexpr std::uint16_t kLastDay = 36'525;
+  struct Record {
+    std::uint64_t timeUs = 0;
+    // Pauses can split a visit before it qualifies for credit.
+    std::uint32_t pendingUs = 0;
+    std::uint16_t number = 0;
+  };
+  std::uint64_t LocalTime(std::uint64_t now) const noexcept;
+  void AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept;
+  void FinishIntervals(bool credit) noexcept;
+
+  std::array<Record, kDays> days_{};
+  std::uint64_t localUs_ = 0;
+  std::uint64_t anchorUs_ = 0;
+  std::uint8_t goalMinutes_ = 0;
+  bool goalChanged_ = false;
+  bool daysLoaded_ = false;
+  bool daysChanged_ = false;
 
   Totals session_;
   std::array<Book, kRecentBooks> books_{};

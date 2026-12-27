@@ -16,6 +16,7 @@
 #include "core/power.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/contents_index.h"
@@ -500,6 +501,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
+  void UseWallClock(core::WallClock* clock) noexcept { wallClock_ = clock; }
   // Whether a direct book switch can use the menu refresh policy.
   void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
   // Whether a turn from a page of one chapter to a page of another is shown as
@@ -951,6 +953,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   BookMenu::Statistics MenuStatistics() const noexcept override {
     return {.totals = Statistics(), .progress = displayed_.Progress()};
   }
+  ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
+    return stats_.DayAt(clock_.NowUs(), daysAgo);
+  }
+  void MenuChooseGoal(std::uint8_t minutes) noexcept override { stats_.ChooseGoal(minutes); }
   BookMenu::Chosen MenuChosen() const noexcept override;
   std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept override;
   std::string_view MenuFamilyName(draw::FamilyId family) const noexcept override;
@@ -1016,6 +1022,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
+  core::WallClock* wallClock_ = nullptr;
   ReadingStats stats_;
   ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;

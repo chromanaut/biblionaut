@@ -125,6 +125,11 @@ void BookViewer::StartCard() noexcept {
   choices_.pageMargin = defaultMargin_;
   if (!tour_.On()) {
     settings_.Read();
+    if (wallClock_ != nullptr) {
+      if (const auto local = wallClock_->Read()) {
+        stats_.StartCalendar(*local, clock_.NowUs());
+      }
+    }
   }
   if (!ChooseKept()) {
     stream_.SendText("book: the fonts image has no regular serif or sans face.");

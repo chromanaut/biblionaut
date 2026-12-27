@@ -505,7 +505,7 @@ For each target, the list below names the code that reads its input, and then wh
   - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;
-  - where the target changes one bit of the chapter, the pager either returns no lines for a block, or returns the lines it returned before, except for what the first line takes from the previous block.
+  - where the target changes one bit of the chapter, the pager either returns no lines for a block, or returns the lines it returned before, except for what the first two lines take from the previous block.
 
   For any bytes, every piece of work ends `kOk`, or reports that the chapter could not be read or has no such block.
   A page that is returned has lines that follow one another down the page, and a page of more than one line does not exceed the page's height.

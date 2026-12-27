@@ -153,10 +153,13 @@ bool IsItalic(FT_Face face) noexcept {
   return (static_cast<unsigned long>(face->style_flags) & static_cast<unsigned long>(FT_STYLE_FLAG_ITALIC)) != 0;
 }
 
-DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work) {
+DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
+                        DrawTimes* times) {
+  const auto start = Now(times);
   if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
     return DrawStatus::kNotLoaded;
   }
+  const auto hinted = Now(times);
   const auto slot = face->glyph;
   if (slot->format != FT_GLYPH_FORMAT_OUTLINE) {
     return DrawStatus::kNotGray;
@@ -167,6 +170,10 @@ DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& 
   picture.stemsLinedUp = false;
   if (lineUpStems && !LineUpOutline(slot, picture, work)) {
     return DrawStatus::kTooLarge;
+  }
+  if (times) {
+    times->hinting += hinted - start;
+    times->stems += Now(times) - hinted;
   }
   picture.advance = Quarters(slot->linearHoriAdvance);
   const auto box = Bounds(slot->outline);

@@ -75,7 +75,9 @@ struct GlyphWork {
 // Apply the same hinting and stem alignment as DrawGlyph, stopping before
 // rasterization. Compute the bounds from the aligned outline, including
 // the top that gives the face its x-height. The picture holds no pixels.
-DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work);
+// If requested, time just the hinted load and stem alignment.
+DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
+                        DrawTimes* times = nullptr);
 
 // Rasterizes glyph `index` of `face`, whose size is already set, first
 // aligning its stems with the pixel grid if `lineUpStems`. `picture` may be

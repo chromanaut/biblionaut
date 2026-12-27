@@ -554,6 +554,19 @@ class OpenFont {
   FT_Face face_ = nullptr;
 };
 
+TEST(SizeMetrics, DistinguishesTheFirstHintFromTheSlowestOnACoarseClock) {
+  font_tool::ParagraphTimes times;
+  times.Add({.hinting = 0});
+  times.Add({.hinting = 7, .stems = 2});
+  times.Add({.hinting = 3, .stems = 1});
+  EXPECT_EQ(times.loads, 3U);
+  EXPECT_EQ(times.firstHint, 0U);
+  EXPECT_EQ(times.laterHints, 10U);
+  EXPECT_EQ(times.slowestHint, 7U);
+  EXPECT_EQ(times.slowestAt, 2U);
+  EXPECT_EQ(times.stems, 3U);
+}
+
 TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   const auto bytes = ReadFont("NotoSerif-Regular.ttf");
   const OpenFont font("NotoSerif-Regular.ttf");
@@ -590,8 +603,22 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_TRUE(Trial::Eligible(installed, 2, "5 officers"));
   EXPECT_FALSE(trial.Prepare(font.Face(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,", work,
                              installed));
-  ASSERT_TRUE(trial.Prepare(font.Face(), kText, work, installed));
+  const auto tick = []() noexcept {
+    static std::uint64_t time = 0;
+    return ++time;
+  };
+  font_tool::ParagraphTimes fresh{.now = tick};
+  ASSERT_TRUE(trial.Prepare(font.Face(), kText, work, installed, &fresh));
   EXPECT_EQ(trial.measured, 31U);
+  EXPECT_EQ(fresh.loads, trial.measured);
+  EXPECT_EQ(fresh.selection, 1U);
+  EXPECT_EQ(fresh.size, 1U);
+  EXPECT_EQ(fresh.firstHint, 1U);
+  EXPECT_EQ(fresh.laterHints, 30U);
+  EXPECT_EQ(fresh.stems, 31U);
+  EXPECT_EQ(fresh.tables, 2U);
+  EXPECT_EQ(fresh.slowestHint, 1U);
+  EXPECT_EQ(fresh.slowestAt, 1U);
   EXPECT_EQ(trial.SpaceWidth(2), installed.SpaceWidth(2));
   const std::array<std::uint8_t, 3> ends{2, 3, 6};
   std::array<std::uint16_t, 3> widths{}, hyphens{}, last{}, expected{}, breaks{}, finalWidths{};
@@ -615,8 +642,15 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   const OpenFont reopened("NotoSerif-Regular.ttf");
   ASSERT_NE(reopened.Face(), nullptr);
   EXPECT_FALSE(trial.Reuse("office 9", installed));
-  ASSERT_TRUE(trial.Prepare(reopened.Face(), "office 9", work, installed));
+  font_tool::ParagraphTimes partial{.now = tick};
+  ASSERT_TRUE(trial.Prepare(reopened.Face(), "office 9", work, installed, &partial));
   EXPECT_EQ(trial.measured, 1U);
+  EXPECT_EQ(partial.loads, 1U);
+  EXPECT_EQ(partial.size, 1U);
+  EXPECT_EQ(partial.firstHint, 1U);
+  EXPECT_EQ(partial.laterHints, 0U);
+  EXPECT_EQ(partial.stems, 1U);
+  EXPECT_EQ(partial.tables, 2U);
   work = {};
   ASSERT_TRUE(trial.Reuse(kText, installed));
   EXPECT_EQ(trial.measured, 0U);
@@ -637,6 +671,13 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_EQ(widths, expected);
   EXPECT_EQ(hyphens, breaks);
   EXPECT_EQ(last, finalWidths);
+  // The union has too many glyphs. The times cover both attempts.
+  font_tool::ParagraphTimes retried{.now = tick};
+  ASSERT_TRUE(trial.Prepare(reopened.Face(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?;:", work, installed, &retried));
+  EXPECT_EQ(retried.loads, trial.measured);
+  EXPECT_EQ(retried.selection, 2U);
+  EXPECT_EQ(retried.size, 1U);
+  EXPECT_EQ(retried.tables, 2U);
 }
 
 TEST(SizeMetrics, KeepsReaderSelectionsWithinTheAvailableMemoryBudget) {

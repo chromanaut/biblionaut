@@ -34,6 +34,7 @@
 #include "font/glyph.h"
 #ifdef BN_READER_PLAN
 #include "draw/face_plan.h"
+#include "font/face_plan.h"
 #include "font/reader_measure.h"
 #include "layout/chapter_pager.h"
 #endif
@@ -379,6 +380,7 @@ struct ParagraphJob {
   layout::FaceMeasure& installed;
   const draw::FacePlan& plan;
   std::string_view text;
+  font_tool::ParagraphTimes times{.now = Now};
   font_tool::ReaderMeasure::Work* work = nullptr;
   bool ready = false;
 };
@@ -536,7 +538,8 @@ struct Misses {
 #ifdef BN_READER_PLAN
       if (paragraph) {
         counts.openUs += static_cast<unsigned>(esp_timer_get_time() - start);
-        paragraph->ready = paragraph->measure.Prepare(font, paragraph->text, *paragraph->work, paragraph->installed);
+        paragraph->ready = paragraph->measure.Prepare(font, paragraph->text, *paragraph->work, paragraph->installed,
+                                                      &paragraph->times);
       } else
 #endif
       {
@@ -636,6 +639,18 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     const bool ready = paragraph.ready && counts.failed == 0;
     if (ready) {
       ++preparedParagraphs_;
+      // Only the viewer writes to the trace, after the worker has stopped.
+      const auto& t = paragraph.times;
+      std::array<char, 224> line{};
+      std::snprintf(line.data(), line.size(),
+                    "paragraph work: loads %u open %u select %u size %u first %u later %u slowest %u at %u stems %u "
+                    "tables %u total %u us",
+                    static_cast<unsigned>(t.loads), counts.openUs, static_cast<unsigned>(t.selection),
+                    static_cast<unsigned>(t.size), static_cast<unsigned>(t.firstHint),
+                    static_cast<unsigned>(t.laterHints), static_cast<unsigned>(t.slowestHint),
+                    static_cast<unsigned>(t.slowestAt), static_cast<unsigned>(t.stems), static_cast<unsigned>(t.tables),
+                    counts.drawUs);
+      stream_->SendText(line.data());
       measured_ += static_cast<unsigned>(paragraph_->measured);
     } else {
       ++skipped_;

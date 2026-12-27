@@ -976,7 +976,7 @@ bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan
 
 SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, const draw::FacePlan& plan,
                                           std::uint16_t size, core::Arena& scratch, GlyphWork& work,
-                                          ParagraphFace& result) {
+                                          ParagraphFace& result, ParagraphTimes* times) {
   using Preparation = SizeMetrics::Preparation;
   struct Metrics {
     std::uint16_t advance;
@@ -987,6 +987,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
     std::int8_t leftMoved;
     std::int8_t rightMoved;
   };
+  const auto start = ParagraphTimes::Read(times);
   const auto selected = result.selected;
   const auto count = selected.size();
   const auto numbers = scratch.AllocateArray<std::uint32_t>(count);
@@ -1021,8 +1022,17 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
   }
 
   const auto oldSize = result.previous.Size();
-  if (oldSize != size && FT_Set_Pixel_Sizes(face, 0, size) != 0) {
-    return Preparation::kFailed;
+  const auto prepared = ParagraphTimes::Read(times);
+  if (times) {
+    times->tables += prepared - start;
+  }
+  if (oldSize != size) {
+    if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
+      return Preparation::kFailed;
+    }
+    if (times) {
+      times->size += ParagraphTimes::Read(times) - prepared;
+    }
   }
   auto built = FaceMetrics(face, file, size);
   built.kerned = !kern.table.empty();
@@ -1040,8 +1050,13 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
                previous.top,     previous.leftMoved, previous.rightMoved};
     } else {
       Picture measured;
-      if (MeasureGlyph(face, numbers[i], (file.style & draw::kItalic) == 0, measured, work) != DrawStatus::kDrawn) {
+      DrawTimes glyphTimes{.now = times ? times->now : nullptr};
+      if (MeasureGlyph(face, numbers[i], (file.style & draw::kItalic) == 0, measured, work,
+                       times ? &glyphTimes : nullptr) != DrawStatus::kDrawn) {
         return Preparation::kFailed;
+      }
+      if (times) {
+        times->Add(glyphTimes);
       }
       ++result.measured;
       glyph = {measured.advance, measured.width,     measured.height,    measured.left,
@@ -1053,6 +1068,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
     blank = std::max(blank, draw::PictureBytes(glyph.width, glyph.height));
   }
 
+  const auto writing = ParagraphTimes::Read(times);
   constexpr auto kLinesAt = kHeaderBytes + kFaceBytes;
   constexpr auto kChecksumAt = kLinesAt + kLinesBytes;
   const FaceTables tables{ranges.first(runs),        joins.first(kept), kern.firstOf, kern.secondOf,
@@ -1060,6 +1076,9 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
   const FaceLayout layout(kChecksumAt + 4, tables, glyphs);
   const auto bytes = layout.picturesAt + blank;
   if (bytes > result.tables.size()) {
+    if (times) {
+      times->tables += ParagraphTimes::Read(times) - writing;
+    }
     // The old image is intact. A cache miss must still draw at its size.
     if (oldSize != 0 && oldSize != size && FT_Set_Pixel_Sizes(face, 0, oldSize) != 0) {
       return Preparation::kFailed;
@@ -1072,6 +1091,9 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
   layout.Put(result.tables, kHeaderBytes, kLinesAt, built, tables, glyphs, blank);
   Put32(result.tables, 8, static_cast<std::uint32_t>(bytes));
   Put32(result.tables, kChecksumAt, LayoutChecksum(result.tables, 1, kChecksumAt));
+  if (times) {
+    times->tables += ParagraphTimes::Read(times) - writing;
+  }
   return Preparation::kReady;
 }
 

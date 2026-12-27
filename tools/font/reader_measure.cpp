@@ -73,15 +73,22 @@ bool ReaderMeasure::Reuse(std::string_view text, layout::FaceMeasure& installed)
   return false;
 }
 
-bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed) noexcept {
+bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed,
+                            ParagraphTimes* times) noexcept {
   measured = 0;
   const auto& previous = At(active_);
   const auto old = previous.Indices();
   // MeasureParagraph normally extends a live face. The reader reopens
   // FreeType on each miss, even when the old tables have the same size.
   constexpr std::uint16_t kSize = 30;
-  if (!old.empty() && FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {
-    return false;
+  if (!old.empty()) {
+    const auto start = ParagraphTimes::Read(times);
+    if (FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {
+      return false;
+    }
+    if (times) {
+      times->size += ParagraphTimes::Read(times) - start;
+    }
   }
   GlyphWork glyph;
   Picture picture;
@@ -91,13 +98,17 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
   using Preparation = SizeMetrics::Preparation;
   const auto prepare = [&](std::size_t slot, std::span<const std::uint32_t> prefix) {
     core::Arena scratch(work.scratch.data(), work.scratch.size());
+    const auto start = ParagraphTimes::Read(times);
     const auto selected = SelectParagraph(plan_, scratch, prefix, kTrialGlyphs, text);
+    if (times) {
+      times->selection += ParagraphTimes::Read(times) - start;
+    }
     if (selected.empty()) {
       return Preparation::kLimit;
     }
     auto& target = At(slot);
     ParagraphFace face{selected, previous.image.FaceAt(0), old, target.tables};
-    const auto result = MeasureParagraph(font, file, plan_, kSize, scratch, glyph, face);
+    const auto result = MeasureParagraph(font, file, plan_, kSize, scratch, glyph, face, times);
     measured += face.measured;
     if (result != Preparation::kReady) {
       return result;

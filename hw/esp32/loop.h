@@ -15,8 +15,9 @@
 namespace bn::hw {
 
 // Whether the chip was in light sleep when the previous run ended, as a mark
-// in memory that a restart keeps records it. Only a power port that
-// registers ESP-IDF's light sleep callbacks sets the mark: the X4's.
+// in memory that a restart keeps records it. Only a power port that counts
+// its light sleeps (esp32/light_sleep.h) sets the mark: the X4's and the
+// PaperS3's.
 enum class SleepMark : std::uint8_t {
   // No mark: power came on, the previous run set none, or whatever ended
   // the previous run erased it.
@@ -26,8 +27,8 @@ enum class SleepMark : std::uint8_t {
 };
 
 // Records the chip as asleep on the way into a light sleep (`asleep`), and
-// as awake on the way out. ESP-IDF's light sleep callbacks call it, in the
-// idle task, where a power port registers them. It does not wait.
+// as awake on the way out. LightSleepCount calls it, in the idle task. It
+// does not wait.
 void MarkLightSleep(bool asleep) noexcept;
 
 // Returns what the mark said when this run began. The first call reads the
@@ -37,11 +38,12 @@ SleepMark SleepMarkAtStart() noexcept;
 
 // Keeps a pin's state while the chip is in light sleep. Without this, a
 // firmware built so that the chip can sleep switches every pin off for the
-// length of each sleep. ESP-IDF requires that on this chip, where an input
-// left on can restart the chip as it wakes. A pin that drives something
-// outside the chip cannot be released like that: a select line would float,
-// and the device it selects would treat whatever is on the wires as meant for
-// it. In a firmware that cannot sleep, this function changes nothing.
+// length of each sleep. ESP-IDF requires that on the ESP32-C3, where an input
+// left on can restart the chip as it wakes, and does it by default on the
+// ESP32-S3. A pin that drives something outside the chip cannot be released
+// like that: a select line would float, and the device it selects would treat
+// whatever is on the wires as meant for it. In a firmware that cannot sleep,
+// this function changes nothing.
 void KeepPinThroughSleep(gpio_num_t pin) noexcept;
 
 // Wakes the loop from its wait, if it is in one. Call from a task.

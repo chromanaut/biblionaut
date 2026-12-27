@@ -13,6 +13,7 @@
 
 #include "core/clock.h"
 #include "core/display.h"
+#include "device_traits.h"
 #include "hw/level_panel.h"
 #include "idf_model.h"
 #include "metalio4plus/board.h"
@@ -411,7 +412,7 @@ TEST(I2cBoard, ProbesOnceEvenWhenTheBoardDoesNotMatch) {
 const I2cBoard kT5Board{[]() noexcept { return board == Board::kT5 ? TestBus() : nullptr; }};
 const I2cBoard kMetalio4PlusBoard{[]() noexcept { return board == Board::kMetalio4Plus ? TestBus() : nullptr; }};
 const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
-  if (board != Board::kPaperS3) {
+  if (board != Board::kPaperS3 && !idf::InPaperS3()) {
     return nullptr;
   }
   // Another board may have used the same pins for something else.
@@ -419,6 +420,8 @@ const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   gpio_set_level(GPIO_NUM_46, 0);
   return TestBus();
 }};
+
+const DeviceTraits& SystemTraits() noexcept { return idf::InPaperS3() ? kPaperS3Traits : kUnknownTraits; }
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
   if (refusals > 0) {

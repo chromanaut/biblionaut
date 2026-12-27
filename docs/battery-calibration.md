@@ -237,7 +237,7 @@ A second run on the same model also shows how much two runs differ, which one ru
 
 - **The load.**
   The table holds for the load of the run.
-  A front light, or a panel that refreshes, lowers the voltage, and an X4 that sleeps lightly while someone reads raises it.
+  A front light, or a panel that refreshes, lowers the voltage, and an X4 or a PaperS3 that sleeps lightly while someone reads raises it.
   To see how much, read a book for an hour, and compare the level in the log with the level after ten minutes without a press.
   This affects only the devices whose level comes from the voltage.
 - **The temperature.**

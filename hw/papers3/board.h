@@ -32,7 +32,8 @@ namespace bn::hw {
 //
 // When it detects a PaperS3, it makes GPIO45 and GPIO46 outputs held low,
 // so that the panel stays without power, as the board's pull-downs already
-// keep it. Call it first from one task, before other tasks can call it.
+// keep it, also while the chip is in light sleep. Call it first from one
+// task, before other tasks can call it.
 extern const I2cBoard kPaperS3Board;
 
 // The addresses at which the touch controller may answer, in the order in

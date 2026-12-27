@@ -34,6 +34,7 @@ enum gpio_num_t : int {
   GPIO_NUM_41 = 41,
   GPIO_NUM_42 = 42,
   GPIO_NUM_43 = 43,
+  GPIO_NUM_44 = 44,
   GPIO_NUM_45 = 45,
   GPIO_NUM_46 = 46,
   GPIO_NUM_47 = 47,

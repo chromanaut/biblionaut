@@ -1,6 +1,6 @@
 # Controls
 
-A page of controls is a page of sliders and options that a screen shows apart from its own pages, as it shows a menu's lists (`reader/controls.h`).
+A page of controls is a page of sliders and options that a screen shows apart from its own pages, as it shows a menu's lists (`ui/controls.h`).
 Each control holds a value from 0 to its most, and the screen reads the value after each change.
 The page works the same way on every device: the actions set it on a device with buttons ([Actions and menus](menus.md)), and a finger sets it on a device with a touch panel.
 The book viewer's menu has two such pages: one for the text of a book, with both kinds of control ([The Text page](book-menu.md#the-text-page)), and one for the front light, with a slider for its brightness and, where the light has two colors, one for its warmth ([The light](book-menu.md#the-light)).
@@ -8,7 +8,7 @@ The controls viewer shows such a page by itself, for trying the controls on a pa
 
 ## A page of sliders and options
 
-`reader::ControlPage` acts on a page of at most eight controls, which belong to the screen.
+`ui::ControlPage` acts on a page of at most eight controls, which belong to the screen.
 It knows nothing about drawing.
 A slider stands for a value along a track, and an option for one of a few choices, which the screen names.
 
@@ -50,19 +50,19 @@ On touch screens, the drawer places a boxed minus to the left of the track and a
 Each button responds across the full height of its end of the row, up to halfway through the gap beside the track.
 Devices with a physical button row keep the full-width track.
 The marked control's row has an outline, as a list's marked row has.
-Below the rows, a page may have a sample paragraph that shows what its controls choose (`reader::TextSample`), in as many lines as fit.
+Below the rows, a page may have a sample paragraph that shows what its controls choose (`ui::TextSample`), in as many lines as fit.
 The drawer leaves out a row that would not fit on the page.
 It returns where it drew each row and its track (`PartSpots`, [Where a finger acts](page-parts.md#where-a-finger-acts)), from which the page finds the control a finger is on and the value under it.
 
 ## A page of controls on a screen
 
-`reader::ControlSession` (`reader/control_session.h`) holds what a screen needs to show a page of controls in place of its menu's list, and to act on what the reader does there.
+`ui::ControlSession` (`ui/control_session.h`) holds what a screen needs to show a page of controls in place of its menu's list, and to act on what the reader does there.
 It is to a page of controls what `MenuSession` is to a menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and it shares the menu session's page: a finger that touches either brings Back to both, and hides the mark until a button is pressed.
 The book viewer's menu has one, for its Text page and the light's.
 
 - **`Open()`** opens a page with its controls, at most four of them.
   The screen gives each page a number, as it does each list, and asks which one is open with `Shows()`.
-- **`Take()`** acts on a press that waited for the panel ([Book input](book-input.md)).
+- **`Take()`** acts on a press that waited for the panel ([Screen input](screen-input.md)).
   A touch is then a tap, because the finger has lifted since.
   A swipe to the right from the left edge leaves the page where Back is drawn.
 - **`TakeEvent()`** acts on an event as it comes, once the panel has shown the page (`TakesEvents()`), so that a slider follows a finger while the panel refreshes.
@@ -118,7 +118,7 @@ A drag on the simulated T5 from the middle of Light's row past the end of its tr
 A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go back to, and the page stays.
 
 `e2e.ControlsViewer` runs the viewer on the desktop as an X4, whose buttons step the sliders, and as a T5, whose finger drags and taps them, and checks the values that each logs and that its last page shows.
-`tests/unit/reader/control_session_test.cpp` draws a page of two sliders and an option on a simulated panel, and passes it presses and a finger's events.
+`tests/unit/ui/control_session_test.cpp` draws a page of two sliders and an option on a simulated panel, and passes it presses and a finger's events.
 It checks that the page takes events only once the panel has shown it, that a drag is due to be drawn only once the finger lifts, and that the slider under a finger is the one that changes where a button marks another.
 It checks that a touch that waited lifts where it landed, that Back leaves the page, that a swipe does so only where Back is drawn, and that a page of one control has no mark and no hint to move it.
 `tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that Confirm changes the marked slider on a device without a row of buttons and marks the next one on a device with them, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

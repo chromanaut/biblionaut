@@ -4,7 +4,7 @@
 #include <array>
 #include <new>
 
-#include "reader/actions.h"
+#include "ui/actions.h"
 
 namespace bn::reader {
 namespace {
@@ -60,7 +60,7 @@ constexpr Letter Columns(char letter) noexcept {
 }
 
 ViewerMenu::Input Turn(std::uint16_t across) noexcept {
-  return {.button = PageTouchAction(across) == Action::kPrevious ? core::Button::kUp : core::Button::kDown};
+  return {.button = ui::PageTouchAction(across) == ui::Action::kPrevious ? core::Button::kUp : core::Button::kDown};
 }
 
 }  // namespace
@@ -79,7 +79,7 @@ ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& input) noexcept {
   if (!gesture) {
     return {};
   }
-  if (gesture->swipe == Swipe::kRight) {
+  if (gesture->swipe == ui::Swipe::kRight) {
     return {.button = std::nullopt, .restore = Close()};
   }
   const auto& event = gesture->event;
@@ -103,13 +103,13 @@ ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& input) noexcept {
         return {.button = event.down < kTitle + kRow ? core::Button::kConfirm : core::Button::kBack,
                 .restore = Close()};
       }
-    } else if (OnSwipeEdge(event.down)) {
+    } else if (ui::OnSwipeEdge(event.down)) {
       edge_ = event;
     } else {
       return Turn(event.across);
     }
   } else if (edge_ && (event.kind == kTouchMove || event.kind == kTouchLift)) {
-    if (SwipedDown(edge_->across, edge_->down, event.across, event.down)) {
+    if (ui::SwipedDown(edge_->across, edge_->down, event.across, event.down)) {
       edge_.reset();
       state_ = State::kRequested;
     } else if (event.kind == kTouchLift) {

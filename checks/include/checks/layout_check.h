@@ -18,9 +18,9 @@
 #include "layout/paragraph_setter.h"
 #include "reader/device_check.h"
 
-namespace bn::reader {
+namespace bn::core {
 class LogLine;
-}  // namespace bn::reader
+}  // namespace bn::core
 
 namespace bn::checks {
 
@@ -227,7 +227,7 @@ class LayoutCheck final : public reader::DeviceCheck {
   void ReadTable() noexcept;
   // When the check cannot use the card's table: opens the table the check
   // was given, if any, and finishes `line` with the result.
-  void OpenBuiltIn(reader::LogLine& line) noexcept;
+  void OpenBuiltIn(core::LogLine& line) noexcept;
   void SetAwkward() noexcept;
   void FindWords() noexcept;
   void OpenText() noexcept;

@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <expected>
 
+#include "core/log_line.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "layout/reading_choices.h"
 #include "reader/card_paths.h"
-#include "reader/log_line.h"
 #include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 
@@ -23,7 +23,7 @@ void SettingsKeeper::ForgetCard() noexcept {
 
 const ReaderSettings* SettingsKeeper::Read() noexcept {
   const std::expected<ReaderSettings, core::SlotStatus> read = file_.Read(kSettingsPath);
-  LogLine line;
+  core::LogLine line;
   if (!read) {
     if (read.error() != core::SlotStatus::kStoreFailed) {
       known_ = true;  // The card has no settings, so there are none to keep.
@@ -78,7 +78,7 @@ void SettingsKeeper::Save(const ReaderSettings& now) noexcept {
     folderMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
   }
   const core::SlotStatus status = file_.Write(kSettingsPath, now);
-  LogLine line;
+  core::LogLine line;
   latest_ = now;
   retry_ = status != core::SlotStatus::kOk;
   if (retry_) {

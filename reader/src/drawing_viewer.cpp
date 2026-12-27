@@ -11,12 +11,12 @@
 #include <utility>
 
 #include "core/display.h"
+#include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/text.h"
 #include "core/trace.h"
 #include "draw/fixed.h"
 #include "reader/gray_rows.h"
-#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -219,13 +219,13 @@ void DrawingViewer::FinishListing(core::StorageStatus status) noexcept {
   phase_ = Phase::kIdle;
   if (status != core::StorageStatus::kOk) {
     names_.clear();
-    LogLine line;
+    core::LogLine line;
     line.Text("drawings: cannot list ").Text(folder_).Text(" (").Text(core::StorageStatusName(status)).Text(")");
     stream_.SendText(line.View());
     return;
   }
   if (names_.empty()) {
-    LogLine line;
+    core::LogLine line;
     line.Text("drawings: ").Text(folder_).Text(" holds no drawing or picture");
     stream_.SendText(line.View());
     return;
@@ -558,7 +558,7 @@ void DrawingViewer::TourOn(std::uint64_t now) noexcept {
     drawingStartedUs_ = now;
     return;
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("drawings: the tour is over, ").Count(shown_, " shown", " shown");
   stream_.SendText(line.View());
   touring_ = false;
@@ -797,7 +797,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   const std::string path = folder_ + "/" + names_[index];
   if (storage_.Open(path, core::OpenMode::kRead, file_) != core::StorageStatus::kOk ||
       storage_.Size(file_, fileSize_) != core::StorageStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("drawing ").Number(index + 1).Text(": the viewer cannot read ").Text(names_[index]);
     stream_.SendText(line.View());
     CloseFile();
@@ -1151,7 +1151,7 @@ bool DrawingViewer::WriteBand() noexcept {
 
 void DrawingViewer::Say() noexcept {
   const draw::SvgReport& report = renderer_->Report();
-  LogLine line;
+  core::LogLine line;
   line.Text("drawing ").Number(current_ + 1).Text(" of ").Number(names_.size()).Text(": ").Text(names_[current_]);
   if (fromCache_) {
     line.Text(", from the cache, ").Number((clock_.NowUs() - drawingStartedUs_) / 1000).Text(" ms");
@@ -1180,7 +1180,7 @@ void DrawingViewer::Say() noexcept {
 }
 
 void DrawingViewer::SayTimes(std::uint64_t refreshUs) noexcept {
-  LogLine line;
+  core::LogLine line;
   if (picture_) {
     line.Text("picture ").Number(current_ + 1).Text(" timed: refreshing ").Number(refreshUs / 1000).Text(" ms");
   } else {
@@ -1203,8 +1203,8 @@ void DrawingViewer::SayTimes(std::uint64_t refreshUs) noexcept {
   }
   // The gray pass: on a picture's line, and on a separate line after a
   // drawing's, which is long enough already.
-  LogLine grays;
-  LogLine& gray = picture_ ? line : grays;
+  core::LogLine grays;
+  core::LogLine& gray = picture_ ? line : grays;
   if (!picture_) {
     gray.Text("drawing ").Number(current_ + 1).Text(" timed");
   }
@@ -1216,7 +1216,7 @@ void DrawingViewer::SayTimes(std::uint64_t refreshUs) noexcept {
   }
   stream_.SendText(line.View());
   if (!picture_ && (spooling_ || spoolFailure_ != nullptr)) {
-    LogLine spooled;
+    core::LogLine spooled;
     spooled.Text("drawing ").Number(current_ + 1).Text(" timed: ");
     if (!spooling_) {
       spooled.Text("not spooled: ").Text(spoolFailure_);
@@ -1368,7 +1368,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   // than there is.
   if (!MakePicture()) {
     if (maker_->Status() == draw::PictureMakeStatus::kNoRoom) {
-      LogLine why;
+      core::LogLine why;
       why.Text("its rows need ").Number(maker_->RowRoom()).Text(" bytes");
       SayNotShown(why.View());
     } else {
@@ -1614,7 +1614,7 @@ void DrawingViewer::FlushCachedRows() noexcept {
 }
 
 void DrawingViewer::SayPicture() noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("picture ").Number(current_ + 1).Text(" of ").Number(names_.size()).Text(": ").Text(names_[current_]);
   if (fromCache_) {
     line.Text(", from the cache, shown ").Number(shownWidth_).Text("x").Number(shownHeight_).Text("; ");
@@ -1746,7 +1746,7 @@ void DrawingViewer::FinishCaching() noexcept {
 }
 
 void DrawingViewer::SayCache() noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text(picture_ ? "picture " : "drawing ").Number(current_ + 1).Text(" cache: ");
   if (fromCache_) {
     line.Text("read ").Number(cacheBytes_ / 1024).Text(" KB in ").Number(cacheUs_ / 1000).Text(" ms");
@@ -1762,7 +1762,7 @@ void DrawingViewer::SayCache() noexcept {
 }
 
 void DrawingViewer::SayNotShown(std::string_view why) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("picture ").Number(current_ + 1).Text(" of ").Number(names_.size()).Text(": ").Text(names_[current_]);
   line.Text(", not shown: ").Text(why);
   stream_.SendText(line.View());

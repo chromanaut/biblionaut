@@ -8,9 +8,9 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 
-namespace bn::reader {
+namespace bn::core {
 class LogLine;
-}  // namespace bn::reader
+}  // namespace bn::core
 
 namespace bn::checks {
 
@@ -69,7 +69,7 @@ class BookWalk {
 
   // Once a step has returned kFailed, adds what failed to `line`: "The check
   // cannot list /books: absent", or "The listing stopped: failed".
-  void AddFailure(reader::LogLine& line) const noexcept;
+  void AddFailure(core::LogLine& line) const noexcept;
 
  private:
   Found OpenDirectory() noexcept;

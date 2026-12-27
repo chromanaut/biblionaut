@@ -169,7 +169,7 @@ struct ImageDesk::Parts {
   core::Tracer tracer{records, clock, sync};
   core::TraceStream stream{tracer, sink};
   KeepingDisplay display;
-  reader::GlyphPanel glyphs;
+  ui::GlyphPanel glyphs;
 };
 
 ImageDesk::ImageDesk(const ImagePanel& panel, const draw::FontImage& fonts)
@@ -183,17 +183,17 @@ core::Clock& ImageDesk::Clock() { return parts_->clock; }
 
 core::TraceStream& ImageDesk::Stream() { return parts_->stream; }
 
-reader::GlyphPanel& ImageDesk::Glyphs() { return parts_->glyphs; }
+ui::GlyphPanel& ImageDesk::Glyphs() { return parts_->glyphs; }
 
 bool ImageDesk::Show(PanelImage& image, std::string& error) {
-  reader::GlyphPanel& glyphs = parts_->glyphs;
-  glyphs.Show(reader::GlyphPanel::Change::kAnew);
+  ui::GlyphPanel& glyphs = parts_->glyphs;
+  glyphs.Show(ui::GlyphPanel::Change::kAnew);
   for (;;) {
-    const reader::GlyphPanel::Turn turn = glyphs.Tick(parts_->clock.NowUs() + 1000000, false);
-    if (turn == reader::GlyphPanel::Turn::kShown) {
+    const ui::GlyphPanel::Turn turn = glyphs.Tick(parts_->clock.NowUs() + 1000000, false);
+    if (turn == ui::GlyphPanel::Turn::kShown) {
       break;
     }
-    if (turn == reader::GlyphPanel::Turn::kFailed || turn == reader::GlyphPanel::Turn::kIdle) {
+    if (turn == ui::GlyphPanel::Turn::kFailed || turn == ui::GlyphPanel::Turn::kIdle) {
       error = "the glyph panel could not show the page";
       return false;
     }
@@ -223,8 +223,8 @@ struct KnownGlyph {
 // Which glyph of the image each of `glyphs` is, in order; none for whatever
 // else is placed, and for a glyph whose picture is not in the image.
 std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
-                                                  std::span<const reader::GlyphPanel::Placed> glyphs) {
-  using Kind = reader::GlyphPanel::Placed::Kind;
+                                                  std::span<const ui::GlyphPanel::Placed> glyphs) {
+  using Kind = ui::GlyphPanel::Placed::Kind;
   // Which glyph of which face each picture of the image belongs to, keyed
   // by where the picture begins in the image, which is what a placed glyph
   // records of its glyph.
@@ -246,7 +246,7 @@ std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
   // character that each face draws each of them for. The search of a face ends
   // once each of its glyphs has one.
   std::map<std::size_t, std::set<std::uint32_t>> wanted;
-  for (const reader::GlyphPanel::Placed& placed : glyphs) {
+  for (const ui::GlyphPanel::Placed& placed : glyphs) {
     if (const auto found = byPicture.find(placed.picture); placed.kind == Kind::kGlyph && found != byPicture.end()) {
       wanted[found->second.face].insert(found->second.index);
     }
@@ -284,8 +284,8 @@ std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
 }
 
 // What GlyphNames() calls something placed that is not a glyph of the image.
-std::string NameOfOther(const reader::GlyphPanel::Placed& placed) {
-  using Kind = reader::GlyphPanel::Placed::Kind;
+std::string NameOfOther(const ui::GlyphPanel::Placed& placed) {
+  using Kind = ui::GlyphPanel::Placed::Kind;
   switch (placed.kind) {
     case Kind::kGlyph:
       break;
@@ -327,7 +327,7 @@ struct Part {
 
 // Adds `glyph`, placed as `placed`, to the piece of text that it continues,
 // the last of `parts`, or begins another with it.
-void AddGlyph(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed, const KnownGlyph& known) {
+void AddGlyph(std::vector<Part>& parts, const ui::GlyphPanel::Placed& placed, const KnownGlyph& known) {
   const std::int32_t pen = placed.x - known.glyph.left;
   const std::int32_t baseline = placed.y + known.glyph.top;
   const std::int32_t next = pen + ((known.glyph.advance + 2) / 4);
@@ -356,7 +356,7 @@ void AddGlyph(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed
 
 // Adds a piece of a rectangle, and joins it to the pieces before it that it
 // makes a larger rectangle with.
-void AddArea(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed) {
+void AddArea(std::vector<Part>& parts, const ui::GlyphPanel::Placed& placed) {
   parts.push_back({.left = placed.x,
                    .top = placed.y,
                    .right = placed.x + placed.width,
@@ -379,7 +379,7 @@ void AddArea(std::vector<Part>& parts, const reader::GlyphPanel::Placed& placed)
 
 }  // namespace
 
-std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs) {
   const std::vector<std::optional<KnownGlyph>> known = FindGlyphs(fonts, glyphs);
   std::vector<std::string> names;
   names.reserve(glyphs.size());
@@ -402,7 +402,7 @@ std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<cons
   return names;
 }
 
-std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs) {
   const std::vector<std::optional<KnownGlyph>> known = FindGlyphs(fonts, glyphs);
   std::vector<Part> parts;
   for (std::size_t i = 0; i < glyphs.size(); ++i) {

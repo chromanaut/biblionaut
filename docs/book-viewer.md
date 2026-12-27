@@ -33,7 +33,7 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 | Confirm | select | Opens the menu | Selects the marked item: opens a list, or chooses an option |
 | Back | back | Does nothing | Goes up one list; from the top list, closes the menu |
 
-[Book input](book-input.md) keeps presses and taps in order until the viewer or its menu takes them.
+[Screen input](screen-input.md) keeps presses and taps in order until the viewer or its menu takes them.
 The navigation buttons in the table act on press and do not repeat.
 The T5's two side buttons act as Right and Left.
 
@@ -96,12 +96,12 @@ For batch imports on the device, build the [import check](import-check.md) with 
 
 ## How the viewer handles touch
 
-`reader::PageTouchAction()` maps the tap location to a page turn.
-The top edge is the top tenth of the page (`reader::kSwipeEdge`).
-A touch that lands there waits until the finger has slid down a tenth of the page (`reader::kSwipeLength`), further down than across, and then opens the menu before the finger lifts; the finger's further moves and its lift do nothing more.
+`ui::PageTouchAction()` maps the tap location to a page turn.
+The top edge is the top tenth of the page (`ui::kSwipeEdge`).
+A touch that lands there waits until the finger has slid down a tenth of the page (`ui::kSwipeLength`), further down than across, and then opens the menu before the finger lifts; the finger's further moves and its lift do nothing more.
 If the finger lifts first, the touch acts by where it landed, as a touch anywhere else does, but only once the finger lifts.
 A touch anywhere else on the page still acts as the finger lands, so a page turn does not wait for the lift.
-`reader::SwipeChoices` holds the edge and the length, and the viewer uses these defaults on every device.
+`ui::SwipeChoices` holds the edge and the length, and the viewer uses these defaults on every device.
 
 A menu tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
 On a list with multiple pages, a tap waits for the finger to lift so a swipe can turn the page without selecting a row.
@@ -598,7 +598,7 @@ A press after the one that closes the menu waits for the page that the menu clos
 If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page that it abandoned or skipped for that request, and shows that page.
 It does the same with the page shown where the panel shows something else in its place: the note of an import on the way, whose chapter has nothing to show, or the menu.
 
-The viewer keeps the page as the text viewer keeps one, and shows it the same way (`reader/glyph_panel.h`).
+The viewer keeps the page as the text viewer keeps one, and shows it the same way (`ui/glyph_panel.h`).
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The text viewer](text-viewer.md) explains more).
 The faces of a page's glyphs stay held until the page is shown.
 The reader and the panel take their refresh settings from `hw::SystemRefreshPolicy()`.
@@ -912,7 +912,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
 ## Tests
 
 The unit tests pass the viewer images and bundles written for them, on a simulated panel.
-They are in `tests/unit/reader/`, a file for each area, and share the viewer, the books and the faces of `tests/support/viewer_fixture.h`:
+They are in `tests/unit/reader/`, a file for each area, and share the viewer and the books of `tests/support/viewer_fixture.h`, and the faces of `tests/support/desk_fixture.h`:
 
 - `book_viewer_test.cpp`: turning pages, notes, books and chapters, the size and the typeface, and a tour;
 - `book_viewer_page_lines_test.cpp` and `book_viewer_page_numbers_test.cpp` cover the lines above and below a page and counting a chapter's pages;

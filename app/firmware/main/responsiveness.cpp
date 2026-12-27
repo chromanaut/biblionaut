@@ -11,6 +11,7 @@
 #include <string>
 #include <system_error>
 
+#include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/start.h"
 #include "core/storage.h"
@@ -18,7 +19,6 @@
 #include "hw/platform.h"
 #include "hw/refresh_policy.h"
 #include "reader/card_paths.h"
-#include "reader/log_line.h"
 #include "reader/tour_cache.h"
 
 namespace bn::firmware {
@@ -206,7 +206,7 @@ bool Responsiveness::ApplyPressure(reader::App& app) noexcept {
       return false;
     }
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("response: workspace bytes=").Number(shell_->WorkspaceBytes()).Text(" held=").Number(kHeld);
   app.Stream().SendText(line.View());
   return true;
@@ -333,7 +333,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (interrupt ? !book.ImportingAhead() : !shell_->Idle()) {
         return false;
       }
-      reader::LogLine line;
+      core::LogLine line;
       line.Text("response: start ").Text(scenario_).Text(cold_ ? " cold " : " warm ").Number(delayUs_);
       app.Stream().SendText(line.View());
       before_ = book.Shown();
@@ -397,7 +397,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (!SendLoss(app)) {
         return fail();
       }
-      reader::LogLine line;
+      core::LogLine line;
       line.Text("response: done late_us=")
           .Number(input_.LateUs())
           .Text(" abandoned=")

@@ -10,7 +10,7 @@
 #include "core/clock.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
-#include "reader/glyph_panel.h"
+#include "ui/glyph_panel.h"
 
 // The panel that bn-pages --image draws on: a panel as large as a device's,
 // in the orientation for reading a book, that keeps what it receives and
@@ -38,7 +38,7 @@ struct PanelImage {
   std::vector<std::uint8_t> levels;
   // What is placed on the page, as the glyph panel lists it, and how much
   // had no room in its list.
-  std::vector<reader::GlyphPanel::Placed> glyphs;
+  std::vector<ui::GlyphPanel::Placed> glyphs;
   std::size_t glyphsLeftOut = 0;
 };
 
@@ -58,7 +58,7 @@ class ImageDesk {
 
   core::Clock& Clock();
   core::TraceStream& Stream();
-  reader::GlyphPanel& Glyphs();
+  ui::GlyphPanel& Glyphs();
 
   // Shows on the panel what the glyph panel lists. Returns false, with the
   // reason in `error`, if the glyph panel failed.
@@ -78,12 +78,12 @@ std::vector<std::uint8_t> PanelPng(const PanelImage& image);
 // character's number. A glyph that stands for no character of the Basic
 // Multilingual Plane in its face, such as a ligature, gets # and its number
 // among the face's glyphs instead. A glyph whose picture a separate source
-// supplied (reader/glyph_panel.h, GlyphSource) gets `stored`. A picture that the drawer made itself gets
+// supplied (ui/glyph_panel.h, GlyphSource) gets `stored`. A picture that the drawer made itself gets
 // `own`, a piece of a rectangle of ink gets `ink` and its level from 1 to 3,
 // and a piece of an inverted rectangle gets `inverted`. A picture that two of the image's glyphs share is named as the
 // first of them, and where a face draws several characters as one glyph,
 // the name is that of the lowest of them.
-std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
+std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs);
 
 // Describes what is placed on a screen in a line for each piece of text and
 // each rectangle, from the top of the page down, whatever order they were placed
@@ -100,6 +100,6 @@ std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<cons
 // pieces of at most 255 pixels a side, which this function joins again. An
 // inverted rectangle has `inverted` in place of its ink, and a picture from
 // another source than the image has what GlyphNames() calls it.
-std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
+std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs);
 
 }  // namespace bn::tools

@@ -8,40 +8,40 @@
 #include <vector>
 
 #include "core/light.h"
+#include "core/log_line.h"
 #include "core/trace_stream.h"
 #include "haptics_fakes.h"
 #include "light_fakes.h"
-#include "reader/actions.h"
-#include "reader/control_session.h"
 #include "reader/device_settings.h"
-#include "reader/log_line.h"
-#include "reader/menu.h"
-#include "reader/menu_session.h"
 #include "reader/reader_settings.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/actions.h"
+#include "ui/control_session.h"
+#include "ui/menu.h"
+#include "ui/menu_session.h"
 
 namespace {
 
 using bn::core::LightAt;
-using bn::reader::Action;
-using bn::reader::ControlSession;
 using bn::reader::DeviceMenu;
-using bn::reader::MenuAfter;
-using bn::reader::MenuItem;
-using bn::reader::MenuSession;
 using bn::reader::SleepScreen;
+using bn::ui::Action;
+using bn::ui::ControlSession;
+using bn::ui::MenuAfter;
+using bn::ui::MenuItem;
+using bn::ui::MenuSession;
 
 // A screen with a list of the device's settings and nothing else, which is not
 // the book viewer's menu.
-class SettingsScreen final : public bn::reader::MenuSource {
+class SettingsScreen final : public bn::ui::MenuSource {
  public:
   std::string MenuTitle(std::uint16_t list) const override {
     return list == DeviceMenu::kSettings ? "Settings" : settings.Title(list);
   }
   std::size_t MenuCount(std::uint16_t list) const override { return settings.Count(list); }
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override { return settings.ItemAt(list, index); }
-  bn::reader::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
+  bn::ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
     return settings.TextAt(list, index);
   }
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override { return settings.Choose(list, index); }
@@ -68,7 +68,7 @@ class SettingsScreen final : public bn::reader::MenuSource {
   std::vector<std::string> Rows(std::uint16_t list = DeviceMenu::kSettings) const {
     std::vector<std::string> rows;
     for (std::size_t index = 0; index < settings.Count(list); ++index) {
-      const bn::reader::MenuText text = settings.TextAt(list, index);
+      const bn::ui::MenuText text = settings.TextAt(list, index);
       std::string row = text.label;
       EXPECT_EQ(text.second.empty(), !settings.ItemAt(list, index).second) << row;
       for (const std::string& more : {text.second, text.value}) {
@@ -194,7 +194,7 @@ TEST(DeviceMenu, SetsTheLightFromAnyScreensPageOfControls) {
   EXPECT_EQ(screen.light.warmth, 25);
   EXPECT_EQ(screen.Kept().light, 55);
   EXPECT_EQ(screen.Kept().warmth, 25);
-  bn::reader::LogLine line;
+  bn::core::LogLine line;
   screen.settings.AddLight(line);
   EXPECT_EQ(line.View(), "Light, at 55, warmth 25");
   EXPECT_EQ(screen.Lines(),
@@ -219,7 +219,7 @@ TEST(DeviceMenu, ShowsAnAdjustmentAtOnceAndKeepsItOnceTheReaderHasLeftIt) {
   screen.Open();
   EXPECT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 1), MenuAfter::kStay);
   ASSERT_TRUE(screen.settings.LightOpen());
-  using Result = bn::reader::ControlPage::Result;
+  using Result = bn::ui::ControlPage::Result;
   screen.controls.Controls()[0].value = 70;
   screen.settings.SetLight({.result = Result::kChanged, .row = 0, .byFinger = true});
   EXPECT_EQ(screen.light.level, LightAt(70));

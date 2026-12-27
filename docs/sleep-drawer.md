@@ -53,6 +53,6 @@ It checks that:
 - the plain page is, glyph for glyph, the note that names the book and the chapter that are open, and neither where no book is open;
 - the band adds its line to the page and leaves the page's glyphs above it.
 
-`tests/unit/reader/menu_drawer_test.cpp` checks that the band leaves out the battery's charge and keeps the book's title.
+`tests/unit/ui/menu_drawer_test.cpp` checks that the band leaves out the battery's charge and keeps the book's title.
 
 The book viewer's tests check which screen the viewer shows, when, and with which refresh, and the pixels of the cover ([The book viewer](book-viewer.md#tests)).

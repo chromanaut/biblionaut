@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <string_view>
 
-#include "reader/actions.h"
-#include "reader/log_line.h"
+#include "core/log_line.h"
+#include "ui/actions.h"
 
 namespace bn::reader {
 
@@ -27,7 +27,7 @@ ControlsViewer::~ControlsViewer() = default;
 
 void ControlsViewer::UseButtonRow(bool has) noexcept {
   buttonRow_ = has;
-  page_ = ControlPage(sliders_, has ? ControlPage::Select::kNext : ControlPage::Select::kChange);
+  page_ = ui::ControlPage(sliders_, has ? ui::ControlPage::Select::kNext : ui::ControlPage::Select::kChange);
 }
 
 void ControlsViewer::Start() noexcept {
@@ -59,44 +59,45 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
     return;
   }
-  const auto gesture = finger_.Read(input, {.leftEdge = spots_.Has(PartSpots::Part::kBack)});
+  const auto gesture = finger_.Read(input, {.leftEdge = spots_.Has(ui::PartSpots::Part::kBack)});
   if (!gesture) {
     return;
   }
   const auto& event = gesture->event;
-  ControlPage::Result result = ControlPage::Result::kNothing;
+  ui::ControlPage::Result result = ui::ControlPage::Result::kNothing;
   const std::optional<std::size_t> held = page_.Held();
-  if (gesture->swipe == Swipe::kRight) {
-    result = ControlPage::Result::kLeft;
+  if (gesture->swipe == ui::Swipe::kRight) {
+    result = ui::ControlPage::Result::kLeft;
   } else if (core::IsFinger(event.kind)) {
     if (!touched_) {
       touched_ = true;
       changed_ = true;  // The title bar gains Back.
     }
-    const auto [x, y] = PixelUnder(event.across, event.down, desk_.panel.PageWidth(), desk_.panel.PageHeight());
+    const auto [x, y] = ui::PixelUnder(event.across, event.down, desk_.panel.PageWidth(), desk_.panel.PageHeight());
     result = page_.Finger(event, x, y, spots_);
     if (input.kind == core::InputEventKind::kTouchLift && event.kind == core::InputEventKind::kTouch && page_.Held()) {
       static_cast<void>(page_.Finger(input, x, y, spots_));
     }
     if (event.kind == core::InputEventKind::kTouchLift && held) {
       LogSet(*held, "a finger");
-    } else if (event.kind == core::InputEventKind::kTouch && result == ControlPage::Result::kChanged && !page_.Held()) {
+    } else if (event.kind == core::InputEventKind::kTouch && result == ui::ControlPage::Result::kChanged &&
+               !page_.Held()) {
       LogSet(page_.Mark(), "a finger");
     }
   } else {
-    result = page_.Act(ActionOf(event));
-    if (result == ControlPage::Result::kChanged) {
+    result = page_.Act(ui::ActionOf(event));
+    if (result == ui::ControlPage::Result::kChanged) {
       LogSet(page_.Mark(), "a button");
     }
   }
   switch (result) {
-    case ControlPage::Result::kNothing:
+    case ui::ControlPage::Result::kNothing:
       break;
-    case ControlPage::Result::kChanged:
-    case ControlPage::Result::kMarked:
+    case ui::ControlPage::Result::kChanged:
+    case ui::ControlPage::Result::kMarked:
       changed_ = true;
       break;
-    case ControlPage::Result::kLeft:
+    case ui::ControlPage::Result::kLeft:
       // There is nothing to go back to: the page stays.
       stream_.SendText("controls: back, to nothing");
       break;
@@ -109,7 +110,7 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
 }
 
 void ControlsViewer::LogSet(std::size_t index, const char* by) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("controls: ").Text(kLabels[index]).Text(" set to ").Number(sliders_[index].value).Text(" by ").Text(by);
   stream_.SendText(line.View());
 }
@@ -156,15 +157,15 @@ void ControlsViewer::Tick() noexcept {
         return;
       }
       switch (desk_.panel.Tick(now + kSliceUs, dirty_ || sleepAsked_)) {
-        case GlyphPanel::Turn::kShown:
+        case ui::GlyphPanel::Turn::kShown:
           Finished();
           return;
-        case GlyphPanel::Turn::kFailed:
+        case ui::GlyphPanel::Turn::kFailed:
           Fail();
           return;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
+        case ui::GlyphPanel::Turn::kIdle:
+        case ui::GlyphPanel::Turn::kWorking:
+        case ui::GlyphPanel::Turn::kWaiting:
           return;
       }
       return;
@@ -180,16 +181,16 @@ void ControlsViewer::Sleep() noexcept {
 void ControlsViewer::DrawPage() noexcept {
   dirty_ = false;
   std::array<std::array<char, 8>, 2> texts{};
-  std::array<MenuDrawer::Row, 2> rows{};
+  std::array<ui::MenuDrawer::Row, 2> rows{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
     std::snprintf(texts[index].data(), texts[index].size(), "%u", unsigned{sliders_[index].value});
     rows[index] = {.label = kLabels[index], .value = texts[index].data(), .control = sliders_[index]};
     drawn_[index] = sliders_[index].value;
   }
   spots_ = desk_.drawer.DrawRows(kTitle, rows, page_.Mark(), desk_.panel, kMargin,
-                                 {.touch = touched_, .hints = buttonRow_}, MenuDrawer::kControlHints);
+                                 {.touch = touched_, .hints = buttonRow_}, ui::MenuDrawer::kControlHints);
   // The first page is shown anew; each after it follows from the one before.
-  desk_.panel.Show(firstShown_ ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
+  desk_.panel.Show(firstShown_ ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew);
   firstShown_ = true;
   phase_ = Phase::kShowing;
 }
@@ -197,7 +198,7 @@ void ControlsViewer::DrawPage() noexcept {
 void ControlsViewer::Finished() noexcept {
   ++shown_;
   phase_ = Phase::kIdle;
-  LogLine line;
+  core::LogLine line;
   line.Text("controls: page shown, ");
   for (std::size_t index = 0; index < sliders_.size(); ++index) {
     line.Text(index == 0 ? "" : ", ").Text(kLabels[index]).Text(" ").Number(drawn_[index]);
@@ -206,7 +207,7 @@ void ControlsViewer::Finished() noexcept {
   stream_.SendText(line.View());
   if (shown_ == 1) {
     // Where the rows are, for whoever aims a finger at them.
-    LogLine rows;
+    core::LogLine rows;
     rows.Text("controls: on a page ").Number(desk_.panel.PageWidth()).Text(" by ").Number(desk_.panel.PageHeight());
     rows.Text(" px, the sliders' rows run down from");
     for (std::size_t index = 0; index < spots_.count; ++index) {

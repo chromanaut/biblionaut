@@ -10,12 +10,12 @@
 #include "added.h"
 #include "checks/setup.h"
 #include "core/checksum.h"
+#include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "epub/memory_budget.h"
 #include "reader/app.h"
 #include "reader/card_paths.h"
-#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
 namespace bn::checks {
@@ -81,7 +81,7 @@ void AddCost(ImportCheck::Cost& total, const ImportCheck::Cost& one) noexcept {
 
 // What the card did in a part of the work: "reading 12 ms in 3 reads of 9
 // KB, writing 40 ms in 5 writes of 20 KB, 8 ms in 2 syncs".
-void AddCard(reader::LogLine& line, const ImportCheck::Cost& cost) noexcept {
+void AddCard(core::LogLine& line, const ImportCheck::Cost& cost) noexcept {
   line.Text("reading ")
       .Number(cost.readUs / 1000)
       .Text(" ms in ")
@@ -100,7 +100,7 @@ void AddCard(reader::LogLine& line, const ImportCheck::Cost& cost) noexcept {
 
 // A chapter's state, as `bn-bundle figures` prints it: "whole",
 // "cut short (not XML)", "refused (no file)", "no document".
-void AddState(reader::LogLine& line, const BundleChapter& record) noexcept {
+void AddState(core::LogLine& line, const BundleChapter& record) noexcept {
   line.Text(epub::ChapterStateName(record.state));
   if (record.state == ChapterState::kCutShort || record.state == ChapterState::kRefused) {
     line.Text(" (").Text(epub::ImportReasonName(static_cast<epub::ImportReason>(record.reason))).Text(")");
@@ -109,7 +109,7 @@ void AddState(reader::LogLine& line, const BundleChapter& record) noexcept {
 
 // How many chapters are in each state, as `bn-bundle figures` prints it:
 // "15 whole, 0 cut short, 0 refused, 0 no document".
-void AddStates(reader::LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
+void AddStates(core::LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
   const char* between = "";
   for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
     line.Text(between).Number(states[state]).Text(" ").Text(epub::ChapterStateName(static_cast<ChapterState>(state)));
@@ -327,7 +327,7 @@ void ImportCheck::MoveTo(Step step) noexcept {
 // ---- The folder the bundles go in, and the books ----
 
 void ImportCheck::MakeFolder() noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("import check: builds a bundle in ")
       .Text(Folder())
       .Text(" of every EPUB under ")
@@ -372,7 +372,7 @@ void ImportCheck::NextBook() noexcept {
       Finish();
       return;
     case BookWalk::Found::kFailed: {
-      reader::LogLine line;
+      core::LogLine line;
       line.Text("import check: FAILED. ");
       walk_.AddFailure(line);
       line.Text(".");
@@ -392,7 +392,7 @@ void ImportCheck::NextBook() noexcept {
   passes_ = 0;
   committedChecksum_ = 0;
   bookBeganTrace_ = BN_TRACE_NOW();
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("book ").Number(books_).Text(": ").Number(walk_.Size()).Text(" bytes, ").Text(Path());
   (void)stream_.SendText(line.View());
   yield_ = true;
@@ -477,7 +477,7 @@ void ImportCheck::MakeBundle() noexcept {
 }
 
 void ImportCheck::SayMade() noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("book ").Number(books_).Text(": ");
   switch (count_) {
     case 0:
@@ -636,7 +636,7 @@ void ImportCheck::SayChapter() noexcept {
     book_.longestChapterUs = chapterCost_.us;
     book_.longestChapter = chapter_;
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("book ").Number(books_).Text(": chapter ").Number(chapter_).Text(": ");
   const BundleChapter& record = importer_.Record();
   AddState(line, record);
@@ -844,7 +844,7 @@ void ImportCheck::LookInFonts() noexcept {
   MoveTo(Step::kSayBook);
 }
 
-bool ImportCheck::BookLine(std::size_t index, reader::LogLine& line) const noexcept {
+bool ImportCheck::BookLine(std::size_t index, core::LogLine& line) const noexcept {
   line.Text("book ").Number(books_).Text(": ");
   switch (index) {
     case 0:
@@ -931,7 +931,7 @@ bool ImportCheck::BookLine(std::size_t index, reader::LogLine& line) const noexc
 }
 
 void ImportCheck::SayBook() noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   if (BookLine(count_, line)) {
     (void)stream_.SendText(line.View());
     ++count_;
@@ -981,7 +981,7 @@ void ImportCheck::EndBook() noexcept {
 void ImportCheck::CloseBook() noexcept { importer_.Close(); }
 
 void ImportCheck::FailBook(std::string_view why, std::string_view status) noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("book ").Number(books_).Text(": FAILED. ");
   if (step_ == Step::kNextChapter || step_ == Step::kImport || step_ == Step::kCommit) {
     line.Text("Chapter ").Number(chapter_).Text(": ");
@@ -1006,7 +1006,7 @@ void ImportCheck::FailImporting() noexcept {
 }
 
 void ImportCheck::Fail(std::string_view why, std::string_view status) noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("import check: FAILED. ").Text(why).Text(": ").Text(status).Text(".");
   (void)stream_.SendText(line.View());
   ++failedBooks_;
@@ -1019,7 +1019,7 @@ void ImportCheck::Finish() noexcept {
   // With no book at all, the check failed the run before it got here.
   const bool passed = failedBooks_ == 0;
   const std::uint64_t imported = std::uint64_t{totals_.states[kWhole]} + totals_.states[kCutShort];
-  reader::LogLine line;
+  core::LogLine line;
   if (books_ != 0) {
     line.Text("import check: ")
         .Count(books_, " book, ", " books, ")
@@ -1080,8 +1080,8 @@ void ImportCheck::Finish() noexcept {
   (void)stream_.SendText(line.View());
 
   importCheck.Set(passed ? 1 : 0);
-  importChapterUs.Set(reader::Clamped(Each(totals_.import.us, imported)));
-  importLongestStepUs.Set(reader::Clamped(totals_.longestStepUs));
+  importChapterUs.Set(core::Clamped(Each(totals_.import.us, imported)));
+  importLongestStepUs.Set(core::Clamped(totals_.longestStepUs));
   BN_TRACE_TOP_SPAN_SINCE(reader::kSpanImportCheck, beganTrace_, passed ? 1 : 0);
   state_ = passed ? State::kPassed : State::kFailed;
   step_ = Step::kNone;

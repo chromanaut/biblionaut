@@ -672,7 +672,7 @@ void PrintGlyphs(const Options& options, const bn::draw::FontImage& fonts, const
   }
   const std::vector<std::string> names = bn::tools::GlyphNames(fonts, image.glyphs);
   for (std::size_t i = 0; i < image.glyphs.size(); ++i) {
-    const bn::reader::GlyphPanel::Placed& glyph = image.glyphs[i];
+    const bn::ui::GlyphPanel::Placed& glyph = image.glyphs[i];
     std::printf("glyph %d %d %u %u %s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
                 static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), names[i].c_str());
   }
@@ -1423,11 +1423,11 @@ int CountGlyphs(const Out& out) {
       std::size_t own = 0;
       std::set<std::uint32_t> onPage;
       std::string fresh;
-      for (const bn::reader::GlyphPanel::Placed& glyph : drawn.image.glyphs) {
-        if (glyph.kind == bn::reader::GlyphPanel::Placed::Kind::kOwn) {
+      for (const bn::ui::GlyphPanel::Placed& glyph : drawn.image.glyphs) {
+        if (glyph.kind == bn::ui::GlyphPanel::Placed::Kind::kOwn) {
           ++own;
         }
-        if (glyph.kind != bn::reader::GlyphPanel::Placed::Kind::kGlyph) {
+        if (glyph.kind != bn::ui::GlyphPanel::Placed::Kind::kGlyph) {
           continue;
         }
         ++placed;

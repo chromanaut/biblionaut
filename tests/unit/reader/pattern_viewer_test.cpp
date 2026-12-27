@@ -14,8 +14,8 @@
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
 #include "hw/trace_ids.h"
-#include "reader/trace_ids.h"
 #include "trace_fakes.h"
+#include "ui/trace_ids.h"
 
 namespace {
 
@@ -663,7 +663,7 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheStartOfItsRefresh) {
 
   std::size_t count = trace.tracer.Drain(records);
   ASSERT_EQ(count, 1u);
-  EXPECT_EQ(records[0].id, bn::reader::kSpanPressToRefresh);
+  EXPECT_EQ(records[0].id, bn::ui::kSpanPressToRefresh);
   EXPECT_EQ(records[0].startUs, 1'000'000u);
   EXPECT_EQ(records[0].durationUs, 6'000u);
   EXPECT_EQ(records[0].arg, std::uint32_t{std::to_underlying(Button::kDown)});
@@ -679,7 +679,7 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheStartOfItsRefresh) {
   ASSERT_EQ(count, 2u);
   EXPECT_EQ(records[0].id, bn::hw::kSpanPicturePass);
   EXPECT_EQ(records[0].arg, 0u);
-  EXPECT_EQ(records[1].id, bn::reader::kSpanPressToRefresh);
+  EXPECT_EQ(records[1].id, bn::ui::kSpanPressToRefresh);
   EXPECT_EQ(records[1].startUs, 1'500'000u);
   EXPECT_EQ(records[1].arg, std::uint32_t{std::to_underlying(Button::kRight)});
 }

@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace.h"
 #include "draw/font.h"
@@ -23,7 +24,6 @@
 #include "layout/reading_choices.h"
 #include "reader/book_notes.h"
 #include "reader/contents_places.h"
-#include "reader/log_line.h"
 #include "reader/page_count.h"
 #include "reader/reader_settings.h"
 #include "reader/trace_ids.h"
@@ -50,7 +50,7 @@ epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
 
 }  // namespace
 
-BookViewer::BookViewer(Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock,
+BookViewer::BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock,
                        core::Storage& storage, core::TraceStream& stream, std::string_view defaultLanguage,
                        std::uint16_t margin, const epub::MemoryBudget& budget)
     : desk_(desk),
@@ -284,7 +284,7 @@ void BookViewer::BookOpened() noexcept {
   static_cast<void>(Choose());
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   finder_.Forget();
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ")
       .Text(shelf_.Name())
       .Text(": ")
@@ -349,7 +349,7 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   }
 }
 
-void BookViewer::AddWaiting(const BookPress& waiting) noexcept {
+void BookViewer::AddWaiting(const ui::ScreenPress& waiting) noexcept {
   if (recovery_.Down()) {
     // Whatever the press was for, the person reading cannot see it done: it
     // starts the panel again (StartPanelAgain()). So does a touch on the top
@@ -360,7 +360,7 @@ void BookViewer::AddWaiting(const BookPress& waiting) noexcept {
   // The viewer imports nothing ahead until no press has come for a while.
   restSinceUs_ = clock_.NowUs();
   if (!input_.Push(waiting)) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the viewer drops a press: ").Number(kMostWaiting).Text(" presses already wait");
     stream_.SendText(line.View());
     return;
@@ -368,21 +368,21 @@ void BookViewer::AddWaiting(const BookPress& waiting) noexcept {
   TakeWaiting();
 }
 
-BookViewer::Asked BookViewer::AskedOf(Action action) noexcept {
+BookViewer::Asked BookViewer::AskedOf(ui::Action action) noexcept {
   switch (action) {
-    case Action::kNext:
+    case ui::Action::kNext:
       return Asked::kNextPage;
-    case Action::kPrevious:
+    case ui::Action::kPrevious:
       return Asked::kPreviousPage;
-    case Action::kNextChapter:
+    case ui::Action::kNextChapter:
       return Asked::kNextChapter;
-    case Action::kPreviousChapter:
+    case ui::Action::kPreviousChapter:
       return Asked::kPreviousChapter;
-    case Action::kSelect:
-    case Action::kMenu:
+    case ui::Action::kSelect:
+    case ui::Action::kMenu:
       return Asked::kMenu;
-    case Action::kNone:
-    case Action::kBack:
+    case ui::Action::kNone:
+    case ui::Action::kBack:
       // Back on a page has nowhere to go back to yet.
       break;
   }
@@ -396,7 +396,7 @@ std::string_view BookViewer::IdOf(Asked asked) const noexcept {
 void BookViewer::TakeWaiting() noexcept {
   // The menu handles its own presses (TakeMenuPresses()).
   while (asked_ == Asked::kNothing && !input_.Empty() && !menu_.IsOpen()) {
-    const BookPress oldest = input_.PopForPage(stream_);
+    const ui::ScreenPress oldest = input_.PopForPage(stream_, "book");
     asked_ = AskedOf(oldest.action);
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
@@ -1029,13 +1029,13 @@ void BookViewer::Tick() noexcept {
         display_.HurryForTurn();
       }
       switch (tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()))) {
-        case GlyphPanel::Turn::kShown:
+        case ui::GlyphPanel::Turn::kShown:
           Finished();
           return;
-        case GlyphPanel::Turn::kFailed:
+        case ui::GlyphPanel::Turn::kFailed:
           PanelFailed();
           return;
-        case GlyphPanel::Turn::kWaiting:
+        case ui::GlyphPanel::Turn::kWaiting:
           // The panel is busy and has nothing to write now: meanwhile, the
           // finder lays out the page after ahead.
           if (AheadWanted()) {
@@ -1043,8 +1043,8 @@ void BookViewer::Tick() noexcept {
             finder_.AheadStep(chapter_, page_.next, std::min(until, clock_.NowUs() + kAheadSliceUs));
           }
           return;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kWorking:
+        case ui::GlyphPanel::Turn::kIdle:
+        case ui::GlyphPanel::Turn::kWorking:
           return;
       }
       return;
@@ -1054,19 +1054,19 @@ void BookViewer::Tick() noexcept {
       menu_.SyncLight();
       if (!menuShown_) {
         switch (tickPanel(!input_.Empty() || sleep_.Requested() || menu_.Dirty())) {
-          case GlyphPanel::Turn::kShown:
+          case ui::GlyphPanel::Turn::kShown:
             menuShown_ = true;
             menu_.PanelShowed();
             return;
-          case GlyphPanel::Turn::kFailed:
+          case ui::GlyphPanel::Turn::kFailed:
             PanelFailed();
             return;
-          case GlyphPanel::Turn::kWaiting:
+          case ui::GlyphPanel::Turn::kWaiting:
             // The panel is busy and has nothing to write now.
             ContentsStep(until);
             return;
-          case GlyphPanel::Turn::kIdle:
-          case GlyphPanel::Turn::kWorking:
+          case ui::GlyphPanel::Turn::kIdle:
+          case ui::GlyphPanel::Turn::kWorking:
             return;
         }
         return;
@@ -1114,16 +1114,16 @@ void BookViewer::Tick() noexcept {
       // panel between the import's steps.
       if (importNoteOn_) {
         switch (tickPanel(true)) {
-          case GlyphPanel::Turn::kShown:
+          case ui::GlyphPanel::Turn::kShown:
             importNoteOn_ = false;
             break;
-          case GlyphPanel::Turn::kFailed:
+          case ui::GlyphPanel::Turn::kFailed:
             PanelFailed();
             return;
-          case GlyphPanel::Turn::kWorking:
+          case ui::GlyphPanel::Turn::kWorking:
             return;
-          case GlyphPanel::Turn::kIdle:
-          case GlyphPanel::Turn::kWaiting:
+          case ui::GlyphPanel::Turn::kIdle:
+          case ui::GlyphPanel::Turn::kWaiting:
             break;
         }
       } else {
@@ -1327,7 +1327,7 @@ void BookViewer::Stay() noexcept {
     NotOpenedNote(NotOpened::kNothingToShow, "no chapter of it has anything to show");
     return;
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: nothing ")
       .Text(finder_.Wanted().direction < 0 ? "before" : "after")
       .Text(" chapter ")
@@ -1361,7 +1361,7 @@ void BookViewer::Stay() noexcept {
 }
 
 void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
   notOpenedWhy_ = why;
@@ -1381,7 +1381,7 @@ void BookViewer::LookForCard() noexcept {
   preparation_.ResetCount();
   const core::StorageStatus found = storage_.Start();
   if (found != core::StorageStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: found no memory card (").Text(core::StorageStatusName(found)).Text(")");
     stream_.SendText(line.View());
   }
@@ -1428,7 +1428,7 @@ void BookViewer::BeginImport() noexcept {
   if (ImportingAhead()) {
     // The viewer has one importer.
     if (background_.InChapter()) {
-      LogLine line;
+      core::LogLine line;
       line.Text("book: chapter ")
           .Number(chapter + 1)
           .Text(" has not been imported either: the viewer abandons the import ahead of chapter ")
@@ -1446,7 +1446,7 @@ void BookViewer::BeginImport() noexcept {
   foreground_.BeginChapter(chapter, clock_.NowUs());
   importNoteOn_ = false;
   phase_ = Phase::kImporting;
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(" has not been imported: the viewer imports it");
   stream_.SendText(line.View());
   if (!ImportBuffers().AllocateBeside(clock_, foreground_.Making())) {
@@ -1459,7 +1459,7 @@ void BookViewer::BeginMaking() noexcept {
   foreground_.BeginBundle(kMadeBy, clock_.NowUs());
   importNoteOn_ = false;
   phase_ = Phase::kImporting;
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": ");
   switch (shelf_.ToBeMade()) {
     case BookShelf::Remake::kNoBundle:
@@ -1632,7 +1632,7 @@ void BookViewer::GiveUpImport() noexcept { HandleImport(foreground_.Cancel()); }
 
 void BookViewer::ShowImportNote(bool atOnce) noexcept {
   NoteWords words;
-  LogLine line;
+  core::LogLine line;
   if (foreground_.Making()) {
     words = PreparingBook(importer_.Title());
     line.Text("book: ")
@@ -1653,7 +1653,7 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
   // When the viewer shows the note at once, before an import that may end
   // soon, it uses a fast refresh where the panel can, as for a page turn.
   // The viewer shows the page after the import anew in any case.
-  panel_.Show(atOnce ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
+  panel_.Show(atOnce ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew);
   fastSelectionPending_ = false;
   importNoteOn_ = true;
   foreground_.NoteDrawn();
@@ -1711,7 +1711,7 @@ void BookViewer::AcceptBodyClass() noexcept {
   choices_.body = body;
   preparation_.LeaveCount();
   route_.ForgetHistory();
-  LogLine line;
+  core::LogLine line;
   line.Text("book: its body ")
       .Text(layout::BodyClassName(choices_.body))
       .Text(": the viewer lays its text out by that");
@@ -1874,7 +1874,7 @@ void BookViewer::ContinueAheadAtPress() noexcept {
 }
 
 void BookViewer::GoOnAtPress() noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(importer_.Chapter() + 1).Text(": the viewer goes on with its import ahead");
   stream_.SendText(line.View());
   background_.HandOver();
@@ -1943,7 +1943,7 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
       // The finder lays out nothing ahead, and the next press searches for
       // its page as usual.
       background_.CancelSearch();
-      LogLine line;
+      core::LogLine line;
       line.Text("book: chapter ")
           .Number(chapter_ + 1)
           .Text(": the finder could not open it again after the import ahead");
@@ -2074,7 +2074,7 @@ void BookViewer::ShowDrawn() noexcept {
   const bool turned =
       displayed_.SameChapter(shelf_.Book(), chapter_) || (fastSelectionPending_ && hasPage_ && note_ == Note::kNone);
   fastSelectionPending_ = false;
-  panel_.Show(turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
+  panel_.Show(turned ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
 
@@ -2154,7 +2154,7 @@ void BookViewer::EndTour(core::StorageStatus status) noexcept {
     stream_.SendText("book: the tour is done.");
     return;
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: the tour stopped: cannot list the books (").Text(core::StorageStatusName(status)).Text(")");
   stream_.SendText(line.View());
 }
@@ -2182,7 +2182,7 @@ void BookViewer::ContentsStep(std::uint64_t until) noexcept {
   while (contents_.Step() && clock_.NowUs() < until) {
   }
   if (!contents_.Reading() && contents_.Status() != epub::BundleStatus::kOk) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the menu has ")
         .Number(contents_.Count())
         .Text(" of the ")
@@ -2201,7 +2201,7 @@ void BookViewer::ShowMenu() noexcept {
   // The panel keeps none of the page, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  ScreenText::PageSetter page;
+  ui::ScreenText::PageSetter page;
   if (menu_.TextOpen()) {
     // For the page's sample, which is laid out as a book's page is.
     const std::span<layout::Hyphenator> tables(hyphenators_.get(), hyphenatorCount_);
@@ -2211,7 +2211,7 @@ void BookViewer::ShowMenu() noexcept {
                               .For(0)};
   }
   menu_.Draw(menuDrawer_, panel_, MenuMargin(), page);
-  panel_.Show(GlyphPanel::Change::kTurn, press_);
+  panel_.Show(ui::GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
   displayed_.Cover();
@@ -2223,7 +2223,7 @@ void BookViewer::TakeMenuPresses() noexcept {
   // The viewer shows the menu once after all the presses, timed from the last
   // press that changed it.
   bool changed = false;
-  GlyphPanel::Press last;
+  ui::GlyphPanel::Press last;
   shelf_.MendFile();  // Choosing an entry of the contents reads it.
   while (!input_.Empty()) {
     // A touch lands on the menu that the panel shows, so it waits while
@@ -2231,7 +2231,7 @@ void BookViewer::TakeMenuPresses() noexcept {
     if (changed && input_.TouchNext()) {
       break;
     }
-    const BookPress oldest = input_.Pop();
+    const ui::ScreenPress oldest = input_.Pop();
     switch (menu_.Take(oldest)) {
       case BookMenu::Took::kNothing:
         break;
@@ -2325,7 +2325,7 @@ void BookViewer::MenuChooseJustification(layout::Justification justification) no
     finder_.Forget();
     route_.ForgetHistory();
     menuChanged_ = true;
-    LogLine line;
+    core::LogLine line;
     line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
     stream_.SendText(line.View());
   }
@@ -2384,7 +2384,7 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
   if (event.kind == core::InputEventKind::kTouch) {
     menu_.NoteTouch();
   }
-  const GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
+  const ui::GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
   if (chosen) {
     settings_.Chosen();
     asked_ = Asked::kNothing;
@@ -2402,7 +2402,7 @@ std::string BookViewer::MenuEntryLabel(std::size_t index) noexcept {
   if (!entry) {
     return {};
   }
-  std::array<char, MenuDrawer::kLinePartRoom> room{};
+  std::array<char, ui::MenuDrawer::kLinePartRoom> room{};
   return std::string(contents_.ReadLabel(*entry, room).value_or(std::string_view()));
 }
 
@@ -2411,7 +2411,7 @@ std::size_t BookViewer::MenuEntryDepth(std::size_t index) noexcept {
 }
 
 bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: entry ").Number(index + 1).Text(" of the contents: ");
   std::expected<epub::ContentsEntry, epub::BundleStatus> entry = contents_.Read(index);
   if (entry && entry->document >= shelf_.Chapters()) {
@@ -2468,7 +2468,7 @@ bool BookViewer::ChooseSetting() noexcept {
   finder_.Forget();
   route_.ForgetHistory();
   menuChanged_ = true;
-  LogLine line;
+  core::LogLine line;
   line.Text("book: laid out in the ")
       .Text(FaceKindName(choices_.kind))
       .Text(" at ")

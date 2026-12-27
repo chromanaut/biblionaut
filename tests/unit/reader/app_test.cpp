@@ -30,13 +30,14 @@
 #include "reader/controls_viewer.h"
 #include "reader/device_check.h"
 #include "reader/drawing_viewer.h"
-#include "reader/screen.h"
 #include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
 #include "reader/viewers.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/screen.h"
+#include "ui/trace_ids.h"
 
 namespace {
 
@@ -99,7 +100,7 @@ class CountingCheck final : public bn::reader::DeviceCheck {
   bool withoutStorage_;
 };
 
-class CountingScreen final : public bn::reader::Screen {
+class CountingScreen final : public bn::ui::Screen {
  public:
   explicit CountingScreen(Calls& calls, bool lightSleep = false) noexcept : calls_(calls), lightSleep_(lightSleep) {}
   CountingScreen(const CountingScreen&) = delete;
@@ -479,7 +480,7 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   int presses = 0;
   int passes = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
-    presses += id == std::to_underlying(bn::reader::kSpanPressToRefresh) ? 1 : 0;
+    presses += id == std::to_underlying(bn::ui::kSpanPressToRefresh) ? 1 : 0;
     passes += id == std::to_underlying(bn::hw::kSpanPicturePass) ? 1 : 0;
   }
   EXPECT_EQ(presses, 1);

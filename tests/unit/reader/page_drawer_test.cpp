@@ -28,11 +28,11 @@
 #include "layout/line_breaker.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_pictures.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/glyph_panel.h"
 
 namespace {
 
@@ -117,7 +117,7 @@ struct Fixture {
   SteppingClock clock;
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
-  bn::reader::GlyphPanel panel{planes, clock, fonts};
+  bn::ui::GlyphPanel panel{planes, clock, fonts};
   bn::reader::PagePictures pictures{storage, clock, "/.picture-cache", 4, 400};
   std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
 

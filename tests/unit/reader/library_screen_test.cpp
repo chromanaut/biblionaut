@@ -28,17 +28,17 @@
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
-#include "reader/desk.h"
-#include "reader/glyph_panel.h"
 #include "reader/library_index.h"
 #include "reader/listed_book.h"
-#include "reader/menu.h"
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
-#include "reader/part_spots.h"
 #include "reader/reading_order.h"
-#include "reader/row_picture.h"
 #include "test_books.h"
+#include "ui/desk.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu.h"
+#include "ui/part_spots.h"
+#include "ui/row_picture.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -49,8 +49,8 @@ using bn::reader::BookProgress;
 using bn::reader::BookShelf;
 using bn::reader::LibraryScreen;
 using bn::reader::ListedBook;
-using bn::reader::RowPicture;
-using bn::reader::RowPictureSize;
+using bn::ui::RowPicture;
+using bn::ui::RowPictureSize;
 
 // A panel in place of the fixture's own, which has room for a few rows.
 struct SizedDevice : bn::test::viewer::Fixture {
@@ -119,7 +119,7 @@ struct Library {
   // The labels of the rows on the page shown.
   std::vector<std::string> Rows() const {
     std::vector<std::string> rows;
-    const bn::reader::Menu::Page page = screen.List().ShownPage();
+    const bn::ui::Menu::Page page = screen.List().ShownPage();
     for (std::size_t index = page.first; index < page.first + page.count; ++index) {
       rows.push_back(screen.List().Source().MenuTextAt(0, index).label);
     }
@@ -128,7 +128,7 @@ struct Library {
 
   SizedDevice device;
   bn::core::MemoryByteMap map{device.image};
-  bn::reader::Desk desk{device.planes, device.clock, map};
+  bn::ui::Desk desk{device.planes, device.clock, map};
   BookShelf shelf{device.storage, device.clock, device.stream};
   LibraryScreen screen{desk, shelf, device.storage, device.clock, device.stream};
   std::vector<std::string> books{"Emma.epub", "Persuasion.EPUB"};
@@ -147,8 +147,8 @@ std::vector<std::string> Labels(const std::vector<std::string>& names, std::size
 // title and, where a row is marked, the top and the bottom of its outline.
 std::size_t WideLines(const Library& library) {
   std::size_t wide = 0;
-  for (const bn::reader::GlyphPanel::Placed& placed : library.desk.panel.Glyphs()) {
-    if (placed.kind == bn::reader::GlyphPanel::Placed::Kind::kInk && placed.ink == 3 && placed.x == 0 &&
+  for (const bn::ui::GlyphPanel::Placed& placed : library.desk.panel.Glyphs()) {
+    if (placed.kind == bn::ui::GlyphPanel::Placed::Kind::kInk && placed.ink == 3 && placed.x == 0 &&
         placed.width == library.desk.panel.PageWidth()) {
       ++wide;
     }
@@ -241,9 +241,9 @@ TEST(LibraryScreen, GivesOnlyTheOpenBooksRowRoomForItsPartAndABarWhateverIsKnown
 // a row without one.
 std::vector<std::string> Headings(const Library& library, std::size_t count) {
   std::vector<std::string> headings;
-  const bn::reader::MenuSource& list = library.screen.List().Source();
+  const bn::ui::MenuSource& list = library.screen.List().Source();
   for (std::size_t index = 0; index < count; ++index) {
-    const bn::reader::MenuHeading heading = list.MenuHeadingAt(0, index);
+    const bn::ui::MenuHeading heading = list.MenuHeadingAt(0, index);
     headings.push_back(list.MenuItemAt(0, index).heading ? heading.text + ": " + heading.detail : "");
   }
   return headings;
@@ -321,7 +321,7 @@ TEST(LibraryScreen, ListsTheBooksReadLastBeforeTheOthersOnEveryPage) {
   ASSERT_GT(pages, 4U);
   for (const Button button : {Button::kRight, Button::kLeft}) {
     for (std::size_t turn = 0; turn < pages; ++turn) {
-      const bn::reader::Menu::Page page = library.screen.List().ShownPage();
+      const bn::ui::Menu::Page page = library.screen.List().ShownPage();
       EXPECT_EQ(library.Rows(), Labels(order, page.first, page.count)) << "page " << page.number;
       for (std::size_t at = page.first; at < page.first + page.count; ++at) {
         EXPECT_EQ(library.screen.List().Source().MenuTextAt(0, at).value, at < 40 ? "10%" : "New") << at;
@@ -523,7 +523,7 @@ TEST(LibraryScreen, ReadsTheTitlesOfTheOtherBooksItListedForTheNextPage) {
   library.screen.Enter(false, 8, false, true);
   library.Settle();
   const std::size_t rows = library.screen.List().ShownPage().count;
-  ASSERT_LE(2 * rows, bn::reader::PartSpots::kMostRows);
+  ASSERT_LE(2 * rows, bn::ui::PartSpots::kMostRows);
   EXPECT_EQ(library.Rows(), library.Titles(0, rows));
   EXPECT_TRUE(library.device.Said("library: read 24 titles in"));
   library.device.storage.reads.clear();
@@ -652,7 +652,7 @@ struct CoverLibrary : TitledLibrary {
   }
   template <typename Kind>
   std::size_t CountShown(const Kind& kind) const {
-    const bn::reader::Menu::Page page = screen.List().ShownPage();
+    const bn::ui::Menu::Page page = screen.List().ShownPage();
     std::size_t count = 0;
     for (std::size_t row = page.first; row < page.first + page.count; ++row) {
       const std::optional<RowPicture> picture = Shown(row);
@@ -710,7 +710,7 @@ TEST(LibraryScreen, ShowsTheCoversOfBooksNeverOpenedOnEachPage) {
         library.Press(Button::kRight);
       }
       library.UntilRefreshes(before + 1);
-      const bn::reader::Menu::Page shown = library.screen.List().ShownPage();
+      const bn::ui::Menu::Page shown = library.screen.List().ShownPage();
       ASSERT_LT(shown.first, kCovers);
       const std::size_t covers = std::min(shown.count, kCovers - shown.first);
       EXPECT_EQ(library.Rows(), library.Titles(shown.first, shown.count));
@@ -919,7 +919,7 @@ TEST(LibraryScreen, DrawsTheFramesFirstWhereTheCoversAreReadyBeforeThePanelIs) {
   std::size_t before = library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh);
   // The panel still draws the menu as the library enters again.
   library.desk.drawer.DrawBand("The menu", library.desk.panel, 8);
-  library.desk.panel.Show(bn::reader::GlyphPanel::Change::kTurn);
+  library.desk.panel.Show(bn::ui::GlyphPanel::Change::kTurn);
   ++before;
   for (int turn = 0; turn < 1000 && library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh) < before;
        ++turn) {
@@ -1056,7 +1056,7 @@ TEST(LibraryScreen, ShowsEachPagesCoversInItsOwnRowsAfterTheirFrames) {
     const std::size_t before = library.device.display.Count(Op::kRefresh);
     library.Press(button);
     library.UntilRefreshes(before + 1);
-    const bn::reader::Menu::Page page = library.screen.List().ShownPage();
+    const bn::ui::Menu::Page page = library.screen.List().ShownPage();
     ASSERT_LE(page.first, kOpened);
     const std::size_t covers = std::min(page.count, kOpened + 1 - page.first);
     EXPECT_EQ(library.FramesShown(), covers);
@@ -1242,7 +1242,7 @@ TEST(LibraryScreen, ShowsCoversWithFastRefreshesThatDoNotHastenAHalfOne) {
   // Each page and then its covers.
   std::size_t from = library.device.display.calls.size();
   std::vector<bool> halves;
-  for (std::uint32_t page = 0; page < 2 * bn::reader::GlyphPanel::kHalfEvery; ++page) {
+  for (std::uint32_t page = 0; page < 2 * bn::ui::GlyphPanel::kHalfEvery; ++page) {
     library.Press(page % 2 == 0 ? Button::kRight : Button::kLeft);
     library.Settle();
     std::vector<bn::core::RefreshMode> modes;
@@ -1257,7 +1257,7 @@ TEST(LibraryScreen, ShowsCoversWithFastRefreshesThatDoNotHastenAHalfOne) {
   }
   EXPECT_EQ(std::ranges::count(halves, true), 2);
   const auto first = std::ranges::find(halves, true);
-  EXPECT_TRUE(*(first + bn::reader::GlyphPanel::kHalfEvery)) << "every fifteenth page";
+  EXPECT_TRUE(*(first + bn::ui::GlyphPanel::kHalfEvery)) << "every fifteenth page";
 }
 
 TEST(LibraryScreen, KeepsTheTextOfEachPageOnOneLineWhetherItsBooksHaveCoversOrNot) {
@@ -1273,7 +1273,7 @@ TEST(LibraryScreen, KeepsTheTextOfEachPageOnOneLineWhetherItsBooksHaveCoversOrNo
   // No book of the next page has been opened, so its rows keep no room.
   library.Press(Button::kRight);
   library.Settle();
-  const bn::reader::Menu::Page page = library.screen.List().ShownPage();
+  const bn::ui::Menu::Page page = library.screen.List().ShownPage();
   ASSERT_EQ(page.first, rows);
   for (std::size_t row = page.first; row < page.first + page.count; ++row) {
     EXPECT_EQ(library.Shown(row), std::nullopt) << row;
@@ -1433,7 +1433,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  EXPECT_TRUE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
@@ -1441,7 +1441,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
 
   library.screen.Enter(false, 8, true, false);
   library.Settle();
-  EXPECT_FALSE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_FALSE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Idle());
@@ -1465,7 +1465,7 @@ TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  ASSERT_TRUE(library.screen.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  ASSERT_TRUE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = 210});
   library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 600, .down = 220});
   library.Settle();
@@ -1580,7 +1580,7 @@ TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
     library.Settle();
     ASSERT_EQ(spots.first, first);
   }
-  ASSERT_FALSE(spots.parts.Has(bn::reader::PartSpots::Part::kLater));
+  ASSERT_FALSE(spots.parts.Has(bn::ui::PartSpots::Part::kLater));
   const auto last = spots.first;
   swipe(600, 300);
   library.Settle();
@@ -1659,7 +1659,7 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
 
   // Forward through every page and on to the first again, as Right turns them.
   for (std::size_t turn = 1; turn <= pages; ++turn) {
-    const bn::reader::Menu::Page page = library.screen.List().ShownPage();
+    const bn::ui::Menu::Page page = library.screen.List().ShownPage();
     EXPECT_EQ(page.number, turn - 1);
     EXPECT_EQ(library.Rows(), Labels(names, page.first, page.count)) << "page " << page.number;
     library.Press(Button::kRight);
@@ -1673,7 +1673,7 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), names.size() - 1);
   for (std::size_t turn = 0; turn < pages; ++turn) {
-    const bn::reader::Menu::Page page = library.screen.List().ShownPage();
+    const bn::ui::Menu::Page page = library.screen.List().ShownPage();
     EXPECT_EQ(page.number, pages - 1 - turn);
     EXPECT_EQ(library.Rows(), Labels(names, page.first, page.count)) << "page " << page.number;
     library.Press(Button::kLeft);
@@ -1681,7 +1681,7 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   }
 
   // Down from the last row of the last page shows the first page again.
-  const bn::reader::Menu::Page last = library.screen.List().ShownPage();
+  const bn::ui::Menu::Page last = library.screen.List().ShownPage();
   ASSERT_EQ(last.number, pages - 1);
   for (std::size_t row = library.screen.List().Mark() - last.first; row < last.count; ++row) {
     library.Press(Button::kDown);

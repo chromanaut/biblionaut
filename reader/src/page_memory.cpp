@@ -9,14 +9,14 @@
 #include "core/clock.h"
 #include "core/storage.h"
 #include "layout/hyphenator.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
-bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
+bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                           std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
                           std::string_view picturesFolder, std::uint32_t levels, ReaderWorkspace* workspace) noexcept {
   hyphenators_ = hyphenators;
@@ -86,7 +86,7 @@ void PageMemory::GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept {
   ++pagesGivenUp_;
 }
 
-void PageMemory::GiveUpAll(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept {
+void PageMemory::GiveUpAll(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept {
   finder.Stop();
   drawer.Stop();
   pictures_->GiveBackMemory();
@@ -96,7 +96,7 @@ void PageMemory::GiveUpAll(GlyphPanel& panel, PageFinder& finder, PageDrawer& dr
   ++memoryGivenUp_;
 }
 
-bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept {
+bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept {
   if (workspace_ && !workspace_->SwitchTo(ReaderWorkspace::Use::kPages)) {
     return false;
   }
@@ -120,7 +120,7 @@ bool PageMemory::TakeBack(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
   return letters_ && panelBack && finderStarted && drawerStarted;
 }
 
-void PageMemory::UseLetters(GlyphPanel& panel) noexcept {
+void PageMemory::UseLetters(ui::GlyphPanel& panel) noexcept {
   if (letters_) {
     panel.UseOwnPictures({letters_.get(), kLetterBytes});
   }

@@ -28,18 +28,18 @@
 #include "layout/reading_choices.h"
 #include "picture_books.h"
 #include "png_builder.h"
-#include "reader/glyph_panel.h"
-#include "reader/menu_drawer.h"
 #include "reader/page_pictures.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu_drawer.h"
 
 namespace {
 
-using bn::reader::GlyphPanel;
 using bn::reader::SleepDrawer;
 using bn::test::PictureFile;
+using bn::ui::GlyphPanel;
 using Drawn = SleepDrawer::Drawn;
 using Placed = GlyphPanel::Placed;
 
@@ -217,7 +217,7 @@ struct Fixture {
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
   GlyphPanel panel{planes, clock, fonts};
-  bn::reader::MenuDrawer menuDrawer{setting, measure};
+  bn::ui::MenuDrawer menuDrawer{setting, measure};
   bn::test::FakeStorage storage;
   std::array<std::uint8_t, 4096> buffer{};
   bn::core::BlockFile file{buffer};

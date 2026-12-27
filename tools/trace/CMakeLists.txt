@@ -20,10 +20,10 @@ else()
 endif()
 # Sources include each other as "trace/<file>.h".
 target_include_directories(bn_trace_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-# The library links bn_reader, bn_epub and bn_hw for their lists of trace
-# ids. Add here each part that gains trace ids.
+# The library links bn_reader, bn_ui, bn_epub and bn_hw for their lists of
+# trace ids. Add here each part that gains trace ids.
 target_link_libraries(bn_trace_tool
-  PUBLIC bn_core bn_reader bn_epub bn_hw
+  PUBLIC bn_core bn_reader bn_ui bn_epub bn_hw
   PRIVATE bn_options)
 
 add_executable(bn-trace main.cpp)

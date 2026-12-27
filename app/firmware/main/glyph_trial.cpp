@@ -37,14 +37,14 @@
 #include "font/reader_measure.h"
 #include "layout/chapter_pager.h"
 #endif
-#include "reader/glyph_panel.h"
 #include "reader/shell.h"
 #include "reader/workspace.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::firmware {
 namespace {
 
-using Placed = reader::GlyphPanel::Placed;
+using Placed = ui::GlyphPanel::Placed;
 constexpr std::size_t kMiB = 1024 * 1024;
 constexpr std::size_t kTrialAt = 12 * kMiB;
 constexpr std::size_t kStoreAt = kTrialAt + kMiB;
@@ -571,9 +571,9 @@ struct Misses {
 };
 
 #ifdef BN_READER_PLAN
-class Trial final : public reader::GlyphPanel::GlyphSource, public layout::ParagraphSource {
+class Trial final : public ui::GlyphPanel::GlyphSource, public layout::ParagraphSource {
 #else
-class Trial final : public reader::GlyphPanel::GlyphSource {
+class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
  public:
   bool Start(reader::Shell& shell, core::TraceStream& stream, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {

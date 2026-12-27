@@ -7,8 +7,8 @@
 
 #include "added.h"
 #include "checks/setup.h"
+#include "core/log_line.h"
 #include "reader/app.h"
-#include "reader/log_line.h"
 
 namespace bn::checks {
 
@@ -67,7 +67,7 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
 
 // Adds a length of time to `line`: in seconds if it is a whole number of
 // them, as on a device, and otherwise in milliseconds.
-void AddDuration(reader::LogLine& line, std::uint64_t us) noexcept {
+void AddDuration(core::LogLine& line, std::uint64_t us) noexcept {
   if (us % 1'000'000 == 0) {
     line.Number(us / 1'000'000).Text(" s");
   } else {
@@ -77,7 +77,7 @@ void AddDuration(reader::LogLine& line, std::uint64_t us) noexcept {
 
 // Adds the level that the application works out, or a dash while there is
 // none.
-void AddLevel(reader::LogLine& line, const reader::BatteryLevel& level) noexcept {
+void AddLevel(core::LogLine& line, const reader::BatteryLevel& level) noexcept {
   if (const std::optional<std::uint8_t> percent = level.Percent()) {
     line.Text(" level=").Number(*percent);
   } else {
@@ -164,7 +164,7 @@ void PowerCheck::Begin() noexcept {
     return;  // Still no card: the check has already logged that.
   }
 
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("power check: version ")
       .Text(reader::Version())
       .Text(", build ")
@@ -215,7 +215,7 @@ void PowerCheck::Begin() noexcept {
 
 void PowerCheck::OpenFile() noexcept {
   const auto complain = [this](std::string_view what, core::StorageStatus status) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("power check: the check has no file on the card: ")
         .Text(what)
         .Text(" (")
@@ -308,7 +308,7 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
 
 void PowerCheck::SendSomeOfTheTail() noexcept {
   for (int sent = 0; sent < kTailLinesPerTick && tailSent_ < tailLength_; ++sent) {
-    reader::LogLine line;
+    core::LogLine line;
     if (sent == 0 && tailNumber_ != 0) {
       line.Text("power check: the last lines of ").Text(FilePath(tailNumber_).View()).Text(":");
       Say(line.View());
@@ -355,7 +355,7 @@ void PowerCheck::Tick() noexcept {
   }
   ++turns_;
 
-  reader::LogLine line;
+  core::LogLine line;
   const bool external = power_.ExternalPower();
   if (external != external_) {
     external_ = external;
@@ -425,7 +425,7 @@ void PowerCheck::TurnPages(std::uint64_t now) noexcept {
   if (turning != turning_) {
     turning_ = turning;
     nextTurnUs_ = now;
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("t=").Number(Seconds(now));
     if (turning) {
       line.Text(" the check turns a page every ");
@@ -463,7 +463,7 @@ void PowerCheck::ChooseLoad(std::uint64_t now) noexcept {
   if (busy == busy_) {
     return;
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("t=").Number(Seconds(now));
   if (!settings_.keepBusy(busy) && busy) {
     settings_.keepBusy = nullptr;
@@ -482,7 +482,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   const std::uint64_t interval = now - lastLineUs_;
   const std::uint64_t asleep = std::min(sleeping.asleepUs - sleepBefore_.asleepUs, interval);
 
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" usb=").Number(external_ ? 1 : 0);
   line.Text(" mv=").Number(battery.millivolts).Text(" lo=").Number(battery.least).Text(" hi=").Number(battery.most);
   line.Text(" asleep_ms=").Number(asleep / 1000).Text(" awake_ms=").Number((interval - asleep) / 1000);
@@ -586,7 +586,7 @@ void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& b
   if (currentAsks_ == 0) {
     return;  // No request to the gauge since the last line.
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" gauge");
   if (currentReadings_ == 0) {
     line.Text(" unread");
@@ -617,7 +617,7 @@ void PowerCheck::WriteLevelLine(std::uint64_t now, const core::BatteryReading& b
   if (battery.ok) {
     level_.Update(reader::BatteryLevel::ReadingOf(battery, {}, gaugePercent, external_, chargeDone_));
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" battery");
   if (gaugePercent) {
     line.Text(" percent=").Number(*gaugePercent);
@@ -642,7 +642,7 @@ void PowerCheck::Put(std::string_view line) noexcept {
     } else {
       storage_.Close(file_);
       file_ = core::kNoFile;
-      reader::LogLine lost;
+      core::LogLine lost;
       lost.Text("power check: the check cannot write its file (")
           .Text(core::StorageStatusName(status))
           .Text("). It sends its lines only on the stream.");
@@ -656,7 +656,7 @@ void PowerCheck::Say(std::string_view line) noexcept {
   // Lines of the record begin "t=". On the stream, the check marks them as
   // its own, as its other lines already are.
   if (line.starts_with("t=") || line.starts_with("| ")) {
-    reader::LogLine marked;
+    core::LogLine marked;
     marked.Text("power: ").Text(line);
     (void)stream_.SendText(marked.View());
     return;

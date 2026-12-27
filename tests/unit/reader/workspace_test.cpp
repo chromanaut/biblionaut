@@ -15,12 +15,12 @@
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
-#include "reader/desk.h"
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
 #include "reader/shelf_importer.h"
 #include "storage_fakes.h"
 #include "test_books.h"
+#include "ui/desk.h"
 #include "viewer_fixture.h"
 
 namespace {
@@ -195,7 +195,7 @@ TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
 void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   bn::test::viewer::Fixture fixture;
   bn::core::MemoryByteMap map(fixture.image);
-  bn::reader::Desk desk(fixture.planes, fixture.clock, map);
+  bn::ui::Desk desk(fixture.planes, fixture.clock, map);
   ASSERT_TRUE(desk.Start(fixture.stream, "book"));
   ReaderWorkspace workspace;
   const bn::layout::ReadingChoices choices{};

@@ -4,10 +4,10 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "reader/book_progress.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -155,7 +155,7 @@ ShelfImporter::Result ShelfImporter::OpenStep() noexcept {
   if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
     return Failed(WhyNotRead());
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ").Number(chapter_ + 1).Text(": the viewer imports it from ").Text(epubPath_);
   stream_.SendText(line.View());
   state_ = State::kLending;
@@ -170,7 +170,7 @@ ShelfImporter::Result ShelfImporter::LendStep() noexcept {
       opened != core::StorageStatus::kOk) {
     // The shelf has closed the bundle, and opens it again afterward.
     closed_ = true;
-    LogLine cannot;
+    core::LogLine cannot;
     cannot.Text("book: chapter ")
         .Number(chapter_ + 1)
         .Text(": the viewer cannot open its bundle to add to it (")
@@ -203,13 +203,13 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
     progress_->Imported(shelf_.Bundle(), chapter_, record, importer_->DocumentBytes());
   }
   if (importer_->ChapterBegunAgain()) {
-    LogLine again;
+    core::LogLine again;
     again.Text("book: chapter ")
         .Number(chapter_ + 1)
         .Text(": the card failed a read, and the importer began the chapter again");
     stream_.SendText(again.View());
   }
-  LogLine line;
+  core::LogLine line;
   line.Text("book: chapter ")
       .Number(chapter_ + 1)
       .Text(" imported in ")
@@ -258,7 +258,7 @@ ShelfImporter::Result ShelfImporter::FindStep() noexcept {
       return Failed(CardFailed(found) ? NotImported::kCardFailed : NotImported::kNoEpub);
     }
     epubModified_ = info.modified;
-    LogLine line;
+    core::LogLine line;
     line.Text("book: ").Text(shelf_.Name()).Text(": the viewer makes its bundle from ").Text(epubPath_);
     stream_.SendText(line.View());
   }
@@ -286,7 +286,7 @@ ShelfImporter::Result ShelfImporter::ReadStep() noexcept {
   if (const core::StorageStatus made = core::MakeDirectories(storage_, BookShelf::kBundles);
       made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     begun_ = false;
-    LogLine line;
+    core::LogLine line;
     line.Text("book: the viewer could not create ")
         .Text(BookShelf::kBundles)
         .Text(" (")
@@ -314,7 +314,7 @@ ShelfImporter::Result ShelfImporter::MakeStep() noexcept {
   }
   begun_ = false;
   ++made_;
-  LogLine line;
+  core::LogLine line;
   line.Text("book: ")
       .Text(shelf_.Name())
       .Text(": its bundle made in ")
@@ -340,7 +340,7 @@ void ShelfImporter::Fail(NotImported why) noexcept {
   why_ = why;
   notZip_ = making_ && importer_ && importer_->Failed() == BookImporter::Failure::kNotZip;
   state_ = State::kFailed;
-  LogLine line;
+  core::LogLine line;
   if (making_) {
     line.Text("book: ").Text(shelf_.Name()).Text(": the viewer could not make its bundle (");
   } else {
@@ -401,7 +401,7 @@ bool ShelfImporter::End() noexcept {
     // one.
     begun_ = false;
     const core::StorageStatus removed = storage_.Remove(shelf_.BundlePath());
-    LogLine line;
+    core::LogLine line;
     line.Text("book: ")
         .Text(shelf_.Name())
         .Text(": the viewer removes the unfinished bundle (")

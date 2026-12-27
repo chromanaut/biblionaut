@@ -19,7 +19,7 @@
 // as it slides, and a lift event where it lifts, each with where it is on
 // the page in reading orientation (core::InputEventKind::kTouch,
 // hw/touch_turns.h, TouchTrail): the screen decides what they do
-// (reader/actions.h). A finger counts as lifted a moment after a report shows
+// (ui/actions.h). A finger counts as lifted a moment after a report shows
 // no finger, or when no report has come for a while. The panel is ignored
 // until the application takes touches (hw/touch_contact.h).
 //

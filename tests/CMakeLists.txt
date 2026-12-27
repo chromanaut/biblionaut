@@ -322,17 +322,34 @@ if(NOT MSVC)
   target_include_directories(hw_tests SYSTEM PRIVATE support/esp_idf)
 endif()
 
+bn_add_unit_test(ui_tests
+  SOURCES
+    unit/ui/actions_test.cpp
+    unit/ui/control_session_test.cpp
+    unit/ui/controls_test.cpp
+    unit/ui/desk_test.cpp
+    unit/ui/glyph_panel_test.cpp
+    unit/ui/menu_test.cpp
+    unit/ui/menu_drawer_test.cpp
+    unit/ui/menu_session_test.cpp
+    unit/ui/page_parts_test.cpp
+    unit/ui/screen_input_test.cpp
+    unit/ui/screen_text_test.cpp
+  LIBS bn_ui bn_hw)
+# The tests show what they draw through the hardware layer's panel of two
+# planes (hw::PlanePanel), over the fake controller, and break words with the
+# built-in hyphenation table.
+target_link_libraries(ui_tests PRIVATE bn_hyph_en_us)
+
 # Keep the failure local to one viewer and out of firmware builds.
 target_compile_definitions(bn_reader PUBLIC BN_TEST_PAGE_RESTORE)
 bn_add_unit_test(reader_tests
   SOURCES
     unit/app/default_services_test.cpp
-    unit/reader/actions_test.cpp
     unit/reader/app_test.cpp
     unit/reader/battery_level_test.cpp
     unit/reader/book_importer_test.cpp
     unit/reader/workspace_test.cpp
-    unit/reader/book_input_test.cpp
     unit/reader/book_menu_test.cpp
     unit/reader/book_notes_test.cpp
     unit/reader/book_progress_test.cpp
@@ -355,14 +372,10 @@ bn_add_unit_test(reader_tests
     unit/reader/book_viewer_text_test.cpp
     unit/reader/card_paths_test.cpp
     unit/reader/chapter_titles_test.cpp
-    unit/reader/control_session_test.cpp
-    unit/reader/controls_test.cpp
     unit/reader/controls_viewer_test.cpp
-    unit/reader/desk_test.cpp
     unit/reader/device_menu_test.cpp
     unit/reader/displayed_page_test.cpp
     unit/reader/drawing_viewer_test.cpp
-    unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
     unit/reader/import_ahead_chooser_test.cpp
     unit/reader/library_cover_test.cpp
@@ -370,15 +383,11 @@ bn_add_unit_test(reader_tests
     unit/reader/library_index_test.cpp
     unit/reader/library_screen_test.cpp
     unit/reader/title_reader_test.cpp
-    unit/reader/menu_drawer_test.cpp
-    unit/reader/menu_session_test.cpp
-    unit/reader/menu_test.cpp
     unit/reader/page_count_test.cpp
     unit/reader/page_index_test.cpp
     unit/reader/page_drawer_test.cpp
     unit/reader/page_finder_test.cpp
     unit/reader/page_history_test.cpp
-    unit/reader/page_parts_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/page_route_test.cpp
     unit/reader/pagination_key_test.cpp
@@ -386,7 +395,6 @@ bn_add_unit_test(reader_tests
     unit/reader/pattern_viewer_test.cpp
     unit/reader/reading_order_test.cpp
     unit/reader/reading_stats_test.cpp
-    unit/reader/screen_text_test.cpp
     unit/reader/settings_file_test.cpp
     unit/reader/settings_session_test.cpp
     unit/reader/shelf_importer_test.cpp

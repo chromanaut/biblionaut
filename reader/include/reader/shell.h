@@ -13,12 +13,12 @@
 #include "epub/memory_budget.h"
 #include "reader/book_shelf.h"
 #include "reader/book_viewer.h"
-#include "reader/desk.h"
 #include "reader/device_settings.h"
 #include "reader/library_screen.h"
-#include "reader/screen.h"
 #include "reader/settings_session.h"
 #include "reader/workspace.h"
+#include "ui/desk.h"
+#include "ui/screen.h"
 
 namespace bn::reader {
 
@@ -31,7 +31,7 @@ namespace bn::reader {
 // the order in which the screens allocate the rest of their memory decides how
 // the heap is split up, and so which chapters can be imported
 // (reader/page_memory.h).
-class Shell final : public Screen {
+class Shell final : public ui::Screen {
  public:
   // The parameters are the book viewer's (reader/book_viewer.h), and the display
   // and the fonts image's bytes are the desk's.
@@ -48,7 +48,7 @@ class Shell final : public Screen {
 
   // Install before the first page. A glyph source can borrow the decoder's
   // workspace while resolving a page, if the decoder is not using it.
-  WorkspaceRegion& UseGlyphSource(GlyphPanel::GlyphSource& source) noexcept {
+  WorkspaceRegion& UseGlyphSource(ui::GlyphPanel::GlyphSource& source) noexcept {
     desk_.panel.UseGlyphSource(source);
     return workspace_.Primary();
   }
@@ -97,7 +97,7 @@ class Shell final : public Screen {
   void ShowCardWarning() noexcept;
   bool LibrarySaveDue() const noexcept { return book_.SavingCount() && (library_.Idle() || library_.Sleeping()); }
 
-  Desk desk_;
+  ui::Desk desk_;
   ReaderWorkspace workspace_;
   BookShelf shelf_;
   SettingsSession settings_;

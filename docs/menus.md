@@ -1,8 +1,8 @@
 # Actions and menus
 
-The book viewer responds to actions rather than to buttons (`reader/actions.h`); the text, drawing and pattern viewers read the buttons directly.
+The book viewer responds to actions rather than to buttons (`ui/actions.h`); the text, drawing and pattern viewers read the buttons directly.
 The actions are next and previous (the next thing and the one before it), next chapter and previous chapter, menu, select, and back.
-A screen written in terms of actions works on any device whose buttons, or whose keys and touch, are mapped to them, and `reader::ActionOf()` maps each button to its action.
+A screen written in terms of actions works on any device whose buttons, or whose keys and touch, are mapped to them, and `ui::ActionOf()` maps each button to its action.
 On an X4 or an X3:
 
 | Button | Action |
@@ -16,8 +16,8 @@ On an X4 or an X3:
 
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
 The X4 and the X3 have Back, Confirm, Left and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
-On the T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models, a tap on a book page selects an action by position (`reader::PageTouchAction()`).
-A downward swipe from the top opens the menu (`reader::SwipedDown()`).
+On the T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models, a tap on a book page selects an action by position (`ui::PageTouchAction()`).
+A downward swipe from the top opens the menu (`ui::SwipedDown()`).
 Tap a menu item to choose it ([touch controls](book-viewer.md#touch-controls)).
 The menu drawer also draws a page of controls, which the actions and a finger set ([Controls](controls.md)).
 The Power button belongs to the application and produces no action for a screen.
@@ -26,9 +26,9 @@ No button on an X4 produces the menu action; a screen opens its menu with select
 
 ## A menu
 
-A menu (`reader/menu.h`) is a set of nested lists of what a screen offers.
+A menu (`ui/menu.h`) is a set of nested lists of what a screen offers.
 It is the same for every screen, and it knows nothing about drawing.
-The menu and its drawer request a list's contents from the screen (`reader::MenuSource`) whenever they need them:
+The menu and its drawer request a list's contents from the screen (`ui::MenuSource`) whenever they need them:
 
 - the list's title, and how many items it has;
 - what each item is (`MenuItemAt()`): its kind, whether it is in force, and whether its row has a second line;
@@ -89,12 +89,12 @@ On a single-page list, touches outside the left edge still act on contact.
 
 ## A menu on a screen
 
-`reader::MenuSession` (`reader/menu_session.h`) holds what a screen needs to show a menu and to act on what the reader does there.
+`ui::MenuSession` (`ui/menu_session.h`) holds what a screen needs to show a menu and to act on what the reader does there.
 The [library](screens.md#the-library) and the [book viewer's menu](book-menu.md) each have one.
 It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and where the drawer last drew the parts of the list.
 
 - **`Draw()`** draws the page of the list that holds the mark, and keeps where its parts are and how much room its rows have.
-- **`Take()`** acts on a press, a tap or a swipe that waited for the panel ([Book input](book-input.md)).
+- **`Take()`** acts on a press, a tap or a swipe that waited for the panel ([Screen input](screen-input.md)).
   A tap or a swipe acts on what `Draw()` last drew, and on nothing before the first drawing or after `ForgetDrawn()`, which a screen calls when it shows something else in place of the list.
   A button's press acts as its action, and shows the mark from then on.
   Where the press does nothing else, `Take()` still reports that the mark moved, so that the screen draws the list again with it.
@@ -111,7 +111,7 @@ The screen keeps the presses that wait, decides when the panel is ready for one,
 A screen with nowhere to return to can turn off `MenuDrawer::Frame::back` for its list.
 The drawer then omits both the Back button hint and the touch target in the title bar.
 
-`reader::MenuDrawer` (`reader/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
+`ui::MenuDrawer` (`ui/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
 The drawer stacks the parts of a page, such as its title bar and its rows, whose sizes and gaps are stated in one place ([The parts of a page](page-parts.md)).
 The text is in the fonts image's sans, whatever the reader reads in, so that a menu does not look like a page of a book, and in the reader's typeface where the image has no sans.
 Its size follows from the page's width: 22 pixels on an X4, with the title at 26, and 26 and 30 on a T5.
@@ -186,13 +186,13 @@ The centered title stays in the room around the panel's middle that comes no nea
 
 ## Tests
 
-`tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold and a touch produce none, and which action a touch produces on each part of a page.
-`tests/unit/reader/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
+`tests/unit/ui/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold and a touch produce none, and which action a touch produces on each part of a page.
+`tests/unit/ui/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, and a list that gets shorter.
 It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar and of rows under headings, and turns the pages around the list in either direction.
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open, and checks that a tap on a tab or on a heading's detail leaves the menu as it was.
-`tests/unit/reader/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
-`tests/unit/reader/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
+`tests/unit/ui/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
+`tests/unit/ui/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
 It draws lists under tabs, with a title bar and without, and lists with headings, and checks how a row draws its third line and its bar and keeps its height without them, how it draws a picture or an empty frame before its text, which tab is inverted, that the tabs' names are on one baseline, where a tap lands on a tab and on a heading's detail, and that only a detail that a finger acts on is underlined.

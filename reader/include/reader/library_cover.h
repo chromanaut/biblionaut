@@ -8,7 +8,7 @@
 #include "reader/cover_search.h"
 #include "reader/epub_cover.h"
 #include "reader/page_pictures.h"
-#include "reader/row_picture.h"
+#include "ui/row_picture.h"
 
 namespace bn::reader {
 
@@ -44,7 +44,7 @@ class LibraryCover final {
   // Whether the book's cover has yet to be begun.
   bool Due() const noexcept { return pictures_ != nullptr && stage_ == Stage::kDue; }
   // Begins the cover, as large as fits in `room`. Only while Due().
-  void Begin(RowPictureSize room) noexcept;
+  void Begin(ui::RowPictureSize room) noexcept;
   // Does one step: reads a few of the bundle's records, or does one step of
   // PagePictures. Returns false once the cover has ended.
   [[nodiscard]] bool Step() noexcept;
@@ -60,9 +60,9 @@ class LibraryCover final {
   // The cover for the book's row: the picture once it is ready, an empty frame
   // while it is being made or where it could not be, and nothing for a book
   // without a cover that a row can show.
-  std::optional<RowPicture> Picture() const noexcept;
+  std::optional<ui::RowPicture> Picture() const noexcept;
   // The size of a cover that is ready, or empty.
-  RowPictureSize Size() const noexcept { return stage_ == Stage::kReady ? size_ : RowPictureSize{}; }
+  ui::RowPictureSize Size() const noexcept { return stage_ == Stage::kReady ? size_ : ui::RowPictureSize{}; }
   // Whether it was made from its file, and not found in the cache; and why a
   // cover could not be made, or null.
   bool Made() const noexcept { return made_; }
@@ -83,7 +83,7 @@ class LibraryCover final {
   // Has the cover found in the cache, or made from its file.
   bool BeginFit() noexcept;
   // Has the cover read into the bytes, `size` large.
-  bool BeginRead(RowPictureSize size) noexcept;
+  bool BeginRead(ui::RowPictureSize size) noexcept;
   bool Fail(const char* why) noexcept;
   bool End(Stage stage) noexcept;
 
@@ -95,8 +95,8 @@ class LibraryCover final {
   CoverSearch search_;
   std::uint16_t number_ = 0;  // The cover's, among the book's pictures.
   std::uint32_t index_ = PagePictures::kNone;
-  RowPictureSize room_;
-  RowPictureSize size_;
+  ui::RowPictureSize room_;
+  ui::RowPictureSize size_;
   const char* why_ = nullptr;
   Stage stage_ = Stage::kDue;
   bool made_ = false;

@@ -18,6 +18,9 @@
 // The device checks (checks/) record with ids of this list, although they
 // are a part of their own: their ids were given here, and an id keeps its
 // number.
+// The interface (ui/) records with four of the reader's ids too. The reader
+// uses that part, and not the other way round, so ui/trace_ids.h lists them,
+// and no other id may have their indexes.
 #define BN_READER_TRACE_IDS(X)                                                 \
   /* Start-up: from installing the tracer to sending the hello. */             \
   X(0, kSpanAppStart, "app_start", "")                                         \
@@ -29,10 +32,7 @@
   /* written to the panel as picture_pass. Kept so that no id is */            \
   /* reused for something else. */                                             \
   X(3, kSpanPanelSweep, "panel_sweep", "picture")                              \
-  /* From a button press to the start of the refresh it led to. */             \
-  /* The panel's own time follows, as one of the hardware layer's */           \
-  /* refresh spans. */                                                         \
-  X(4, kSpanPressToRefresh, "press_to_refresh", "button")                      \
+  /* 4 is in ui/trace_ids.h. */                                                \
   /* Nothing records these: the hardware layer does the plane */               \
   /* check (new_plane_held, old_plane_held, planes_unreadable). */             \
   /* Kept so that no id is reused for something else. */                       \
@@ -80,15 +80,7 @@
   /* passed (1) or failed (0). What was found is in the log text. */           \
   X(21, kSpanImportCheck, "import_check", "passed")                            \
   X(22, kSpanImportCheckBook, "import_check_book", "passed")                   \
-  /* From a button press until the page it led to is on the panel */           \
-  /* in black and white, when the application saw that the refresh */          \
-  /* was over: at most a turn of the loop after the panel's BUSY */            \
-  /* line fell. */                                                             \
-  X(23, kSpanPressToShown, "press_to_shown", "button")                         \
-  /* As press_to_refresh and press_to_shown, for a page that no */             \
-  /* button requested, from when it was requested: a tour's pages. */          \
-  X(24, kSpanAskedToRefresh, "asked_to_refresh", "")                           \
-  X(25, kSpanAskedToShown, "asked_to_shown", "")                               \
+  /* 23, 24 and 25 are in ui/trace_ids.h. */                                   \
   X(26, kSpanAppTurn, "app_turn", "screen_us")                                 \
   X(27, kSpanViewerOpen, "viewer_open", "")                                    \
   X(28, kSpanViewerSeek, "viewer_seek", "")                                    \

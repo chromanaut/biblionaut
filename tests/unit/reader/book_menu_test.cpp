@@ -23,25 +23,25 @@
 #include "layout/face_setting.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
-#include "reader/actions.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
-#include "reader/glyph_panel.h"
-#include "reader/menu.h"
-#include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "ui/actions.h"
+#include "ui/glyph_panel.h"
+#include "ui/menu.h"
+#include "ui/menu_drawer.h"
 
 namespace {
 
 using bn::draw::FaceRole;
 using bn::layout::Justification;
-using bn::reader::Action;
 using bn::reader::BookMenu;
-using bn::reader::BookPress;
 using bn::reader::DeviceMenu;
 using bn::reader::SleepScreen;
+using bn::ui::Action;
+using bn::ui::ScreenPress;
 using Took = BookMenu::Took;
 
 // A screen that keeps what the menu chooses, as the book viewer does, and
@@ -121,7 +121,7 @@ class KeepingOwner final : public BookMenu::Owner {
 // A menu over a keeping owner, with the lines it logs.
 struct Fixture {
   // Passes the menu a press that asks for `action`, and returns what it did.
-  Took Press(Action action) { return menu.Take(BookPress{.action = action}); }
+  Took Press(Action action) { return menu.Take(ScreenPress{.action = action}); }
   // Presses next `times` times, and then select.
   Took Select(std::size_t times) {
     for (std::size_t i = 0; i < times; ++i) {
@@ -143,7 +143,7 @@ struct Fixture {
   std::vector<std::string> Rows() const {
     std::vector<std::string> rows;
     for (std::size_t i = 0; i < menu.ShownCount(); ++i) {
-      const bn::reader::MenuText text = menu.ShownText(i);
+      const bn::ui::MenuText text = menu.ShownText(i);
       std::string row = text.label;
       for (const std::string& more : {text.second, text.value}) {
         row += more.empty() || more == "\xE2\x80\xBA" ? "" : " / " + more;
@@ -248,12 +248,12 @@ struct Page {
   SteppingClock clock;
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
-  bn::reader::GlyphPanel panel{planes, clock, fonts};
-  bn::reader::MenuDrawer drawer{setting, measure};
+  bn::ui::GlyphPanel panel{planes, clock, fonts};
+  bn::ui::MenuDrawer drawer{setting, measure};
 };
 
 // A touch at `x` across and `y` down of the page, in pixels.
-BookPress TouchAt(std::int32_t x, std::int32_t y) {
+ScreenPress TouchAt(std::int32_t x, std::int32_t y) {
   return {.touch = true, .across = Page::Across(x), .down = Page::Down(y)};
 }
 
@@ -262,8 +262,8 @@ BookPress TouchAt(std::int32_t x, std::int32_t y) {
 // its outline.
 std::size_t WideLines(const Page& page) {
   std::int32_t wide = 0;
-  for (const bn::reader::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
-    if (placed.kind == bn::reader::GlyphPanel::Placed::Kind::kInk && placed.ink == 3 && placed.x == 0 &&
+  for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
+    if (placed.kind == bn::ui::GlyphPanel::Placed::Kind::kInk && placed.ink == 3 && placed.x == 0 &&
         placed.width == 255) {
       ++wide;
     }
@@ -509,12 +509,12 @@ TEST(BookMenu, NamesASizeThatTheImageLacksAsTheNearestItHas) {
 }
 
 // The glyphs of text from the bottom of the Text page's last row down.
-std::vector<bn::reader::GlyphPanel::Placed> SampleOn(const Page& page, const BookMenu& menu) {
-  const bn::reader::PartSpots& rows = menu.PageSpots();
+std::vector<bn::ui::GlyphPanel::Placed> SampleOn(const Page& page, const BookMenu& menu) {
+  const bn::ui::PartSpots& rows = menu.PageSpots();
   const std::int32_t from = rows.rows.at(rows.count - 1).bottom;
-  std::vector<bn::reader::GlyphPanel::Placed> found;
-  for (const bn::reader::GlyphPanel::Placed& glyph : page.panel.Glyphs()) {
-    if (glyph.kind == bn::reader::GlyphPanel::Placed::Kind::kGlyph && glyph.y >= from) {
+  std::vector<bn::ui::GlyphPanel::Placed> found;
+  for (const bn::ui::GlyphPanel::Placed& glyph : page.panel.Glyphs()) {
+    if (glyph.kind == bn::ui::GlyphPanel::Placed::Kind::kGlyph && glyph.y >= from) {
       found.push_back(glyph);
     }
   }
@@ -527,7 +527,7 @@ TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   page.Draw(fixture.menu);
-  const std::vector<bn::reader::GlyphPanel::Placed> small = SampleOn(page, fixture.menu);
+  const std::vector<bn::ui::GlyphPanel::Placed> small = SampleOn(page, fixture.menu);
   ASSERT_FALSE(small.empty());
   const std::int32_t end = fixture.menu.PageSpots().rows[2].bottom;
   // The sample is in the size that the reader reads in, and the rows are not:
@@ -536,13 +536,13 @@ TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
   page.UseSize(30);
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.menu.PageSpots().rows[2].bottom, end);
-  const std::vector<bn::reader::GlyphPanel::Placed> large = SampleOn(page, fixture.menu);
+  const std::vector<bn::ui::GlyphPanel::Placed> large = SampleOn(page, fixture.menu);
   ASSERT_FALSE(large.empty());
   EXPECT_GT(large.back().y, small.back().y);
   // It is as far in from the side as the margin chosen, and the rows stay.
   const auto left = [&page, &fixture] {
     std::int32_t least = Page::kWidth;
-    for (const bn::reader::GlyphPanel::Placed& glyph : SampleOn(page, fixture.menu)) {
+    for (const bn::ui::GlyphPanel::Placed& glyph : SampleOn(page, fixture.menu)) {
       least = std::min<std::int32_t>(least, glyph.x);
     }
     return least;
@@ -624,7 +624,7 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   ShowTextPage(fixture, page);
   // A finger drags Size from the middle to its end and back a little, and
   // lifts; and then touches Typeface twice.
-  const bn::reader::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
+  const bn::ui::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((size.top + size.bottom) / 2);
   const auto finger = [&fixture](Kind kind, std::int32_t x, std::uint16_t y) {
     fixture.menu.TakeEvent({.kind = kind, .across = Page::Across(x), .down = y});
@@ -654,7 +654,7 @@ TEST(BookMenu, PassesItsOwnerTheSizeThatAFingerSetWhereAButtonMarksAnotherRow) {
   Fixture fixture;
   Page page;
   ShowTextPage(fixture, page);
-  const bn::reader::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
+  const bn::ui::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((size.top + size.bottom) / 2);
   const std::uint16_t middle = Page::Across((size.from + size.to) / 2);
   fixture.menu.TakeEvent({.kind = Kind::kTouch, .across = middle, .down = down});
@@ -795,8 +795,8 @@ TEST(BookMenu, ClosesFromItsTopListAtBackAndFromAnyListAtMenu) {
 TEST(BookMenu, DoesNothingWithASwipeAndLogsIt) {
   Fixture fixture;
   fixture.menu.Open();
-  EXPECT_EQ(fixture.menu.Take(BookPress{
-                .action = Action::kMenu, .touch = true, .swipe = bn::reader::Swipe::kDown, .across = 990, .down = 20}),
+  EXPECT_EQ(fixture.menu.Take(ScreenPress{
+                .action = Action::kMenu, .touch = true, .swipe = bn::ui::Swipe::kDown, .across = 990, .down = 20}),
             Took::kNothing);
   EXPECT_TRUE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: a swipe down from 990/20 in the menu: nothing"});
@@ -809,12 +809,12 @@ TEST(BookMenu, TurnsNoPageOfAListAtTheSwipeThatOpenedIt) {
   fixture.menu.Open();
   ASSERT_EQ(fixture.Select(0), Took::kChanged);
   page.Draw(fixture.menu);
-  const BookPress opened{
-      .action = Action::kMenu, .touch = true, .swipe = bn::reader::Swipe::kUp, .across = 500, .down = 500};
+  const ScreenPress opened{
+      .action = Action::kMenu, .touch = true, .swipe = bn::ui::Swipe::kUp, .across = 500, .down = 500};
   EXPECT_EQ(fixture.menu.Take(opened), Took::kNothing);
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
   // Another swipe does turn it.
-  EXPECT_EQ(fixture.menu.Take({.touch = true, .swipe = bn::reader::Swipe::kUp, .across = 500, .down = 500}),
+  EXPECT_EQ(fixture.menu.Take({.touch = true, .swipe = bn::ui::Swipe::kUp, .across = 500, .down = 500}),
             Took::kChanged);
   EXPECT_GT(fixture.menu.ShownMark(), 0U);
 }
@@ -823,12 +823,12 @@ TEST(BookMenu, LeavesAPageOfControlsAtASwipeFromTheLeftEdgeAndLogsIt) {
   Fixture fixture;
   Page page;
   ShowTextPage(fixture, page);
-  const auto swipe = [](bn::reader::Swipe way) {
-    return BookPress{.touch = true, .swipe = way, .across = 10, .down = 500};
+  const auto swipe = [](bn::ui::Swipe way) {
+    return ScreenPress{.touch = true, .swipe = way, .across = 10, .down = 500};
   };
-  EXPECT_EQ(fixture.menu.Take(swipe(bn::reader::Swipe::kUp)), Took::kNothing);
+  EXPECT_EQ(fixture.menu.Take(swipe(bn::ui::Swipe::kUp)), Took::kNothing);
   EXPECT_TRUE(fixture.menu.TextOpen());
-  EXPECT_EQ(fixture.menu.Take(swipe(bn::reader::Swipe::kRight)), Took::kChanged);
+  EXPECT_EQ(fixture.menu.Take(swipe(bn::ui::Swipe::kRight)), Took::kChanged);
   EXPECT_FALSE(fixture.menu.TextOpen());
   EXPECT_TRUE(fixture.menu.IsOpen());
   EXPECT_TRUE(fixture.owner.calls.empty());
@@ -850,10 +850,10 @@ TEST(BookMenu, ActsOnATapOnWhatItDrewOnceAFingerHasTouchedThePanel) {
   fixture.menu.Open();
   page.Draw(fixture.menu);
   // Without a touch, the title bar has no Back.
-  EXPECT_FALSE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_FALSE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
-  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   // The second row, Sleep screen. The second row of the list that it opens, which
   // has no second lines, is in the same place.
   const std::int32_t secondRow = fixture.menu.Spots().parts.rows[1].top + 4;
@@ -910,7 +910,7 @@ TEST(BookMenu, KeepsTheMarkThatAPressShowedWhereATouchWaitedBehindIt) {
   EXPECT_EQ(fixture.menu.Take(TouchAt(20, 590)), Took::kNothing);
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 3U);
-  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
 TEST(BookMenu, TurnsAPageOfTheContentsWithoutVisitingEveryEntry) {
@@ -940,7 +940,7 @@ TEST(BookMenu, SaysWhichOfItsListsHaveOneLineToARow) {
   fixture.device.UseLight(&fixture.light);
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
-  const bn::reader::MenuSource& lists = fixture.menu.TheMenu().Source();
+  const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
   for (const std::uint16_t list : {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents},
                                    std::uint16_t{DeviceMenu::kSleepScreens}, std::uint16_t{DeviceMenu::kVibration}}) {
     bool single = true;
@@ -960,8 +960,8 @@ TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   // The letters in the last line of the page: none without the row.
   const auto letters = [&page] {
     std::size_t found = 0;
-    for (const bn::reader::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
-      found += placed.kind == bn::reader::GlyphPanel::Placed::Kind::kGlyph && placed.y > Page::kHeight - 34 ? 1U : 0U;
+    for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
+      found += placed.kind == bn::ui::GlyphPanel::Placed::Kind::kGlyph && placed.y > Page::kHeight - 34 ? 1U : 0U;
     }
     return found;
   };
@@ -984,9 +984,9 @@ TEST(BookMenu, HasDoneForBackOnTheTextPageAlone) {
   fixture.menu.UseButtonRow(true);
   // The first letter of the strip at the page's foot.
   const auto first = [&page] {
-    bn::reader::GlyphPanel::Placed found{.x = Page::kWidth};
-    for (const bn::reader::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
-      if (placed.kind == bn::reader::GlyphPanel::Placed::Kind::kGlyph && placed.y > Page::kHeight - 34 &&
+    bn::ui::GlyphPanel::Placed found{.x = Page::kWidth};
+    for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
+      if (placed.kind == bn::ui::GlyphPanel::Placed::Kind::kGlyph && placed.y > Page::kHeight - 34 &&
           placed.x < found.x) {
         found = placed;
       }
@@ -1116,7 +1116,7 @@ TEST(BookMenu, KeepsTheLightThatAFingerLeftWhereItsLiftWasLost) {
     EXPECT_EQ(fixture.Select(2), Took::kChanged);
     page.Draw(fixture.menu);
     fixture.menu.PanelShowed();
-    const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
+    const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
     fixture.menu.TakeEvent({.kind = bn::core::InputEventKind::kTouch,
                             .across = Page::Across(row.to),
                             .down = Page::Down((row.top + row.bottom) / 2)});
@@ -1145,7 +1145,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   EXPECT_FALSE(fixture.menu.TakesEvents());
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
-  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
+  const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
   // A finger lands past the end of the track, and slides to before its start.
   fixture.menu.TakeEvent({.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.to + 2), .down = down});
@@ -1167,7 +1167,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   // a touch on it returns to the list.
   page.Draw(fixture.menu);
   EXPECT_FALSE(fixture.menu.RedrawDue());
-  EXPECT_TRUE(fixture.menu.PageSpots().Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.menu.PageSpots().Has(bn::ui::PartSpots::Part::kBack));
   fixture.menu.TakeEvent(
       {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(390), .down = Page::Down(12)});
   EXPECT_FALSE(fixture.menu.LightOpen());
@@ -1182,7 +1182,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
-  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
+  const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
   // The finger has lifted since, so the tap sets the slider and lets it go.
   EXPECT_EQ(fixture.menu.Take(TouchAt(row.to + 2, (row.top + row.bottom) / 2)), Took::kChanged);
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
@@ -1269,7 +1269,7 @@ TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLif
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
   ASSERT_EQ(fixture.menu.ShownCount(), 2U);
-  const bn::reader::PartSpots::Row row = fixture.menu.PageSpots().rows[1];
+  const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
   // A finger lands before the start of the track.
   fixture.menu.TakeEvent(

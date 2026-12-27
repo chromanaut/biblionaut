@@ -27,7 +27,7 @@ void LibraryCover::Forget() noexcept {
   bytes_ = {};
 }
 
-void LibraryCover::Begin(RowPictureSize room) noexcept {
+void LibraryCover::Begin(ui::RowPictureSize room) noexcept {
   room_ = room;
   size_ = {};
   made_ = false;
@@ -83,11 +83,11 @@ void LibraryCover::Stop() noexcept {
   }
 }
 
-std::optional<RowPicture> LibraryCover::Picture() const noexcept {
+std::optional<ui::RowPicture> LibraryCover::Picture() const noexcept {
   if (stage_ == Stage::kReady) {
-    return RowPicture{.at = 0, .size = size_};
+    return ui::RowPicture{.at = 0, .size = size_};
   }
-  return Making() || stage_ == Stage::kFailed ? std::optional(RowPicture{}) : std::nullopt;
+  return Making() || stage_ == Stage::kFailed ? std::optional(ui::RowPicture{}) : std::nullopt;
 }
 
 void LibraryCover::Found(const epub::BundleFile& file, std::uint16_t number) noexcept {
@@ -110,7 +110,7 @@ bool LibraryCover::BeginFit() noexcept {
   return true;
 }
 
-bool LibraryCover::BeginRead(RowPictureSize size) noexcept {
+bool LibraryCover::BeginRead(ui::RowPictureSize size) noexcept {
   size_ = size;
   pictures_->Clear();
   std::span<std::uint8_t> room = bytes_;

@@ -2,7 +2,7 @@
 
 namespace bn::reader {
 
-bool PanelRecovery::PressWaiting(bool queued, Asked pending, GlyphPanel::Press press) noexcept {
+bool PanelRecovery::PressWaiting(bool queued, Asked pending, ui::GlyphPanel::Press press) noexcept {
   return queued || (pending != Asked::kNothing && !press.asked);
 }
 
@@ -22,7 +22,7 @@ void PanelRecovery::Failed(Asked afterMenu, bool pressWaiting) noexcept {
   }
 }
 
-void PanelRecovery::Request(GlyphPanel::Press press) noexcept {
+void PanelRecovery::Request(ui::GlyphPanel::Press press) noexcept {
   state_ = State::kRequested;
   resume_.press = press;
 }

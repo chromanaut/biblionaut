@@ -2,9 +2,9 @@
 
 #include <cstdint>
 
-#include "reader/glyph_panel.h"
-#include "reader/log_line.h"
+#include "core/log_line.h"
 #include "reader/reader_settings.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -67,10 +67,10 @@ void ViewerSleep::Band(const SleepDrawer::Page& page) noexcept {
 }
 
 void ViewerSleep::Show(SleepScreen screen) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: asleep, the screen shows ").Text(SleepScreenName(screen));
   stream_.SendText(line.View());
-  desk_.panel.Show(screen == SleepScreen::kBand ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
+  desk_.panel.Show(screen == SleepScreen::kBand ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew);
   stage_ = Stage::kShowing;
 }
 
@@ -90,14 +90,14 @@ ViewerSleep::Turn ViewerSleep::Step(const SleepDrawer::Page& page, std::uint64_t
     case Stage::kShowing:
       // Keep the grays. Nothing will replace this page until wake.
       switch (desk_.panel.Tick(until, false)) {
-        case GlyphPanel::Turn::kShown:
+        case ui::GlyphPanel::Turn::kShown:
           stage_ = Stage::kSleeping;
           return PowerDown();
-        case GlyphPanel::Turn::kFailed:
+        case ui::GlyphPanel::Turn::kFailed:
           return Turn::kPanelFailed;
-        case GlyphPanel::Turn::kIdle:
-        case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
+        case ui::GlyphPanel::Turn::kIdle:
+        case ui::GlyphPanel::Turn::kWorking:
+        case ui::GlyphPanel::Turn::kWaiting:
           return Turn::kWorking;
       }
       break;

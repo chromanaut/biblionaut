@@ -22,10 +22,10 @@
 #include "reader/battery_level.h"
 #include "reader/book_viewer.h"
 #include "reader/chapter_titles.h"
-#include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
 #include "storage_fakes.h"
 #include "test_books.h"
+#include "ui/menu_drawer.h"
 #include "viewer_fixture.h"
 
 // The lines that the book viewer draws above and below a page: the titles, the
@@ -775,7 +775,7 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
   while (longer.size() < 170) {
     longer += " abcdefgh";
   }
-  static_assert(bn::reader::MenuDrawer::kMostLineBytes < 170);
+  static_assert(bn::ui::MenuDrawer::kMostLineBytes < 170);
   for (const std::string& title : {std::string("abcdefgh abcdefgh abcdefgh"), longer}) {
     Fixture fixture;
     fixture.pageLines = true;

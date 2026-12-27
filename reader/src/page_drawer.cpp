@@ -5,10 +5,10 @@
 #include <cstddef>
 #include <utility>
 
+#include "core/log_line.h"
 #include "draw/marker.h"
 #include "layout/chapter_pager.h"
 #include "layout/picture_shape.h"
-#include "reader/log_line.h"
 
 namespace bn::reader {
 
@@ -75,7 +75,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
 }
 
 bool PageDrawer::Failed(SegmentStatus status) noexcept {
-  LogLine line;
+  core::LogLine line;
   line.Text("book: the drawer could not read chapter ")
       .Number(chapter_ + 1)
       .Text(" again (")
@@ -370,7 +370,7 @@ void PageDrawer::GoOn(Draw next) noexcept {
 void PageDrawer::FillStep() noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (letterGlyph_ >= dropped_.glyphs) {
-    LogLine line;
+    core::LogLine line;
     line.Text("book: a drop cap beside ")
         .Number(dropped_.lines)
         .Text(" lines, ")

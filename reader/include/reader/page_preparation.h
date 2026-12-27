@@ -12,12 +12,12 @@
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
 #include "reader/chapter_titles.h"
-#include "reader/glyph_panel.h"
 #include "reader/page_count.h"
 #include "reader/page_finder.h"
 #include "reader/page_index.h"
 #include "reader/page_pictures.h"
 #include "reader/section_pages.h"
+#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -73,14 +73,14 @@ class PagePreparation final {
   };
 
   bool NeedsDrawing(std::size_t chapter, layout::ChapterPlace first) const noexcept;
-  bool DrawReady(const GlyphPanel& panel, const core::Display& display) const noexcept;
+  bool DrawReady(const ui::GlyphPanel& panel, const core::Display& display) const noexcept;
   // Draw one step with the viewer's usual page renderer, which returns a
   // Drawing. Only the first call starts a drawing. False from DrawStep reports
   // a panel failure. A page that is not whole is never kept: it is discarded,
   // and the finder closes the chapter, so that nothing else is done ahead until
   // the next press finds and draws the page from the beginning.
   template <typename Draw>
-  [[nodiscard]] bool DrawStep(std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
+  [[nodiscard]] bool DrawStep(std::uint64_t until, PagePictures& pictures, ui::GlyphPanel& panel,
                               const core::Display& display, Draw draw) noexcept {
     const std::uint64_t began = clock_.NowUs();
     const bool begin = drawnAhead_ == DrawnAhead::kNone;
@@ -154,7 +154,7 @@ class PagePreparation final {
   void CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept;
 
  private:
-  bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, GlyphPanel& panel,
+  bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, ui::GlyphPanel& panel,
                      const core::Display& display) noexcept;
   void Recount(std::size_t chapter) noexcept;
   void SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept;

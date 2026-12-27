@@ -19,7 +19,7 @@ static_assert(std::is_trivially_copyable_v<PagePictures::OwnPicture>);
 // The glyph panel makes a page with pictures a band of its rows at a time:
 // returning to a picture beside another, it reads this many rows of it before
 // it leaves the picture again.
-constexpr std::uint32_t kBandRows = GlyphPanel::kBandRows;
+constexpr std::uint32_t kBandRows = ui::GlyphPanel::kBandRows;
 
 }  // namespace
 

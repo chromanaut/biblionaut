@@ -1,7 +1,7 @@
 # Screens
 
 A screen has the panel and the buttons: it draws what the device shows, and handles each press.
-`reader::Screen` (`reader/screen.h`) is the interface through which the application (`reader::App`) runs one.
+`ui::Screen` (`ui/screen.h`) is the interface through which the application (`reader::App`) runs one.
 The test pattern is what the application shows when an entry point gives it no screen.
 
 This document describes the two pieces that let several screens share one panel: the shell, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
@@ -9,7 +9,7 @@ It also describes the library, the screen that lists the books on the card.
 
 ## The desk
 
-`reader::Desk` (`reader/desk.h`) holds the parts that a screen needs to draw:
+`ui::Desk` (`ui/desk.h`) holds the parts that a screen needs to draw:
 
 - the faces of the fonts image (`draw::FontImage`, [Fonts](fonts.md));
 - the setting that chooses faces for a text, and the measure that measures the text in them ([The face setting](face-setting.md));
@@ -65,7 +65,7 @@ If the viewer cannot start with the reservation, it releases the letters and the
 ## The library
 
 `reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
-It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Book input](book-input.md)).
+It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Screen input](screen-input.md)).
 The library uses the menu margin even when a book has wider reading margins.
 
 The open book is the first row, under the heading "Continue", and has the mark as the library enters, so one press opens it again where it was left.
@@ -177,7 +177,7 @@ It checks what the rows show of a book, and that the library records the open bo
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.
 It checks that the library reads the titles of two replaced EPUBs once, before its first drawing.
 
-`tests/unit/reader/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
+`tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
 It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.

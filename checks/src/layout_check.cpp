@@ -6,11 +6,11 @@
 
 #include "added.h"
 #include "checks/setup.h"
+#include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "reader/app.h"
 #include "reader/built_in_tables.h"
-#include "reader/log_line.h"
 #include "reader/trace_ids.h"
 
 namespace bn::checks {
@@ -266,13 +266,13 @@ void LayoutCheck::TimeFace() noexcept {
   if (count_ < kFaceBytes) {
     return;
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: the made-up face alone measured ")
       .Number(kFaceBytes)
       .Text(" bytes in ")
       .Number(faceUs_)
       .Text(" us (")
-      .Number(reader::KbPerSecond(kFaceBytes, faceUs_))
+      .Number(core::KbPerSecond(kFaceBytes, faceUs_))
       .Text(" KB/s).");
   (void)stream_.SendText(line.View());
   MoveTo(Step::kBreak);
@@ -324,7 +324,7 @@ void LayoutCheck::Break() noexcept {
   }
   run.mostWork = breaker.MostWork();
   breaker_.reset();
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: breaker, ")
       .Number(nodes)
       .Text(" nodes: the longest call ")
@@ -351,7 +351,7 @@ void LayoutCheck::Break() noexcept {
 
 void LayoutCheck::OpenTable() noexcept {
   const StorageStatus status = file_.Open(storage_, kTablePath, core::OpenMode::kRead);
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: ");
   if (status != StorageStatus::kOk) {
     line.Text("no table at ").Text(kTablePath).Text(" (").Text(core::StorageStatusName(status)).Text("): ");
@@ -377,7 +377,7 @@ void LayoutCheck::OpenTable() noexcept {
 void LayoutCheck::ReadTable() noexcept {
   const std::size_t want = std::min<std::size_t>(kChunkBytes, tableSize_ - count_);
   if (want > 0 && !file_.ReadExactly(std::span(table_).subspan(count_, want))) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("layout check: reading the table failed (").Text(core::StorageStatusName(file_.LastStatus())).Text("): ");
     file_.Close();
     OpenBuiltIn(line);
@@ -389,7 +389,7 @@ void LayoutCheck::ReadTable() noexcept {
   }
   file_.Close();
   const layout::HyphenStatus status = hyphenator_.Open(std::span(table_).first(tableSize_));
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: ");
   if (status != layout::HyphenStatus::kOk) {
     line.Text("the file at ")
@@ -414,7 +414,7 @@ void LayoutCheck::ReadTable() noexcept {
   MoveTo(Step::kSetAwkward);
 }
 
-void LayoutCheck::OpenBuiltIn(reader::LogLine& line) noexcept {
+void LayoutCheck::OpenBuiltIn(core::LogLine& line) noexcept {
   if (builtIn_.empty()) {
     line.Text("the check does not hyphenate the text.");
   } else if (const layout::HyphenStatus status = hyphenator_.Open(builtIn_); status != layout::HyphenStatus::kOk) {
@@ -451,7 +451,7 @@ void LayoutCheck::FillAwkward() noexcept {
 void LayoutCheck::SetAwkward() noexcept {
   const std::size_t which = count_ / kAwkwardWidths.size();
   if (which >= kAwkwardTexts) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("layout check: setter, awkward text: the longest call ")
         .Number(setterRun_.longestUs)
         .Text(" us, the most work ")
@@ -504,7 +504,7 @@ void LayoutCheck::SetAwkward() noexcept {
 
 void LayoutCheck::FindWords() noexcept {
   if (count_ >= kLongWords.size()) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("layout check: hyphenator, ")
         .Number(kLongWords.size())
         .Text(" long words: the slowest ")
@@ -542,7 +542,7 @@ void LayoutCheck::FindWords() noexcept {
 void LayoutCheck::OpenText() noexcept {
   const StorageStatus status = file_.Open(storage_, kTextPath, core::OpenMode::kRead);
   if (status != StorageStatus::kOk) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("No text at ")
         .Text(kTextPath)
         .Text(" (")
@@ -551,7 +551,7 @@ void LayoutCheck::OpenText() noexcept {
     Fail(line.View());
     return;
   }
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: text: ").Number(file_.Size()).Text(" bytes in ").Text(kTextPath).Text(".");
   (void)stream_.SendText(line.View());
   BeginPass();
@@ -595,7 +595,7 @@ void LayoutCheck::BeginPass() noexcept {
 void LayoutCheck::ReadText() noexcept {
   const std::ptrdiff_t read = file_.Read(chunk_);
   if (read < 0) {
-    reader::LogLine line;
+    core::LogLine line;
     line.Text("The check cannot read the text: ").Text(core::StorageStatusName(file_.LastStatus())).Text(".");
     Fail(line.View());
     return;
@@ -780,10 +780,10 @@ void LayoutCheck::EndPass() noexcept {
   SayPass(pass);
   BN_TRACE_TOP_SPAN_SINCE(reader::kSpanLayoutCheckPass, passBeganTrace_, static_cast<std::uint32_t>(passCount_));
   if (passCount_ == 1) {
-    layoutKbPerSecond.Set(reader::Clamped(reader::KbPerSecond(pass.bytes, pass.setUs)));
+    layoutKbPerSecond.Set(core::Clamped(core::KbPerSecond(pass.bytes, pass.setUs)));
   }
   if (pass.callByCall) {
-    layoutLongestCallUs.Set(reader::Clamped(pass.longestCallUs));
+    layoutLongestCallUs.Set(core::Clamped(pass.longestCallUs));
   }
   BeginPass();
 }
@@ -797,7 +797,7 @@ const char* LayoutCheck::PassName(const Pass& pass) const noexcept {
 
 void LayoutCheck::SayPass(const Pass& pass) noexcept {
   const char* name = PassName(pass);
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: ")
       .Text(name)
       .Text(": ")
@@ -821,7 +821,7 @@ void LayoutCheck::SayPass(const Pass& pass) noexcept {
       .Text(": layout ")
       .Number(pass.setUs / 1000)
       .Text(" ms (")
-      .Number(reader::KbPerSecond(pass.bytes, pass.setUs))
+      .Number(core::KbPerSecond(pass.bytes, pass.setUs))
       .Text(" KB/s), ")
       .Number(pageUs)
       .Text(" us for ")
@@ -881,7 +881,7 @@ void LayoutCheck::SayPass(const Pass& pass) noexcept {
 // ---- The end ----
 
 void LayoutCheck::Fail(std::string_view why) noexcept {
-  reader::LogLine line;
+  core::LogLine line;
   line.Text("layout check: FAILED. ").Text(why);
   (void)stream_.SendText(line.View());
   failed_ = true;
@@ -900,7 +900,7 @@ void LayoutCheck::Finish() noexcept {
     const Pass& first = passes_[0];
     const Pass& last = passes_[passCount_ - 1];
     if (first.checksum != last.checksum || first.lines != last.lines) {
-      reader::LogLine line;
+      core::LogLine line;
       line.Text("layout check: FAILED. The lines differ when every call is timed: checksum ")
           .Hex8(last.checksum)
           .Text(", and ")
@@ -913,7 +913,7 @@ void LayoutCheck::Finish() noexcept {
   if (passed) {
     (void)stream_.SendText("layout check: passed.");
   }
-  reader::LogLine longest;
+  core::LogLine longest;
   longest.Text("layout check: the longest step: ")
       .Number(longestStepUs_)
       .Text(" us, ")

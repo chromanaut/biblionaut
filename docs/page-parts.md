@@ -1,7 +1,7 @@
 # The parts of a page
 
 The reader's own pages, such as a menu's lists, a page of controls and a note, are made of a few parts: tabs, a title bar, headings, rows, sliders, the foot of a long list, and the hints over a row of buttons.
-`reader::PageParts` (`reader/page_parts.h`) draws those parts, `reader::PageLook` (`reader/page_look.h`) states every size and gap in them, and the menu drawer stacks them into pages ([Drawing a menu](menus.md#drawing-a-menu)).
+`ui::PageParts` (`ui/page_parts.h`) draws those parts, `ui::PageLook` (`ui/page_look.h`) states every size and gap in them, and the menu drawer stacks them into pages ([Drawing a menu](menus.md#drawing-a-menu)).
 A book's page is not made of them: the page drawer draws it ([The page drawer](page-drawer.md)).
 
 ## The layers
@@ -11,7 +11,7 @@ Each layer uses only those above it in this table.
 | Layer | Where | What it does |
 |---|---|---|
 | Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink and pictures on the panel ([The text viewer](text-viewer.md)) |
-| Shapes and text | `reader/shapes.h`, `ScreenText` | Lines, outlines, a minus and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
+| Shapes and text | `ui/shapes.h`, `ScreenText` | Lines, outlines, a minus and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
 | Look | `PageLook` | The styles of a page's text, and every size and gap, each with a name |
 | Parts | `PageParts` | Tabs, a title bar, a heading, a row with its picture, its bar and its slider, a foot, the hints |
 | Pages | `MenuDrawer` | A list, a page of controls, a note, a caption, a band, the lines around a book's page |
@@ -25,7 +25,7 @@ A page is drawn in one call, and again as a whole after each change, so such a t
 Those two follow from the page's width, so the pages look alike on every panel.
 It is the one place that states a measure: `rowPad`, the space above and below a row's text, is the same in a list, on a page of controls and in the count of rows that fit on a page.
 
-To change a size or a gap everywhere, change its line in `reader/src/page_look.cpp`.
+To change a size or a gap everywhere, change its line in `ui/src/page_look.cpp`.
 `e2e.DrawnPages` then shows every page that moves, on five devices ([Drawn pages and screens](drawn-pages.md)), and the same change rewrites that baseline.
 Two gaps that happen to be equal, such as those above a note's text and above a sample, have a name each, so that one can change without the other.
 
@@ -79,7 +79,7 @@ Every panel that Biblionaut runs on has room for them.
 
 ## Where a finger acts
 
-Each part that a finger acts on adds its areas to the page's `reader::PartSpots` (`reader/part_spots.h`) as it is drawn, each under a name (`PartSpots::Part`) and, where a page has several, a number.
+Each part that a finger acts on adds its areas to the page's `ui::PartSpots` (`ui/part_spots.h`) as it is drawn, each under a name (`PartSpots::Part`) and, where a page has several, a number.
 A page has no areas but those that its parts added, wherever on the page they are.
 
 | Name | Area | Number |
@@ -104,7 +104,7 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 1. Name each of its sizes and gaps in `PageLook`.
 2. Give it a struct of places that works out its pieces, its height and its touch area from the look.
 3. Draw it in `PageParts` with the shapes and the text of a screen, at those places.
-   Add a shape to `reader/shapes.h` where two parts would place the same rectangles.
+   Add a shape to `ui/shapes.h` where two parts would place the same rectangles.
 4. Test the places in `page_parts_test.cpp`, and draw the part in each of its states on one of the screens that `e2e.DrawnPages` compares ([Drawn pages and screens](drawn-pages.md)).
 
 ## Its limits
@@ -118,9 +118,9 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 
 ## Tests
 
-`tests/unit/reader/page_parts_test.cpp` checks the shapes pixel by pixel, and the look's limits on margins and on the thickness of lines.
+`tests/unit/ui/page_parts_test.cpp` checks the shapes pixel by pixel, and the look's limits on margins and on the thickness of lines.
 It checks that the names of the tabs are as far from the page's top as from their line, and that a detail is on its title's baseline.
 It checks that each part ends where its pieces do, that a row is as high wherever it is, that a row's lines and its value are in the middle of the room for them, whichever lines it has, that a bar is divided at its percentage, that a picture is in the middle of its room, that a slider's knob stays within its track, and that a slider leaves out its buttons where they do not fit.
 The menu drawer's tests check the pages made of the parts ([Actions and menus](menus.md#tests)).
-`tests/unit/reader/controls_test.cpp` checks the areas by themselves: their edges, an area over a row, a page with more areas than there is room for, and a finger at the page's far edge.
+`tests/unit/ui/controls_test.cpp` checks the areas by themselves: their edges, an area over a row, a page with more areas than there is room for, and a finger at the page's far edge.
 `e2e.DrawnPages` compares every part, in every state, with a baseline on five devices' panels ([Drawn pages and screens](drawn-pages.md)).

@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
+#include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
-#include "reader/log_line.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -71,7 +71,7 @@ struct WalkFixture {
     return lines;
   }
   std::string Failure() const {
-    bn::reader::LogLine line;
+    bn::core::LogLine line;
     walk->AddFailure(line);
     return std::string(line.View());
   }

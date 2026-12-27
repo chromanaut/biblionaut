@@ -9,7 +9,8 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 | Directory | Responsibility |
 |---|---|
 | [`app/`](../app/) | Desktop and ESP-IDF entry points, shared setup and build options |
-| [`reader/`](../reader/) | Library, menus, page turns, saved settings and the other viewer screens |
+| [`reader/`](../reader/) | Library, the book's menu, page turns, saved settings and the other viewer screens |
+| [`ui/`](../ui/) | What every screen is made with: the glyph panel, the parts of a page, menus, controls and the queue of presses |
 | [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import and the bundle format |
 | [`layout/`](../layout/) | Hyphenation, line breaks, pagination and glyph positions |
 | [`draw/`](../draw/) | Fonts, glyphs, SVG and raster images |
@@ -29,9 +30,10 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
 The build enforces these rules:
 
 ```
-app     ->  checks, reader, hw    (the entry points)
+app     ->  checks, reader, ui, hw    (the entry points)
 checks  ->  reader, layout, draw, epub
-reader  ->  layout, draw, epub    (never hw, never checks)
+reader  ->  ui, layout, draw, epub    (never hw, never checks)
+ui      ->  layout, draw, epub        (never reader, never hw)
 layout  ->  draw, epub
 epub, layout, draw  ->  core        (never hw)
 hw                  ->  core
@@ -58,8 +60,10 @@ The entry points link both the reader and a hardware layer, and pass the applica
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
 The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
 So the reader names no check.
+The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The text viewer](text-viewer.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
+It knows no screen, no book and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
-`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`); and little-endian integers in buffers (`core/endian.h`).
+`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`); little-endian integers in buffers (`core/endian.h`); and a line of log text built piece by piece (`core/log_line.h`).
 
 ## The rules of the portable parts
 
@@ -74,7 +78,7 @@ CI's builds show which features they have: a feature that one compiler lacks fai
 
 The portable parts (`core`, `epub`, `draw`, `layout`) follow stricter rules.
 They allocate from arenas, not from the general heap, and they call nothing that can throw, so every failure reaches their caller as a return value.
-`reader`, `checks`, `hw`, the tools and the tests may use the general heap and the standard library's allocating types where that is simpler.
+`ui`, `reader`, `checks`, `hw`, the tools and the tests may use the general heap and the standard library's allocating types where that is simpler.
 
 - **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this in the portable parts ([Banned constructs](checks.md#banned-constructs)).

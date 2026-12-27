@@ -138,7 +138,7 @@ It does the same with books that have never been opened, whose covers are known 
 
 `tests/unit/reader/library_screen_test.cpp` checks when the library draws the page: with the frames and then with the covers, at each visit, after a turn back to a page and after the panel has started again, in steps where the covers take long, and once where only the mark moves.
 It checks that the covers wait for the pause, counted from the end of the page's refresh, and that turning quickly through pages needs one refresh for each.
-It checks that a press or sleep that comes just before the end of the pause is acted on first, and that the covers bring no half refresh sooner; `tests/unit/reader/glyph_panel_test.cpp` checks which refreshes count toward one.
+It checks that a press or sleep that comes just before the end of the pause is acted on first, and that the covers bring no half refresh sooner; `tests/unit/ui/glyph_panel_test.cpp` checks which refreshes count toward one.
 It checks that the page does not wait for a cover, that the page's titles come before the making and those of the other books after it, and that a press, sleep and a failed panel end it.
 It also turns the page after every number of turns, and checks that each page shows its own covers.
 It checks that pages of new books show their titles first and then their covers, that titles which take long do not wait for a cover, and that the library makes no bundle.

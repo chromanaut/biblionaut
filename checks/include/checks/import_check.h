@@ -20,9 +20,9 @@
 #include "reader/device_check.h"
 #include "reader/storage_meter.h"
 
-namespace bn::reader {
+namespace bn::core {
 class LogLine;
-}  // namespace bn::reader
+}  // namespace bn::core
 
 namespace bn::checks {
 
@@ -299,7 +299,7 @@ class ImportCheck final : public reader::DeviceCheck {
   void TakeMostOfTheRules() noexcept;
   // Puts line `index` of the current book's figures into `line`. Returns
   // false if there is no such line.
-  bool BookLine(std::size_t index, reader::LogLine& line) const noexcept;
+  bool BookLine(std::size_t index, core::LogLine& line) const noexcept;
   // Moves to the step that looks for the next book.
   void LookForBook() noexcept;
   // When the current book cannot be imported: logs that, removes whatever

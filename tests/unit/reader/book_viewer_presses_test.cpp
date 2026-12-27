@@ -14,9 +14,9 @@
 #include "display_fakes.h"
 #include "hw/refresh_policy.h"
 #include "reader/book_viewer.h"
-#include "reader/menu_drawer.h"
 #include "reader/reader_settings.h"
 #include "test_books.h"
+#include "ui/menu_drawer.h"
 #include "viewer_fixture.h"
 
 // The presses and touches that the book viewer handles while it works, and its
@@ -433,7 +433,7 @@ TEST(BookViewer, TurnsAPageWhereATouchLandsAndOpensTheMenuWithASwipe) {
   fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
 TEST(BookViewer, BezelTapOpensTheTouchMenuAndCannotSelectAnItem) {
@@ -445,7 +445,7 @@ TEST(BookViewer, BezelTapOpensTheTouchMenuAndCannotSelectAnItem) {
   fixture.Touch(0, 0, InputEventKind::kBezelTap);
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
   fixture.Touch(0, 0, InputEventKind::kBezelTap);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
@@ -473,19 +473,19 @@ TEST(BookViewer, OpensTheMenuOnceAFingerSwipesDownFromTheTopOfThePage) {
   fixture.Settle();
   // The finger lands on the top edge, on the right, where a touch shows the
   // next page, and slides down less than a swipe's length: nothing yet.
-  const std::uint16_t top = bn::reader::kSwipeEdge / 2;
+  const std::uint16_t top = bn::ui::kSwipeEdge / 2;
   fixture.Touch(900, top);
-  fixture.Touch(910, top + (bn::reader::kSwipeLength / 2), InputEventKind::kTouchMove);
+  fixture.Touch(910, top + (bn::ui::kSwipeLength / 2), InputEventKind::kTouchMove);
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   // Once it has slid a swipe's length, the menu opens, drawn for touch,
   // before the finger lifts; its further moves and its lift do nothing more.
-  fixture.Touch(920, top + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
+  fixture.Touch(920, top + bn::ui::kSwipeLength, InputEventKind::kTouchMove);
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
   fixture.Touch(500, 600, InputEventKind::kTouchMove);
   fixture.Touch(500, 600, InputEventKind::kTouchLift);
   fixture.Settle();
@@ -509,8 +509,8 @@ TEST(BookViewer, TakesAFingerOnTheTopEdgeThatDoesNotSwipeDownAsATouchWhereItLand
   // A finger that slides further across than down, from the left: the page
   // before, where it landed.
   fixture.Touch(100, 20);
-  fixture.Touch(400, 20 + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
-  fixture.Touch(400, 20 + bn::reader::kSwipeLength, InputEventKind::kTouchLift);
+  fixture.Touch(400, 20 + bn::ui::kSwipeLength, InputEventKind::kTouchMove);
+  fixture.Touch(400, 20 + bn::ui::kSwipeLength, InputEventKind::kTouchLift);
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_FALSE(fixture.viewer->MenuOpen());
@@ -533,8 +533,8 @@ TEST(BookViewer, DoesNothingWithASwipeThatReachesTheMenuThatASwipeBeforeItOpened
   const auto swipe = [&fixture](std::uint16_t across) {
     const std::uint16_t top = 20;
     fixture.Touch(across, top);
-    fixture.Touch(across, top + bn::reader::kSwipeLength, InputEventKind::kTouchMove);
-    fixture.Touch(across, top + bn::reader::kSwipeLength, InputEventKind::kTouchLift);
+    fixture.Touch(across, top + bn::ui::kSwipeLength, InputEventKind::kTouchMove);
+    fixture.Touch(across, top + bn::ui::kSwipeLength, InputEventKind::kTouchLift);
   };
   swipe(500);
   swipe(990);
@@ -554,12 +554,12 @@ TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
   fixture.Settle();
   fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_FALSE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_FALSE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
   // A touch on the second item opens its list, drawn with Back.
   fixture.TouchItem(1);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::reader::PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
 TEST(BookViewer, SwipingRightGoesBackOneLevelAndThenReturnsToTheBook) {
@@ -627,7 +627,7 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
 // A finger's event of `kind` in the row `row` of the Text page shown, at the
 // value `value` of `most` along its track, or centered on an option.
 void FingerOnRow(Fixture& fixture, std::size_t row, int value, int most, InputEventKind kind) {
-  const bn::reader::PartSpots::Row& at = fixture.viewer->ShownPageSpots().rows.at(row);
+  const bn::ui::PartSpots::Row& at = fixture.viewer->ShownPageSpots().rows.at(row);
   const std::int32_t x =
       at.from == at.to ? fixture.viewer->PageWidth() / 2 : at.from + (((at.to - at.from) * value) / most);
   const std::int32_t y = (at.top + at.bottom) / 2;
@@ -789,7 +789,7 @@ TEST(BookViewer, SetsTheSizeWhereAFingerLeavesItsSliderAndATypefaceAtEachTouch) 
   EXPECT_EQ(fixture.viewer->Size(), 30);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: Text: ").size(), shown);
   FingerOnRow(fixture, 1, 0, 1, InputEventKind::kTouchLift);
-  const bn::reader::PartSpots::Row row = fixture.viewer->ShownPageSpots().rows[2];
+  const bn::ui::PartSpots::Row row = fixture.viewer->ShownPageSpots().rows[2];
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 20) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: Text: ").size(), shown + 1);

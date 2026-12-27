@@ -591,6 +591,7 @@ void LibraryScreen::Tick() noexcept {
       showing_ = false;
       shown_ = true;
       shownAt_ = clock_.NowUs();
+      input_.Shown(ui::ScreenInput::Destination::kList, desk_.display.LastShow().shownAtUs);
     } else if (turn == ui::GlyphPanel::Turn::kWaiting && BackgroundDue()) {
       BackgroundTurn(now);
     }
@@ -674,7 +675,7 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  if (!input_.Empty()) {
+  if (!input_.Empty() && !input_.DiscardEarlyTap()) {
     Take(input_.Pop());
   }
 }
@@ -709,6 +710,9 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
     shelf_.ForgetListed();
     done_ = true;
   } else if (markGone || result != ui::Menu::Result::kNothing) {
+    if (press.swipe != ui::Swipe::kNone && result != ui::Menu::Result::kNothing) {
+      input_.SwipedTo(ui::ScreenInput::Destination::kList);
+    }
     ShowMark();
     if (drawDue_) {
       drawDue_ = false;

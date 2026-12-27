@@ -44,6 +44,33 @@ TEST(ScreenInput, KeepsTheOldestPressWhenFullAndReusesTheFreedSlot) {
   EXPECT_FALSE(input.NextInput());
 }
 
+TEST(ScreenInput, OnlyDiscardsTapsThatLandedBeforeTheSwipeDestinationAppeared) {
+  using enum ScreenInput::Destination;
+  ScreenInput input;
+  input.SwipedTo(kList);
+  input.Shown(kPage, 10);  // A turn already in progress.
+  ASSERT_TRUE(input.Push({.press = {.atUs = 11}, .touch = true}));
+  ASSERT_TRUE(input.Push({.press = {.atUs = 12}, .touch = true, .swipe = Swipe::kUp}));
+  ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 13}}));
+  ASSERT_TRUE(input.Push({.press = {.atUs = 14}, .touch = true}));
+  input.Shown(kList, 14);
+  input.Shown(kList, 20);  // A later redraw does not extend the cutoff.
+  EXPECT_TRUE(input.DiscardEarlyTap());
+  EXPECT_FALSE(input.DiscardEarlyTap());
+  EXPECT_EQ(input.Pop().swipe, Swipe::kUp);
+  EXPECT_FALSE(input.DiscardEarlyTap());
+  EXPECT_EQ(input.Pop().action, Action::kNext);
+  EXPECT_FALSE(input.DiscardEarlyTap());
+  EXPECT_EQ(input.Pop().press.atUs, 14U);
+
+  input.SwipedTo(kPage);
+  EXPECT_TRUE(input.WaitingForPage());
+  input.ClearQueue();
+  EXPECT_FALSE(input.WaitingForPage());
+  ASSERT_TRUE(input.Push({.press = {.atUs = 1}, .touch = true}));
+  EXPECT_FALSE(input.DiscardEarlyTap());
+}
+
 TEST(ScreenInput, ReportsOneSwipeAtTheOriginalLandingEvenIfTheMenuOpensBeforeLift) {
   ScreenInput input;
   EXPECT_FALSE(input.Read({.timeUs = 42, .kind = InputEventKind::kTouch, .across = 500, .down = 40}, true));

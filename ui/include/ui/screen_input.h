@@ -66,6 +66,13 @@ class ScreenInput final {
   [[nodiscard]] bool Push(const ScreenPress& press) noexcept;
   // Pop requires a waiting press. The menu uses the original coordinates.
   ScreenPress Pop() noexcept;
+  // A swipe can arrive as two contacts. Use the time the destination
+  // first appeared to reject a second landing on the old picture.
+  enum class Destination : std::uint8_t { kList, kPage };
+  void SwipedTo(Destination where) noexcept { pending_ = where; }
+  bool WaitingForPage() const noexcept { return pending_ == Destination::kPage; }
+  void Shown(Destination where, std::uint64_t shownAtUs) noexcept;
+  bool DiscardEarlyTap() noexcept;
   // For a page that a tap turns: a tap becomes the action of where it landed
   // (PageTouchAction()), and the log says so (LogTouch()).
   ScreenPress PopForPage(core::TraceStream& stream, std::string_view who) noexcept;
@@ -73,6 +80,8 @@ class ScreenInput final {
   // A finger may still lift after a panel failure and request a restart.
   void ClearQueue() noexcept {
     menuFinger_.Cancel();
+    pending_.reset();
+    tapsFromUs_ = 0;
     at_ = 0;
     count_ = 0;
   }
@@ -85,6 +94,8 @@ class ScreenInput final {
   Edge edge_ = Edge::kNone;
   ScreenPress landing_;
   MenuFinger menuFinger_;
+  std::uint64_t tapsFromUs_ = 0;
+  std::optional<Destination> pending_;
 };
 
 }  // namespace bn::ui

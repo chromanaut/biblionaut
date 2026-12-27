@@ -113,6 +113,23 @@ ScreenPress ScreenInput::Pop() noexcept {
   return oldest;
 }
 
+void ScreenInput::Shown(Destination where, std::uint64_t shownAtUs) noexcept {
+  // A page turn already in progress may finish before the menu opens.
+  // A list can also replace the returning page if a key opens it first.
+  if (pending_ && (*pending_ == where || where == Destination::kList)) {
+    tapsFromUs_ = shownAtUs;
+    pending_.reset();
+  }
+}
+
+bool ScreenInput::DiscardEarlyTap() noexcept {
+  if (!TouchNext() || waiting_[at_].swipe != Swipe::kNone || waiting_[at_].press.atUs >= tapsFromUs_) {
+    return false;
+  }
+  Pop();
+  return true;
+}
+
 ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view who) noexcept {
   ScreenPress oldest = Pop();
   if (oldest.touch) {

@@ -395,8 +395,18 @@ std::string_view BookViewer::IdOf(Asked asked) const noexcept {
 void BookViewer::TakeWaiting() noexcept {
   // The menu handles its own presses (TakeMenuPresses()).
   while (asked_ == Asked::kNothing && !input_.Empty() && !menu_.IsOpen()) {
+    // After Back, keep the tap until we know when the page appeared.
+    if (input_.WaitingForPage() && input_.TouchNext()) {
+      return;
+    }
+    if (input_.DiscardEarlyTap()) {
+      continue;
+    }
     const ui::ScreenPress oldest = input_.PopForPage(stream_, "book");
     asked_ = AskedOf(oldest.action);
+    if (asked_ == Asked::kMenu && oldest.swipe == ui::Swipe::kDown) {
+      input_.SwipedTo(ui::ScreenInput::Destination::kList);
+    }
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
       stats_.Pause(pressAsked_.atUs);
@@ -1085,6 +1095,7 @@ void BookViewer::Tick() noexcept {
       }
       switch (tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()))) {
         case ui::GlyphPanel::Turn::kShown:
+          input_.Shown(ui::ScreenInput::Destination::kPage, display_.LastShow().shownAtUs);
           Finished();
           return;
         case ui::GlyphPanel::Turn::kFailed:
@@ -1111,6 +1122,7 @@ void BookViewer::Tick() noexcept {
         switch (tickPanel(!input_.Empty() || sleep_.Requested() || menu_.Dirty())) {
           case ui::GlyphPanel::Turn::kShown:
             menuShown_ = true;
+            input_.Shown(ui::ScreenInput::Destination::kList, display_.LastShow().shownAtUs);
             menu_.PanelShowed();
             return;
           case ui::GlyphPanel::Turn::kFailed:
@@ -2259,6 +2271,9 @@ void BookViewer::TakeMenuPresses() noexcept {
     if (changed && input_.TouchNext()) {
       break;
     }
+    if (input_.DiscardEarlyTap()) {
+      continue;
+    }
     const ui::ScreenPress oldest = input_.Pop();
     switch (menu_.Take(oldest)) {
       case BookMenu::Took::kNothing:
@@ -2266,10 +2281,16 @@ void BookViewer::TakeMenuPresses() noexcept {
       case BookMenu::Took::kChanged:
         changed = true;
         last = oldest.press;
+        if (oldest.swipe != ui::Swipe::kNone) {
+          input_.SwipedTo(ui::ScreenInput::Destination::kList);
+        }
         break;
       case BookMenu::Took::kClosed:
         // The press that closed the menu requests the page again, and the
         // presses after it wait for that page.
+        if (oldest.swipe == ui::Swipe::kRight) {
+          input_.SwipedTo(ui::ScreenInput::Destination::kPage);
+        }
         pressAsked_ = oldest.press;
         CloseMenu();
         return;

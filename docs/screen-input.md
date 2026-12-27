@@ -39,6 +39,14 @@ A tap on a failed panel asks the viewer to restart it immediately.
 A full queue keeps its oldest presses and rejects the new one.
 A queued tap retains its coordinates until the viewer takes it for a page, passes it to the menu or hands it to the library.
 When a menu choice changes the items on the screen, the next tap waits for the new items to be shown.
+
+A swipe can reach the application as two contacts if tracking briefly breaks.
+When a swipe opens the menu, changes the list or goes Back, `ScreenInput` ignores a tap that landed before the new picture appeared.
+It compares the original landing time with `shownAtUs` from the first refresh, even if the finger lifted later.
+A tap at that instant or during the gray pass counts.
+Button presses and additional swipes still queue.
+The same rule applies when a swipe turns a page of the library.
+
 Clearing queued presses after a panel failure leaves a finger already on the edge free to request a restart when it lifts.
 
 ## Tests

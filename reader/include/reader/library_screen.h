@@ -140,7 +140,9 @@ class LibraryList final : public MenuSource {
 // there before, such as the menu, from under the cover's grays; after the first
 // drawing, there is only paper. The library gets the covers ready after the page's
 // titles, and draws the page again once for all of them, or every kCoverShowUs
-// while some still have to be made.
+// while some still have to be made. A press during a refresh waits for its end, so
+// the library draws the covers only once the panel has shown the page for
+// kCoverPauseUs: a reader who turns quickly through the pages never waits for them.
 class LibraryScreen final {
  public:
   // How long a page waits for titles: about as long as three books take on an X4
@@ -154,6 +156,10 @@ class LibraryScreen final {
   // covers that all have to be made fills in a few steps. Covers that the card has
   // take less than this for a whole page, and come in one.
   static constexpr std::uint64_t kCoverShowUs = 3'000'000;
+  // How long the panel has shown a page, without a press, before the library draws
+  // it again with its covers. On an X4 their refresh then begins about 1.6 s after
+  // the press that turned to the page (calculated).
+  static constexpr std::uint64_t kCoverPauseUs = 700'000;
 
   // The most books that the library lists at once.
   static constexpr std::size_t kMostListed = PartSpots::kMostRows;
@@ -231,7 +237,8 @@ class LibraryScreen final {
   // row has room for a cover.
   bool WaitsForMore(std::uint64_t now) const noexcept;
   // Whether the page shown lacks titles or covers that are ready, and whether it is
-  // time to draw it again with them.
+  // time to draw it again with them: with titles at once, and with covers after a
+  // pause.
   bool MoreToShow() const noexcept;
   bool ShowsMore(std::uint64_t now) const noexcept;
   // Reads titles for a turn.
@@ -249,11 +256,13 @@ class LibraryScreen final {
   void CoverTurn(std::uint64_t now) noexcept;
   // Ends the reading of titles, and gives up the covers that are not ready.
   void EndExtras() noexcept;
-  void Draw() noexcept;
+  // Draws the page, which follows the one on the panel as `change` states.
+  void Draw(GlyphPanel::Change change = GlyphPanel::Change::kTurn) noexcept;
   void DrawEmpty() noexcept;
   void Take(const BookPress& press) noexcept;
   void PanelFailed() noexcept;
-  // Whether anything but the panel and sleep keeps it from being idle.
+  // Whether it has work to do now, apart from the panel's, sleep's, and drawing the
+  // page again with more on it.
   bool WorkDue() const noexcept;
   // Whether it has work that needs neither the panel nor the page: the rest of
   // the index, the open book's row, covers, and titles.
@@ -301,12 +310,13 @@ class LibraryScreen final {
   std::size_t listings_ = 0;
   // The index is reading the rows of the page to be drawn; there may be titles
   // to read; and some of the page's have come since it was drawn, which was at
-  // `drawnAt_`.
+  // `drawnAt_`. The panel finished showing it at `shownAt_`.
   bool rowsDue_ = false;
   bool titlesDue_ = false;
   bool titlesToShow_ = false;
   bool drawDue_ = false;
   std::uint64_t drawnAt_ = 0;
+  std::uint64_t shownAt_ = 0;
   bool showing_ = false;
   bool shown_ = false;  // The panel has shown what the library drew, at least once.
   bool cardWarning_ = false;

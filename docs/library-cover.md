@@ -53,9 +53,24 @@ The library begins the covers of a page once it knows the page's rows.
    It waits for the search of the open book's records, because that row has no room for a cover that the book does not have, but not for any cover.
 2. **The library then gets the covers ready**, from the top of the page down, once the page has its titles and before it reads those of the other books.
 3. **The second drawing** has the covers.
+   The library begins it once the panel has shown the page for 0.7 seconds (`LibraryScreen::kCoverPauseUs`) and no press is waiting.
+
+**The pause keeps the covers out of the reader's way.**
+A press that comes during a refresh waits for its end, about half a second for a fast one, so a reader who turns quickly through the pages would wait for covers that they do not look at.
+With the pause, a page that is left sooner gets no second drawing.
+On an X4, the covers' refresh begins about 1.6 seconds after the press that turned to the page (calculated from the measured time of a page).
+A press that comes after the pause, while the covers appear, still waits for that refresh.
+The library counts the pause from the end of the page's refresh and its grays, because on an X4 those take about 0.9 seconds from the press, longer than the pause itself.
+Meanwhile it reads the titles of the other books.
+Once it has them, the application pauses between turns, but the device does not sleep until the covers are shown.
+
+**The second drawing is no page turned.**
+The panel shows every fifteenth page with a half refresh, which takes about 1.6 seconds on an X4 and flashes.
+The second drawing always asks for a fast one and does not count toward the fifteen (`GlyphPanel::Change::kMore`), so covers bring no half refresh sooner, and none falls on their own drawing.
 
 Titles that came too late for the first drawing do not wait for the covers ([Titles of new books](screens.md#titles-of-new-books)).
-The library draws them as soon as it has them all, with the frames of the covers that it has found with them, and the covers come with the drawing after that.
+The library draws them as soon as it has them all, without the pause, with the frames of the covers that it has found with them, and the covers come with the drawing after that.
+That drawing does not count toward the fifteen either.
 
 **A page whose covers take long fills in steps.**
 Where covers are ready and others are still being made, the library draws the page again every 3 seconds (`LibraryScreen::kCoverShowUs`).
@@ -122,6 +137,8 @@ It stops the making after every number of steps and fails each read of the card 
 It does the same with books that have never been opened, whose covers are known at the start or come later with their titles, and checks that a book's cover is found in the cache once the book has a bundle.
 
 `tests/unit/reader/library_screen_test.cpp` checks when the library draws the page: with the frames and then with the covers, at each visit, after a turn back to a page and after the panel has started again, in steps where the covers take long, and once where only the mark moves.
+It checks that the covers wait for the pause, counted from the end of the page's refresh, and that turning quickly through pages needs one refresh for each.
+It checks that a press or sleep that comes just before the end of the pause is acted on first, and that the covers bring no half refresh sooner; `tests/unit/reader/glyph_panel_test.cpp` checks which refreshes count toward one.
 It checks that the page does not wait for a cover, that the page's titles come before the making and those of the other books after it, and that a press, sleep and a failed panel end it.
 It also turns the page after every number of turns, and checks that each page shows its own covers.
 It checks that pages of new books show their titles first and then their covers, that titles which take long do not wait for a cover, and that the library makes no bundle.

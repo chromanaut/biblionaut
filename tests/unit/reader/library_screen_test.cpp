@@ -23,6 +23,7 @@
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "picture_books.h"
+#include "reader/app.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
@@ -92,12 +93,21 @@ struct Library {
     screen.OnInput({.button = button, .kind = InputEventKind::kRelease});
   }
 
+  // Runs a turn, with the panel's refresh done. Where nothing is waiting to be
+  // done, the application pauses after it.
+  void Turn() {
+    device.display.busy = false;
+    screen.Tick();
+    if (!screen.WorkWaiting()) {
+      device.clock.now += bn::reader::App::kTurnPauseUs;
+    }
+  }
+
   // Runs turns until the library has nothing to do. Each turn lists at most
   // sixteen entries of the folder.
   void Settle() {
     for (int turn = 0; turn < 50000; ++turn) {
-      device.display.busy = false;
-      screen.Tick();
+      Turn();
       EXPECT_LE(shelf.Listed().size(), LibraryScreen::kMostListed);
       if (screen.Idle() || screen.Done() || screen.Resting()) {
         return;
@@ -493,11 +503,14 @@ TEST(LibraryScreen, DrawsThePageOnceMoreWhereItsTitlesTakeLong) {
   EXPECT_EQ(library.Rows(), library.Titles(0, rows));
   EXPECT_EQ(display.Count(Op::kRefresh), 1U);
 
-  // The page does not wait for the titles of the books that it does not show.
+  // The page does not wait for the titles of the books that it does not show, nor
+  // for the pause that covers wait for.
+  const std::uint64_t known = library.device.clock.now;
   for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) == 1; ++turn) {
     display.busy = false;
     library.screen.Tick();
   }
+  EXPECT_LT(library.device.clock.now - known, LibraryScreen::kCoverPauseUs);
   EXPECT_FALSE(library.device.Said("library: read")) << "there are more to read";
   library.Settle();
   EXPECT_TRUE(library.device.Said("library: read 24 titles in"));
@@ -607,10 +620,22 @@ struct CoverLibrary : TitledLibrary {
   // begun `count` refreshes.
   void UntilRefreshes(std::size_t count) {
     for (int turn = 0; turn < 10'000 && device.display.Count(bn::test::FakeDisplay::Op::kRefresh) < count; ++turn) {
-      device.display.busy = false;
-      screen.Tick();
+      Turn();
     }
     EXPECT_EQ(device.display.Count(bn::test::FakeDisplay::Op::kRefresh), count);
+  }
+  std::size_t Refreshes() const { return device.display.Count(bn::test::FakeDisplay::Op::kRefresh); }
+  // Runs turns, each refresh of the panel done at once, until the application would
+  // pause: nothing is to be done but wait.
+  void UntilRest() {
+    for (int turn = 0; turn < 10'000; ++turn) {
+      device.display.busy = false;
+      screen.Tick();
+      if (!device.display.busy && !screen.WorkWaiting()) {
+        return;
+      }
+    }
+    FAIL() << "never at rest";
   }
   // The size of the open book's cover, once it is ready, or empty.
   RowPictureSize Size() const { return screen.Covers().Picture(0).value_or(RowPicture{}).size; }
@@ -1047,39 +1072,192 @@ TEST(LibraryScreen, ShowsEachPagesCoversInItsOwnRowsAfterTheirFrames) {
 }
 
 TEST(LibraryScreen, ShowsTheCoversThatAreReadyWhileOthersTakeLong) {
-  using Op = bn::test::FakeDisplay::Op;
-  CoversLibrary library(3);
-  // Each cover takes two seconds to make, at least.
-  std::string last;
-  std::uint64_t longest = 0;
-  library.device.storage.onRead = [&library, &last](const auto& read) {
-    if (read.path.starts_with("/books/") && read.path != last) {
-      last = read.path;
-      library.device.clock.now += 2'000'000;
+  // How long each cover takes to make, at least: both are longer than the pause.
+  for (const std::uint64_t each : {2'000'000U, 1'000'000U}) {
+    SCOPED_TRACE(each);
+    CoversLibrary library(6);
+    std::string last;
+    std::uint64_t longest = 0;
+    library.device.storage.onRead = [&library, &last, each](const auto& read) {
+      if (read.path.starts_with("/books/") && read.path != last) {
+        last = read.path;
+        library.device.clock.now += each;
+      }
+    };
+    library.device.storage.reads.clear();
+    const std::size_t before = library.Refreshes();
+    library.Visit();
+    std::vector<std::size_t> shown;
+    std::uint64_t drawn = 0;
+    for (int turn = 0; turn < 50'000 && !library.screen.Idle(); ++turn) {
+      library.Turn();
+      if (library.Refreshes() != before + shown.size()) {
+        shown.push_back(library.CoversShown());
+        const std::uint64_t now = library.device.clock.now;
+        longest = std::max(longest, shown.size() == 1 ? 0 : now - drawn);
+        drawn = now;
+      }
     }
-  };
-  library.device.storage.reads.clear();
-  const std::size_t before = library.device.display.Count(Op::kRefresh);
+    const std::size_t covers = library.CoversShown();
+    ASSERT_EQ(covers, 7U) << library.device.AllLines();
+    // The frames first; then more covers each time, those of about three seconds
+    // together, and not each by itself.
+    ASSERT_GE(shown.size(), 3U);
+    EXPECT_LE(shown.size(), 2 + ((covers * each) / LibraryScreen::kCoverShowUs));
+    EXPECT_EQ(shown.front(), 0U);
+    EXPECT_TRUE(std::ranges::adjacent_find(shown, std::greater_equal<>()) == shown.end()) << "each brings more";
+    EXPECT_LE(longest, LibraryScreen::kCoverShowUs + each + 100'000);
+  }
+}
+
+// Longer than the few turns that a press takes here, whose clock advances a little
+// each time it is read.
+constexpr std::uint64_t kFewTurnsUs = 50'000;
+
+TEST(LibraryScreen, DrawsTheCoversOnlyOnceThePageHasBeenShownForAWhile) {
+  CoversLibrary library(2);
   library.Visit();
-  std::vector<std::size_t> shown;
-  std::uint64_t drawn = 0;
-  for (int turn = 0; turn < 50'000 && !library.screen.Idle(); ++turn) {
-    library.device.display.busy = false;
+  library.Settle();
+  const std::size_t before = library.Refreshes();
+  library.Visit();
+  library.UntilRest();
+  // The covers are ready, and so are the titles of the next page.
+  EXPECT_EQ(library.Refreshes(), before + 1);
+  EXPECT_EQ(library.FramesShown(), 3U);
+  EXPECT_FALSE(library.Size().Empty());
+  EXPECT_FALSE(library.screen.Covers().Working());
+  EXPECT_FALSE(library.screen.Idle()) << "the device may not sleep yet";
+  library.device.clock.now += LibraryScreen::kCoverPauseUs - kFewTurnsUs;
+  library.screen.Tick();
+  EXPECT_FALSE(library.screen.WorkWaiting());
+  EXPECT_EQ(library.FramesShown(), 3U);
+  library.device.clock.now += kFewTurnsUs;
+  EXPECT_TRUE(library.screen.WorkWaiting());
+  library.Settle();
+  EXPECT_EQ(library.CoversShown(), 3U);
+  EXPECT_EQ(library.Refreshes(), before + 2);
+}
+
+TEST(LibraryScreen, CountsTheWhileFromTheEndOfThePagesRefresh) {
+  CoversLibrary library(2);
+  library.Visit();
+  library.Settle();
+  const std::size_t before = library.Refreshes();
+  library.Visit();
+  for (int turn = 0; turn < 1000 && library.Refreshes() == before; ++turn) {
     library.screen.Tick();
-    if (library.device.display.Count(Op::kRefresh) != before + shown.size()) {
-      shown.push_back(library.CoversShown());
-      const std::uint64_t now = library.device.clock.now;
-      longest = std::max(longest, shown.size() == 1 ? 0 : now - drawn);
-      drawn = now;
+  }
+  // The covers become ready while the panel is busy for longer than the pause.
+  for (int turn = 0; turn < 1000; ++turn) {
+    library.screen.Tick();
+  }
+  ASSERT_FALSE(library.Size().Empty() || library.screen.Covers().Working());
+  library.device.clock.now += 2 * LibraryScreen::kCoverPauseUs;
+  library.UntilRest();
+  EXPECT_EQ(library.Refreshes(), before + 1);
+  EXPECT_EQ(library.CoversShown(), 0U);
+  library.device.clock.now += LibraryScreen::kCoverPauseUs;
+  library.Settle();
+  EXPECT_EQ(library.CoversShown(), 3U);
+}
+
+TEST(LibraryScreen, ActsAtOnceOnAPressOrSleepThatComesBeforeTheCovers) {
+  enum class Then : std::uint8_t { kNextPage, kMark, kChoose, kBack, kSleep };
+  for (const Then then : {Then::kNextPage, Then::kMark, Then::kChoose, Then::kBack, Then::kSleep}) {
+    SCOPED_TRACE(int{std::to_underlying(then)});
+    CoversLibrary library(12);
+    library.Visit();
+    library.Settle();
+    const std::size_t before = library.Refreshes();
+    library.Visit();
+    library.UntilRest();
+    ASSERT_FALSE(library.screen.Covers().Working());
+    library.device.clock.now += LibraryScreen::kCoverPauseUs - kFewTurnsUs;
+    ASSERT_FALSE(library.screen.WorkWaiting());
+    if (then == Then::kSleep) {
+      library.screen.Sleep();
+    } else {
+      library.Press(then == Then::kNextPage ? Button::kRight
+                    : then == Then::kMark   ? Button::kDown
+                    : then == Then::kChoose ? Button::kConfirm
+                                            : Button::kBack);
+    }
+    // The time for the covers comes before the library has acted on it.
+    library.device.clock.now += kFewTurnsUs;
+    const std::uint64_t pressed = library.device.clock.now;
+    if (then == Then::kChoose || then == Then::kBack) {
+      library.Settle();
+      EXPECT_TRUE(library.screen.Done());
+      EXPECT_EQ(library.screen.Chosen().has_value(), then == Then::kChoose);
+      EXPECT_EQ(library.Refreshes(), before + 1) << "nothing to wait for";
+      EXPECT_LT(library.device.clock.now, pressed + kFewTurnsUs);
+      continue;
+    }
+    library.UntilRefreshes(before + 2);
+    EXPECT_LT(library.device.clock.now, pressed + kFewTurnsUs);
+    if (then == Then::kNextPage) {
+      EXPECT_NE(library.screen.List().ShownPage().first, 0U);
+      EXPECT_EQ(library.CoversShown(), 0U);
+    } else if (then == Then::kMark) {
+      EXPECT_EQ(library.screen.List().Mark(), 1U);
+      EXPECT_NE(library.CoversShown(), 0U) << "the drawing brings them";
+      library.Settle();
+      EXPECT_EQ(library.Refreshes(), before + 2);
+    } else {
+      library.Settle();
+      EXPECT_TRUE(library.screen.Resting());
+      EXPECT_EQ(library.Refreshes(), before + 2) << "the band alone";
     }
   }
-  ASSERT_EQ(library.CoversShown(), 4U) << library.device.AllLines();
-  // The frames first; then more covers each time, and not each by itself.
-  ASSERT_GE(shown.size(), 3U);
-  EXPECT_LT(shown.size(), 5U);
-  EXPECT_EQ(shown.front(), 0U);
-  EXPECT_TRUE(std::ranges::adjacent_find(shown, std::greater_equal<>()) == shown.end()) << "each brings more";
-  EXPECT_LE(longest, LibraryScreen::kCoverShowUs + 2'100'000);
+}
+
+TEST(LibraryScreen, TurnsQuicklyThroughPagesOfCoversWithARefreshForEach) {
+  CoversLibrary library(40);
+  library.Visit();
+  library.Settle();
+  // A press each time the panel has shown a page for a little less than the pause.
+  const std::size_t before = library.Refreshes();
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  std::size_t pages = 0;
+  for (const Button button : {Button::kRight, Button::kRight, Button::kRight, Button::kLeft, Button::kLeft}) {
+    library.Press(button);
+    library.UntilRest();
+    library.device.clock.now += LibraryScreen::kCoverPauseUs - kFewTurnsUs;
+    ++pages;
+    EXPECT_EQ(library.Refreshes(), before + pages);
+    EXPECT_EQ(library.FramesShown(), library.screen.List().ShownPage().count);
+    EXPECT_EQ(library.CoversShown(), 0U);
+  }
+  EXPECT_EQ(library.screen.List().ShownPage().first, rows);
+  library.Settle();
+  EXPECT_EQ(library.CoversShown(), library.screen.List().ShownPage().count);
+  EXPECT_EQ(library.Refreshes(), before + pages + 1);
+}
+
+TEST(LibraryScreen, ShowsCoversWithFastRefreshesThatDoNotHastenAHalfOne) {
+  using Op = bn::test::FakeDisplay::Op;
+  CoversLibrary library(40);
+  library.Visit();
+  library.Settle();
+  // Each page and then its covers.
+  std::size_t from = library.device.display.calls.size();
+  std::vector<bool> halves;
+  for (std::uint32_t page = 0; page < 2 * bn::reader::GlyphPanel::kHalfEvery; ++page) {
+    library.Press(page % 2 == 0 ? Button::kRight : Button::kLeft);
+    library.Settle();
+    std::vector<bn::core::RefreshMode> modes;
+    for (; from < library.device.display.calls.size(); ++from) {
+      if (library.device.display.calls[from].op == Op::kRefresh) {
+        modes.push_back(library.device.display.calls[from].mode);
+      }
+    }
+    ASSERT_EQ(modes.size(), 2U);
+    EXPECT_EQ(modes[1], bn::core::RefreshMode::kFast) << page;
+    halves.push_back(modes[0] != bn::core::RefreshMode::kFast);
+  }
+  EXPECT_EQ(std::ranges::count(halves, true), 2);
+  const auto first = std::ranges::find(halves, true);
+  EXPECT_TRUE(*(first + bn::reader::GlyphPanel::kHalfEvery)) << "every fifteenth page";
 }
 
 TEST(LibraryScreen, KeepsTheTextOfEachPageOnOneLineWhetherItsBooksHaveCoversOrNot) {
@@ -1112,8 +1290,7 @@ TEST(LibraryScreen, GivesUpTheCoversOfAPageForTheNextAtAnyStep) {
     library.device.clock.now += 1'000'000;
     library.Visit();
     for (int turn = 0; turn < turns && !settled; ++turn) {
-      library.device.display.busy = false;
-      library.screen.Tick();
+      library.Turn();
       settled = library.screen.Idle();
     }
     library.Press(Button::kRight);

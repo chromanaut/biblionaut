@@ -171,7 +171,7 @@ It does the same with a hundred books of which 40 have been read, and checks tha
 It checks that a touch hides the mark and a press shows it even where neither does anything else, that a full queue keeps its oldest presses, and that the presses after a choice go to the next screen without the swipes among them.
 It checks that the library enters with the mark on the open book in one listing, whatever the book's name is and also where the case of that name has changed, which rows have headings, that the books are in the order of their names where the card fails to read the index, that it shows a note where the card fails as a page turns, and that it closes the folder when it sleeps while it lists.
 It checks that only the open book's row has room for a third line and a bar, whatever is known of the book.
-It checks when the library makes the covers of a page and draws them ([Covers in the library](library-cover.md#tests)).
+It checks when the library makes the covers of a page and draws them, and that a press before that drawing does not wait for it ([Covers in the library](library-cover.md#tests)).
 It checks what the rows show of a book, and that the library records the open book's progress even if it must sleep before it has listed the books.
 `tests/unit/reader/book_viewer_contents_test.cpp` checks which part of the book the open book's row names, page by page.
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.

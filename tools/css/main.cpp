@@ -342,13 +342,9 @@ class Writer final : public bn::epub::CssHandler {
     ++tally[{bn::epub::CssDroppedName(dropped), what}];
   }
 
-  // The checksum of the lines so far, and how many there were.
+  // The checksum of the lines so far.
   std::uint32_t Checksum() const { return checksum_; }
-  std::uint32_t Lines() const { return lines_; }
-  void Restart() {
-    checksum_ = 0;
-    lines_ = 0;
-  }
+  void Restart() { checksum_ = 0; }
 
   // What the CSS reader skipped, by kind and text, and how many times.
   std::map<std::pair<std::string, std::string>, std::uint32_t> tally;
@@ -373,12 +369,10 @@ class Writer final : public bn::epub::CssHandler {
     checksum_ = bn::core::Crc32({bytes, line.size()}, checksum_);
     const std::array<std::uint8_t, 1> end = {'\n'};
     checksum_ = bn::core::Crc32(end, checksum_);
-    ++lines_;
   }
 
   bool print_;
   std::uint32_t checksum_ = 0;
-  std::uint32_t lines_ = 0;
 };
 
 // Passes everything that the CSS reader reports about a sheet to two

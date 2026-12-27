@@ -137,7 +137,6 @@ class Reading {
     ramp.Begin();
     return true;
   }
-  std::size_t At() const noexcept { return at_; }
 
  private:
   std::span<const std::uint8_t> bytes_;

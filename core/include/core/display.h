@@ -96,12 +96,13 @@ constexpr std::size_t PixelRowBytes(std::uint32_t columns, std::uint32_t levels)
 // packed from the top bits of each byte down: at two levels, a set bit is
 // white. Each row starts on a new byte, and a strip's rows follow one
 // another. Together the strips cover the panel, each pixel exactly once.
-// Each strip begins at and spans a multiple of the panel's
-// Display::ColumnStep() columns, except where it reaches the panel's right
-// edge. The strips may be rows of the panel, columns of it, or any other
-// shape that meets these rules. For example, a page drawn in reading
-// orientation on a panel turned a quarter is drawn a few of its rows at a
-// time, and those rows are columns of the panel.
+// Each strip begins at and spans a multiple of eight columns, except where
+// it reaches the panel's right edge, because a controller that stores one
+// bit per pixel stores eight pixels to a byte. The strips may be rows of the
+// panel, columns of it, or any other shape that meets these rules. For
+// example, a page drawn in reading orientation on a panel turned a quarter
+// is drawn a few of its rows at a time, and those rows are columns of the
+// panel.
 //
 // The panel asks for the strips in order from first to last, once in each
 // pass it makes, and a strip must be the same each time the panel asks for
@@ -187,12 +188,6 @@ class Display {
   // and white: 2, 4 or 16. The panel shows a picture with more levels in
   // its own levels, with each pixel at the nearest one.
   virtual std::uint32_t Levels() const noexcept { return 2; }
-
-  // The columns at which a strip of a picture may begin, and that it may
-  // span: a multiple of this, except at the panel's right edge
-  // (PanelPicture). 8 where the panel's controller stores one bit per
-  // pixel, eight pixels to a byte.
-  virtual std::uint16_t ColumnStep() const noexcept { return 1; }
 
   // Wakes the panel and prepares it. Call it before anything else, and
   // again after Sleep(). Whatever the panel showed stays on it, but it shows

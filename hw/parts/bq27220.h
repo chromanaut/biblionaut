@@ -50,8 +50,6 @@ class Bq27220 {
   // ran below zero (a reading of 63,812), so this reads it as signed
   // (core::BatteryCurrent::countedOutMah).
   [[nodiscard]] bool CountedOutMah(std::int16_t& mah) noexcept;
-  // Tenths of a degree Celsius, as its sensor measures them.
-  [[nodiscard]] bool TenthsCelsius(std::int32_t& tenths) noexcept;
 
  private:
   // Reads two bytes from `command`, least significant first.

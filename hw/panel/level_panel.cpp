@@ -240,6 +240,7 @@ bool LevelPanel::WriteNextStrip() noexcept {
   const core::DisplaySize size = controller_.Size();
   const std::uint32_t levels = picture.Levels();
   const std::size_t pixelRowBytes = core::PixelRowBytes(rect.columns, levels);
+  // An image stores four pixels per byte, and a strip holds whole bytes of it.
   const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
                     std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 4 == 0 &&
                     (rect.columns % 4 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);

@@ -82,8 +82,6 @@ class PlanePanel final : public core::Display {
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
   std::uint32_t Levels() const noexcept override { return controller_.Levels(); }
-  // A plane stores eight pixels per byte.
-  std::uint16_t ColumnStep() const noexcept override { return 8; }
 
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool Show(core::PanelPicture& picture, core::RefreshMode mode,
@@ -201,8 +199,6 @@ class PlanePanel final : public core::Display {
   void GiveUpPass(std::uint64_t now) noexcept;
   // Starts the refresh that shows the picture written.
   void StartRefresh(std::uint64_t now) noexcept;
-  // Whether the voltages go off at the end of the refresh under way.
-  bool PowerOffAfter() const noexcept;
   void PowerOn() noexcept;
   void PoweredOff() noexcept;
   // Called when the picture, including its grays, is on the panel: starts

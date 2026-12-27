@@ -50,6 +50,7 @@
 #include "reader/panel_recovery.h"
 #include "reader/reader_settings.h"
 #include "reader/reading_progress.h"
+#include "reader/reading_stats.h"
 #include "reader/screen.h"
 #include "reader/settings_session.h"
 #include "reader/shelf_importer.h"
@@ -543,6 +544,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   // the tour is done.
   std::uint64_t SleepAfterUs() const noexcept override { return tour_ && !tourDone_ ? 0 : sleepAfterUs_; }
 
+  ReadingStats::Snapshot Statistics() const noexcept { return stats_.Read(clock_.NowUs()); }
   State CurrentState() const noexcept { return state_; }
   // The name of the book that is open, or was last chosen.
   const std::string& BookName() const noexcept { return shelf_.Name(); }
@@ -1002,6 +1004,7 @@ class BookViewer final : public Screen, private BookMenu::Owner {
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
+  ReadingStats stats_;
   ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;
 

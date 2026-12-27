@@ -23,6 +23,8 @@ A note ends its chapter, so Down starts the next chapter.
 For Up, [page history](page-history.md) can repeat the original layout of a page the panel showed.
 When the viewer tries a new body class, the route bypasses history and asks the finder to fill the previous page up to the current page's start.
 This preserves history if the viewer rejects the new layout.
+Before clearing the route, the viewer checks whether a single request for the next page led to the new page.
+Only that turn can contribute to [reading pace](reading-stats.md).
 Normal turns clear the pending route when the page reaches the panel and keep the history.
 Opening another book or changing the layout clears the history too.
 

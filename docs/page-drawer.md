@@ -5,6 +5,9 @@ Its input is the lines that the [pager](chapter-pager.md) chose for the page.
 It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([The text viewer](text-viewer.md) describes how a page is kept as that list).
 For each page, the viewer passes it the segment reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
 
+For [reading statistics](reading-stats.md), `PageCharacters()` sums each completed line's length in characters, excluding lines that stand for a picture.
+The drawer starts the count again with each drawing.
+
 ## What it does
 
 - **The drawer draws a page by reading the chapter again.**

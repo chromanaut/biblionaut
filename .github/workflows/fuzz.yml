@@ -33,6 +33,7 @@ on:
       # compares these paths with the files that the targets include.
       - "reader/include/reader/book_progress.h"
       - "reader/include/reader/card_paths.h"
+      - "reader/include/reader/epub_cover.h"
       - "reader/include/reader/library_index.h"
       - "reader/include/reader/listed_book.h"
       - "reader/include/reader/page_count.h"

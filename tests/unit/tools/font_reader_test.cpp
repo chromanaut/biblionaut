@@ -45,7 +45,7 @@ using Placed = reader::GlyphPanel::Placed;
 class Source final : public layout::ParagraphSource, public reader::GlyphPanel::GlyphSource {
  public:
   Source(FT_Face face, const draw::FacePlan& plan, SizeMetrics& pictures, draw::GlyphStore& store)
-      : face_(face), plan_(plan), pictures_(pictures), store_(store) {}
+      : measure(plan), face_(face), pictures_(pictures), store_(store) {}
 
   void Attach(Fixture& fixture) {
     installed_ = &fixture.viewer->UseParagraphSource(*this);
@@ -57,12 +57,20 @@ class Source final : public layout::ParagraphSource, public reader::GlyphPanel::
       ++declined;
       return nullptr;
     }
+    if (measure.Reuse(text, *installed_)) {
+      ++ready;
+      ++hits;
+      if (!workspace_->Empty()) {
+        ++busyHits;
+      }
+      return &measure;
+    }
     if (!workspace_->Empty()) {
       ++busy;
       return nullptr;
     }
     auto work = reader::MakeIn<ReaderMeasure::Work>(workspace_);
-    if (!work || !measure.Prepare(face_, plan_, text, *work, *installed_)) {
+    if (!work || !measure.Prepare(face_, text, *work, *installed_)) {
       ADD_FAILURE() << "Could not prepare " << text;
       return nullptr;
     }
@@ -106,6 +114,8 @@ class Source final : public layout::ParagraphSource, public reader::GlyphPanel::
   std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override { return buffers_.at(handle); }
 
   ReaderMeasure measure;
+  unsigned hits = 0;
+  unsigned busyHits = 0;
   unsigned busy = 0;
   unsigned ready = 0;
   unsigned declined = 0;
@@ -114,7 +124,6 @@ class Source final : public layout::ParagraphSource, public reader::GlyphPanel::
 
  private:
   FT_Face face_;
-  const draw::FacePlan& plan_;
   SizeMetrics& pictures_;
   draw::GlyphStore& store_;
   layout::FaceMeasure* installed_ = nullptr;
@@ -124,9 +133,10 @@ class Source final : public layout::ParagraphSource, public reader::GlyphPanel::
 
 auto IllustratedBook() {
   auto files = test::BookOfManyFiles(2, 1);
-  files.at(2).contents = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>AV office</p><p>Café</p><p>After</p>)"
-                         R"(<p><img src="p0.png" alt=""/></p>)"
-                         R"(<p style="page-break-before: always">The picture is behind us now.</p></body></html>)";
+  files.at(2).contents =
+      R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>AV office</p><p>Café</p><p>After</p>)"
+      R"(<p><img src="p0.png" alt=""/></p>)"
+      R"(<p style="page-break-before: always">AV office</p><p>The picture is behind us now.</p></body></html>)";
   files.at(3).contents =
       R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Five efficient officers left the office. )"
       "Their fleet of ships sailed off after dark. A fine mist fell over the village. "
@@ -211,6 +221,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     trial.Go(core::Button::kDown);
     ComparePage(control, trial);
     ASSERT_EQ(trial.viewer->Chapter(), 0U) << trial.AllLines();
+    EXPECT_GT(source.busyHits, 0U);
     EXPECT_GT(source.busy, 0U);
     const auto beforeImport = source.ready;
     for (int turn = 0; turn < 2; ++turn) {
@@ -226,6 +237,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     const auto where = control.Where();
     const auto shown = control.display.shownLevels;
     ASSERT_EQ(trial.LeftAt("book"), where);
+    const auto hits = source.hits;
     const auto beforeResume = source.ready;
     const auto beforeResolve = source.resolved;
     control.StartAgain();
@@ -235,6 +247,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     ComparePage(control, trial);
     EXPECT_EQ(trial.Where(), where);
     EXPECT_EQ(trial.display.shownLevels, shown);
+    EXPECT_GT(source.hits, hits);
     EXPECT_GT(source.ready, beforeResume);
     EXPECT_GT(source.measure.checks, 0U);
     EXPECT_EQ(source.measure.differences, 0U);

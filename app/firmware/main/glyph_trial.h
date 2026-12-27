@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string_view>
 
 namespace bn::core {
@@ -15,6 +16,6 @@ namespace bn::firmware {
 bool SelectGlyphTrial(std::string_view request) noexcept;
 // A resume comparison uses the ordinary reader and its saved place.
 bool GlyphTrialResumes() noexcept;
-void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream) noexcept;
+void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept;
 
 }  // namespace bn::firmware

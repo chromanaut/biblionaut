@@ -296,7 +296,7 @@ extern "C" void app_main() {
   app.Start();
 #ifdef BN_GLYPH_TRIAL
   // Give the reader first choice of the heap's large blocks.
-  bn::firmware::StartGlyphTrial(*shell, app.Stream());
+  bn::firmware::StartGlyphTrial(*shell, app.Stream(), app.Device().heapPsramBytes);
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
   if (!workload.ApplyPressure(app)) {

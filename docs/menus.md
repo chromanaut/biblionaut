@@ -72,7 +72,8 @@ A mostly horizontal movement to the right from the left edge activates Back.
 A mostly vertical movement on a paged list turns one page.
 A drag in another direction or a canceled touch selects nothing.
 If the finger lifts after a shorter movement, the menu uses the original landing for a tap.
-On a single-page list, touches outside the left edge still act on contact.
+This applies even when the whole list fits on one page.
+On control pages, touches outside the left edge still act on contact so sliders can follow the finger.
 
 - **An opened list** puts its mark on the option in force, if it has one, and otherwise on its first item.
 - **Choosing** an option or an action is up to the screen, which decides whether the menu stays on the list, goes up a list, or closes.

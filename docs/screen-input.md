@@ -26,7 +26,9 @@ The viewer sends events directly to an active control page when the queue is emp
 Otherwise `Read()` turns a button press or a landing into a `ScreenPress`.
 On a reading page, only a landing on the top edge waits for a possible swipe.
 `FollowMenu()` checks for a [Back gesture](menus.md) before a touch can select an item or adjust a control.
-A tap at the left edge of the menu waits for the finger to lift.
+Menu and library lists wait for lift before selecting a row, even when all rows fit on one page.
+A drag of at least one tenth of the width or height cancels the tap, even if the finger moves back.
+A live slider still follows the finger immediately outside the left edge.
 On paged lists, `MenuFinger` also checks for vertical swipes anywhere on the list.
 The viewer queues the direction so a swipe that arrives during a refresh can turn the next page of the list.
 A queued swipe cannot select a book when the library opens.

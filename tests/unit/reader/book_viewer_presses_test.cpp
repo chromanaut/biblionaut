@@ -562,6 +562,36 @@ TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
   EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
+TEST(BookViewer, SinglePageMenuIgnoresDragsAcrossRowsAndTakesATapOnLift) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  ASSERT_FALSE(fixture.viewer->ShownMenuSpots().Gestures().paged);
+
+  // Cross the threshold, then come back to the landing before lifting.
+  fixture.Touch(950, 530);
+  fixture.Touch(700, 530, InputEventKind::kTouchMove);
+  fixture.Touch(950, 530, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
+  // A short flick can first reach the threshold in the lift event itself.
+  fixture.Touch(500, 400);
+  fixture.Touch(500, 250, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
+
+  fixture.Touch(500, 400);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  fixture.Touch(500, 410, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen") << fixture.AllLines();
+}
+
 TEST(BookViewer, SwipingRightGoesBackOneLevelAndThenReturnsToTheBook) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});

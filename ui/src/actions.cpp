@@ -75,11 +75,12 @@ std::optional<MenuInput> MenuFinger::Read(const core::InputEvent& event, MenuGes
   if (event.kind == kTouch || event.kind == kPress) {
     Cancel();
   }
-  if (event.kind == kTouch && (gestures.paged || (gestures.leftEdge && event.across < kSwipeEdge))) {
+  const bool list = gestures.list || gestures.paged;
+  if (event.kind == kTouch && (list || (gestures.leftEdge && event.across < kSwipeEdge))) {
     landing_ = event;
     return std::nullopt;
   }
-  if (!landing_ && gestures.paged && core::IsFinger(event.kind)) {
+  if (!landing_ && list && core::IsFinger(event.kind)) {
     return std::nullopt;
   }
   if (!landing_ || !core::IsFinger(event.kind)) {

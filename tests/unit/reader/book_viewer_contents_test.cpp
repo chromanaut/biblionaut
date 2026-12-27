@@ -259,7 +259,7 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   fixture.Touch(900, 990, kTouchLift);
   fixture.Settle();
   ASSERT_EQ(spots.first, next);
-  fixture.TouchItem(next);
+  fixture.Touch(500, 300);
   fixture.Touch(500, 0, kTouchCancel);
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());

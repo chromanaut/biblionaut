@@ -149,7 +149,9 @@ class MenuDrawer final {
 
     // Track edge swipes even in the startup library. It has no Back
     // button, but a swipe there must not open a book.
-    MenuGestures Gestures() const noexcept { return {.paged = first != 0 || after != 0, .leftEdge = parts.count != 0}; }
+    MenuGestures Gestures() const noexcept {
+      return {.list = parts.count != 0, .paged = first != 0 || after != 0, .leftEdge = parts.count != 0};
+    }
     MenuTap ForSwipe(Swipe swipe) const noexcept;
   };
 

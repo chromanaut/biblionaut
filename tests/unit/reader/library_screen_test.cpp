@@ -1455,6 +1455,9 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   ASSERT_FALSE(library.screen.Done());
   library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = static_cast<std::uint16_t>(y)});
   library.Settle();
+  EXPECT_FALSE(library.screen.Done());
+  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = static_cast<std::uint16_t>(y)});
+  library.Settle();
   EXPECT_TRUE(library.screen.Done());
   EXPECT_EQ(library.screen.Chosen(), "Persuasion.EPUB");
 }

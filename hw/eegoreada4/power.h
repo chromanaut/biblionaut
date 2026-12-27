@@ -10,7 +10,7 @@ namespace bn::hw {
 // The power port of the Eegoread A4 and A4 Lite (hw/eegoreada4/power.cpp): it
 // reads the battery's voltage and charge from the gauge, or the voltage from
 // an analog pin on an older unit, and puts the device to sleep by switching it
-// off. It returns useful values only after IsEegoreadA4()
+// off. It returns useful values only after kEegoreadA4Board.Found()
 // (eegoreada4/board.h) has detected the board.
 core::Power& EegoreadA4PowerPort() noexcept;
 

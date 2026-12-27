@@ -1,8 +1,8 @@
 #pragma once
 
-#include <driver/i2c_master.h>
-
 #include <cstdint>
+
+#include "esp32/i2c_board.h"
 
 // Metalio's E-Ink 4 Plus: the parts of the board that the rest of its code
 // shares. Its pins and parts are those of the maker's firmware for the board
@@ -52,11 +52,7 @@ namespace bn::hw {
 // then on, a crash while any of the TPS65185's lines is high lowers them, and
 // XOE and MODE, before the firmware restarts. Call it first from one task,
 // before other tasks can call it.
-bool IsMetalio4Plus() noexcept;
-
-// The I2C bus, once IsMetalio4Plus() has detected the board; null if it has
-// not.
-i2c_master_bus_handle_t Metalio4PlusBus() noexcept;
+extern const I2cBoard kMetalio4PlusBoard;
 
 // Sets the TPS65185's three lines to `lines`, a combination of their bits
 // (metalio4plus/panel_lines.h), and leaves the port's other lines as they
@@ -90,7 +86,7 @@ inline constexpr unsigned kKeyPower = 0x80U;       // P17.
 // socket, goes high or low, and the unit's pad goes on or off. While no USB
 // power is present the socket must be disconnected, or a computer's USB-C
 // port does not attach the board when the cable is plugged in again
-// (board.cpp, kPinUsbSwitch, explains why). IsMetalio4Plus() connects it
+// (board.cpp, kPinUsbSwitch, explains why). kMetalio4PlusBoard.Found() connects it
 // when it detects the board; after that, only the power port's timer
 // (metalio4plus/power.cpp) calls it. Does nothing if the board was not
 // detected.

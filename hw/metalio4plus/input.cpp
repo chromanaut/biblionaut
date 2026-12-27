@@ -74,7 +74,8 @@ class Metalio4PlusInput final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!IsMetalio4Plus()) {
+    const auto bus = kMetalio4PlusBoard.Bus();
+    if (bus == nullptr) {
       return false;  // On another board, the I2C pins serve other purposes.
     }
     gpio_config_t boot = {};
@@ -87,7 +88,7 @@ class Metalio4PlusInput final : public PolledInput {
     // The expander keeps its outputs across a restart. If the board's
     // startup writes failed, the timer must keep trying to stop the motor.
     buzz_.Stop(SetMetalio4PlusMotor);
-    FindTouch();
+    FindTouch(bus);
     return StartReading("input");
   }
 
@@ -96,11 +97,11 @@ class Metalio4PlusInput final : public PolledInput {
   MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
  private:
-  void FindTouch() noexcept {
-    if (touch_.Started() || Metalio4PlusBus() == nullptr) {
+  void FindTouch(i2c_master_bus_handle_t bus) noexcept {
+    if (touch_.Started()) {
       return;
     }
-    if (!touch_.Start(Metalio4PlusBus(), kTouchAddress)) {
+    if (!touch_.Start(bus, kTouchAddress)) {
       esp_rom_printf("Metalio 4 Plus: the touch panel cannot be added to the bus\n");
       return;
     }
@@ -181,7 +182,7 @@ core::Input& SystemInput() noexcept { return Input(); }
 
 core::Haptics* SystemHaptics() noexcept {
   static MotorPulseSwitch instance(Input().TouchBuzz());
-  return IsMetalio4Plus() ? &instance : nullptr;
+  return kMetalio4PlusBoard.Found() ? &instance : nullptr;
 }
 
 }  // namespace bn::hw

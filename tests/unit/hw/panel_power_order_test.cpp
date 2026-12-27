@@ -197,6 +197,20 @@ class PanelPowerOrder : public ::testing::Test {
   test::Tps65185Model model;
 };
 
+TEST_F(PanelPowerOrder, LeavesThePinsAloneWhenNoBoardMatches) {
+  ASSERT_EQ(board, Board::kNone);
+  EXPECT_FALSE(T5Panel().Start());
+  EXPECT_FALSE(PaperS3Panel().Start());
+  EXPECT_FALSE(Metalio4PlusPanel().Start());
+  // Stand in for another board using GPIO0 as an output. Even the
+  // first-light check must leave its direction untouched.
+  gpio_set_direction(GPIO_NUM_0, GPIO_MODE_OUTPUT);
+  RunT5FirstLight();
+  EXPECT_TRUE(idf::IsOutput(GPIO_NUM_0));
+  gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
+  EXPECT_TRUE(model.steps.empty());
+}
+
 TEST_F(PanelPowerOrder, DrivesTheT5sPanelOnlyBetweenTheVoltagesUpAndDown) {
   board = Board::kT5;
   EXPECT_EQ(Refresh(T5Panel()), (Steps{"lines WAKEUP", "read 10",     "write 03 8A",
@@ -364,29 +378,47 @@ TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirC
 
 }  // namespace
 
-// The two boards, as far as their panels' code uses them.
+// The test can switch boards between refreshes. Each active board has a bus.
+namespace {
+i2c_master_bus_handle_t TestBus() noexcept {
+  static std::byte made{};
+  return reinterpret_cast<i2c_master_bus_handle_t>(&made);
+}
+int failedProbes = 0;
+int successfulProbes = 0;
+i2c_master_bus_handle_t Miss() noexcept {
+  ++failedProbes;
+  return nullptr;
+}
+i2c_master_bus_handle_t Find() noexcept {
+  ++successfulProbes;
+  return TestBus();
+}
 
-bool IsT5() noexcept { return board == Board::kT5; }
-bool IsMetalio4Plus() noexcept { return board == Board::kMetalio4Plus; }
-// It holds the panel's two power pins low, as on the device. In this program,
-// another board may have used the same pins for something else.
-bool IsPaperS3() noexcept {
+TEST(I2cBoard, ProbesOnceEvenWhenTheBoardDoesNotMatch) {
+  const I2cBoard missing{I2cBoard::DetectOnce<Miss>};
+  const I2cBoard present{I2cBoard::DetectOnce<Find>};
+  EXPECT_FALSE(missing.Found());
+  EXPECT_EQ(missing.Bus(), nullptr);
+  EXPECT_TRUE(present.Found());
+  EXPECT_EQ(present.Bus(), TestBus());
+  EXPECT_EQ(failedProbes, 1);
+  EXPECT_EQ(successfulProbes, 1);
+}
+
+}  // namespace
+
+const I2cBoard kT5Board{[]() noexcept { return board == Board::kT5 ? TestBus() : nullptr; }};
+const I2cBoard kMetalio4PlusBoard{[]() noexcept { return board == Board::kMetalio4Plus ? TestBus() : nullptr; }};
+const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   if (board != Board::kPaperS3) {
-    return false;
+    return nullptr;
   }
+  // Another board may have used the same pins for something else.
   gpio_set_level(GPIO_NUM_45, 0);
   gpio_set_level(GPIO_NUM_46, 0);
-  return true;
-}
-
-i2c_master_bus_handle_t T5Bus() noexcept {
-  static std::byte made{};
-  return IsT5() ? reinterpret_cast<i2c_master_bus_handle_t>(&made) : nullptr;
-}
-i2c_master_bus_handle_t Metalio4PlusBus() noexcept {
-  static std::byte made{};
-  return IsMetalio4Plus() ? reinterpret_cast<i2c_master_bus_handle_t>(&made) : nullptr;
-}
+  return TestBus();
+}};
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
   if (refusals > 0) {

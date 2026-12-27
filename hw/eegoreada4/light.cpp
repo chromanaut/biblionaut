@@ -24,7 +24,8 @@ constexpr gpio_num_t kEnable = GPIO_NUM_12;
 class Port final : public Lm3630a::Port {
  public:
   bool Start() noexcept {
-    if (!IsEegoreadA4() || gpio_set_level(kEnable, 0) != ESP_OK ||
+    const auto bus = kEegoreadA4Board.Bus();
+    if (bus == nullptr || gpio_set_level(kEnable, 0) != ESP_OK ||
         gpio_set_direction(kEnable, GPIO_MODE_INPUT_OUTPUT) != ESP_OK || gpio_hold_dis(kEnable) != ESP_OK ||
         !Enable(false)) {
       return false;
@@ -32,7 +33,7 @@ class Port final : public Lm3630a::Port {
     i2c_device_config_t config{};
     config.device_address = Lm3630a::kAddress;
     config.scl_speed_hz = 100'000;
-    return i2c_master_bus_add_device(EegoreadA4Bus(), &config, &device_) == ESP_OK;
+    return i2c_master_bus_add_device(bus, &config, &device_) == ESP_OK;
   }
 
   bool Enable(bool high) noexcept override {

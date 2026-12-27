@@ -7,6 +7,7 @@
 
 #include "core/display.h"
 #include "core/input.h"
+#include "device_traits.h"
 #include "hw/plane_controller.h"
 
 // The devices that the desktop can simulate, each described once: its
@@ -64,16 +65,6 @@ struct GhostStrengths {
   std::uint16_t grayAfterBlack = 0;
 };
 
-// What kind of controller a panel has, and so which panel class sits over it.
-enum class PanelKind : std::uint8_t {
-  // Two planes of one bit per pixel (hw/plane_controller.h), under a
-  // PlanePanel: the X4, X3, Eegoread A4 and Metalio E-Ink 4 controllers.
-  kPlanes,
-  // Two images of four levels (hw/level_controller.h), under a LevelPanel:
-  // the T5's, whose controller is the firmware itself.
-  kLevels,
-};
-
 struct DeviceProfile {
   const char* name = "";      // As BN_DEVICE names it.
   core::DisplaySize panel{};  // In the panel's own orientation.
@@ -82,7 +73,7 @@ struct DeviceProfile {
   // through a gray pass (hw::PlaneController::Levels()), and a panel of
   // levels shows them in its single refresh.
   std::uint32_t levels = 2;
-  PanelKind kind = PanelKind::kPlanes;
+  DeviceTraits traits{};
   // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
@@ -92,9 +83,6 @@ struct DeviceProfile {
   // as keys drawn below its page, is listed once for each spot, and is the
   // same button whichever spot is pressed.
   std::span<const ButtonSpot> buttons;
-  // Whether Back, Confirm, Left and Right stand in a row below the page
-  // (hw::HasButtonRow()).
-  bool buttonRow = false;
   // Whether a touch panel lies over the panel, as on the T5. A click on the
   // page, or a touch in the script, is then a touch event where it lands
   // (core::InputEventKind::kTouch).

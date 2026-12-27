@@ -5,7 +5,6 @@
 #include <esp_err.h>
 #include <esp_rom_sys.h>
 
-#include <atomic>
 #include <cstdint>
 #include <utility>
 
@@ -34,8 +33,6 @@ constexpr std::uint8_t kClock = 0x51;
 
 enum class Gauge : std::uint8_t { kUnknown, kPresent, kAbsent };
 
-std::atomic<bool> looked{false};
-bool found = false;
 Gauge gaugeState = Gauge::kUnknown;
 i2c_master_bus_handle_t bus = nullptr;
 
@@ -66,10 +63,10 @@ void Drive(gpio_num_t pin, bool high) noexcept {
   gpio_hold_dis(pin);
 }
 
-void Look() noexcept {
+i2c_master_bus_handle_t Look() noexcept {
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
-    return;
+    return nullptr;
   }
   esp_err_t first = ESP_FAIL;
   esp_err_t second = ESP_FAIL;
@@ -79,7 +76,7 @@ void Look() noexcept {
     // Not an A4: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
-    return;
+    return nullptr;
   }
   Drive(kEegoreadA4PowerHold, true);
   // Either reply identifies a newer unit. Only two negative acknowledgements
@@ -92,7 +89,7 @@ void Look() noexcept {
   }
   Drive(kPinCardPower, gaugeState == Gauge::kAbsent);
   gpio_deep_sleep_hold_dis();
-  found = true;
+  return bus;
 }
 
 void SayPower() noexcept {
@@ -152,15 +149,7 @@ void SayPins() noexcept {
 
 }  // namespace
 
-bool IsEegoreadA4() noexcept {
-  if (!looked.load(std::memory_order_acquire)) {
-    Look();
-    looked.store(true, std::memory_order_release);
-  }
-  return found;
-}
-
-i2c_master_bus_handle_t EegoreadA4Bus() noexcept { return IsEegoreadA4() ? bus : nullptr; }
+const I2cBoard kEegoreadA4Board{I2cBoard::DetectOnce<Look>};
 
 void ReadyEegoreadA4Keys() noexcept {
   gpio_config_t low = {};
@@ -175,10 +164,10 @@ void ReadyEegoreadA4Keys() noexcept {
   gpio_config(&high);
 }
 
-bool EegoreadA4MayHaveGauge() noexcept { return IsEegoreadA4() && gaugeState != Gauge::kAbsent; }
+bool EegoreadA4MayHaveGauge() noexcept { return kEegoreadA4Board.Found() && gaugeState != Gauge::kAbsent; }
 
 void SayEegoreadA4Board() noexcept {
-  if (!IsEegoreadA4()) {
+  if (!kEegoreadA4Board.Found()) {
     esp_rom_printf("%s: this is not an A4 (no PCF8563 with a CW2015 or a GSLX680 on GPIO 1 and 2)\n", kBoard);
     return;
   }
@@ -193,6 +182,6 @@ void SayEegoreadA4Board() noexcept {
   SayPsram(kBoard);
 }
 
-const char* DeviceFound() noexcept { return IsEegoreadA4() ? "eegoreada4" : "not an eegoreada4"; }
+const char* PortName() noexcept { return kEegoreadA4Board.Found() ? "eegoreada4" : "not an eegoreada4"; }
 
 }  // namespace bn::hw

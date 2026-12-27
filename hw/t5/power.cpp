@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 
+#include "device_traits.h"
 #include "esp32/bring_up.h"
 #include "parts/bq27220.h"
 #include "t5/board.h"
@@ -80,7 +81,7 @@ class T5PowerPort final : public core::Power {
     if (ready_) {
       return true;
     }
-    i2c_master_bus_handle_t bus = T5Bus();
+    i2c_master_bus_handle_t bus = kT5Board.Bus();
     if (bus == nullptr) {
       return false;
     }
@@ -143,8 +144,12 @@ class T5PowerPort final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return IsT5() && charger_ != nullptr; }
-  [[nodiscard]] bool WakeOnlyKey() const noexcept override { return IsT5(); }
+  bool CanSleep() noexcept override { return kT5Board.Found() && charger_ != nullptr; }
+  [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
+
+  // Sleep restarts the processor if USB keeps it powered. Avoid restarting
+  // a power check that just tried to switch the board off.
+  [[nodiscard]] bool CanSleepAfterFailedShutdown() noexcept override { return CanSleep() && ConfirmOnBattery(); }
 
   void Sleep() noexcept override {
     if (!CanSleep()) {

@@ -121,7 +121,7 @@ Light light;
 
 bool StartMetalio4PlusLight() noexcept {
   // On another board these pins serve other purposes.
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
   // The pins may still be held from the sleep that this start wakes from.
@@ -159,7 +159,7 @@ bool StartMetalio4PlusLight() noexcept {
 core::Light* Metalio4PlusLight() noexcept { return started.load(std::memory_order_acquire) ? &light : nullptr; }
 
 void HoldMetalio4PlusLightLow() noexcept {
-  if (!IsMetalio4Plus()) {
+  if (!kMetalio4PlusBoard.Found()) {
     return;
   }
   if (started.exchange(false, std::memory_order_acq_rel)) {

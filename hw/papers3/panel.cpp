@@ -25,7 +25,7 @@ constexpr S3PanelPins kPins{
     .gateStart = GPIO_NUM_17,
 };
 
-// The panel's power pins (papers3/board.h), which IsPaperS3() makes outputs.
+// The panel's power pins (papers3/board.h), which kPaperS3Board.Found() makes outputs.
 constexpr gpio_num_t kPinLogic = GPIO_NUM_45;         // EPD_PWR: logic, XOE and MODE1.
 constexpr gpio_num_t kPinHighVoltages = GPIO_NUM_46;  // BST_EN.
 
@@ -74,9 +74,10 @@ S3PanelController& PaperS3Panel() noexcept {
   // The panel lies as in the T5: held to read, with the USB socket at the
   // bottom, the panel's first row is the right edge and its first column
   // the top.
-  static S3PanelController instance(
-      supply, kPins, kEd047tc1,
-      {.found = &IsPaperS3, .turn = core::PanelTurn::kClockwise, .taskName = "bn_papers3_panel"});
+  static S3PanelController instance(supply, kPins, kEd047tc1,
+                                    {.found = []() noexcept { return kPaperS3Board.Found(); },
+                                     .turn = core::PanelTurn::kClockwise,
+                                     .taskName = "bn_papers3_panel"});
   return instance;
 }
 

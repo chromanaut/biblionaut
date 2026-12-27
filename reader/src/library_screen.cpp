@@ -662,7 +662,7 @@ void LibraryScreen::Tick() noexcept {
       sleep_ = SleepStage::kBand;
       return;
     }
-    desk_.drawer.DrawBand(SleepDrawer::AsleepLine(desk_.wakeOnPress), desk_.panel, margin_);
+    desk_.drawer.DrawBand(SleepDrawer::AsleepLine(desk_.wake), desk_.panel, margin_);
     desk_.panel.Show(ui::GlyphPanel::Change::kTurn);
     showing_ = true;
     sleep_ = SleepStage::kBand;

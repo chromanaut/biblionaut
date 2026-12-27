@@ -243,15 +243,15 @@ struct RowCost {
 class FirstLight {
  public:
   bool Run() noexcept {
+    if (!kT5Board.Found() || !buffers_.Take() || !pictures_.Draw()) {
+      esp_rom_printf("first light: this is not a T5, or there is not enough memory for the rows or the pictures\n");
+      return false;
+    }
     gpio_config_t boot = {};
     boot.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
     boot.mode = GPIO_MODE_INPUT;
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);
-    if (!IsT5() || !buffers_.Take() || !pictures_.Draw()) {
-      esp_rom_printf("first light: this is not a T5, or there is not enough memory for the rows or the pictures\n");
-      return false;
-    }
     esp_rom_printf(
         "first light: VCOM -%u mV, each row driven for %u us in a frame, each byte's first pixel in its highest "
         "bits. Each step waits for a press of the user key; BOOT stops the sequence.\n",

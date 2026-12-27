@@ -39,7 +39,7 @@ Its driver is the one that the E-Ink 4 uses (`hw/parts/tca9555.h`).
 
 ## Detecting the board and keeping the panel's power off
 
-Before the firmware drives anything, it checks that it is running in an E-Ink 4 Plus (`IsMetalio4Plus()`, `hw/metalio4plus/board.h`).
+Before the firmware drives anything, it checks that it is running in an E-Ink 4 Plus (`kMetalio4PlusBoard.Found()`, `hw/metalio4plus/board.h`).
 It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
 
 When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.

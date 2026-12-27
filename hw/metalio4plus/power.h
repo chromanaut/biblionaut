@@ -10,7 +10,7 @@ namespace bn::hw {
 
 // The E-Ink 4 Plus's power port (hw/metalio4plus/power.cpp): the battery as
 // its BQ27220 gauge measures it, and whether USB power is present as its
-// charger reports. It returns useful values only after IsMetalio4Plus()
+// charger reports. It returns useful values only after kMetalio4PlusBoard.Found()
 // (metalio4plus/board.h) has detected the board.
 core::Power& Metalio4PlusPower() noexcept;
 

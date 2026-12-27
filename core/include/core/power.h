@@ -91,6 +91,16 @@ struct SleepStats {
   std::uint32_t sleeps = 0;    // How many times it went to sleep.
 };
 
+// The key may belong to a separate power controller. How the device
+// wakes is independent of whether the firmware can read the key.
+enum class PowerKey : std::uint8_t { kReadable, kWakeOnly };
+enum class WakeGesture : std::uint8_t { kHold, kPress };
+
+struct PowerControls {
+  PowerKey key = PowerKey::kReadable;
+  WakeGesture wake = WakeGesture::kHold;
+};
+
 // Implemented by each hardware port. Not for use from two tasks at once.
 class Power {
  public:
@@ -150,12 +160,13 @@ class Power {
 
   // Whether the device can be put to sleep, to be woken by its Power button.
   virtual bool CanSleep() noexcept = 0;
-  // The power key wakes the device, but the firmware cannot read it to
-  // request sleep. The reader offers a menu action on these devices.
-  [[nodiscard]] virtual bool WakeOnlyKey() const noexcept { return false; }
 
-  // Whether a short press wakes the device instead of a hold.
-  [[nodiscard]] virtual bool WakeOnPress() const noexcept { return false; }
+  // The controls that the reader describes in its menu and on the sleep screen.
+  [[nodiscard]] virtual PowerControls Controls() const noexcept { return {}; }
+
+  // Whether to fall back to sleep if SwitchOff() returned and the caller
+  // can stay stopped. Some ports restart on USB and must check the supply.
+  [[nodiscard]] virtual bool CanSleepAfterFailedShutdown() noexcept { return CanSleep(); }
 
   // Puts the device to sleep. The caller prepares the device first: the
   // panel at rest, with its voltages off and its controller asleep

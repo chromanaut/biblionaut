@@ -197,7 +197,7 @@ class Metalio4PlusPowerPort final : public core::Power {
     if (ready_) {
       return true;
     }
-    i2c_master_bus_handle_t bus = Metalio4PlusBus();
+    i2c_master_bus_handle_t bus = kMetalio4PlusBoard.Bus();
     if (bus == nullptr) {
       return false;
     }
@@ -273,7 +273,7 @@ class Metalio4PlusPowerPort final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return IsMetalio4Plus(); }
+  bool CanSleep() noexcept override { return kMetalio4PlusBoard.Found(); }
 
   // Waits for the power button, and then restarts the chip, which is how the
   // device wakes (core/power.h). On USB power the chip stays awake, so that a
@@ -344,7 +344,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   // the battery is then charging.
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
-    if (!IsMetalio4Plus() || !ConfirmOnBattery()) {
+    if (!kMetalio4PlusBoard.Found() || !ConfirmOnBattery()) {
       return;
     }
     PulseMetalio4PlusOff();
@@ -582,7 +582,7 @@ class Metalio4PlusPowerPort final : public core::Power {
   bool chargeDone_ = false;
   std::int64_t nextDoneLookUs_ = 0;
   unsigned chargeVoltageMv_ = 0;
-  // Whether the socket is connected. IsMetalio4Plus() connected it; after
+  // Whether the socket is connected. kMetalio4PlusBoard.Found() connected it; after
   // that, only AskCharger() reads or changes it, first in the task that
   // calls Start() and then in the timer's task, which starts after that
   // call.

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/display.h"
+#include "device_traits.h"
 #include "display_fakes.h"
 #include "hw/plane_controller.h"
 #include "hw/refresh_policy.h"
@@ -381,10 +382,19 @@ TEST_F(PlanePanelTest, CopyingControllerStillHasTheShownImageAfterTheWaitExpires
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
+TEST(RefreshPolicy, UsesTraitsEvenWhenTheDiagnosticNameChanges) {
+  auto device = kX4Traits;
+  device.trials.profile = "renamed";
+  EXPECT_TRUE(RefreshFor(device, "unrecognized").fastBookSelection);
+  EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, kTurnWaitUs);
+  device.kind = PanelKind::kLevels;
+  EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
+}
+
 TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
-  EXPECT_EQ(RefreshFor("x4").turnWaitUs, kTurnWaitUs);
-  EXPECT_TRUE(RefreshFor("x4").fastBookSelection);
-  for (const auto* device : {"x3", "metalio4", "eegoreada4", "a4", "a4lite"}) {
+  EXPECT_EQ(RefreshFor(kX4Traits).turnWaitUs, kTurnWaitUs);
+  EXPECT_TRUE(RefreshFor(kX4Traits).fastBookSelection);
+  for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits}) {
     EXPECT_EQ(RefreshFor(device).turnWaitUs, 0U);
     EXPECT_FALSE(RefreshFor(device).fastBookSelection);
     EXPECT_EQ(RefreshFor(device, "turns").turnWaitUs, kTurnWaitUs);
@@ -394,16 +404,16 @@ TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
     EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, kTurnWaitUs);
     EXPECT_TRUE(RefreshFor(device, "both").fastBookSelection);
   }
-  EXPECT_EQ(RefreshFor("x4", "baseline").turnWaitUs, 0U);
-  EXPECT_FALSE(RefreshFor("x4", "baseline").fastBookSelection);
-  for (const auto* device : {"metalio4plus", "unknown"}) {
+  EXPECT_EQ(RefreshFor(kX4Traits, "baseline").turnWaitUs, 0U);
+  EXPECT_FALSE(RefreshFor(kX4Traits, "baseline").fastBookSelection);
+  for (const auto& device : {kMetalio4PlusTraits, kUnknownTraits}) {
     EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
     EXPECT_FALSE(RefreshFor(device, "both").fastBookSelection);
   }
 }
 
 TEST(RefreshPolicy, LevelPanelsCanTryFastBookSelectionWithoutWaitingForTurns) {
-  for (const auto* device : {"t5", "papers3"}) {
+  for (const auto& device : {kT5Traits, kPaperS3Traits}) {
     EXPECT_FALSE(RefreshFor(device).fastBookSelection);
     EXPECT_FALSE(RefreshFor(device, "baseline").fastBookSelection);
     EXPECT_FALSE(RefreshFor(device, "turns").fastBookSelection);

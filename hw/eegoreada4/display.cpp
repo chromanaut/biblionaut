@@ -219,7 +219,7 @@ class EegoreadA4Display final : public PlaneController {
   PlaneKeeping PlanesKept() const noexcept override { return PlaneKeeping::kCopying; }
 
   [[nodiscard]] bool Start() noexcept override {
-    if (!IsEegoreadA4()) {
+    if (!kEegoreadA4Board.Found()) {
       return false;  // On another board these pins serve other purposes.
     }
     const std::uint32_t began = BN_TRACE_NOW();

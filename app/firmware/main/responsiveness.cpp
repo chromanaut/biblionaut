@@ -30,19 +30,12 @@ constexpr std::array<std::string_view, 15> kCases = {"idle",   "forward", "rever
                                                      "reflow", "sleep",   "wake",     "advance", "retreat",
                                                      "rock",   "paced",   "boundary", "cover",   "follow"};
 
-// The two A4s share firmware. Only the A4 with a front light has
-// the two extra menu entries before Books.
-const char* Profile() noexcept {
-  const char* const name = hw::DeviceFound();
-  const std::string_view board = name;
-  if (board == "eegoreada4") {
-    return hw::SystemLight() != nullptr ? "a4" : "a4lite";
-  }
-  return board == "x4" || board == "x3" || board == "metalio4" || board == "t5" || board == "papers3" ? name : "";
+// The fixture and default Noto fonts give chapter two six pages at these
+// panel sizes and seven at the other sizes in the suite.
+bool SixPages(core::DisplaySize panel) noexcept {
+  return (panel.width == 960 && panel.height == 540) || (panel.width == 768 && panel.height == 552);
 }
 
-// With the fixture and default Noto fonts, chapter two has six pages
-// on the T5, PaperS3 and both A4s, and seven on the other panels.
 std::string_view Turns(std::string_view scenario, bool sixPages) noexcept {
   if (scenario == "advance") {
     return sixPages ? "DDDDD" : "DDDDDD";
@@ -122,9 +115,8 @@ bool PrepareCard(bool cold, bool second, bool wake) noexcept {
 }  // namespace
 
 bool Responsiveness::Prepare() noexcept {
-  const char* const name = Profile();
-  const std::string_view profile = name;
-  if (hw::WhyStarted() != core::StartCause::kHost || profile.empty()) {
+  const auto trials = hw::SystemRefreshTrials();
+  if (hw::WhyStarted() != core::StartCause::kHost || trials.profile == nullptr) {
     return false;
   }
   (void)hw::SystemSerial();
@@ -132,8 +124,8 @@ bool Responsiveness::Prepare() noexcept {
     return false;
   }
   const auto policy = hw::SystemRefreshPolicy();
-  esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u\n", name, static_cast<unsigned>(policy.turnWaitUs),
-                 static_cast<unsigned>(policy.fastBookSelection));
+  esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u\n", trials.profile,
+                 static_cast<unsigned>(policy.turnWaitUs), static_cast<unsigned>(policy.fastBookSelection));
   esp_rom_printf("BN-RESP ready\n");
   std::array<char, 64> line{};
   std::size_t used = 0;
@@ -150,7 +142,7 @@ bool Responsiveness::Prepare() noexcept {
   if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
     return false;
   }
-  sixPages_ = profile == "a4" || profile == "a4lite" || profile == "t5" || profile == "papers3";
+  sixPages_ = SixPages(hw::SystemDisplay().Size());
   cold_ = request.starts_with("BN-RESP cold ");
   request.remove_prefix(std::string_view("BN-RESP cold ").size());
   const auto space = request.find(' ');
@@ -163,7 +155,7 @@ bool Responsiveness::Prepare() noexcept {
   constexpr std::string_view kDeferLayout = " defer-layout";
   deferLayout_ = request.ends_with(kDeferLayout);
   if (deferLayout_) {
-    if (profile != "t5" && profile != "papers3") {
+    if (!trials.deferLayout) {
       esp_rom_printf("BN-RESP rejected\n");
       return false;
     }
@@ -172,7 +164,7 @@ bool Responsiveness::Prepare() noexcept {
   constexpr std::string_view kPressure = " pressure";
   pressure_ = request.ends_with(kPressure);
   if (pressure_) {
-    if (profile != "x4" && profile != "x3") {
+    if (!trials.pressure) {
       esp_rom_printf("BN-RESP rejected\n");
       return false;
     }

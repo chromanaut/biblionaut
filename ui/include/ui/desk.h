@@ -5,6 +5,7 @@
 #include "core/byte_map.h"
 #include "core/clock.h"
 #include "core/display.h"
+#include "core/power.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/face_measure.h"
@@ -55,7 +56,7 @@ struct Desk {
   GlyphPanel panel;
   MenuDrawer drawer;
   // Both the book and the library tell the reader how to wake the device.
-  bool wakeOnPress = false;
+  core::WakeGesture wake = core::WakeGesture::kHold;
 };
 
 }  // namespace bn::ui

@@ -153,7 +153,8 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     if (ready_) {
       return true;
     }
-    if (!IsEegoreadA4()) {
+    const auto bus = kEegoreadA4Board.Bus();
+    if (bus == nullptr) {
       return false;
     }
     ReadyEegoreadA4Keys();
@@ -164,7 +165,6 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     }
     // The startup report can be the only caller. Retry a failed transfer
     // once here, and let a later Start try again if the bus is still down.
-    const auto bus = EegoreadA4Bus();
     for (int attempt = 0; attempt < 2 && !ready_; ++attempt) {
       ready_ = gauge_.Start(bus);
     }
@@ -197,7 +197,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
   }
 
   [[nodiscard]] bool ExternalPower() noexcept override {
-    return IsEegoreadA4() && (gpio_get_level(kEegoreadA4Charging) != 0 || usb_serial_jtag_is_connected());
+    return kEegoreadA4Board.Found() && (gpio_get_level(kEegoreadA4Charging) != 0 || usb_serial_jtag_is_connected());
   }
 
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return !ExternalPower(); }
@@ -220,14 +220,14 @@ class EegoreadA4PowerPortImpl final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return IsEegoreadA4(); }
+  bool CanSleep() noexcept override { return kEegoreadA4Board.Found(); }
 
   // On USB power the chip stays awake, so that a computer can still reach it,
   // and the Power key, held, restarts the chip (esp32/usb_wait.h). If USB
   // power goes meanwhile, the port switches the device off. On its battery,
   // the port switches it off at once.
   void Sleep() noexcept override {
-    if (!IsEegoreadA4()) {
+    if (!kEegoreadA4Board.Found()) {
       return;
     }
     ParkEegoreadLight();
@@ -237,7 +237,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
   }
 
   void SwitchOff() noexcept override {
-    if (!IsEegoreadA4()) {
+    if (!kEegoreadA4Board.Found()) {
       return;
     }
     ParkEegoreadLight();

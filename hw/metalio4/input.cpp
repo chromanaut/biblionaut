@@ -63,7 +63,8 @@ class Metalio4Input final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!IsMetalio4()) {
+    const auto bus = kMetalio4Board.Bus();
+    if (bus == nullptr) {
       return false;  // On another board these pins serve other purposes.
     }
     ReadyMetalio4Keys();
@@ -74,7 +75,7 @@ class Metalio4Input final : public PolledInput {
     // for good, and only a reset wakes it then. A touch panel that cannot
     // be added leaves the keys.
     ResetMetalio4Touch();
-    if (!touch_.Start(Metalio4Bus(), kMetalio4TouchAddress)) {
+    if (!touch_.Start(bus, kMetalio4TouchAddress)) {
       esp_rom_printf("Metalio 4: the touch panel cannot be added to the bus\n");
     }
     return StartReading("input");
@@ -152,7 +153,7 @@ core::Input& SystemInput() noexcept { return Input(); }
 
 core::Haptics* SystemHaptics() noexcept {
   static MotorPulseSwitch instance(Input().TouchBuzz());
-  return IsMetalio4() ? &instance : nullptr;
+  return kMetalio4Board.Found() ? &instance : nullptr;
 }
 
 }  // namespace bn::hw

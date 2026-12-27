@@ -64,8 +64,6 @@ constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint8_t kChargerPart = 0x38;
 constexpr std::uint8_t kChargerStatus = 0x1E;
 
-std::atomic<bool> looked{false};
-bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
 // The expander, which starts once the board is detected.
 Tca9555 expander;
@@ -117,14 +115,14 @@ void LookAtCardSelect() noexcept {
   (void)gpio_config(&config);
 }
 
-void Look() noexcept {
+i2c_master_bus_handle_t Look() noexcept {
   // A firmware may hold these pins while it sleeps, and a hold outlasts a
   // restart of the processor.
   gpio_hold_dis(kPinData);
   gpio_hold_dis(kPinClock);
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
-    return;
+    return nullptr;
   }
   bool metalio = LooksLikeMetalio4();
   esp_rom_delay_us(2000);
@@ -133,7 +131,7 @@ void Look() noexcept {
     // Not an E-Ink 4: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
-    return;
+    return nullptr;
   }
   expanderFoundRead = expander.Read(expanderFound);
   // A restart in the middle of a buzz would otherwise leave the motor
@@ -141,7 +139,7 @@ void Look() noexcept {
   Drive(kPinMotor, false);
   LookAtCardSelect();
   (void)expander.Set(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower);
-  found = true;
+  return bus;
 }
 
 // A line of the expander's port 0, as the part it controls sees it.
@@ -207,18 +205,10 @@ void SayKeys() noexcept {
 
 }  // namespace
 
-bool IsMetalio4() noexcept {
-  if (!looked.load(std::memory_order_acquire)) {
-    Look();
-    looked.store(true, std::memory_order_release);
-  }
-  return found;
-}
-
-i2c_master_bus_handle_t Metalio4Bus() noexcept { return IsMetalio4() ? bus : nullptr; }
+const I2cBoard kMetalio4Board{I2cBoard::DetectOnce<Look>};
 
 void ReadyMetalio4Keys() noexcept {
-  if (!IsMetalio4() || keysReady) {
+  if (!kMetalio4Board.Found() || keysReady) {
     return;
   }
   gpio_config_t config = {};
@@ -229,10 +219,10 @@ void ReadyMetalio4Keys() noexcept {
   keysReady = true;
 }
 
-bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept { return IsMetalio4() && expander.Inputs(inputs); }
+bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept { return kMetalio4Board.Found() && expander.Inputs(inputs); }
 
 void ResetMetalio4Touch() noexcept {
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     return;
   }
   (void)expander.Set(1, kTouchReset, 0);
@@ -243,7 +233,7 @@ void ResetMetalio4Touch() noexcept {
 }
 
 bool SetMetalio4Motor(bool on) noexcept {
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     return false;
   }
   const Tca9555::Held held(expander);
@@ -264,7 +254,7 @@ bool SetMetalio4Motor(bool on) noexcept {
 }
 
 void PulseMetalio4Off() noexcept {
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     return;
   }
   switchingOff.store(true, std::memory_order_release);
@@ -279,7 +269,7 @@ void PulseMetalio4Off() noexcept {
 }
 
 void SayMetalio4Board() noexcept {
-  if (!IsMetalio4()) {
+  if (!kMetalio4Board.Found()) {
     esp_rom_printf("%s: this is not an E-Ink 4 (no TCA9555 and PCF8563 on GPIO 41 and 42)\n", kBoard);
     return;
   }
@@ -295,6 +285,6 @@ void SayMetalio4Board() noexcept {
   SayPsram(kBoard);
 }
 
-const char* DeviceFound() noexcept { return IsMetalio4() ? "metalio4" : "not a metalio4"; }
+const char* PortName() noexcept { return kMetalio4Board.Found() ? "metalio4" : "not a metalio4"; }
 
 }  // namespace bn::hw

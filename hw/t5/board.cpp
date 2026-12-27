@@ -69,8 +69,6 @@ constexpr std::uint8_t kChargerPart = 0x14;  // Bits 5 to 3: the part, 000 for a
 constexpr std::uint8_t kPowerChip = 0x68;  // TI's TPS65185: no answer while asleep.
 constexpr std::uint8_t kClock = 0x51;      // A PCF8563, or a PCF85063.
 
-std::atomic<bool> looked{false};
-bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
 i2c_master_dev_handle_t expander = nullptr;
 // Whether any of the panel's outputs may be high: set before a change raises
@@ -144,10 +142,10 @@ void LowerPanelOutputsInCrash() noexcept {
   (void)BareI2c(pins).LowerLines(kExpander, kExpanderOutput0 + 1, kWholePort);
 }
 
-void Look() noexcept {
+i2c_master_bus_handle_t Look() noexcept {
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
-    return;
+    return nullptr;
   }
   bool t5 = LooksLikeT5();
   esp_rom_delay_us(2000);
@@ -156,13 +154,13 @@ void Look() noexcept {
     // Not a T5: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
-    return;
+    return nullptr;
   }
   if (!HoldPanelOff()) {
     esp_rom_printf("T5: the expander rejected the settings for the panel's power chip\n");
   }
   SetCrashAction(&LowerPanelOutputsInCrash);
-  found = true;
+  return bus;
 }
 
 void SayExpander() noexcept {
@@ -271,18 +269,10 @@ void SayTouch() noexcept {
 
 }  // namespace
 
-bool IsT5() noexcept {
-  if (!looked.load(std::memory_order_acquire)) {
-    Look();
-    looked.store(true, std::memory_order_release);
-  }
-  return found;
-}
-
-i2c_master_bus_handle_t T5Bus() noexcept { return IsT5() ? bus : nullptr; }
+const I2cBoard kT5Board{I2cBoard::DetectOnce<Look>};
 
 bool ReadT5Keys(std::uint8_t& port1) noexcept {
-  if (!IsT5() || expander == nullptr) {
+  if (!kT5Board.Found() || expander == nullptr) {
     return false;
   }
   const std::uint8_t reg = kExpanderInput0 + 1;
@@ -290,7 +280,7 @@ bool ReadT5Keys(std::uint8_t& port1) noexcept {
 }
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
-  if (!IsT5() || expander == nullptr) {
+  if (!kT5Board.Found() || expander == nullptr) {
     return false;
   }
   const auto levels = static_cast<std::uint8_t>(outputs & kT5PanelOutputs);
@@ -305,7 +295,7 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept {
 }
 
 void SayT5Board() noexcept {
-  if (!IsT5()) {
+  if (!kT5Board.Found()) {
     esp_rom_printf("T5: this is not a T5 (no expander at 0x20 with a gauge or charger beside it)\n");
     return;
   }
@@ -322,6 +312,6 @@ void SayT5Board() noexcept {
   SayPsram(kBoard);
 }
 
-const char* DeviceFound() noexcept { return IsT5() ? "t5" : "not a t5"; }
+const char* PortName() noexcept { return kT5Board.Found() ? "t5" : "not a t5"; }
 
 }  // namespace bn::hw

@@ -64,7 +64,7 @@ class Metalio4PowerPortImpl final : public core::Power {
     if (ready_) {
       return true;
     }
-    const auto bus = Metalio4Bus();
+    const auto bus = kMetalio4Board.Bus();
     if (bus == nullptr) {
       return false;
     }
@@ -102,7 +102,7 @@ class Metalio4PowerPortImpl final : public core::Power {
   }
 
   [[nodiscard]] bool ExternalPower() noexcept override {
-    if (!IsMetalio4()) {
+    if (!kMetalio4Board.Found()) {
       return false;
     }
     return usb_serial_jtag_is_connected() || Charging();
@@ -116,14 +116,14 @@ class Metalio4PowerPortImpl final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return IsMetalio4(); }
+  bool CanSleep() noexcept override { return kMetalio4Board.Found(); }
 
   // On USB power the chip stays awake, so that a computer can still reach it,
   // and the power key, held, restarts the chip (esp32/usb_wait.h). If USB
   // power goes meanwhile, the port switches the device off. On its battery,
   // the port switches it off at once.
   void Sleep() noexcept override {
-    if (!IsMetalio4()) {
+    if (!kMetalio4Board.Found()) {
       return;
     }
     ReadyMetalio4Keys();
@@ -132,7 +132,7 @@ class Metalio4PowerPortImpl final : public core::Power {
   }
 
   void SwitchOff() noexcept override {
-    if (!IsMetalio4()) {
+    if (!kMetalio4Board.Found()) {
       return;
     }
     ReadyMetalio4Keys();

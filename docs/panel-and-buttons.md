@@ -87,7 +87,8 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
 - Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite` or `metalio4`.
   The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5, both A4 models and the Metalio E-Ink 4 have 8 MB ([Import memory budgets](memory-budgets.md)).
 
-Each device's profile describes, in one place, which parts of that device the desktop simulates (`hw/desktop/device_profile.h`):
+The desktop profile (`hw/desktop/device_profile.h`) and the firmware share the panel kind, button row, power controls and refresh settings in [the hardware description](architecture.md) (`hw/device_traits.h`).
+The desktop profile also records which parts the simulator drives and how they behave.
 
 - the panel's size and corner radius for layout;
 - how long each kind of refresh takes, including any time spent switching the panel on and off;

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "device_traits.h"
 #include "hw/charge_end.h"
 #include "papers3/board.h"
 
@@ -95,7 +96,7 @@ class PaperS3PowerPort final : public core::Power {
     if (ready_) {
       return true;
     }
-    if (!IsPaperS3()) {
+    if (!kPaperS3Board.Found()) {
       return false;  // On another board these pins serve other purposes.
     }
     gpio_config_t pins = {};
@@ -193,9 +194,12 @@ class PaperS3PowerPort final : public core::Power {
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
-  bool CanSleep() noexcept override { return IsPaperS3() && ready_; }
-  [[nodiscard]] bool WakeOnlyKey() const noexcept override { return IsPaperS3(); }
-  [[nodiscard]] bool WakeOnPress() const noexcept override { return IsPaperS3(); }
+  bool CanSleep() noexcept override { return kPaperS3Board.Found() && ready_; }
+  [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
+
+  // Sleep restarts the processor if USB keeps it powered. Avoid restarting
+  // a power check that just tried to switch the board off.
+  [[nodiscard]] bool CanSleepAfterFailedShutdown() noexcept override { return CanSleep() && ConfirmOnBattery(); }
 
   void Sleep() noexcept override {
     if (!CanSleep()) {
@@ -209,7 +213,7 @@ class PaperS3PowerPort final : public core::Power {
   }
 
   void SwitchOff() noexcept override {
-    if (!IsPaperS3() || !ready_) {
+    if (!kPaperS3Board.Found() || !ready_) {
       return;
     }
     vTaskDelay(kBeforeOff);

@@ -7,6 +7,8 @@
 
 #include "core/haptics.h"
 #include "desktop/device_profile.h"
+#include "device_traits.h"
+#include "hw/refresh_policy.h"
 
 namespace bn::hw {
 
@@ -69,12 +71,13 @@ const char* PortName() noexcept { return "desktop"; }
 
 void BringUpBoard() noexcept {}
 
-// The desktop simulates one device and draws its panel, so the two agree.
-const char* DeviceFound() noexcept { return ChosenDevice().name; }
-
 std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
-bool HasButtonRow() noexcept { return ChosenDevice().buttonRow; }
+const DeviceTraits& SystemTraits() noexcept { return ChosenDevice().traits; }
+
+RefreshTrials SystemRefreshTrials() noexcept { return SystemTraits().trials; }
+
+bool HasButtonRow() noexcept { return SystemTraits().buttonRow; }
 
 core::Haptics* SystemHaptics() noexcept {
   static SimHaptics instance;

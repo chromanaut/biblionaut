@@ -10,7 +10,9 @@ namespace bn::hw {
 S3PanelController& T5Panel() noexcept {
   static T5PanelPower supply(kT5VcomMv);
   static S3PanelController instance(supply, kT5PanelPins, kEd047tc1,
-                                    {.found = &IsT5, .turn = core::PanelTurn::kClockwise, .taskName = "bn_t5_panel"});
+                                    {.found = []() noexcept { return kT5Board.Found(); },
+                                     .turn = core::PanelTurn::kClockwise,
+                                     .taskName = "bn_t5_panel"});
   return instance;
 }
 

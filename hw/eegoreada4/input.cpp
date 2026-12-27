@@ -29,7 +29,7 @@ class EegoreadA4Input final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!IsEegoreadA4()) {
+    if (!kEegoreadA4Board.Found()) {
       return false;  // On another board these pins serve other purposes.
     }
     ReadyEegoreadA4Keys();

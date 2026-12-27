@@ -1,9 +1,9 @@
 #pragma once
 
-#include <driver/i2c_master.h>
-
 #include <array>
 #include <cstdint>
+
+#include "esp32/i2c_board.h"
 
 // M5Stack's PaperS3: the parts of the board that the rest of the PaperS3's
 // code shares. Its pins and parts follow M5Stack's schematic for the board,
@@ -33,10 +33,7 @@ namespace bn::hw {
 // When it detects a PaperS3, it makes GPIO45 and GPIO46 outputs held low,
 // so that the panel stays without power, as the board's pull-downs already
 // keep it. Call it first from one task, before other tasks can call it.
-bool IsPaperS3() noexcept;
-
-// The I2C bus, once IsPaperS3() has detected a PaperS3; null if it has not.
-i2c_master_bus_handle_t PaperS3Bus() noexcept;
+extern const I2cBoard kPaperS3Board;
 
 // The addresses at which the touch controller may answer, in the order in
 // which the input and the startup report try them (parts/gt911.h).

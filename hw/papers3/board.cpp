@@ -6,7 +6,6 @@
 #include <esp_rom_sys.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -38,8 +37,6 @@ constexpr std::uint8_t kMotion = 0x68;
 constexpr std::uint8_t kMotionChipId = 0x00;
 constexpr std::uint8_t kBmi270Id = 0x24;
 
-std::atomic<bool> looked{false};
-bool found = false;
 i2c_master_bus_handle_t bus = nullptr;
 
 bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
@@ -73,10 +70,10 @@ void HoldPanelOff() noexcept {
   gpio_set_level(kPinPanelHigh, 0);
 }
 
-void Look() noexcept {
+i2c_master_bus_handle_t Look() noexcept {
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
-    return;
+    return nullptr;
   }
   bool papers3 = LooksLikePaperS3();
   esp_rom_delay_us(2000);
@@ -85,10 +82,10 @@ void Look() noexcept {
     // Not a PaperS3: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
-    return;
+    return nullptr;
   }
   HoldPanelOff();
-  found = true;
+  return bus;
 }
 
 void SayMotion() noexcept {
@@ -152,18 +149,10 @@ void SayPanelPins() noexcept {
 
 }  // namespace
 
-bool IsPaperS3() noexcept {
-  if (!looked.load(std::memory_order_acquire)) {
-    Look();
-    looked.store(true, std::memory_order_release);
-  }
-  return found;
-}
-
-i2c_master_bus_handle_t PaperS3Bus() noexcept { return IsPaperS3() ? bus : nullptr; }
+const I2cBoard kPaperS3Board{I2cBoard::DetectOnce<Look>};
 
 void SayPaperS3Board() noexcept {
-  if (!IsPaperS3()) {
+  if (!kPaperS3Board.Found()) {
     esp_rom_printf("PaperS3: this is not a PaperS3 (no BM8563 and BMI270 on GPIO 41 and 42)\n");
     return;
   }
@@ -176,6 +165,6 @@ void SayPaperS3Board() noexcept {
   SayPsram(kBoard);
 }
 
-const char* DeviceFound() noexcept { return IsPaperS3() ? "papers3" : "not a papers3"; }
+const char* PortName() noexcept { return kPaperS3Board.Found() ? "papers3" : "not a papers3"; }
 
 }  // namespace bn::hw

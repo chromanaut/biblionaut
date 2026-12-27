@@ -169,17 +169,10 @@ void WaitForTurn(bool idle) noexcept;
 // battery to drain, it does nothing.
 [[nodiscard]] bool KeepProcessorBusy(bool busy) noexcept;
 
-// Short name of the port, for the boot banner and diagnostics: on a device,
-// the device found (DeviceFound()).
+// Short name for the boot banner and diagnostics. On hardware this probes
+// the board on first use and reports a mismatch in the banner. Both A4
+// variants report "eegoreada4". On the desktop it returns "desktop".
 const char* PortName() noexcept;
-
-// The device this is running on, as detected on the first call: on a
-// device, "x4", "x3", "t5", "papers3", "metalio4plus", "eegoreada4" or
-// "metalio4". A firmware built for one board that finds itself on another
-// returns "not a t5", "not a papers3", "not a metalio4plus", "not an
-// eegoreada4" or "not a metalio4". On the desktop it is the device that the
-// desktop simulates (BN_DEVICE).
-const char* DeviceFound() noexcept;
 
 // How much PSRAM the heap makes available to an ordinary request (`new`,
 // `malloc`). On a device, this is the PSRAM that the chip found at start, or

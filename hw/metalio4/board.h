@@ -1,10 +1,10 @@
 #pragma once
 
 #include <driver/gpio.h>
-#include <driver/i2c_master.h>
 
 #include <cstdint>
 
+#include "esp32/i2c_board.h"
 #include "hw/plane_controller.h"
 
 // Metalio's E-Ink 4: the parts of the board that the rest of its code
@@ -62,10 +62,7 @@ inline constexpr gpio_num_t kMetalio4Power = GPIO_NUM_3;
 // power of the panel and the card on (P05). It changes no other line of the
 // expander. Call it first
 // from one task, before other tasks can call it.
-bool IsMetalio4() noexcept;
-
-// The I2C bus, once IsMetalio4() has detected the board; null if it has not.
-i2c_master_bus_handle_t Metalio4Bus() noexcept;
+extern const I2cBoard kMetalio4Board;
 
 // Makes BOOT and the power key inputs with the chip's pull-ups. Only on an
 // E-Ink 4; calling it again changes nothing.

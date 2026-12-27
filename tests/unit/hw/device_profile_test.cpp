@@ -8,6 +8,9 @@
 #include <set>
 #include <utility>
 
+#include "core/power.h"
+#include "device_traits.h"
+
 namespace {
 
 using bn::hw::ButtonSpot;
@@ -18,6 +21,28 @@ using bn::hw::FindDevice;
 using bn::hw::ReadingTurn;
 using bn::hw::T5;
 using bn::hw::X4;
+
+TEST(DeviceProfile, DescribesHowToRequestSleepSeparatelyFromHowToWake) {
+  EXPECT_EQ(T5().traits.power.key, bn::core::PowerKey::kWakeOnly);
+  EXPECT_EQ(T5().traits.power.wake, bn::core::WakeGesture::kHold);
+  EXPECT_EQ(bn::hw::kPaperS3Traits.power.key, bn::core::PowerKey::kWakeOnly);
+  EXPECT_EQ(bn::hw::kPaperS3Traits.power.wake, bn::core::WakeGesture::kPress);
+  EXPECT_EQ(X4().traits.power.key, bn::core::PowerKey::kReadable);
+  EXPECT_EQ(X4().traits.power.wake, bn::core::WakeGesture::kHold);
+}
+
+TEST(DeviceProfile, ExposesOnlyTheTrialsValidatedOnEachPort) {
+  for (const auto& device : Devices()) {
+    EXPECT_STREQ(device.traits.trials.profile, device.name);
+    EXPECT_EQ(device.traits.trials.pressure, &device == &X4() || &device == &bn::hw::X3());
+    EXPECT_EQ(device.traits.trials.deferLayout, &device == &T5());
+  }
+  EXPECT_STREQ(bn::hw::kPaperS3Traits.trials.profile, "papers3");
+  EXPECT_TRUE(bn::hw::kPaperS3Traits.trials.deferLayout);
+  EXPECT_FALSE(bn::hw::kPaperS3Traits.trials.pressure);
+  EXPECT_EQ(bn::hw::kMetalio4PlusTraits.trials.profile, nullptr);
+  EXPECT_EQ(bn::hw::kUnknownTraits.trials.profile, nullptr);
+}
 
 TEST(DeviceProfile, FindsEachDeviceByItsName) {
   ASSERT_FALSE(Devices().empty());
@@ -106,7 +131,7 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_EQ(t5.panel.height, 540);
   EXPECT_EQ(t5.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(t5.levels, 4u);
-  EXPECT_EQ(t5.kind, bn::hw::PanelKind::kLevels);
+  EXPECT_EQ(t5.traits.kind, bn::hw::PanelKind::kLevels);
   EXPECT_EQ(t5.times.fullRefreshUs, 942'000u);
   EXPECT_EQ(t5.times.halfRefreshUs, 567'000u);
   EXPECT_EQ(t5.times.fastRefreshUs, 310'000u);
@@ -148,7 +173,7 @@ TEST(DeviceProfile, DescribesTheEegoreadButtonsAndMemory) {
     EXPECT_EQ(device->buttons[1].edge, Edge::kRight);
     EXPECT_LT(device->buttons[0].start, device->buttons[1].start);
     EXPECT_EQ(device->buttons[2].edge, Edge::kTop);
-    EXPECT_FALSE(device->buttonRow);
+    EXPECT_FALSE(device->traits.buttonRow);
     EXPECT_EQ(device->heapPsramBytes, 8388608u);
     EXPECT_EQ(device->fontPages, 370u);
   }
@@ -162,7 +187,7 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_EQ(device.panel.height, X4().panel.height);
   EXPECT_EQ(device.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(device.levels, 4u);
-  EXPECT_EQ(device.kind, bn::hw::PanelKind::kPlanes);
+  EXPECT_EQ(device.traits.kind, bn::hw::PanelKind::kPlanes);
   EXPECT_EQ(device.planes, X4().planes);
   // What the device took with its voltages off at the start: 871 ms for a
   // full or a half refresh and 338 for a fast one. With the voltages already
@@ -196,7 +221,7 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
     EXPECT_EQ(drawn[i].edge, Edge::kBottom) << drawn[i].label;
     EXPECT_EQ(drawn[i].start + (drawn[i].length / 2), kCenters[i]) << drawn[i].label;
   }
-  EXPECT_FALSE(device.buttonRow);
+  EXPECT_FALSE(device.traits.buttonRow);
   EXPECT_TRUE(device.touch);
   EXPECT_FALSE(device.light);
   EXPECT_TRUE(device.haptics);
@@ -210,7 +235,7 @@ TEST(DeviceProfile, DescribesTouchPanelKindAndMotorIndependently) {
     EXPECT_EQ(device.touch, &device == &T5() || &device == &bn::hw::A4() || &device == &bn::hw::A4Lite() ||
                                 &device == &bn::hw::Metalio4())
         << device.name;
-    EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
+    EXPECT_EQ(device.traits.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
     EXPECT_EQ(device.light, &device == &T5() || &device == &bn::hw::A4()) << device.name;
     EXPECT_EQ(device.haptics, &device == &bn::hw::Metalio4()) << device.name;
   }

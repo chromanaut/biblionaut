@@ -1217,7 +1217,7 @@ SleepDrawer::Page BookViewer::SleepPage() noexcept {
           .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
           .pictures = memory_.Pictures(),
           .margin = MenuMargin(),
-          .wakeOnPress = desk_.wakeOnPress};
+          .wake = desk_.wake};
 }
 
 // ---- Finding a page ----

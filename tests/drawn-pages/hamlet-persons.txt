@@ -3,7 +3,7 @@ page chapter 2 from 0+0 to 7+0 lines 8 height 759 down
 0 0 17 1560 52 135 sl |Dramatis Personae
 1 0 25 1484 41 135 kl |Claudius, king of Denmark
 2 0 28 1536 41 30 - |Hamlet, son to the late, and
-2 29 55 1508 41 0 kl |nephew to the present king
+2 29 55 1508 41 0 l |nephew to the present king
 3 0 26 1512 41 30 l |Polonius, lord chamberlain
 4 0 25 1420 41 30 l |Horatio, friend to Hamlet
 5 0 24 1340 41 30 l |Laertes, son to Polonius

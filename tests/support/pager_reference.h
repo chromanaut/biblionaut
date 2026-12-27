@@ -343,6 +343,16 @@ using HandCells = std::map<std::uint32_t, HandCell>;
                             (style.has & epub::kBlockTableStart) != 0 && style.rowStart != 65535 &&
                             style.tableStart != 65535 && style.rowStart <= style.tableStart &&
                             style.tableStart <= number && style.rowStart != 0;
+    // A heading, or a title marked only by being kept with the next block.
+    const bool heading = block.kind == epub::SegmentBlockKind::kHeading || asks(block.style, epub::kBreakKeepWithNext);
+    // Whether the block is kept with the one before it: one of them asks for
+    // it, or it follows, in a row, a picture that is wider than its cell.
+    const bool stays =
+        keptWithBefore || asks(block.style, epub::kBreakKeepWithPrevious) ||
+        (laterInRow && style.rowStart == 1 && wide != nullptr && wide->contains(number - 1) && wide->at(number - 1));
+    // Whether the paragraph's last line, if this block has it, is kept with
+    // the line before it.
+    const bool endKept = !block.carriedOn && (heading || !lone.empty());
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const layout::TextLine& line = gathered.text[i];
       const bool last = i + 1 == gathered.text.size();
@@ -369,22 +379,21 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         flags |= std::uint32_t{layout::kLineFirst};
         // A picture that begins a block of a row after the row's first is
         // kept with the end of the cell before it.
-        const bool afterPlate =
-            laterInRow && style.rowStart == 1 && wide != nullptr && wide->contains(number - 1) && wide->at(number - 1);
-        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether)
-                                   : keptWithBefore || asks(block.style, epub::kBreakKeepWithPrevious) || afterPlate) ||
+        const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : stays) ||
                           ((lonePicture || pictureBlock) && laterInRow);
-        flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{layout::kLineKept} : 0U;
+        flags |= kept || (last && carries && endKept) ? std::uint32_t{layout::kLineKept} : 0U;
         flags |= number == 0 || asks(block.style, epub::kBreakPageBefore) ? std::uint32_t{layout::kLineStarts} : 0U;
       } else {
-        // The block's second line and its last are kept with the line
-        // before, so that no page ends after its first line or begins with
-        // its last. Where the block continues the block before, or the next
-        // block continues it, these first and last lines are its
-        // paragraph's, not the block's.
+        // A heading's second line and its last are kept with the line
+        // before, and so are the second line of a block that stays, a
+        // picture under a caption of one line, and the last line of a block
+        // with a picture on a line of its own. Where the block continues the
+        // block before, or the next block continues it, these first and last
+        // lines are its paragraph's, not the block's.
+        const bool secondKept = !carries && (heading || stays || lonePicture);
         const bool caption = all.back().Is(layout::kLinePicture) && !lone.contains(line.begin);
-        flags |= caption || asks(block.style, epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
-                         (last && !block.carriedOn)
+        flags |= caption || asks(block.style, epub::kBreakKeepTogether) || i < beside || (i == 1 && secondKept) ||
+                         (last && endKept)
                      ? std::uint32_t{layout::kLineKept}
                      : 0U;
       }

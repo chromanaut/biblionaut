@@ -6,9 +6,9 @@ page chapter 2 from 23+131 to end lines 25 height 784 up
 23 281 324 1772 30 0 - |key; and if it makes me grow smaller, I can
 23 325 371 1772 30 0 - |creep under the door; so either way I’ll get
 23 372 417 1824 30 0 h |into the garden, and I don’t care which hap
-23 417 425 260 30 0 kl |pens!”
+23 417 425 260 30 0 l |pens!”
 24 0 43 1672 30 6 - |She ate a little bit, and said anxiously to
-24 44 86 1656 30 0 kh |herself, “Which way? Which way?”, hold
+24 44 86 1656 30 0 h |herself, “Which way? Which way?”, hold
 24 86 129 1784 30 0 - |ing her hand on the top of her head to feel
 24 130 167 1632 30 0 - |which way it was growing, and she was
 24 168 209 1724 30 0 - |quite surprised to find that she remained
@@ -17,14 +17,14 @@ page chapter 2 from 23+131 to end lines 25 height 784 up
 24 294 336 1848 30 0 h |got so much into the way of expecting noth
 24 336 376 1692 30 0 - |ing but out-of-the-way things to happen,
 24 377 422 1808 30 0 - |that it seemed quite dull and stupid for life
-24 423 450 1220 30 0 kl |to go on in the common way.
+24 423 450 1220 30 0 l |to go on in the common way.
 25 0 42 1748 30 6 - |So she set to work, and very soon finished
-25 43 56 516 30 0 kl |off the cake.
+25 43 56 516 30 0 l |off the cake.
 26 0 79 1200 30 22 l |*      *      *      *      *      *      *
-26 80 80 0 30 0 kl |
+26 80 80 0 30 0 l |
 26 81 155 1104 30 0 l |    *      *      *      *      *      *
 26 156 156 0 30 0 l |
-26 157 236 1200 30 0 kl |*      *      *      *      *      *      *
+26 157 236 1200 30 0 l |*      *      *      *      *      *      *
 image alice-last-page.png: 480x800, x4, margin 8, 4 levels: glyphs 649, pictures 0 of 0, checksum 447888c3
 glyph 8 16 8 15 serif regular 22 U+0074
 glyph 18 15 10 16 serif regular 22 U+0068

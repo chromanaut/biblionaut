@@ -59,12 +59,13 @@ The pages check lays out pages by the same rules.
 - A block's first line starts a page if the block requests a page break before it, and a chapter's first line always starts a page.
   A block's first line is kept with the line before if the block before specifies that it is kept with the next, or if the block itself specifies that it is kept with the one before.
   In a block that specifies that its lines are kept together, every line after the first is kept with the line before it.
-  Whatever a block specifies, its second line and its last line are kept with the line before ([The chapter pager](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
+  A heading's second line and its last line are kept with the line before, and so are the second line of a block that is kept with the one before it, and the lines that keep a large picture with its caption ([The chapter pager](chapter-pager.md)).
+  Otherwise a page may end after a paragraph's first line, or begin with its last.
 - A paragraph that continues in the blocks after it is one paragraph ([The chapter pager](chapter-pager.md)):
   - A block that continues in the next block ends no paragraph, and its last line is laid out like any other line and is kept with nothing.
   - The first line of a block that continues another has no space above it, and is kept with the line before only where the block keeps its lines together.
   - That block's second line is not kept with the line before.
-  - That block's last line, where the paragraph ends, is kept with the line before, whether that line is in the block before or not.
+  - In a heading, that block's last line is kept with the line before, whether that line is in the block before or not.
 - To the made-up face, a run's style is 1 if the run is bold, 2 if it is italic, and 3 if it is both.
 - A picture among the words that does not stand on a line of its own is as high as the book shows it, since the reader's text is a book's usual 16 pixels, but no higher than the block's lines.
   It is as wide as that height makes it in proportion to its own size, but no wider than the narrower of the block's first line and its other lines, or, in a row of a table laid out side by side, than its cell's room less the first line's indent.
@@ -156,16 +157,16 @@ Its lines follow, one to a line of output, each with:
 - after a bar, its text.
 
 This is the first page of a short chapter, on a page 250 pixels wide and 120 high (`--width 1000 --height 120`, as in all the examples that follow).
-It holds a heading, which is kept with what follows, and three lines of the first paragraph.
-A fourth line would fit, but then the paragraph's last line, after it, would begin the next page by itself.
-So the page ends before the fourth line, and those two lines go over to the next page together.
+It holds a heading, which is kept with the first two lines under it, and four lines of the first paragraph.
+The paragraph's last line does not fit, and begins the next page by itself.
 
 ```
-page chapter 0 from 0+0 to 1+99 lines 4 height 92 down
+page chapter 0 from 0+0 to 1+127 lines 5 height 112 down
 0 0 18 618 20 0 sl |The Second Chapter
 1 0 31 908 20 12 k |It was a bright cold day in the
 1 32 65 990 20 0 k |middle of the month, and the road
 1 66 98 954 20 0 - |ran on between the fields as far
+1 99 126 872 20 0 - |as anyone could see. Nobody
 ```
 
 This is a table of two rows of three cells, on the page going down from its first row (`forward book.bundle 0 2 0`).
@@ -213,9 +214,9 @@ page chapter 0 from 1+32 to 2+54 lines 6 height 120 down
 1 32 65 990 20 0 k |middle of the month, and the road
 1 66 98 954 20 0 - |ran on between the fields as far
 1 99 126 872 20 0 - |as anyone could see. Nobody
-1 127 137 288 20 0 kl |was on it.
+1 127 137 288 20 0 l |was on it.
 2 0 20 692 20 0 - |The second paragraph
-2 21 53 918 20 0 k |begins a little way in, and says
+2 21 53 918 20 0 - |begins a little way in, and says
 ```
 
 And this is the page above the second paragraph (`back ... 2 0`).
@@ -226,20 +227,19 @@ So the page begins with the first line below them that a page may begin with.
 page chapter 0 from 1+66 to 2+0 lines 3 height 60 up
 1 66 98 954 20 0 - |ran on between the fields as far
 1 99 126 872 20 0 - |as anyone could see. Nobody
-1 127 137 288 20 0 kl |was on it.
+1 127 137 288 20 0 l |was on it.
 ```
 
 `walk --pages` prints where each page going down begins, and then what the walk found: how many drop caps the setting laid out, out of the blocks whose records state that they begin with one, and the totals for each of the three ways of reaching a page:
 
 ```
-page chapter 0 from 0+0 lines 4 height 92
-page chapter 0 from 1+99 lines 5 height 100
-page chapter 0 from 2+84 lines 3 height 60
-page chapter 0 from 4+0 lines 3 height 60
+page chapter 0 from 0+0 lines 5 height 112
+page chapter 0 from 1+127 lines 6 height 120
+page chapter 0 from 3+0 lines 4 height 96
 drop caps laid out 0, of 0 blocks whose records state that they begin with one
-chapters 1, pages 4, lines 15, blocks 5, characters 359
-pages above a page 4, and places entered at 9: all agree with the pages
-checksum of where the pages begin 28e5b440
+chapters 1, pages 3, lines 15, blocks 5, characters 359
+pages above a page 3, and places entered at 9: all agree with the pages
+checksum of where the pages begin 9388bb52
 ```
 
 If a page above a page, or the page for a place at which the chapter is entered, does not agree with the pages going down, or if the chapter cannot be read, `walk` reports which and exits with status 1.
@@ -248,9 +248,9 @@ If a page above a page, or the page for a place at which the chapter is entered,
 
 ```
 chapters 1 of 3, blocks 5, characters 359
-down: pages 4, lines 15, checksum b76bc1aa
-up: pages 4, lines 16, checksum 83196b25
-entered: pages 4, lines 15, checksum b76bc1aa
+down: pages 3, lines 15, checksum d9f35f96
+up: pages 3, lines 16, checksum 4a47ce2a
+entered: pages 3, lines 15, checksum d9f35f96
 ```
 
 Here is a drop cap: the first paragraph of *Die Verwandlung* as `corpus/` has it.

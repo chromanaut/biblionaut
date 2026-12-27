@@ -12,9 +12,9 @@ page chapter 2 from 0+0 to 3+92 lines 16 height 745 down
 2 186 218 1712 41 0 - |pictures or conversations in it,
 2 219 251 1784 41 0 - |"and what is the use of a book,"
 2 252 284 1792 41 0 - |thought Alice, "without pictures
-2 285 303 1048 41 0 kl |or conversations?"
+2 285 303 1048 41 0 l |or conversations?"
 3 0 29 1688 41 23 - |So she was considering in her
-3 30 61 1780 41 0 k |own mind (as well as she could,
+3 30 61 1780 41 0 - |own mind (as well as she could,
 3 62 91 1660 41 0 - |for the hot day made her feel
 image rackham-picture.png: 480x800, x4, margin 8, 4 levels: glyphs 347, pictures 1 of 1, checksum 5e02a8b5
 glyph 10 21 21 27 serif regular 38 U+0043

@@ -35,14 +35,15 @@ The menu and its drawer request a list's contents from the screen (`ui::MenuSour
 - the text of each item's row (`MenuTextAt()`): a label, a second line, a value at the right, and how many levels the item is nested under other items;
 - what select does to the list's items (`MenuVerb()`), such as "Open" or "Choose".
 
-An item opens another list, is one of its list's options (and reports whether it is the one in force), or is an action.
+An item opens another list, is one of its list's options (and reports whether it is the one in force), is an action, or is plain text.
+Plain text ignores select and taps, and a tap on it does not move the mark.
 So the screen builds a list when the menu or its drawer requests it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
 
 | Action | In a menu |
 |---|---|
 | next, previous | Moves the mark to the next or previous item, wrapping around the list |
 | next chapter, previous chapter | Turns to the next or previous page of a list too long for one page, wrapping around the list, with the mark on that page's first item |
-| select | Acts on the marked item: opens a list, or chooses an option or an action |
+| select | Acts on the marked item: opens a list, or chooses an option or an action; ignores plain text |
 | back | Goes up to the list this one was opened from; from the top list, closes the menu |
 | menu | Closes the menu, from any list |
 
@@ -50,7 +51,7 @@ So the screen builds a list when the menu or its drawer requests it, from what t
 
 | A tap on | In a menu |
 |---|---|
-| An item | Marks the item and acts on it, as select does |
+| An item | Marks the item and acts on it, as select does; ignores plain text |
 | Back, at the right of the title bar | Goes up a list, as back does; from the top list, closes the menu |
 | Previous or Next, at the foot of a long list | Moves the mark to the first item of the page before or after the one shown, and chooses nothing |
 | A tab, or the detail of a heading | Nothing: the tap names it (`MenuTap`), and the screen acts on it |
@@ -145,6 +146,7 @@ From the top of the page down, a list has:
   On a page with tabs the last two are "‹ Tab" and "Tab ›", for the screen to act on.
 
 The marked row has an outline, and an option in force is in bold.
+A row can also ask for a bold label (`MenuText::labelBold`), as a title over its other lines.
 The drawer indents an item that is nested under others by half a line height for each level, up to 5 levels (`kMostIndent`), so that a deeper item still has room for its text.
 It cuts a label, a second line or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's lines (below).
 

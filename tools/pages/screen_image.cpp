@@ -266,8 +266,14 @@ void DrawContents(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// Reading statistics comes immediately before Books, the last item here.
+// Reading statistics, two items before Books, the last item here.
 void DrawStatistics(const Drawing& drawing) {
+  constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
+  DrawMenu(drawing, kActions);
+}
+
+// About, the item before Books.
+void DrawAbout(const Drawing& drawing) {
   constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
@@ -641,10 +647,11 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 17> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 18> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-statistics", .draw = DrawStatistics},
+                                             Screen{.name = "menu-about", .draw = DrawAbout},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
                                              Screen{.name = "list-first", .draw = DrawListFirst},

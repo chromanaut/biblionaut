@@ -320,7 +320,4 @@ class App {
   BatteryLevel::Basis batteryLoggedFrom_ = BatteryLevel::Basis::kNone;
 };
 
-// Version of this build, for example "0.1.0-dev+5e068ca".
-const char* Version() noexcept;
-
 }  // namespace bn::reader

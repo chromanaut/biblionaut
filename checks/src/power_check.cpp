@@ -9,6 +9,7 @@
 #include "checks/setup.h"
 #include "core/log_line.h"
 #include "reader/app.h"
+#include "reader/version.h"
 
 namespace bn::checks {
 

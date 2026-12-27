@@ -141,6 +141,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     row.third = item.third ? std::string_view(text.third) : std::string_view{};
     row.value = text.value;
     row.indent = text.indent;
+    row.bold = row.bold || text.labelBold;
     row.secondItalic = text.secondItalic;
     row.percent = text.percent;
     row.picture = text.picture;

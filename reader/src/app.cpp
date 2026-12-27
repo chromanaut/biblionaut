@@ -8,6 +8,7 @@
 #include "core/log_line.h"
 #include "core/metrics.h"
 #include "reader/trace_ids.h"
+#include "reader/version.h"
 #include "ui/screen.h"
 
 namespace bn::reader {
@@ -607,7 +608,5 @@ void App::Flush() noexcept {
 }
 
 std::uint64_t App::UptimeUs() const noexcept { return started_ ? services_.clock.NowUs() - startedAtUs_ : 0; }
-
-const char* Version() noexcept { return BN_VERSION_STRING; }
 
 }  // namespace bn::reader

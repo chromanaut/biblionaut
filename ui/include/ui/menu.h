@@ -59,7 +59,8 @@ struct MenuItem {
   enum class Kind : std::uint8_t {
     kList,    // Opens another list,
     kOption,  // is one of the list's options,
-    kAction,  // or does something.
+    kAction,  // does something,
+    kText,    // or is plain text, which ignores select and taps.
   };
   Kind kind = Kind::kAction;
   std::uint16_t list = 0;  // kList: the list it opens.
@@ -82,6 +83,9 @@ struct MenuText {
   // How many levels the item is nested under the items before it, in a list
   // that shows a tree, such as a table of contents.
   std::size_t indent = 0;
+  // Draws the label in bold, as a title over the row's other lines. An option in
+  // force is bold either way.
+  bool labelBold = false;
   // The lines under the label are in italics, as a book's author is.
   bool secondItalic = false;
   // How much of the row's bar is black, where MenuItem::bar is set. It has no bar

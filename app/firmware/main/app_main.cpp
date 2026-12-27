@@ -31,6 +31,7 @@
 #include "reader/drawing_viewer.h"
 #include "reader/shell.h"
 #include "reader/text_viewer.h"
+#include "reader/version.h"
 #include "reader/viewers.h"
 #include "render_check.h"
 #ifdef BN_BOOK_RESPONSIVENESS

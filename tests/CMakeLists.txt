@@ -366,6 +366,7 @@ target_link_libraries(ui_tests PRIVATE bn_hyph_en_us)
 target_compile_definitions(bn_reader_base PUBLIC BN_TEST_PAGE_RESTORE)
 bn_add_unit_test(reader_tests
   SOURCES
+    unit/reader/about_test.cpp
     unit/app/default_services_test.cpp
     unit/reader/app_test.cpp
     unit/reader/battery_level_test.cpp
@@ -424,6 +425,9 @@ bn_add_unit_test(reader_tests
     unit/reader/sleep_drawer_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)
+# about_test.cpp compares the About list with THIRD_PARTY.md.
+set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
+  COMPILE_DEFINITIONS "BN_TEST_THIRD_PARTY=\"${PROJECT_SOURCE_DIR}/THIRD_PARTY.md\"")
 # The screens' tests show what they draw through the hardware layer's panel
 # of two planes (hw::PlanePanel), over the fake controller; bn_reader does
 # not link the hardware layer, so the tests link it themselves. The test of
@@ -691,6 +695,16 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.CheckDocs
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_docs.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
+
+  # cmake/write_version.cmake, which writes the version header, on a Git
+  # repository that the test makes.
+  if(GIT_FOUND)
+    add_test(
+      NAME e2e.WriteVersion
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/write_version.py
+        ${CMAKE_COMMAND} ${GIT_EXECUTABLE} ${PROJECT_SOURCE_DIR}/cmake/write_version.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/write_version)
+  endif()
 
   # tools/check-banned.py, which rejects constructs that the portable parts
   # must not use, on sources the test writes.

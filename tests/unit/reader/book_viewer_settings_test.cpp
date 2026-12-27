@@ -547,12 +547,13 @@ TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
-  for (std::size_t item = 0; item < 4; ++item) {
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
+  for (std::size_t item = 0; item < 5; ++item) {
     EXPECT_FALSE(fixture.viewer->ShownMenuLabel(item).starts_with("Light"));
   }
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "About");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
 }
 
 TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
@@ -564,11 +565,11 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 6U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 7U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "50");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light off");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(5), "Books");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(6), "Books");
   fixture.Go(Button::kBack);
 
   OpenLight(fixture);

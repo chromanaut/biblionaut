@@ -1,5 +1,5 @@
 screen menu --device x4 --margin 8 --size 30 --justify ragged
-image screen-menu-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 116, checksum f9e1283f
+image screen-menu-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 124, checksum b61e3972
 text 20 35 83 sans bold 26 |Menu
 area 0 54 480 57 ink 3
 area 0 55 480 58 ink 3
@@ -20,9 +20,12 @@ area 0 283 480 285 ink 1
 text 22 321 203 sans regular 22 |Reading statistics
 text 454 321 460 sans regular 22 |›
 area 0 339 480 341 ink 1
-text 22 377 82 sans regular 22 |Books
+text 20 377 83 sans regular 22 |About
 text 454 377 460 sans regular 22 |›
 area 0 395 480 397 ink 1
+text 22 433 82 sans regular 22 |Books
+text 454 433 460 sans regular 22 |›
+area 0 451 480 453 ink 1
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2

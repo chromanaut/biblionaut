@@ -32,6 +32,7 @@
 #include "reader/drawing_viewer.h"
 #include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
+#include "reader/version.h"
 #include "reader/viewers.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"

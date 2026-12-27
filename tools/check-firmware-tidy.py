@@ -87,7 +87,7 @@ OPTIONAL_SOURCES = {
 # parts with alike. A definition that depends on the board or on a switch
 # does not belong here: it makes the portable parts differ between builds
 # for one chip, and --device-only would then leave the difference out.
-SAME_IN_EVERY_BUILD = ("BN_COMMIT_TIME", "BN_UNICODE_VERSION", "BN_VERSION_STRING")
+SAME_IN_EVERY_BUILD = ("BN_COMMIT_TIME", "BN_UNICODE_VERSION")
 
 # Options GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}

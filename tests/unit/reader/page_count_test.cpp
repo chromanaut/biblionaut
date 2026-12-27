@@ -283,7 +283,7 @@ TEST(PageCount, SaysWhereThePagesOfALongChapterBeginOnceItKnows) {
   // laid out again.
   const auto chapter = OnePageABlock(2000);
   chapter->CountChapter();
-  PageCount& count = chapter->count;
+  const PageCount& count = chapter->count;
   EXPECT_EQ(count.StartAt({.block = 100}), ChapterPlace{.block = 100});
   EXPECT_FALSE(count.StartAt({.block = 100, .into = 1}));
   EXPECT_FALSE(count.StartAt({.block = 102}));
@@ -415,6 +415,7 @@ TEST(PageCount, NumbersAnyPageOnceItKnowsTheStartsUpToItsEnd) {
                                   std::size_t{7681}, PageCount::kMostPages}) {
     SCOPED_TRACE(pages);
     std::vector<ChapterPlace> starts;
+    starts.reserve(pages);
     for (std::uint32_t page = 0; page < pages; ++page) {
       starts.push_back({.block = page * 10});
     }

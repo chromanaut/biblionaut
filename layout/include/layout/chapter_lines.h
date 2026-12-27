@@ -1,6 +1,6 @@
 #pragma once
 
-#include <compare>
+#include <compare>  // IWYU pragma: keep (the defaulted operator<=>)
 #include <cstdint>
 
 namespace bn::layout {

@@ -215,8 +215,8 @@ class PagePreparation final {
   const layout::FaceSetting& setting_;
   core::Clock& clock_;
   core::TraceStream& stream_;
-  DrawnAhead drawnAhead_ = DrawnAhead::kNone;
   WorkAhead ahead_;
+  DrawnAhead drawnAhead_ = DrawnAhead::kNone;
   bool listStale_ = false;
   PageCount count_;
   PageIndex index_;
@@ -229,9 +229,12 @@ class PagePreparation final {
   std::optional<CountLocation> location_;
   bool retired_ = false;
   bool trySection_ = false;
-  std::uint64_t restoreUntil_ = 0;
   enum class IndexState : std::uint8_t { kNone, kLoading, kRestored, kPending, kSaving };
   IndexState indexState_ = IndexState::kNone;
+  // The search has its final goal, and it has used the pager to count.
+  bool aligned_ = false;
+  bool countedFirst_ = false;
+  std::uint64_t restoreUntil_ = 0;
   // Time spent on the initial count or the current search for missing
   // starts, and the part of the budget used since the last page was shown.
   std::uint64_t countUs_ = 0;
@@ -240,10 +243,8 @@ class PagePreparation final {
   // page stops waiting, judged by the blocks between them.
   bool WorthWaiting(layout::ChapterPlace reached, layout::ChapterPlace wanted) const noexcept;
 
-  // The search has its final goal; it has used the pager to count; and when it
-  // stops waiting for the count, or zero before it has begun to wait.
-  bool aligned_ = false;
-  bool countedFirst_ = false;
+  // When the search stops waiting for the count, or zero before it has begun
+  // to wait.
   std::uint64_t alignBy_ = 0;
   // The line for which the viewer last looked for a counted page.
   struct KeptLine {

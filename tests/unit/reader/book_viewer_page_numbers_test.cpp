@@ -555,7 +555,7 @@ TEST(BookViewer, WaitsInAnotherSizeOnlyForACountThatWillFinishInTime) {
                           Case{.part = kFar, .step = 500, .counted = false, .whole = false}}) {
     SCOPED_TRACE(std::to_string(one.part) + " at " + std::to_string(one.step));
     Fixture fixture;
-    auto text = bn::test::viewer::Short(500 * 8);
+    auto text = bn::test::viewer::Short(std::size_t{500} * 8);
     text.blocks[one.part].pieces.insert(text.blocks[one.part].pieces.begin(), bn::test::BookAnchor("part"));
     const std::uint64_t took = ShowPartInSmall(fixture, text, one.step);
     if (one.counted) {
@@ -1306,7 +1306,7 @@ TEST(BookViewer, NumbersThePagesOfALongChapterThatBeginBetweenCountedPages) {
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   constexpr std::uint32_t kPart = (1200 * 8) + 3;
-  auto text = bn::test::viewer::Short(1500 * 8);
+  auto text = bn::test::viewer::Short(std::size_t{1500} * 8);
   text.blocks[kPart].pieces.insert(text.blocks[kPart].pieces.begin(), bn::test::BookAnchor("part"));
   fixture.Book("book", {text}, 700, {}, {},
                {.title = "", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "part"}}});

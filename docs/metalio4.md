@@ -202,8 +202,9 @@ So the firmware switches the rail on only for the buzz (`SetMetalio4Motor()`, `h
 On a device the motor runs at once: a buzz with no wait after the rail feels the same as one that waits a tenth of a second.
 The other parts on the rail get power for the length of each buzz.
 
-The buzz lasts 35 ms at the least, the length of the maker's firmware's pulse (`kTouchBuzzUs`, `hw/metalio4/input.cpp`).
-The timer that reads the touch panel every 5 ms starts it at the reading that first sees the finger and ends it at the first reading after those 35 ms, so it lasts 35 to 40 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
+The buzz lasts at least 28 ms, as on the E-Ink 4 Plus (`kTouchBuzzUs`, `hw/metalio4/input.cpp`).
+The timer checks the touch panel every 5 ms and starts the motor when it first detects a finger.
+It stops the motor at the first check at or after 28 ms, so the buzz normally lasts 28 to 33 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
 If a write to the expander fails, the timer lowers GPIO44 and tries to switch the rail off at each reading until it succeeds, even with vibration turned off.
 Once the firmware begins switching the board off, which needs the rail on, the motor stays off and the rail stays as the switch-off sets it.
 

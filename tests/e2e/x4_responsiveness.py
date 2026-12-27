@@ -55,6 +55,10 @@ class Responsiveness(unittest.TestCase):
                       f"BN-RESP device={device} wait_us=200000 fast_books=1\r\nBN-RESP ready\n").encode()
             self.assertEqual(identify(header, device), dict(device=device, policy="both", turn_wait_us=200000,
                                                             fast_book_selection=True))
+            for says, policy in ((b"0", "both"), (b"1", "default")):
+                self.assertEqual(identify(header.replace(b"books=1", b"books=1 fast_chapters=" + says), device),
+                                 dict(device=device, policy=policy, turn_wait_us=200000, fast_book_selection=True,
+                                      fast_chapters=says == b"1"))
             with self.assertRaises(ValueError):
                 identify(header, "a4" if device != "a4" else "a4lite")
         with self.assertRaises(ValueError):

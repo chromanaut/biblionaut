@@ -19,6 +19,7 @@
 #include "font_image.h"
 #include "storage_fakes.h"
 #include "test_books.h"
+#include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 
 // The book viewer's pages: turning them, notes, books and chapters, a tour,
@@ -305,6 +306,64 @@ TEST(BookViewer, FastBookSelectionStillClearsTheLibraryForARefusalNote) {
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+}
+
+TEST(BookViewer, ShowsAnotherChapterAsAPageTurnedWhereItsRefreshPolicySaysSo) {
+  for (const bool ahead : {false, true}) {
+    Fixture fixture;
+    fixture.drawAhead = ahead;
+    std::vector<BookChapter> chapters(20, Short(2));
+    chapters.push_back(Refused(ImportReason::kNoMemory));
+    chapters.push_back(Short(2));
+    fixture.Book("a", chapters);
+    fixture.Book("b", {Short(2)});
+    fixture.Start();
+    fixture.viewer->UseFastChapters(true);
+    fixture.Settle();
+    // Forward and back, a chapter to a page, and the next chapter by its own
+    // button. These count among the pages of which every fifteenth has a half
+    // refresh.
+    std::vector<RefreshMode> wanted = {RefreshMode::kFull};
+    for (std::uint32_t turned = 1; turned <= bn::ui::GlyphPanel::kHalfEvery + 3; ++turned) {
+      fixture.Go(turned == 5 ? Button::kUp : turned % 4 == 0 ? Button::kRight : Button::kDown);
+      wanted.push_back(turned == bn::ui::GlyphPanel::kHalfEvery ? RefreshMode::kHalf : RefreshMode::kFast);
+    }
+    EXPECT_EQ(fixture.Refreshes(), wanted);
+    ASSERT_EQ(fixture.Where(), "chapter 17 at 0+0");
+
+    // A note, and the page after it, clear the screen.
+    for (int turned = 0; turned < 3; ++turned) {
+      fixture.Go(Button::kDown);
+      EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast) << turned;
+    }
+    ASSERT_EQ(fixture.Where(), "chapter 20 at 0+0");
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 22 at 0+0");
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+
+    // So does another book.
+    ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+    ASSERT_EQ(fixture.BookPlace(), 1U);
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+  }
+}
+
+TEST(BookViewer, ANoticeThatAChapterIsPreparedEndsTheFastRefreshOfAnotherChapter) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  fixture.Start();
+  fixture.viewer->UseFastChapters(true);
+  fixture.Settle();
+  // Advance each clock read so importing the chapter shows a notice.
+  fixture.clock.step = 100'000;
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 2 of 2");
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
 }
 

@@ -2018,6 +2018,40 @@ TEST(SegmentReader, FindsAPlaceByItsBlockItsCharactersItsSourceAndItsId) {
   EXPECT_FALSE(f.reader.Place().found);
 }
 
+TEST(SegmentReader, BeginsAnotherSearchOnceItHasGivenOneUpBetweenAnyTwoSteps) {
+  SegmentFixture f;
+  f.MakeBundle(2);
+  f.WriteAndCommit(1, MakeChapter(11, 900, 0, false), 5'000'000);
+  for (int given = 0; given < 2; ++given) {
+    ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+    ASSERT_EQ(f.reader.BeginFindBlock(640), SegmentStatus::kOk);
+    for (int step = 0; step < given; ++step) {
+      ASSERT_TRUE(f.reader.Step());
+    }
+    EXPECT_EQ(f.reader.BeginFindBlock(257), SegmentStatus::kMisused) << "one is under way";
+    f.reader.GiveUp();
+    EXPECT_EQ(f.reader.Status(), SegmentStatus::kMisused);
+    EXPECT_FALSE(f.reader.Step());
+    EXPECT_TRUE(f.reader.IsOpen());
+    ASSERT_EQ(f.reader.FindBlock(257), SegmentStatus::kOk);
+    EXPECT_EQ(f.reader.Place().block, 257U);
+    // With nothing under way, it changes nothing.
+    f.reader.GiveUp();
+    EXPECT_EQ(f.reader.Status(), SegmentStatus::kOk);
+    EXPECT_EQ(f.reader.Seek(f.reader.Place()), SegmentStatus::kOk);
+    WantBlock got;
+    EXPECT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  }
+  // An opening that is given up leaves the segment closed.
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(1, record), BundleStatus::kOk);
+  ASSERT_EQ(f.reader.BeginOpen(f.file, record), SegmentStatus::kOk);
+  f.reader.GiveUp();
+  EXPECT_FALSE(f.reader.Step());
+  EXPECT_FALSE(f.reader.IsOpen());
+  EXPECT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+}
+
 TEST(SegmentReader, ReturnsThePlacesOfOtherBlocksFromTheIndexPageItHolds) {
   SegmentFixture f;
   f.MakeBundle(2);

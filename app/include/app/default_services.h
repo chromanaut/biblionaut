@@ -42,6 +42,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .startDetail = hw::StartDetail(),
                           .heapPsramBytes = hw::HeapPsramBytes(),
                           .fastBookSelection = hw::SystemRefreshPolicy().fastBookSelection,
+                          .fastChapters = hw::SystemRefreshPolicy().fastChapters,
                           .halfAtStart = hw::SystemRefreshPolicy().halfAtStart && core::EndedInOrder(startCause)};
 }
 

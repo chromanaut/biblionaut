@@ -38,12 +38,20 @@ def identify(data, device):
     if b"BN-RESP device=" not in header:
         require(device == "x4", "missing device profile")
         return dict(device="x4", policy="legacy")
-    profiles = re.findall(rb"BN-RESP device=(\w+) wait_us=(\d+) fast_books=([01])\r?\n", header)
+    profiles = re.findall(rb"BN-RESP device=(\w+) wait_us=(\d+) fast_books=([01])(?: fast_chapters=([01]))?\r?\n",
+                          header)
     require(len(profiles) == 1 and profiles[0][0] == device.encode(), "unexpected device profile")
-    _, wait, fast = profiles[0]
+    _, wait, fast, chapters = profiles[0]
     policy = {(False, False): "baseline", (True, False): "turns", (False, True): "books", (True, True): "both"}
-    return dict(device=device, policy=policy[int(wait) > 0, fast == b"1"], turn_wait_us=int(wait),
-                fast_book_selection=fast == b"1")
+    profile = dict(device=device, policy=policy[int(wait) > 0, fast == b"1"], turn_wait_us=int(wait),
+                   fast_book_selection=fast == b"1")
+    # Firmware from before fast chapters does not say, and shows them with a
+    # half refresh. No trial has them: only the X4's default does.
+    if chapters:
+        profile["fast_chapters"] = chapters == b"1"
+    if chapters == b"1":
+        profile["policy"] = "default"
+    return profile
 
 
 def trial_boot(data, case, device):

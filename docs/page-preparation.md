@@ -7,6 +7,8 @@ It uses the same finder, pictures and panel as a requested page.
 
 ## Drawing the next page
 
+The next page can be the first page of the next chapter.
+The viewer then loads that chapter's saved count before the first drawing step, so the page shows its number.
 The first drawing step copies the lines from the finder and starts the viewer's usual renderer.
 From then until the drawing is taken or discarded, the finder [keeps the faces](page-finder.md#the-faces-of-a-page-drawn-ahead) that the drawing is in.
 Later turns finish the text and pictures, then offer the drawing to the panel.

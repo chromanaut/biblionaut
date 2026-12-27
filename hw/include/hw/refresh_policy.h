@@ -7,6 +7,9 @@ namespace bn::hw {
 struct RefreshPolicy {
   std::uint64_t turnWaitUs = 0;
   bool fastBookSelection = false;
+  // Whether a fast refresh shows a page turned into another chapter. Every trial
+  // leaves it out.
+  bool fastChapters = false;
   // Whether a half refresh shows the first page after a run that ended in order
   // (core::EndedInOrder()), in place of a full one. No trial changes it.
   bool halfAtStart = false;

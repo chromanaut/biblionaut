@@ -535,7 +535,7 @@ If laying out the page ahead would release the faces held, the viewer waits unti
 The viewer does all of this for every fifteenth page turned too, which it shows with a half refresh.
 Any other request, and any change to how pages are laid out, discards what was laid out or drawn ahead.
 The viewer draws the list again for the request, and if the panel is still writing the page after, the panel stops writing it and writes the requested page like any other.
-The viewer does not lay out ahead the first page of the next chapter, or any page after a note.
+The viewer does not lay out ahead a note, or any page after a note.
 Once nothing else is left to do ahead, it imports chapters ahead, if any has not been imported ([Importing ahead](#importing-ahead)).
 A tour requests its next page once nothing more is left to do ahead, imports ahead included, as a person reading would turn it.
 `DrawAhead(false)` keeps the list holding the page shown, for the tests that inspect it.
@@ -550,12 +550,21 @@ The same budget covers finding missing starts in a long chapter.
 The viewer can then prepare the previous page, import ahead, continue a tour or [sleep lightly](power.md#light-sleep-while-reading).
 It resumes at the first page it has yet to count.
 
+**On a chapter's last page, the viewer prepares the first page of the next chapter.**
+Once the viewer has finished or paused counting the chapter shown, the finder looks for that page in the same turns, as it would after the press ([The page finder](page-finder.md#finding-the-first-page-of-the-next-chapter-ahead)).
+The viewer then draws the page and writes it into the panel's spare plane, as it does the next page of a chapter, with its own chapter's title and saved page number, so Down only has to start the refresh.
+Where the next chapter has not been imported yet, the viewer imports it ahead first, and then prepares its first page.
+A press that arrives while the finder is looking for the page goes on from where the search stopped.
+The finder keeps one chapter open, so it closes the chapter shown for this.
+Up on a chapter's last page therefore opens that chapter again, and lays out the page before after the press.
+
 **The viewer lays out the page before ahead too.**
 Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, and has finished or paused counting, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the counted page that holds the line above, or without a count the page filled up to the top of the page shown.
 Up then uses that page, as Down uses the page after, and the viewer only draws it and writes its planes.
 The page's log line reports how long laying it out took before the press (`laid out ahead in`), as it does for the page after.
 The finder lays out the page before only in the chapter of the page shown, so Up from a chapter's first page lays out the last page of the chapter before after the press.
+On a chapter's last page, the finder has the next chapter open instead (above), and lays out no page before unless the page after is a note, or there is none.
 When the finder begins a page while more than eight faces are held, it releases them all, and the viewer drew the page after in some of them.
 So the viewer lays out the page before ahead only while no more than eight faces are held, and otherwise lays it out after the press.
 With drawing ahead off (`DrawAhead(false)`), the viewer does not lay out the page before ahead.
@@ -607,7 +616,7 @@ The viewer keeps the page as the text viewer keeps one, and shows it the same wa
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The text viewer](text-viewer.md) explains more).
 The faces of a page's glyphs stay held until the page is shown.
 The reader and the panel take their refresh settings from `hw::SystemRefreshPolicy()`.
-Only the X4 uses both the queued turn wait and fast book selection by default.
+Only the X4 uses the queued turn wait, fast book selection and fast chapters by default.
 For the desktop simulator, set `BN_REFRESH_TRIAL` in the environment to compare policies.
 On test firmware, use `-DBN_REFRESH_TRIAL=` with one of the values below when building with `BN_BOOK_RESPONSIVENESS`.
 Clear the cached setting with `-DBN_REFRESH_TRIAL=` before building regular firmware.
@@ -619,6 +628,7 @@ Clear the cached setting with `-DBN_REFRESH_TRIAL=` before building regular firm
 | `books` | Off | On |
 | `both` | 200 ms | On |
 
+No trial shows another chapter with a fast refresh, so `both` on the X4 differs from its default in that alone.
 The trials apply to the X4, X3, Metalio E-Ink 4, A4 and A4 Lite.
 The X3 and A4 controllers copy the displayed image to the old plane and retain it across power-off.
 Their next turn can still use a fast refresh after the wait expires.
@@ -631,9 +641,11 @@ The Metalio E-Ink 4 Plus keeps its normal settings in every trial.
 The viewer shows a page on the panel with:
 
 - a fast refresh for another page of the chapter, but a half refresh for every fifteenth;
-- a half refresh for the first page of another chapter or another book, with one exception for switching books on the X4.
+- a half refresh for the first page of another chapter or another book, with two exceptions on the X4.
+  A turn from a page of one chapter to a page of another, in either direction, uses the fast refresh of a page turned within a chapter (`UseFastChapters()`).
+  A chapter chosen in the menu keeps the half refresh, because the menu covers the page.
   When reading a page, choosing a book from Books can use the same fast refresh as returning from a menu.
-  An intervening preparation notice or a destination that is itself a note keeps the half refresh.
+  For both, an intervening preparation notice, a note before the page or a destination that is itself a note keeps the half refresh.
   The fifteenth refresh and a panel without the correct old image still require a half refresh;
 - a full refresh for the first page of all, or on an X4 a half refresh, where the run before ended in order ([Sleep](panel-and-buttons.md#sleep)).
 
@@ -674,49 +686,53 @@ The trace records the same two times for a press as the spans `press_to_refresh`
 
 At trace level 3, [the work within a turn](viewer-work-timing.md) also appears on the timeline.
 
-This run is from the desktop, with two books from `corpus/` on a card with no saved place and no cached picture, each EPUB with its bundle made, and the image of the `noto` preset.
-It shows the first book's first page and the next, the first page of the next chapter and the one after that, that page again in the next size, and the second book:
+This run is from the desktop as an X4 (`BN_DEVICE=x4`), with two books from `corpus/` on a card with no saved place and no cached picture, each EPUB with its bundle made and every chapter imported, and the image of the `noto` preset.
+It shows the first book's first page, once the book is chosen in the library, the first page of the next chapter, the page after that, that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.epub: 15 chapters, its body serif; laid out in the serif at 30 px
 book: the viewer reads its pictures from /books/1-pg11-images-3.epub
-book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 222 ms: reading 131 ms, scaling 35 ms, dithering 44 ms, caching 9 ms
-book: 1 picture on the page, ready in 223 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 43 ms, full refresh 3598 ms, gray planes 55 ms, gray pass 223 ms, old plane 44 ms
-book: 2 faces held, 401 KB of the image; 576 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 12 ms: reading 3 ms, scaling 1 ms, dithering 4 ms, caching 1 ms
+book: 1 picture on the page, ready in 12 ms
+book: chapter 1 at 0+0, 1 line, 31 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 1 ms, half refresh 1583 ms, gray planes 2 ms, gray pass 221 ms, old plane 1 ms
+book: from the press, 24 ms to the refresh and 1607 ms to the page
+book: 4 faces held, 650 KB of the image; 896 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: chapter 1: 1 page, counted in 0 ms
 book: its place is saved, chapter 1 at 0+0, in 0 ms
 book: its settings are saved, in 0 ms
-book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms
-book: the panel: planes 18 ms, half refresh 1585 ms, gray planes 18 ms, gray pass 213 ms, old plane 41 ms
-book: from the press, 36 ms to the refresh and 1611 ms to the page
-...
-book: 8 faces held, 2055 KB of the image; 2624 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
-book: its place is saved, chapter 3 at 0+0, in 0 ms
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 6 ms), drawn 0 ms (drawn ahead in 1 ms)
-book: the panel: planes 0 ms (written ahead in 13 ms), fast refresh 456 ms, gray planes 39 ms, gray pass 220 ms, old plane 21 ms
-book: from the press, 31 ms to the refresh and 461 ms to the page
-book: its place is saved, chapter 3 at 2+0, in 1 ms
-book: menu: Menu, 3 items, the mark on 1
+book: chapter 2 at 0+0, 12 lines, 251 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
+book: the panel: planes 0 ms (written ahead in 0 ms), fast refresh 424 ms, gray planes 0 ms, gray pass 218 ms, old plane 0 ms
+book: from the press, 4 ms to the refresh and 428 ms to the page
+book: 7 faces held, 1458 KB of the image; 1920 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: chapter 2: 7 pages, counted in 0 ms
+book: its place is saved, chapter 2 at 0+0, in 0 ms
+book: chapter 2 at 1+204, 14 lines, 287 glyphs: opened 0 ms, paged 0 ms (laid out ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
+book: the panel: planes 0 ms (written ahead in 0 ms), fast refresh 425 ms, gray planes 0 ms, gray pass 211 ms, old plane 1 ms
+book: from the press, 6 ms to the refresh and 430 ms to the page
+book: 9 faces held, 2051 KB of the image; 2624 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: its place is saved, chapter 2 at 1+204, in 0 ms
+book: menu: Menu, 4 items, the mark on 1
 ...
 book: laid out in the serif at 34 px
 ...
 ```
 
-The viewer laid out, drew and wrote the fourth page ahead while the third was shown, and the fourth page's lines report it: once Down came, the panel only had to refresh it.
-The faces logged after the third page already include the face the fourth is laid out in.
+The viewer laid out, drew and wrote the next chapter's first page ahead while the book's first page was shown, and that page's lines report it: once Down came, the panel only had to refresh it, with the fast refresh of a page turn.
+The page after it came in the same way.
 
 The next run, with nothing pressed, reads the settings and opens the book that was open, the second, where it was left, in the size chosen in the menu ([The reader's settings](settings.md)):
 
 ```
-book: its settings are read: size 4 of the image's, the serif, ragged
+book: its settings are read: size 4 of the image's, the serif, ragged; asleep, the cover
 book: 2-jane-austen_pride-and-prejudice.epub: 65 chapters, its body serif; laid out in the serif at 34 px
 book: where it was left: chapter 1 at 0+0
+book: chapter 1: restored 1 page
 book: picture 4 of 5, 461x145: from the cache
 book: 1 picture on the page, ready in 0 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 13 ms, full refresh 3590 ms, gray planes 32 ms, gray pass 223 ms, old plane 22 ms
-book: 2 faces held, 494 KB of the image; 704 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: chapter 1 at 0+0, 1 line, 31 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 3 ms, full refresh 3587 ms, gray planes 0 ms, gray pass 216 ms, old plane 0 ms
+book: 4 faces held, 742 KB of the image; 1024 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
 ```
 
 (In a build with the sanitizers, the refreshes are the simulated panel's, and the other times are no measure of a device.)
@@ -736,7 +752,7 @@ Writing the planes of a page with a picture box takes longer, because the page's
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop), the viewer pages through the books by itself, so that it can be timed with nobody at the buttons ([The tour of the books](book-tour.md)).
 The viewer times each page except the first page of all from when the tour requested it, as it times a page that a button requests from the press, so the tour's log reports how long after the tour's request each page's refresh began.
-This run is on an X4, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in the viewer's folder by the [import check](import-check.md), Alice among them as `pg11-images-3.epub`, with its cover in the cache from an earlier run.
+This run is on an X4, with a firmware that prepares no chapter's first page ahead and shows it with a half refresh, with the image of the `noto` preset in its partition, and with the books on its card made into bundles in the viewer's folder by the [import check](import-check.md), Alice among them as `pg11-images-3.epub`, with its cover in the cache from an earlier run.
 The log below runs as far as the first page that the viewer showed with a fast refresh, and the viewer logged the rest of the pages in lines of the same form:
 
 ```
@@ -773,7 +789,7 @@ Writing the planes of Alice's cover, a picture across the page, took 280 ms, and
 The rest is the panel's own time.
 A fast refresh, which shows a page of the same chapter as the page before, took 503 ms.
 That is longer than the panel's 417 ms because the drive voltages, which switch off after each page, come on again.
-A half refresh, which shows the first page of a chapter, took 1.57 seconds, and a gray pass took 0.2 seconds.
+A half refresh, which showed the first page of each chapter, took 1.57 seconds, and a gray pass took 0.2 seconds.
 When the finder fills a page up anew, it lays the page out twice, up from its end to find where it begins and then down from there, so the pager can take twice as long for it as for a page down.
 The finder lays out a page up that was shown before only once, the way it was shown.
 Every page up on the tour was one that the viewer had shown before, and once the tour requested it, the pager took 0 to 21 ms for it.
@@ -784,7 +800,7 @@ Where the press came before the viewer had finished writing the page ahead, the 
 For a page up with the panel at rest, the viewer had laid out the page ahead, and its refresh began 74 to 92 ms after the press (10 presses), with the page on the panel 577 to 596 ms after the press.
 Up pressed just after a page was shown, before the viewer had laid out the page before, began its refresh 191 ms after the press.
 A press that came while a page was still pending waited for that page's refresh and its old-image plane, and its refresh began up to 0.81 seconds after the press (1.12 seconds behind a half refresh).
-The first page of another chapter or book, shown with a half refresh, was on the panel 1.65 to 2.32 seconds after the press.
+The first page of another chapter or book, not prepared ahead and shown with a half refresh, was on the panel 1.65 to 2.32 seconds after the press.
 Seven presses of Down and eight of Up within 7.5 seconds ended on the page before the one where they began, so the viewer handled every press.
 
 This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size.
@@ -837,8 +853,9 @@ The clearing work runs in a separate boot and does not enter the measured trace.
 
 ## Its limits
 
-- **The first page of the next chapter**: the viewer imports chapters ahead, but does not lay out, draw or write the next chapter's first page ahead, and shows that page with a half refresh.
-  On an X4 a half refresh takes about three times as long as a fast refresh (below), so a chapter's start stays slower than a page turn even where the chapter was imported ahead.
+- **The first page of the next chapter**: every device but the X4 shows it with a half refresh, although the viewer prepares it ahead.
+  A half refresh takes about three times as long as a fast one on an X4 ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
+  A fast refresh leaves more of the page before behind, most visibly in the empty space above a chapter's heading.
 - **A long chapter imported ahead without PSRAM** can take longer to import than the reader pauses between presses.
   A press that needs the importer's memory abandons the import unless it reaches the chapter being imported.
   The viewer may have to import the chapter when the reader reaches it.
@@ -974,6 +991,7 @@ The tests of the suite `BookViewer` check:
 - cycling through the chapters, the sizes, the typefaces and the books;
 - that a refused chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
 - that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book normally with a half refresh;
+- that with fast chapters, a page turned into another chapter is shown with a fast refresh, and a chapter chosen in the menu, a page after a note and a page after an import's notice with a half refresh;
 - that the X4 can switch books directly from the library with a fast refresh and still clears the screen for a refusal or the next chapter;
 - the times from a press, and none on a tour;
 - a page that the viewer abandons for a request that arrives meanwhile, and shows again when that request leads nowhere;
@@ -1013,6 +1031,8 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - without PSRAM, where opening the chapter shown again after an import takes several turns, Down and Up each show a page laid out ahead;
 - without PSRAM, after such an import, where the pages around the page shown need more faces than the finder keeps, Down shows the page drawn ahead with its header and footer in gray, and the next Down leaves nothing of the old page number on the panel;
 - without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
+- during an import of a later chapter, Down from a chapter's last page shows the next chapter's prepared first page;
+- the viewer prepares the first page of a chapter that it has just imported ahead;
 - after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
 - Down from a chapter's last page continues the import at the press, with the importer beside the viewer's memory and without PSRAM, and shows the chapter with a half refresh;
 - a failure ahead shows nothing, the import at the press shows the chapter's note, and without the book's EPUB the viewer tries no other chapter ahead;
@@ -1069,6 +1089,9 @@ The tests of pages drawn ahead check that:
 - a tour requests each page once the viewer has drawn the page after ahead;
 - the viewer lays out the page before ahead once it has drawn and written the page after, and Up uses that page, whether it is the page as it was shown or the page filled up, and the page's log line reports `laid out ahead in`;
 - the viewer does not lay out ahead the last page of the chapter before;
+- on a chapter's last page, the viewer prepares the first page of the next chapter, and Down only starts its refresh;
+- pages turned across chapters in either direction, with page numbers and titles, show the same pixels whether each press waits for the work ahead or not, at whatever stage of the search the press comes, and where the card fails any read of the work ahead;
+- on a chapter's last page, the viewer lays out the page before ahead only where the page after is a note, or there is none;
 - after pages turned down and up, chapters changed in either direction, and a size chosen in the menu, the panel shows the same pixels with the page before laid out ahead as with nothing laid out ahead;
 - Up shows the same page, pixel for pixel, whether the viewer had not begun the page before, was laying it out, or had laid it out;
 - the viewer does not lay out the page before ahead where that would release the faces it drew the page after in.

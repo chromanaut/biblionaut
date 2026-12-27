@@ -124,8 +124,9 @@ bool Responsiveness::Prepare() noexcept {
     return false;
   }
   const auto policy = hw::SystemRefreshPolicy();
-  esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u\n", trials.profile,
-                 static_cast<unsigned>(policy.turnWaitUs), static_cast<unsigned>(policy.fastBookSelection));
+  esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u fast_chapters=%u\n", trials.profile,
+                 static_cast<unsigned>(policy.turnWaitUs), static_cast<unsigned>(policy.fastBookSelection),
+                 static_cast<unsigned>(policy.fastChapters));
   esp_rom_printf("BN-RESP ready\n");
   std::array<char, 64> line{};
   std::size_t used = 0;

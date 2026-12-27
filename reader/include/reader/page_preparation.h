@@ -204,11 +204,19 @@ class PagePreparation final {
   bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, ui::GlyphPanel& panel,
                      const core::Display& display) noexcept;
   void Recount(std::size_t chapter) noexcept;
+  // Whether the page after the one that ends at `next` is laid out ahead in the
+  // same chapter. It can also be the first page of the next chapter, whose
+  // places say nothing about this chapter's count.
+  bool AheadInChapter(std::size_t chapter, layout::ChapterPlace next) const noexcept {
+    return finder_.AheadSet(chapter, next) && finder_.AheadChapter() == chapter;
+  }
   // How far the count must know the page starts while the page that ends at
   // `next` is shown: to the end of the page after it, whose number depends on
-  // where that page ends, or to `next` where no page after it is laid out.
+  // where that page ends, or to `next` where no page after it is laid out in
+  // the chapter.
   layout::ChapterPlace CountTo(std::size_t chapter, layout::ChapterPlace next) const noexcept;
-  // Whether the page after, drawn ahead in full or in part, has a number.
+  // Whether the page after in the chapter, drawn ahead in full or in part, has a
+  // number.
   bool AheadHasNumber(std::size_t chapter, layout::ChapterPlace next) const noexcept;
   void SayNotCounted(std::size_t chapter, bool unheld, std::size_t page) noexcept;
   PageFinder& finder_;

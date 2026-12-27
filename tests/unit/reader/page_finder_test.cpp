@@ -577,6 +577,209 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   ExpectSameLines(ahead, Copy(fixture.finder.Lines()));
 }
 
+TEST(PageFinder, FindsAPageOfTheSameChapterWhereverItAbandonsAnotherSearch) {
+  // A search for a page about a block, and one for an id, each abandoned after
+  // every number of its steps for the first page of the same chapter.
+  for (const std::string_view id : {"", "here"}) {
+    Fixture fixture;
+    fixture.Open({WithId(300, 250, "here"), Paragraphs(3)});
+    const PageFinder::Goal start{.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1};
+    const PageFinder::Goal about{
+        .chapter = 0, .entry = Entry::kAbout, .place = {.block = 280, .into = 0}, .direction = 0};
+    bool over = false;
+    std::size_t steps = 0;
+    for (; !over && steps < 1000; ++steps) {
+      // The chapter is open, and the pager keeps no block's location.
+      fixture.finder.Go(start);
+      ASSERT_EQ(fixture.Look(), Found::kPage);
+      fixture.finder.Forget();
+      fixture.finder.Go(about, id);
+      Found found = Found::kSeeking;
+      for (std::size_t step = 0; step < steps && !over; ++step) {
+        if (found == Found::kSeeking) {
+          found = fixture.finder.SeekStep();
+        } else if (!fixture.finder.PageStep()) {
+          over = true;
+        }
+      }
+      fixture.finder.Go(start);
+      ASSERT_EQ(fixture.Look(), Found::kPage) << id << " " << steps;
+      EXPECT_EQ(fixture.finder.Chapter(), 0U) << id << " " << steps;
+      EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{}) << id << " " << steps;
+    }
+    EXPECT_GT(steps, 5U);
+    EXPECT_TRUE(over);
+  }
+}
+
+// Has the finder show the last page of chapter 0, whose end is `end`, and
+// find out that the page after it is in another chapter.
+void ShowLastPage(Fixture& fixture, ChapterPlace& end) {
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  while (fixture.finder.Page().next != fixture.finder.End()) {
+    fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = fixture.finder.Page().next, .direction = 1});
+    ASSERT_EQ(fixture.Look(), Found::kPage);
+  }
+  end = fixture.finder.Page().next;
+  ASSERT_EQ(end, fixture.finder.End());
+  EXPECT_FALSE(fixture.finder.CanFindNext(0));
+  ASSERT_TRUE(fixture.finder.CanSetAhead(0));
+  fixture.finder.AheadStep(0, end, UINT64_MAX);
+  EXPECT_FALSE(fixture.finder.CanSetAhead(0));
+  EXPECT_FALSE(fixture.finder.AheadSet(0, end));
+}
+
+TEST(PageFinder, FindsTheFirstPageOfTheNextChapterAheadAndTakesItAtAnyStep) {
+  // The next chapter with something in it is the third.
+  const std::vector<BookChapter> book = {Paragraphs(7), Empty(), Paragraphs(12)};
+  std::vector<ChapterLine> wanted;
+  ChapterPlace wantedNext;
+  {
+    Fixture fixture;
+    fixture.Open(book);
+    ChapterPlace end;
+    ShowLastPage(fixture, end);
+    fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1});
+    ASSERT_EQ(fixture.Look(), Found::kPage);
+    ASSERT_EQ(fixture.finder.Chapter(), 2U);
+    wanted = Copy(fixture.finder.Lines());
+    wantedNext = fixture.finder.Page().next;
+  }
+  ASSERT_EQ(wanted.size(), 5U);
+  bool sought = false;
+  bool paged = false;
+  bool whole = false;
+  for (int steps = 1; !whole; ++steps) {
+    ASSERT_LT(steps, 1000);
+    Fixture fixture;
+    fixture.Open(book);
+    ChapterPlace end;
+    ShowLastPage(fixture, end);
+    const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1};
+    EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
+    for (int step = 0; step < steps && fixture.finder.CanFindNext(0); ++step) {
+      fixture.finder.NextChapterStep(0);
+    }
+    EXPECT_FALSE(fixture.finder.CanFindNext(1));
+    EXPECT_FALSE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kUp, .place = end, .direction = -1}));
+    EXPECT_FALSE(fixture.finder.CanTakeAhead({.chapter = 2, .entry = Entry::kDown, .place = end, .direction = 1}));
+    if (fixture.finder.AheadSet(0, end)) {
+      whole = true;
+      EXPECT_EQ(fixture.finder.AheadChapter(), 2U);
+      EXPECT_EQ(fixture.finder.AheadPage().first, ChapterPlace{});
+      EXPECT_EQ(fixture.finder.AheadPage().next, wantedNext);
+      ExpectSameLines(Copy(fixture.finder.Lines()), wanted);
+      // That chapter is the open one: the finder does nothing more in the
+      // chapter of the page shown.
+      EXPECT_TRUE(fixture.finder.HasOpen(2));
+      EXPECT_FALSE(fixture.finder.HasOpen(0));
+      EXPECT_FALSE(fixture.finder.CanCount(0));
+      EXPECT_FALSE(fixture.finder.CanSetBefore({.chapter = 0, .entry = Entry::kDown, .place = {}, .direction = -1}));
+    }
+    ASSERT_TRUE(fixture.finder.CanTakeAhead(down)) << steps;
+    const Found taken = fixture.finder.TakeAhead(down);
+    EXPECT_EQ(taken == Found::kPage, whole) << steps;
+    sought = sought || taken == Found::kSeeking;
+    paged = paged || taken == Found::kPaging;
+    EXPECT_TRUE(fixture.finder.CameAhead());
+    EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
+    // The search goes on from there, as one that began with the press would.
+    Found found = taken;
+    if (found == Found::kPaging) {
+      while (fixture.finder.PageStep()) {
+      }
+      found = fixture.finder.PagingDone();
+    }
+    ASSERT_EQ(found == Found::kSeeking ? fixture.Look() : found, Found::kPage) << steps;
+    EXPECT_EQ(fixture.finder.Chapter(), 2U);
+    EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+    EXPECT_EQ(fixture.finder.Page().next, wantedNext);
+    ExpectSameLines(Copy(fixture.finder.Lines()), wanted);
+    EXPECT_TRUE(fixture.finder.CanSetAhead(2));
+  }
+  EXPECT_TRUE(sought);
+  EXPECT_TRUE(paged);
+}
+
+TEST(PageFinder, FindsAnyOtherPageAfterItHasLookedInTheNextChapterAhead) {
+  const std::vector<BookChapter> book = {Paragraphs(7), Paragraphs(12)};
+  for (int steps = 1; steps < 60; ++steps) {
+    Fixture fixture;
+    fixture.Open(book);
+    ChapterPlace end;
+    ShowLastPage(fixture, end);
+    for (int step = 0; step < steps && fixture.finder.CanFindNext(0); ++step) {
+      fixture.finder.NextChapterStep(0);
+    }
+    fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = -1});
+    ASSERT_EQ(fixture.Look(), Found::kPage) << steps;
+    EXPECT_EQ(fixture.finder.Chapter(), 0U);
+    EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+    EXPECT_EQ(fixture.finder.Lines().size(), 5U);
+    EXPECT_TRUE(fixture.finder.HasOpen(0));
+    EXPECT_FALSE(fixture.finder.CanFindNext(0));
+  }
+}
+
+TEST(PageFinder, LooksInTheNextChapterAheadOnceItIsImportedAndNeverForANote) {
+  {
+    // The finder can lay out the page before meanwhile: the chapter stays open.
+    Fixture fixture;
+    fixture.Open({Paragraphs(7), NotImported()});
+    ChapterPlace end;
+    ShowLastPage(fixture, end);
+    ASSERT_TRUE(fixture.finder.CanFindNext(0));
+    fixture.finder.NextChapterStep(UINT64_MAX);
+    EXPECT_FALSE(fixture.finder.CanFindNext(0));
+    EXPECT_FALSE(fixture.finder.AheadSet(0, end));
+    EXPECT_TRUE(fixture.finder.HasOpen(0));
+    EXPECT_TRUE(fixture.finder.CanCount(0));
+    const PageFinder::Goal before{.chapter = 0, .entry = Entry::kDown, .place = {}, .direction = -1};
+    ASSERT_TRUE(fixture.finder.CanSetBefore(before));
+    fixture.finder.BeforeStep(before, UINT64_MAX);
+    EXPECT_TRUE(fixture.finder.CanTakeAhead(before));
+
+    ASSERT_TRUE(bn::test::WriteBundle(fixture.storage, "/imported.bundle", {Paragraphs(7), Paragraphs(3)}));
+    fixture.bundle.Close();
+    fixture.file.Close();
+    ASSERT_EQ(fixture.file.Open(fixture.storage, "/imported.bundle", bn::core::OpenMode::kRead),
+              bn::core::StorageStatus::kOk);
+    ASSERT_EQ(fixture.bundle.Open(fixture.file), bn::epub::BundleStatus::kOk);
+    fixture.finder.Book(fixture.bundle, fixture.file, {});
+    ASSERT_TRUE(fixture.finder.CanFindNext(0));
+    fixture.finder.NextChapterStep(UINT64_MAX);
+    EXPECT_TRUE(fixture.finder.AheadSet(0, end));
+    EXPECT_EQ(fixture.finder.AheadChapter(), 1U);
+  }
+  BookChapter cut = Paragraphs(7);
+  cut.state = bn::epub::ChapterState::kCutShort;
+  cut.reason = static_cast<std::uint8_t>(bn::epub::ImportReason::kNoMemory);
+  struct Case {
+    const char* name;
+    std::vector<BookChapter> book;
+    Found press;
+  };
+  for (const Case& c : {Case{.name = "cut short", .book = {cut, Paragraphs(3)}, .press = Found::kCutShort},
+                        Case{.name = "refused", .book = {Paragraphs(7), Refused()}, .press = Found::kRefused},
+                        Case{.name = "the end", .book = {Paragraphs(7)}, .press = Found::kNoChapter}}) {
+    Fixture fixture;
+    fixture.Open(c.book);
+    ChapterPlace end;
+    ShowLastPage(fixture, end);
+    if (fixture.finder.CanFindNext(0)) {
+      fixture.finder.NextChapterStep(UINT64_MAX);
+    }
+    EXPECT_FALSE(fixture.finder.CanFindNext(0)) << c.name;
+    EXPECT_FALSE(fixture.finder.AheadSet(0, end)) << c.name;
+    EXPECT_TRUE(fixture.finder.CanCount(0)) << c.name;
+    const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1};
+    EXPECT_FALSE(fixture.finder.CanTakeAhead(down)) << c.name;
+    fixture.finder.Go(down);
+    EXPECT_EQ(fixture.Look(), c.press) << c.name;
+  }
+}
+
 TEST(PageFinder, DiscardsWhatItLaidOutAheadWhenHowPagesAreLaidOutChanges) {
   Fixture fixture;
   fixture.Open({Paragraphs(12)});

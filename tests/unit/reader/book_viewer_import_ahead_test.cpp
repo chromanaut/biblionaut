@@ -485,6 +485,102 @@ TEST(BookViewer, ASecondDownUsesTheImportOnlyWhenThePreparedPageEndedTheChapter)
   }
 }
 
+TEST(BookViewer, ShowsTheNextChaptersFirstPageWrittenAheadForDownDuringTheImportOfAnother) {
+  Fixture fixture;
+  fixture.importAhead = ImportReach::kRestOfBook;
+  fixture.drawAhead = true;
+  fixture.giveUpMemory = true;
+  // The first two chapters of a page and of two pages, imported, and a third
+  // that is not.
+  fixture.EpubBook("book", "/books/book.epub", 3, 10, {0, 1});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 5+0");
+  RestUntilImportingAhead(fixture);
+  TickSlowly(fixture, 5);
+  ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: Down shows the page written ahead, and the import ahead waits"))
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_TRUE(fixture.viewer->ImportingAhead());
+  EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 0U);
+
+  // The import goes on at the next rest, and then the viewer prepares the pages
+  // around the page shown.
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
+  fixture.Wait(BookViewer::kImportAheadAfterUs);
+  EXPECT_FALSE(fixture.viewer->ImportingAhead());
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);
+  EXPECT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U);
+  // The book's body face is known now that all its chapters are imported, and
+  // the viewer lays the next page out for it at the press.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 5+0");
+  const std::size_t from = fixture.display.calls.size();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.display.calls[from].op, bn::test::FakeDisplay::Op::kRefresh);
+  for (const char* where : {"chapter 2 at 5+0", "chapter 2 at 0+0", "chapter 1 at 5+0", "chapter 1 at 0+0"}) {
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.Where(), where);
+  }
+  EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsTheNextChaptersFirstPageThroughAnImportAheadThatFitsBesideItsMemory) {
+  using Op = bn::test::FakeDisplay::Op;
+  Fixture fixture;
+  fixture.importAhead = ImportReach::kRestOfBook;
+  fixture.drawAhead = true;
+  // Chapters of a page each.
+  fixture.EpubBook("book", "/books/book.epub", 4, 5, {0, 1});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_FALSE(fixture.viewer->ImportingAhead());
+  // The next chapter's first page is in the panel's spare plane. The card fails
+  // the third chapter's import, so the book's body face stays unknown, and the
+  // page stays right once the import ahead is over.
+  const std::size_t written = fixture.display.Count(Op::kWrite);
+  fixture.storage.failWriteAfter = 0;
+  fixture.Wait(BookViewer::kImportAheadAfterUs);
+  ASSERT_EQ(fixture.StateOf("book", 2), ChapterState::kNotImported);
+  ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
+  ASSERT_FALSE(fixture.viewer->ImportingAhead());
+  EXPECT_EQ(fixture.display.Count(Op::kWrite), written) << "the viewer prepared the page again";
+  const std::size_t from = fixture.display.calls.size();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
+}
+
+TEST(BookViewer, PreparesTheFirstPageOfAChapterThatItHasImportedAhead) {
+  for (const bool giveUp : {false, true}) {
+    Fixture fixture;
+    fixture.importAhead = ImportReach::kNextChapter;
+    fixture.drawAhead = true;
+    fixture.giveUpMemory = giveUp;
+    // Chapters of a page each, of which the viewer imports the next one while
+    // one is shown. The last is never imported, so the book's body face stays
+    // unknown.
+    fixture.EpubBook("book", "/books/book.epub", 4, 5, {0});
+    fixture.Start();
+    fixture.Settle();
+    for (const char* where : {"chapter 2 at 0+0", "chapter 3 at 0+0"}) {
+      fixture.Wait(BookViewer::kImportAheadAfterUs);
+      const std::size_t from = fixture.display.calls.size();
+      fixture.Go(Button::kDown);
+      EXPECT_EQ(fixture.Where(), where);
+      EXPECT_EQ(fixture.display.calls[from].op, bn::test::FakeDisplay::Op::kRefresh)
+          << where << " " << giveUp << fixture.AllLines();
+    }
+    EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, GoesOnWithAnImportAheadForDownFromTheChaptersLastPage) {
   for (const bool giveUp : {false, true}) {
     Fixture fixture;

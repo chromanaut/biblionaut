@@ -410,6 +410,22 @@ The `paragraph cache` line reports the number of slots, paragraphs served withou
 `bind-us` measures the one-time mapping and plan verification.
 `lookup-us` sums time spent checking resident selections, outside the worker.
 `open-us` sums the part of worker time spent setting up FreeType through opening the face, before setting the size or loading a glyph.
+
+Each successful paragraph worker sends one `paragraph work` line after it stops.
+A hit that uses the retained tables sends none.
+The times are in microseconds for this worker alone, including any retry with a smaller selection.
+Other tasks can interrupt the worker, so a stage can vary by half a millisecond or more between identical runs.
+
+- `loads` counts newly measured glyphs, excluding copied metrics.
+- `open` covers FreeType setup through opening the face, `select` finds the required glyphs and `size` sets the pixel size.
+- `first` times the first call to `FT_Load_Glyph` with light hinting and `later` sums the remaining calls.
+  `slowest` is the longest of those same loads and `at` gives its position starting at one.
+  A load of glyph zero counts.
+- `stems` sums stem alignment after loading.
+- `tables` covers preparing the glyph numbers, kerning, character ranges and ligatures and writing the layout image and checksum.
+- `total` covers the whole worker, including overhead such as copying retained metrics, checking the image and closing FreeType.
+  When you compare it with the sum of the stages, leave out `slowest`, which `first` or `later` already includes.
+
 The `paragraph memory` line reports available primary bytes at page resolution, the cumulative number of temporary blocks acquired and the number of offers excluded by style or text.
 It also reports the lowest free heap in bytes since boot.
 Separate the runs that use temporary blocks from runs that borrow the reader's workspace.

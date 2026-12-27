@@ -15,6 +15,8 @@
 
 namespace bn::font_tool {
 
+struct ParagraphTimes;
+
 // Keep the layout tables for one plan and size across paragraphs. The
 // drawing pass uses the installed image's glyph numbers, so check every
 // input to line breaking against it.
@@ -34,7 +36,8 @@ class ReaderMeasure final : public layout::TextMeasure {
   // the decoder workspace or opening FreeType. On a miss, Prepare needs
   // the plan's upright serif file. Work and the face can go away on return.
   [[nodiscard]] bool Reuse(std::string_view text, layout::FaceMeasure& installed) noexcept;
-  [[nodiscard]] bool Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed) noexcept;
+  [[nodiscard]] bool Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed,
+                             ParagraphTimes* times = nullptr) noexcept;
   // Drop the selections after a worker error or for the uncached control.
   void Forget() noexcept;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,

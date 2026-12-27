@@ -192,6 +192,10 @@ idf_component_register(
 # components. CMake resolves the name when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
+if(BN_BOOK_RESPONSIVENESS AND (BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3"))
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_FRAME_TRIAL=1)
+endif()
+
 if(BN_BOOK_RESPONSIVENESS AND NOT "${BN_REFRESH_TRIAL}" STREQUAL "")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_REFRESH_TRIAL="${BN_REFRESH_TRIAL}")
 endif()

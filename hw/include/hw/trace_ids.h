@@ -139,7 +139,8 @@
   /* argument is what that was: 0 start, 1 accept rows into a plane, 2 the */ \
   /* refresh of a picture, 3 the gray pass, 4 switch the drive voltages    */ \
   /* off, 5 enter its lowest-power state.                                  */ \
-  X(48, kInstantPanelFailed, "panel_failed", "step")
+  X(48, kInstantPanelFailed, "panel_failed", "step")                          \
+  X(49, kInstantPanelFirstFrame, "panel_first_frame", "offset_us")
 
 namespace bn::hw {
 

@@ -191,17 +191,25 @@ Refreshes include the preparation notice when the reader logs one, and exclude t
 
 ## Layout during refresh
 
-On the T5 and PaperS3, compare the same firmware with and without `--defer-layout`.
+On the T5 and PaperS3, compare three layout policies with the same responsiveness firmware.
 Use a warm book after the baseline and keep watching the screen during the test.
-The option delays layout of the next page until the reader finishes showing the current page.
+By default the reader can lay out the next page throughout a refresh.
+With `--after-frame`, the panel task wakes the reader after sending the first frame and the reader can start layout while the remaining frames are sent.
+With `--defer-layout`, layout waits until the reader finishes showing the current page.
 Idle preparation and panel drive timings stay the same.
 
 ```sh
 python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --out build/layout-control
+python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --after-frame --out build/layout-after-frame
 python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --defer-layout --out build/layout-deferred
 ```
 
-Repeat in reverse order to check for effects of run order.
+Rotate the order across repetitions so each policy runs first, second and third.
+The first frame ends at the reported offset from refresh start, including any wait for power.
+The report measures layout from refresh start through this boundary and across the whole refresh.
+Replay rejects any overlap before the boundary with `--after-frame` and any overlap at all with `--defer-layout`.
+For a reversal, check that layout actually resumes during the second refresh with `--after-frame`.
+At the end of a chapter there may be no next page to lay out.
 The report pairs each refresh after the start marker with its late-row count and the time spent laying out the next page during that refresh.
 A row counts as late when starting the next transfer and preparing row data runs past its deadline.
 Level 3 traces with row timing show the sum and maximum of these overruns in microseconds and the number of rows in each range.

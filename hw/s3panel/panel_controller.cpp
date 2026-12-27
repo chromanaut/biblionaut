@@ -103,11 +103,15 @@ bool S3PanelController::StartRefresh(core::RefreshMode mode) noexcept {
   if (!started_ || Busy()) {
     return false;
   }
+  // Publish the start time with the request, even if the worker is already awake.
+  busySince_ = BN_TRACE_NOW();
+#ifdef BN_FRAME_TRIAL
+  firstFrameUs_.store(0, std::memory_order_relaxed);
+#endif
   if (!refresh_.Give({.refresh = true, .mode = mode})) {
     return false;
   }
   busySpan_ = SpanFor(mode);
-  busySince_ = BN_TRACE_NOW();
   spanOpen_ = true;
   xTaskNotifyGive(task_);
   return true;
@@ -133,6 +137,9 @@ bool S3PanelController::Busy() noexcept {
     BN_TRACE_INSTANT(kInstantPanelLateAt, late.maxUs == 0 ? 0U : late.maxAtUs - busySince_);
     BN_TRACE_INSTANT(kInstantPanelOver2Us, late.over2Us);
     BN_TRACE_INSTANT(kInstantPanelOver10Us, late.over10Us);
+#endif
+#ifdef BN_FRAME_TRIAL
+    BN_TRACE_INSTANT(kInstantPanelFirstFrame, firstFrameUs_.load(std::memory_order_relaxed));
 #endif
     BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
     if (refresh_.LastResult().lostRows > 0) {
@@ -274,6 +281,12 @@ std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases, 
         // panel worse than a short one.
         return lateRows;
       }
+#ifdef BN_FRAME_TRIAL
+      if (summary->frames == 1) {
+        firstFrameUs_.store(static_cast<std::uint32_t>(bus_.NowUs()) - busySince_, std::memory_order_relaxed);
+        WakeLoop();
+      }
+#endif
     }
   }
   return lateRows;

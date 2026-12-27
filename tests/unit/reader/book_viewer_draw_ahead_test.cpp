@@ -62,7 +62,9 @@ std::vector<std::array<std::int64_t, 5>> PlacedOf(const BookViewer& viewer) {
 TEST(BookViewer, CanDeferLayoutUntilTheRefreshEndsAndStillPrepareTheNextPage) {
   for (const bool during : {true, false}) {
     Fixture fixture;
-    fixture.layoutDuringRefresh = during;
+    if (!during) {
+      fixture.layoutDuringRefresh = []() noexcept { return false; };
+    }
     // Leave layout unfinished in the tick that starts the refresh.
     fixture.clock.step = 30'000;
     fixture.drawAhead = true;
@@ -80,6 +82,26 @@ TEST(BookViewer, CanDeferLayoutUntilTheRefreshEndsAndStillPrepareTheNextPage) {
     EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
     EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   }
+}
+
+TEST(BookViewer, StartsLayoutWhenAllowedWhileTheRefreshIsStillBusy) {
+  static bool ready = false;
+  ready = false;
+  Fixture fixture;
+  fixture.layoutDuringRefresh = []() noexcept { return ready; };
+  fixture.clock.step = 30'000;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.display.busy);
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  ready = true;
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.clock.step = 10;
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
 }
 
 TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {

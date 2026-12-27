@@ -482,9 +482,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which
   // drawing ahead fills with the page after.
   void DrawAhead(bool on) noexcept { drawAhead_ = on; }
-  // Compare layout during a refresh with waiting for the panel to finish.
-  // Call before Start(). Idle preparation is the same in both cases.
-  void LayoutDuringRefresh(bool on) noexcept { layoutDuringRefresh_ = on; }
+  // Test hook checked only while showing a page. A null callback allows
+  // layout throughout the refresh. Idle preparation is always unchanged.
+  using LayoutReady = bool (*)() noexcept;
+  void LayoutDuringRefresh(LayoutReady ready) noexcept { layoutDuringRefresh_ = ready; }
   // How far the viewer imports ahead while the page shown is read: as far as
   // kImportAheadReach unless this says otherwise. Call before Start(). This is
   // for tests, most of which count what an import at the press does, which an
@@ -978,7 +979,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   BookTour tour_;
 
   bool drawAhead_ = true;
-  bool layoutDuringRefresh_ = true;
+  LayoutReady layoutDuringRefresh_ = nullptr;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;

@@ -252,7 +252,11 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   // landing, and Next takes it to the same page as the upward swipe.
   fixture.Touch(500, 200);
   fixture.Touch(500, 500, kTouchLift);
+  // A second contact before the earlier entries appear cannot choose one.
+  fixture.Touch(500, 300);
+  fixture.Touch(500, 300, kTouchLift);
   fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(spots.first, 0U);
   EXPECT_TRUE(fixture.Said("book: a swipe down from 500/200 in the menu: previous items"));
   fixture.Touch(900, 990);

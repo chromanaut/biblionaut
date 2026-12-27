@@ -1553,6 +1553,29 @@ TEST(LibraryScreen, HandsOnThePressesAfterAChoiceAndNoSwipe) {
   EXPECT_FALSE(library.screen.NextInput());
 }
 
+TEST(LibraryScreen, ASecondLandingBeforeTheSwipedPageAppearsCannotChooseABook) {
+  using enum InputEventKind;
+  Library library;
+  library.PutMany(60);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, true, false);
+  library.Settle();
+  const auto finger = [&library](InputEventKind kind, std::uint16_t down) {
+    library.screen.OnInput({.timeUs = library.device.clock.now, .kind = kind, .across = 500, .down = down});
+  };
+  finger(kTouch, 600);
+  finger(kTouchLift, 300);
+  finger(kTouch, 300);
+  finger(kTouchLift, 300);
+  library.Settle();
+  ASSERT_FALSE(library.screen.Done());
+  ASSERT_GT(library.screen.Spots().first, 0U);
+  finger(kTouch, 300);
+  finger(kTouchLift, 300);
+  library.Settle();
+  EXPECT_TRUE(library.screen.Chosen());
+}
+
 TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
   using enum InputEventKind;
   Library library;

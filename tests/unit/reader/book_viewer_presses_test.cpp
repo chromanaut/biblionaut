@@ -523,6 +523,79 @@ TEST(BookViewer, TakesAFingerOnTheTopEdgeThatDoesNotSwipeDownAsATouchWhereItLand
   EXPECT_TRUE(fixture.viewer->MenuOpen());
 }
 
+TEST(BookViewer, ASecondLandingDuringASwipeCannotChooseAnUnseenRow) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // A split stroke can land again before the menu has even been drawn.
+  fixture.SwipeDown();
+  fixture.Touch(500, 400);
+  fixture.Settle();
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
+
+  // A tap as soon as the menu is visible still works.
+  fixture.TouchItem(1);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen") << fixture.AllLines();
+
+  // Back by swipe. A short second contact lands on the returning parent
+  // before it appears and lifts after the refresh.
+  fixture.Touch(20, 400);
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.TickUntilRefreshing();
+  fixture.Touch(500, 400);
+  fixture.Settle();
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
+}
+
+TEST(BookViewer, ASecondLandingDuringASwipeBackCannotTurnTheReturningPage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.SwipeDown();
+  fixture.Settle();
+  fixture.Touch(20, 400);
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.Touch(500, 400);
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.Settle();
+  ASSERT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  fixture.Touch(500, 400);
+  fixture.Touch(500, 400, InputEventKind::kTouchLift);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+}
+
+TEST(BookViewer, KeepsButtonPressesWhenATapArrivesDuringTheOpeningSwipeRefresh) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // A4 trace, scans 3439–3451. One clear scan splits the stroke.
+  // The last 62 thousandths of motion alone look like a tap.
+  using enum InputEventKind;
+  fixture.Touch(573, 35);
+  fixture.Touch(543, 162, kTouchMove);
+  fixture.TickUntilRefreshing();
+  fixture.Touch(543, 376, kTouchMove);
+  fixture.Touch(543, 376, kTouchLift);
+  fixture.clock.now += 18'965;
+  fixture.Touch(550, 473);
+  fixture.Touch(550, 535, kTouchMove);
+  fixture.Touch(550, 535, kTouchLift);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2")) << fixture.AllLines();
+}
+
 TEST(BookViewer, DoesNothingWithASwipeThatReachesTheMenuThatASwipeBeforeItOpened) {
   Fixture fixture;
   fixture.Book("book", {Short(12)});

@@ -24,7 +24,7 @@ On I2C (GPIO 0 for data, 1 for the clock):
 | Address | Part | What the firmware does with it |
 |---|---|---|
 | 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185, buzzes the motor and reads the keys through it |
-| 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x51 | PCF8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
 | 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
@@ -357,20 +357,21 @@ It never stores a value in the TPS65185, which would be permanent.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
 - The ways of using idle time ([Power](#power)).
-- The clock, beyond the startup report, and the motion sensor, beyond its ID.
+- The motion sensor, beyond its ID.
 - The camera, the microphone, the speaker, Bluetooth and the modem.
 
 ## The startup report
 
 After the line that names the firmware, the E-Ink 4 Plus's firmware prints on the console what it found on the board (`SayMetalio4PlusBoard()`, `hw/metalio4plus/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
-The report itself changes no setting on the board's chips; the power port, which starts just before it, sets up the charger ([Power](#power)).
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+The report itself changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm and timer](wall-clock.md#the-pcf8563) if they are on.
+The power port, which starts just before the report, sets up the charger ([Power](#power)).
 It prints:
 
 - which addresses answer on I2C;
 - the expander's registers, as the firmware found them and after it put the TPS65185 to sleep;
 - the TPS65185's control lines;
-- the clock's first sixteen registers;
+- the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
 - the motion sensor's and the touch controller's IDs;
 - the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
 - where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, which of the expander's inputs had changed at each wake, and, where the port parked the board, what the park did;
@@ -380,22 +381,24 @@ It prints:
 For example:
 
 ```
-Biblionaut 0.1.0-dev+f4b51151 (metalio4plus)
+Biblionaut 0.1.0-dev+6e023951 (metalio4plus)
 Metalio 4 Plus: devices answer on I2C at 0x19 0x20 0x38 0x51 0x55 0x6B
-Metalio 4 Plus: expander at 0x20, as found: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
-Metalio 4 Plus: expander at 0x20, now: inputs A0 B7, outputs 20 14, polarity 00 00, configuration C0 E3
+Metalio 4 Plus: expander at 0x20, as found: inputs 80 A7, outputs 00 A7, polarity 00 00, configuration F0 FF
+Metalio 4 Plus: expander at 0x20, now: inputs 80 A7, outputs 00 A7, polarity 00 00, configuration F0 FF
 Metalio 4 Plus: panel power: WAKEUP low, PWRUP low, VCOM_CTRL low; PWR_GOOD reads high, and the TPS65185 sleeps
-Metalio 4 Plus: clock: registers 00 to 0F: 00 80 A5 D6 A0 98 A2 20 00 FF D0 F7 F7 A4 27 7F
+Metalio 4 Plus: clock: registers 00 to 0F: 00 80 97 81 99 81 92 01 00 FF D0 F7 F7 14 17 7F
+Metalio 4 Plus: clock: not set
 Metalio 4 Plus: motion sensor: at 0x19, WHO_AM_I 11
 Metalio 4 Plus: touch: chip ID 64, an FT6336U, firmware 04
-Metalio 4 Plus: battery: 4032 mV, 863 mA, 890 of 2872 mAh (31 percent)
-Metalio 4 Plus: charger: part 02, status 08: input none; charging at constant current; set up as the maker's firmware sets it up
+Metalio 4 Plus: battery: 4350 mV, 532 mA, 2651 of 2872 mAh (93 percent)
+...
+Metalio 4 Plus: charger: part 02, status 10: input none; charging at constant voltage; set up as the maker's firmware sets it up
 Metalio 4 Plus: BOOT key (GPIO61) reads high
-Metalio 4 Plus: PSRAM: 16384 KB, 16381 KB free; 256 KB written and read back correctly
+Metalio 4 Plus: PSRAM: 16384 KB, 16380 KB free; 256 KB written and read back correctly
 ```
 
-In this report the clock has never been set: the top bit of its seconds register (0xA5) reports that its voltage dropped, and its month is 0.
-After a sleep, the report has three more lines, and a fourth where the port parked the board, here after a sleep of 15.5 hours on the battery, in which no key was pressed until the power button:
+In this report the clock has never been set: the top bit of its seconds register (0x97) reports that its voltage dropped.
+After a sleep, the report has three more lines where the sample has `...`, and a fourth where the port parked the board, here after a sleep of 15.5 hours on the battery, in which no key was pressed until the power button:
 
 ```
 Metalio 4 Plus: the last sleep, which ended 1 starts ago, lasted 55696 s, in which the chip woke 1 times; the battery went from 1970 to 1949 mAh, about 1357 uA

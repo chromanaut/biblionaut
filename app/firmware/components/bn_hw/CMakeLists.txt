@@ -12,6 +12,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
+  "${bn_root}/hw/esp32/i2c_registers.cpp"
   "${bn_root}/hw/esp32/keep_busy.cpp"
   "${bn_root}/hw/esp32/loop.cpp"
   "${bn_root}/hw/esp32/memory_probe.cpp"
@@ -20,7 +21,8 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/refresh_policy.cpp"
   "${bn_root}/hw/esp32/serial.cpp"
   "${bn_root}/hw/esp32/start.cpp"
-  "${bn_root}/hw/esp32/trace_sync.cpp")
+  "${bn_root}/hw/esp32/trace_sync.cpp"
+  "${bn_root}/hw/parts/register_clock.cpp")
 set(bn_hw_requires
   esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
@@ -110,6 +112,7 @@ else()
     "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/x3/display.cpp"
     "${bn_root}/hw/x3/power.cpp"
+    "${bn_root}/hw/x3/wall_clock.cpp"
     "${bn_root}/hw/x4/display.cpp"
     "${bn_root}/hw/x4/power.cpp"
     "${bn_root}/hw/xteink/adc.cpp"
@@ -124,9 +127,11 @@ endif()
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge,
 # the GT911 touch controller, the TCA9555 expander, the SSD1677 panel
-# controller, the reader of a touch controller that reports one point, and
-# the TPS65185, which makes a panel's voltages, with the I2C bus driven by
-# hand that switches them off in a crash.
+# controller, the reader of a touch controller that reports one point, the
+# DS1307 and similar clocks, the PCF8563 clock, and the TPS65185, which makes
+# a panel's voltages, with the I2C bus driven by hand that switches them off
+# in a crash. Every board includes what the clocks share
+# (hw/parts/register_clock.cpp, above).
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
@@ -148,6 +153,11 @@ if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
     "${bn_root}/hw/esp32/bare_i2c_pins.cpp"
     "${bn_root}/hw/parts/bare_i2c.cpp"
     "${bn_root}/hw/parts/tps65185.cpp")
+endif()
+if(BN_BOARD STREQUAL "xteink")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/ds1307.cpp")
+else()
+  list(APPEND bn_hw_sources "${bn_root}/hw/esp32/board_clock.cpp" "${bn_root}/hw/parts/pcf8563.cpp")
 endif()
 
 # The crash handler reads the processor's own exception frame, and the

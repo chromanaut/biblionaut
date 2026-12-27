@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "esp32/bare_i2c_pins.h"
+#include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "esp32/crash_action.h"
 #include "hw/platform.h"
@@ -67,7 +68,6 @@ constexpr std::uint8_t kChargerStatus = 0x0B;
 constexpr std::uint8_t kChargerPart = 0x14;  // Bits 5 to 3: the part, 000 for a BQ25896.
 
 constexpr std::uint8_t kPowerChip = 0x68;  // TI's TPS65185: no answer while asleep.
-constexpr std::uint8_t kClock = 0x51;      // A PCF8563, or a PCF85063.
 
 i2c_master_bus_handle_t bus = nullptr;
 i2c_master_dev_handle_t expander = nullptr;
@@ -307,7 +307,7 @@ void SayT5Board() noexcept {
   std::uint8_t ignored = 0;
   esp_rom_printf("T5: panel's power chip at 0x68: %s\n",
                  Read(kPowerChip, 0x00, &ignored, 1) ? "answers (it should be asleep)" : "asleep, as it should be");
-  SayI2cClock(kBoard, bus, kClock);
+  StartBoardClock(kBoard, bus);
   SayTouch();
   SayPsram(kBoard);
 }

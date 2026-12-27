@@ -256,6 +256,16 @@ if(BN_WINDOW_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_WINDOW_CHECK=1)
 endif()
 
+# A firmware whose clock a computer can read and set at start (see
+# BN_CLOCK_CHECK in the project file). Only such a build compiles its code,
+# clock_check.cpp.
+if(BN_CLOCK_CHECK)
+  message(WARNING "This firmware waits at start for a computer to read or set its clock. "
+                  "Configure with -DBN_CLOCK_CHECK=OFF for a normal build.")
+  target_sources(${COMPONENT_LIB} PRIVATE clock_check.cpp)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_CLOCK_CHECK=1)
+endif()
+
 # A firmware that shows a picture in the panel's grays at start (see
 # BN_GRAY_CHECK in the project file). Only such a build compiles its code,
 # gray_check.cpp.

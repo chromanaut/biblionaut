@@ -31,7 +31,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 | Address | Part | What the firmware does with it |
 |---|---|---|
 | 0x20 | TCA9555 expander | Detects the board by it, switches the rails and reads the volume keys through it |
-| 0x51 | PCF8563 clock | Detects the board by it, and reads it once, for the startup report |
+| 0x51 | PCF8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
 | 0x6B | CX25601N charger | Reads three of its registers once, for the startup report |
 | 0x15 | CST816S touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
@@ -248,17 +248,16 @@ Switching off and sleep have not been tried on a device.
 - The charger, which keeps the settings it has.
 - The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
 - The ways of using idle time: the processor stays awake and at full speed.
-- The clock, beyond the startup report.
 
 ## The startup report
 
 After the line that names the firmware, it prints on the console what it found on the board (`SayMetalio4Board()`, `hw/metalio4/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h`.
+The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
 It prints:
 
 - which addresses answer on I2C;
 - the expander's registers as the firmware found them and as it left them, and what that means for the two rails, the amplifier and the USB socket's switch;
-- the clock's first sixteen registers;
+- the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
 - the motion sensor's WHO_AM_I register;
 - the touch controller's chip ID and firmware version, if it answers;
 - the battery's voltage, current and charge;
@@ -270,16 +269,17 @@ It prints:
 For example, on an E-Ink 4:
 
 ```
-Biblionaut 0.1.0-dev+a48fec3c (metalio4)
+Biblionaut 0.1.0-dev+6e023951 (metalio4)
 Metalio 4: devices answer on I2C at 0x15 0x19 0x20 0x51 0x55 0x6B
-Metalio 4: expander at 0x20, as found: inputs AD FB, outputs AD FF, polarity 00 00, configuration 8D F5
-Metalio 4: expander at 0x20, now: inputs AD FB, outputs AD FF, polarity 00 00, configuration 8D F5
+Metalio 4: expander at 0x20, as found: inputs AD F3, outputs AF FF, polarity 00 00, configuration 8F FD
+Metalio 4: expander at 0x20, now: inputs AD F3, outputs AF FF, polarity 00 00, configuration 8F FD
 Metalio 4: rails: the panel's and the card's power (P05) high, the main rail (P06) low, the amplifier (P04) low
 Metalio 4: the USB socket's switch (P00) is an input that reads high
-Metalio 4: clock: registers 00 to 0F: 00 80 92 94 89 A2 96 02 00 F7 FF FF FF 10 13 FF
+Metalio 4: clock: registers 00 to 0F: 00 80 92 96 96 A7 94 02 00 F7 FF FF FF 10 13 FF
+Metalio 4: clock: not set
 Metalio 4: motion sensor: at 0x19, WHO_AM_I 11
 Metalio 4: touch: chip ID 00, firmware 00
-Metalio 4: battery: 4383 mV, 20 mA, 3000 of 3000 mAh (100 percent)
+Metalio 4: battery: 4377 mV, 234 mA, 2982 of 3000 mAh (100 percent)
 Metalio 4: charger: part 02, registers 1E and 1F: 10 00
 Metalio 4: keys: volume up (P10) up, volume down (P07) up, power (GPIO3) up, BOOT (GPIO0) up
 Metalio 4: card: DAT3 (GPIO46) read high before the firmware pulled it up

@@ -74,6 +74,7 @@ HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 # glyph_trial.cpp, paragraph_check.cpp and render_check.cpp), because only
 # the builds with their switches download it.
 OPTIONAL_SOURCES = {
+    FIRMWARE_MAIN / "clock_check.cpp": ["-DBN_CLOCK_CHECK=1"],
     FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
     FIRMWARE_MAIN / "gray_check.cpp": ["-DBN_GRAY_CHECK=1"],
     FIRMWARE_MAIN / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
@@ -86,7 +87,7 @@ OPTIONAL_SOURCES = {
 # parts with alike. A definition that depends on the board or on a switch
 # does not belong here: it makes the portable parts differ between builds
 # for one chip, and --device-only would then leave the difference out.
-SAME_IN_EVERY_BUILD = ("BN_UNICODE_VERSION", "BN_VERSION_STRING")
+SAME_IN_EVERY_BUILD = ("BN_COMMIT_TIME", "BN_UNICODE_VERSION", "BN_VERSION_STRING")
 
 # Options GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}

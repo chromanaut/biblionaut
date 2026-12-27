@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "core/power.h"
+#include "core/wall_clock.h"
 
 // What the boards whose parts are on one I2C bus share: the bus, adding a
 // part to it and reading a part's register, and the lines of a board's
@@ -69,6 +70,9 @@ void SayI2cAnswering(const char* board, i2c_master_bus_handle_t bus) noexcept;
 
 // Logs the first sixteen registers of the clock at `address`.
 void SayI2cClock(const char* board, i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
+
+// Logs the time that `clock` keeps, or that it is not set or does not answer.
+void SayWallClock(const char* board, core::WallClock& clock) noexcept;
 
 // Logs the WHO_AM_I register of the SC7A20H motion sensor of both Metalio
 // boards, at 0x19 or 0x18, whichever answers.

@@ -40,6 +40,7 @@ add_library(bn_hw STATIC
   desktop/sim_display.cpp
   desktop/storage.cpp
   desktop/trace_sync.cpp
+  desktop/wall_clock.cpp
   desktop/window_input.cpp
   panel/drive_codes.cpp
   panel/frame_clock.cpp

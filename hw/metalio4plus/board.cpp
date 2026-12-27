@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "esp32/bare_i2c_pins.h"
+#include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "esp32/crash_action.h"
 #include "hw/platform.h"
@@ -597,7 +598,7 @@ void SayMetalio4PlusBoard() noexcept {
   }
   SayI2cAnswering(kBoard, bus);
   SayExpander();
-  SayI2cClock(kBoard, bus, kClock);
+  StartBoardClock(kBoard, bus);
   SayI2cMotion(kBoard, bus);
   SayTouch();
   SayPower();

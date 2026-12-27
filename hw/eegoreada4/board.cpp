@@ -12,6 +12,7 @@
 #include "eegoreada4/cw2015.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/power.h"
+#include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 
@@ -175,7 +176,7 @@ void SayEegoreadA4Board() noexcept {
   // up later (eegoreada4/input.cpp).
   ReadyEegoreadA4Keys();
   SayI2cAnswering(kBoard, bus);
-  SayI2cClock(kBoard, bus, kClock);
+  StartBoardClock(kBoard, bus);
   SayPower();
   SayLight();
   SayPins();

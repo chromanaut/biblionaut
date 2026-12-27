@@ -48,7 +48,7 @@ It reads the button at least once, even where the start took longer than 0.6 s, 
 The X3 uses the same pins for I2C that the X4 uses to read its battery voltage and detect USB power.
 The firmware [detects the board](building.md#which-device) before it selects a power port or panel driver (`hw/xteink/platform.cpp`).
 After each probe it releases both pins.
-Only on an X3 does it reopen the bus to read the battery gauge (`hw/x3/power.cpp`).
+Only on an X3 does it reopen the bus, to read the battery gauge (`hw/x3/power.cpp`) and [the clock](wall-clock.md#the-x3s-clock).
 
 The X3 logs voltage, current and the gauge's charge estimate on the console at startup.
 The firmware cannot put the X3 to sleep or switch it off, and no pin is known that shows whether USB power is present, so the port reports none.

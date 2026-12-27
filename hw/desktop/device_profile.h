@@ -95,6 +95,9 @@ struct DeviceProfile {
   // touch, as the Metalio E-Ink 4 does. The desktop's motor keeps whether
   // the buzz is on and buzzes nothing (hw::SystemHaptics()).
   bool haptics = false;
+  // Whether the device has a clock that keeps the date and the time of day,
+  // as every device but the X4 has (hw::SystemWallClock()).
+  bool wallClock = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: the room that the processor's address space has left beside the
   // firmware.

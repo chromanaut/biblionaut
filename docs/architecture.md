@@ -54,7 +54,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 Each hardware port selects a description from `hw/device_traits.h`.
 The desktop profiles reuse the same panel kind, button layout, power controls and refresh settings.
 The reader gets the settings it uses through its services and the interfaces in `core`.
-It gets a light or a motor only when the hardware port provides one.
+It gets a light, a motor or a clock only when the hardware port provides one.
 The [responsiveness workload](x4-responsiveness.md) gets a profile name for its report and the experiments the port supports.
 
 On boards that keep their I2C bus, `I2cBoard` (`hw/esp32/i2c_board.h`) caches the result of the first probe, including failure.
@@ -66,7 +66,7 @@ The Xteink firmware releases the probe pins because the X4 uses them to read its
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
 The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
-`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, a source and a sink of bytes, bytes that are read at any offset, bytes that a caller reads in place, the store that keeps a crash report, and how much memory the system has left.
+`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, the clock that keeps the date, a source and a sink of bytes, bytes that are read at any offset, bytes that a caller reads in place, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.

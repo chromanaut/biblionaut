@@ -19,6 +19,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "reader/battery_level.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
@@ -51,6 +52,9 @@ struct Services {
   // The vibration motor's buzz (core/haptics.h); null on a device without
   // one.
   core::Haptics* haptics = nullptr;
+  // The clock that keeps the date and the time of day (core/wall_clock.h);
+  // null on a device without one.
+  core::WallClock* wallClock = nullptr;
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()), which a menu labels.
   bool buttonRow = false;

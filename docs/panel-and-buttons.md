@@ -99,6 +99,7 @@ The desktop profile also records which parts the simulator drives and how they b
 - whether a touch panel lies over the panel;
 - whether the device has a front light, which on the desktop has one color, keeps the level it is set to and lights nothing (`hw::SystemLight()`);
 - whether the device has a vibration motor, which on the desktop keeps whether its buzz is on and buzzes nothing (`hw::SystemHaptics()`);
+- whether the device has a [clock that keeps the date](wall-clock.md#on-the-desktop) (`hw::SystemWallClock()`);
 - how much of a fonts image the device can map at once;
 - how much PSRAM its heap provides.
 

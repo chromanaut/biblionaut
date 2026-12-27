@@ -79,6 +79,7 @@ bn_add_unit_test(core_tests
     unit/core/byte_store_test.cpp
     unit/core/checksum_test.cpp
     unit/core/crash_test.cpp
+    unit/core/date_time_test.cpp
     unit/core/file_replacement_test.cpp
     unit/core/fixed_text_test.cpp
     unit/core/frame_test.cpp
@@ -98,6 +99,7 @@ bn_add_unit_test(core_tests
     unit/core/trace_stream_test.cpp
     unit/core/trace_test.cpp
     unit/core/utf8_test.cpp
+    unit/core/wall_clock_test.cpp
   LIBS bn_core)
 
 # The inflater is checked against zlib.
@@ -235,6 +237,8 @@ bn_add_unit_test(hw_tests
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
     unit/hw/drive_codes_test.cpp
+    unit/hw/ds1307_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/ds1307.cpp
     unit/hw/eegoreada4_busy_test.cpp
     unit/hw/gslx680_test.cpp
     ${PROJECT_SOURCE_DIR}/hw/eegoreada4/gslx680.cpp
@@ -250,9 +254,13 @@ bn_add_unit_test(hw_tests
     ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
     unit/hw/panel_ghosts_test.cpp
     unit/hw/panel_view_test.cpp
+    unit/hw/pcf8563_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/pcf8563.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/register_clock.cpp
     unit/hw/plane_panel_test.cpp
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
+    unit/hw/sim_wall_clock_test.cpp
     unit/hw/t5_expander_start_test.cpp
     unit/hw/touch_contact_test.cpp
     unit/hw/touch_turns_test.cpp
@@ -638,6 +646,10 @@ if(Python3_Interpreter_FOUND)
   add_test(
     NAME e2e.ClearTourCache
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/clear_tour_cache.py)
+
+  add_test(
+    NAME e2e.ClockCheck
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/clock_check.py)
 
   add_test(
     NAME e2e.X4Responsiveness

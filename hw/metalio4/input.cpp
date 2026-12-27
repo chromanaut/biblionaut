@@ -52,10 +52,9 @@ namespace bn::hw {
 
 namespace {
 
-// How long a buzz drives the motor, at the least: the length of the maker's
-// firmware's pulse. The buzz ends at the first reading after it, so it lasts
-// 35 to 40 ms.
-constexpr std::uint64_t kTouchBuzzUs = 35'000;
+// Use the same 28 ms minimum as the E-Ink 4 Plus. The input checks every
+// 5 ms, so a touch normally buzzes for 28 to 33 ms.
+constexpr std::uint64_t kTouchBuzzUs = 28'000;
 
 class Metalio4Input final : public PolledInput {
  public:

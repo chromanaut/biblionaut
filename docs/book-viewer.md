@@ -864,8 +864,8 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The index of the contents](contents-index.md)).
   `SectionPages` keeps the contributions of up to 16 documents.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
-  On the X4 and X3, the shell reserves 175,712 bytes of heap for the [reader workspace](import-memory.md#reader-workspace) at startup.
-  It keeps both blocks while reading text, showing pictures and browsing the library.
+  On the X4 and X3, the shell reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
+  It keeps all three blocks while reading text, showing pictures and browsing the library.
   While reading, the [finder](page-finder.md) uses about 24 KB for layout and the [drawer](page-drawer.md) uses 12 KB for its painter.
   [Page pictures](page-pictures.md) use about 4.5 KB to read pictures and about 106 KB more to make them on the X4.
   The shelf can use about 8 KB to check a book's EPUB at the same time.
@@ -880,7 +880,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   An import ahead keeps the panel buffers and stops if the importer does not fit beside them.
   The viewer restores the page buffers after the importer finishes or the reader cancels it.
 
-  If the reservation fails or leaves too little memory to start, the viewer returns both blocks and allocates individual buffers on the heap.
+  If the reservation fails or leaves too little memory to start, the viewer releases the reservation and allocates individual buffers on the heap.
   In that case the shelf allocates its check only while checking the EPUB, and the viewer allocates the picture buffers on demand.
   With PSRAM the viewer uses separate allocations and first tries to keep its page buffers during an import.
   If the importer still cannot fit after the retry, the viewer shows a note that there is not enough memory.

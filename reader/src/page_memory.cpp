@@ -20,19 +20,31 @@ bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
                           std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
                           std::string_view picturesFolder, std::uint32_t levels, ReaderWorkspace* workspace) noexcept {
   hyphenators_ = hyphenators;
+  const auto reserve = [&]() {
+#ifdef BN_TEST_PAGE_RESTORE
+    if (startupFailure_ == StartupFailure::kLetters) {
+      return false;
+    }
+#endif
+    // Claim the letters before the small workspace block can split the
+    // last free span big enough for them. Keep the heap fallback's order.
+    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+    if (!letters_ || !workspace->Reserve(panel.PageWidth())) {
+      letters_.reset();
+      return false;
+    }
+    return true;
+  };
   const auto start = [&]() {
     auto* layout = workspace_ ? &workspace_->Secondary() : nullptr;
     if (!finder.Start(hyphenators_, layout) || !drawer.Start(layout)) {
       return false;
     }
-#ifdef BN_TEST_PAGE_RESTORE
-    if (workspace_ && startupFailure_ == StartupFailure::kLetters) {
-      return false;
-    }
-#endif
-    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-    if (!letters_) {
-      return false;
+    if (!workspace_) {
+      letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+      if (!letters_) {
+        return false;
+      }
     }
 #ifdef BN_TEST_PAGE_RESTORE
     if (workspace_ && startupFailure_ == StartupFailure::kPictures) {
@@ -44,11 +56,11 @@ bool PageMemory::Allocate(GlyphPanel& panel, PageFinder& finder, PageDrawer& dra
     return pictures_ != nullptr;
   };
 
-  if (givesUp_ && workspace && workspace->Reserve(panel.PageWidth())) {
+  if (givesUp_ && workspace && reserve()) {
     workspace_ = workspace;
     if (!start()) {
-      // The blocks can fit yet leave no room for the letters or page pictures.
-      // Return every borrower before the heap can reuse either block.
+      // The reservation can leave too little room for the page pictures.
+      // Return every borrower before the heap can reuse any block.
       drawer.Stop();
       finder.Stop();
       letters_.reset();

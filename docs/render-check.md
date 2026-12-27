@@ -268,7 +268,7 @@ When `fallback=1`, `draw_us` covers reading and checksumming prebuilt pictures.
 The check keeps the previous layout tables intact and reports their size in `tables`.
 
 All memory figures are in bytes.
-The diagnostic uses one static block capped at the 110,612 bytes of the X4 reader's [primary workspace](import-memory.md#reader-workspace).
+The diagnostic uses one static block capped at 110,612 bytes, slightly less than the X4 reader's [primary workspace](import-memory.md#reader-workspace).
 `budget` reports the block size including alignment padding.
 The reader does not run during this check, so the test cannot show whether it can release its workspace at the right time.
 

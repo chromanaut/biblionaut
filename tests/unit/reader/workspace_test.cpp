@@ -9,6 +9,7 @@
 #include <string>
 
 #include "draw/picture_size.h"
+#include "epub/character_set.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "reader/book_importer.h"
@@ -16,6 +17,7 @@
 #include "reader/card_paths.h"
 #include "reader/desk.h"
 #include "reader/page_memory.h"
+#include "reader/page_pictures.h"
 #include "reader/shelf_importer.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -141,6 +143,33 @@ TEST(ReaderWorkspace, DividesTheSecondBlockIntoRegionsThatDoNotOverlap) {
   }
 }
 
+TEST(ReaderWorkspace, ReusesThePictureFileBlockForTheImportersCharacterSet) {
+  ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(480));
+  const auto total = workspace.Bytes();
+  auto& small = workspace.Auxiliary();
+  EXPECT_EQ(total, workspace.Primary().Available() + workspace.Secondary().Available() +
+                       workspace.PictureBuffers().Available() + workspace.Check().Available() + small.Available());
+  auto file = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(&small, bn::reader::PagePictures::kBlockBytes);
+  ASSERT_NE(file, nullptr);
+  const auto* address = file.get();
+  EXPECT_FALSE(workspace.SwitchTo(Use::kImport));
+  EXPECT_FALSE(workspace.Unreserve());
+  file.reset();
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  auto characters = ArrayIn<std::uint8_t, 8>(&small, bn::epub::kCharacterSetBytes);
+  ASSERT_NE(characters, nullptr);
+  EXPECT_EQ(characters.get(), address);
+  EXPECT_FALSE(workspace.SwitchTo(Use::kPages));
+  EXPECT_FALSE(workspace.Unreserve());
+  characters.reset();
+  ASSERT_TRUE(workspace.SwitchTo(Use::kPages));
+  EXPECT_EQ(workspace.Bytes(), total);
+  ASSERT_TRUE(workspace.Unreserve());
+  EXPECT_EQ(small.Available(), 0U);
+  EXPECT_EQ(workspace.Bytes(), 0U);
+}
+
 TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
   bn::test::FakeStorage storage;
   for (const auto width : std::array<std::uint16_t, 4>{480, 528, 792, 800}) {
@@ -153,8 +182,10 @@ TEST(ReaderWorkspace, ReusesTheSameBlocksForSuccessiveImporters) {
           MakeIn<bn::reader::BookImporter>(&workspace.Primary(), storage, bn::epub::kBudgetWithoutPsram, &workspace);
       ASSERT_NE(importer, nullptr);
       EXPECT_TRUE(importer->HasMemory());
+      EXPECT_FALSE(workspace.Auxiliary().Empty());
       EXPECT_FALSE(workspace.SwitchTo(Use::kPages));
       importer.reset();
+      EXPECT_TRUE(workspace.Auxiliary().Empty());
       ASSERT_TRUE(workspace.SwitchTo(Use::kPages));
       EXPECT_EQ(workspace.Bytes(), bytes);
     }
@@ -189,7 +220,7 @@ void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   EXPECT_FALSE(workspace.Reserved());
 }
 
-TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheReservationLeavesNoRoomForLetters) {
+TEST(ReaderWorkspace, RetriesOnTheHeapWhenLettersDoNotFitBeforeReservation) {
   CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kLetters);
 }
 
@@ -295,6 +326,7 @@ TEST(ReaderWorkspace, DecodesPicturesAgainAfterEachImportAndRestore) {
   fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(3, 200));
   fixture.Start();
   fixture.Settle();
+  ASSERT_GT(fixture.shell->WorkspaceBytes(), 0U);
   for (std::size_t chapter = 0; chapter < 3; ++chapter) {
     if (chapter != 0) {
       fixture.Go(bn::core::Button::kRight);

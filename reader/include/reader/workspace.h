@@ -97,7 +97,7 @@ WorkspacePtr<T[]> ArrayIn(WorkspaceRegion* region, std::size_t count) noexcept {
   return WorkspacePtr<T[]>(at ? ::new (at) T[count] : nullptr, WorkspaceDelete<T[]>{region});
 }
 
-// The shell owns both blocks. The viewer can change their use only
+// The shell owns the workspace blocks. The viewer can change their use only
 // between page and import lifetimes, after every borrower has returned.
 class ReaderWorkspace final {
  public:
@@ -107,7 +107,7 @@ class ReaderWorkspace final {
   // Drop a reservation after a failed startup, once all borrowers have returned.
   [[nodiscard]] bool Unreserve() noexcept;
   bool Reserved() const noexcept { return primary_ != nullptr; }
-  std::size_t Bytes() const noexcept { return primaryBytes_ + secondaryBytes_; }
+  std::size_t Bytes() const noexcept { return primaryBytes_ + secondaryBytes_ + auxiliary_.memory_.size(); }
 
   // Either ZIP / image decoding or a section lookup, never both.
   WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
@@ -120,23 +120,28 @@ class ReaderWorkspace final {
   // while the layout stays, and a region reuses its space only once all of it is
   // free.
   WorkspaceRegion& PictureBuffers() noexcept { return pictureBuffers_; }
+  // The EPUB file block while decoding pictures, or the chapter's
+  // character set during import. Neither needs a large allocation.
+  WorkspaceRegion& Auxiliary() noexcept { return auxiliary_; }
   WorkspaceRegion& Check() noexcept { return check_; }
   WorkspaceRegion& Paths() noexcept { return paths_; }
 
  private:
   bool Empty() const noexcept {
-    return scratch_.Empty() && first_.Empty() && second_.Empty() && pictureBuffers_.Empty() && check_.Empty() &&
-           paths_.Empty();
+    return scratch_.Empty() && first_.Empty() && second_.Empty() && auxiliary_.Empty() && pictureBuffers_.Empty() &&
+           check_.Empty() && paths_.Empty();
   }
 
   std::unique_ptr<std::byte[]> primary_;
   std::unique_ptr<std::byte[]> secondary_;
+  std::unique_ptr<std::byte[]> small_;
   std::size_t primaryBytes_ = 0;
   std::size_t secondaryBytes_ = 0;
   bool split_ = false;
   WorkspaceRegion scratch_;
   WorkspaceRegion first_;
   WorkspaceRegion second_;
+  WorkspaceRegion auxiliary_;
   WorkspaceRegion pictureBuffers_;
   WorkspaceRegion check_;
   WorkspaceRegion paths_;

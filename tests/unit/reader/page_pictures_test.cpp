@@ -27,6 +27,7 @@
 #include "png_builder.h"
 #include "reader/card_paths.h"
 #include "reader/epub_cover.h"
+#include "reader/workspace.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"
 
@@ -160,6 +161,30 @@ TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
     // requests them for its grays, returns the same rows.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
   }
+}
+
+// A device without PSRAM has little heap left beside the workspace, and an
+// import needs every block of the workspace back.
+TEST(PagePictures, BorrowsTheWorkspacesSmallestBlockForTheEpubUntilItFreesItsMemory) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(12, 6)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, true));
+  fixture.Open("/pages/book.bundle");
+  bn::reader::ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(480));
+  const std::size_t room = workspace.Auxiliary().Available();
+  PagePictures pictures(fixture.storage, fixture.clock, "/.picture-cache", 4, 480, &workspace);
+  pictures.Book(fixture.bundle, "/pages/book.epub");
+  EXPECT_EQ(pictures.Add(0, 12, 6), 0U);
+  EXPECT_TRUE(workspace.Auxiliary().Empty());
+  pictures.BeginMaking();
+  while (pictures.Step()) {
+  }
+  ASSERT_EQ(pictures.StateOf(0), State::kKept) << pictures.Note(0);
+  EXPECT_LE(workspace.Auxiliary().Available(), room - PagePictures::kBlockBytes);
+  pictures.GiveBackMemory();
+  EXPECT_TRUE(workspace.Auxiliary().Empty());
+  EXPECT_TRUE(workspace.SwitchTo(bn::reader::ReaderWorkspace::Use::kImport));
 }
 
 // A level of the four that varies from row to row with no short period, so

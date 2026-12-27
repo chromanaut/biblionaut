@@ -54,7 +54,8 @@ What powers the clock while the device is off decides whether it keeps the time:
 - **The T5.**
   LilyGo's schematic gives the clock a small rechargeable cell of its own.
 - **The PaperS3.**
-  M5Stack's schematic connects the clock to the battery, so it loses the time if the battery runs flat, and the reader [does not switch this board off](papers3.md#power) when its battery is low.
+  M5Stack's schematic connects the clock to the battery, so it loses the time if the battery runs flat.
+  The reader [switches this board off](papers3.md#power) when its battery is low, and the clock then runs on the charge that is left.
 - **The Metalio E-Ink 4 Plus.**
   Sleep is [light sleep](metalio4plus.md#power), in which the board keeps its power, and the clock with it.
 - **The X3.**

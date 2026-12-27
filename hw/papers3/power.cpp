@@ -5,11 +5,13 @@
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
+#include <esp_pm.h>
 #include <esp_rom_sys.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <sdkconfig.h>
 
 #include <algorithm>
 #include <climits>
@@ -17,6 +19,8 @@
 #include <utility>
 
 #include "device_traits.h"
+#include "esp32/light_sleep.h"
+#include "esp32/loop.h"
 #include "hw/charge_end.h"
 #include "papers3/board.h"
 
@@ -44,9 +48,14 @@
 // The board has no battery gauge, so the port reports no current, and the
 // battery's level comes from its voltage alone (reader/battery_level.h).
 //
-// The PaperS3 runs at full speed between turns and sleeps by switching
-// off on battery. Its button belongs to the PMS150G, which also accepts
-// a power-off request on GPIO44.
+// Between turns the chip sleeps lightly while the application is idle, if
+// the application asks for it (SetMode()). Its pins keep their state in light
+// sleep where something outside the chip depends on them: the panel's power
+// and the I2C bus (papers3/board.cpp), the card (papers3/card_bus.cpp), and
+// GPIO44 here.
+//
+// The PaperS3 sleeps by switching off on battery. Its button belongs to the
+// PMS150G, which also accepts a power-off request on GPIO44.
 
 namespace bn::hw {
 
@@ -61,6 +70,9 @@ constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 // M5Stack's M5Unified gives the count and timing (THIRD_PARTY.md).
 constexpr int kPulses = 5;
 constexpr TickType_t kHalfPulse = pdMS_TO_TICKS(50);
+
+// The chip's clock, which the port never lowers.
+constexpr int kFullSpeedMhz = 240;
 
 // The number of readings averaged into one voltage.
 constexpr int kReadings = 64;
@@ -82,6 +94,9 @@ constexpr core::BatteryModel kPaperS3Battery = {
     .capacityMah = 1750,
     .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3905, 3965, 4045, 4130},
 };
+// Where the model above puts an empty battery, and where the T5 and the
+// E-Ink 4 Plus switch off.
+constexpr std::uint16_t kSwitchOffUnderMv = 3400;
 // The least that the full battery reads while USB power runs the device. The
 // charger begins again once a full battery has fallen to 4.0 V (its
 // datasheet).
@@ -89,6 +104,10 @@ constexpr std::uint16_t kFullMv = 4050;
 // The power check asks whether the charge is done at every turn of the loop,
 // but the port measures only this often.
 constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
+// The loop calls ExternalPower() several times a turn, but the port measures
+// USB_DET only this often, so that a chip that sleeps between turns does not
+// spend much of each turn on it.
+constexpr std::uint64_t kLookAtUsbEveryUs = 250'000;
 
 class PaperS3PowerPort final : public core::Power {
  public:
@@ -123,7 +142,26 @@ class PaperS3PowerPort final : public core::Power {
     return true;
   }
 
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+#if CONFIG_PM_ENABLE
+    // Nobody has tried a lowered clock on this board.
+    if (kPaperS3Board.Found() && mode != core::PowerMode::kLowClock) {
+      esp_pm_config_t config = {};
+      config.max_freq_mhz = kFullSpeedMhz;
+      config.min_freq_mhz = kFullSpeedMhz;
+      config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
+      if (config.light_sleep_enable) {
+        // The PMS150G switches the board off at pulses on this pin. The chip's
+        // own pull-up holds the pin high, and light sleep would switch the
+        // pull-up off and on again at every turn.
+        KeepPinThroughSleep(kPinPowerOff);
+        sleeps_.Start();
+      }
+      return esp_pm_configure(&config) == ESP_OK;
+    }
+#endif
+    return mode == core::PowerMode::kAwake;
+  }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     core::BatteryReading result;
@@ -159,7 +197,15 @@ class PaperS3PowerPort final : public core::Power {
   // The board has no gauge.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
-  [[nodiscard]] bool ExternalPower() noexcept override { return UsbDetectMillivolts() > kPaperS3UsbPresentMv; }
+  [[nodiscard]] bool ExternalPower() noexcept override {
+    const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
+    if (ready_ && (!lookedAtUsb_ || now - lookedAtUsbUs_ >= kLookAtUsbEveryUs)) {
+      lookedAtUsb_ = true;
+      lookedAtUsbUs_ = now;
+      external_ = UsbDetectMillivolts() > kPaperS3UsbPresentMv;
+    }
+    return external_;
+  }
 
   // A mean is enough for the status report. To cut power, require every
   // sample to succeed and show no USB, even if a cable just arrived.
@@ -190,9 +236,9 @@ class PaperS3PowerPort final : public core::Power {
     return battery.ok ? charge_.Update(true, battery.millivolts, now) : charge_.Done();
   }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kPaperS3Battery; }
-  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return kSwitchOffUnderMv; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kPaperS3Board.Found() && ready_; }
   [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
@@ -299,6 +345,11 @@ class PaperS3PowerPort final : public core::Power {
   adc_oneshot_unit_handle_t adc_ = nullptr;
   adc_cali_handle_t calibration_ = nullptr;
   bool ready_ = false;
+  LightSleepCount sleeps_;
+  // Whether USB power was present when the port last looked, and when that was.
+  bool external_ = false;
+  bool lookedAtUsb_ = false;
+  std::uint64_t lookedAtUsbUs_ = 0;
   // Whether the charge is done, and when the port last looked.
   ChargeEnd charge_{kFullMv};
   bool lookedAtCharge_ = false;

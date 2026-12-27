@@ -17,7 +17,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 |---|---|---|
 | 0x51 | BM8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x68 | BMI270 motion sensor | Detects the board by its chip ID, 0x24 |
-| 0x14 or 0x5D | GT911 touch controller | Reads it every 5 ms for touch ([Touch](#touch)) |
+| 0x14 or 0x5D | GT911 touch controller | Reads it every 5 ms for touch ([Touch](#touch)), and every 30 ms while the chip [sleeps between turns](#light-sleep-while-reading) |
 
 The card is on its own SPI bus: MOSI on GPIO 38, the clock on 39, MISO on 40 and chip select on 47, at 20 MHz (`hw/papers3/card_bus.cpp`).
 
@@ -73,7 +73,10 @@ Press the power button once to wake the device.
 The [schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/517/sch_papers3_V1.0.pdf) connects the button to the PMS150G.
 The ESP32 starts after the PMS150G switches on the supply and cannot measure how long the reader held the button.
 [M5Stack](https://docs.m5stack.com/en/core/PaperS3) assigns a single click to power on or reset, a double click to power off and a hold with a computer connected over USB to download mode.
-The reader has no low-battery cutoff for this board.
+
+The reader also switches the device off by itself once the battery has read under 3,400 mV three times, a minute apart, without USB power ([Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low)).
+The [battery's estimated table](battery-calibration.md) puts its 0% at that voltage.
+No PaperS3 has yet run its battery down to it.
 
 Both the reader and the [power check](power.md#keeping-a-record-of-the-battery) ask the PMS150G to switch the PaperS3 off on battery.
 The port gives the card 200 ms to finish writing.
@@ -96,6 +99,46 @@ The e-ink image stays unchanged throughout the test.
 After another ten seconds, click the power button once, wait ten seconds and reconnect USB.
 Read the buffered trace with `bn-trace --no-reset` to check the previous log's shutdown request and the new run's USB connection time.
 Connecting USB before pressing the button would make it hard to tell what started the board.
+
+### Light sleep while reading
+
+On its battery, the chip sleeps lightly between turns of the loop while the book viewer waits for a touch ([Light sleep while reading](power.md#light-sleep-while-reading)).
+Its clock stays at 240 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
+A PaperS3 has slept this way on its battery with a book open, for about five minutes: it woke for touches, turned pages, stayed on, and did not restart when USB power came back.
+How much of that time it slept, and what the sleep saves, has not been measured.
+
+The chip wakes every 30 ms, and the input then reads the touch panel once.
+So a tap can wait up to 30 ms longer than on a device that is awake.
+The touch controller keeps its report until the firmware has read it, and a finger on the glass keeps the chip awake until it has lifted, so the readings of a swipe or a drag come every 5 ms as before.
+
+While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
+
+- GPIO45 and GPIO46, which keep the panel's logic and its high voltages off, as the board's own pull-downs do too.
+  The panel's driver keeps the chip awake from before it powers the panel until the voltages are down (`hw/s3panel/panel_controller.h`).
+- GPIO44, on which the PMS150G takes pulses as a request to switch the board off.
+  The chip's own pull-up holds the line high, and would otherwise go off and on again at every turn.
+- GPIO41 and GPIO42, the I2C bus.
+- GPIO38, GPIO39 and GPIO47, the card's data-out, clock and select lines.
+
+The loop asks at every turn whether USB power is present, and the port measures USB_DET at most four times a second.
+So the device notices a cable within about a quarter of a second, and then stays awake for as long as USB power is present.
+Before the port switches the board off, it measures again.
+
+Power management adds a few steps to each interrupt, also to the one that ends each row of a refresh.
+A PaperS3 on USB power ran the same page turns with and without it ([Measuring reader responsiveness](x4-responsiveness.md)): `burst`, `follow`, `paced` and `advance`, three times each, in two builds.
+These are the medians:
+
+| Refresh | Without: time | With: time | Without: late rows | With: late rows |
+| --- | ---: | ---: | ---: | ---: |
+| Fast | 278.0 ms | 280.8 ms | 40 | 48 |
+| Half | 532.2 ms | 538.4 ms | 25 | 41 |
+| Full | 919.3 ms | 927.8 ms | 33 | 41 |
+
+The latest row finished 35 us past its time without power management and 31 us with it.
+[The panel](#the-panel) says what a late row is.
+
+On USB power the chip never sleeps.
+On battery, three fast refreshes of other pages, turned by touch, took 281 to 291 ms and had 61, 185 and 436 late rows; nobody has compared the same pages on battery and on USB power yet.
 
 ## The panel
 
@@ -132,6 +175,7 @@ GPIO45 and GPIO46 are the processor's own pins, so a restart of the processor re
 On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms until its voltages are down.
 Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, and only the first delays a page ([The panel](t5.md#the-panel)).
 Between 2 and 7 of a fast refresh's 4,320 rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+These figures come from a firmware without power management.
 
 The panel is wider than it is tall, and the PaperS3 is read in portrait.
 The panel lies in the PaperS3 as in the T5, turned a quarter clockwise (`PanelTurn::kClockwise`): held to read, with the USB socket at the bottom, the panel's first row is the right edge and its first column the top.
@@ -142,7 +186,7 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 
 - The panel, in a firmware built without `-DBN_PAPERS3_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails, so the application runs as it does on a device whose panel did not start (`hw/s3panel/absent_panel.h`).
-- The ways of using idle time: the processor stays awake and at full speed.
+- A lowered clock when idle ([Light sleep while reading](#light-sleep-while-reading)).
 - The motion sensor, beyond detecting the board.
 - The buzzer on GPIO21.
 

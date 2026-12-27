@@ -5,10 +5,10 @@
 #include <functional>
 #include <span>
 
-// The part of ESP-IDF that the panels' drivers call, for the desktop tests
-// that compile those drivers as the firmware does (panel_tests in
-// tests/CMakeLists.txt). The headers beside this one stand in for ESP-IDF's,
-// and declare only what the drivers name.
+// The part of ESP-IDF that the panels' drivers and the PaperS3's power port
+// call, for the desktop tests that compile them as the firmware does
+// (panel_tests in tests/CMakeLists.txt). The headers beside this one stand in
+// for ESP-IDF's, and declare only what that code names.
 //
 // Time is a number that the model counts up. Tasks are threads, but only one
 // runs at a time, and it runs until it waits: the model then runs a task that
@@ -27,6 +27,9 @@ struct Hardware {
   std::function<void(int pin, bool high)> pinChanged;
   // The level of a pin that something else drives.
   std::function<bool(int pin)> pinLevel;
+  // The voltage at a channel of the converter, in millivolts, or a negative
+  // number for a reading that fails.
+  std::function<int(int channel)> converter;
   // Bytes on the SPI bus.
   std::function<void(std::span<const std::uint8_t> bytes)> spiSent;
   // The registers of the one part on the I2C bus.
@@ -63,5 +66,27 @@ bool IsOutput(int pin);
 // How many AwakeHolds are held, and how often a driver has woken the loop.
 int& AwakeHolds();
 unsigned& LoopWakes();
+
+// Whether the processor is in a PaperS3, for a test of the PaperS3's code.
+bool& InPaperS3();
+
+// What the firmware last gave ESP-IDF's power management. The model never
+// sleeps by itself.
+struct PowerManagement {
+  bool lightSleep = false;
+  int slowestMhz = 0;
+  int fastestMhz = 0;
+};
+const PowerManagement& Power();
+// Whether the firmware has exempted `pin` from being switched off in light
+// sleep.
+bool KeptThroughSleep(int pin);
+// Calls what the firmware has registered, as ESP-IDF does around a light sleep
+// of `us` microseconds.
+void SleepLightly(std::int64_t us);
+// Whether the firmware's mark says that the chip is in light sleep, and
+// whether it said so during the last SleepLightly().
+bool MarkedAsleep();
+bool WasMarkedAsleep();
 
 }  // namespace bn::test::idf

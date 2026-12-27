@@ -3,11 +3,16 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_master.h>
+#include <esp_adc/adc_cali.h>
+#include <esp_adc/adc_cali_scheme.h>
+#include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
+#include <esp_pm.h>
 #include <esp_rom_sys.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -84,6 +89,12 @@ struct Model {
   Hardware hardware;
   int awakeHolds = 0;
   unsigned loopWakes = 0;
+  bool inPaperS3 = false;
+  PowerManagement power;
+  std::array<bool, kPins> kept{};
+  std::vector<esp_pm_sleep_cbs_register_config_t> sleepCallbacks;
+  bool markedAsleep = false;
+  bool wasMarkedAsleep = false;
   bool busMade = false;
   esp_lcd_panel_io_handle_t io = nullptr;  // The bus's one device, or none.
 };
@@ -236,6 +247,20 @@ bool Driven(int pin) { return Get().driven.at(static_cast<std::size_t>(pin)); }
 bool IsOutput(int pin) { return Get().outputs.at(static_cast<std::size_t>(pin)); }
 int& AwakeHolds() { return Get().awakeHolds; }
 unsigned& LoopWakes() { return Get().loopWakes; }
+bool& InPaperS3() { return Get().inPaperS3; }
+const PowerManagement& Power() { return Get().power; }
+bool KeptThroughSleep(int pin) { return Get().kept.at(static_cast<std::size_t>(pin)); }
+void SleepLightly(std::int64_t us) {
+  for (const auto& callbacks : Get().sleepCallbacks) {
+    (void)callbacks.enter_cb(us, callbacks.enter_cb_user_arg);
+  }
+  Get().wasMarkedAsleep = Get().markedAsleep;
+  for (const auto& callbacks : Get().sleepCallbacks) {
+    (void)callbacks.exit_cb(us, callbacks.exit_cb_user_arg);
+  }
+}
+bool MarkedAsleep() { return Get().markedAsleep; }
+bool WasMarkedAsleep() { return Get().wasMarkedAsleep; }
 
 }  // namespace bn::test::idf
 
@@ -370,6 +395,47 @@ esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context
   return ESP_OK;
 }
 
+// The converter, whose readings are millivolts.
+
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t* /*config*/, adc_oneshot_unit_handle_t* unit) {
+  static std::byte made{};
+  *unit = reinterpret_cast<adc_oneshot_unit_handle_t>(&made);
+  return ESP_OK;
+}
+esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t /*channel*/,
+                                     const adc_oneshot_chan_cfg_t* /*config*/) {
+  return ESP_OK;
+}
+esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t channel, int* reading) {
+  *reading = Get().hardware.converter ? Get().hardware.converter(channel) : 0;
+  return *reading < 0 ? ESP_FAIL : ESP_OK;
+}
+esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t* /*config*/,
+                                               adc_cali_handle_t* scheme) {
+  static std::byte made{};
+  *scheme = reinterpret_cast<adc_cali_handle_t>(&made);
+  return ESP_OK;
+}
+esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t /*scheme*/, int reading, int* millivolts) {
+  *millivolts = reading;
+  return ESP_OK;
+}
+
+// Power management, and a restart.
+
+esp_err_t esp_pm_configure(const void* config) {
+  const auto& given = *static_cast<const esp_pm_config_t*>(config);
+  Get().power = {
+      .lightSleep = given.light_sleep_enable, .slowestMhz = given.min_freq_mhz, .fastestMhz = given.max_freq_mhz};
+  return ESP_OK;
+}
+esp_err_t esp_pm_light_sleep_register_cbs(esp_pm_sleep_cbs_register_config_t* callbacks) {
+  Get().sleepCallbacks.push_back(*callbacks);
+  return ESP_OK;
+}
+
+void esp_restart() { std::abort(); }
+
 // I2C.
 
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t /*device*/, const std::uint8_t* bytes, std::size_t count,
@@ -478,6 +544,9 @@ void AwakeHold::Release() noexcept {
   test::idf::AwakeHolds() -= held_ ? 1 : 0;
   held_ = false;
 }
+
+void KeepPinThroughSleep(gpio_num_t pin) noexcept { Get().kept.at(static_cast<std::size_t>(pin)) = true; }
+void MarkLightSleep(bool asleep) noexcept { Get().markedAsleep = asleep; }
 
 void WakeLoop() noexcept { ++test::idf::LoopWakes(); }
 void WakeLoopFromIsr() noexcept { ++test::idf::LoopWakes(); }

@@ -1,12 +1,13 @@
-# Settings added to sdkconfig.defaults for every firmware of the X4 and the
-# X3, and for the two kinds of power check that need ESP-IDF's power
-# management, BN_POWER_CHECK=light and clock, on any board (see the project
-# file). The X4's book viewer and those power checks request a mode; every
-# other firmware stays awake.
+# Settings added to sdkconfig.defaults for every firmware of the X4, the X3
+# and the PaperS3, and for the two kinds of power check that need ESP-IDF's
+# power management, BN_POWER_CHECK=light and clock, on any board (see the
+# project file). The book viewer, on the X4 and the PaperS3, and those power
+# checks request a mode; every other firmware stays awake.
 
-# Power management itself: when the firmware requests it (hw/x4/power.cpp),
-# ESP-IDF can lower the chip's clock and, with the next setting, put the chip
-# to sleep. Until the firmware requests it, nothing changes.
+# Power management itself: when the firmware requests it (hw/x4/power.cpp,
+# hw/papers3/power.cpp), ESP-IDF can lower the chip's clock and, with the next
+# setting, put the chip to sleep. Until the firmware requests it, nothing
+# changes.
 CONFIG_PM_ENABLE=y
 
 # Lets the chip enter light sleep when no task has work to do for this many
@@ -17,7 +18,8 @@ CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=2
 
 # Has ESP-IDF notify the firmware each time the chip has slept, and for how
-# long. The power check learns of each sleep this way.
+# long. The application's log and the power check learn of each sleep this way
+# (hw/esp32/light_sleep.h).
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 
 # The USB port does not work while the chip sleeps. With this the chip
@@ -26,13 +28,14 @@ CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 
 # Powers the processor down while the chip sleeps, and keeps its state in
-# 1.68 KB of RAM. By ESP-IDF's figures, the chip then draws about 0.1 mA less
-# while asleep. This is ESP-IDF's default for this chip, and the setting a
-# reader firmware would use.
+# RAM. By ESP-IDF's figures, that takes 1.68 KB on the ESP32-C3, which then
+# draws about 0.1 mA less while asleep, and 8.58 KB on the ESP32-S3, which
+# draws about 0.65 mA less. This is ESP-IDF's default for both chips.
 CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y
 
-# ESP-IDF switches every pin off while this chip sleeps, and offers no
-# setting to change that: an input left on can restart the chip as it wakes.
-# The firmware exempts each pin that drives something outside the chip,
-# including the one that keeps the X4's battery connected, one at a time
-# (KeepPinThroughSleep() in hw/esp32/loop.h).
+# ESP-IDF switches every pin off while the chip sleeps. On the ESP32-C3 it
+# offers no setting to change that: an input left on can restart the chip as
+# it wakes. On the ESP32-S3 it is the default. The firmware exempts each pin
+# that something outside the chip depends on, including the one that keeps the
+# X4's battery connected and the one whose pulses switch the PaperS3 off, one
+# at a time (KeepPinThroughSleep() in hw/esp32/loop.h).

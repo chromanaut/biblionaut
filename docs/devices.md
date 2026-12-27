@@ -40,8 +40,8 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The battery's charge left, in percent ([Power](power.md#how-much-charge-is-left)) | Estimated, from its voltage | Counted, from an estimated model | Counted, from a measured model | Estimated, from its voltage | Counted, from an estimated model | From its gauge | Counted, from an estimated model |
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer | While it charges, or from a computer |
 | Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery | Built, not tried |
-| Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | No | Built, not tried | No | No |
-| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | No | No | No | No |
+| Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | On battery below 3,400 mV: built, not tried | Built, not tried | No | No |
+| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | Light sleep, as on the X4 | No | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power | Built, not tried |
 | Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer | Not tried |
 | The clock that keeps the date | The device has none | Yes, if it is [a chip that the driver knows](wall-clock.md#the-x3s-clock) | Yes | Yes | Yes | Yes | Yes |

@@ -186,8 +186,8 @@ void App::Start() noexcept {
   }
   if (screen_ != nullptr && screen_->WantsLightSleep()) {
     // Before the screen starts and allocates the rest of its memory, since a
-    // port may allocate some for light sleep: ESP-IDF on the X4 allocates
-    // room to keep the processor's state while it sleeps.
+    // port may allocate some for light sleep: ESP-IDF allocates room to keep
+    // the processor's state while the chip sleeps.
     StartLightSleep();
   }
   if (screen_ != nullptr) {

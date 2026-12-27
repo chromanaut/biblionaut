@@ -292,10 +292,10 @@ set(BN_RENDER_CHECK_FUNCTIONS_IN_RAM "" CACHE STRING "Functions of FreeType that
 #     -DBN_POWER_CHECK=light build flash
 #
 # `light` and `clock` need power management compiled in. Every firmware of
-# the X4 and the X3 has it (below). On another board it changes ESP-IDF's
-# settings (sdkconfig.power is added to sdkconfig.defaults), and ESP-IDF
-# keeps a build directory's settings once it has made them. So build each
-# kind in its own directory, as above, and leave the ordinary firmware's
+# the X4, the X3 and the PaperS3 has it (below). On another board it changes
+# ESP-IDF's settings (sdkconfig.power is added to sdkconfig.defaults), and
+# ESP-IDF keeps a build directory's settings once it has made them. So build
+# each kind in its own directory, as above, and leave the ordinary firmware's
 # directory alone.
 #
 # The check switches the device off when the battery has read under
@@ -436,15 +436,20 @@ if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
 endif()
 
 # The settings: those for every chip, plus power management's settings for
-# every firmware of the X4 and the X3, whose book viewer lets the X4 sleep
-# lightly while it waits for a press, and for a power check that sleeps on
-# any board. Every firmware of the X4 and the X3 has them, not only the book
-# viewer's, so that one build directory serves all of them. After each file
-# it is given, ESP-IDF reads the chip's own settings from the file of the
-# same name with the chip's name appended, such as
-# sdkconfig.defaults.esp32s3, where one exists.
+# every firmware of the X4, the X3 and the PaperS3, whose book viewer lets the
+# X4 and the PaperS3 sleep lightly while it waits for a press or a touch, and
+# for a power check that sleeps on any board. Every firmware of those three
+# has them, not only the book viewer's, so that one build directory serves
+# all of a board's firmwares. After each file it is given, ESP-IDF reads the
+# chip's own settings from the file of the same name with the chip's name
+# appended, such as sdkconfig.defaults.esp32s3, where one exists.
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
-if(BN_BOARD STREQUAL "xteink" OR BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
+# main/CMakeLists.txt reads this too.
+set(BN_BOARD_MANAGES_POWER OFF)
+if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "papers3")
+  set(BN_BOARD_MANAGES_POWER ON)
+endif()
+if(BN_BOARD_MANAGES_POWER OR BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
   list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
 endif()
 

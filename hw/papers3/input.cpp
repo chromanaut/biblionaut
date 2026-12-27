@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
 #include "hw/touch_contact.h"
@@ -26,6 +27,14 @@
 // The panel raises its interrupt line (GPIO48) when it has a report, but a
 // timer reads it every few milliseconds instead, as on every board
 // (esp32/polled_input.h), and queues what the readings show as events.
+//
+// That timer does not wake a chip that sleeps lightly while the application is
+// idle. The timer then reads the panel once each time something else wakes
+// the chip, which the application's loop does every 30 ms (esp32/loop.cpp).
+// The panel keeps its report until the firmware has read it, so a finger that
+// lands between two readings is found at the next. A finger on the panel, or
+// one that may have lifted, keeps the chip awake, so that the readings after
+// it come at the timer's rate.
 //
 // The page's reading orientation on the PaperS3 is portrait, with the USB
 // socket on the bottom edge. The touch panel reports in that orientation:
@@ -85,7 +94,13 @@ class PaperS3Input final : public PolledInput {
     const TouchReading reading = !report.fresh        ? TouchReading::kNoAnswer
                                  : report.points == 0 ? TouchReading::kUp
                                                       : TouchReading::kDown;
-    switch (contact_.Read(reading, now)) {
+    const TouchContact::Finger finger = contact_.Read(reading, now);
+    if (finger == TouchContact::Finger::kUp) {
+      watching_.Release();
+    } else {
+      watching_.Hold();
+    }
+    switch (finger) {
       case TouchContact::Finger::kUnsure:
         return;
       case TouchContact::Finger::kUp:
@@ -105,6 +120,8 @@ class PaperS3Input final : public PolledInput {
   TouchFrame touchFrame_;
   TouchContact contact_{Gate()};
   TouchTrail finger_;
+  // Keeps the chip awake while a finger is on the panel.
+  AwakeHold watching_{"touch"};
 };
 
 }  // namespace

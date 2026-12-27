@@ -13,6 +13,7 @@
 #include "core/power.h"
 #include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 #include "hw/platform.h"
 #include "papers3/power.h"
 #include "parts/gt911.h"
@@ -58,7 +59,7 @@ bool MotionAnswers() noexcept {
 bool LooksLikePaperS3() noexcept { return I2cClockAnswers(bus, kClock) && MotionAnswers(); }
 
 // Holds the panel's two power pins low, as outputs whose level can also be
-// read back (SayPanelPins()).
+// read back (SayPanelPins()), also while the chip is in light sleep.
 void HoldPanelOff() noexcept {
   gpio_config_t config = {};
   config.pin_bit_mask =
@@ -69,6 +70,8 @@ void HoldPanelOff() noexcept {
   gpio_config(&config);
   gpio_set_level(kPinPanelLogic, 0);
   gpio_set_level(kPinPanelHigh, 0);
+  KeepPinThroughSleep(kPinPanelLogic);
+  KeepPinThroughSleep(kPinPanelHigh);
 }
 
 i2c_master_bus_handle_t Look() noexcept {
@@ -86,6 +89,11 @@ i2c_master_bus_handle_t Look() noexcept {
     return nullptr;
   }
   HoldPanelOff();
+  // The bus rests with both lines high, partly by the chip's own pull-ups,
+  // which light sleep would switch off. A line that then sank would look to
+  // the parts on the bus like the start of a transfer.
+  KeepPinThroughSleep(kPinData);
+  KeepPinThroughSleep(kPinClock);
   return bus;
 }
 

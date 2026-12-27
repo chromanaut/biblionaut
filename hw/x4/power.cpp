@@ -13,12 +13,12 @@
 #include <sdkconfig.h>
 
 #include <algorithm>
-#include <atomic>
 #include <climits>
 #include <cstdint>
 #include <utility>
 
 #include "core/input.h"
+#include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "esp32/usb_wait.h"
 #include "xteink/adc.h"
@@ -84,7 +84,8 @@ class X4PowerPort final : public core::Power {
     if (ready_) {
       return true;
     }
-    // The USB pin and sleep callbacks are independent of the converter.
+    // The USB pin and the count of light sleeps are independent of the
+    // converter.
     if (!started_) {
       started_ = true;
       // An input with neither of the chip's pulls. The pin is the chip's
@@ -96,14 +97,7 @@ class X4PowerPort final : public core::Power {
       // pull-up disabled it does not.
       gpio_set_direction(kPinUsbPower, GPIO_MODE_INPUT);
       gpio_set_pull_mode(kPinUsbPower, GPIO_FLOATING);
-
-#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
-      esp_pm_sleep_cbs_register_config_t callbacks = {};
-      callbacks.enter_cb = &OnSleep;
-      callbacks.exit_cb = &OnWake;
-      callbacks.exit_cb_user_arg = this;
-      (void)esp_pm_light_sleep_register_cbs(&callbacks);
-#endif
+      sleeps_.Start();
     }
     ready_ = XteinkAdcUse(kBattery);
     if (ready_) {
@@ -195,9 +189,7 @@ class X4PowerPort final : public core::Power {
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kX4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override {
-    return {.asleepUs = asleepUs_.load(std::memory_order_relaxed), .sleeps = sleeps_.load(std::memory_order_relaxed)};
-  }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   // The X4 sleeps by switching off (SwitchOff()): on its battery it then
   // draws nothing, and the Power button starts it again, which is how it
@@ -233,32 +225,9 @@ class X4PowerPort final : public core::Power {
   }
 
  private:
-#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
-  // Runs in the idle task on the way into each light sleep. The mark that a
-  // reset keeps then records the chip as asleep until OnWake() clears it,
-  // so a reset that comes in between is known to have come during a sleep.
-  static esp_err_t OnSleep(std::int64_t /*expectedUs*/, void* /*unused*/) noexcept {
-    MarkLightSleep(true);
-    return ESP_OK;
-  }
-
-  // Runs in the idle task each time the chip has completed its sleep
-  // sequence, with how long it slept. Nothing here may wait.
-  static esp_err_t OnWake(std::int64_t sleptUs, void* self) noexcept {
-    MarkLightSleep(false);
-    auto* power = static_cast<X4PowerPort*>(self);
-    if (sleptUs > 0) {
-      power->asleepUs_.fetch_add(static_cast<std::uint64_t>(sleptUs), std::memory_order_relaxed);
-      power->sleeps_.fetch_add(1, std::memory_order_relaxed);
-    }
-    return ESP_OK;
-  }
-#endif
-
   adc_cali_handle_t calibration_ = nullptr;
   AwakeHold reading_{"battery"};
-  std::atomic<std::uint64_t> asleepUs_{0};
-  std::atomic<std::uint32_t> sleeps_{0};
+  LightSleepCount sleeps_;
   bool started_ = false;
   bool ready_ = false;
 };

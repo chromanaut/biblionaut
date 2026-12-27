@@ -195,7 +195,7 @@ On a device that follows the voltage, it reads `battery: 70 percent, from the vo
 
 ## Idle time
 
-Every firmware of the X4 and the X3 has ESP-IDF's power management compiled in (`app/firmware/sdkconfig.power`), so that one build directory serves all of them.
+Every firmware of the X4, the X3 and the PaperS3 has ESP-IDF's power management compiled in (`app/firmware/sdkconfig.power`), so that one build directory serves all of a board's firmwares.
 On the other boards, only the power checks that need it have it ([Keeping a record of the battery](#keeping-a-record-of-the-battery)).
 Two kinds of firmware set a mode other than awake: the book viewer, which lets the device sleep lightly while it waits for a press ([Light sleep while reading](#light-sleep-while-reading)), and the power checks.
 Every other firmware stays awake and at full speed.
@@ -213,12 +213,14 @@ Even so, every firmware does two things that serve a firmware that can sleep:
   A reading that shows a change keeps the chip awake for the readings after it, which are 5 ms apart as always.
   So the time between the firmware first seeing a press and accepting it is the same as in a firmware that does not sleep.
   A button that is held down keeps the chip awake until it is released.
-  The Power button wakes the chip by itself.
+  The X4's Power button wakes the chip by itself.
+  On the PaperS3, a finger on the glass keeps the chip awake as a button does ([The PaperS3](papers3.md#light-sleep-while-reading)).
 
-While the chip is in light sleep, ESP-IDF switches its pins off, as it must on this chip.
-The firmware keeps the pins that drive something outside the chip as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`).
-These are the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected.
+While the chip is in light sleep, ESP-IDF switches its pins off, as it must on the ESP32-C3 and does by default on the ESP32-S3.
+The firmware keeps the pins that something outside the chip depends on as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`).
+On the X4 these are the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected.
 Without that last pin, the device would switch itself off the first time it slept.
+[The PaperS3](papers3.md#light-sleep-while-reading) has its own list.
 
 ### Light sleep while reading
 
@@ -230,11 +232,14 @@ During the two seconds that a page rests before an import ahead, the device may 
 The viewer saves them half a second after it shows a page ([Where a book was left](book-viewer.md#where-a-book-was-left)), so the device stays awake for that half second, and a restart while it sleeps loses no page turned.
 
 At its start the application asks the device's port for light sleep (`App::StartLightSleep()`) if the screen it shows wants it (`Screen::WantsLightSleep()`), which only the book viewer does.
-It asks before the viewer starts and allocates its memory, because ESP-IDF on the X4 allocates room to keep the processor's state while the chip sleeps.
-The X4's port accepts.
+It asks before the viewer starts and allocates its memory, because ESP-IDF allocates room to keep the processor's state while the chip sleeps.
+The X4's port and the PaperS3's accept.
+A PaperS3 has slept lightly on its battery for a few minutes; what that saves has not been measured.
 Every other port refuses, and its device stays awake while it shows a book.
 The X3's port does not read USB power, so it could not keep the rule below.
-The ports of the T5, the PaperS3 and the Metalio E-Ink 4 Plus have not worked out which of their pins must be held through light sleep, and among those pins are the ones that keep their panels' high voltages off.
+On the other boards nobody has worked out yet which pins must be held through light sleep.
+On the T5 and the Metalio E-Ink 4 Plus, none of those pins switches the panel's high voltages: the lines that do are on an expander, which keeps its outputs while the processor sleeps.
+Both boards also have a front light, whose PWM stops while the chip sleeps.
 
 As the power check does, the application keeps the device awake while USB power is present and for the first minute after each start (`App::kAwakeAtStartUs`), because a computer cannot reach a chip that sleeps.
 For that it starts the port, which then reads USB power.
@@ -244,6 +249,7 @@ Plugging a computer into an X4 while the chip sleeps lightly restarts the firmwa
 The book viewer then opens the book where it was left.
 Plugging the X4 into a wall charger did not restart it when this was tried.
 This project has not found the cause.
+A PaperS3 that had shown a page for a minute on its battery did not restart when it was plugged into a computer, the one time this was tried.
 
 ### Sleep when nobody uses the device
 
@@ -280,7 +286,7 @@ The desktop assumes USB power unless `BN_ON_BATTERY` is set, so only a run with 
 ## Switching off when the battery is low
 
 On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`), the application switches the device off by itself when the battery is low (`App::SwitchOffIfLow()`).
-The T5 and the Metalio E-Ink 4 Plus both use 3,400 mV.
+The T5, the PaperS3 and the Metalio E-Ink 4 Plus all use 3,400 mV.
 
 The application reads the battery's voltage once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
 If the power port fails to start, the application tries again at the next scheduled reading.
@@ -292,7 +298,7 @@ On battery power, the viewer saves where the book was left and shows the screen 
 Then it switches the device off instead of putting it to sleep.
 Power starts the device again, and the book opens where it was left; if the battery is still low, the device switches off again after the third reading.
 If the device still has power after the shutdown attempt, the application calls the sleep routine.
-The T5 tries the charger again and restarts if it still has power.
+The T5 tries the charger again and restarts if it still has power, and the PaperS3 asks its power controller again and does the same.
 
 The application logs why: `power: the battery has read under 3400 mV 3 times in a row, now 3390 mV, so the device switches off`.
 It does not read the battery while the device sleeps.
@@ -309,7 +315,7 @@ At the voltage limit the check closes the log and stops recording, but the X3 st
 
 On boards that can switch off, you can leave the check running on battery.
 `awake` leaves the firmware's power settings as they are in a build without the check.
-`light` and `clock` need ESP-IDF's power management, which every firmware of the X4 and the X3 has.
+`light` and `clock` need ESP-IDF's power management, which every firmware of the X4, the X3 and the PaperS3 has.
 On another board they change ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
 So you build each kind in its own directory, and leave the ordinary firmware's directory as it is.
 A build stops if its directory's settings are not the ones it needs:
@@ -321,7 +327,7 @@ tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/
 
 You build a T5's power check the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`), and a Metalio E-Ink 4 Plus's with `--board metalio4plus`.
 Use `--board papers3` for the [PaperS3](papers3.md#power).
-All three accept only `awake`.
+The PaperS3 accepts `awake` and `light`, and the other two only `awake`.
 The check leaves the panel and its power circuits off unless the build enables the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`).
 If the board stays on after a shutdown request, the check asks the power port whether it can safely fall back to sleep (`CanSleepAfterFailedShutdown()`).
 The T5 and PaperS3 ports require a fresh reading that confirms battery power.

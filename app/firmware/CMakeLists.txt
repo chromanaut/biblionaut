@@ -199,6 +199,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
+set(BN_READER_SEED "" CACHE FILEPATH "Embed the optional 30 px reader metric seed")
 set(BN_READER_PLAN "" CACHE FILEPATH "Embed the Noto Serif plan for the X4 glyph trial")
 set(BN_PARAGRAPH_CHECK "" CACHE FILEPATH "Embed the host paragraph.bin and run the standalone X4 font check")
 option(BN_GLYPH_TRIAL "Try drawing Noto Serif from the fonts partition during an X4 book tour" OFF)
@@ -521,6 +522,9 @@ set(BN_HYPHEN_DEPENDS bn_host_tools)
 bn_add_portable_parts("${CMAKE_BINARY_DIR}/bn")
 
 # The render check draws with FreeType, compiled for the device.
+if(BN_READER_SEED AND (NOT BN_READER_PLAN OR NOT EXISTS "${BN_READER_SEED}"))
+  message(FATAL_ERROR "BN_READER_SEED needs the host serif.seed and BN_READER_PLAN.")
+endif()
 if(BN_READER_PLAN AND (NOT BN_GLYPH_TRIAL OR NOT EXISTS "${BN_READER_PLAN}" OR NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096"))
   message(FATAL_ERROR "BN_READER_PLAN needs the host serif.plan, BN_GLYPH_TRIAL and BN_FREETYPE_RENDER_POOL=4096.")
 endif()

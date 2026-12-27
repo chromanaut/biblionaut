@@ -70,12 +70,19 @@ struct Comparison {
 // NOLINTBEGIN(portability-no-assembler): labels of the embedded plan.
 extern const std::uint8_t kPlan[] asm("serif_plan");
 extern const std::uint32_t kPlanBytes asm("serif_plan_length");
+#ifdef BN_READER_SEED
+extern const std::uint8_t kMetricSeed[] asm("serif_seed");
+extern const std::uint32_t kMetricSeedBytes asm("serif_seed_length");
+#endif
 // NOLINTEND(portability-no-assembler)
 #endif
 
 constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
+#ifdef BN_READER_SEED
+                                       {"BN-METRICS", "metrics", Mode::kRegion},
+#endif
                                        {"BN-REUSE", "reuse", Mode::kRegion},
                                        {"BN-PARAGRAPH", "paragraph", Mode::kRegion},
 #endif
@@ -592,7 +599,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       return false;
     }
 #ifdef BN_READER_PLAN
-    if (selected->command == "BN-PARAGRAPH" || selected->command == "BN-REUSE") {
+    if (selected->command == "BN-PARAGRAPH" || selected->command == "BN-REUSE" || selected->command == "BN-METRICS") {
       const auto start = Now();
       if (!flash_.BindPlan(plan_)) {
         return false;
@@ -604,6 +611,18 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
         flash_.UnmapFont();
         return false;
       }
+#ifdef BN_READER_SEED
+      if (selected->command == "BN-METRICS") {
+        const auto before = Now();
+        const auto count = paragraph_->Seed({kMetricSeed, kMetricSeedBytes});
+        const auto elapsed = Now() - before;
+        std::array<char, 96> line{};
+        std::snprintf(line.data(), line.size(), "paragraph seed: glyphs %u bytes %u load-us %u",
+                      static_cast<unsigned>(count), static_cast<unsigned>(kMetricSeedBytes),
+                      static_cast<unsigned>(elapsed));
+        stream.SendText(line.data());
+      }
+#endif
       flash_.PinFont(plan_);
       independent_ = shell.WorkspaceBytes() == 0;
       installed_ = &shell.Book().UseParagraphSource(*this);
@@ -621,7 +640,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       ++skipped_;
       return nullptr;
     }
-    if (selected->command == "BN-REUSE") {
+    if (selected->command != "BN-PARAGRAPH") {
       const auto start = Now();
       const bool hit = paragraph_->Reuse(text, *installed_);
       lookupUs_ += static_cast<unsigned>(Now() - start);

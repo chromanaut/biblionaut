@@ -4,6 +4,9 @@
 #include <new>
 
 #include "core/arena.h"
+#include "core/checksum.h"
+#include "core/endian.h"
+#include "core/text.h"
 #include "core/utf8.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
@@ -20,11 +23,47 @@ ReaderMeasure::ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBy
   }
 }
 
+std::uint32_t ReaderMeasure::SeedChecksum(const draw::FacePlan& plan, std::span<const std::uint8_t> tables) noexcept {
+  return core::Crc32(tables, core::Crc32(core::BytesOf(kSeedText), plan.ImageChecksum()));
+}
+
+std::size_t ReaderMeasure::Seed(std::span<const std::uint8_t> seed) noexcept {
+  if (!plan_.IsBound() || first_.count != 0 || seed.size() <= 4 || seed.size() > kTableBytes + 4) {
+    return 0;
+  }
+  const auto tables = seed.first(seed.size() - 4);
+  if (core::LoadLe32(seed, tables.size()) != SeedChecksum(plan_, tables)) {
+    return 0;
+  }
+  // Recreate the same local glyph numbers as the builder without storing
+  // another index in the firmware or borrowing the decoder's workspace.
+  alignas(std::uint32_t) std::array<std::uint8_t, kTrialGlyphs * sizeof(std::uint32_t)> bytes{};
+  core::Arena arena(bytes.data(), bytes.size());
+  const auto indices = SelectParagraph(plan_, arena, {}, kTrialGlyphs, kSeedText);
+  if (indices.empty()) {
+    return 0;
+  }
+  std::ranges::copy(tables, first_.tables.begin());
+  if (first_.image.Open(std::span(first_.tables).first(tables.size())) != draw::FontStatus::kOk) {
+    return 0;
+  }
+  const auto face = first_.image.FaceAt(0);
+  if (first_.image.Faces() != 1 || face.Role() != draw::FaceRole::kSerif || face.Style() != 0 || face.Size() != kSize ||
+      face.Glyphs() != indices.size()) {
+    first_.image.Close();
+    return 0;
+  }
+  std::ranges::copy(indices, first_.indices.begin());
+  first_.count = indices.size();
+  active_ = 0;
+  return first_.count;
+}
+
 bool ReaderMeasure::Eligible(const layout::FaceMeasure& installed, std::uint16_t style,
                              std::string_view text) noexcept {
   const auto face = installed.FaceOf(style);
-  if (text.empty() || !face.Held() || face.Role() != draw::FaceRole::kSerif || face.Size() != 30 || face.Style() != 0 ||
-      installed.SmallCapitalsOf(style) || installed.LetterSpacingOf(style) != 0) {
+  if (text.empty() || !face.Held() || face.Role() != draw::FaceRole::kSerif || face.Size() != kSize ||
+      face.Style() != 0 || installed.SmallCapitalsOf(style) || installed.LetterSpacingOf(style) != 0) {
     return false;
   }
   // Stay within the pinned font's Latin hinter tables. FreeType can
@@ -80,7 +119,6 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
   const auto old = previous.Indices();
   // MeasureParagraph normally extends a live face. The reader reopens
   // FreeType on each miss, even when the old tables have the same size.
-  constexpr std::uint16_t kSize = 30;
   if (!old.empty()) {
     const auto start = ParagraphTimes::Read(times);
     if (FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {

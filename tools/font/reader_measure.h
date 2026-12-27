@@ -27,6 +27,19 @@ class ReaderMeasure final : public layout::TextMeasure {
     ParagraphBuffers buffers;
   };
 
+  // One fixed Latin sample for the read-only trial, shared with the
+  // host builder. Include substitutions as well as individual letters.
+  static constexpr std::uint16_t kSize = 30;
+  static constexpr std::size_t kTableBytes = 2048;
+  static constexpr std::string_view kSeedText =
+      "abcdefghijklmnopqrstuvwxyz ABCDEFHIMNOPRSTVWY ,.-:;?‘’“”–— office flight";
+
+  // The seed is a layout image followed by a checksum of the selection,
+  // plan and image. Install it before the first paragraph. No file or
+  // workspace is retained. Return the number of glyphs or zero on failure.
+  static std::uint32_t SeedChecksum(const draw::FacePlan& plan, std::span<const std::uint8_t> tables) noexcept;
+  [[nodiscard]] std::size_t Seed(std::span<const std::uint8_t> seed) noexcept;
+
   // The bound plan and its bytes outlive the trial and stay unchanged.
   explicit ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes = 0) noexcept;
   std::size_t Slots() const noexcept { return extra_ ? kMore + 1 : 1; }
@@ -51,7 +64,7 @@ class ReaderMeasure final : public layout::TextMeasure {
 
  private:
   struct Selection {
-    std::array<std::uint8_t, 2048> tables{};
+    std::array<std::uint8_t, kTableBytes> tables{};
     std::array<std::uint32_t, kTrialGlyphs> indices{};
     std::size_t count = 0;
     draw::FontImage image;

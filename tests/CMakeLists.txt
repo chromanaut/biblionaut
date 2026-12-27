@@ -481,6 +481,7 @@ if(BN_FONT_TOOL)
     LIBS bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_SEED=\"${CMAKE_BINARY_DIR}/serif.seed\"")
   add_dependencies(font_reader_tests reader-plan)
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph

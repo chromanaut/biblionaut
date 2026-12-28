@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/flags.h"
+
 namespace bn::layout {
 
 namespace {
 
+using core::Has;
 using epub::ItemKind;
 using epub::SegmentBlock;
 using epub::SegmentItem;
@@ -17,10 +20,6 @@ constexpr std::uint32_t kNoLimit = 0xFFFFFFFFU;
 // A height that no page has room for below a line already on it. The pager
 // offers a line with this height when there is no record to store it in.
 constexpr std::uint16_t kTallerThanAnyPage = 65535;
-
-constexpr bool Has(std::uint16_t bits, std::uint16_t bit) noexcept {
-  return (std::uint32_t{bits} & std::uint32_t{bit}) != 0;
-}
 
 // A heading, or a title that the book marks only by keeping it with the text
 // under it.

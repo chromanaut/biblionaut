@@ -2,6 +2,8 @@
 
 #include <cstddef>
 
+#include "core/text.h"
+
 namespace bn::draw {
 
 namespace {
@@ -40,11 +42,10 @@ int ArgumentsOf(char command) noexcept {
   }
 }
 
-bool IsRelative(char command) noexcept { return command >= 'a' && command <= 'z'; }
+// A command in a small letter counts its points from the current one.
+bool IsRelative(char command) noexcept { return core::IsAsciiSmall(command); }
 
-char Lower(char command) noexcept { return IsRelative(command) ? command : static_cast<char>(command - 'A' + 'a'); }
-
-bool StartsNumber(char c) noexcept { return (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'; }
+bool StartsNumber(char c) noexcept { return core::IsAsciiDigit(c) || c == '+' || c == '-' || c == '.'; }
 
 }  // namespace
 
@@ -214,7 +215,7 @@ void SvgPathReader::BeginDrawing() noexcept {
 void SvgPathReader::Emit() noexcept {
   const bool relative = IsRelative(command_);
   Curve curve = Curve::kNone;
-  switch (Lower(command_)) {
+  switch (core::AsciiLower(command_)) {
     case 'm': {
       const Place to = PlaceAt(0, relative);
       sink_->MoveTo(Rounded(to));
@@ -250,7 +251,7 @@ void SvgPathReader::Emit() noexcept {
     case 's': {
       // The short form's first control point mirrors the second control point
       // of the cubic before it, or is the current point if there was none.
-      const bool full = Lower(command_) == 'c';
+      const bool full = core::AsciiLower(command_) == 'c';
       const Place control1 = full ? PlaceAt(0, relative) : (lastCurve_ == Curve::kCubic ? Mirrored() : current_);
       const Place control2 = PlaceAt(full ? 2 : 0, relative);
       const Place to = PlaceAt(full ? 4 : 2, relative);
@@ -263,7 +264,7 @@ void SvgPathReader::Emit() noexcept {
     }
     case 'q':
     case 't': {
-      const bool full = Lower(command_) == 'q';
+      const bool full = core::AsciiLower(command_) == 'q';
       const Place control = full ? PlaceAt(0, relative) : (lastCurve_ == Curve::kQuad ? Mirrored() : current_);
       const Place to = PlaceAt(full ? 2 : 0, relative);
       BeginDrawing();

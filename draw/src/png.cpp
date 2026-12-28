@@ -6,8 +6,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <string_view>
 
 #include "core/checksum.h"
+#include "core/endian.h"
+#include "core/text.h"
 #include "draw/gray.h"
 
 namespace bn::draw {
@@ -28,29 +31,21 @@ constexpr Name kDataName = {'I', 'D', 'A', 'T'};
 constexpr Name kEndName = {'I', 'E', 'N', 'D'};
 constexpr Name kTransparencyName = {'t', 'R', 'N', 'S'};
 
-constexpr std::uint32_t LoadBe32(std::span<const std::uint8_t, 4> in) noexcept {
-  return (static_cast<std::uint32_t>(in[0]) << 24U) | (static_cast<std::uint32_t>(in[1]) << 16U) |
-         (static_cast<std::uint32_t>(in[2]) << 8U) | static_cast<std::uint32_t>(in[3]);
-}
-
-constexpr std::uint16_t LoadBe16(std::span<const std::uint8_t, 2> in) noexcept {
-  return static_cast<std::uint16_t>((static_cast<unsigned>(in[0]) << 8U) | static_cast<unsigned>(in[1]));
-}
-
 bool Is(std::span<const std::uint8_t, 4> name, const Name& wanted) noexcept {
   return std::equal(name.begin(), name.end(), wanted.begin());
 }
 
 // A chunk's name is four letters, each uppercase or lowercase.
 bool IsName(std::span<const std::uint8_t, 4> name) noexcept {
-  return std::all_of(name.begin(), name.end(), [](std::uint8_t letter) {
-    return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
-  });
+  const std::string_view letters = core::TextOf(name);
+  return std::all_of(letters.begin(), letters.end(), core::IsAsciiLetter);
 }
 
 // A chunk whose name begins with an uppercase letter is critical: a decoder
 // must understand it to read the picture.
-bool IsCritical(std::span<const std::uint8_t, 4> name) noexcept { return name[0] >= 'A' && name[0] <= 'Z'; }
+bool IsCritical(std::span<const std::uint8_t, 4> name) noexcept {
+  return core::IsAsciiCapital(core::TextOf(name).front());
+}
 
 // Whether a kind of picture may have samples of `depth` bits.
 bool DepthAllowed(PngColour colour, std::uint8_t depth) noexcept {
@@ -259,7 +254,7 @@ bool PngReader::StartChunk() noexcept {
   if (!Fill(bytes)) {
     return false;
   }
-  const std::uint32_t length = LoadBe32(std::span(bytes).first<4>());
+  const std::uint32_t length = core::LoadBe32(bytes, 0);
   const std::span<const std::uint8_t, 4> name = std::span(bytes).last<4>();
   if (length > kLongestChunk || !IsName(name)) {
     return Fail(headerKnown_ ? PngStatus::kBadChunk : PngStatus::kBadHeader);
@@ -350,7 +345,7 @@ bool PngReader::ReadChunkData() noexcept {
   if (!Fill(stored)) {
     return false;
   }
-  return TakeChunk(LoadBe32(stored) == crc_, bytes.first(take));
+  return TakeChunk(core::LoadBe32(stored) == crc_, bytes.first(take));
 }
 
 bool PngReader::TakeChunk(bool sound, std::span<const std::uint8_t> bytes) noexcept {
@@ -383,8 +378,8 @@ bool PngReader::TakeChunk(bool sound, std::span<const std::uint8_t> bytes) noexc
 bool PngReader::TakeHeader() noexcept {
   const std::span<const std::uint8_t, kHeaderBytes> bytes(headerBytes_);
   PngHeader header;
-  header.width = LoadBe32(bytes.subspan<0, 4>());
-  header.height = LoadBe32(bytes.subspan<4, 4>());
+  header.width = core::LoadBe32(bytes, 0);
+  header.height = core::LoadBe32(bytes, 4);
   header.depth = bytes[8];
   const std::uint8_t colour = bytes[9];
   const std::uint8_t compression = bytes[10];
@@ -438,7 +433,7 @@ void PngReader::TakeTransparency(std::span<const std::uint8_t> bytes) noexcept {
   }
   hasKey_ = true;
   for (std::size_t sample = 0; sample * 2U < bytes.size() && sample < key_.size(); ++sample) {
-    key_[sample] = LoadBe16(bytes.subspan(sample * 2U).first<2>());
+    key_[sample] = core::LoadBe16(bytes, sample * 2U);
   }
 }
 
@@ -457,7 +452,7 @@ bool PngReader::StartData() noexcept {
   }
   const unsigned method = start[0] & 0x0FU;
   const unsigned windowBits = start[0] >> 4U;
-  const unsigned check = (static_cast<unsigned>(start[0]) << 8U) | start[1];
+  const unsigned check = core::LoadBe16(start);
   const bool dictionary = (start[1] & 0x20U) != 0;
   if (method != 8 || windowBits > 7 || check % 31U != 0 || dictionary) {
     return Fail(PngStatus::kBadData);
@@ -587,7 +582,7 @@ void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noe
     case PngColour::kGray:
       if (depth == 16) {
         for (std::size_t x = 0; x < gray.size(); ++x) {
-          const std::uint16_t sample = LoadBe16(row.subspan(x * 2U).first<2>());
+          const std::uint16_t sample = core::LoadBe16(row, x * 2U);
           gray[x] = hasKey_ && sample == key_[0] ? std::uint8_t{255} : row[x * 2U];
         }
       } else if (depth == 8) {
@@ -608,8 +603,8 @@ void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noe
       if (depth == 16) {
         for (std::size_t x = 0; x < gray.size(); ++x) {
           const std::span<const std::uint8_t> pixel = row.subspan(x * 6U, 6);
-          const bool none = hasKey_ && LoadBe16(pixel.first<2>()) == key_[0] &&
-                            LoadBe16(pixel.subspan<2, 2>()) == key_[1] && LoadBe16(pixel.subspan<4, 2>()) == key_[2];
+          const bool none = hasKey_ && core::LoadBe16(pixel, 0) == key_[0] && core::LoadBe16(pixel, 2) == key_[1] &&
+                            core::LoadBe16(pixel, 4) == key_[2];
           gray[x] = none ? std::uint8_t{255} : GrayOf(pixel[0], pixel[2], pixel[4]);
         }
       } else {
@@ -733,7 +728,7 @@ bool PngReader::DataSource::NextChunk() noexcept {
     }
     got += static_cast<std::size_t>(read);
   }
-  if (got >= kChecksumBytes && LoadBe32(std::span(seam).first<4>()) != crc_) {
+  if (got >= kChecksumBytes && core::LoadBe32(seam, 0) != crc_) {
     return Fail(PngStatus::kBadChecksum);
   }
   const std::span<const std::uint8_t, 4> name = std::span(seam).last<4>();
@@ -742,7 +737,7 @@ bool PngReader::DataSource::NextChunk() noexcept {
     ended_ = true;
     return false;
   }
-  const std::uint32_t length = LoadBe32(std::span(seam).subspan<4, 4>());
+  const std::uint32_t length = core::LoadBe32(seam, 4);
   if (length > kLongestChunk) {
     return Fail(PngStatus::kBadChunk);
   }

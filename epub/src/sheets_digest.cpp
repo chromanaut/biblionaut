@@ -1,11 +1,11 @@
 #include "epub/sheets_digest.h"
 
-#include <array>
 #include <cstddef>
 #include <span>
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/number_text.h"
 #include "core/text.h"
 
 namespace bn::epub {
@@ -19,13 +19,7 @@ std::uint32_t With(std::uint32_t checksum, std::string_view text) noexcept {
 
 // `checksum` updated with a number, written in decimal.
 std::uint32_t WithNumber(std::uint32_t checksum, std::uint32_t value) noexcept {
-  std::array<char, 10> digits{};
-  std::size_t first = digits.size();
-  do {
-    digits[--first] = static_cast<char>('0' + (value % 10));
-    value /= 10;
-  } while (value != 0);
-  return With(checksum, std::string_view(digits.data() + first, digits.size() - first));
+  return With(checksum, core::DecimalText(value).View());
 }
 
 }  // namespace

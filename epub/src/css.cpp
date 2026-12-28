@@ -14,13 +14,12 @@ namespace bn::epub {
 
 namespace {
 
+using core::After;
+using core::First;
+
 // The sheets read, and the rules in them reported to a handler.
 core::Counter cssSheets{"css_sheets"};
 core::Counter cssRules{"css_rules"};
-
-constexpr bool IsHex(char ch) noexcept {
-  return core::IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-}
 
 // A byte that can be in a name: a letter, a digit, `-`, `_`, or part of a
 // character beyond ASCII.
@@ -37,18 +36,6 @@ std::string_view Trimmed(std::string_view text) noexcept { return core::TrimAsci
 std::span<char> Trimmed(std::span<char> text) noexcept {
   const std::string_view kept = core::TrimAsciiSpace(ViewOf(text));
   return text.subspan(static_cast<std::size_t>(kept.data() - text.data()), kept.size());
-}
-
-// First() returns the first `count` bytes of `text`, or all of it, and
-// After() returns the bytes after them, or an empty view.
-std::string_view First(std::string_view text, std::size_t count) noexcept {
-  text.remove_suffix(text.size() - std::min(count, text.size()));
-  return text;
-}
-
-std::string_view After(std::string_view text, std::size_t count) noexcept {
-  text.remove_prefix(std::min(count, text.size()));
-  return text;
 }
 
 // The handler to report to, and the counts to update. ReadCssDeclarations()
@@ -763,9 +750,7 @@ class Declaring {
   static bool IsColour(std::string_view piece) noexcept {
     if (!piece.empty() && piece.front() == '#') {
       const std::string_view digits = After(piece, 1);
-      const bool hex = std::all_of(digits.begin(), digits.end(), [](char ch) {
-        return core::IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-      });
+      const bool hex = std::all_of(digits.begin(), digits.end(), core::IsAsciiHexDigit);
       return hex && (digits.size() == 3 || digits.size() == 4 || digits.size() == 6 || digits.size() == 8);
     }
     for (const std::string_view open : kColourFunctions) {
@@ -773,8 +758,7 @@ class Declaring {
         return true;
       }
     }
-    return !piece.empty() && std::all_of(piece.begin(), piece.end(),
-                                         [](char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); });
+    return !piece.empty() && std::all_of(piece.begin(), piece.end(), core::IsAsciiLetter);
   }
 
   // Whether a piece of a value is `url(...)`, closed.
@@ -1016,20 +1000,19 @@ void DeclareAll(const Sink& sink, std::string_view text, std::span<char> joined)
 // function moves it past the escape. The function writes the escaped
 // character at `out`, and moves `out` past that character.
 void TakeEscape(std::span<char> text, std::size_t& at, std::size_t& out) noexcept {
-  if (!IsHex(text[at])) {
+  if (!core::IsAsciiHexDigit(text[at])) {
     text[out++] = text[at++];
     return;
   }
   // Up to six hex digits of a code point, and one space after them.
   std::uint32_t code = 0;
-  for (int digits = 0; digits < 6 && at < text.size() && IsHex(text[at]); ++digits, ++at) {
-    const char digit = AsciiLower(text[at]);
-    code = (code * 16) + static_cast<std::uint32_t>(core::IsAsciiDigit(digit) ? digit - '0' : digit - 'a' + 10);
+  for (int digits = 0; digits < 6 && at < text.size() && core::IsAsciiHexDigit(text[at]); ++digits, ++at) {
+    code = (code * 16) + static_cast<std::uint32_t>(core::AsciiHexValue(text[at]));
   }
   if (at < text.size() && core::IsAsciiSpace(text[at])) {
     ++at;
   }
-  if (code == 0 || code > core::kLargestCodePoint || (code >= 0xD800U && code <= 0xDFFFU)) {
+  if (code == 0 || !core::IsScalarValue(code)) {
     // No character has that code point, so the replacement character
     // U+FFFD stands for it. U+FFFD takes three bytes, and "\0" is two. The
     // function writes the text in place, where it reads it from, and the

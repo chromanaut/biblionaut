@@ -4,9 +4,10 @@
 #include <cstdint>
 #include <span>
 
-// Little-endian integers in byte buffers, read and written a byte at a time.
-// Every stored or transmitted format uses these, so no code depends on the
-// processor's byte order or on a buffer being aligned.
+// Integers in byte buffers, read and written a byte at a time, so no code
+// depends on the processor's byte order or on a buffer being aligned. Every
+// format that Biblionaut stores or transmits is little-endian. PNG and JPEG
+// are big-endian.
 
 namespace bn::core {
 
@@ -31,6 +32,24 @@ constexpr std::uint32_t LoadLe32(std::span<const std::uint8_t, 4> in) noexcept {
          (static_cast<std::uint32_t>(in[2]) << 16U) | (static_cast<std::uint32_t>(in[3]) << 24U);
 }
 
+constexpr void StoreLe64(std::span<std::uint8_t, 8> out, std::uint64_t value) noexcept {
+  StoreLe32(out.first<4>(), static_cast<std::uint32_t>(value));
+  StoreLe32(out.last<4>(), static_cast<std::uint32_t>(value >> 32U));
+}
+
+constexpr std::uint64_t LoadLe64(std::span<const std::uint8_t, 8> in) noexcept {
+  return std::uint64_t{LoadLe32(in.first<4>())} | (std::uint64_t{LoadLe32(in.last<4>())} << 32U);
+}
+
+constexpr std::uint16_t LoadBe16(std::span<const std::uint8_t, 2> in) noexcept {
+  return static_cast<std::uint16_t>((static_cast<unsigned>(in[0]) << 8U) | static_cast<unsigned>(in[1]));
+}
+
+constexpr std::uint32_t LoadBe32(std::span<const std::uint8_t, 4> in) noexcept {
+  return (static_cast<std::uint32_t>(in[0]) << 24U) | (static_cast<std::uint32_t>(in[1]) << 16U) |
+         (static_cast<std::uint32_t>(in[2]) << 8U) | static_cast<std::uint32_t>(in[3]);
+}
+
 // The same, `at` bytes into a buffer, which must hold the integer's bytes
 // there.
 constexpr void StoreLe16(std::span<std::uint8_t> out, std::size_t at, std::uint16_t value) noexcept {
@@ -47,6 +66,22 @@ constexpr std::uint16_t LoadLe16(std::span<const std::uint8_t> in, std::size_t a
 
 constexpr std::uint32_t LoadLe32(std::span<const std::uint8_t> in, std::size_t at) noexcept {
   return LoadLe32(in.subspan(at).first<4>());
+}
+
+constexpr void StoreLe64(std::span<std::uint8_t> out, std::size_t at, std::uint64_t value) noexcept {
+  StoreLe64(out.subspan(at).first<8>(), value);
+}
+
+constexpr std::uint64_t LoadLe64(std::span<const std::uint8_t> in, std::size_t at) noexcept {
+  return LoadLe64(in.subspan(at).first<8>());
+}
+
+constexpr std::uint16_t LoadBe16(std::span<const std::uint8_t> in, std::size_t at) noexcept {
+  return LoadBe16(in.subspan(at).first<2>());
+}
+
+constexpr std::uint32_t LoadBe32(std::span<const std::uint8_t> in, std::size_t at) noexcept {
+  return LoadBe32(in.subspan(at).first<4>());
 }
 
 }  // namespace bn::core

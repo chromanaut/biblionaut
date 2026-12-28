@@ -34,15 +34,6 @@ constexpr std::size_t kHeaderChecked = 48;
 constexpr std::uint32_t kEntryBytes = 4;
 constexpr auto kSector = static_cast<std::uint32_t>(PictureCache::kSectorBytes);
 
-void StoreLe64(std::span<std::uint8_t> bytes, std::size_t at, std::uint64_t value) noexcept {
-  core::StoreLe32(bytes, at, static_cast<std::uint32_t>(value));
-  core::StoreLe32(bytes, at + 4, static_cast<std::uint32_t>(value >> 32U));
-}
-
-std::uint64_t LoadLe64(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return std::uint64_t{core::LoadLe32(bytes, at)} | (std::uint64_t{core::LoadLe32(bytes, at + 4)} << 32U);
-}
-
 // Whether `sector` begins with `magic` and the version, and its checksum, which
 // follows the first `checked` bytes, matches them.
 bool Whole(std::span<const std::uint8_t> sector, const std::array<std::uint8_t, 4>& magic,
@@ -201,7 +192,7 @@ PictureCacheStatus PictureCache::OpenFile(bool writing) noexcept {
     if (!ReadSector(0, sector)) {
       status = PictureCacheStatus::kStoreFailed;
     } else if (Whole(sector, kFileMagic, kFileChecked)) {
-      const bool ours = core::LoadLe32(sector, kFileLists) == lists_ && LoadLe64(sector, kFileOwner) == owner_;
+      const bool ours = core::LoadLe32(sector, kFileLists) == lists_ && core::LoadLe64(sector, kFileOwner) == owner_;
       status = ours ? PictureCacheStatus::kOk : PictureCacheStatus::kOther;
     }
   }
@@ -234,7 +225,7 @@ PictureCacheStatus PictureCache::MakeFile() noexcept {
   std::copy(kFileMagic.begin(), kFileMagic.end(), buffer_.begin());
   core::StoreLe16(buffer_, 4, kVersion);
   core::StoreLe32(buffer_, kFileLists, lists_);
-  StoreLe64(buffer_, kFileOwner, owner_);
+  core::StoreLe64(buffer_, kFileOwner, owner_);
   core::StoreLe32(buffer_, kFileChecked, core::Crc32(buffer_.first(kFileChecked)));
   for (std::uint32_t at = 0; at < first;) {
     const std::size_t count = std::min<std::size_t>(buffer_.size(), first - at);
@@ -292,7 +283,7 @@ PictureCache::Held PictureCache::Look(std::uint32_t at, std::uint32_t end) noexc
     return held;
   }
   held.key = {
-      .source = LoadLe64(got, 16),
+      .source = core::LoadLe64(got, 16),
       .sourceSize = core::LoadLe32(got, 24),
       .sourceModified = core::LoadLe32(got, 28),
       .width = core::LoadLe16(got, 8),
@@ -430,7 +421,7 @@ void PictureCache::FillHeader(std::uint32_t crc, bool unlisted) noexcept {
   sector[12] = key_.turn;
   sector[13] = unlisted ? 1 : 0;
   core::StoreLe16(sector, 14, key_.list);
-  StoreLe64(sector, 16, key_.source);
+  core::StoreLe64(sector, 16, key_.source);
   core::StoreLe32(sector, 24, key_.sourceSize);
   core::StoreLe32(sector, 28, key_.sourceModified);
   core::StoreLe32(sector, 32, crc);

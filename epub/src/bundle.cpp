@@ -18,6 +18,11 @@ namespace bn::epub {
 
 namespace {
 
+using core::LoadLe16;
+using core::LoadLe32;
+using core::StoreLe16;
+using core::StoreLe32;
+
 constexpr std::uint32_t kPage = 4096;
 constexpr std::uint32_t kSector = 512;
 constexpr std::uint32_t kChapterBytes = 88;
@@ -57,22 +62,6 @@ constexpr std::uint32_t kSlotAtFirstRecord = 20;
 // The sequence numbers of the two slots of a new bundle: the first slot is
 // the one in force.
 constexpr std::array<std::uint32_t, 2> kFirstSequences = {2, 1};
-
-std::uint16_t Get16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe16(bytes.subspan(at).first<2>());
-}
-
-std::uint32_t Get32(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe32(bytes.subspan(at).first<4>());
-}
-
-void Put16(std::span<std::uint8_t> bytes, std::size_t at, std::uint16_t value) noexcept {
-  core::StoreLe16(bytes.subspan(at).first<2>(), value);
-}
-
-void Put32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t value) noexcept {
-  core::StoreLe32(bytes.subspan(at).first<4>(), value);
-}
 
 std::uint64_t RoundUp(std::uint64_t value, std::uint64_t to) noexcept { return ((value + to - 1) / to) * to; }
 
@@ -205,13 +194,13 @@ const char* ChapterStateName(ChapterState state) noexcept {
 
 void StoreBundleFile(const BundleFile& file, std::span<std::uint8_t, kBundleFileBytes> out) noexcept {
   const std::span<std::uint8_t> bytes = out;
-  Put32(bytes, 0, file.entry.headerOffset);
-  Put32(bytes, 4, file.entry.compressedSize);
-  Put32(bytes, 8, file.entry.size);
-  Put32(bytes, 12, file.entry.crc32);
-  Put16(bytes, 16, file.entry.method);
-  Put16(bytes, 18, file.entry.flags);
-  Put16(bytes, 20, file.entry.nameLength);
+  StoreLe32(bytes, 0, file.entry.headerOffset);
+  StoreLe32(bytes, 4, file.entry.compressedSize);
+  StoreLe32(bytes, 8, file.entry.size);
+  StoreLe32(bytes, 12, file.entry.crc32);
+  StoreLe16(bytes, 16, file.entry.method);
+  StoreLe16(bytes, 18, file.entry.flags);
+  StoreLe16(bytes, 20, file.entry.nameLength);
   bytes[22] = file.kind;
   bytes[23] = file.flags;
 }
@@ -219,13 +208,13 @@ void StoreBundleFile(const BundleFile& file, std::span<std::uint8_t, kBundleFile
 BundleFile LoadBundleFile(std::span<const std::uint8_t, kBundleFileBytes> in) noexcept {
   const std::span<const std::uint8_t> bytes = in;
   BundleFile file;
-  file.entry.headerOffset = Get32(bytes, 0);
-  file.entry.compressedSize = Get32(bytes, 4);
-  file.entry.size = Get32(bytes, 8);
-  file.entry.crc32 = Get32(bytes, 12);
-  file.entry.method = Get16(bytes, 16);
-  file.entry.flags = Get16(bytes, 18);
-  file.entry.nameLength = Get16(bytes, 20);
+  file.entry.headerOffset = LoadLe32(bytes, 0);
+  file.entry.compressedSize = LoadLe32(bytes, 4);
+  file.entry.size = LoadLe32(bytes, 8);
+  file.entry.crc32 = LoadLe32(bytes, 12);
+  file.entry.method = LoadLe16(bytes, 16);
+  file.entry.flags = LoadLe16(bytes, 18);
+  file.entry.nameLength = LoadLe16(bytes, 20);
   file.kind = bytes[22];
   file.flags = bytes[23];
   return file;
@@ -235,16 +224,16 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
   const std::span<std::uint8_t> bytes = out;
   bytes[0] = std::to_underlying(chapter.state);
   bytes[1] = chapter.reason;
-  Put16(bytes, 2, chapter.leftOut);
-  Put32(bytes, 4, chapter.segmentOffset);
-  Put32(bytes, 8, chapter.segmentBytes);
-  Put32(bytes, 12, chapter.directoryOffset);
-  Put32(bytes, 16, chapter.directoryBytes);
-  Put32(bytes, 20, chapter.directoryChecksum);
-  Put32(bytes, 24, chapter.blocks);
-  Put32(bytes, 28, chapter.characters);
+  StoreLe16(bytes, 2, chapter.leftOut);
+  StoreLe32(bytes, 4, chapter.segmentOffset);
+  StoreLe32(bytes, 8, chapter.segmentBytes);
+  StoreLe32(bytes, 12, chapter.directoryOffset);
+  StoreLe32(bytes, 16, chapter.directoryBytes);
+  StoreLe32(bytes, 20, chapter.directoryChecksum);
+  StoreLe32(bytes, 24, chapter.blocks);
+  StoreLe32(bytes, 28, chapter.characters);
   for (std::size_t i = 0; i < kBundleClasses; ++i) {
-    Put32(bytes, 32 + (i * 4), chapter.classCharacters[i]);
+    StoreLe32(bytes, 32 + (i * 4), chapter.classCharacters[i]);
   }
   std::copy(chapter.characterRows.begin(), chapter.characterRows.end(), bytes.begin() + 56);
 }
@@ -256,16 +245,16 @@ bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in, Bu
   }
   chapter.state = static_cast<ChapterState>(bytes[0]);
   chapter.reason = bytes[1];
-  chapter.leftOut = Get16(bytes, 2);
-  chapter.segmentOffset = Get32(bytes, 4);
-  chapter.segmentBytes = Get32(bytes, 8);
-  chapter.directoryOffset = Get32(bytes, 12);
-  chapter.directoryBytes = Get32(bytes, 16);
-  chapter.directoryChecksum = Get32(bytes, 20);
-  chapter.blocks = Get32(bytes, 24);
-  chapter.characters = Get32(bytes, 28);
+  chapter.leftOut = LoadLe16(bytes, 2);
+  chapter.segmentOffset = LoadLe32(bytes, 4);
+  chapter.segmentBytes = LoadLe32(bytes, 8);
+  chapter.directoryOffset = LoadLe32(bytes, 12);
+  chapter.directoryBytes = LoadLe32(bytes, 16);
+  chapter.directoryChecksum = LoadLe32(bytes, 20);
+  chapter.blocks = LoadLe32(bytes, 24);
+  chapter.characters = LoadLe32(bytes, 28);
   for (std::size_t i = 0; i < kBundleClasses; ++i) {
-    chapter.classCharacters[i] = Get32(bytes, 32 + (i * 4));
+    chapter.classCharacters[i] = LoadLe32(bytes, 32 + (i * 4));
   }
   const std::span<const std::uint8_t> rows = bytes.subspan(56, chapter.characterRows.size());
   std::copy(rows.begin(), rows.end(), chapter.characterRows.begin());
@@ -399,11 +388,11 @@ void BundleMaker::FillSlotPage() noexcept {
   std::array<std::uint8_t, kSlotAtFirstRecord> first{};
   const std::span<std::uint8_t> bytes = first;
   std::copy(kSlotMagic.begin(), kSlotMagic.end(), first.begin());
-  Put32(bytes, kSlotAtSequence, kFirstSequences[slot_]);
-  Put32(bytes, kSlotAtUsed, slotUsed_);
-  Put32(bytes, kSlotAtDataEnd, slotOffset_ + (slotBytes_ * 2));
-  Put16(bytes, kSlotAtRecords, book_.documents);
-  Put16(bytes, kSlotAtRecordBytes, static_cast<std::uint16_t>(kChapterBytes));
+  StoreLe32(bytes, kSlotAtSequence, kFirstSequences[slot_]);
+  StoreLe32(bytes, kSlotAtUsed, slotUsed_);
+  StoreLe32(bytes, kSlotAtDataEnd, slotOffset_ + (slotBytes_ * 2));
+  StoreLe16(bytes, kSlotAtRecords, book_.documents);
+  StoreLe16(bytes, kSlotAtRecordBytes, static_cast<std::uint16_t>(kChapterBytes));
   PutIn(page_, slotDone_, 0, first);
   FinishSlotPage(page_, slotDone_, slotUsed_, slotChecksum_);
 }
@@ -411,27 +400,27 @@ void BundleMaker::FillSlotPage() noexcept {
 void BundleMaker::FillHeaderPage() noexcept {
   std::fill(page_.begin(), page_.end(), std::uint8_t{0});
   std::copy(kMagic.begin(), kMagic.end(), page_.begin());
-  Put16(page_, kAtFormat, kBundleFormat);
-  Put16(page_, kAtTextRules, book_.textRules);
-  Put16(page_, kAtImporter, book_.importer);
-  Put32(page_, kAtEpubBytes, book_.epubBytes);
-  Put32(page_, kAtEpubModified, book_.epubModified);
-  Put32(page_, kAtEpubDirectory, book_.epubDirectoryChecksum);
-  Put32(page_, kAtPackage, book_.packageChecksum);
-  Put16(page_, kAtDocuments, book_.documents);
-  Put16(page_, kAtPictures, book_.pictures);
-  Put16(page_, kAtContents, book_.contents);
-  Put16(page_, kAtAmiss, book_.amiss);
-  Put32(page_, kAtSlotOffset, slotOffset_);
-  Put32(page_, kAtSlotBytes, slotBytes_);
-  Put32(page_, kAtDataBegin, slotOffset_ + (slotBytes_ * 2));
+  StoreLe16(page_, kAtFormat, kBundleFormat);
+  StoreLe16(page_, kAtTextRules, book_.textRules);
+  StoreLe16(page_, kAtImporter, book_.importer);
+  StoreLe32(page_, kAtEpubBytes, book_.epubBytes);
+  StoreLe32(page_, kAtEpubModified, book_.epubModified);
+  StoreLe32(page_, kAtEpubDirectory, book_.epubDirectoryChecksum);
+  StoreLe32(page_, kAtPackage, book_.packageChecksum);
+  StoreLe16(page_, kAtDocuments, book_.documents);
+  StoreLe16(page_, kAtPictures, book_.pictures);
+  StoreLe16(page_, kAtContents, book_.contents);
+  StoreLe16(page_, kAtAmiss, book_.amiss);
+  StoreLe32(page_, kAtSlotOffset, slotOffset_);
+  StoreLe32(page_, kAtSlotBytes, slotBytes_);
+  StoreLe32(page_, kAtDataBegin, slotOffset_ + (slotBytes_ * 2));
   for (std::size_t table = 0; table < kBundleTables; ++table) {
-    Put32(page_, kAtTables + (table * 12), tableOffset_[table]);
-    Put32(page_, kAtTables + (table * 12) + 4, tableBytes_[table]);
-    Put32(page_, kAtTables + (table * 12) + 8, tableChecksum_[table]);
+    StoreLe32(page_, kAtTables + (table * 12), tableOffset_[table]);
+    StoreLe32(page_, kAtTables + (table * 12) + 4, tableBytes_[table]);
+    StoreLe32(page_, kAtTables + (table * 12) + 8, tableChecksum_[table]);
   }
   std::copy(book_.madeBy.begin(), book_.madeBy.end(), page_.begin() + kAtMadeBy);
-  Put32(page_, kAtHeaderChecksum, core::Crc32(page_.first(kAtHeaderChecksum)));
+  StoreLe32(page_, kAtHeaderChecksum, core::Crc32(page_.first(kAtHeaderChecksum)));
 }
 
 bool BundleMaker::Step() noexcept {
@@ -626,29 +615,29 @@ void Bundle::OpenHeader() noexcept {
     End(BundleStatus::kNotBundle);
     return;
   }
-  if (Get16(page, kAtFormat) != kBundleFormat) {
+  if (LoadLe16(page, kAtFormat) != kBundleFormat) {
     End(BundleStatus::kOtherVersion);
     return;
   }
-  if (Get32(page, kAtHeaderChecksum) != core::Crc32(page.first(kAtHeaderChecksum))) {
+  if (LoadLe32(page, kAtHeaderChecksum) != core::Crc32(page.first(kAtHeaderChecksum))) {
     End(BundleStatus::kDamaged);
     return;
   }
-  book_.textRules = Get16(page, kAtTextRules);
-  book_.importer = Get16(page, kAtImporter);
-  book_.epubBytes = Get32(page, kAtEpubBytes);
-  book_.epubModified = Get32(page, kAtEpubModified);
-  book_.epubDirectoryChecksum = Get32(page, kAtEpubDirectory);
-  book_.packageChecksum = Get32(page, kAtPackage);
-  book_.documents = Get16(page, kAtDocuments);
-  book_.pictures = Get16(page, kAtPictures);
-  book_.contents = Get16(page, kAtContents);
-  book_.amiss = Get16(page, kAtAmiss);
+  book_.textRules = LoadLe16(page, kAtTextRules);
+  book_.importer = LoadLe16(page, kAtImporter);
+  book_.epubBytes = LoadLe32(page, kAtEpubBytes);
+  book_.epubModified = LoadLe32(page, kAtEpubModified);
+  book_.epubDirectoryChecksum = LoadLe32(page, kAtEpubDirectory);
+  book_.packageChecksum = LoadLe32(page, kAtPackage);
+  book_.documents = LoadLe16(page, kAtDocuments);
+  book_.pictures = LoadLe16(page, kAtPictures);
+  book_.contents = LoadLe16(page, kAtContents);
+  book_.amiss = LoadLe16(page, kAtAmiss);
   const std::span<const std::uint8_t> madeBy = page.subspan(kAtMadeBy, book_.madeBy.size());
   std::copy(madeBy.begin(), madeBy.end(), book_.madeBy.begin());
-  slotOffset_ = Get32(page, kAtSlotOffset);
-  slotBytes_ = Get32(page, kAtSlotBytes);
-  dataBegin_ = Get32(page, kAtDataBegin);
+  slotOffset_ = LoadLe32(page, kAtSlotOffset);
+  slotBytes_ = LoadLe32(page, kAtSlotBytes);
+  dataBegin_ = LoadLe32(page, kAtDataBegin);
   slotUsed_ = SlotUsed(book_.documents);
 
   // The header passed its checksum, but its values must still be valid.
@@ -656,9 +645,9 @@ void Bundle::OpenHeader() noexcept {
   // the page after them, and the segments begin after the slots.
   std::uint64_t end = kPage;
   for (std::size_t table = 0; table < kBundleTables; ++table) {
-    tables_[table] = {.offset = Get32(page, kAtTables + (table * 12)),
-                      .bytes = Get32(page, kAtTables + (table * 12) + 4),
-                      .checksum = Get32(page, kAtTables + (table * 12) + 8)};
+    tables_[table] = {.offset = LoadLe32(page, kAtTables + (table * 12)),
+                      .bytes = LoadLe32(page, kAtTables + (table * 12) + 4),
+                      .checksum = LoadLe32(page, kAtTables + (table * 12) + 8)};
     if (tables_[table].offset != end) {
       End(BundleStatus::kDamaged);
       return;
@@ -686,11 +675,11 @@ void Bundle::OpenHead() noexcept {
   }
   const std::span<const std::uint8_t> page = page_;
   Head& head = heads_[slot_];
-  head.sequence = Get32(page, kSlotAtSequence);
-  head.dataEnd = Get32(page, kSlotAtDataEnd);
+  head.sequence = LoadLe32(page, kSlotAtSequence);
+  head.dataEnd = LoadLe32(page, kSlotAtDataEnd);
   head.plausible = std::equal(kSlotMagic.begin(), kSlotMagic.end(), page.begin()) &&
-                   Get32(page, kSlotAtUsed) == slotUsed_ && Get16(page, kSlotAtRecords) == book_.documents &&
-                   Get16(page, kSlotAtRecordBytes) == kChapterBytes && head.dataEnd >= dataBegin_ &&
+                   LoadLe32(page, kSlotAtUsed) == slotUsed_ && LoadLe16(page, kSlotAtRecords) == book_.documents &&
+                   LoadLe16(page, kSlotAtRecordBytes) == kChapterBytes && head.dataEnd >= dataBegin_ &&
                    head.dataEnd <= file_->Size() && head.dataEnd % kSector == 0;
   wanting_[slot_] = !head.plausible;
   ++slot_;

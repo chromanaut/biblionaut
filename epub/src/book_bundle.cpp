@@ -22,14 +22,6 @@ namespace {
 constexpr std::size_t kMostString = 256;
 constexpr std::size_t kContentsEntryBytes = 6;
 
-// The first `most` bytes of `text`, or all of it.
-std::string_view First(std::string_view text, std::size_t most) noexcept {
-  if (text.size() > most) {
-    text.remove_suffix(text.size() - most);
-  }
-  return text;
-}
-
 }  // namespace
 
 const char* BookBundleStatusName(BookBundleStatus status) noexcept {
@@ -170,7 +162,7 @@ void BookBundler::WriteStrings() noexcept {
   }
   for (const std::string_view text :
        {package_->Title(), package_->Author(), package_->Language(), package_->Identifier()}) {
-    const std::string_view kept = First(text, kMostString);
+    const std::string_view kept = core::First(text, kMostString);
     std::array<std::uint8_t, 2> length{};
     core::StoreLe16(length, static_cast<std::uint16_t>(kept.size()));
     if (!Wrote(maker_.Write(length)) || !Wrote(maker_.Write(core::BytesOf(kept)))) {
@@ -350,8 +342,8 @@ bool BookBundler::OnEntry(const TocEntry& entry) noexcept {
     return false;
   }
   std::array<std::uint8_t, kContentsEntryBytes> start{};
-  const std::string_view fragment = First(entry.fragment, 255);
-  const std::string_view label = First(entry.label, kMostString);
+  const std::string_view fragment = core::First(entry.fragment, 255);
+  const std::string_view label = core::First(entry.label, kMostString);
   start[0] = static_cast<std::uint8_t>(std::min<std::uint32_t>(entry.depth, 255));
   start[1] = static_cast<std::uint8_t>(fragment.size());
   const std::uint16_t chapter =

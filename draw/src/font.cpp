@@ -11,6 +11,9 @@ namespace bn::draw {
 
 namespace {
 
+using core::LoadLe16;
+using core::LoadLe32;
+
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
@@ -23,15 +26,6 @@ constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 2;
 constexpr std::uint8_t kLastRole = 3;
 constexpr std::uint8_t kLastStyle = kBold | kItalic;
-
-// The number at `at` in `bytes`. The caller has checked that its bytes are
-// there.
-std::uint16_t Read16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe16(bytes.subspan(at).first<2>());
-}
-std::uint32_t Read32(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe32(bytes.subspan(at).first<4>());
-}
 
 // Whether `count` things of `each` bytes from `at` lie inside `size` bytes.
 bool Inside(std::uint64_t at, std::uint64_t count, std::uint64_t each, std::uint64_t size) noexcept {
@@ -62,10 +56,10 @@ std::size_t ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces,
       header[4] != kVersion) {
     return 0;
   }
-  faces = Read16(header, 6);
-  bytes = Read32(header, 8);
-  outlines = Read16(header, 12);
-  lines = Read16(header, 14);
+  faces = LoadLe16(header, 6);
+  bytes = LoadLe32(header, 8);
+  outlines = LoadLe16(header, 12);
+  lines = LoadLe16(header, 14);
   if (faces > FontImage::kMostFaces || outlines > FontImage::kMostOutlineFaces || (lines != 0 && lines != faces)) {
     return 0;
   }
@@ -90,14 +84,14 @@ bool GlyphNumber(std::span<const std::uint8_t> ranges, std::uint32_t count, std:
     ++steps;
     const std::uint32_t middle = low + ((high - low) / 2);
     const std::span<const std::uint8_t> range = ranges.subspan(std::size_t{middle} * kRangeBytes);
-    const std::uint32_t first = Read32(range, 0);
-    const std::uint32_t length = Read32(range, 4);
+    const std::uint32_t first = LoadLe32(range, 0);
+    const std::uint32_t length = LoadLe32(range, 4);
     if (codePoint < first) {
       high = middle;
     } else if (codePoint - first >= length) {
       low = middle + 1;
     } else {
-      number = std::uint64_t{Read32(range, 8)} + (codePoint - first);
+      number = std::uint64_t{LoadLe32(range, 8)} + (codePoint - first);
       return true;
     }
   }
@@ -140,7 +134,7 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
       }
     } else if (number >= counts[kind]) {
       return false;
-    } else if (i < faces && head[at + 1] == 0 && Read16(head, at + 2) != 0) {
+    } else if (i < faces && head[at + 1] == 0 && LoadLe16(head, at + 2) != 0) {
       regular[kind][number] = true;
     }
   }
@@ -163,21 +157,21 @@ bool RecordsGood(std::span<const std::uint8_t> head, std::size_t faces, std::siz
   for (std::size_t i = 0; i < outlines; ++i) {
     const std::span<const std::uint8_t> record =
         head.subspan(HeadBytes(faces, 0) + (i * kOutlineFaceBytes), kOutlineFaceBytes);
-    if (record[0] > kLastRole || record[1] > kLastStyle || Read16(record, 2) == 0 ||
-        !Inside(Read32(record, 16), Read32(record, 12), kRangeBytes, bytes) ||
-        !Inside(Read32(record, 24), Read32(record, 20), kOutlineGlyphBytes, bytes) ||
-        !Inside(Read32(record, 28), Read32(record, 32), 1, bytes)) {
+    if (record[0] > kLastRole || record[1] > kLastStyle || LoadLe16(record, 2) == 0 ||
+        !Inside(LoadLe32(record, 16), LoadLe32(record, 12), kRangeBytes, bytes) ||
+        !Inside(LoadLe32(record, 24), LoadLe32(record, 20), kOutlineGlyphBytes, bytes) ||
+        !Inside(LoadLe32(record, 28), LoadLe32(record, 32), 1, bytes)) {
       return false;
     }
   }
   for (std::size_t i = 0; i < faces; ++i) {
     const std::span<const std::uint8_t> record = head.subspan(kHeaderBytes + (i * kFaceBytes), kFaceBytes);
     if (record[0] > kLastRole || record[1] > kLastStyle || record[43] > 1 ||
-        !Inside(Read32(record, 16), Read32(record, 12), kRangeBytes, bytes) ||
-        !Inside(Read32(record, 24), Read32(record, 20), GlyphBytesOf(record), bytes) ||
-        !Inside(Read32(record, 28), Read32(record, 32), 1, bytes) ||
-        !Inside(Read32(record, 36), std::uint64_t{record[40]} * record[41], 1, bytes) ||
-        !Inside(Read32(record, 44), record[42], kLigatureBytes, bytes)) {
+        !Inside(LoadLe32(record, 16), LoadLe32(record, 12), kRangeBytes, bytes) ||
+        !Inside(LoadLe32(record, 24), LoadLe32(record, 20), GlyphBytesOf(record), bytes) ||
+        !Inside(LoadLe32(record, 28), LoadLe32(record, 32), 1, bytes) ||
+        !Inside(LoadLe32(record, 36), std::uint64_t{record[40]} * record[41], 1, bytes) ||
+        !Inside(LoadLe32(record, 44), record[42], kLigatureBytes, bytes)) {
       return false;
     }
   }
@@ -218,12 +212,12 @@ const char* FontStatusName(FontStatus status) noexcept {
 
 FaceRole Face::Role() const noexcept { return Valid() ? static_cast<FaceRole>(record_[0]) : FaceRole::kSerif; }
 std::uint8_t Face::Style() const noexcept { return Valid() ? record_[1] : 0; }
-std::uint16_t Face::Size() const noexcept { return Valid() ? Read16(record_, 2) : 0; }
-std::int16_t Face::Ascent() const noexcept { return Valid() ? static_cast<std::int16_t>(Read16(record_, 4)) : 0; }
-std::int16_t Face::Descent() const noexcept { return Valid() ? static_cast<std::int16_t>(Read16(record_, 6)) : 0; }
-std::uint16_t Face::LineHeight() const noexcept { return Valid() ? Read16(record_, 8) : 0; }
-std::uint16_t Face::XHeight() const noexcept { return Valid() ? Read16(record_, 10) : 0; }
-std::uint32_t Face::Glyphs() const noexcept { return Valid() ? Read32(record_, 20) : 0; }
+std::uint16_t Face::Size() const noexcept { return Valid() ? LoadLe16(record_, 2) : 0; }
+std::int16_t Face::Ascent() const noexcept { return Valid() ? static_cast<std::int16_t>(LoadLe16(record_, 4)) : 0; }
+std::int16_t Face::Descent() const noexcept { return Valid() ? static_cast<std::int16_t>(LoadLe16(record_, 6)) : 0; }
+std::uint16_t Face::LineHeight() const noexcept { return Valid() ? LoadLe16(record_, 8) : 0; }
+std::uint16_t Face::XHeight() const noexcept { return Valid() ? LoadLe16(record_, 10) : 0; }
+std::uint32_t Face::Glyphs() const noexcept { return Valid() ? LoadLe32(record_, 20) : 0; }
 std::uint8_t Face::KernFirsts() const noexcept { return Valid() ? record_[40] : 0; }
 std::uint8_t Face::KernSeconds() const noexcept { return Valid() ? record_[41] : 0; }
 std::uint8_t Face::Ligatures() const noexcept { return Valid() ? record_[42] : 0; }
@@ -234,8 +228,8 @@ bool Face::Find(std::uint32_t codePoint, Glyph& glyph) const noexcept {
     return false;
   }
   std::uint64_t index = 0;
-  return GlyphNumber(From(Read32(record_, 16)), Read32(record_, 12), codePoint, steps_, index) && index <= UINT32_MAX &&
-         GlyphAt(static_cast<std::uint32_t>(index), glyph);
+  return GlyphNumber(From(LoadLe32(record_, 16)), LoadLe32(record_, 12), codePoint, steps_, index) &&
+         index <= UINT32_MAX && GlyphAt(static_cast<std::uint32_t>(index), glyph);
 }
 
 bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
@@ -243,20 +237,20 @@ bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
     return false;
   }
   const std::size_t each = GlyphBytesOf(record_);
-  const std::span<const std::uint8_t> record = From(Read32(record_, 24) + (std::size_t{index} * each));
+  const std::span<const std::uint8_t> record = From(LoadLe32(record_, 24) + (std::size_t{index} * each));
   const std::uint8_t width = record[2];
   const std::uint8_t height = record[3];
-  const std::uint32_t picture = Read32(record, 8);
+  const std::uint32_t picture = LoadLe32(record, 8);
   const std::size_t bytes = PictureBytes(width, height);
-  const std::uint32_t pictures = Read32(record_, 32);
+  const std::uint32_t pictures = LoadLe32(record_, 32);
   if (!Inside(picture, bytes, 1, pictures)) {
     return false;
   }
   // The picture lies among the face's pictures, which are inside the image. So
   // its offset is no more than the image's length, which fits in 32 bits.
-  const std::uint32_t at = Read32(record_, 28) + picture;
+  const std::uint32_t at = LoadLe32(record_, 28) + picture;
   glyph = Glyph{.index = index,
-                .advance = Read16(record, 0),
+                .advance = LoadLe16(record, 0),
                 .width = width,
                 .height = height,
                 .left = static_cast<std::int8_t>(record[4]),
@@ -281,7 +275,8 @@ std::int8_t Face::Kern(const Glyph& first, const Glyph& second) const noexcept {
     return 0;
   }
   // Opening the image checked that the whole table is inside it.
-  const std::size_t at = Read32(record_, 36) + (std::size_t{first.kernFirst - 1U} * seconds) + (second.kernSecond - 1U);
+  const std::size_t at =
+      LoadLe32(record_, 36) + (std::size_t{first.kernFirst - 1U} * seconds) + (second.kernSecond - 1U);
   return static_cast<std::int8_t>(From(at)[0]);
 }
 
@@ -291,10 +286,10 @@ std::uint64_t Face::LigatureFirsts() const noexcept {
     return 0;
   }
   // Opening the image checked that the whole list is inside it.
-  const std::span<const std::uint8_t> list = From(Read32(record_, 44));
+  const std::span<const std::uint8_t> list = From(LoadLe32(record_, 44));
   std::uint64_t firsts = 0;
   for (std::size_t i = 0; i < count; ++i) {
-    firsts |= std::uint64_t{1} << (Read16(list, i * kLigatureBytes) & 63U);
+    firsts |= std::uint64_t{1} << (LoadLe16(list, i * kLigatureBytes) & 63U);
   }
   return firsts;
 }
@@ -305,20 +300,20 @@ std::size_t Face::Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const
     return 0;
   }
   // Opening the image checked that the whole list is inside it.
-  const std::span<const std::uint8_t> list = From(Read32(record_, 44));
+  const std::span<const std::uint8_t> list = From(LoadLe32(record_, 44));
   for (std::size_t i = 0; i < count; ++i) {
     const std::span<const std::uint8_t> entry = list.subspan(i * kLigatureBytes, kLigatureBytes);
-    if (Read16(entry, 0) != glyphs[0].index || Read16(entry, 2) != glyphs[1].index) {
+    if (LoadLe16(entry, 0) != glyphs[0].index || LoadLe16(entry, 2) != glyphs[1].index) {
       continue;
     }
-    const std::uint16_t third = Read16(entry, 4);
+    const std::uint16_t third = LoadLe16(entry, 4);
     if (third != 0 && (glyphs.size() < 3 || glyphs[2].face != index_ || glyphs[2].index != third)) {
       continue;
     }
     // If the entry names a glyph that the face does not have, or whose picture
     // cannot be read, there is no ligature.
     Glyph found;
-    if (!GlyphAt(Read16(entry, 6), found)) {
+    if (!GlyphAt(LoadLe16(entry, 6), found)) {
       return 0;
     }
     ligature = found;
@@ -331,16 +326,16 @@ std::size_t Face::Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const
 
 FaceRole OutlineFace::Role() const noexcept { return Valid() ? static_cast<FaceRole>(record_[0]) : FaceRole::kSerif; }
 std::uint8_t OutlineFace::Style() const noexcept { return Valid() ? record_[1] : 0; }
-std::uint16_t OutlineFace::Units() const noexcept { return Valid() ? Read16(record_, 2) : 0; }
+std::uint16_t OutlineFace::Units() const noexcept { return Valid() ? LoadLe16(record_, 2) : 0; }
 std::int16_t OutlineFace::Ascent() const noexcept {
-  return Valid() ? static_cast<std::int16_t>(Read16(record_, 4)) : 0;
+  return Valid() ? static_cast<std::int16_t>(LoadLe16(record_, 4)) : 0;
 }
 std::int16_t OutlineFace::Descent() const noexcept {
-  return Valid() ? static_cast<std::int16_t>(Read16(record_, 6)) : 0;
+  return Valid() ? static_cast<std::int16_t>(LoadLe16(record_, 6)) : 0;
 }
-std::uint16_t OutlineFace::CapHeight() const noexcept { return Valid() ? Read16(record_, 8) : 0; }
-std::uint16_t OutlineFace::XHeight() const noexcept { return Valid() ? Read16(record_, 10) : 0; }
-std::uint32_t OutlineFace::Glyphs() const noexcept { return Valid() ? Read32(record_, 20) : 0; }
+std::uint16_t OutlineFace::CapHeight() const noexcept { return Valid() ? LoadLe16(record_, 8) : 0; }
+std::uint16_t OutlineFace::XHeight() const noexcept { return Valid() ? LoadLe16(record_, 10) : 0; }
+std::uint32_t OutlineFace::Glyphs() const noexcept { return Valid() ? LoadLe32(record_, 20) : 0; }
 
 bool OutlineFace::Find(std::uint32_t codePoint, OutlineGlyph& glyph) const noexcept {
   steps_ = 0;
@@ -348,23 +343,23 @@ bool OutlineFace::Find(std::uint32_t codePoint, OutlineGlyph& glyph) const noexc
     return false;
   }
   std::uint64_t index = 0;
-  return GlyphNumber(From(Read32(record_, 16)), Read32(record_, 12), codePoint, steps_, index) && index <= UINT32_MAX &&
-         GlyphAt(static_cast<std::uint32_t>(index), glyph);
+  return GlyphNumber(From(LoadLe32(record_, 16)), LoadLe32(record_, 12), codePoint, steps_, index) &&
+         index <= UINT32_MAX && GlyphAt(static_cast<std::uint32_t>(index), glyph);
 }
 
 bool OutlineFace::GlyphAt(std::uint32_t index, OutlineGlyph& glyph) const noexcept {
   if (!held_ || index >= Glyphs()) {
     return false;
   }
-  const std::span<const std::uint8_t> record = From(Read32(record_, 24) + (std::size_t{index} * kOutlineGlyphBytes));
-  const std::uint16_t bytes = Read16(record, 2);
-  const std::uint32_t outline = Read32(record, 4);
-  if (!Inside(outline, bytes, 1, Read32(record_, 32))) {
+  const std::span<const std::uint8_t> record = From(LoadLe32(record_, 24) + (std::size_t{index} * kOutlineGlyphBytes));
+  const std::uint16_t bytes = LoadLe16(record, 2);
+  const std::uint32_t outline = LoadLe32(record, 4);
+  if (!Inside(outline, bytes, 1, LoadLe32(record_, 32))) {
     return false;
   }
   // The outline lies among the face's outlines, which are inside the image.
   glyph = OutlineGlyph{
-      .index = index, .advance = Read16(record, 0), .outline = From(Read32(record_, 28) + outline).first(bytes)};
+      .index = index, .advance = LoadLe16(record, 0), .outline = From(LoadLe32(record_, 28) + outline).first(bytes)};
   return true;
 }
 
@@ -437,7 +432,7 @@ std::optional<std::uint32_t> FontImage::LayoutChecksum() const noexcept {
   if (head_.empty() || (head_[5] & kFontLayoutChecksum) == 0) {
     return std::nullopt;
   }
-  return Read32(head_, HeadBytes(faces_, outlineFaces_, lines_ ? faces_ : 0));
+  return LoadLe32(head_, HeadBytes(faces_, outlineFaces_, lines_ ? faces_ : 0));
 }
 
 void FontImage::Close() noexcept {
@@ -472,20 +467,20 @@ bool FontImage::Hold(Face& face) noexcept {
   // the end of its last, including its kerning and its ligatures if it has any.
   // Opening the image checked that each table is inside it.
   const std::span<const std::uint8_t> record = face.record_;
-  const std::uint64_t rangesAt = Read32(record, 16);
-  const std::uint64_t glyphsAt = Read32(record, 24);
-  const std::uint64_t picturesAt = Read32(record, 28);
+  const std::uint64_t rangesAt = LoadLe32(record, 16);
+  const std::uint64_t glyphsAt = LoadLe32(record, 24);
+  const std::uint64_t picturesAt = LoadLe32(record, 28);
   std::uint64_t begins = std::min({rangesAt, glyphsAt, picturesAt});
-  std::uint64_t ends = std::max({rangesAt + (std::uint64_t{Read32(record, 12)} * kRangeBytes),
-                                 glyphsAt + (std::uint64_t{Read32(record, 20)} * GlyphBytesOf(record)),
-                                 picturesAt + Read32(record, 32)});
+  std::uint64_t ends = std::max({rangesAt + (std::uint64_t{LoadLe32(record, 12)} * kRangeBytes),
+                                 glyphsAt + (std::uint64_t{LoadLe32(record, 20)} * GlyphBytesOf(record)),
+                                 picturesAt + LoadLe32(record, 32)});
   if (face.KerningBytes() > 0) {
-    const std::uint64_t kerningAt = Read32(record, 36);
+    const std::uint64_t kerningAt = LoadLe32(record, 36);
     begins = std::min(begins, kerningAt);
     ends = std::max<std::uint64_t>(ends, kerningAt + face.KerningBytes());
   }
   if (face.Ligatures() > 0) {
-    const std::uint64_t ligaturesAt = Read32(record, 44);
+    const std::uint64_t ligaturesAt = LoadLe32(record, 44);
     begins = std::min(begins, ligaturesAt);
     ends = std::max<std::uint64_t>(ends, ligaturesAt + (std::uint64_t{face.Ligatures()} * kLigatureBytes));
   }
@@ -505,13 +500,13 @@ bool FontImage::Hold(OutlineFace& face) noexcept {
   }
   // Opening the image checked that each of the face's tables is inside it.
   const std::span<const std::uint8_t> record = face.record_;
-  const std::uint64_t rangesAt = Read32(record, 16);
-  const std::uint64_t glyphsAt = Read32(record, 24);
-  const std::uint64_t outlinesAt = Read32(record, 28);
+  const std::uint64_t rangesAt = LoadLe32(record, 16);
+  const std::uint64_t glyphsAt = LoadLe32(record, 24);
+  const std::uint64_t outlinesAt = LoadLe32(record, 28);
   const std::uint64_t begins = std::min({rangesAt, glyphsAt, outlinesAt});
-  const std::uint64_t ends =
-      std::max({rangesAt + (std::uint64_t{Read32(record, 12)} * kRangeBytes),
-                glyphsAt + (std::uint64_t{Read32(record, 20)} * kOutlineGlyphBytes), outlinesAt + Read32(record, 32)});
+  const std::uint64_t ends = std::max({rangesAt + (std::uint64_t{LoadLe32(record, 12)} * kRangeBytes),
+                                       glyphsAt + (std::uint64_t{LoadLe32(record, 20)} * kOutlineGlyphBytes),
+                                       outlinesAt + LoadLe32(record, 32)});
   if (!HoldStretch(faces_ + face.index_, begins, ends, face.bytes_, face.base_)) {
     return false;
   }
@@ -601,10 +596,10 @@ FaceLines FontImage::Lines(const Face& face) const noexcept {
   // Opening the image checked that every face's record of lines is inside it.
   const std::span<const std::uint8_t> record =
       head_.subspan(HeadBytes(faces_, outlineFaces_) + (face.index_ * kLinesBytes), kLinesBytes);
-  return {.underline = static_cast<std::int16_t>(Read16(record, 0)),
-          .underlineThickness = Read16(record, 2),
-          .strikeout = static_cast<std::int16_t>(Read16(record, 4)),
-          .strikeoutThickness = Read16(record, 6)};
+  return {.underline = static_cast<std::int16_t>(LoadLe16(record, 0)),
+          .underlineThickness = LoadLe16(record, 2),
+          .strikeout = static_cast<std::int16_t>(LoadLe16(record, 4)),
+          .strikeoutThickness = LoadLe16(record, 6)};
 }
 
 std::span<const std::uint8_t> FontImage::OutlineRecord(std::size_t index) const noexcept {

@@ -5,6 +5,7 @@
 #include <span>
 #include <string_view>
 
+#include "core/text.h"
 #include "epub/css.h"
 
 // The family class that a font-family value requests (see css.h). The
@@ -296,7 +297,7 @@ constexpr bool InOrderAndOfLetters() noexcept {
       return false;
     }
     for (const char ch : name) {
-      if (ch < 'a' || ch > 'z') {
+      if (!core::IsAsciiSmall(ch)) {
         return false;
       }
     }
@@ -364,7 +365,7 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
   bool inWord = false;
   bool counted = false;  // The current word has an entry in `words`.
   for (const char ch : name) {
-    if (ch < 'a' || ch > 'z') {
+    if (!core::IsAsciiSmall(ch)) {
       inWord = false;
       continue;
     }

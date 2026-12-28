@@ -80,8 +80,10 @@ bn_add_unit_test(core_tests
     unit/core/checksum_test.cpp
     unit/core/crash_test.cpp
     unit/core/date_time_test.cpp
+    unit/core/endian_test.cpp
     unit/core/file_replacement_test.cpp
     unit/core/fixed_text_test.cpp
+    unit/core/flags_test.cpp
     unit/core/frame_test.cpp
     unit/core/heap_test.cpp
     unit/core/inflate_test.cpp
@@ -89,6 +91,7 @@ bn_add_unit_test(core_tests
     unit/core/light_test.cpp
     unit/core/metrics_test.cpp
     unit/core/nor_flash_test.cpp
+    unit/core/number_text_test.cpp
     unit/core/region_heap_test.cpp
     unit/core/slot_file_test.cpp
     unit/core/storage_test.cpp

@@ -10,6 +10,7 @@
 #include "core/arena.h"
 #include "core/byte_source.h"
 #include "core/byte_store.h"
+#include "core/endian.h"
 #include "draw/fixed.h"
 
 namespace bn::draw {
@@ -651,7 +652,7 @@ bool JpegReader::TakeMarker(std::uint8_t marker) noexcept {
       return EndOfFile(JpegStatus::kTruncated);
     }
   }
-  const std::size_t whole = (std::size_t{length[0]} << 8U) | length[1];
+  const std::size_t whole = core::LoadBe16(length);
   if (whole < 2) {
     return Fail(JpegStatus::kBadMarker);
   }
@@ -740,7 +741,7 @@ bool JpegReader::ReadRestartInterval(std::size_t length) noexcept {
   if (!Fill(body)) {
     return false;
   }
-  restartInterval_ = static_cast<std::uint16_t>((std::uint32_t{body[0]} << 8U) | body[1]);
+  restartInterval_ = core::LoadBe16(body);
   stage_ = Stage::kMarker;
   return true;
 }
@@ -830,8 +831,7 @@ bool JpegReader::ReadQuantization() noexcept {
     return false;
   }
   for (std::size_t k = 0; k < 64; ++k) {
-    quantization_[number][k] =
-        precision == 0 ? body[k] : static_cast<std::uint16_t>((std::uint32_t{body[2 * k]} << 8U) | body[(2 * k) + 1]);
+    quantization_[number][k] = precision == 0 ? body[k] : core::LoadBe16(body, 2 * k);
   }
   quantizationDefined_[number] = true;
   return true;
@@ -850,8 +850,8 @@ bool JpegReader::ReadFrame(std::uint8_t marker, std::size_t length) noexcept {
     return false;
   }
   const unsigned precision = head[0];
-  const std::uint32_t height = (std::uint32_t{head[1]} << 8U) | head[2];
-  const std::uint32_t width = (std::uint32_t{head[3]} << 8U) | head[4];
+  const std::uint32_t height = core::LoadBe16(head, 1);
+  const std::uint32_t width = core::LoadBe16(head, 3);
   const unsigned count = head[5];
   if (count == 0 || length != head.size() + (3 * std::size_t{count}) || width == 0) {
     return Fail(JpegStatus::kBadHeader);

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <span>
 
+#include "core/flags.h"
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
 #include "layout/table_columns.h"
@@ -13,12 +14,9 @@ namespace bn::layout {
 
 namespace {
 
+using core::Has;
 using epub::SegmentBlock;
 using epub::SegmentStatus;
-
-constexpr bool Has(std::uint16_t bits, std::uint16_t bit) noexcept {
-  return (std::uint32_t{bits} & std::uint32_t{bit}) != 0;
-}
 
 }  // namespace
 

@@ -8,20 +8,6 @@ namespace bn::epub {
 
 namespace {
 
-// The value of a hexadecimal digit, or -1.
-int HexValue(char ch) noexcept {
-  if (ch >= '0' && ch <= '9') {
-    return ch - '0';
-  }
-  if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
-  }
-  if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
-  }
-  return -1;
-}
-
 // Writes `raw` to `out`, with each %XX in it decoded into the byte it
 // stands for. A '%' that only looks like the start of one stays as written.
 // Returns false if the result does not fit.
@@ -29,8 +15,8 @@ bool Unescape(std::string_view raw, std::span<char> out, std::size_t& length) no
   length = 0;
   for (std::size_t k = 0; k < raw.size(); ++k) {
     char ch = raw[k];
-    if (ch == '%' && k + 2 < raw.size() && HexValue(raw[k + 1]) >= 0 && HexValue(raw[k + 2]) >= 0) {
-      ch = static_cast<char>((HexValue(raw[k + 1]) * 16) + HexValue(raw[k + 2]));
+    if (ch == '%' && k + 2 < raw.size() && core::IsAsciiHexDigit(raw[k + 1]) && core::IsAsciiHexDigit(raw[k + 2])) {
+      ch = static_cast<char>((core::AsciiHexValue(raw[k + 1]) * 16) + core::AsciiHexValue(raw[k + 2]));
       k += 2;
     }
     if (length == out.size()) {
@@ -49,8 +35,8 @@ bool IsElsewhere(std::string_view reference) noexcept {
   }
   for (std::size_t i = 0; i < reference.size(); ++i) {
     const char ch = reference[i];
-    const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
-    const bool other = (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' || ch == '.';
+    const bool letter = core::IsAsciiLetter(ch);
+    const bool other = core::IsAsciiDigit(ch) || ch == '+' || ch == '-' || ch == '.';
     if (ch == ':') {
       return i > 0;
     }

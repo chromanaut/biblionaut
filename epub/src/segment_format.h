@@ -2,9 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
-
-#include "core/endian.h"
 
 // The offsets and sizes of the fields in a chapter's segment, for the source
 // files of the segment writer and the segment reader.
@@ -65,21 +62,5 @@ inline constexpr std::size_t kEndBytes = 8;
 inline constexpr std::size_t kStyleBytes = 10;
 inline constexpr std::size_t kLinkBytes = 3;
 inline constexpr std::size_t kPictureBytes = 16;
-
-inline std::uint16_t Get16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe16(bytes.subspan(at).first<2>());
-}
-
-inline std::uint32_t Get32(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe32(bytes.subspan(at).first<4>());
-}
-
-inline void Put16(std::span<std::uint8_t> bytes, std::size_t at, std::uint16_t value) noexcept {
-  core::StoreLe16(bytes.subspan(at).first<2>(), value);
-}
-
-inline void Put32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t value) noexcept {
-  core::StoreLe32(bytes.subspan(at).first<4>(), value);
-}
 
 }  // namespace bn::epub::segment_format

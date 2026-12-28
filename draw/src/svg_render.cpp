@@ -223,17 +223,6 @@ bool ReadOverflow(std::string_view value, bool& overflows) noexcept {
 
 Fixed Sum(Fixed one, Fixed other, bool& clamped) noexcept { return Clamp32(std::int64_t{one} + other, clamped); }
 
-// An eight-byte number, as it is written in the memory for definitions.
-void Write64(std::span<std::uint8_t> to, std::int64_t value) noexcept {
-  const auto bits = static_cast<std::uint64_t>(value);
-  core::StoreLe32(to.first<4>(), static_cast<std::uint32_t>(bits));
-  core::StoreLe32(to.subspan<4, 4>(), static_cast<std::uint32_t>(bits >> 32U));
-}
-std::int64_t Read64(std::span<const std::uint8_t> from) noexcept {
-  return static_cast<std::int64_t>(std::uint64_t{core::LoadLe32(from.first<4>())} |
-                                   (std::uint64_t{core::LoadLe32(from.subspan<4, 4>())} << 32U));
-}
-
 // Whether `classes`, a list separated by whitespace as `class` writes it,
 // contains `name`.
 bool HasClass(std::string_view classes, std::string_view name) noexcept {
@@ -862,7 +851,7 @@ std::size_t SvgRenderer::Pack(const Gradient& gradient, std::span<std::uint8_t> 
       static_cast<std::uint8_t>((gradient.userSpace ? 1U : 0U) | (unsigned{std::to_underlying(gradient.spread)} << 1U));
   ++at;
   for (const SvgLength& end : gradient.ends) {
-    Write64(said.subspan(at, 8), end.value);
+    core::StoreLe64(said, at, static_cast<std::uint64_t>(end.value));
     said[at + 8] = std::to_underlying(end.unit);
     at += 9;
   }
@@ -896,7 +885,7 @@ bool SvgRenderer::Unpack(std::span<const std::uint8_t> said, Gradient& gradient)
   read.spread = static_cast<GrayRamp::Spread>(std::min((static_cast<unsigned>(said[at]) >> 1U) & 3U, 2U));
   ++at;
   for (SvgLength& end : read.ends) {
-    end.value = Read64(said.subspan(at, 8));
+    end.value = static_cast<std::int64_t>(core::LoadLe64(said, at));
     end.unit = static_cast<SvgUnit>(std::min<unsigned>(said[at + 8], unsigned{std::to_underlying(SvgUnit::kEx)}));
     at += 9;
   }

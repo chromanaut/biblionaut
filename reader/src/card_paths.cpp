@@ -6,19 +6,13 @@
 #include <span>
 
 #include "core/checksum.h"
+#include "core/number_text.h"
 #include "core/text.h"
 #include "core/utf8.h"
 
 namespace bn::reader {
 
 namespace {
-
-void AppendHex(std::string& name, std::uint32_t value, unsigned bits) {
-  constexpr std::string_view kHex = "0123456789abcdef";
-  for (unsigned shift = bits; shift != 0; shift -= 4) {
-    name += kHex[(value >> (shift - 4)) & 0xFU];
-  }
-}
 
 // The checksum of `path` with A to Z in lower case, a piece at a time.
 std::uint32_t PathChecksum(std::string_view path) {
@@ -64,7 +58,7 @@ std::string BundleName(std::string_view epubPath) {
   name = core::Part(name, 0, core::WholeCharacterBytes(name, kBundleNameStart));
   std::string bundle(name);
   bundle += '~';
-  AppendHex(bundle, PathChecksum(epubPath), 32);
+  bundle += core::HexText<8>(PathChecksum(epubPath)).View();
   bundle += kBundleEnding;
   return bundle;
 }
@@ -79,7 +73,7 @@ std::string BundlePathOf(std::string_view epubPath) {
 std::string PicturesPath(std::string_view folder, std::string_view epubPath) {
   std::string path(folder);
   path += '/';
-  AppendHex(path, PathChecksum(epubPath), 32);
+  path += core::HexText<8>(PathChecksum(epubPath)).View();
   return path;
 }
 
@@ -88,9 +82,9 @@ std::string PageIndexPath(std::string_view epubPath, std::uint16_t documents, st
   path += '/';
   path += BundleName(epubPath);
   path += '.';
-  AppendHex(path, documents, 16);
+  path += core::HexText<4>(documents).View();
   path += '.';
-  AppendHex(path, layout, 32);
+  path += core::HexText<8>(layout).View();
   return path;
 }
 

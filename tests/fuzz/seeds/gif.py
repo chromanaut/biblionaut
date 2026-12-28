@@ -72,5 +72,9 @@ def make() -> None:
     # Three of the image's rows lie on the screen, and the GIF reader decodes all 2,000 pixels of each.
     seed("an-image-far-wider-than-its-screen", gif_screen(3, 5, 4, 72) + gif_image(1, 2, 2000, 9) + b"\x02" +
          gif_blocks(gif_indices(2000 * 3, 4, 73)) + b"\x3b")
+    # The same, of more pixels than the target has decoded: 45 of the image's rows, and a clear code whenever the
+    # table is full.
+    seed("an-image-of-more-pixels-than-are-decoded", gif_screen(1, 65535, 4, 74) + gif_image(0, 0, 65535, 65535) +
+         b"\x02" + gif_blocks(gif_lzw(bytes(65535 * 45), 2)) + b"\x3b", as_is=True)
     seed("not-a-gif", b"\x89PNG\r\n\x1a\n" + bytes(20), as_is=True)
     seed("nothing", b"", as_is=True)

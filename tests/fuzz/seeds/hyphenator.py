@@ -215,6 +215,17 @@ def make() -> None:
     most.widest = 255
     table("as-much-work-as-a-table-may-ask-for", 7, most)
 
+    # Words that each cost nearly as much as any word may: from each letter,
+    # the longest pattern there may be, through a state of 255 edges with the
+    # letter's own the last, and as many numbers at each step as a pattern may
+    # have. The target stops after the first of them.
+    costly = HyphenTable(["a1"], 1, 1, "a")
+    costly.edges = [[1, 1, 0x8000]] + [[2, 0xFFFF, 0]] * 254 + [[1, 1, 0x8001]]
+    costly.values = bytes([66]) + bytes([0, 2]) * 66
+    costly.deepest = 65
+    costly.widest = 255
+    table("words-that-cost-the-most", 7, costly, b"\n".join([b"a" * 63] * 16))
+
     # Tables that hold more than they declare, where the work allowed for a
     # word is so small that work that follows what a table holds, and not
     # what it declares, exceeds the bound at once: patterns longer than the

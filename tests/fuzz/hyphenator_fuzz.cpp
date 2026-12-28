@@ -80,10 +80,12 @@ constexpr std::size_t kListedBytes = 4;
 constexpr std::size_t kEdgeBytes = 5;
 
 constexpr std::uint8_t kLineEnd = '\n';
-// The most words of one input that the target queries. A table can make
-// one word cost a million steps, and the target must finish an input in a
-// small fraction of a second.
+// The most words of one input that the target queries, and the most work
+// (Hyphenator::LastWork()) that they may cost before it queries no more. A
+// table can make one word cost a million, and the target must finish an input
+// in a small fraction of a second.
 constexpr std::size_t kMostWords = 16;
+constexpr std::uint32_t kMostWork = 200000;
 // How many hyphenation points the target leaves room for when it queries a
 // word a second time.
 constexpr std::array<std::size_t, 8> kRoom = {0, 1, 2, 3, 5, 8, 20, 62};
@@ -204,12 +206,14 @@ struct Language {
 };
 
 // Finds where `word` may be broken, and checks the answer against everything
-// that does not depend on the patterns. Returns the hyphenation points.
-std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, std::size_t room) {
+// that does not depend on the patterns. Returns the hyphenation points, and
+// adds what the word cost to `spent`.
+std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, std::size_t room, std::uint32_t& spent) {
   Hyphenator& hyphenator = language.hyphenator;
   std::vector<std::uint8_t> places(Hyphenator::kMaxLetters);
   const std::size_t count = hyphenator.Find(word, places);
   const std::uint32_t work = hyphenator.LastWork();
+  spent += work;
   BN_FUZZ_CHECK(count <= places.size(), "a word was given more places than there was room for");
   places.resize(count);
 
@@ -299,10 +303,11 @@ void ReadTable(bn::fuzz::Input& input, std::size_t room) {
   }
 
   std::span<const std::uint8_t> rest = input.Rest();
-  for (std::size_t words = 0; words < kMostWords && !rest.empty(); ++words) {
+  std::uint32_t spent = 0;
+  for (std::size_t words = 0; words < kMostWords && spent < kMostWork && !rest.empty(); ++words) {
     const std::span<const std::uint8_t> line = TakeLine(rest);
     const std::vector<char> word(line.begin(), line.end());
-    const std::vector<std::uint8_t> places = PlacesOf(language, {word.data(), word.size()}, room);
+    const std::vector<std::uint8_t> places = PlacesOf(language, {word.data(), word.size()}, room, spent);
     BN_FUZZ_CHECK(opened || places.empty(), "a table that was refused gave a word a place");
     if (!opened) {
       continue;
@@ -377,7 +382,8 @@ void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
                 "a table the target made of patterns was refused");
   language.listed = LetterListOf(language.table);
 
-  for (std::size_t words = 0; words < kMostWords && !rest.empty(); ++words) {
+  std::uint32_t spent = 0;
+  for (std::size_t words = 0; words < kMostWords && spent < kMostWork && !rest.empty(); ++words) {
     // The word as the target queries it, and in lowercase.
     std::string written;
     std::string small;
@@ -389,7 +395,7 @@ void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
       small += capital ? static_cast<char>(letter - 'A' + 'a') : letter;
     }
     const std::vector<char> word(written.begin(), written.end());
-    const std::vector<std::uint8_t> places = PlacesOf(language, {word.data(), word.size()}, room);
+    const std::vector<std::uint8_t> places = PlacesOf(language, {word.data(), word.size()}, room, spent);
     std::vector<std::size_t> byHand;
     if (small.size() <= Hyphenator::kMaxLetters) {
       byHand = bn::test::PlacesByHand(patterns, small, leftMin, rightMin);

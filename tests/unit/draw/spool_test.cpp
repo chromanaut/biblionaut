@@ -308,6 +308,79 @@ TEST(Spool, EndsInAStatusWhenWhatItReadsBackIsDamaged) {
   }
 }
 
+// The records of a move and of a line to a place, each with the place's two
+// coordinates in four bytes.
+constexpr std::uint8_t kMoveFar = 0xC3;
+constexpr std::uint8_t kLineOnFar = 0xC5;
+
+// Appends a record with a place to a chunk.
+void AppendPlace(std::vector<std::uint8_t>& chunk, std::uint8_t tag, Filler::Place place) {
+  chunk.push_back(tag);
+  for (const std::int32_t coordinate : {place.x, place.y}) {
+    for (unsigned byte = 0; byte < 4; ++byte) {
+      chunk.push_back(static_cast<std::uint8_t>(static_cast<std::uint32_t>(coordinate) >> (8 * byte)));
+    }
+  }
+}
+
+// Returns how the replay ends of a band 480 pixels wide whose one chunk the
+// store returns as these records, with the chunk's end after them.
+SpoolStatus ReplayedStatus(const std::vector<std::uint8_t>& records) {
+  constexpr std::size_t kWidth = 480;
+  constexpr std::size_t kRows = 16;
+  MemoryStore store;
+  std::vector<std::uint8_t> buffers(SpoolWriter::BufferBytesFor(1));
+  std::vector<std::uint8_t> chunkBands(8);
+  SpoolWriter writer;
+  EXPECT_TRUE(writer.Begin(kWidth, kRows, kRows, buffers, chunkBands, store));
+  writer.MoveTo({.x = 0, .y = 0});
+  writer.LineTo({.x = Pixels(5), .y = Pixels(9)});
+  writer.Fill(FillRule::kNonZero, 0, 255);
+  EXPECT_EQ(writer.Finish(), SpoolStatus::kOk);
+  EXPECT_EQ(store.bytes.size(), SpoolWriter::kChunkBytes);
+  std::ranges::fill(store.bytes, std::uint8_t{0xC0});
+  std::ranges::copy(records, store.bytes.begin());
+
+  std::vector<std::uint8_t> gray(kWidth * kRows, kWhite);
+  std::vector<std::int16_t> cells(Filler::CellsFor(kWidth, kRows));
+  std::vector<std::uint8_t> chunk(SpoolWriter::kChunkBytes);
+  Filler filler;
+  EXPECT_TRUE(filler.Begin(gray, kWidth, 0, cells));
+  EXPECT_TRUE(writer.BeginBand(0, chunk));
+  while (writer.ReplayStep(filler)) {
+  }
+  return writer.Status();
+}
+
+TEST(Spool, ReportsALineWhoseEndsAreFurtherThanAnyThatItRecords) {
+  // The furthest that a point of a drawing can lie, in 256ths of a pixel.
+  constexpr std::int32_t kFurthest = 134217728;
+  EXPECT_EQ(Filler::PlaceOf({.x = INT32_MIN, .y = INT32_MAX}), (Filler::Place{.x = -kFurthest, .y = kFurthest}));
+  std::vector<std::uint8_t> records;
+  AppendPlace(records, kMoveFar, {.x = -kFurthest, .y = -kFurthest});
+  AppendPlace(records, kLineOnFar, {.x = kFurthest, .y = kFurthest});
+  EXPECT_EQ(ReplayedStatus(records), SpoolStatus::kOk);
+  // One step further, by a line that continues.
+  records.insert(records.end(), {0x01, 0x00});
+  EXPECT_EQ(ReplayedStatus(records), SpoolStatus::kBadRecord);
+
+  // A line across every place that four bytes hold.
+  records.clear();
+  AppendPlace(records, kMoveFar, {.x = 0, .y = 0});
+  AppendPlace(records, kLineOnFar, {.x = INT32_MIN, .y = INT32_MIN});
+  EXPECT_EQ(ReplayedStatus(records), SpoolStatus::kBadRecord);
+  records.clear();
+  AppendPlace(records, kMoveFar, {.x = INT32_MIN, .y = INT32_MIN});
+  AppendPlace(records, kLineOnFar, {.x = INT32_MAX, .y = INT32_MAX});
+  EXPECT_EQ(ReplayedStatus(records), SpoolStatus::kBadRecord);
+
+  // A line that ends in the picture, from one step too far away.
+  records.clear();
+  AppendPlace(records, kMoveFar, {.x = 0, .y = -kFurthest - 1});
+  AppendPlace(records, kLineOnFar, {.x = 0, .y = 0});
+  EXPECT_EQ(ReplayedStatus(records), SpoolStatus::kBadRecord);
+}
+
 // Where the outlines below begin: 200 pixels across and 8 down, in 256ths
 // of a pixel.
 constexpr std::int64_t kStartX = 51200;

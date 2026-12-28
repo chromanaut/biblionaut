@@ -23,9 +23,11 @@ def make() -> None:
              ".pb { page-break-before: always }\n")
 
     def seed(name: str, body: str, choices: int = 0, failing: int = 0, html: str = " xml:lang='en'",
-             sheets: str = sheet, document: str | None = None) -> None:
+             sheets: str = sheet, document: str | None = None, other: str | None = None) -> None:
         files = {"text/chapter.xhtml": import_page(body, html) if document is None else document,
                  "text/book.css": sheets}
+        if other is not None:
+            files["text/other.xhtml"] = other
         book = b"\0".join(path.encode() + b"\n" + contents.encode() for path, contents in files.items())
         write("chapter_import", name, bytes([choices, failing]) + book)
 
@@ -288,5 +290,31 @@ def make() -> None:
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")
     seed("its-own-style", "", document="<html><head><style>p { text-align: center } b { display: block }</style></head>"
                                        "<body><p>One <b>two</b> three</p></body></html>")
+    # A second chapter, which the target imports before the first with the same importer: with a list, a heading, a
+    # style and a language left open where it stops being XML, or a hidden element, or a table and a drawing, deeper
+    # than the first chapter goes, whose elements would otherwise end them; with a sheet of its own; with more rules
+    # than the table has room for; and with lists that count down from the number of their items.
+    # An attribute written twice is a mistake that the parser does not repair.
+    stop = "<i lang='' lang=''>"
+    after = ("<p>One <b>two</b> <i lang='la'>tres</i>.</p><ol><li>Four</li></ol><p class='f'><img src='a.png'/>Five.</p>"
+             "<table><tr><td>Six</td><td>Seven</td></tr></table>")
+    seed("after-a-chapter-that-is-not-xml-part-way", after,
+         other=import_page("<ol start='7'><li><h1 class='f' xml:lang='fr'><b><a href='#x' id='x'>Un " + stop))
+    seed("after-a-chapter-that-stops-in-a-hidden-element", after,
+         other=import_page("<p>Shown.</p>" + "<div>" * 9 + "<div class='gone'><p>Hidden, " + stop))
+    seed("after-a-chapter-that-stops-in-a-table-and-a-drawing", after,
+         other=import_page("<div>" * 9 + "<table><tr><td>One</td></tr><tr><td><p>Two <svg><g><text>three " + stop))
+    seed("after-a-chapter-with-a-sheet-of-its-own", after,
+         other="<html><head><style>p, li { text-align: right; font-style: italic } b { display: none }</style>"
+               "<link rel='stylesheet' href='book.css'/></head><body><pre>As written</pre><p>One <b>two</b></p></body></html>")
+    seed("after-a-chapter-that-filled-the-table", after, choices=0x10, sheets=unused + sheet,
+         other=import_page("<p class='u1 f'>One.</p><div><p id='v3'>Two.</p></div>", " xml:lang='de'"))
+    seed("after-a-chapter-with-lists-that-count-down", "<ol reversed=''><li>Two</li><li>One</li></ol>" + after,
+         other=import_page("<ol reversed=''><li>Three</li><li>Two</li><li>One</li></ol>" * 2))
+    # Pictures whose sizes the chapter records: enough that every kind of size is among them, and some shown twice.
+    sizes = "".join(f"<p>x<img src='p{n}.png'/><img src='p{n // 3}.png' alt='again'/></p>" for n in range(48))
+    seed("pictures-of-many-sizes", sizes)
+    seed("pictures-of-many-sizes-after-another-chapter", sizes, other=import_page("<img src='p1.png'/><img src='q.png'/>"))
+    seed("more-pictures-than-have-sizes", "".join(f"<img src='{n}'/>" for n in range(700)))
     write("chapter_import", "nothing", b"")
     write("chapter_import", "no-document", bytes([0, 0]) + b"book.css\np { margin: 0 }")

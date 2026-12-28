@@ -1,17 +1,36 @@
-// Byte zero selects whether to repair sector checksums. The rest is a file
-// for one book and layout. Even after a bad file the reader must be able
-// to save and recover a fresh count.
+// The fuzz target for the saved chapter counts (reader/page_index.h).
+//
+// Bit 0 of byte zero selects whether to repair sector checksums. Its other bits
+// choose the place that the target asks for a summary up to. The rest is a
+// file for one book and layout. What must hold, whatever the bytes are:
+//
+//   - a step makes at most one read, one write or one sync, and transfers at
+//     most two sectors (tests/support/page_index_step.h);
+//   - a load writes nothing, and ends in a count where a plain reading of the
+//     file by its format (docs/page-index.md) finds one, with the same pages
+//     and starts, and in a miss where it finds none;
+//   - a summary writes nothing, and ends as the load does. It has the count's
+//     pages, and how many of them begin before the place asked about, or the
+//     bounds on that number where the file does not keep the starts around the
+//     place. It is empty after a miss;
+//   - saving the count that was loaded writes nothing;
+//   - even after a bad file, a fresh count can be saved, and loads after the
+//     power is lost.
 #include <zlib.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "core/endian.h"
 #include "core/storage.h"
 #include "fuzz_support.h"
 #include "layout/chapter_lines.h"
+#include "page_index_step.h"
 #include "reader/card_paths.h"
 #include "reader/page_count.h"
 #include "reader/page_index.h"
@@ -19,9 +38,13 @@
 
 namespace {
 
+using bn::core::LoadLe16;
+using bn::core::LoadLe32;
+using bn::layout::ChapterPlace;
 using bn::reader::PageCount;
 using bn::reader::PageIndex;
 using bn::reader::PageIndexStatus;
+using bn::reader::PageSummary;
 using bn::test::FakeStorage;
 
 constexpr std::string_view kBook = "/books/Fuzz.epub";
@@ -30,19 +53,132 @@ constexpr bn::reader::PageIndexEntry kEntry{.documents = 1, .blocks = 16000, .ke
 PageIndexStatus Complete(PageIndex& index, PageIndexStatus status, FakeStorage& card) {
   for (int i = 0; status == PageIndexStatus::kMore; ++i) {
     BN_FUZZ_CHECK(i < 24, "too many steps");
-    const auto before = card.reads.size() + card.written.size();
-    status = index.Step();
-    BN_FUZZ_CHECK(card.reads.size() + card.written.size() <= before + 1, "too many transfers");
+    bool held = false;
+    status = bn::test::StepPageIndex(index, card, held);
+    BN_FUZZ_CHECK(held, "a step did more than one transfer or sync, or moved more than two sectors");
   }
   BN_FUZZ_CHECK(card.OpenCount() == 0, "file left open");
   return status;
+}
+
+// The count that a file holds for the entry: how many pages, how many of them
+// lie from one kept start to the next, and the kept starts.
+struct PlainCount {
+  std::size_t pages = 0;
+  std::size_t apart = 1;
+  std::vector<ChapterPlace> starts;
+};
+
+// Whether the sector at `at` is of the kind, has the format's version and
+// passes its checksum.
+bool SectorIsWhole(std::span<const std::uint8_t> file, std::size_t at, std::string_view kind) {
+  const std::span<const std::uint8_t> sector = file.subspan(at, 512);
+  return std::equal(kind.begin(), kind.end(), sector.begin()) && LoadLe16(sector, 4) == bn::reader::kPageIndexFormat &&
+         LoadLe32(sector, 508) == static_cast<std::uint32_t>(crc32(0, sector.data(), 508));
+}
+
+// Reads the count for the entry, the only chapter of its book, from the whole
+// file at once. Returns none where the file has none that is sound.
+std::optional<PlainCount> ReadPlainly(FakeStorage::Bytes file) {
+  // A file that ends within the directory is read as if zeros followed.
+  file.resize(std::max<std::size_t>(file.size(), 1024));
+  std::optional<std::size_t> directory;
+  for (const std::size_t at : {std::size_t{0}, std::size_t{512}}) {
+    if (!SectorIsWhole(file, at, "BNPD") || LoadLe16(file, at + 6) != 0) {
+      continue;
+    }
+    // The first copy counts unless the second is ahead of it, by less than half
+    // the range of numbers, which wraps around.
+    if (!directory || LoadLe32(file, at + 8) - LoadLe32(file, *directory + 8) - 1U < 0x7FFFFFFFU) {
+      directory = at;
+    }
+  }
+  const std::size_t record = directory ? LoadLe32(file, *directory + 12) : 0;
+  if (record < 1024 || record % 512 != 0) {
+    return std::nullopt;
+  }
+  PlainCount count;
+  std::size_t kept = 1;
+  for (std::size_t part = 0; count.starts.size() < kept; ++part) {
+    const std::size_t at = record + (part * 512);
+    if (at + 512 > file.size() || !SectorIsWhole(file, at, "BNPC") || LoadLe16(file, at + 6) != part ||
+        LoadLe32(file, at + 8) != record || LoadLe32(file, at + 12) != kEntry.key.layout ||
+        LoadLe32(file, at + 16) != kEntry.key.chapter || LoadLe32(file, at + 20) != kEntry.blocks ||
+        LoadLe16(file, at + 24) != kEntry.chapter) {
+      return std::nullopt;
+    }
+    const std::size_t pages = LoadLe16(file, at + 26);
+    if (pages == 0 || pages > 15360 || (part > 0 && pages != count.pages)) {
+      return std::nullopt;
+    }
+    count.pages = pages;
+    if (pages > 1024) {
+      while (pages > 960 * count.apart) {
+        count.apart *= 2;
+      }
+    }
+    kept = (pages + count.apart - 1) / count.apart;
+    for (std::size_t i = 0; i < 120 && count.starts.size() < kept; ++i) {
+      const std::uint32_t start = LoadLe32(file, at + 28 + (4 * i));
+      count.starts.push_back({.block = start >> 14U, .into = start & 0x3FFFU});
+    }
+  }
+  // Each start leaves room, at a character a page, for the pages up to the
+  // next one, or up to the chapter's end.
+  for (std::size_t i = 0; i < kept; ++i) {
+    const auto character = [](ChapterPlace place) { return (std::uint64_t{place.block} * 8192) + place.into; };
+    const std::uint64_t next = i + 1 < kept ? character(count.starts[i + 1]) : character({.block = kEntry.blocks});
+    const std::size_t pages = std::min(count.apart, count.pages - (i * count.apart));
+    if (count.starts[i].into >= 8192 || character(count.starts[i]) + pages > next) {
+      return std::nullopt;
+    }
+  }
+  return count;
+}
+
+// Asks for a summary of the count up to a place, and compares it with the plain
+// reading of the same file. The place is one of the count's starts, from the
+// first one at a choice of 0 to the last one at 126, or, where the choice is
+// odd, one character past it.
+void CheckSummary(PageIndex& index, FakeStorage& card, const std::optional<PlainCount>& plain, unsigned choice) {
+  ChapterPlace cut{.block = choice};
+  if (plain) {
+    cut = plain->starts[(choice / 2) * (plain->starts.size() - 1) / 63];
+    cut.into += choice % 2;
+  }
+  PageSummary summary{.pages = 1, .before = 1, .least = 1, .most = 1};
+  const auto result = Complete(index, index.Summarize(kBook, kEntry, cut, summary), card);
+  BN_FUZZ_CHECK(card.written.empty(), "a summary wrote");
+  if (!plain) {
+    BN_FUZZ_CHECK(result == PageIndexStatus::kMiss && summary.pages == 0 && !summary.before && summary.least == 0 &&
+                      summary.most == 0,
+                  "a summary of a count that is not sound");
+    return;
+  }
+  BN_FUZZ_CHECK(result == PageIndexStatus::kOk && summary.pages == plain->pages, "a summary has other pages");
+  const auto at = std::ranges::lower_bound(plain->starts, cut);
+  const auto below = static_cast<std::size_t>(at - plain->starts.begin());
+  if (below == 0 || (at != plain->starts.end() && *at == cut)) {
+    BN_FUZZ_CHECK(summary.before == below * plain->apart, "a summary counts other pages before a start");
+    return;
+  }
+  // Between two kept starts, the pages after the first of them may begin before
+  // the place or after it.
+  const std::size_t least = ((below - 1) * plain->apart) + 1;
+  const std::size_t most = std::min(below * plain->apart, plain->pages);
+  if (least == most) {
+    BN_FUZZ_CHECK(summary.before == least, "a summary counts other pages before a place");
+  } else {
+    BN_FUZZ_CHECK(!summary.before && summary.least == least && summary.most == most, "a summary has other bounds");
+  }
 }
 
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   bn::fuzz::Input input(data, size);
-  const bool repair = (input.Byte() & 1U) != 0;
+  const unsigned choices = input.Byte();
+  const bool repair = (choices & 1U) != 0;
   const auto bytes = input.Take(8192);
   FakeStorage::Bytes file(bytes.begin(), bytes.end());
   if (repair) {
@@ -60,6 +196,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (const auto& read : card.reads) {
     BN_FUZZ_CHECK(read.size <= 1024 && read.offset % 512 == 0, "bad read size or alignment");
   }
+  const std::optional<PlainCount> plain = ReadPlainly(file);
+  BN_FUZZ_CHECK((result == PageIndexStatus::kOk) == plain.has_value(),
+                "a sound count was missed, or a count was loaded that is not sound");
+  if (plain) {
+    BN_FUZZ_CHECK(count.Pages() == plain->pages, "a count was loaded with other pages than the file's");
+    for (std::size_t i = 0; i < plain->starts.size(); ++i) {
+      BN_FUZZ_CHECK(count.StartAt(plain->starts[i]) == plain->starts[i] &&
+                        count.StartsBefore(plain->starts[i]) == i * plain->apart,
+                    "a page begins elsewhere than the file says");
+    }
+  }
+  CheckSummary(index, card, plain, choices >> 1U);
   if (result == PageIndexStatus::kOk) {
     BN_FUZZ_CHECK(count.Done() && count.Chapter() == 0 && count.Pages() > 0 && count.Pages() <= PageCount::kMostPages,
                   "invalid count");

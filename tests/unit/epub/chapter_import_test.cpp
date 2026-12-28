@@ -2929,6 +2929,34 @@ TEST(ChapterImport, TracesEachStepByWhatItDidAndTheWholeChapter) {
   EXPECT_EQ(refused.back(), std::make_pair(bn::epub::kSpanImportChapter, std::uint32_t{0}));
 }
 
+TEST(ChapterImport, HandlesNoMoreTagsInAStepThanItsStatedBound) {
+  // One-character paragraphs, with two tags each: the first piece of the
+  // document that is all paragraphs holds about 128 of them. A step handles
+  // one tag more than the bound at most, so it finishes no more paragraphs
+  // than half of those tags, and one whose start came in the step before.
+  bn::test::TraceFixture<1024> trace;
+  ImportFixture f;
+  std::string body;
+  for (int i = 0; i < 1'000; ++i) {
+    body += "<p>a</p>";
+  }
+  ASSERT_EQ(f.Import(Page(body)), ImportStatus::kOk);
+  ASSERT_EQ(f.chapter.blocks, 1'000U);
+  constexpr std::uint32_t kMostBlocks = ((ChapterImporter::kMostTagsPerStep + 1) / 2) + 1;
+  std::uint32_t most = 0;
+  std::uint32_t blocks = 0;
+  for (const auto& [id, number] : ImportRecords(trace)) {
+    if (id == bn::epub::kSpanImportPiece) {
+      most = std::max(most, number);
+      blocks += number;
+    }
+  }
+  EXPECT_EQ(blocks, 1'000U);
+  EXPECT_LE(most, kMostBlocks);
+  // The steps are as large as the bound allows, so a larger one would show.
+  EXPECT_GE(most, kMostBlocks - 1);
+}
+
 TEST(ChapterImport, WritesNoMorePerStepThanItsStatedBoundAfterADeclarationLongerThanAPiece) {
   // A doctype whose file name runs on for kilobytes, which the parser holds
   // whole until the doctype ends, followed by blocks as close together as a

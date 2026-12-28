@@ -551,6 +551,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
     if language is not None:
         cramped += ["--table", work / f"table-{seed}.bnhy"]
     printed = lines_of(tool, file, cramped)
+    expect(len(printed) == len(paragraphs),
+           f"seed {seed} at {narrow}: bn-lines printed {len(printed)} paragraphs for {len(paragraphs)}")
     for number, (written, lines) in enumerate(zip(paragraphs, printed)):
         check_paragraph(f"seed {seed} at {narrow}, paragraph {number}", written, lines, language, [], narrow, penalty,
                         False)

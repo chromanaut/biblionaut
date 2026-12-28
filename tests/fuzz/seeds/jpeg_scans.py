@@ -110,6 +110,16 @@ def make() -> None:
           picture(33, 16, (2, 2), lambda every: [([2], 0, 0, 0, 1), ([0], 0, 0, 0, 1), ([1], 0, 0, 0, 1),
                                                  ([0], 1, 63, 0, 1), ([0], 0, 0, 1, 0), ([1], 0, 0, 1, 0),
                                                  ([0], 1, 63, 1, 0), ([2], 0, 0, 1, 0)]), 4)
+    # Rows whose scans take the JPEG reader several steps to decode: many blocks across, by many scans, and by
+    # two scans of averages of several components; and scans of averages alone. The steps for the first rows cannot be
+    # told from the steps that find the scans, so each picture has more rows than are decoded together.
+    sound("a-wide-picture-in-many-scans",
+          picture(480, 24, None, lambda every: [([0], 0, 0, 0, 0)] + [([0], k, k, 0, 0) for k in range(1, 9)] +
+                  [([0], 9, 63, 0, 0)], quality=10), 10)
+    sound("a-wide-picture-in-color", picture(640, 40, (2, 2), quality=5), 6, reduction=2)
+    sound("a-wide-picture-of-averages-alone",
+          picture(1280, 24, None, lambda every: [([0], 0, 0, 0, 11)] +
+                  [([0], 0, 0, bit, bit - 1) for bit in range(11, 0, -1)], quality=10), 12)
     sound("the-averages-last",
           picture(32, 16, (2, 1), lambda every: [([0], 1, 63, 0, 1), ([0], 1, 63, 1, 0), (every, 0, 0, 0, 0)]), 3)
     sound("restarts", picture(40, 24, (2, 2), restart=2), 6)

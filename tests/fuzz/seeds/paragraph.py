@@ -22,12 +22,17 @@ def make() -> None:
         hyphenator: bool = True,
         cost: int = 2,
         face: int = 1,
+        by_place: bool = False,
+        pictures: bool = False,
     ) -> None:
         """`width` selects one of the target's eight line widths; `at_a_time`, one of its four ways of
-        passing text; `cost`, one of its four costs for a hyphen; `face`, the measure."""
+        passing text; `cost`, one of its four costs for a hyphen; `face`, the measure; `by_place`, whether a
+        line's end is wider the further into the measured text it comes; `pictures`, whether the styles 5, 6 and
+        7 stand for pictures."""
         choices = width | (0x08 if first else 0) | (at_a_time << 4) | (0x40 if least else 0)
         choices |= 0x80 if hyphenator else 0
-        write("paragraph", name, bytes([choices, cost | (face << 2)]) + written)
+        more = cost | (face << 2) | (0x40 if by_place else 0) | (0x80 if pictures else 0)
+        write("paragraph", name, bytes([choices, more]) + written)
 
     seed("a-paragraph", 5, text)
     seed("narrow-lines", 3, text, cost=0)
@@ -164,5 +169,28 @@ def make() -> None:
     # A run of spaces longer than the bytes that one call may examine.
     seed("a-long-run-of-spaces", 4, b"lamp" + b" " * 2500 + b"lit" + b"\t" * 900)
     seed("nothing-has-any-width", 3, text, face=3, least=True)
+    # Lines whose ends add to their width by where in the word they come: at
+    # hyphens shown, at soft hyphens, after dashes, inside addresses, and at
+    # changes of style.
+    ends = ("hyphenation unhappy­ness lamp—lighter abba well-known www.quay.test/lamps/lit \x01hyphen\x02ation "
+            "and \x03har­bour​\x04side–\x01evening ").encode()
+    # On lines wide enough that each of them fits with what it adds, and on
+    # lines too narrow for that.
+    seed("line-ends-wider-by-their-place", 4, ends * 6, cost=0, by_place=True)
+    seed("line-ends-wider-by-their-place-in-every-style", 4, ends * 4, cost=0, face=2, by_place=True, at_a_time=2)
+    seed("line-ends-wider-by-their-place-on-narrow-lines", 3, ends * 2, cost=0, by_place=True)
+    seed("line-ends-too-wide-by-their-place", 2, b"harbour" * 5 + b" lamplighter x-harbour", face=0, by_place=True)
+    seed("line-ends-wider-by-their-place-in-words-too-long", 2, b"harbour" * 40 + ends, by_place=True, least=True)
+    # Pictures among the words, which a byte in the styles 5 to 7 stands for:
+    # between words, beside letters, beside a soft hyphen and a dash, alone on
+    # a line, and one that is wider than any line.
+    drawn = ("A lamp \x05*\x01 lit, \x06*\x01harbour-\x05*\x01light, un\x06*\x01­happy\x05*\x02—\x06**\x01 and "
+             "\x06*\x01\n \x07*\x01 so it went hyphen\x05*\x01ation, \x05é ̀\x01 on.").encode()
+    seed("pictures-among-the-words", 4, drawn * 2, pictures=True, by_place=True)
+    seed("pictures-on-narrow-lines", 3, drawn, face=2, cost=0, pictures=True, at_a_time=1)
+    # Marks, and bytes that are no character, in the styles of pictures and
+    # straight after a picture.
+    marks = "\x06e\u0301a\u0300 \x07o\u0302\u0301 ".encode() + b"\x82\xcc\x81 \x06*\x01\x82\xcc\x81 e\xcc\x81 on"
+    seed("marks-beside-pictures", 2, marks, pictures=True)
     seed("no-words", 4, b"  \t \n \x00 \xc2\xad \xe2\x80\x8b ")
     write("paragraph", "nothing", b"")

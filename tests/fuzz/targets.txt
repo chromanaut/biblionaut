@@ -77,3 +77,4 @@ drawing_maker       8192  svg              bn_draw
 library_index       8192  -                bn_reader bn_layout
 kerning_table       4096  -                bn_draw
 face_plan           4096  -                bn_draw
+spool               4096  -                bn_draw

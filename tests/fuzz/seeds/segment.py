@@ -23,8 +23,16 @@ def make() -> None:
 
     # Things passed to the writer: a byte whose low four bits select the
     # kind, followed by what that kind needs.
+    end_link, end = bytes([6]), bytes([10])
+
     def begin(kind: int = 1, mask: int = 0, step: int = 10) -> bytes:
         return bytes([(kind - 1) << 4]) + struct.pack("<HB", mask, step)
+
+    # A block of a table: a style that records both a cell and where its table
+    # begins is followed by a byte that names the cell.
+    def cell(column: int, text: bytes, *, starts: bool = False, spans: bool = False, inner: bool = False) -> bytes:
+        place = column | (32 if spans else 0) | (64 if inner else 0) | (128 if starts else 0)
+        return begin(6, 0x9000, 1) + bytes([place]) + said(text) + end
 
     def said(data: bytes) -> bytes:
         return bytes([2, len(data)]) + data
@@ -47,7 +55,8 @@ def make() -> None:
     def run(count: int) -> bytes:
         return bytes([11]) + struct.pack("<H", count)
 
-    end_link, end = bytes([6]), bytes([10])
+    def ids(count: int, length: int) -> bytes:
+        return bytes([12, count, length])
 
     def written(name: str, things: bytes, languages: int = 0, change: int | None = None) -> None:
         choices = (languages << 2) | (0 if change is None else 2)
@@ -70,6 +79,25 @@ def make() -> None:
     written("ids-enough-for-several-pages", begin() + b"".join(said(b"word ") + anchor(b"%03d" % number + b"n" * 200)
                                                                for number in range(30)) + end
             + b"".join(anchor(b"between-%03d" % number + b"m" * 180) for number in range(30)) + begin() + end)
+    # Ids of 200 bytes, 19 to a page: enough to fill every anchor page that a
+    # segment may have, a few more, and then short ones, which the last page
+    # has room for.
+    written("more-ids-than-are-kept", begin() + said(b"a word") + ids(255, 200) * 9 + ids(200, 200) + ids(5, 1) + end)
+    # Tables: one whose cells come in no order, with an empty column, a cell
+    # that spans two columns, a table in a cell, a picture, white space of
+    # every kind and columns past the last that is measured; one of a single
+    # column, which has no page; and, after a block in no cell, one more,
+    # which the chapter ends.
+    written("tables-with-columns", cell(0, b"a heading", starts=True) + cell(2, b"two words\tand\r\nmore")
+            + cell(0, "caf\u00e9 \u6f22\u5b57".encode()) + cell(1, b"a cell of two columns, not measured", spans=True)
+            + cell(3, b"a table inside another, not measured", inner=True)
+            + begin(6, 0x9000, 1) + bytes([4]) + said(b"ab") + picture(3, 1, b"alt") + said(b"cd ef") + end
+            + cell(15, b"the last") + cell(20, b"past the last") + cell(5, b"")
+            + cell(0, b"one", starts=True) + cell(0, b"column")
+            + cell(0, b"x", starts=True) + cell(1, b"yy") + begin() + said(b"no cell") + end
+            + cell(1, b"in a table that has ended") + cell(1, b"zzz zz", starts=True))
+    written("more-tables-than-are-kept", b"".join(cell(0, b"a", starts=True) + cell(1, b"b" * (number % 9 + 1))
+                                                    for number in range(67)))
     written("more-languages-than-are-kept", begin() + b"".join(style(number, number % 8, number) + said(b"x")
                                                                  for number in range(16)) + end, languages=7)
     written("pictures-by-their-numbers", begin() + b"".join(picture(number, number % 2, b"p")

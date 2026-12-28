@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "core/inflate.h"
 #include "draw/png.h"
 #include "png_builder.h"
 
@@ -32,14 +33,22 @@ struct PngReference {
   std::uint32_t passed = 0;
   std::uint32_t bad = 0;
   // Whether the point where decoding stops is certain. It is not when a chunk
-  // of the data is bad, or when zlib rejects the data: PngReader may then stop
-  // sooner or later, depending on how far ahead its inflater has read.
+  // of the data is bad, or when zlib rejects the data before the last row's
+  // end: PngReader may then stop sooner or later, depending on how far ahead
+  // its inflater has read. PngReader inflates nothing after the last row. It is
+  // certain when the data has too many blocks in a row that produce nothing,
+  // which the inflater rejects and zlib does not: the reference counts them.
   bool exact = true;
   // Whether the status is certain where the point is not. After its last row,
   // PngReader reads the rest of the data, so where the data before a faulty
   // chunk holds every row, the reading ends in that chunk's fault, whether
   // the inflater reached the chunk before the last row or not.
   bool statusKnown = false;
+  // Whether PngReader may call the data bad where this decoder calls it
+  // truncated, after the same rows: the data ends in a block that has produced
+  // nothing yet. The inflater rejects a block's header as soon as nothing that
+  // could follow would make it valid, and zlib may first read more of it.
+  bool mayBeBad = false;
   // The rows exceeded what the caller requested it to compute, so it stopped.
   // The rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
@@ -254,13 +263,27 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   z.avail_in = static_cast<uInt>(input.size());
   z.next_out = plain.data();
   z.avail_out = static_cast<uInt>(plain.size());
-  const int result = inflate(&z, Z_FINISH);
+  // zlib stops at the end of each block, for the reference to count the blocks
+  // in a row that produce nothing.
+  int result = Z_OK;
+  bool refused = false;
+  unsigned emptyInARow = 0;
+  uLong madeBefore = 0;  // By the end of the last block.
+  while (result == Z_OK && z.avail_out > 0 && !refused) {
+    result = inflate(&z, Z_BLOCK);
+    if (result == Z_OK && (static_cast<unsigned>(z.data_type) & 128U) != 0) {
+      emptyInARow = z.total_out == madeBefore ? emptyInARow + 1 : 0;
+      madeBefore = z.total_out;
+      refused = emptyInARow > core::Inflater::kMaxEmptyBlocksInARow;
+    }
+  }
   const std::size_t made = plain.size() - z.avail_out;
   inflateEnd(&z);
   // It left off only if zlib stopped because the output was full, so that
   // everything zlib produced is present.
   out.leftOff = out.leftOff && made == plain.size();
-  const bool zlibFailed = result == Z_DATA_ERROR || result == Z_MEM_ERROR || result == Z_NEED_DICT;
+  const bool zlibFailed =
+      made < plain.size() && (result == Z_DATA_ERROR || result == Z_MEM_ERROR || result == Z_NEED_DICT);
   if (zlibFailed) {
     out.exact = false;
   }
@@ -312,10 +335,11 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   if (out.rows == picture.height) {
     out.status = chunkFailed ? failure : PngStatus::kOk;
     out.statusKnown = chunkFailed;
-  } else if (zlibFailed) {
+  } else if (zlibFailed || refused) {
     out.status = PngStatus::kBadData;
   } else {
     out.status = failure;
+    out.mayBeBad = failure == PngStatus::kTruncated && made == madeBefore;
   }
   return out;
 }

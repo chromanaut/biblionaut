@@ -21,9 +21,11 @@
 //     kMostOutput);
 //   - the output is what zlib produces from the same stream, as far as both
 //     go; the inflater reports a stream as complete only if zlib does; and
-//     a stream that zlib reports as complete, the inflater either reports as
-//     complete or rejects as bad data. It rejects a long run of blocks that
-//     produce nothing, and zlib does not.
+//     a stream that zlib reports as complete, the inflater reports as
+//     complete too, unless more than kMaxEmptyBlocksInARow blocks in a row of
+//     it produce nothing. The inflater rejects such a stream as bad data, and
+//     zlib does not. The target has zlib stop at the end of each block, and
+//     counts them.
 
 #include <zlib.h>
 
@@ -114,6 +116,7 @@ struct Reference {
   enum class End : std::uint8_t { kWhole, kBad, kCutShort, kLeftOff, kUnknown };
   std::vector<std::uint8_t> out;
   End end = End::kUnknown;
+  unsigned mostEmptyInARow = 0;  // Of the blocks that zlib finished, the most in a row that produced nothing.
 };
 
 Reference InflateWithZlib(std::span<const std::uint8_t> stream) {
@@ -128,10 +131,17 @@ Reference InflateWithZlib(std::span<const std::uint8_t> stream) {
   z.next_in = input.data();
   z.avail_in = static_cast<uInt>(input.size());
   static std::vector<std::uint8_t> chunk(65536);
+  unsigned emptyInARow = 0;
+  uLong madeBefore = 0;  // By the end of the last block.
   for (;;) {
     z.next_out = chunk.data();
     z.avail_out = static_cast<uInt>(chunk.size());
-    const int result = inflate(&z, Z_NO_FLUSH);
+    const int result = inflate(&z, Z_BLOCK);
+    if (result == Z_OK && (static_cast<unsigned>(z.data_type) & 128U) != 0) {  // It stopped at the end of a block.
+      emptyInARow = z.total_out == madeBefore ? emptyInARow + 1 : 0;
+      madeBefore = z.total_out;
+      reference.mostEmptyInARow = std::max(reference.mostEmptyInARow, emptyInARow);
+    }
     reference.out.insert(reference.out.end(), chunk.begin(),
                          chunk.begin() + static_cast<std::ptrdiff_t>(chunk.size() - z.avail_out));
     if (result == Z_STREAM_END) {
@@ -186,8 +196,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a stream was called whole that zlib does not call whole, or not at that length");
   }
   if (reference.end == Reference::End::kWhole) {
-    BN_FUZZ_CHECK(plain.status == Status::kDone || plain.status == Status::kBadData,
-                  "a stream that zlib calls whole was called cut short");
+    const bool refused = reference.mostEmptyInARow > Inflater::kMaxEmptyBlocksInARow;
+    BN_FUZZ_CHECK(plain.status == (refused ? Status::kBadData : Status::kDone),
+                  "a stream that zlib calls whole was refused, or one with too many empty blocks in a row was not");
   }
   return 0;
 }

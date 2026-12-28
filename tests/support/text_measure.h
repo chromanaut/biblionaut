@@ -17,6 +17,9 @@
 // each byte of the stretch before it, as a measure that lays out a line's last
 // letters differently would make it, so that a test can determine which
 // position's hyphen a line received.
+//
+// A style that stands for a picture (layout::PictureStyle()) has the widths
+// that the paragraph setter's header gives it, whatever the test sets.
 
 namespace bn::test {
 
@@ -59,7 +62,13 @@ class TestMeasure final : public layout::TextMeasure {
   // nothing.
   std::uint16_t CharacterWidth(char first, std::uint16_t style) const noexcept {
     const auto byte = static_cast<std::uint8_t>(first);
-    if (nothingHasWidth || (byte & 0xC0U) == 0x80U || byte == 0xCC || byte == 0xCD) {
+    if (nothingHasWidth || (byte & 0xC0U) == 0x80U) {
+      return 0;
+    }
+    if (layout::IsPictureStyle(style)) {
+      return layout::PictureWidth(style);
+    }
+    if (byte == 0xCC || byte == 0xCD) {
       return 0;
     }
     const auto more = static_cast<std::uint16_t>(widerByStyle * style);
@@ -119,24 +128,35 @@ class TestMeasure final : public layout::TextMeasure {
       widths[i] = static_cast<std::uint16_t>(WidthOf(text.substr(from, end - from), style));
       hyphens[i] = HyphenAfter(end, style);
       if (!lineEnds.empty()) {
-        lineEnds[i] = nothingHasWidth || end == text.size() ? 0 : static_cast<std::uint16_t>(lineEndWiderByPlace * end);
+        lineEnds[i] = end == text.size() ? 0 : LineEndAfter(end, style);
       }
       from = end;
     }
   }
 
   std::uint16_t SpaceWidth(std::uint16_t style) noexcept override {
-    return nothingHasWidth ? 0 : static_cast<std::uint16_t>((each_ != 0 ? each_ : 18) + (widerByStyle * style));
+    const int number = layout::IsPictureStyle(style) ? 0 : style;
+    return nothingHasWidth ? 0 : static_cast<std::uint16_t>((each_ != 0 ? each_ : 18) + (widerByStyle * number));
   }
 
   // The width of the hyphen shown at a line's end, when its position makes no
   // difference to it.
   std::uint16_t HyphenWidth(std::uint16_t style) const noexcept {
-    return nothingHasWidth ? 0 : static_cast<std::uint16_t>((each_ != 0 ? each_ : 22) + (widerByStyle * style));
+    return nothingHasWidth || layout::IsPictureStyle(style)
+               ? 0
+               : static_cast<std::uint16_t>((each_ != 0 ? each_ : 22) + (widerByStyle * style));
   }
   // The width of the hyphen shown after `before` bytes of a measured stretch.
   std::uint16_t HyphenAfter(std::size_t before, std::uint16_t style) const noexcept {
-    return nothingHasWidth ? 0 : static_cast<std::uint16_t>(HyphenWidth(style) + (hyphenWiderByPlace * before));
+    return nothingHasWidth || layout::IsPictureStyle(style)
+               ? 0
+               : static_cast<std::uint16_t>(HyphenWidth(style) + (hyphenWiderByPlace * before));
+  }
+  // What ending a line with nothing shown adds after `before` bytes of a
+  // measured stretch that goes on.
+  std::uint16_t LineEndAfter(std::size_t before, std::uint16_t style) const noexcept {
+    return nothingHasWidth || layout::IsPictureStyle(style) ? 0
+                                                            : static_cast<std::uint16_t>(lineEndWiderByPlace * before);
   }
 
  private:

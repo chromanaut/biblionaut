@@ -194,11 +194,13 @@ class Filler final : public Canvas {
 
     friend bool operator==(const Place&, const Place&) = default;
   };
+  // The furthest either way that PlaceOf() can put a point.
+  static constexpr std::int32_t kFurthestPlace = 134217728;
   static Place PlaceOf(Point point) noexcept;
 
   // Adds a line that is already placed, as LineTo() would add it, without
   // affecting the current outline: this is how a recording of lines is
-  // replayed.
+  // replayed. Both ends must be places that PlaceOf() can return.
   void AddPlaced(Place from, Place to) noexcept { AddLine(from, to); }
 
   // How many times the filler has added to a cell, and examined a pixel, since

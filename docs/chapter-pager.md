@@ -377,3 +377,4 @@ A test of the pager lays out a table in a quotation, and checks that a number th
 
 The fuzz target (`fuzz_chapter_pager`, [Fuzzing](fuzzing.md)) either writes a chapter from the input and makes the same comparison, with as little memory for the pager as the input specifies, or reads the input's bytes as a segment.
 In the second case every piece of work has to end in a status, and every page returned has to be lines that follow one another down the page, where the lines of a row laid out side by side count as one.
+In the part of such a chapter whose blocks agree with the index and with one another about their table rows, the target also checks that a page's lines are in the chapter's order, that the page holds the place requested or ends above it, and that the page's `next` is where the page after it begins.

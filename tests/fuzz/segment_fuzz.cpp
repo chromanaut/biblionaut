@@ -17,16 +17,20 @@
 //   2 bytes  which byte the target changes, and which of its bits
 //   the rest calls to the writer, each a byte that names the call (its low
 //            four bits) followed by what that call needs: begin a block,
-//            with its kind, its style and how far on in the source it
-//            began; text, of bytes that follow or of a length that the
-//            target fills with text it generates; a style; begin a link,
-//            and end one; a picture; an id; end a block; and a run of small
+//            with its kind, its style, how far on in the source it began
+//            and, for a style that records both a cell and where its table
+//            begins, a byte that names the cell's column, whether it spans
+//            two, whether its table is inside another and whether the block
+//            begins the table; text, of bytes that follow or of a length
+//            that the target fills with text it generates; a style; begin a
+//            link, and end one; a picture; an id; end a block; a run of small
 //            blocks, which lets an input of a few bytes produce a chapter
-//            of several index pages. The target skips a call that would be
-//            out of turn (text outside a block, a link inside a link), and
-//            passes no more than 3,000 blocks or 300,000 characters, and no
-//            more characters in a block than a block may hold. The ends of
-//            some blocks record that the next block continues them.
+//            of several index pages; and a run of ids, which lets one fill
+//            every anchor page. The target skips a call that would be out of
+//            turn (text outside a block, a link inside a link), and passes
+//            no more than 3,000 blocks, 4,000 ids or 300,000 characters, and
+//            no more characters in a block than a block may hold. The ends
+//            of some blocks record that the next block continues them.
 //
 //   and for a segment that is the input's bytes:
 //
@@ -50,7 +54,9 @@
 //     most two pages (a step, one), each a whole page that starts where the
 //     last one ended;
 //   - the chapter's record matches what the target passed: its blocks, its
-//     characters, and what was left out. The segment fills the file;
+//     characters, and what was left out, which includes each id that no
+//     anchor page has room for and each table past the last that a chapter
+//     may have columns for. The segment fills the file;
 //   - every block reads back as the target passed it, with its style, its
 //     items (text passed in several pieces reads back as one run), its
 //     characters, the characters before it, and whether its end records
@@ -63,6 +69,11 @@
 //     passed it, for the first id of that name;
 //   - the ids, read page by page, are the ids passed, in order, and the
 //     pictures and the languages are those passed;
+//   - the tables that have a columns page, and each of those tables' columns,
+//     are those that the target measures in the blocks it passed. The target
+//     reads each table's columns by its position in the directory and by its
+//     first block, in at most two steps, and finds none for a block that
+//     begins no such table;
 //   - the page of characters holds the characters of the text passed, or,
 //     where it reports that not every row had room, as many rows of them as
 //     it may hold and no other characters;
@@ -95,6 +106,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <set>
 #include <span>
@@ -126,6 +138,7 @@ using bn::epub::RunStyle;
 using bn::epub::SegmentAnchor;
 using bn::epub::SegmentBlock;
 using bn::epub::SegmentBlockKind;
+using bn::epub::SegmentColumn;
 using bn::epub::SegmentItem;
 using bn::epub::SegmentPicture;
 using bn::epub::SegmentPlace;
@@ -141,6 +154,8 @@ const char* const kPath = "/s";
 // a few bytes can request a great deal.
 constexpr std::size_t kMostBlocks = 3000;
 constexpr std::uint32_t kMostCharacters = 300000;
+// Enough long ids to fill every anchor page that a segment may have.
+constexpr std::size_t kMostIds = 4000;
 
 std::uint32_t Get16(const Bytes& from, std::size_t at) {
   return std::uint32_t{from[at]} | (std::uint32_t{from[at + 1]} << 8U);
@@ -187,10 +202,16 @@ struct Anchor {
 
   bool operator==(const Anchor&) const = default;
 };
+// A table that has a columns page: its first block, and its columns.
+struct Table {
+  std::uint32_t first = 0;
+  std::vector<SegmentColumn> columns;
+};
 struct Chapter {
   std::vector<Block> blocks;
   std::vector<Anchor> anchors;
   std::map<std::uint16_t, bool> pictures;  // Each picture shown, and whether the target set its size.
+  std::vector<Table> tables;               // Those that the directory has room for.
   std::size_t languages = 0;
   std::uint32_t characters = 0;
   std::uint32_t leftOut = 0;
@@ -414,6 +435,74 @@ BlockStyle StyleFrom(std::uint32_t mask, std::uint32_t seed) {
   return style;
 }
 
+// Whether the style records both a cell and where its table begins: only
+// such blocks make a table whose columns the writer measures.
+bool IsInTable(const BlockStyle& style) {
+  return (style.has & bn::epub::kBlockTable) != 0 && (style.has & bn::epub::kBlockTableStart) != 0;
+}
+
+// Puts a block of a table in the cell that `cell` describes. Values derived
+// from the style's seed almost never make two columns of one table.
+void PutInCell(BlockStyle& style, std::uint8_t cell) {
+  style.column = cell & 31U;
+  style.columnSpan = (cell & 32U) != 0 ? 2 : 1;
+  style.tableDepth = (cell & 64U) != 0 ? 2 : 1;
+  style.tableStart = (cell & 128U) != 0 ? std::uint16_t{0} : std::max<std::uint16_t>(style.tableStart, 1);
+}
+
+// The tables of a chapter that have a columns page, by the rules in
+// epub/segment.h, measured over the whole chapter at once: the writer
+// measures each piece of text as the target passes it.
+std::vector<Table> TablesOf(const std::vector<Block>& blocks) {
+  std::vector<Table> tables;
+  Table open;
+  bool isOpen = false;
+  const auto close = [&tables, &open, &isOpen] {
+    if (isOpen && open.columns.size() >= 2) {
+      tables.push_back(open);
+    }
+    isOpen = false;
+  };
+  for (std::size_t i = 0; i < blocks.size(); ++i) {
+    const Block& block = blocks[i];
+    const bool begins = IsInTable(block.style) && block.style.tableStart == 0;
+    if (begins || !IsInTable(block.style)) {
+      close();
+    }
+    if (begins) {
+      isOpen = true;
+      open = {.first = static_cast<std::uint32_t>(i), .columns = {}};
+    }
+    if (!isOpen || block.style.tableDepth != 1 || block.style.columnSpan > 1) {
+      continue;
+    }
+    // The block's characters, a picture as one that is not a space, and the
+    // longest run of them with no space.
+    std::string characters;
+    for (const Item& item : block.items) {
+      if (item.kind == ItemKind::kPicture) {
+        characters += 'x';
+      } else if (item.kind == ItemKind::kText) {
+        std::ranges::copy_if(item.text, std::back_inserter(characters),
+                             [](char byte) { return (static_cast<std::uint8_t>(byte) & 0xC0U) != 0x80U; });
+      }
+    }
+    std::size_t longest = 0;
+    for (std::size_t from = 0; from <= characters.size();) {
+      const std::size_t space = std::min(characters.find_first_of(" \t\r\n", from), characters.size());
+      longest = std::max(longest, space - from);
+      from = space + 1;
+    }
+    const std::size_t place = std::min<std::size_t>(block.style.column, bn::epub::kSegmentTableColumns - 1);
+    open.columns.resize(std::max(open.columns.size(), place + 1));
+    SegmentColumn& column = open.columns[place];
+    column.word = std::max(column.word, static_cast<std::uint16_t>(longest));
+    column.line = std::max(column.line, static_cast<std::uint16_t>(characters.size()));
+  }
+  close();
+  return tables;
+}
+
 std::string TextOf(std::span<const std::uint8_t> bytes) { return {bytes.begin(), bytes.end()}; }
 
 // Text of `bytes` bytes, in characters of one to four bytes.
@@ -543,12 +632,28 @@ class Giver {
   }
 
   void Anchor(const std::string& name) {
+    if (ids_ == kMostIds) {
+      return;
+    }
+    ++ids_;
     Held(writer_.Anchor(name), 2);
     if (name.empty()) {
       return;
     }
-    // (No input is long enough to fill every anchor page there may be, or
-    // to have a block past the last that is indexed.)
+    // An id takes its name's bytes and seven more in an anchor page. It
+    // begins a page where the last one has no room for it, and the writer
+    // leaves it out where that would be a page too many. (No chapter that the
+    // target writes has a block past the last that is indexed.)
+    const std::size_t bytes = name.size() + 7;
+    if (anchorFill_ + bytes > 4096) {
+      if (anchorPages_ == bn::epub::kSegmentAnchorPages) {
+        ++chapter_.leftOut;
+        return;
+      }
+      ++anchorPages_;
+      anchorFill_ = 0;
+    }
+    anchorFill_ += bytes;
     chapter_.anchors.push_back(
         {.name = name,
          .block = static_cast<std::uint32_t>(inBlock_ ? chapter_.blocks.size() - 1 : chapter_.blocks.size()),
@@ -591,6 +696,9 @@ class Giver {
   bool last_ = false;
   std::uint32_t source_ = 0;
   std::size_t pages_ = 0;
+  std::size_t anchorPages_ = 1;  // With the page that the writer is filling.
+  std::size_t anchorFill_ = 0;
+  std::size_t ids_ = 0;
 };
 
 // Writes the chapter the input describes. Returns its record.
@@ -623,9 +731,12 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
       case 0:
       case 1: {
         const std::uint8_t kind = static_cast<std::uint8_t>(1U + (what[0] >> 4U) % 6U);
-        const std::uint32_t mask = input.Number16();
-        giver.BeginBlock(kind, kind == 2 ? static_cast<std::uint8_t>(1U + seed % 6U) : std::uint8_t{0},
-                         StyleFrom(mask, seed), input.Byte());
+        BlockStyle style = StyleFrom(input.Number16(), seed);
+        const std::uint8_t step = input.Byte();
+        if (IsInTable(style)) {
+          PutInCell(style, input.Byte());
+        }
+        giver.BeginBlock(kind, kind == 2 ? static_cast<std::uint8_t>(1U + seed % 6U) : std::uint8_t{0}, style, step);
         break;
       }
       case 2:
@@ -669,7 +780,7 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
       case 11: {
         // A run of small blocks, each with a word and some with an id.
         const std::uint32_t count = input.Number16() % 700U;
-        for (std::uint32_t i = 0; i < count; ++i) {
+        for (std::uint32_t i = 0; i < count && chapter.blocks.size() < kMostBlocks; ++i) {
           giver.BeginBlock(1, 0, BlockStyle{}, i % 3U);
           giver.Text(std::to_string(i));
           if (i % 50U == 7U) {
@@ -678,11 +789,27 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
         }
         break;
       }
+      case 12: {
+        // A run of ids, with names of the same length but for the shortest.
+        const std::uint32_t count = input.Byte();
+        const std::size_t length = input.Byte();
+        for (std::uint32_t i = 0; i < count; ++i) {
+          std::string name = std::to_string(i);
+          name.resize(std::max(name.size(), length), 'n');
+          giver.Anchor(name);
+        }
+        break;
+      }
       default:
         break;
     }
   }
   giver.EndBlock();
+  chapter.tables = TablesOf(chapter.blocks);
+  if (chapter.tables.size() > bn::epub::kSegmentTables) {
+    chapter.leftOut += static_cast<std::uint32_t>(chapter.tables.size() - bn::epub::kSegmentTables);
+    chapter.tables.resize(bn::epub::kSegmentTables);
+  }
   giver.Steps(writer.BeginEndBlocks(), false);
   BN_FUZZ_CHECK(writer.Pictures() == chapter.pictures.size(), "not as many pictures as were shown");
   std::size_t place = 0;
@@ -927,6 +1054,33 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
                       picture.height == (sized ? static_cast<std::uint16_t>(number + 2U) : 0U),
                   "a picture's size is not the one given");
     ++place;
+  }
+
+  // The tables' columns.
+  BN_FUZZ_CHECK(reader.Tables() == chapter.tables.size(), "the directory was taken and has other tables");
+  for (std::size_t i = 0; i < chapter.tables.size(); ++i) {
+    const Table& given = chapter.tables[i];
+    std::uint32_t first = 0;
+    std::array<SegmentColumn, bn::epub::kSegmentTableColumns> columns{};
+    std::size_t count = 0;
+    const std::size_t mark = card.storage.reads.size();
+    if (reader.ReadColumnsAt(i, first, columns, count) != SegmentStatus::kOk) {
+      return false;
+    }
+    card.HoldReads(mark);
+    BN_FUZZ_CHECK(first == given.first && std::ranges::equal(std::span(columns).first(count), given.columns),
+                  "a table's columns, by its place in the directory, are not those of the blocks given");
+    if (card.Steps(reader.BeginReadColumns(given.first), 2) != SegmentStatus::kOk) {
+      return false;
+    }
+    BN_FUZZ_CHECK(std::ranges::equal(reader.Columns(), given.columns),
+                  "a table's columns, by its first block, are not those of the blocks given");
+    if (i + 1 == chapter.tables.size() || chapter.tables[i + 1].first != given.first + 1) {
+      if (card.Steps(reader.BeginReadColumns(given.first + 1), 2) != SegmentStatus::kOk) {
+        return false;
+      }
+      BN_FUZZ_CHECK(reader.Columns().empty(), "a block that begins no table with columns has some");
+    }
   }
   card.file.Close();
   return true;

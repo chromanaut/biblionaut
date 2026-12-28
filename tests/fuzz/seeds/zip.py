@@ -33,6 +33,14 @@ def make() -> None:
 
     seed("no-entries", 1, Zip().finish())
 
+    # More than the target reads of one file's entries, a byte at a time until
+    # it has made as many calls of that size as it makes.
+    long = Zip()
+    long.add("short", text[:60])
+    long.add("long", bytes(600000), deflated=True)
+    long.add("after", text[:60], deflated=True)
+    seed("more-than-is-read", 0, long.finish())
+
     many = Zip()
     for number in range(40):
         many.add(f"folder/{number:02d}-{'x' * (number % 7)}.txt", text[number : number + 30], deflated=number % 3 == 0)

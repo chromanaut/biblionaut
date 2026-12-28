@@ -51,6 +51,11 @@ constexpr std::int64_t kMoveOnStep = 2048;
 constexpr std::int64_t kMovePlace = 8388608;  // What three bytes hold.
 
 constexpr bool Within(std::int64_t value, std::int64_t limit) noexcept { return value >= -limit && value < limit; }
+// Whether a place is one that the writer can have recorded.
+constexpr bool IsRecordable(Filler::Place place) noexcept {
+  constexpr std::int32_t kMost = Filler::kFurthestPlace;
+  return place.x >= -kMost && place.x <= kMost && place.y >= -kMost && place.y <= kMost;
+}
 // A number of `bits` bits, as the signed number that it represents.
 constexpr std::int32_t Signed(std::uint32_t value, unsigned bits) noexcept {
   const std::uint32_t top = std::uint32_t{1} << (bits - 1);
@@ -567,6 +572,10 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
         const Point there = reading.Place();
         replayEnd_ = {.x = there.x, .y = there.y};
       }
+      if (!IsRecordable(replayEnd_)) {
+        Fail(SpoolStatus::kBadRecord);
+        return false;
+      }
       replayHasEnd_ = true;
       continue;
     }
@@ -597,6 +606,10 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
         }
         to = {.x = static_cast<std::int32_t>(std::int64_t{from.x} + dx),
               .y = static_cast<std::int32_t>(std::int64_t{from.y} + dy)};
+      }
+      if (!IsRecordable(to)) {
+        Fail(SpoolStatus::kBadRecord);
+        return false;
       }
       filler.AddPlaced(from, to);
       replayEnd_ = to;

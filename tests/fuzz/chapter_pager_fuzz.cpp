@@ -69,6 +69,19 @@
 // that the pager returns has lines that follow one another down the page.
 // The lines of a table row laid out side by side count as one line, each in
 // a cell and none above the row's first line.
+// Where every block that a page can reach is where the chapter's index has it,
+// and the blocks of each table row agree about where the row begins:
+//
+//   - the page's lines are in the chapter's order, each after the end of the
+//     one before, with no block left out between them;
+//   - a page filled down, or about a place, holds that place, and `next` is
+//     past the page's last line: further into that line's block, or in the
+//     block after it. The chapter's end is `next` only after its last block;
+//   - a page filled up lies above the requested place, and its last line is in
+//     that place's block or in the one before. `next` is the place, or, where
+//     the page holds the whole of the place's row, the block after the row;
+//   - the page down from a page's `next` begins there, for the first pages
+//     from a place that the seed selects.
 //
 // For both: no step makes more than one call to the segment reader or the
 // setter, requests more than a page of data from the file, or accepts more
@@ -163,6 +176,9 @@ constexpr std::uint64_t kByteIs = 3;
 constexpr std::uint64_t kReadIs = 50;
 constexpr std::uint64_t kMostWorkOfAKind = 8000;
 constexpr std::uint64_t kMostWork = 60000;
+// How many blocks of a chapter that is the input's bytes the target reads
+// to find out how many are sound.
+constexpr std::uint32_t kMostSoundBlocks = 1000;
 
 std::uint32_t Get16(const Bytes& from, std::size_t at) { return from[at] | (std::uint32_t{from[at + 1]} << 8U); }
 std::uint32_t Get32(const Bytes& from, std::size_t at) { return Get16(from, at) | (Get16(from, at + 2) << 16U); }
@@ -439,6 +455,111 @@ void CheckAnyPage(const Desk& desk, const Got& got) {
   }
   BN_FUZZ_CHECK(got.page.height == bottom, "a page whose height is not where its last line ends");
   BN_FUZZ_CHECK(bottom <= desk.pageHeight || lines == 1, "lines that stand higher than the page");
+}
+
+// Whether `a` is before `b` in the chapter.
+bool Before(const ChapterPlace& a, const ChapterPlace& b) {
+  return a.block < b.block || (a.block == b.block && a.into < b.into);
+}
+
+// Whether the page's first line is the one that `place` is on, or before it.
+// The characters before a block's first line, which are white space, belong to
+// that line.
+bool BeginsByThen(const Got& got, const ChapterPlace& place) {
+  return !Before(place, got.page.first) ||
+         (place.block == got.page.first.block && got.lines[0].Is(bn::layout::kLineFirst));
+}
+
+// Checks where a page that is there lies in the chapter, of `blocks` blocks:
+// that its lines are in the chapter's order, and that it ends after the last
+// of them. `asked` is the place that it was requested from, about, or, if
+// `up`, up to. Every block that the page can reach must be sound
+// (SoundBlocks()).
+void CheckWhereItLies(const Got& got, const ChapterPlace& asked, bool up, std::uint32_t blocks) {
+  for (std::size_t i = 1; i < got.lines.size(); ++i) {
+    const ChapterLine& before = got.lines[i - 1];
+    const ChapterLine& line = got.lines[i];
+    if (line.block == before.block) {
+      BN_FUZZ_CHECK(line.begin >= before.end && line.begin > before.begin,
+                    "a line that begins before the end of the one before it in its block");
+    } else {
+      BN_FUZZ_CHECK(line.block == before.block + 1 && line.Is(bn::layout::kLineFirst),
+                    "a line that is not the first of the block after the one before it");
+    }
+  }
+  const ChapterLine& last = got.lines.back();
+  const ChapterPlace& next = got.page.next;
+  if (up && asked.block < blocks) {
+    BN_FUZZ_CHECK(Before(got.page.first, asked), "a page up to a place that begins at or after it");
+  }
+  if (got.page.filledDown) {
+    BN_FUZZ_CHECK(
+        next.block == last.block ? next.into >= last.end && next.into > last.begin : next.block == last.block + 1,
+        "a page that ends before its last line, or further on than the line after it");
+    if (!up && asked.block < blocks) {
+      BN_FUZZ_CHECK(BeginsByThen(got, asked) && Before(asked, next), "a page that does not hold the place requested");
+    }
+    return;
+  }
+  const bool afterRow = last.room != 0 && next == ChapterPlace{.block = last.block + 1, .into = 0};
+  BN_FUZZ_CHECK(next == asked || afterRow, "a page up to a place that ends somewhere else");
+  BN_FUZZ_CHECK(Before(last.Place(), next) && last.block + 1 >= std::min(next.block, blocks),
+                "a page up to a place that does not end with the line above it");
+}
+
+// How many of the chapter's first blocks are sound: the segment reader reads
+// each to its end, where the index has it, and a block that is not the first
+// of its table row follows one that names the same row of the same table.
+std::uint32_t SoundBlocks(BlockFile& file, const BundleChapter& record) {
+  alignas(4) std::array<std::uint8_t, 4096> page{};
+  SegmentReader reader(page);
+  if (reader.Open(file, record) != SegmentStatus::kOk) {
+    return 0;
+  }
+  std::vector<std::uint32_t> offsets;
+  for (std::uint32_t block = 0; block < std::min(reader.IndexedBlocks(), kMostSoundBlocks); ++block) {
+    bn::epub::SegmentPlace place;
+    if (!reader.PlaceInHand(block, place)) {
+      if (reader.FindBlock(block) != SegmentStatus::kOk) {
+        break;
+      }
+      place = reader.Place();
+    }
+    offsets.push_back(place.offset);
+  }
+  if (reader.SeekStart() != SegmentStatus::kOk) {
+    return 0;
+  }
+  ChapterPlace cell{.block = UINT32_MAX, .into = 0};  // The row and the table of the block before.
+  for (std::uint32_t number = 0; number < offsets.size(); ++number) {
+    SegmentBlock head;
+    SegmentStatus status = SegmentStatus::kMore;
+    while (status == SegmentStatus::kMore) {
+      status = reader.ReadBlock(head);
+    }
+    if (status != SegmentStatus::kOk || head.index != number || head.offset != offsets[number]) {
+      return number;
+    }
+    const BlockStyle& style = head.style;
+    const std::uint32_t both = std::uint32_t{bn::epub::kBlockTable} | bn::epub::kBlockTableStart;
+    const bool inRow = (style.has & both) == both && style.tableDepth != 0 && style.rowStart != 65535 &&
+                       style.tableStart != 65535 && style.rowStart <= style.tableStart && style.tableStart <= number;
+    const ChapterPlace names = inRow ? ChapterPlace{.block = number - style.rowStart, .into = number - style.tableStart}
+                                     : ChapterPlace{.block = UINT32_MAX, .into = 0};
+    if (inRow && names.block != number && names != cell) {
+      return number;
+    }
+    cell = names;
+    for (bool ended = false; !ended;) {
+      bn::epub::SegmentItem item;
+      status = reader.NextItem(item);
+      if (status != SegmentStatus::kOk && status != SegmentStatus::kMore) {
+        return number;
+      }
+      ended = status == SegmentStatus::kOk && item.kind == bn::epub::ItemKind::kEnd;
+    }
+  }
+  return static_cast<std::uint32_t>(offsets.size());
 }
 
 // ---- A chapter the target writes ----
@@ -954,6 +1075,12 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   }
   desk.mostSteps = (segment.size() * 100) + 100000;
   const std::uint32_t blocks = desk.reader.Blocks();
+  const std::uint32_t soundBlocks = SoundBlocks(desk.file, record);
+  // Whether every block that the page can reach is sound.
+  const auto isSound = [soundBlocks, blocks](const Got& got, const ChapterPlace& asked) {
+    return got.status == PagerStatus::kOk && got.page.found && got.lines.back().block < soundBlocks &&
+           (asked.block < soundBlocks || (asked.block >= blocks && soundBlocks == blocks));
+  };
   const auto sound = [&desk](PagerStatus status) {
     BN_FUZZ_CHECK(status == PagerStatus::kOk || status == PagerStatus::kNoSuchBlock ||
                       (status == PagerStatus::kReadFailed && desk.pager.ReaderStatus() != SegmentStatus::kOk &&
@@ -984,7 +1111,33 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
       }
       sound(got.status);
       CheckAnyPage(desk, got);
+      if (isSound(got, place)) {
+        CheckWhereItLies(got, place, way == 1, blocks);
+      }
     }
+  }
+  // Pages down, each from where the one before ends.
+  desk.Allow(kMostWorkOfAKind);
+  ChapterPlace from{.block = next(4) == 0 ? next(blocks + 1) : next(8), .into = 0};
+  for (int pages = 0; pages < 12 && !desk.Spent(); ++pages) {
+    const Got got = desk.Down(from);
+    if (desk.gaveUp) {
+      return;
+    }
+    sound(got.status);
+    CheckAnyPage(desk, got);
+    if (got.status != PagerStatus::kOk || !got.page.found) {
+      BN_FUZZ_CHECK(got.status != PagerStatus::kOk || from.block >= blocks, "no page begins at a block that is there");
+      break;
+    }
+    if (isSound(got, from)) {
+      CheckWhereItLies(got, from, false, blocks);
+      // The place of a row is its first block, whatever its first line's.
+      BN_FUZZ_CHECK(pages == 0 || got.page.first == from ||
+                        (got.page.first.block == from.block && got.lines[0].Is(bn::layout::kLineFirst)),
+                    "a page does not begin where the one before it ended");
+    }
+    from = got.page.next;
   }
   const Got last = desk.Up(desk.pager.End());
   if (desk.gaveUp) {
@@ -992,6 +1145,9 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   }
   sound(last.status);
   CheckAnyPage(desk, last);
+  if (isSound(last, desk.pager.End())) {
+    CheckWhereItLies(last, desk.pager.End(), true, blocks);
+  }
 }
 
 }  // namespace

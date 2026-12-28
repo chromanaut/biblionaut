@@ -252,7 +252,7 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
 The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
-One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/parts/ssd1677.h`, with the X4's values in `hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
+One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/parts/ssd1677.h`, with the X4's values in `hw/x4`) or the X3's UC8253 (`hw/parts/uc82xx.h`, with the X3's values in `hw/x3`, `docs/panel-and-buttons.md`).
 Drawing code sends the panel images one strip at a time (`core/display.h`).
 `hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.

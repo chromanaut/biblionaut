@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/display.h"
 #include "hw/plane_controller.h"
 
 // The panels of the two Xteink devices, each with its own driver. One

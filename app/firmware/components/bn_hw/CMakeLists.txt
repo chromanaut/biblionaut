@@ -132,7 +132,7 @@ endif()
 # Drivers of parts that more than one board has (hw/parts), each built only
 # for the boards whose firmware reads the part: the BQ27220 battery gauge,
 # the GT911 touch controller, the TCA9555 expander, the SSD1677 panel
-# controller, the reader of a touch controller that reports one point, the
+# controller, the UC82xx panel controllers, the reader of a touch controller that reports one point, the
 # DS1307 and similar clocks, the PCF8563 clock, and the TPS65185, which makes
 # a panel's voltages, with the I2C bus driven by hand that switches them off
 # in a crash. Every board includes what the clocks share
@@ -149,6 +149,9 @@ if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
 endif()
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/ssd1677.cpp")
+endif()
+if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "eegoreada4")
+  list(APPEND bn_hw_sources "${bn_root}/hw/parts/uc82xx.cpp")
 endif()
 if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/point_touch.cpp")

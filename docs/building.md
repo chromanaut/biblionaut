@@ -396,7 +396,7 @@ It looks twice, 2 ms apart, and each chip must return a value that makes sense, 
 If two or more chips do so both times, the device is an X3.
 Otherwise it is an X4, where those pins carry the line that signals USB is attached and the battery's voltage.
 The first line the firmware prints names what it found, `(x4)` or `(x3)` after its version.
-The firmware then drives that device's panel (`hw/xteink/display.cpp`), with the X4's driver in `hw/parts/ssd1677.h` and its panel's values in `hw/x4`, or the X3's driver in `hw/x3`.
+The firmware then drives that device's panel (`hw/xteink/display.cpp`), with the X4's driver in `hw/parts/ssd1677.h` and its panel's values in `hw/x4`, or the X3's driver in `hw/parts/uc82xx.h` and its panel's values in `hw/x3`.
 
 Each driver checks again when its panel starts.
 On the other device, its `Start()` fails without sending the controller anything, and holds the panel's select line high so that the panel ignores what the firmware sends to the card.

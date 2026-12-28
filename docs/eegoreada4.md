@@ -163,7 +163,8 @@ It kept running when its cable was pulled out, and a computer found it again onc
 
 ## The panel
 
-The panel is 768 by 552, and its controller is a UC8279C, a relative of the X3's UC8253 (`hw/eegoreada4/display.cpp`).
+The panel is 768 by 552, and its controller is a UC8279C, a relative of the X3's UC8253.
+One driver drives both (`hw/parts/uc82xx.h`), and `hw/eegoreada4/display.cpp` supplies what this panel needs.
 It goes under `hw::PlanePanel`, as the X4's and the X3's panels do ([The panel and the buttons](panel-and-buttons.md)).
 The controller has an SPI bus of its own, which the driver runs at 20 MHz.
 

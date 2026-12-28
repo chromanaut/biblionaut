@@ -104,7 +104,7 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
   // Scale the larger of the two to 28 bits: large enough to lose nothing in the
   // shifts below, and small enough that the stretching cannot overflow.
   const auto larger = static_cast<std::uint32_t>(std::max(wideX < 0 ? -wideX : wideX, wideY < 0 ? -wideY : wideY));
-  const int shift = static_cast<int>(std::bit_width(larger)) - 28;
+  const int shift = std::bit_width(larger) - 28;
   if (shift > 0) {
     wideX = ShiftDown(wideX, shift);
     wideY = ShiftDown(wideY, shift);

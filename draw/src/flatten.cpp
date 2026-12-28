@@ -62,7 +62,7 @@ Fitted Fit(std::int64_t x, std::int64_t y) noexcept {
   }
   // Fit the larger magnitude to 29 bits, leaving room to square both
   // components and add the results.
-  const int shift = static_cast<int>(std::bit_width(larger)) - 29;
+  const int shift = std::bit_width(larger) - 29;
   if (shift > 0) {
     return {.x = ShiftDown(x, shift), .y = ShiftDown(y, shift), .shift = shift};
   }
@@ -86,7 +86,7 @@ std::int64_t InRadii(std::int64_t fine, std::int64_t radius) noexcept {
   // ratio and leaves room to multiply by kUnitOne.
   auto over = static_cast<std::uint64_t>(Size(fine));
   std::uint64_t under = static_cast<std::uint64_t>(radius) * kFinerOne;
-  const int width = static_cast<int>(std::bit_width(over | under));
+  const int width = std::bit_width(over | under);
   if (width > 31) {
     const auto shift = static_cast<unsigned>(width - 31);
     over >>= shift;

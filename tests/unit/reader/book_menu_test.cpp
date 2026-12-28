@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1066,6 +1067,45 @@ TEST(BookMenu, OpensTheContentsWithTheMarkOnTheEntryOfThePageAndClosesWhenOneIsC
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"entry 0", "entry 3"}));
+}
+
+TEST(BookMenu, NamesTheKindOfCreditsAtTheTopOfEachPageOfAbout) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.Open();
+  const std::vector<std::string> labels = fixture.Labels();
+  const auto about = std::ranges::find(labels, "About");
+  ASSERT_NE(about, labels.end());
+  EXPECT_EQ(fixture.Select(static_cast<std::size_t>(about - labels.begin())), Took::kChanged);
+  const bn::ui::Menu& menu = fixture.menu.TheMenu();
+  std::set<std::string> repeated;
+  std::string group;  // The heading of the last group that has begun.
+  page.Draw(fixture.menu);
+  const std::size_t pages = menu.ShownPage().pages;
+  ASSERT_GT(pages, 2U);
+  for (std::size_t number = 0; number < pages; ++number) {
+    const bn::ui::Menu::Page shown = menu.ShownPage();
+    ASSERT_EQ(shown.number, number);
+    const bool begins = menu.Source().MenuItemAt(BookMenu::kAbout, shown.first).heading;
+    ASSERT_EQ(shown.heading.has_value(), !begins && !group.empty()) << number;
+    if (shown.heading) {
+      EXPECT_EQ(menu.Source().MenuHeadingAt(BookMenu::kAbout, *shown.heading).text, group);
+      repeated.insert(group);
+    }
+    for (std::size_t index = shown.first; index < shown.first + shown.count; ++index) {
+      if (menu.Source().MenuItemAt(BookMenu::kAbout, index).heading) {
+        group = menu.Source().MenuHeadingAt(BookMenu::kAbout, index).text;
+      }
+    }
+    EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+    page.Draw(fixture.menu);
+  }
+  EXPECT_TRUE(repeated.contains("Included in Biblionaut"));
+  // The rows' names are bold, as a plain heading is, so the headings are white on
+  // black. Statistics has plain names and plain headings.
+  EXPECT_TRUE(menu.Source().MenuTextAt(BookMenu::kAbout, 0).labelBold);
+  EXPECT_TRUE(menu.Source().MenuInvertsHeadings(BookMenu::kAbout));
+  EXPECT_FALSE(menu.Source().MenuInvertsHeadings(BookMenu::kStatistics));
 }
 
 TEST(BookMenu, ClosesFromItsTopListAtBackAndFromAnyListAtMenu) {

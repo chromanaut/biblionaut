@@ -56,6 +56,7 @@ class FakeSource final : public bn::ui::MenuSource {
   }
   bool MenuSingleLine(std::uint16_t) const override { return singleLine; }
   bool MenuAllSecond(std::uint16_t) const override { return allSecond; }
+  bool MenuRepeatsHeadings(std::uint16_t) const override { return repeatsHeadings; }
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
     ++itemsRead;
     return lists[list][index].item;
@@ -73,6 +74,7 @@ class FakeSource final : public bn::ui::MenuSource {
 
   bool singleLine = false;
   bool allSecond = false;
+  bool repeatsHeadings = false;
   mutable std::size_t itemsRead = 0;
   std::vector<Entry> lists[6];
   std::vector<std::string> chosen;
@@ -179,6 +181,65 @@ TEST(Menu, KeepsAHeadingOnThePageOfTheRowUnderIt) {
   // One more pixel, and the row and its heading fit.
   menu.MarkAt(0);
   EXPECT_EQ(menu.PageIn({.whole = 63, .footed = 44, .row = 10, .heading = 7, .most = 9}).count, 3U);
+}
+
+// The pages that `menu` divides its list into in `room`, each as its first item,
+// how many items it has and, after a colon, the item whose heading it repeats.
+// Also checks that each page names the ones before and after it.
+std::vector<std::string> PagesOf(Menu& menu, const MenuRoom& room) {
+  std::vector<std::string> pages;
+  menu.MarkAt(0);
+  Menu::Page page = menu.PageIn(room);
+  const std::size_t count = page.pages;
+  for (std::size_t number = 0; number < count; ++number) {
+    EXPECT_EQ(page.number, number);
+    EXPECT_EQ(page.pages, count);
+    pages.push_back(std::to_string(page.first) + "+" + std::to_string(page.count) +
+                    (page.heading ? ":" + std::to_string(*page.heading) : ""));
+    const std::size_t first = page.first;
+    menu.MarkAt(page.after);
+    page = menu.PageIn(room);
+    EXPECT_EQ(page.before, first);
+  }
+  EXPECT_EQ(page.number, 0U);
+  return pages;
+}
+
+TEST(Menu, RepeatsAGroupsHeadingOnThePagesThatContinueTheGroup) {
+  FakeSource source;
+  auto& items = source.lists[FakeSource::kSize];
+  items.resize(8);
+  items[1].item.heading = true;
+  items[5].item.heading = true;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  using Pages = std::vector<std::string>;
+  // Rows of 10 and headings of 7. The first page has a row of no group.
+  const MenuRoom room{.whole = 50, .footed = 34, .row = 10, .heading = 7, .most = 9};
+  EXPECT_EQ(PagesOf(menu, room), (Pages{"0+2", "2+3", "5+2", "7+1"}));
+  // A repeated heading takes the room of a row where the page would be full.
+  source.repeatsHeadings = true;
+  EXPECT_EQ(PagesOf(menu, room), (Pages{"0+2", "2+2:1", "4+2:1", "6+2:5"}));
+  // A page that begins with a group has the group's own heading only.
+  EXPECT_EQ(PagesOf(menu, {.whole = 50, .footed = 40, .row = 10, .heading = 7, .most = 9}),
+            (Pages{"0+3", "3+2:1", "5+3"}));
+  // So does a list that fits on one page.
+  EXPECT_EQ(PagesOf(menu, {.whole = 94, .footed = 40, .row = 10, .heading = 7, .most = 9}), (Pages{"0+8"}));
+}
+
+TEST(Menu, LeavesARepeatedHeadingOutWhereARowWouldNotFitUnderIt) {
+  FakeSource source;
+  auto& items = source.lists[FakeSource::kSize];
+  items.resize(3);
+  items[0].item.heading = true;
+  source.repeatsHeadings = true;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  using Pages = std::vector<std::string>;
+  EXPECT_EQ(PagesOf(menu, {.whole = 20, .footed = 17, .row = 10, .heading = 7, .most = 9}),
+            (Pages{"0+1", "1+1:0", "2+1:0"}));
+  EXPECT_EQ(PagesOf(menu, {.whole = 20, .footed = 16, .row = 10, .heading = 7, .most = 9}),
+            (Pages{"0+1", "1+1", "2+1"}));
 }
 
 TEST(Menu, MakesRoomForAThirdLineAndABarInTheRowsThatHaveThem) {

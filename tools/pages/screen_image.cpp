@@ -549,8 +549,11 @@ constexpr std::array<std::string_view, 3> kTabs = {"Library", "Stats", "Settings
 // detail that nothing acts on. Every row but the last few has two lines.
 class GroupedRows final : public ui::MenuSource {
  public:
-  // The first heading is over the row `first`.
-  GroupedRows(std::size_t first, std::size_t count) : first_(first), count_(count) {}
+  // The first heading is over the row `first`. With `asAbout`, the headings are
+  // as About has them: white on black, and repeated on a page in the middle of a
+  // group.
+  GroupedRows(std::size_t first, std::size_t count, bool asAbout = false)
+      : first_(first), count_(count), asAbout_(asAbout) {}
 
   std::string MenuTitle(std::uint16_t /*list*/) const override { return "Go on with the book that was last open"; }
   std::string MenuDetail(std::uint16_t /*list*/) const override { return "12 books"; }
@@ -567,12 +570,26 @@ class GroupedRows final : public ui::MenuSource {
     }
     return {.text = "A heading that is too long to fit before its detail", .detail = "3 rows"};
   }
+  bool MenuRepeatsHeadings(std::uint16_t /*list*/) const override { return asAbout_; }
+  bool MenuInvertsHeadings(std::uint16_t /*list*/) const override { return asAbout_; }
   ui::MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return ui::MenuAfter::kStay; }
 
  private:
   std::size_t first_;
   std::size_t count_;
+  bool asAbout_;
 };
+
+// The second page of a list in groups, which begins in the middle of a group
+// and repeats its heading, white on black, over the marked first row.
+void DrawListGroup(const Drawing& drawing) {
+  GroupedRows list(1, 2 * ui::PartSpots::kMostRows, true);
+  ui::Menu menu(list);
+  menu.Open(0);
+  const MenuDrawer::Frame frame = MarkedFrame(drawing);
+  const ui::MenuRoom room = drawing.drawer.ListRoom(drawing.desk.Glyphs(), drawing.source.margin, frame, true);
+  DrawPageWith(drawing, list, menu.PageIn(room).after, frame);
+}
 
 // The first page of a list under tabs, the first of them shown, with a title
 // bar that has a detail, one row before the first heading, and a foot.
@@ -697,7 +714,7 @@ struct Screen {
   bool needsClock = false;
 };
 
-constexpr std::array<Screen, 20> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 21> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
@@ -710,6 +727,7 @@ constexpr std::array<Screen, 20> kScreens = {Screen{.name = "menu", .draw = Draw
                                              Screen{.name = "list-middle", .draw = DrawListMiddle},
                                              Screen{.name = "list-full", .draw = DrawListFull},
                                              Screen{.name = "list-last", .draw = DrawListLast},
+                                             Screen{.name = "list-group", .draw = DrawListGroup},
                                              Screen{.name = "tabs-list", .draw = DrawTabsList},
                                              Screen{.name = "tabs-only", .draw = DrawTabsOnly},
                                              Screen{.name = "controls", .draw = DrawControls},

@@ -57,8 +57,9 @@ PageRow RowOf(const MenuItem& item) noexcept {
           .bar = item.bar};
 }
 
-// The room that a list's rows have on a page.
-MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
+// The room that a list's rows have on a page. Its headings are white on black
+// if `inverted` is set.
+MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, bool inverted) noexcept {
   const std::int32_t top = RowsTop(look, frame);
   const std::int32_t bottom = RowsBottom(look, frame);
   const std::int32_t row = RowPlaces(look, {}, 0).Height();
@@ -67,7 +68,7 @@ MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
           .row = row,
           .second = RowPlaces(look, {.label = {}, .lines = 2}, 0).Height() - row,
           .bar = RowPlaces(look, {.label = {}, .bar = true}, 0).Height() - row,
-          .heading = TitlePlaces::OfHeading(look, 0).Height(),
+          .heading = TitlePlaces::OfHeading(look, 0, inverted).Height(),
           .most = PartSpots::kMostRows};
 }
 
@@ -105,7 +106,8 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
       PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}}, frame.touch && frame.back, spots.parts);
 
   // The page of the list, in the room between the title bar and the hints.
-  spots.room = RoomOn(look, frame);
+  const bool inverted = source.MenuInvertsHeadings(list);
+  spots.room = RoomOn(look, frame, inverted);
   const Menu::Page page = menu.PageIn(spots.room);
   spots.first = page.first;
   spots.before = page.before;
@@ -125,14 +127,21 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     parts.PlaceFoot({.number = page.number, .pages = page.pages, .touch = frame.touch}, RowsBottom(look, frame),
                     spots.parts);
   }
+  // Places the heading of the item `index` over the page's next row.
+  const auto placeHeading = [&](std::size_t index) {
+    const MenuHeading heading = source.MenuHeadingAt(list, index);
+    const PartSpots::Part part = frame.touch && heading.acts ? PartSpots::Part::kDetail : PartSpots::Part::kNothing;
+    top = parts.PlaceHeading(
+        {.text = heading.text, .detail = {.text = heading.detail, .part = part, .which = spots.parts.count}}, inverted,
+        top, spots.parts);
+  };
+  if (page.heading) {
+    placeHeading(*page.heading);
+  }
   for (std::size_t index = page.first; index < page.first + page.count; ++index) {
     const MenuItem item = source.MenuItemAt(list, index);
     if (item.heading) {
-      const MenuHeading heading = source.MenuHeadingAt(list, index);
-      const PartSpots::Part part = frame.touch && heading.acts ? PartSpots::Part::kDetail : PartSpots::Part::kNothing;
-      top = parts.PlaceHeading(
-          {.text = heading.text, .detail = {.text = heading.detail, .part = part, .which = spots.parts.count}}, top,
-          spots.parts);
+      placeHeading(index);
     }
     const MenuText text = source.MenuTextAt(list, index);
     PageRow row = RowOf(item);
@@ -150,8 +159,9 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   return spots;
 }
 
-MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept {
-  return RoomOn(PageLook(panel, text_, margin), frame);
+MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame,
+                              bool invertedHeadings) noexcept {
+  return RoomOn(PageLook(panel, text_, margin), frame, invertedHeadings);
 }
 
 RowPictureSize MenuDrawer::PictureRoom(const MenuItem& item, GlyphPanel& panel, std::uint16_t margin) noexcept {

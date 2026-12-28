@@ -1,0 +1,65 @@
+screen list-group --device t5 --margin 8 --size 30
+image screen-list-group-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 224, checksum 62e828f6
+text 24 41 418 sans bold 30 |Go on with the book t…
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+area 0 67 540 130 inverted
+text 22 102 374 sans bold 26 |A heading that is too…
+text 438 102 517 sans regular 26 |3 rows
+area 0 130 540 132 ink 3
+area 0 130 540 133 ink 3
+area 0 130 3 197 ink 3
+area 537 130 540 197 ink 3
+text 25 174 96 sans regular 26 |Row 8
+text 450 174 517 sans regular 26 |Value
+area 0 194 540 197 ink 3
+area 0 195 540 197 ink 1
+text 25 239 96 sans regular 26 |Row 9
+text 450 239 517 sans regular 26 |Value
+area 0 260 540 262 ink 1
+text 25 304 111 sans regular 26 |Row 10
+text 450 304 517 sans regular 26 |Value
+area 0 325 540 327 ink 1
+text 25 369 107 sans regular 26 |Row 11
+text 450 369 517 sans regular 26 |Value
+area 0 390 540 392 ink 1
+text 25 434 111 sans regular 26 |Row 12
+text 450 434 517 sans regular 26 |Value
+area 0 455 540 457 ink 1
+text 25 499 111 sans regular 26 |Row 13
+text 450 499 517 sans regular 26 |Value
+area 0 520 540 522 ink 1
+text 25 564 111 sans regular 26 |Row 14
+text 450 564 517 sans regular 26 |Value
+area 0 585 540 587 ink 1
+text 25 629 111 sans regular 26 |Row 15
+text 450 629 517 sans regular 26 |Value
+area 0 650 540 652 ink 1
+text 25 694 111 sans regular 26 |Row 16
+text 450 694 517 sans regular 26 |Value
+area 0 715 540 717 ink 1
+text 25 759 111 sans regular 26 |Row 17
+text 450 759 517 sans regular 26 |Value
+area 0 780 540 782 ink 1
+text 25 824 111 sans regular 26 |Row 18
+text 450 824 517 sans regular 26 |Value
+area 0 845 540 847 ink 1
+area 0 877 540 879 ink 3
+text 24 930 142 sans regular 26 |‹ Previous
+text 237 930 304 sans regular 26 |2 of 5
+text 447 930 517 sans regular 26 |Next ›
+tap 270 0 540 67 back
+tap 0 132 540 197 item 8
+tap 0 197 540 262 item 9
+tap 0 262 540 327 item 10
+tap 0 327 540 392 item 11
+tap 0 392 540 457 item 12
+tap 0 457 540 522 item 13
+tap 0 522 540 587 item 14
+tap 0 587 540 652 item 15
+tap 0 652 540 717 item 16
+tap 0 717 540 782 item 17
+tap 0 782 540 847 item 18
+tap 0 877 270 960 previous, item 0
+tap 270 877 540 960 next, item 19

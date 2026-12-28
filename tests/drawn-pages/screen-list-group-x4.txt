@@ -1,0 +1,53 @@
+screen list-group --device x4 --margin 8 --size 30
+image screen-list-group-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 213, checksum b20c5649
+text 20 35 323 sans bold 26 |Go on with the boo…
+text 368 35 460 sans regular 22 |12 books
+area 0 54 480 57 ink 3
+area 0 57 480 111 inverted
+text 19 87 358 sans bold 22 |A heading that is too lon…
+text 392 87 460 sans regular 22 |3 rows
+area 0 111 480 113 ink 3
+area 0 111 480 114 ink 3
+area 0 111 3 169 ink 3
+area 477 111 480 169 ink 3
+text 22 149 82 sans regular 22 |Row 8
+text 403 149 460 sans regular 22 |Value
+area 0 166 480 169 ink 3
+area 0 167 480 169 ink 1
+text 22 205 82 sans regular 22 |Row 9
+text 403 205 460 sans regular 22 |Value
+area 0 223 480 225 ink 1
+text 22 261 95 sans regular 22 |Row 10
+text 403 261 460 sans regular 22 |Value
+area 0 279 480 281 ink 1
+text 22 317 91 sans regular 22 |Row 11
+text 403 317 460 sans regular 22 |Value
+area 0 335 480 337 ink 1
+text 22 373 95 sans regular 22 |Row 12
+text 403 373 460 sans regular 22 |Value
+area 0 391 480 393 ink 1
+text 22 429 95 sans regular 22 |Row 13
+text 403 429 460 sans regular 22 |Value
+area 0 447 480 449 ink 1
+text 22 485 96 sans regular 22 |Row 14
+text 403 485 460 sans regular 22 |Value
+area 0 503 480 505 ink 1
+text 22 541 95 sans regular 22 |Row 15
+text 403 541 460 sans regular 22 |Value
+area 0 559 480 561 ink 1
+text 22 597 95 sans regular 22 |Row 16
+text 403 597 460 sans regular 22 |Value
+area 0 615 480 617 ink 1
+text 22 653 95 sans regular 22 |Row 17
+text 403 653 460 sans regular 22 |Value
+area 0 671 480 673 ink 1
+area 0 711 480 713 ink 3
+text 22 743 136 sans regular 22 |Page 2 of 5
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 142 788 218 sans regular 22 |Choose
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

@@ -1,0 +1,53 @@
+screen list-group --device a4 --margin 8 --size 30
+image screen-list-group-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 183, checksum f9854fc1
+text 24 41 418 sans bold 30 |Go on with the book t…
+text 470 41 526 sans regular 26 |Back
+area 467 45 526 47 ink 3
+area 0 64 552 67 ink 3
+area 0 67 552 130 inverted
+text 22 102 406 sans bold 26 |A heading that is too l…
+text 450 102 529 sans regular 26 |3 rows
+area 0 130 552 132 ink 3
+area 0 130 552 133 ink 3
+area 0 130 3 197 ink 3
+area 549 130 552 197 ink 3
+text 25 174 96 sans regular 26 |Row 5
+text 462 174 529 sans regular 26 |Value
+area 0 194 552 197 ink 3
+area 0 195 552 197 ink 1
+text 25 239 96 sans regular 26 |Row 6
+text 462 239 529 sans regular 26 |Value
+area 0 260 552 262 ink 1
+text 25 304 96 sans regular 26 |Row 7
+text 462 304 529 sans regular 26 |Value
+area 0 325 552 327 ink 1
+text 25 369 96 sans regular 26 |Row 8
+text 462 369 529 sans regular 26 |Value
+area 0 390 552 392 ink 1
+text 25 434 96 sans regular 26 |Row 9
+text 462 434 529 sans regular 26 |Value
+area 0 455 552 457 ink 1
+text 25 499 111 sans regular 26 |Row 10
+text 462 499 529 sans regular 26 |Value
+area 0 520 552 522 ink 1
+text 25 564 107 sans regular 26 |Row 11
+text 462 564 529 sans regular 26 |Value
+area 0 585 552 587 ink 1
+text 25 629 111 sans regular 26 |Row 12
+text 462 629 529 sans regular 26 |Value
+area 0 650 552 652 ink 1
+area 0 685 552 687 ink 3
+text 24 738 142 sans regular 26 |‹ Previous
+text 243 738 310 sans regular 26 |2 of 7
+text 459 738 529 sans regular 26 |Next ›
+tap 276 0 552 67 back
+tap 0 132 552 197 item 5
+tap 0 197 552 262 item 6
+tap 0 262 552 327 item 7
+tap 0 327 552 392 item 8
+tap 0 392 552 457 item 9
+tap 0 457 552 522 item 10
+tap 0 522 552 587 item 11
+tap 0 587 552 652 item 12
+tap 0 685 276 768 previous, item 0
+tap 276 685 552 768 next, item 13

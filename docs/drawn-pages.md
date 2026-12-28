@@ -44,6 +44,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `list-middle` | Each device, size 30 | Back, a title that is cut short, a row of every kind, and a foot with Previous and Next |
 | `list-full` | Each device, size 30 | Rows of two lines down to the page's lower corners, with no foot and no mark |
 | `list-last` | Each device, size 30 | One row more than that, and so a second page: room left below its rows, the last one marked, and a foot with only Previous |
+| `list-group` | Each device, size 30 | The second page of a list in groups, which repeats the heading of the group it continues, white on black, over the marked first row |
 | `tabs-list` | Each device, size 30 | The first of three tabs shown, a title bar with a detail, headings, one of them with a detail that a finger acts on, and a foot |
 | `tabs-only` | Each device, size 30 | The last tab shown, with a name that is cut short, no title bar, and a heading over the marked first row |
 | `controls` | Each device, size 30, justified | Sliders at their least, between and at their most, an option, the mark, and a sample of text |

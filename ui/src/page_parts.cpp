@@ -79,8 +79,8 @@ TitlePlaces TitlePlaces::OfBar(const PageLook& look, std::int32_t top, std::int3
           .bottom = lineTop + look.thick};
 }
 
-TitlePlaces TitlePlaces::OfHeading(const PageLook& look, std::int32_t top) noexcept {
-  const std::int32_t textTop = top + look.aboveHeading;
+TitlePlaces TitlePlaces::OfHeading(const PageLook& look, std::int32_t top, bool inverted) noexcept {
+  const std::int32_t textTop = top + (inverted ? look.belowHeading : look.aboveHeading);
   const std::int32_t lineTop = textTop + look.text + look.belowHeading;
   return {.top = top,
           .textTop = textTop,
@@ -183,9 +183,13 @@ std::int32_t PageParts::PlaceTitleBar(const PageTitle& title, std::int32_t top, 
   return places.bottom;
 }
 
-std::int32_t PageParts::PlaceHeading(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept {
-  const TitlePlaces places = TitlePlaces::OfHeading(look_, top);
+std::int32_t PageParts::PlaceHeading(const PageTitle& title, bool inverted, std::int32_t top,
+                                     PartSpots& spots) noexcept {
+  const TitlePlaces places = TitlePlaces::OfHeading(look_, top, inverted);
   PlaceTitle(title, look_.styles.bold, places, spots);
+  if (inverted) {
+    panel_.Invert({.left = 0, .top = places.top, .width = look_.width, .height = places.lineTop - places.top});
+  }
   PlaceLineAcross(panel_, places.lineTop, look_.thin);
   return places.bottom;
 }

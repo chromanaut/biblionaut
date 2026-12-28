@@ -49,6 +49,8 @@ A page has at most 4 tabs (`PartSpots::kMostTabs`).
 
 **A title bar and a heading** are the same part in two sizes: a title in bold, a detail at its right, and a line under both across the page.
 The title bar is the title of the page, and a heading begins a group of the rows under it.
+A heading can be white on black, as a tab is, down to the line under it (`PageParts::PlaceHeading()`).
+It then has the same space above its text as below it, so it is a little less tall than a plain heading.
 The title gives way to the detail: it is cut short a line's height before it.
 
 **A detail** is a few words, such as a count, how a list is sorted, or Back.

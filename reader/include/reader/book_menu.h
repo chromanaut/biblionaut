@@ -263,6 +263,9 @@ class BookMenu final : private ui::ControlMenuSource {
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
+  // The credits fill several pages, and each says which kind it lists.
+  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout; }
+  bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What its pages of controls hold (ControlMenuSource).

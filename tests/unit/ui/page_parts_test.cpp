@@ -165,13 +165,17 @@ TEST(PageParts, MakesATitleAsHighWhereverItIsAndAHeadingLowerThanATitleBar) {
   EXPECT_EQ(bar.top, 100);
   EXPECT_EQ(bar.textTop, 100 + look.aboveTitle);
   EXPECT_EQ(bar.Height(), TitlePlaces::OfBar(look, 0).bottom);
-  const TitlePlaces heading = TitlePlaces::OfHeading(look, 100);
+  const TitlePlaces heading = TitlePlaces::OfHeading(look, 100, false);
   EXPECT_EQ(heading.top, 100);
   EXPECT_EQ(heading.textTop, 100 + look.aboveHeading);
   EXPECT_EQ(heading.detailTop, heading.textTop);
   EXPECT_EQ(heading.lineTop, heading.textTop + look.text + look.belowHeading);
   EXPECT_EQ(heading.bottom, heading.lineTop + look.thin);
-  EXPECT_EQ(heading.Height(), TitlePlaces::OfHeading(look, 0).bottom);
+  EXPECT_EQ(heading.Height(), TitlePlaces::OfHeading(look, 0, false).bottom);
+  // White on black, its text is in the middle of the band above its line.
+  const TitlePlaces band = TitlePlaces::OfHeading(look, 100, true);
+  EXPECT_EQ(band.textTop - band.top, band.lineTop - (band.textTop + look.text));
+  EXPECT_LT(band.Height(), heading.Height());
   EXPECT_LT(heading.Height(), bar.Height());
 }
 

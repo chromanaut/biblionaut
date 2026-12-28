@@ -121,7 +121,9 @@ struct TabPlaces {
 struct TitlePlaces {
   // A note's title takes `lines` lines.
   static TitlePlaces OfBar(const PageLook& look, std::int32_t top, std::int32_t lines = 1) noexcept;
-  static TitlePlaces OfHeading(const PageLook& look, std::int32_t top) noexcept;
+  // A heading that is white on black (`inverted`) has the same space above its
+  // text as below it.
+  static TitlePlaces OfHeading(const PageLook& look, std::int32_t top, bool inverted) noexcept;
 
   std::int32_t Height() const noexcept { return bottom - top; }
 
@@ -228,9 +230,9 @@ class PageParts final {
   std::int32_t PlaceTabs(const PageTabs& tabs, PartSpots& spots) noexcept;
   // Places a title bar whose top is `top`. Returns where it ends.
   std::int32_t PlaceTitleBar(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept;
-  // Places a heading, whose top is `top`, over the rows under it. Returns where
-  // it ends.
-  std::int32_t PlaceHeading(const PageTitle& title, std::int32_t top, PartSpots& spots) noexcept;
+  // Places a heading, whose top is `top`, over the rows under it, white on black
+  // if `inverted` is set. Returns where it ends.
+  std::int32_t PlaceHeading(const PageTitle& title, bool inverted, std::int32_t top, PartSpots& spots) noexcept;
   // Places a title of as many lines as it needs above `bottom`, with the line
   // under it, at the top of the page. Returns where that line ends.
   std::int32_t PlaceTitleLines(std::string_view title, std::int32_t bottom) noexcept;

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <span>
@@ -69,6 +70,8 @@ class ListSource final : public bn::ui::MenuSource {
   MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
   std::string MenuDetail(std::uint16_t /*list*/) const override { return detail; }
   MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override { return headings.at(index); }
+  bool MenuRepeatsHeadings(std::uint16_t /*list*/) const override { return repeatsHeadings; }
+  bool MenuInvertsHeadings(std::uint16_t /*list*/) const override { return invertsHeadings; }
   std::string_view MenuVerb(std::uint16_t /*list*/) const override { return "Pick"; }
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
@@ -76,6 +79,8 @@ class ListSource final : public bn::ui::MenuSource {
   std::optional<std::size_t> progress;  // The item with room for three lines and a bar.
   std::string detail;
   std::map<std::size_t, MenuHeading> headings;  // By the item that each is over.
+  bool repeatsHeadings = false;
+  bool invertsHeadings = false;
 
  private:
   std::string title_;
@@ -173,6 +178,13 @@ struct Fixture {
   // The text of the row that `spots` has at `row`.
   std::vector<Placed> TextOf(const PartSpots& spots, std::size_t row) const {
     return TextBetween(spots.rows.at(row).top, spots.rows.at(row).bottom);
+  }
+  // The inverted rectangles.
+  std::vector<Placed> Inverted() const {
+    std::vector<Placed> found;
+    std::ranges::copy_if(panel.Glyphs(), std::back_inserter(found),
+                         [](const Placed& piece) { return piece.kind == Placed::Kind::kInvert; });
+    return found;
   }
   // Whether there is ink of `level` at every pixel of the line `across` pixels
   // long from `x` and `y`.
@@ -1030,6 +1042,65 @@ TEST(MenuDrawer, SaysWhichItemAHeadingIsOverOnALaterPageToo) {
   const std::int32_t top = spots.parts.rows.at(13 - spots.first).bottom;
   EXPECT_EQ(spots.At(300, top).kind, MenuTap::Kind::kDetail);
   EXPECT_EQ(spots.At(300, top).index, 14U);
+}
+
+TEST(MenuDrawer, DrawsHeadingsWhiteOnBlackInAListThatAsksForThat) {
+  Fixture fixture;
+  ListSource source("Menu", 4);
+  source.headings = {{1, {.text = "Group", .detail = "Sort"}}};
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots plain = fixture.Draw(menu);
+  EXPECT_TRUE(fixture.Inverted().empty());
+  source.invertsHeadings = true;
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  // The heading has 9 above its text and 9 below it, 3 less than a plain one, and
+  // is black from the row before it to the black line under it.
+  constexpr std::int32_t kTop = Fixture::kRowsTop + Fixture::kRow;
+  constexpr std::int32_t kLine = kTop + 42;
+  EXPECT_EQ(spots.room.heading, plain.room.heading - 3);
+  EXPECT_EQ(spots.parts.rows[1].top, plain.parts.rows[1].top - 3);
+  EXPECT_EQ(fixture.drawer.ListRoom(fixture.panel, Fixture::kMargin, {}, true).heading, spots.room.heading);
+  EXPECT_EQ(spots.parts.rows[1].top, kLine + 1);
+  std::int32_t pixels = 0;
+  for (const Placed& piece : fixture.Inverted()) {
+    EXPECT_GE(piece.y, kTop);
+    EXPECT_LE(piece.y + piece.height, kLine);
+    pixels += piece.width * piece.height;
+  }
+  EXPECT_EQ(pixels, Fixture::kWidth * (kLine - kTop));
+  EXPECT_TRUE(fixture.InkAlong(0, kLine, Fixture::kWidth));
+  // Its texts were placed first, so they are white.
+  const auto pieces = fixture.panel.Glyphs();
+  const auto band = std::ranges::find(pieces, Placed::Kind::kInvert, &Placed::kind);
+  EXPECT_EQ(std::count_if(pieces.begin(), band,
+                          [](const Placed& piece) {
+                            return piece.kind == Placed::Kind::kGlyph && piece.y >= kTop && piece.y < kLine;
+                          }),
+            4 + 5);
+}
+
+TEST(MenuDrawer, RepeatsAGroupsHeadingOverTheFirstRowOfAPageThatContinuesIt) {
+  Fixture fixture;
+  ListSource source("Menu", 30);
+  source.headings = {{1, {.text = "Group", .detail = "Sort", .acts = true}}};
+  source.repeatsHeadings = true;
+  Menu menu(source);
+  menu.Open(0);
+  menu.MarkAt(fixture.Draw(menu, {.touch = true}).after);
+  const MenuDrawer::Spots spots = fixture.Draw(menu, {.touch = true});
+  ASSERT_GT(spots.first, 1U);
+  // The heading takes its room from the rows, and is drawn as over its own row.
+  constexpr std::int32_t kHeading = 46;
+  EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop + kHeading);
+  EXPECT_EQ(fixture.TextBetween(Fixture::kRowsTop, Fixture::kRowsTop + kHeading).size(), 4U + 5U);
+  EXPECT_LE(spots.parts.rows.at(spots.parts.count - 1).bottom, Fixture::kRowsTop + spots.room.footed);
+  // Its detail names the row under it.
+  EXPECT_EQ(spots.At(300, Fixture::kRowsTop).kind, MenuTap::Kind::kDetail);
+  EXPECT_EQ(spots.At(300, Fixture::kRowsTop).index, spots.first);
+
+  source.repeatsHeadings = false;
+  EXPECT_EQ(fixture.Draw(menu, {.touch = true}).parts.rows[0].top, Fixture::kRowsTop);
 }
 
 TEST(MenuDrawer, UnderlinesOnlyADetailThatAFingerCanActOn) {

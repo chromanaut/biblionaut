@@ -573,6 +573,21 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_SEED=\"${CMAKE_BINARY_DIR}/serif.seed\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_BOOK=\"${bn_reader_book}\"")
   add_dependencies(font_reader_tests reader-plan reader-book)
+  # The corpus comparison needs the complete default image. Keep it
+  # separate from the unit tests, which build just the faces they use.
+  # Every build compiles it, so that a change to the viewer cannot break
+  # it unnoticed. Only a run needs the image, from the `fonts` target.
+  if(BN_FONTS STREQUAL "noto" AND BN_FONTS_MONO STREQUAL "courier-prime")
+    add_executable(bn-reader-coverage reader_coverage.cpp)
+    target_include_directories(bn-reader-coverage PRIVATE support)
+    target_link_libraries(bn-reader-coverage PRIVATE bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB
+                          bn_hyph_en_us bn_core_runtime bn_options GTest::gtest_main)
+    target_compile_definitions(bn-reader-coverage PRIVATE
+      "BN_TEST_CORPUS=\"${PROJECT_SOURCE_DIR}/corpus\""
+      "BN_TEST_BUILD=\"${CMAKE_BINARY_DIR}\""
+      "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
+    add_dependencies(bn-reader-coverage reader-plan)
+  endif()
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph
     COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_CURRENT_BINARY_DIR}/paragraph.bin")

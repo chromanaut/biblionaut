@@ -463,6 +463,49 @@ While the picture decoder holds the workspace, a repeated paragraph must use the
 The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.
 This comparison does not exercise the X4 task stack, FreeType region or panel timing.
 
+### Measuring metric seed coverage across books
+
+The optional `bn-reader-coverage` test uses the default Noto and Courier Prime image.
+It opens each EPUB in `corpus/` on its own simulated card with the X4 page dimensions, 8 px margins and the 30 px serif.
+Build it with the default font and test options.
+
+```sh
+cmake --preset host-release
+cmake --build --preset host-release --target fonts bn-reader-coverage
+build/host-release/tests/bn-reader-coverage
+```
+
+For each book the viewer walks up to 100 pages, stopping at a repeated position.
+It records the opening page (`open`), the first page with a body glyph (`text`) and the first with at least 200 body glyphs (`dense`).
+These groups overlap.
+The count excludes glyphs in the header and footer.
+At pages 2, 5, 10 and 20 (`early`) and every tenth page from 30 to 100 (`later`), the test waits for the viewer to save the place and starts it again.
+It checks the stored place and both page boundaries after each restart.
+
+It disables drawing ahead, layout during refresh and background import, as the illustrated X4 trial does.
+The test keeps the installed layout and records paragraph requests up to the point where the viewer resolves each page's glyphs.
+Requests during idle layout count toward the following page.
+The test scores each page with only the initial selection, without carrying extra measurements from earlier pages.
+It checks the fixed seed against the reader's reuse decision for every eligible paragraph.
+The first miss with a free workspace would start a worker.
+The test predicts whether a page needs that first worker, without timing the worker or predicting how many times it runs.
+
+- `none` counts pages with no paragraph offers and `excluded` counts pages whose offers were all ineligible.
+- `eligible` counts pages with at least one eligible offer.
+  These split into `covered` (the seed covers all eligible requests), `blocked` (all misses occurred while the workspace was busy) and `worker` (at least one miss with the workspace free).
+- `offers` and `ineligible` count eligible and excluded paragraph requests respectively.
+- `one-short` counts pages that lack exactly one distinct glyph.
+  The missing glyph list counts each missing plan index once per page, including substitutions that a line break could use.
+
+The frequency comparison holds out one source collection at a time.
+Each distinct index requested on an opening or resumed page from the other collections gets one vote for that page.
+The test ranks indices by descending votes and breaks ties by plan index.
+It starts with glyph zero, space, x and the hyphen and adds each candidate with the letters and substitutions it requires.
+It builds the actual layout tables and skips a candidate if the selection exceeds the glyph limit, the fixed seed file size or the fixed sample's UTF-8 byte count.
+Only the held-out collection contributes results for that selection.
+The paired restart counts for each collection show how often both seeds covered every eligible request, how often only the fixed seed did and how often only the learned seed did.
+A change to where pages break moves the restarts, so compare only counts from the same layout code.
+
 ### Checking the illustrated book on the X4
 
 Build the host test book alongside the plan and seed.

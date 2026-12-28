@@ -753,6 +753,10 @@ class ChapterImporter final : private XmlHandler {
   // block; CarryWithin() records the ending as it goes.
   bool CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept;
   bool CarryAtSpace() const noexcept;
+  // How many bytes of text the current block takes before the importer looks
+  // for a place to continue it in another: none of them needs CarryBefore() or
+  // CarryAtSpace().
+  std::size_t RoomBeforeCarry() const noexcept;
   std::size_t CarryWithin(std::string_view text) noexcept;
   // Ends the current block as continued, and begins its continuation.
   void Carry() noexcept;

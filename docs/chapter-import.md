@@ -421,6 +421,9 @@ It also reads the book's package for its pictures, as a device does, and reads t
 
 **Processor time.**
 A step's processor time depends mostly on the number of elements the parser reports, and much less on the amount of text.
+The importer writes the words of a piece of text together, with the single spaces between them, instead of one at a time, and examines only how that text ends.
+It does so for text that leaves the block at least 512 characters (`kCarryNear`) short of the limit.
+From there on, it writes each word on its own and examines each character, because any of them may be where it continues the paragraph in another block.
 A least-squares fit over the steps that imported a book on an X4 yields about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
 The importer therefore limits each step to 16 tags (`kMostTagsPerStep`), counting each start tag and each end tag, and the parser resumes the rest of the piece at the next step ([XML](xml.md)).
 A step reports one tag more than the limit when it pauses at an empty-element tag such as `<br/>`.
@@ -593,12 +596,14 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   It covers each way a link is a note reference, some links that are not note references, white space at a link's edges, and a place name too long to keep.
   It also covers a link around blocks, inside another link, right after another that the importer still holds, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap.
   For paragraphs longer than a block, it covers cuts after a sentence end, at a space where no sentence ends, after a Chinese full stop and what closes after it, between two characters where there is no other place, and after a line end, in both collapsed and `pre` text.
+  It covers each way that text can end where the importer first may cut a paragraph, such as with a stop, with closing marks after a stop or a word, and with a closing mark in another element.
   It also checks that a new block begins in the style of its text, and that a cut falls neither inside a link nor after an id, except where nothing else will do.
   It checks that a continuing block in a list item has the paragraph's record, except for what only the paragraph's first block has, and that a continuing block in a table cell stays in its cell and row.
   It checks that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
   For failures, it covers a document with a mistake from some point on that the parser does not repair, and one with the mistakes that it repairs, which imports whole, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
   The fixture holds every step of every import to the most a step may read and write, and to the budget of the cascade's work, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
+  The tests check this for long paragraphs generated from a seed too, because the importer writes no two words together when the parser reports them a byte at a time.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, from a table written in parts of any size, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.

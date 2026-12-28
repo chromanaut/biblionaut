@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <span>
 #include <string>
@@ -3403,6 +3404,124 @@ TEST(ChapterImport, CutsAParagraphBeforeAPictureThatWouldTakeTheBlocksLastCharac
   EXPECT_EQ(f.blocks[0].characters, kMost - 1);
   EXPECT_TRUE(f.blocks[0].carriedOn);
   EXPECT_EQ(f.blocks[1].items, "[a]y");
+}
+
+TEST(ChapterImport, CutsAParagraphAtTheFirstSpaceNearTheLimitOnlyAfterASentence) {
+  // The paragraph's text reaches exactly the length from which the importer
+  // cuts after a sentence, and a space follows. Each case is how the text
+  // ends, how many of its bytes are text, and whether it ends a sentence.
+  struct Case {
+    std::string_view ending;
+    std::size_t bytes;
+    bool sentence;
+  };
+  constexpr std::array<Case, 14> kCases = {{
+      {"end.", 4, true},
+      {"end?", 4, true},
+      {"end\xE2\x80\xA6", 6, true},                        // An ellipsis
+      {"end.\")", 6, true},                                // Closing marks after the stop
+      {"end!\xE2\x80\x99\xE2\x80\x9D", 10, true},          // of three bytes each
+      {"\xE5\xA5\xBD\xE3\x80\x82", 6, true},               // A Chinese full stop,
+      {"\xE5\xA5\xBD\xE3\x80\x82\xE3\x80\x8D", 9, true},   // and a closing mark after it
+      {"end.<i>\xE2\x80\x9D</i>", 7, true},                // A closing mark in a text of its own
+      {"end", 3, false},                                   // A word,
+      {"end\xE2\x80\x9D", 6, false},                       // and a closing mark after it,
+      {"end<i>\xE2\x80\x9D</i>", 6, false},                // or in a text of its own
+      {"end. \xE2\x80\x9D", 8, false},                     // A closing mark that a space separates from the stop
+      {"3.5", 3, false},                                   // A stop inside a word
+      {"\xE5\xA5\xBD\xE3\x80\x82\xE5\xA5\xBD", 9, false},  // A Chinese full stop with a character after it
+  }};
+  const std::size_t near = kMost - ChapterImporter::kCarryNear;
+  for (const Case& each : kCases) {
+    const std::size_t filled = near - each.bytes;
+    std::string text = filled % 2 == 0 ? "x " : "xx ";
+    while (text.size() < filled) {
+      text += "x ";
+    }
+    ImportFixture f;
+    ASSERT_EQ(f.Import(Page("<p>" + text + std::string(each.ending) + " " + Repeated("more words ", 2000) + "</p>")),
+              ImportStatus::kOk);
+    ASSERT_EQ(f.blocks.size(), 2U) << each.ending;
+    static_cast<void>(CarriedOn(f, 0, 2));
+    if (each.sentence) {
+      EXPECT_EQ(f.blocks[0].characters, near) << each.ending;
+    } else {
+      EXPECT_GE(f.blocks[0].characters, kMost - ChapterImporter::kCarrySoon) << each.ending;
+    }
+  }
+
+  // After a Chinese full stop, the importer cuts before the next character,
+  // even where that character is the last of its word.
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + Repeated("x ", near - 6) + "\xE5\xA5\xBD\xE3\x80\x82x " +
+                          Repeated("more words ", 2000) + "</p>")),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 2U);
+  EXPECT_EQ(f.blocks[0].characters, near);
+  EXPECT_TRUE(f.blocks[1].items.starts_with("x more words"));
+}
+
+TEST(ChapterImport, ImportsLongParagraphsTheSameFromPiecesOfAnySize) {
+  // From a document that it reads a byte at a time, the importer gets each
+  // word in parts, and writes no two words in one piece. The parts of the
+  // paragraphs are drawn at random, so the paragraphs reach the limit in many
+  // ways.
+  constexpr std::array<std::string_view, 24> kParts = {
+      " word",
+      " word",
+      " longer words that follow one another",
+      " a sentence. And another",
+      " \xE2\x80\x9CQuoted.\xE2\x80\x9D",
+      " (enclosed!)",
+      " wait\xE2\x80\xA6",
+      "  two  spaces ",
+      "\n",
+      "\t",
+      " \xE2\x80\x94 ",
+      " caf\xC3\xA9",
+      "\xE5\xAF\xB6\xE7\x8E\x89\xE9\x81\x93\xE3\x80\x82\xE3\x80\x8D",
+      " * * *",
+      "<i> slanted. </i>",
+      "<b>bold</b>",
+      "<i>\xE2\x80\x9D</i>",
+      "<br/>",
+      "<a href='https://example.org/'> a link. With words </a>",
+      "<span id='here'> marked</span>",
+      "<code> as  written.\n here </code>",
+      "<img src='a.png' alt='a'/>",
+      "&nbsp;",
+      ".",
+  };
+  std::mt19937 random(20261228);  // NOLINT(bugprone-random-generator-seed): the same run every time.
+  const auto draw = [&random](std::size_t count) { return static_cast<std::size_t>(random()) % count; };
+  std::uint32_t carried = 0;
+  for (int document = 0; document < 12; ++document) {
+    std::string body;
+    for (int paragraph = 0; paragraph < 3; ++paragraph) {
+      const std::size_t bytes = 7000 + draw(12000);
+      // Most paragraphs are mostly words, as prose is.
+      const std::size_t others = 1 + draw(8);
+      std::string text;
+      while (text.size() < bytes) {
+        const std::size_t kind = draw(8);
+        const std::size_t part = draw(kParts.size());
+        text += kParts.at(kind < others ? part : part % 4);
+      }
+      body += (draw(2) == 0 ? "<p>" : "<p class='f'>") + text + "</p>";
+    }
+    const std::string page = Page(body);
+    const std::string_view sheet =
+        "p { letter-spacing: 0.1em } code { white-space: pre } .f::first-letter { float: left; font-size: 3em }";
+    ImportFixture whole;
+    ASSERT_EQ(whole.Import(page, sheet), ImportStatus::kOk) << document;
+    carried += whole.importer.CarriedOn();
+    ImportFixture f;
+    f.book.pieceBytes = 1;
+    ASSERT_EQ(f.Import(page, sheet), ImportStatus::kOk) << document;
+    EXPECT_EQ(f.Texts(), whole.Texts()) << document;
+    EXPECT_TRUE(f.storage.Contents(kBundle) == whole.storage.Contents(kBundle)) << document;
+  }
+  EXPECT_GT(carried, 24U);
 }
 
 TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterAcceptsWhereACharacterEnds) {

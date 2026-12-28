@@ -1,7 +1,7 @@
 # The index of the contents
 
 `epub::ContentsIndex` (`epub/contents_index.h`) reads any entry of the table of contents that a [bundle](bundle.md) holds, by its number.
-The [book viewer's menu](book-menu.md) uses it to list the open book's contents a page of items at a time.
+`reader::MenuContents` uses it to list the open book's contents in the book viewer's menu, a page of items at a time ([The contents in the book's menu](menu-contents.md)).
 
 ## What it does
 

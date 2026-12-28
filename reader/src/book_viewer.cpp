@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <expected>
 #include <new>
 #include <optional>
 #include <span>
@@ -34,10 +33,13 @@ namespace {
 
 using layout::ChapterPlace;
 
-// The viewer passes the title that ChapterTitles reads to the menu's drawer,
-// which ends a text that the room cut short with an ellipsis.
+// The viewer passes the titles that ChapterTitles reads and the labels that
+// MenuContents reads to the menu's drawer, which ends a text that the room cut
+// short with an ellipsis.
 static_assert(ChapterTitles::kMostTitleBytes == ui::MenuDrawer::kLinePartRoom,
               "ChapterTitles must read as much of a title as the drawer of the line below the page asks for");
+static_assert(MenuContents::kMostLabelBytes == ui::MenuDrawer::kLinePartRoom,
+              "MenuContents must read as much of a label as the menu's drawer asks for");
 
 // A tilde, up to three digits, a percent sign and the terminator.
 using PercentText = std::array<char, 6>;
@@ -399,7 +401,7 @@ BookViewer::Asked BookViewer::AskedOf(ui::Action action) noexcept {
 }
 
 std::string_view BookViewer::IdOf(Asked asked) const noexcept {
-  return asked == Asked::kEntry ? std::string_view(entryId_) : std::string_view();
+  return asked == Asked::kEntry ? std::string_view(entryAsked_.id) : std::string_view();
 }
 
 void BookViewer::TakeWaiting() noexcept {
@@ -475,7 +477,8 @@ bool BookViewer::TakeAsked() noexcept {
       asked = Asked::kAgain;
     }
   }
-  const Leg* leg = hasPage_ ? route_.Append(asked, CurrentPage(), entryChapter_, !entryId_.empty()) : nullptr;
+  const Leg* leg =
+      hasPage_ ? route_.Append(asked, CurrentPage(), entryAsked_.chapter, !entryAsked_.id.empty()) : nullptr;
   if (leg == nullptr) {
     tour_.MoveOn();
     return false;
@@ -512,12 +515,12 @@ void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
     Looked(found);
     return;
   }
-  if (asked == Asked::kEntry && !entryId_.empty()) {
+  if (asked == Asked::kEntry && !entryAsked_.id.empty()) {
     epub::BundleChapter record;
     auto& bundle = shelf_.Bundle();
     if (bundle.ReadChapter(goal.chapter, record) == epub::BundleStatus::kOk && record.blocks != 0) {
       ContentsPlaces hints(storage_, shelf_, false);
-      if (!hints.More(entryIndex_)) {
+      if (!hints.More(entryAsked_.entry)) {
         if (const auto place = hints.Place(ContentsPlaces::Key(bundle, goal.chapter, record), record.blocks)) {
           Goal resolved = goal;
           resolved.place = *place;
@@ -1141,7 +1144,7 @@ void BookViewer::Tick() noexcept {
             return;
           case ui::GlyphPanel::Turn::kWaiting:
             // The panel is busy and has nothing to write now.
-            ContentsStep(until);
+            contents_.ReadUntil(until);
             return;
           case ui::GlyphPanel::Turn::kIdle:
           case ui::GlyphPanel::Turn::kWorking:
@@ -1165,7 +1168,7 @@ void BookViewer::Tick() noexcept {
       }
       if (contents_.Reading()) {
         // A press may open Contents, so every press waits for its entries.
-        ContentsStep(until);
+        contents_.ReadUntil(until);
       } else if (!input_.Empty()) {
         TakeMenuPresses();
       } else {
@@ -2229,26 +2232,6 @@ void BookViewer::OpenMenu() noexcept {
   ShowMenu();
 }
 
-void BookViewer::ContentsStep(std::uint64_t until) noexcept {
-  if (!contents_.Reading()) {
-    return;
-  }
-  BN_TRACE_PROFILE_SCOPE(kSpanViewerContents);
-  while (contents_.Step() && clock_.NowUs() < until) {
-  }
-  if (!contents_.Reading() && contents_.Status() != epub::BundleStatus::kOk) {
-    core::LogLine line;
-    line.Text("book: the menu has ")
-        .Number(contents_.Count())
-        .Text(" of the ")
-        .Number(shelf_.Bundle().Book().contents)
-        .Text(" entries of the contents (")
-        .Text(epub::BundleStatusName(contents_.Status()))
-        .Text(")");
-    stream_.SendText(line.View());
-  }
-}
-
 void BookViewer::ShowMenu() noexcept {
   // The menu reads its entries of the contents as it draws them, whatever the
   // card failed before.
@@ -2339,7 +2322,7 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .justification = choices_.justification,
           .margin = Margin(),
           .mostMargin = MostMargin(panel_.PageWidth(), panel_.PageHeight()),
-          .entries = contents_.Reading() ? shelf_.Bundle().Book().contents : contents_.Count(),
+          .entries = contents_.Count(),
           .entry = entry ? *entry : contents_.Nearest()};
 }
 
@@ -2461,63 +2444,12 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
   }
 }
 
-std::string BookViewer::MenuEntryLabel(std::size_t index) noexcept {
-  const std::expected<epub::ContentsEntry, epub::BundleStatus> entry = contents_.Read(index);
-  if (!entry) {
-    return {};
-  }
-  std::array<char, ui::MenuDrawer::kLinePartRoom> room{};
-  return std::string(contents_.ReadLabel(*entry, room).value_or(std::string_view()));
-}
-
-std::size_t BookViewer::MenuEntryDepth(std::size_t index) noexcept {
-  return contents_.Read(index).value_or(epub::ContentsEntry{}).depth;
-}
-
 bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
-  core::LogLine line;
-  line.Text("book: entry ").Number(index + 1).Text(" of the contents: ");
-  std::expected<epub::ContentsEntry, epub::BundleStatus> entry = contents_.Read(index);
-  if (entry && entry->document >= shelf_.Chapters()) {
-    // A heading with no page of its own leads to the first page of the entries
-    // under it. The viewer looks at the first few of them.
-    const std::uint8_t depth = entry->depth;
-    for (std::size_t under = index + 1; under <= index + kMostUnderHeading && under < contents_.Count(); ++under) {
-      const std::expected<epub::ContentsEntry, epub::BundleStatus> next = contents_.Read(under);
-      if (!next) {
-        // The viewer logs that it could not read an entry under the heading,
-        // as it does for the entry chosen.
-        entry = next;
-        break;
-      }
-      if (next->depth <= depth) {
-        break;
-      }
-      if (next->document < shelf_.Chapters()) {
-        index = under;
-        entry = next;
-        break;
-      }
-    }
-  }
-  std::array<char, UINT8_MAX> room{};
-  const std::expected<std::string_view, epub::BundleStatus> id =
-      entry ? contents_.ReadId(*entry, room) : std::unexpected(entry.error());
-  if (!id) {
-    line.Text("the viewer could not read it (").Text(epub::BundleStatusName(id.error())).Text(")");
-    stream_.SendText(line.View());
+  std::optional<MenuContents::Destination> found = contents_.Find(index);
+  if (!found) {
     return false;
   }
-  if (entry->document >= shelf_.Chapters()) {
-    line.Text("it leads to no chapter");
-    stream_.SendText(line.View());
-    return false;
-  }
-  line.Text("chapter ").Number(entry->document + 1).Text(id->empty() ? "" : ", at an id");
-  stream_.SendText(line.View());
-  entryIndex_ = index;
-  entryChapter_ = entry->document;
-  entryId_ = *id;
+  entryAsked_ = *std::move(found);
   asked_ = Asked::kEntry;
   return true;
 }

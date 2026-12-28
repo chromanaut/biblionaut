@@ -35,6 +35,7 @@ add_library(bn_reader_base STATIC
   src/import_ahead.cpp
   src/import_ahead_chooser.cpp
   src/library_index.cpp
+  src/menu_contents.cpp
   src/title_reader.cpp
   src/page_count.cpp
   src/page_index.cpp

@@ -118,17 +118,12 @@ The menu draws a label too long for its line cut short with an ellipsis.
   Where the chapter does not have the id, the viewer shows the chapter's first page.
   If the chapter has not been imported yet, the viewer imports it first, as it does for any page.
 - **An entry that leads to no document**, such as a heading over a part's chapters, shows the first page of the first entry under it that leads to one.
-  The viewer looks at no more than 16 entries under it (`BookViewer::kMostUnderHeading`).
-  Where none of them leads to a document, the menu stays on the list.
+  Where there is none, or the card fails to read the entry, the menu stays on the list.
 
-The viewer logs the entry chosen and where it leads: `book: entry 3 of the contents: chapter 2`, with `, at an id` after it where the entry points to one, or `book: entry 6 of the contents: it leads to no chapter`.
-Where the card fails to read the entry, or an entry under a heading, the viewer logs that it could not read it, and why, and the menu stays on the list.
-
-Each time the menu opens, the viewer builds the index of the entries again, in turns while the panel shows the menu.
-The menu takes no press until the index is complete.
-The menu requests only the labels of the rows that it draws, so drawing a list reads as much from the card however long the contents are.
+[The contents in the book's menu](menu-contents.md) describes how the viewer reads the entries and finds where each one leads, and what it logs.
+The menu takes no press until the viewer has read them all once.
+The menu requests only the labels of the rows that it draws.
 Every entry has one line, so the menu also finds a page of the list without visiting the entries before it (`MenuSingleLine()`).
-If the card fails while the viewer builds the index, the list ends where the index does, and the viewer logs how many entries it has.
 Whether the top list has Contents is decided when the menu opens, so the top list keeps its items while the menu is open.
 
 Up and Down move the mark one entry for each press, and Right and Left a page of entries, around the list in either direction, so an entry far from the page shown can still take many presses.

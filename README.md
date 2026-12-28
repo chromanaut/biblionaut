@@ -108,6 +108,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [The title of a book that has not been opened](docs/title-reader.md)
 - [Covers in the library](docs/library-cover.md)
 - [Contents, text settings, lighting and sleep options](docs/book-menu.md)
+- [The table of contents in the book's menu](docs/menu-contents.md)
 - [Saved settings](docs/settings.md)
 - [Reading positions](docs/place-file.md)
 - [Reading limits and error messages](docs/limits.md)

@@ -57,6 +57,6 @@ A missing file, failed read or damaged sector never invalidates the bundle or it
 
 ## Tests
 
-Run `build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:ChapterTitles.*:BookViewer.*Heading*:BookViewer.ImportsTheChapterOfAChosenEntry*:TourCache.*'`.
+Run `build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:ChapterTitles.*:BookViewer.*Heading*:BookViewer.ImportsTheChapterOfAChosenEntry*:BookViewer.GoesToThePlaceSaved*:TourCache.*'`.
 The tests cover group boundaries, interrupted writes, damaged or stale entries, sparse ranks on restart and clearing a book's cache.
 They also compare the saved locations with a separate search for each id, and check that the viewer reads no anchor page where every location is saved.

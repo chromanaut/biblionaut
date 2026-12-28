@@ -44,6 +44,10 @@ In a justified line, the line placer spreads the leftover width between the word
 
 The viewer keeps no picture of the page.
 Laying out a page produces a list of its glyphs, each with the position of its picture (12 bytes per glyph, at most 3,072 glyphs).
+Normally the list records each picture's offset in the fonts image.
+When measured glyphs share one blank area, an optional glyph source can give the panel a handle at placement time, while the face and shaped glyph index are available.
+The handle occupies the same four bytes as the offset.
+The source resolves the list before the first band and keeps the pictures available through both passes until the panel clears the list.
 The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`ui/glyph_panel.h`, which the book viewer also uses to show its pages).
 The glyph panel makes them one band of 16 rows at a time, as the panel requests them, rotated to the orientation in which the device is held for reading, with the darker ink where two glyphs overlap.
 

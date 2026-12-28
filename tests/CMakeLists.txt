@@ -570,7 +570,11 @@ if(BN_FONT_TOOL)
   add_custom_command(OUTPUT "${bn_reader_book}"
     COMMAND bn-reader-book "${bn_reader_book}"
     DEPENDS bn-reader-book VERBATIM)
-  add_custom_target(reader-book DEPENDS "${bn_reader_book}")
+  set(bn_runtime_book "${CMAKE_BINARY_DIR}/runtime.epub")
+  add_custom_command(OUTPUT "${bn_runtime_book}"
+    COMMAND bn-reader-book "${bn_runtime_book}" --prose
+    DEPENDS bn-reader-book VERBATIM)
+  add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}")
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp
@@ -579,6 +583,7 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_SEED=\"${CMAKE_BINARY_DIR}/serif.seed\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_BOOK=\"${bn_reader_book}\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RUNTIME_BOOK=\"${bn_runtime_book}\"")
   add_dependencies(font_reader_tests reader-plan reader-book)
   # The corpus comparison needs the complete default image. Keep it
   # separate from the unit tests, which build just the faces they use.

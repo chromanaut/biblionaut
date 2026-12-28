@@ -463,6 +463,29 @@ While the picture decoder holds the workspace, a repeated paragraph must use the
 The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.
 This comparison does not exercise the X4 task stack, FreeType region or panel timing.
 
+### Reading at 31 px without installed glyphs
+
+The `reader-book` target also writes `runtime.epub`, a prose sample that uses a small Latin alphabet.
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ReadsAt31PixelsWithoutInstalledGlyphs --gtest_output=xml:build/runtime.xml` after building the target above.
+Two viewers import the same book with a 480 by 800 page, 8 px margins and no header or footer.
+Only the control gets the offline 31 px Noto Serif image.
+
+The trial opens the scalable font and the size-independent X4 plan on each start.
+It measures one fixed selection into a 2 KiB buffer and opens those tables as the viewer's only face.
+The glyphs have real bounds but share a blank picture area.
+The panel keeps each shaped glyph index as a handle until the viewer clears the list.
+The selection stays fixed while that viewer runs.
+For each distinct placed index the source asks the simulated flash store for a picture and draws it on a miss.
+The store key uses the font's own glyph number and size, so a ligature needs no character code.
+
+The test checks kerning and ligature use, line breaks, page boundaries, placement coordinates, individual pictures and every displayed pixel.
+It turns forward twice and back once, saves inside a paragraph and restarts with a warm store and again after erasing it.
+The XML reports positions, placement counts and decimal CRCs for the first three pages.
+The CRCs include the local handles, so compare them only with an identical selection and numbering.
+It also reports new pictures before restart, warm hits, table bytes including indices and the largest sum of distinct picture lengths on one page.
+These byte counts exclude host container overhead, scratch space, the font and FreeType.
+This trial keeps the face open on the host and does not exercise mixed sizes, missing characters or the device memory limit.
+
 ### Measuring metric seed coverage across books
 
 The optional `bn-reader-coverage` test uses the default Noto and Courier Prime image.

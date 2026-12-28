@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -94,6 +95,41 @@ struct Fixture {
   bn::hw::PlanePanel planes{display, clock};
   GlyphPanel panel{planes, clock, fonts};
 };
+
+TEST(GlyphPanel, KeepsAGlyphHandleBesideAnImageOffsetUntilResolution) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::span<const std::uint8_t> bytes;
+    std::optional<std::uint32_t> Handle(const bn::draw::Glyph& glyph) noexcept override {
+      if (glyph.face == 1) {
+        return glyph.index;
+      }
+      return std::nullopt;
+    }
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed> page) noexcept override {
+      ASSERT_EQ(page.size(), 2U);
+      EXPECT_EQ(page[0].kind, GlyphPanel::Placed::Kind::kStored);
+      EXPECT_EQ(page[0].picture, 0U);
+      EXPECT_EQ(page[1].kind, GlyphPanel::Placed::Kind::kGlyph);
+    }
+    std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override {
+      EXPECT_EQ(handle, 0U);
+      return bytes;
+    }
+  } source;
+  Fixture fixture;
+  source.bytes = fixture.gray.picture;
+  auto measured = fixture.letter;
+  measured.face = 1;
+  measured.index = 0;
+  auto& panel = fixture.panel;
+  panel.UseGlyphSource(source);
+  panel.Place(measured, 5, 20);
+  panel.Place(fixture.letter, 25, 20);
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
+  EXPECT_EQ(fixture.display.LevelAt(25, 12), 0);
+}
 
 TEST(GlyphPanel, ResolvesStoredPicturesOnceAcrossPreparationAndBothPasses) {
   struct Source final : GlyphPanel::GlyphSource {

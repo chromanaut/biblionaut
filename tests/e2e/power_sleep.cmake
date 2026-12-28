@@ -39,9 +39,9 @@ execute_process(
 if(NOT app_result EQUAL 0)
   message(FATAL_ERROR "the desktop application failed: ${app_result}")
 endif()
-string(FIND "${app_output}" "Asleep" found)
+string(FIND "${app_output}" "Asleep. Hold Power to wake the device." found)
 if(found EQUAL -1)
-  message(FATAL_ERROR "the desktop application did not print that the device was asleep. It printed:\n${app_output}")
+  message(FATAL_ERROR "the desktop application did not describe how to wake the device. It printed:\n${app_output}")
 endif()
 
 execute_process(

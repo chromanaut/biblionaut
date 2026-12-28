@@ -7,7 +7,7 @@
 
 #include "core/display.h"
 #include "core/input.h"
-#include "device_traits.h"
+#include "device_config.h"
 #include "hw/plane_controller.h"
 
 // The devices that the desktop can simulate, each described once: its
@@ -73,7 +73,7 @@ struct DeviceProfile {
   // through a gray pass (hw::PlaneController::Levels()), and a panel of
   // levels shows them in its single refresh.
   std::uint32_t levels = 2;
-  DeviceTraits traits{};
+  DeviceConfig config{};
   // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;

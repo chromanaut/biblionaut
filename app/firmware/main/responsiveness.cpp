@@ -18,6 +18,7 @@
 #include "core/trace.h"
 #include "hw/platform.h"
 #include "hw/refresh_policy.h"
+#include "hw/refresh_trials.h"
 #include "reader/card_paths.h"
 #include "reader/tour_cache.h"
 

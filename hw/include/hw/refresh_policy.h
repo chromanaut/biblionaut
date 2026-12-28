@@ -19,20 +19,7 @@ struct RefreshPolicy {
 // pages and draw the destination after a fast black-and-white refresh.
 inline constexpr std::uint64_t kTurnWaitUs = 200'000;
 
-// The USB workload announces the profile to the host and accepts only
-// the experiments enabled for this hardware. A null profile disables it.
-struct RefreshTrials {
-  const char* profile = nullptr;
-  bool pressure = false;
-  bool deferLayout = false;
-};
-
-RefreshTrials SystemRefreshTrials() noexcept;
-
 // The panel and the reader use the same policy throughout a run.
 RefreshPolicy SystemRefreshPolicy() noexcept;
-
-// Responsiveness firmware only. The current refresh has sent its first frame.
-bool FirstFrameSent() noexcept;
 
 }  // namespace bn::hw

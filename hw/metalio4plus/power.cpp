@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "core/input.h"
+#include "device_power.h"
 #include "esp32/bring_up.h"
 #include "esp32/light_sleep.h"
 #include "metalio4plus/board.h"
@@ -197,7 +198,7 @@ constexpr std::array kChargerFieldsAfter = {
     ChargerField{.reg = 0x16, .shift = 5, .mask = 0x01, .value = 1},
 };
 
-class Metalio4PlusPowerPort final : public core::Power {
+class Metalio4PlusPowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {

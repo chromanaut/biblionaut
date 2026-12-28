@@ -5,6 +5,7 @@
 
 #include "desktop/device_profile.h"
 #include "desktop/sim_display.h"
+#include "device_config.h"
 #include "device_traits.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
@@ -29,7 +30,7 @@ LevelPanel& Levels() noexcept {
   return instance;
 }
 
-bool OfLevels() noexcept { return SystemTraits().kind == PanelKind::kLevels; }
+bool OfLevels() noexcept { return SystemDevice().traits.kind == PanelKind::kLevels; }
 
 }  // namespace
 
@@ -37,7 +38,7 @@ RefreshPolicy SystemRefreshPolicy() noexcept {
   static const RefreshPolicy kPolicy = [] {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read once before other threads start.
     const char* trial = std::getenv("BN_REFRESH_TRIAL");
-    return RefreshFor(SystemTraits(), trial != nullptr ? trial : "");
+    return RefreshFor(SystemDevice(), trial != nullptr ? trial : "");
   }();
   return kPolicy;
 }

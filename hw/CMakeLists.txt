@@ -22,6 +22,7 @@ target_include_directories(bn_host_files PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bn_host_files PRIVATE bn_options)
 
 add_library(bn_hw STATIC
+  device.cpp
   desktop/crash.cpp
   desktop/device_layout.cpp
   desktop/device_profile.cpp
@@ -60,14 +61,14 @@ target_link_libraries(bn_hw
 # The desktop application's window, in a separate library so that only the
 # application links SDL. Without BN_DESKTOP_WINDOW there is no window, and an
 # attempt to open one prints an error. The desktop application, which uses
-# the window, includes its header as "desktop/panel_window.h".
+# the window, includes its header as "hw/desktop.h".
 if(BN_DESKTOP_WINDOW)
   add_library(bn_hw_window STATIC desktop/panel_window_sdl.cpp)
   target_link_libraries(bn_hw_window PRIVATE SDL3::SDL3-static)
 else()
   add_library(bn_hw_window STATIC desktop/panel_window_none.cpp)
 endif()
-target_include_directories(bn_hw_window PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(bn_hw_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bn_hw_window
   PUBLIC bn_hw
   PRIVATE bn_options)

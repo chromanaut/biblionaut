@@ -1696,7 +1696,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   options.touch = device->touch;
   options.light = device->light;
   options.haptics = device->haptics;
-  options.buttonRow = device->traits.buttonRow;
+  options.buttonRow = device->config.traits.buttonRow;
   options.geometry.width =
       static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);
   options.geometry.height = static_cast<std::uint16_t>(height - (2 * options.margin));

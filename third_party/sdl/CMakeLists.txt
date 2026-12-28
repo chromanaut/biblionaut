@@ -1,5 +1,5 @@
 # SDL (https://libsdl.org), for the desktop application's window
-# (hw/desktop/panel_window.h). Only a build configured with
+# (hw/include/hw/desktop.h). Only a build configured with
 # BN_DESKTOP_WINDOW adds this directory, and none of SDL is in the firmware.
 #
 # None of SDL is in this repository. When the build is configured, it

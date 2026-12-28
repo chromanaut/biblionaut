@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "core/power.h"
+#include "device_power.h"
 
 // The desktop's stand-in for a device that sleeps and has a battery.
 
@@ -10,8 +11,8 @@ namespace bn::hw {
 
 // The desktop cannot sleep, so this class records that the device is
 // asleep, and the code that runs the application's loop does the rest. The
-// desktop application ends the run, and when Power is held, begins a new
-// one, as after a deep sleep (app/desktop/main.cpp).
+// desktop application ends the run and begins a new one after the wake
+// gesture, as after a deep sleep (app/desktop/main.cpp).
 //
 // The desktop also has no battery, and saves nothing by idling in one way
 // rather than another. This class stands in for a battery, so that code that
@@ -28,7 +29,7 @@ namespace bn::hw {
 // works out a level on the desktop when the stand-in runs on the battery: 84%
 // at 3,987 mV, and 86% at the default 4,000 mV. With a gauge it counts from
 // that level, and without one it follows the voltage.
-class SimPower final : public core::Power {
+class SimPower final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override;
   // Every mode is the same here.
@@ -43,7 +44,6 @@ class SimPower final : public core::Power {
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return true; }
-  [[nodiscard]] core::PowerControls Controls() const noexcept override;
   void Sleep() noexcept override { asleep_ = true; }
 
   // Ends the program, because a device that is switched off runs nothing.

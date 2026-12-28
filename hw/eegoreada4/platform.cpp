@@ -1,7 +1,8 @@
 #include "hw/platform.h"
 
 #include "core/power.h"
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/display.h"
 #include "eegoreada4/light.h"
@@ -23,11 +24,11 @@ core::Light* SystemLight() noexcept { return EegoreadLight(); }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-const DeviceTraits& SystemTraits() noexcept {
+const DeviceConfig& SystemDevice() noexcept {
   if (!kEegoreadA4Board.Found()) {
-    return kUnknownTraits;
+    return kUnknownConfig;
   }
-  return EegoreadLight() != nullptr ? kA4Traits : kA4LiteTraits;
+  return EegoreadLight() != nullptr ? kA4Config : kA4LiteConfig;
 }
 
 void BringUpBoard() noexcept {

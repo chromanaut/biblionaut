@@ -234,6 +234,7 @@ bn_add_unit_test(hw_tests
     unit/hw/card_compatibility_test.cpp
     unit/hw/card_writes_test.cpp
     unit/hw/charge_end_test.cpp
+    unit/hw/desktop_input_test.cpp
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
     unit/hw/drive_codes_test.cpp
@@ -289,6 +290,7 @@ if(NOT MSVC)
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
       unit/hw/t5_power_test.cpp
+      ${PROJECT_SOURCE_DIR}/hw/device.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/cw2015.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/display.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/gslx680.cpp
@@ -727,6 +729,10 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_COMMAND} ${GIT_EXECUTABLE} ${PROJECT_SOURCE_DIR}/cmake/write_version.cmake
         ${CMAKE_CURRENT_BINARY_DIR}/write_version)
   endif()
+
+  add_test(
+    NAME e2e.CheckHardware
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_hardware.py)
 
   # tools/check-banned.py, which rejects constructs that the portable parts
   # must not use, on sources the test writes.

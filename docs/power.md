@@ -16,7 +16,7 @@ Three of these are easy to confuse:
   The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off (below, [The Eegoread A4 and A4 Lite](eegoreada4.md#power) and [The Metalio E-Ink 4](metalio4.md#power)), and the Metalio E-Ink 4 Plus sleeps lightly with its board parked ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
 - **Switching off** disconnects the battery, for when the battery has too little charge left ([below](#switching-off-when-the-battery-is-low)), and for sleep on the X4, T5, PaperS3, Eegoread A4 and Metalio E-Ink 4.
 
-The power port describes its controls through `Power::Controls()`.
+All ports share the implementation of `Power::Controls()` in `hw/device.cpp`, which reads the selected device's physical traits.
 If only the power controller can read the key, the book menu offers Sleep.
 The sleep screen separately tells the reader whether to press or hold the key to wake the device.
 

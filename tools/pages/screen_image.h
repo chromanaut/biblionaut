@@ -19,7 +19,7 @@
 // The drawing uses the reader's own code, from the menu's lists
 // (reader::BookMenu) to the glyph panel. This file makes up only what the
 // lists hold: the books on the card, what the reader has chosen, and the
-// words of the notes. The screens list-first to list-last are of made-up lists,
+// words of the notes. The screens list-first to list-group are of made-up lists,
 // which together have every kind of row and every state of a list's page.
 
 namespace bn::tools {

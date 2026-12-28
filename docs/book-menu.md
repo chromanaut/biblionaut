@@ -245,6 +245,9 @@ The other rows credit other projects, under two headings:
   Each row shows the project's name, what we learned and its authors.
   It shows no license, because no code from these projects ships.
 
+The headings are white on black, so that they stand apart from the bold first lines of the rows.
+A page that continues one of these groups repeats its heading at the top.
+
 The first line of each row is bold.
 The other lines are the same size, because the menu on the X4 already uses the smallest size in the fonts image.
 Every board's firmware has the same list.

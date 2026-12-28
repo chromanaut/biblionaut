@@ -154,6 +154,12 @@ class MenuSource {
   virtual MenuText MenuTextAt(std::uint16_t list, std::size_t index) const = 0;
   // The heading over the row of an item that has one (MenuItem::heading).
   virtual MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t /*index*/) const { return {}; }
+  // Whether a page that begins in the middle of a group repeats the group's
+  // heading over its first row.
+  virtual bool MenuRepeatsHeadings(std::uint16_t /*list*/) const { return false; }
+  // Whether the list's headings are white on black. Over rows with bold labels
+  // (MenuText::labelBold), a plain heading looks like one more label.
+  virtual bool MenuInvertsHeadings(std::uint16_t /*list*/) const { return false; }
   // What select does to the list's items, for the hint over its button.
   virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
   // Acts on a chosen option or action.
@@ -208,7 +214,9 @@ class Menu {
   // The page of the list that holds the mark: its first item and how many it
   // has; which page it is, from 0, and of how many; and the first items of the
   // pages before and after it, wrapping around the list. A page holds as many
-  // of the items after its first as fit in the room.
+  // of the items after its first as fit in the room. `heading` is the item
+  // whose heading the page repeats over its first row
+  // (MenuSource::MenuRepeatsHeadings()), where the room has space for both.
   struct Page {
     std::size_t first = 0;
     std::size_t count = 0;
@@ -216,6 +224,7 @@ class Menu {
     std::size_t pages = 1;
     std::size_t before = 0;
     std::size_t after = 0;
+    std::optional<std::size_t> heading = std::nullopt;
   };
   Page ShownPage() const noexcept { return PageIn(room_); }
   Page PageIn(const MenuRoom& room) const noexcept;

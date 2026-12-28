@@ -45,7 +45,10 @@ struct TextSample {
 //   - The title bar has the title in bold, a detail at its right where the list
 //     has one, and a line under it across the page.
 //   - A heading over a list's row (MenuItem::heading) begins a group of rows. It
-//     has its text in bold, a detail at its right, and a line under it.
+//     has its text in bold, a detail at its right, and a line under it, and is
+//     white on black where the list asks for that
+//     (MenuSource::MenuInvertsHeadings()). A page that begins in the middle of a
+//     group can repeat its heading (Menu::Page::heading).
 //   - A row (PageRow) runs across the page, with a light line under it. It has its
 //     label at the left, a second line under the label where it has one, a value
 //     at the right, and a slider's track below them where it has a slider. The
@@ -161,7 +164,9 @@ class MenuDrawer final {
   // The room that Draw() gives a list's rows on the page that `panel` holds
   // (Spots::room), without drawing anything: so a screen can find which page
   // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.
-  MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
+  // `invertedHeadings` is what the list has for MenuInvertsHeadings().
+  MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame,
+                    bool invertedHeadings = false) noexcept;
   // The room for a picture in the row that Draw() draws for `item`
   // (MenuText::picture), without drawing anything: so a screen can make the
   // picture first.

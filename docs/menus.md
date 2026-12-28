@@ -141,6 +141,9 @@ From the top of the page down, a list has:
   So the menu can divide a list into pages by what each item has room for, before the screen has read what the rows show.
 - **Headings**, each over the first row of a group (`MenuItem::heading`, `MenuSource::MenuHeadingAt()`): a text in bold, a detail at its right, and a line under them.
   A heading is always on the page of the row under it.
+  A list can ask for each page that continues a group to repeat the group's heading over its first row (`MenuSource::MenuRepeatsHeadings()`), as About does.
+  The page leaves the heading out if it has no room for both the heading and a row.
+  A list can also ask for headings that are white on black (`MenuSource::MenuInvertsHeadings()`), as About does because its rows have bold labels, which a plain heading would look like.
   A list with headings visits each of its items to divide itself into pages, so it returns false from `MenuSingleLine()` and `MenuAllSecond()`.
 - **The foot**, on a list of several pages: which page it shows, such as "Page 2 of 5".
 - **What each button does**, on a device with a row of buttons below the page: a strip over the four buttons with "Back", the list's verb, and, on a list of several pages, "‹ Page" and "Page ›".
@@ -194,11 +197,13 @@ The centered title stays in the room around the panel's middle that comes no nea
 `tests/unit/ui/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, and a list that gets shorter.
 It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar and of rows under headings, and turns the pages around the list in either direction.
+It checks which pages repeat a group's heading, and that a page with too little room for it does not.
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open, and checks that a tap on a tab or on a heading's detail leaves the menu as it was.
 `tests/unit/ui/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
 `tests/unit/ui/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
+It draws a list whose headings are white on black, and one that repeats a heading on its next page.
 It draws lists under tabs, with a title bar and without, and lists with headings, and checks how a row draws its third line and its bar and keeps its height without them, how it draws a picture or an empty frame before its text, which tab is inverted, that the tabs' names are on one baseline, where a tap lands on a tab and on a heading's detail, and that only a detail that a finger acts on is underlined.
 It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that an option has no track, that a row that would not fit on the page is left out, and that a sample has as many lines as fit below the rows.
 It checks that a note has as many lines as fit on the page, and how far above its text a band cuts the page under it.

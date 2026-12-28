@@ -134,6 +134,7 @@ SCREENS = (
     *on_each("list-middle", 30),
     *on_each("list-full", 30),
     *on_each("list-last", 30),
+    *on_each("list-group", 30),
     # A list in groups under tabs, with a title bar and a foot; and one under
     # tabs alone, with the last tab shown.
     *on_each("tabs-list", 30),

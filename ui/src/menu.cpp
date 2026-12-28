@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "ui/actions.h"
 
@@ -192,9 +193,14 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     shown.after = shown.number + 1 == shown.pages ? 0 : shown.first + perPage;
     return shown;
   }
-  // A heading goes wherever the row under it does.
-  const auto height = [this, list, &room](std::size_t index) {
+  // A heading goes wherever the row under it does. `group` is the last item
+  // measured that has one.
+  std::optional<std::size_t> group;
+  const auto height = [this, list, &room, &group](std::size_t index) {
     const MenuItem item = source_.MenuItemAt(list, index);
+    if (item.heading) {
+      group = index;
+    }
     return room.row + (item.second ? room.second : 0) + (item.third ? room.second : 0) + (item.bar ? room.bar : 0) +
            (item.heading ? room.heading : 0);
   };
@@ -212,12 +218,19 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     return shown;
   }
   // Otherwise pages with a foot, each of at least one row.
+  const bool repeats = source_.MenuRepeatsHeadings(list);
+  group.reset();
   std::size_t first = 0;
   std::size_t before = 0;
   std::size_t number = 0;
   bool found = false;
   while (first < count) {
     std::int64_t used = height(first);
+    std::optional<std::size_t> heading;
+    if (repeats && group && *group != first && used + room.heading <= room.footed) {
+      heading = group;
+      used += room.heading;
+    }
     std::size_t end = first + 1;
     while (end < count && end - first < room.most) {
       used += height(end);
@@ -234,6 +247,7 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
       shown.count = end - first;
       shown.number = number;
       shown.before = before;
+      shown.heading = heading;
       found = true;
     }
     before = first;

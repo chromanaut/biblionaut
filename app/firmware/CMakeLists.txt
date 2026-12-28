@@ -656,6 +656,22 @@ add_custom_command(TARGET ${bn_elf} POST_BUILD
           "${BN_VERSION_STRING}"
   VERBATIM)
 
+# biblionaut-notices.txt, beside the firmware: the copyright notices and the
+# license texts of what the firmware and its bootloader hold, which have to go
+# with a firmware that is given to anyone. The script reads both programs'
+# linker maps, and fails the build if a linked file has no notice.
+idf_build_get_property(bn_build_dir BUILD_DIR)
+set(bn_notices "${bn_build_dir}/biblionaut-notices.txt")
+file(GLOB bn_licenses CONFIGURE_DEPENDS "${BN_ROOT}/third_party/licenses/*.txt")
+add_custom_command(
+  OUTPUT "${bn_notices}"
+  COMMAND ${bn_python} "${BN_ROOT}/tools/firmware-notices.py" "${bn_build_dir}" --out "${bn_notices}"
+  DEPENDS ${bn_elf} bootloader "${bn_build_dir}/bootloader/bootloader.map" "${BN_ROOT}/tools/firmware-notices.py"
+          "${BN_ROOT}/LICENSE" ${bn_licenses}
+  COMMENT "Writing the notices that go with the firmware"
+  VERBATIM)
+add_custom_target(bn_notices ALL DEPENDS "${bn_notices}")
+
 # The portable parts use the C and C++ runtime libraries. Declaring that, for
 # linking only, puts the parts ahead of those libraries on the link line.
 # Left undeclared they come last, and a library function that only they call

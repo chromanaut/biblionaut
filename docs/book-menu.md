@@ -259,8 +259,9 @@ A page that continues one of these groups repeats its heading at the top.
 
 The first line of each row is bold.
 The other lines are the same size, because the menu on the X4 already uses the smallest size in the fonts image.
-Every board's firmware has the same list.
-The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify ([`THIRD_PARTY.md`](../THIRD_PARTY.md#acknowledgements-on-the-device)).
+Every board's firmware has the same credits.
+The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify.
+Each firmware build writes the full notices in a file beside the firmware ([The notices](building.md#the-notices)).
 
 About comes before Books, so one press of Up from the first row still reaches Books on a device with buttons and no Sleep row.
 

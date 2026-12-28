@@ -860,6 +860,14 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_size.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_size)
 
+  # tools/firmware-notices.py, which writes the notices that go with a
+  # firmware from what its build linked, on builds that the test writes, and
+  # its table of projects, against THIRD_PARTY.md.
+  add_test(
+    NAME e2e.FirmwareNotices
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/firmware_notices.py
+      ${PROJECT_SOURCE_DIR} ${CMAKE_COMMAND} ${CMAKE_CURRENT_BINARY_DIR}/firmware_notices)
+
   # tools/battery-model.py, which works out a battery's model from a power
   # check's record, on records that the test writes.
   add_test(

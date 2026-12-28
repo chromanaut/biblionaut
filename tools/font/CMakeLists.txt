@@ -37,14 +37,17 @@ add_executable(bn-font main.cpp)
 target_link_libraries(bn-font PRIVATE bn_host_files bn_font_tool bn_options)
 
 # The fonts image, built only on request:
-# `cmake --build <build> --target fonts` writes <build>/fonts/fonts.bnfn.
-# Options given when the build is configured choose its typefaces:
+# `cmake --build <build> --target fonts` writes <build>/fonts/fonts.bnfn,
+# and beside it fonts-notices.txt, the licenses that go with an image that is
+# given to anyone. Options given when the build is configured choose its
+# typefaces:
 #
 #   BN_FONTS        noto (the default), plex or source: a preset here, in
 #                   presets/, whose font files the build downloads
 #                   (third_party/fonts); or the path of your own preset
 #                   file, which names its own font files and its own sizes,
-#                   and which the build uses alone.
+#                   and which the build uses alone. The build does not know
+#                   those fonts' terms, so it writes no notices for them.
 #   BN_FONTS_MONO   courier-prime (the default) for Courier Prime as the
 #                   monospace face, or family for the monospace face of the
 #                   preset's family. It has no effect on your own preset.
@@ -76,10 +79,13 @@ if(BN_FONTS MATCHES "^(noto|plex|source)$")
   # supplies the fallback's faces.
   set(bn_fonts_files ${BN_FONT_FILES_${BN_FONTS}} ${BN_FONT_FILES_${bn_fonts_mono}} ${BN_FONT_FILES_noto})
   list(REMOVE_DUPLICATES bn_fonts_files)
+  set(bn_fonts_licenses ${BN_FONT_LICENSES_${BN_FONTS}} ${BN_FONT_LICENSES_${bn_fonts_mono}} ${BN_FONT_LICENSES_noto})
+  list(REMOVE_DUPLICATES bn_fonts_licenses)
   set(bn_fonts_from --fonts "${BN_FONTS_DIR}")
 elseif(EXISTS "${BN_FONTS}")
   get_filename_component(bn_fonts_presets "${BN_FONTS}" ABSOLUTE)
   set(bn_fonts_files "")
+  set(bn_fonts_licenses "")
   set(bn_fonts_from "")
 else()
   message(FATAL_ERROR "BN_FONTS is noto, plex, source or the path of a preset file, not '${BN_FONTS}'.")
@@ -91,7 +97,21 @@ add_custom_command(
   DEPENDS bn-font ${bn_fonts_presets} ${bn_fonts_files}
   COMMENT "Making the fonts image (${BN_FONTS})"
   VERBATIM)
-add_custom_target(fonts DEPENDS "${bn_fonts_image}")
+set(bn_fonts_notices "${CMAKE_BINARY_DIR}/fonts/fonts-notices.txt")
+if(bn_fonts_licenses)
+  add_custom_command(
+    OUTPUT "${bn_fonts_notices}"
+    COMMAND ${CMAKE_COMMAND} "-DLICENSES=${bn_fonts_licenses}" "-DOUT=${bn_fonts_notices}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake" ${bn_fonts_licenses}
+    COMMENT "Writing the notices that go with the fonts image"
+    VERBATIM)
+  add_custom_target(fonts DEPENDS "${bn_fonts_image}" "${bn_fonts_notices}")
+else()
+  # Notices from another preset would be wrong for this image.
+  file(REMOVE "${bn_fonts_notices}")
+  add_custom_target(fonts DEPENDS "${bn_fonts_image}")
+endif()
 
 # A font and two read-only plans for the standalone X4 paragraph check.
 add_executable(bn-paragraph-sample EXCLUDE_FROM_ALL paragraph_sample.cpp paragraph_trial.cpp)

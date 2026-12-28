@@ -83,8 +83,10 @@ The firmware turns on the chip's pull-ups for Up and Down, and its pull-down for
 ## Touch
 
 Every A4 and A4 Lite build includes Biblionaut’s independent touch controller program.
-Install LLVM with the SPARC target and put `llvm-mc` and `llvm-objcopy` on PATH.
+The build assembles the program with `llvm-mc` and `llvm-objcopy`, from an LLVM with the SPARC target.
 On macOS, `brew install llvm` is enough at either standard Homebrew location.
+On Ubuntu, `tools/setup-ubuntu.sh` installs them, and the build finds them where LLVM's packages put the version that `tools/llvm-version` names.
+Anywhere else, put both on PATH, which the build searches first.
 To try touch in the book viewer, build from the root of the checkout.
 
 ```sh

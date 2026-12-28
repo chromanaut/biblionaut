@@ -33,6 +33,16 @@ def make() -> None:
         b"<!ELEMENT a (#PCDATA|b)*>]><a>it is &me;.<b kind='other'/>&nbsp;</a>",
     )
     seed("many-attributes", 0, 6, 0, b"<a " + b" ".join(b'n%d="value %d"' % (i, i) for i in range(40)) + b">text</a>")
+    # Documents that fill a batch. The document's length chooses how the third parse reads it: at these remainders
+    # without a limit on tags and with a pause after each, in 4,096 bytes and in the least that a batch can have.
+    for name, remainder in (("a-batch", 6), ("the-smallest-batch", 7)):
+        latin = (b"<?xml version='1.0' encoding='ISO-8859-1'?><a>"
+                 + (b"<b/>" * 70 + b"<b c='" + b"\xe9" * 700 + b"'/>") * 5 + b"</a>")
+        declared = (b"<!DOCTYPE a [<!ATTLIST b c CDATA '" + b"long " * 900 + b"'>]><a>" + b"<b/><b>x</b>" * 12
+                    + b"</a>")
+        seed(f"short-tags-before-a-long-one-in-{name}", 0, 0, 0, latin + b" " * ((remainder - len(latin)) % 12))
+        seed(f"a-long-value-declared-for-short-tags-in-{name}", 0, 0, 0,
+             declared + b" " * ((remainder - len(declared)) % 12))
     seed("not-xml", 0, 0, 0, b"<a><b>one</c></a>")
     seed("nothing", 0, 0, 0, b"")
     # Tokens that the parser shortens with 16 KB of memory, and that the limiter by itself shortens further.

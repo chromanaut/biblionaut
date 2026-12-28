@@ -3031,6 +3031,33 @@ TEST(ChapterImport, EndsAStepOnceTheCascadeHasDoneTheWorkOfOne) {
   EXPECT_LT(f.mostWork, f.importer.MostCascadeWork() * 2);
 }
 
+TEST(ChapterImport, EndsAStepInTheMiddleOfABatchOnceTheCascadeHasDoneTheWorkOfOne) {
+  // The same with the attributes in the tags, several of which one piece of the
+  // document holds. The parser keeps them all before the importer handles the
+  // first, and the importer still handles one of them in a step.
+  std::string body;
+  for (int i = 0; i < 24; ++i) {
+    body += "<div><p t='" + std::string(150, 'a') + "b'>a</p></div>";
+  }
+  const std::string page = Page(body);
+  ImportFixture plain;
+  ASSERT_EQ(plain.Import(page, "p { margin-top: 1em }"), ImportStatus::kOk);
+  ASSERT_EQ(plain.Texts(), Strings(24, "a"));
+  const std::string sheet = LongSearches(30, "b", "margin-top: 1em");
+  ImportFixture f;
+  ASSERT_EQ(f.Import(page, sheet), ImportStatus::kOk);
+  EXPECT_EQ(f.importer.CascadeTooManyTests(), 0U);
+  EXPECT_GT(f.importer.MostCascadeWork(), ChapterImporter::kCascadeWorkPerStep);
+  // Each paragraph ends a step, so a step does the work of one of them, and
+  // little more for the divisions beside it.
+  EXPECT_LT(f.mostWork, f.importer.MostCascadeWork() * 11 / 10);
+  EXPECT_GE(f.steps, plain.steps + 12);
+  // The steps that finish a batch read nothing from the book.
+  EXPECT_LE(f.readingSteps, plain.readingSteps + (sheet.size() / bn::epub::CssReader::kChunkBytes) + 1);
+  EXPECT_EQ(f.Texts(), plain.Texts());
+  EXPECT_TRUE(f.storage.Contents(kBundle) == plain.storage.Contents(kBundle));
+}
+
 TEST(ChapterImport, CountsTheElementsWhoseAttributesItsRulesTestTooMuch) {
   // Two paragraphs whose attributes the rules search for more work than the
   // cascade may do for one element. The rule for all paragraphs still applies.

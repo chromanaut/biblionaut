@@ -87,6 +87,7 @@ The object is about 2 KB.
 Its caller provides two buffers.
 The first holds the paths of the book's sheets, and 2 KB is recommended: in each book of `corpus/`, the documents request at most 4 sheets between them, and the names of the book's sheets occupy at most 50 bytes ("On real books", below).
 The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
+Between two searches `DocumentSheets` keeps nothing in the second buffer, and `SpareMemory()` returns it for the caller to use: the importer has the parser keep its batches there ([XML](xml.md)).
 `DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
 
 `bn-css sheets` runs `DocumentSheets` over every document of a book (every file whose name ends in `.xhtml`, `.html` or `.htm`), in the order of the ZIP file:

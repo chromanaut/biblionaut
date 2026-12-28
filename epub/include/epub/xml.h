@@ -10,6 +10,7 @@
 
 #include "core/byte_source.h"
 #include "core/region_heap.h"
+#include "epub/xml_batch.h"
 #include "epub/xml_repair.h"
 #include "epub/xml_token_limit.h"
 
@@ -21,7 +22,7 @@ struct XML_ParserStruct;
 //
 // The parser reads a document from a ByteSource a piece at a time and never
 // holds the whole document. It reports what it finds to an XmlHandler as
-// soon as it finds it.
+// soon as it finds it, or at the end of the step (Batches, below).
 //
 // The parser does not trust the document. Whatever bytes the document
 // holds, parsing ends with an answer. The memory that the parser may use is
@@ -34,6 +35,17 @@ struct XML_ParserStruct;
 // start of a long attribute's value, and none of the attributes after the
 // place where a tag reached the limit. epub/xml_token_limit.h states exactly
 // what the parser removes, and what it cannot shorten.
+//
+// Batches. A caller that lends the parser memory for it (Begin()) has the
+// document reported in batches: the parser keeps what a step finds, and reports
+// it once expat has finished with the step. The handler receives the same calls
+// in the same order, in the same step unless it asks for a pause. It is for a
+// handler that does much work for each tag, on a device whose cache holds less
+// than expat's code and the handler's: each of the two then runs for a whole
+// step, where otherwise each would push the other out of the cache at every tag
+// (docs/xml.md). The parser does not do this for a document whose type declares
+// a value for an attribute, because each of its short tags can then have
+// attributes of any length.
 //
 // What the parser understands: XML 1.0 as expat reads it, in UTF-8, UTF-16,
 // ISO-8859-1 or US-ASCII, with everything output as UTF-8. It passes names
@@ -102,6 +114,9 @@ class XmlAttributes {
  public:
   // `pairs`: name, value, name, value, ..., ended by a null. Null for none.
   explicit XmlAttributes(const char* const* pairs) noexcept;
+  // The attributes of an event that a batch kept.
+  explicit XmlAttributes(const XmlBatch::Event& event) noexcept
+      : strings_(event.strings), starts_(event.starts), count_(event.attributes) {}
 
   std::size_t Count() const noexcept { return count_; }
   // The name and the value of attribute `index`, which must be below Count().
@@ -113,7 +128,14 @@ class XmlAttributes {
   bool Find(std::string_view name, std::string_view& value) const noexcept;
 
  private:
-  const char* const* pairs_;
+  // The names and the values in turn.
+  const char* String(std::size_t index) const noexcept {
+    return pairs_ != nullptr ? pairs_[index] : strings_ + starts_[index];
+  }
+
+  const char* const* pairs_ = nullptr;  // The strings as expat passes them;
+  const char* strings_ = nullptr;       // or, where that is null, as a batch keeps them.
+  const std::uint16_t* starts_ = nullptr;
   std::size_t count_ = 0;
 };
 
@@ -156,6 +178,10 @@ class XmlParser {
   static constexpr std::size_t kChunkBytes = 1024;
   // For Begin(): no limit on tags, so each step reports its whole piece.
   static constexpr std::size_t kAllTags = SIZE_MAX;
+  // The least memory with which the parser reports a document in batches. The
+  // parser ends a step early where the batch has less room left than the events
+  // of one more piece can take, and this is half as much again.
+  static constexpr std::size_t kLeastBatchBytes = XmlBatch::MostTokenBytesFor(kChunkBytes) * 3 / 2;
 
   // The length to which a parser with `memoryBytes` of memory shortens a tag,
   // a comment or a processing instruction (XmlTokenLimiter::Begin()).
@@ -201,11 +227,16 @@ class XmlParser {
   // parser takes XmlRepairer::kMemoryBytes of its memory for the document,
   // and returns kNoMemory if it has not that much.
   //
+  // `batch` is memory in which the parser keeps what a step finds until expat
+  // has finished the step (Batches, above). It must stay alive, and nothing
+  // else may use it, until the parser has finished with the document. The
+  // parser ignores less than kLeastBatchBytes.
+  //
   // Must not be called from inside one of the parser's own handlers, while
   // the parser is in the middle of a document: Begin() then returns kInUse,
   // and that document continues as before.
   [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep = kAllTags,
-                                XmlRepairs repairs = XmlRepairs::kNone) noexcept;
+                                XmlRepairs repairs = XmlRepairs::kNone, std::span<std::uint8_t> batch = {}) noexcept;
 
   // Reads the next piece of the document and reports what is in it to the
   // handler. Returns true if there is more to do, and false once the
@@ -216,10 +247,9 @@ class XmlParser {
   // Without a limit on tags, a step reports what is in the piece it reads,
   // plus the one tag, comment or declaration that an earlier piece started
   // and this piece completes. The parser holds nothing back for a later
-  // step, so a step starts at most kChunkBytes / 3 + 1 elements, since the
-  // shortest start tag is three bytes. Expat parses a token longer than a
-  // piece again at each step until the token is complete; the token must
-  // fit in the parser's memory.
+  // step, except in a batch (Begin()) where the handler asks for a pause. So a step starts at most kChunkBytes / 3 + 1
+  // elements, since the shortest start tag is three bytes. Expat parses a token longer than a piece again at each step
+  // until the token is complete; the token must fit in the parser's memory.
   //
   // With a limit, the parser pauses expat as soon as the step has reported
   // that many tags. The next step resumes expat on the rest of the same
@@ -249,7 +279,8 @@ class XmlParser {
   // the step had reached its limit on tags: the next step resumes there. A
   // handler calls it while it receives a start tag or an end tag, when its work
   // for the tag has used up the time of a step. Called between steps, it does
-  // nothing.
+  // nothing. Where the parser reports the document in batches, the next step
+  // reports the rest of the batch, and reads nothing.
   void PauseAfterTag() noexcept;
 
   XmlStatus Status() const noexcept { return status_; }
@@ -262,6 +293,11 @@ class XmlParser {
   // read it: neither counts the bytes that the parser removed from long
   // tokens before that position, and both count the bytes that a repair
   // added or removed.
+  //
+  // Where the parser reports the document in batches, ByteOffset() called from a
+  // handler is the position of what the handler is receiving, as it is without
+  // them. Line(), and either of them between steps, is the position that expat
+  // has reached, which can be past what the handler has received.
   std::uint32_t Line() const noexcept;
   std::uint32_t ByteOffset() const noexcept;
   // For kNotWellFormed and kUnsupportedEncoding, expat's code for the error
@@ -288,15 +324,32 @@ class XmlParser {
  private:
   void End() noexcept;
   bool Fail(XmlStatus status) noexcept;
-  // Called after the handler receives each tag: pauses expat once the step
+  // The two parts of a step. Read() has expat read the next piece of the
+  // document, or the rest of one, and returns false if that is impossible.
+  // Conclude() works out from what expat returned how the document stands, and
+  // returns whether there is more to do.
+  bool Read() noexcept;
+  bool Conclude() noexcept;
+  // Pauses expat after the current token.
+  void Pause() noexcept;
+  // Called after each tag that expat reports: pauses expat once the step
   // has reported tagsPerStep_ tags.
   void Counted() noexcept;
+  // Receives an event from expat: keeps it in the batch, or reports it at once.
+  void Receive(XmlBatch::Kind kind, std::string_view text, const char* const* pairs = nullptr) noexcept;
+  // Reports the events in the batch, up to where the handler stops the parser
+  // or, unless `all` is true, asks for a pause.
+  void ReportBatch(bool all) noexcept;
+  // Calls the handler with one event.
+  void Report(XmlBatch::Kind kind, std::string_view text, const XmlAttributes& attributes) noexcept;
 
   // The callbacks that expat calls. `self` is the XmlParser.
   static void HandleStart(void* self, const char* name, const char** attributes) noexcept;
   static void HandleEnd(void* self, const char* name) noexcept;
   static void HandleText(void* self, const char* text, int length) noexcept;
   static void HandleEntity(void* self, const char* name, int isParameterEntity) noexcept;
+  static void HandleDeclaredAttribute(void* self, const char* element, const char* name, const char* type,
+                                      const char* value, int isRequired) noexcept;
 
   core::RegionHeap heap_;
   std::size_t mostTokenBytes_;
@@ -310,12 +363,20 @@ class XmlParser {
   bool finished_ = false;
   bool inHandler_ = false;  // One of the handler's functions is running.
   bool stopped_ = false;    // A handler has stopped the parser: it reports nothing more.
-  bool paused_ = false;     // Expat is paused partway through a piece, after a tag.
+  bool paused_ = false;     // Expat is paused partway through a piece.
+  bool pausing_ = false;    // Expat has been asked to pause in the current step.
   bool lastPiece_ = false;  // The current piece ends the document.
   std::size_t tagsPerStep_ = kAllTags;
   // Tags that the current step has reported; or one fewer than the limit,
   // where a handler has asked for a pause.
   std::size_t tagsTold_ = 0;
+  // What expat has found in the current step and the handler has not received.
+  XmlBatch batch_;
+  bool batching_ = false;         // The parser reports the document in batches.
+  bool reportingBatch_ = false;   // The handler is receiving an event of the batch, which is at
+  std::uint32_t reportedAt_ = 0;  // this byte offset.
+  bool pauseAsked_ = false;       // The handler has asked for a pause since the batch began to be reported.
+  int parsed_ = 0;                // What expat returned for the current piece (its XML_Status).
   int errorCode_ = 0;
   std::uint32_t line_ = 0;
   std::uint32_t byteOffset_ = 0;

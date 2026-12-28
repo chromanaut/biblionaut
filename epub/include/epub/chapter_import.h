@@ -357,11 +357,16 @@ inline constexpr std::uint16_t kImportVersion = 16;
 // such as <br/>. Without the limit, one piece could start a few hundred
 // elements in a single step.
 //
+// The parser reports the document in batches (epub/xml.h), which it keeps in the
+// sheet finder's memory for `<style>` text (DocumentSheets::SpareMemory()): the
+// finder has finished with the document by then.
+//
 // An element of a book made to be slow can cost the cascade a thousand times
 // what one of a real book does: hundreds of rules can each search long
 // attributes, which the document type can declare for every element at once. So
 // a step also ends after the tag with which the cascade's work in the step, as
-// CssCascade::Work() counts it, reaches kCascadeWorkPerStep. The work of a step
+// CssCascade::Work() counts it, reaches kCascadeWorkPerStep, and the next step
+// goes on with the rest of the batch and reads nothing. The work of a step
 // is therefore less than kCascadeWorkPerStep and the CssCascade::MostWorkFor()
 // of one element, most of which CssCascade::kMostTestWork limits.
 //

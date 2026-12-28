@@ -579,30 +579,55 @@ TEST(XmlParser, ReportsNoMoreInAStepThanItsPieceAndWhatThatPieceCompletes) {
   EXPECT_LE(most, XmlParser::kChunkBytes / 4 + 2);
 }
 
-// Forwards every call to a recorder and counts the tags.
+// Forwards every call to a recorder, and counts the tags. Given a parser, it
+// notes the parser's position at each call, and asks for a pause after each tag
+// if `pauses` is true.
 class TagCounter final : public bn::epub::XmlHandler {
  public:
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
     ++tags;
     recorder.OnStartElement(name, attributes);
+    Called(true);
   }
   void OnEndElement(std::string_view name) noexcept override {
     ++tags;
     recorder.OnEndElement(name);
+    Called(true);
   }
-  void OnText(std::string_view piece) noexcept override { recorder.OnText(piece); }
-  void OnEntity(std::string_view name) noexcept override { recorder.OnEntity(name); }
+  void OnText(std::string_view piece) noexcept override {
+    recorder.OnText(piece);
+    Called(false);
+  }
+  void OnEntity(std::string_view name) noexcept override {
+    recorder.OnEntity(name);
+    Called(false);
+  }
 
   Recorder recorder;
   std::size_t tags = 0;
+  XmlParser* parser = nullptr;
+  bool pauses = false;
+  std::vector<std::uint32_t> offsets;
+
+ private:
+  void Called(bool tag) {
+    if (parser == nullptr) {
+      return;
+    }
+    offsets.push_back(parser->ByteOffset());
+    if (tag && pauses) {
+      parser->PauseAfterTag();
+    }
+  }
 };
 
 // The calls that a document produced, step by step.
 struct Stepped {
   std::string events;
-  std::vector<std::string> pieces;  // Each piece of text, as the handler received it.
-  std::vector<std::size_t> tags;    // Tags reported in each step.
-  std::vector<int> reads;           // Source reads in each step.
+  std::vector<std::string> pieces;     // Each piece of text, as the handler received it.
+  std::vector<std::size_t> tags;       // Tags reported in each step.
+  std::vector<int> reads;              // Source reads in each step.
+  std::vector<std::uint32_t> offsets;  // The parser's position at each call.
   XmlStatus status = XmlStatus::kNotStarted;
   int errorCode = 0;
   std::uint32_t line = 0;
@@ -610,14 +635,19 @@ struct Stepped {
 };
 
 // Parses `document` step by step, with the source returning `pieceBytes`
-// at a time and each step limited to `tagsPerStep` tags.
+// at a time and each step limited to `tagsPerStep` tags. The parser reports it
+// in batches if `batch` is enough memory for that, and the handler asks for a
+// pause after each tag if `pauses` is true.
 Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pieceBytes, std::size_t tagsPerStep,
-                    Recorder recorder = Recorder(), XmlRepairs repairs = XmlRepairs::kNone) {
+                    Recorder recorder = Recorder(), XmlRepairs repairs = XmlRepairs::kNone,
+                    std::span<std::uint8_t> batch = {}, bool pauses = false) {
   Stepped out;
   PiecewiseSource source(document, pieceBytes);
   TagCounter counter;
   counter.recorder = std::move(recorder);
-  if (parser.Begin(source, counter, tagsPerStep, repairs) != XmlStatus::kOk) {
+  counter.parser = &parser;
+  counter.pauses = pauses;
+  if (parser.Begin(source, counter, tagsPerStep, repairs, batch) != XmlStatus::kOk) {
     ADD_FAILURE() << "Begin() failed";
     return out;
   }
@@ -630,6 +660,7 @@ Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pi
   }
   out.events = counter.recorder.Events();
   out.pieces = counter.recorder.pieces;
+  out.offsets = counter.offsets;
   out.status = parser.Status();
   out.errorCode = parser.ErrorCode();
   out.line = parser.Line();
@@ -821,6 +852,216 @@ TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
   EXPECT_EQ(f.Parse("<x><y/>after</x>"), "(x\n(y\n)y\n-after\n)x\n");
   EXPECT_EQ(f.status, XmlStatus::kOk);
   EXPECT_TRUE(f.parser.Memory().IsConsistent());
+}
+
+// ---- Batches ----
+
+// Documents whose events fill a batch in different ways, each with a name for
+// the messages of a test that fails.
+struct Batched {
+  std::string_view name;
+  std::string document;
+};
+std::vector<Batched> BatchedDocuments() {
+  const auto repeated = [](std::string_view piece, std::size_t times) {
+    std::string out;
+    for (std::size_t i = 0; i < times; ++i) {
+      out += piece;
+    }
+    return out;
+  };
+  constexpr std::string_view kNamesADtd = R"(<!DOCTYPE html PUBLIC "x" "y">)";
+  constexpr std::string_view kLatin = R"(<?xml version="1.0" encoding="ISO-8859-1"?>)";
+  // A tag of attributes with values as short as they can be.
+  std::string attributes = "<p";
+  for (int i = 0; i < 150; ++i) {
+    attributes += " a" + std::to_string(i) + "=''";
+  }
+  attributes += '>';
+  std::string wide = "\xFF\xFE";
+  for (const char ch : "<a>" + repeated("<b c='~~~'>~~~~~~~~</b>", 200) + "</a>") {
+    // Each of these is a character of three bytes in UTF-8.
+    wide += ch == '~' ? std::string("\x2D\x4E") : std::string{ch, '\0'};
+  }
+  return {
+      {.name = "prose",
+       .document = std::string(kNamesADtd) + "<html><body>" +
+                   repeated("<p class=\"c\" id='i'>Some <i>text</i> &nbsp; &amp; more,\n<!-- of -->"
+                            "which <br/>there is<![CDATA[ <enough> ]]>here.</p>\n",
+                            150) +
+                   "</body></html>"},
+      {.name = "entities", .document = std::string(kNamesADtd) + "<a>" + repeated("&a;", 3000) + "</a>"},
+      {.name = "line ends", .document = "<a>" + repeated("\n", 5000) + "</a>"},
+      {.name = "tags", .document = "<a>" + repeated("<b/>", 2000) + "</a>"},
+      {.name = "attributes", .document = "<a>" + repeated(attributes + "</p>", 20) + "</a>"},
+      {.name = "Latin-1 text", .document = std::string(kLatin) + "<a>" + repeated("\xE9", 9000) + "</a>"},
+      {.name = "Latin-1 names",
+       .document = std::string(kLatin) + "<a>" + repeated("<" + repeated("\xE9", 900) + "/>", 12) + "</a>"},
+      {.name = "Latin-1 values",
+       .document = std::string(kLatin) + "<a>" + repeated("<b c='" + repeated("\xE9", 300) + "'/>", 40) + "</a>"},
+      {.name = "a tag longer than the batch",
+       .document = std::string(kLatin) + "<a>" +
+                   repeated("<b/><b c='" + repeated("\xE9", 950) + "' d='" + repeated("\xE9", 950) + "' e='" +
+                                repeated("\xE9", 900) + "'>x</b>",
+                            4) +
+                   "</a>"},
+      {.name = "short tags before a long one",
+       .document = std::string(kLatin) + "<a>" +
+                   repeated(repeated("<b/>", 70) + "<b c='" + repeated("\xE9", 700) + "'/>", 40) + "</a>"},
+      {.name = "UTF-16", .document = wide},
+      {.name = "an entity of its own",
+       .document = "<!DOCTYPE a [<!ENTITY me 'text'>]><a>" + repeated("<b c='&me;'>&me;</b>", 200) + "</a>"},
+      {.name = "a declared attribute",
+       .document = "<!DOCTYPE a [<!ATTLIST b c CDATA '" + repeated("long ", 400) + "'>]><a>" +
+                   repeated("<b/><b>x</b>", 100) + "</a>"},
+      {.name = "not XML", .document = "<a>" + repeated("<b>x</b>\n", 300) + "<c></a>"},
+      {.name = "cut short", .document = "<a>" + repeated("<b>x</b>\n", 300) + "<c"},
+  };
+}
+
+TEST(XmlParser, ReportsTheSameCallsInBatchesAsWithoutThem) {
+  XmlFixture f;
+  std::vector<std::uint8_t> memory(4096);
+  for (const Batched& each : BatchedDocuments()) {
+    for (const std::size_t limit : {XmlParser::kAllTags, std::size_t{1}, std::size_t{5}, std::size_t{16}}) {
+      const Stepped plain = StepThrough(f.parser, each.document, XmlParser::kChunkBytes, limit);
+      for (const std::size_t bytes : {std::size_t{4096}, XmlParser::kLeastBatchBytes}) {
+        const std::string where =
+            std::string(each.name) + ", " + std::to_string(limit) + " tags, " + std::to_string(bytes) + " bytes";
+        const Stepped batched = StepThrough(f.parser, each.document, XmlParser::kChunkBytes, limit, Recorder(),
+                                            XmlRepairs::kNone, std::span<std::uint8_t>(memory).first(bytes));
+        EXPECT_EQ(batched.events, plain.events) << where;
+        EXPECT_EQ(batched.pieces, plain.pieces) << where;
+        EXPECT_EQ(batched.offsets, plain.offsets) << where;
+        EXPECT_EQ(batched.status, plain.status) << where;
+        EXPECT_EQ(batched.errorCode, plain.errorCode) << where;
+        EXPECT_EQ(batched.line, plain.line) << where;
+        EXPECT_EQ(batched.byteOffset, plain.byteOffset) << where;
+        EXPECT_EQ(std::accumulate(batched.reads.begin(), batched.reads.end(), 0),
+                  std::accumulate(plain.reads.begin(), plain.reads.end(), 0))
+            << where;
+        EXPECT_LE(*std::max_element(batched.reads.begin(), batched.reads.end()), 1) << where;
+        if (limit != XmlParser::kAllTags) {
+          EXPECT_LE(*std::max_element(batched.tags.begin(), batched.tags.end()), limit + 1) << where;
+        }
+      }
+    }
+  }
+}
+
+TEST(XmlParser, EndsAStepInTheMiddleOfABatchAtEachTagWhereItsHandlerAsksForAPause) {
+  XmlFixture f;
+  std::vector<std::uint8_t> memory(4096);
+  for (const Batched& each : BatchedDocuments()) {
+    for (const std::size_t limit : {std::size_t{16}, XmlParser::kAllTags}) {
+      const Stepped plain = StepThrough(f.parser, each.document, XmlParser::kChunkBytes, limit);
+      for (const std::size_t bytes : {std::size_t{4096}, XmlParser::kLeastBatchBytes}) {
+        const std::string where =
+            std::string(each.name) + ", " + std::to_string(limit) + " tags, " + std::to_string(bytes) + " bytes";
+        const Stepped batched = StepThrough(f.parser, each.document, XmlParser::kChunkBytes, limit, Recorder(),
+                                            XmlRepairs::kNone, std::span<std::uint8_t>(memory).first(bytes), true);
+        EXPECT_EQ(batched.events, plain.events) << where;
+        EXPECT_EQ(batched.pieces, plain.pieces) << where;
+        EXPECT_EQ(batched.offsets, plain.offsets) << where;
+        EXPECT_EQ(batched.status, plain.status) << where;
+        EXPECT_EQ(batched.errorCode, plain.errorCode) << where;
+        EXPECT_EQ(batched.byteOffset, plain.byteOffset) << where;
+        // However the events of a step fill the batch, the handler receives no
+        // tag after the one where it asks. The exceptions are tags that no batch
+        // holds, which expat reports with the end of an empty element.
+        const bool kept = each.name != "a declared attribute" && each.name != "a tag longer than the batch";
+        EXPECT_LE(*std::max_element(batched.tags.begin(), batched.tags.end()), kept ? 1U : 2U) << where;
+      }
+    }
+  }
+}
+
+TEST(XmlParser, ReadsNothingUntilTheHandlerHasReceivedTheWholeBatch) {
+  // One piece of a document that is not XML at its end: the steps that report
+  // the rest of the batch read nothing, and the error comes after all of it.
+  const std::string_view document = "<a>one<b>two</b><c/>three</d>";
+  XmlFixture f;
+  std::vector<std::uint8_t> memory(4096);
+  const Stepped steps =
+      StepThrough(f.parser, document, XmlParser::kChunkBytes, 16, Recorder(), XmlRepairs::kNone, memory, true);
+  EXPECT_EQ(steps.events, "(a\n-one\n(b\n-two\n)b\n(c\n)c\n-three\n");
+  EXPECT_EQ(steps.tags, (std::vector<std::size_t>{1, 1, 1, 1, 1, 0}));
+  EXPECT_EQ(steps.reads, (std::vector<int>{1, 0, 0, 0, 0, 0}));
+  EXPECT_EQ(steps.status, XmlStatus::kNotWellFormed);
+  EXPECT_EQ(steps.errorCode, kTagMismatch);
+}
+
+TEST(XmlParser, HasReadTheWholePieceBeforeItReportsABatchUnlessTheDocumentDeclaresAttributes) {
+  // Line() is where expat is, so it tells whether the parser reports in batches.
+  class Lines final : public bn::epub::XmlHandler {
+   public:
+    explicit Lines(XmlParser& parser) : parser_(parser) {}
+    void OnStartElement(std::string_view /*name*/, const XmlAttributes& /*attributes*/) noexcept override {
+      lines.push_back(parser_.Line());
+    }
+    void OnEndElement(std::string_view /*name*/) noexcept override {}
+    void OnText(std::string_view /*piece*/) noexcept override {}
+    void OnEntity(std::string_view /*name*/) noexcept override {}
+    std::vector<std::uint32_t> lines;
+
+   private:
+    XmlParser& parser_;
+  };
+  XmlFixture f;
+  std::vector<std::uint8_t> memory(4096);
+  const auto lines = [&](std::string_view document, std::size_t batchBytes) {
+    PiecewiseSource source(document, XmlParser::kChunkBytes);
+    Lines handler(f.parser);
+    EXPECT_EQ(f.parser.Begin(source, handler, 16, XmlRepairs::kNone, std::span<std::uint8_t>(memory).first(batchBytes)),
+              XmlStatus::kOk);
+    while (f.parser.Step()) {
+    }
+    EXPECT_TRUE(f.parser.Finished());
+    return handler.lines;
+  };
+  const std::string_view body = "<a>\n<b/>\n<b/>\n</a>";
+  const std::vector<std::uint32_t> each = {1, 2, 3};
+  const std::vector<std::uint32_t> last = {4, 4, 4};
+  EXPECT_EQ(lines(body, 4096), last);
+  EXPECT_EQ(lines(body, XmlParser::kLeastBatchBytes), last);
+  EXPECT_EQ(lines(body, XmlParser::kLeastBatchBytes - 1), each);
+  EXPECT_EQ(lines(body, 0), each);
+  // A default for an attribute can be of any length; a declaration without one
+  // gives a tag nothing.
+  EXPECT_EQ(lines("<!DOCTYPE a [<!ATTLIST b c CDATA 'd'>]>" + std::string(body), 4096), each);
+  EXPECT_EQ(lines("<!DOCTYPE a [<!ATTLIST b c CDATA #IMPLIED>]>" + std::string(body), 4096), last);
+  // The next document is reported in batches again.
+  EXPECT_EQ(lines(body, 4096), last);
+}
+
+TEST(XmlParser, CanBeStoppedOrRestartedInTheMiddleOfABatch) {
+  const std::string_view document = "<a><b/><c/><d/></a>";
+  XmlFixture f;
+  std::vector<std::uint8_t> memory(4096);
+  Recorder stopper;
+  stopper.parser = &f.parser;
+  stopper.stopAt = "c";
+  const Stepped stopped =
+      StepThrough(f.parser, document, XmlParser::kChunkBytes, 16, stopper, XmlRepairs::kNone, memory);
+  EXPECT_EQ(stopped.status, XmlStatus::kStopped);
+  EXPECT_EQ(stopped.events, "(a\n(b\n)b\n(c\n");
+
+  // Stopped between two steps, with the rest of the batch not yet reported.
+  PiecewiseSource source(document, XmlParser::kChunkBytes);
+  TagCounter counter;
+  counter.parser = &f.parser;
+  counter.pauses = true;
+  ASSERT_EQ(f.parser.Begin(source, counter, 16, XmlRepairs::kNone, memory), XmlStatus::kOk);
+  ASSERT_TRUE(f.parser.Step());
+  EXPECT_EQ(counter.recorder.Events(), "(a\n");
+  f.parser.Stop();
+  EXPECT_EQ(f.parser.Status(), XmlStatus::kStopped);
+  EXPECT_FALSE(f.parser.Step());
+  EXPECT_EQ(counter.recorder.Events(), "(a\n");
+
+  // Another document begins with nothing of that batch.
+  EXPECT_EQ(f.Parse("<x><y/>after</x>"), "(x\n(y\n)y\n-after\n)x\n");
+  EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
 TEST(XmlParser, DoesNothingUntilItIsBegun) {

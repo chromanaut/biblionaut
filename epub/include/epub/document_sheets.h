@@ -305,6 +305,11 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   // used.
   std::uint32_t RulesLeftOut() const noexcept { return rules_.LeftOutForRoom() + rules_.LeftOutForNodes(); }
 
+  // The memory for a document's `<style>` text. DocumentSheets keeps nothing in
+  // it from the end of a search, or from where the caller gives the search up,
+  // until the next Begin() or BeginBook(). The caller may use it until then.
+  std::span<std::uint8_t> SpareMemory() const noexcept { return style_; }
+
   // How many things of each kind were left out since BeginBook().
   std::uint32_t LeftOut(SheetLeftOut what) const noexcept { return leftOut_[std::to_underlying(what)]; }
   // How many of the book's sheets DocumentSheets has read into the table and

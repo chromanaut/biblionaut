@@ -39,6 +39,11 @@
 //     as the parse without it, unless the parser was stopped between steps
 //     or either parse ran out of memory; in those two cases the calls of
 //     one parse are the start of the calls of the other;
+//   - the same holds for a third parse, in batches and with a limit or none,
+//     whose handler asks for a pause after every tag, every third, or none.
+//     Each call comes with the parser at the same byte offset as in the second
+//     parse. After a tag where the handler asks, the step reports nothing
+//     more, except the end of an empty element whose tag no batch holds;
 //   - the byte offset that the parser reports is not past what it has read;
 //   - after a handler stops the parser, the handler receives nothing more.
 //     A handler that tries to begin or step the parser from inside a call
@@ -97,6 +102,12 @@ constexpr unsigned kStoppedBetweenSteps = 7;
 constexpr std::array<std::uint32_t, 6> kStopAt = {0, 1, 2, 3, 10, 100};
 // The tag limits for the second parse.
 constexpr std::array<std::size_t, 4> kTagLimits = {1, 2, 3, 16};
+// The third parse: how much memory it has for batches, its limit, and after how
+// many tags the handler asks for a pause; 0 for never. The document's length
+// chooses one of each, and every combination has its lengths.
+constexpr std::array<std::size_t, 2> kBatchBytes = {4096, XmlParser::kLeastBatchBytes};
+constexpr std::array<std::size_t, 2> kBatchTagLimits = {16, XmlParser::kAllTags};
+constexpr std::array<std::size_t, 3> kPauseEvery = {0, 1, 3};
 // The lengths that the limiter by itself shortens tokens to.
 constexpr std::array<std::size_t, 4> kTokenLimits = {64, 100, 300, 928};
 // Memory with which the parser shortens no token of an input: more than
@@ -111,8 +122,10 @@ std::span<const std::uint8_t> BytesOf(std::string_view text) {
 // Receives a document's calls, checks them, and misbehaves as byte 0 chooses.
 class Listener final : public bn::epub::XmlHandler {
  public:
-  Listener(XmlParser& parser, std::uint32_t stopAt, bool meddles) noexcept
-      : parser_(parser), stopAt_(stopAt), meddles_(meddles) {}
+  Listener(XmlParser& parser, std::uint32_t stopAt, bool meddles, std::size_t pauseEvery) noexcept
+      : parser_(parser), stopAt_(stopAt), meddles_(meddles), pauseEvery_(pauseEvery) {}
+
+  void BeginStep() noexcept { paused_ = false; }
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
     BN_FUZZ_CHECK(!name.empty(), "an element with no name began");
@@ -137,6 +150,7 @@ class Listener final : public bn::epub::XmlHandler {
     ++tags;
     events += "(" + std::string(name);
     Told();
+    AskForPause(name);
   }
 
   void OnEndElement(std::string_view name) noexcept override {
@@ -144,7 +158,11 @@ class Listener final : public bn::epub::XmlHandler {
     (void)bn::fuzz::Touch(name);
     ++tags;
     events += ")" + std::string(name);
+    if (paused_ && name == startedLast_) {
+      paused_ = false;  // The end of the empty element where it asked.
+    }
     Told();
+    AskForPause({});
   }
 
   void OnText(std::string_view text) noexcept override {
@@ -161,16 +179,27 @@ class Listener final : public bn::epub::XmlHandler {
     Told();
   }
 
-  std::uint32_t told = 0;      // How many calls it has received.
-  std::size_t begun = 0;       // How many elements began.
-  std::size_t tags = 0;        // How many tags, starts and ends.
-  std::size_t textBytes = 0;   // How many bytes of text.
-  bool stoppedParser = false;  // Whether it has stopped the parser.
-  std::string events;          // A record of the calls it received.
+  std::uint32_t told = 0;              // How many calls it has received.
+  std::size_t begun = 0;               // How many elements began.
+  std::size_t tags = 0;                // How many tags, starts and ends.
+  std::size_t textBytes = 0;           // How many bytes of text.
+  bool stoppedParser = false;          // Whether it has stopped the parser.
+  std::string events;                  // A record of the calls it received,
+  std::vector<std::uint32_t> offsets;  // and where the parser was at each.
 
  private:
+  void AskForPause(std::string_view started) noexcept {
+    startedLast_ = started;
+    if (pauseEvery_ != 0 && tags % pauseEvery_ == 0 && !stoppedParser) {
+      parser_.PauseAfterTag();
+      paused_ = true;
+    }
+  }
+
   void Told() noexcept {
     BN_FUZZ_CHECK(!stoppedParser, "a handler was told of something after one had stopped the parser");
+    BN_FUZZ_CHECK(!paused_, "a step went on after its handler had asked for a pause");
+    offsets.push_back(parser_.ByteOffset());
     ++told;
     if (meddles_ && told == 2) {
       // Tries to start the parser on another document, and to step it,
@@ -189,6 +218,9 @@ class Listener final : public bn::epub::XmlHandler {
   XmlParser& parser_;
   std::uint32_t stopAt_;
   bool meddles_;
+  std::size_t pauseEvery_;
+  bool paused_ = false;      // It has asked for a pause in this step.
+  std::string startedLast_;  // The element that began at the last tag, if one did.
 };
 
 // Records a small document's calls, to check that a parser still reads it
@@ -224,19 +256,23 @@ struct Reading {
   std::uint32_t line = 0;
   std::uint32_t byteOffset = 0;
   std::string events;
+  std::vector<std::uint32_t> offsets;
+  bool stoppedByHandler = false;
   bool stoppedBetweenSteps = false;
 };
 
 // Parses the document with `parser`, the source returning `piece` bytes a
 // call, the handler acting as `behaviour` specifies, and each step limited to
-// `tagsPerStep` tags. Checks what must hold after each step and at the end.
+// `tagsPerStep` tags; in batches, if `batch` has room for them, with a pause
+// asked for after every `pauseEvery` tags. Checks what must hold after each step
+// and at the end.
 Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::size_t piece, unsigned behaviour,
-             std::size_t tagsPerStep) {
+             std::size_t tagsPerStep, std::span<std::uint8_t> batch = {}, std::size_t pauseEvery = 0) {
   bn::fuzz::PiecewiseSource source(document, piece);
-  Listener listener(parser, behaviour < kStopAt.size() ? kStopAt[behaviour] : 0, behaviour == kMeddles);
+  Listener listener(parser, behaviour < kStopAt.size() ? kStopAt[behaviour] : 0, behaviour == kMeddles, pauseEvery);
 
   Reading reading;
-  bool more = parser.Begin(source, listener, tagsPerStep) == XmlStatus::kOk;
+  bool more = parser.Begin(source, listener, tagsPerStep, bn::epub::XmlRepairs::kNone, batch) == XmlStatus::kOk;
   std::size_t steps = 0;
   bool stoppedForTags = false;  // The previous step reached the tag limit.
   while (more) {
@@ -244,6 +280,7 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
     const std::size_t callsBefore = source.Calls();
     const std::size_t begunBefore = listener.begun;
     const std::size_t tagsBefore = listener.tags;
+    listener.BeginStep();
     more = parser.Step();
     ++steps;
     BN_FUZZ_CHECK(source.Calls() - callsBefore <= 1 && source.Taken() - takenBefore <= XmlParser::kChunkBytes,
@@ -294,6 +331,8 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
   reading.line = parser.Line();
   reading.byteOffset = parser.ByteOffset();
   reading.events = std::move(listener.events);
+  reading.offsets = std::move(listener.offsets);
+  reading.stoppedByHandler = listener.stoppedParser;
   return reading;
 }
 
@@ -385,6 +424,30 @@ void CheckLimiter(std::span<const std::uint8_t> document, std::size_t piece, std
   }
 }
 
+// Checks that a document was read the same way twice, with different steps.
+void CompareReadings(const Reading& one, const Reading& other) {
+  if (one.stoppedBetweenSteps || other.stoppedBetweenSteps) {
+    // The two parses were stopped after different amounts of the document.
+  } else if (one.status != XmlStatus::kNoMemory && other.status != XmlStatus::kNoMemory) {
+    BN_FUZZ_CHECK(other.status == one.status && other.finished == one.finished && other.errorCode == one.errorCode &&
+                      other.events == one.events,
+                  "the length of a step changed the calls the handler received, or how parsing ended");
+    // A handler that stops the parser in a batch does so once expat is past
+    // the place.
+    BN_FUZZ_CHECK(one.stoppedByHandler || (other.line == one.line && other.byteOffset == one.byteOffset),
+                  "the length of a step changed where parsing ended");
+  } else {
+    // Expat allocates at each pause, so near the end of its memory the two
+    // parses can run out at different places, or only one of them can. Up
+    // to there, the handler receives the same calls.
+    const bool oneIsShorter = one.events.size() <= other.events.size();
+    const std::string& shorter = oneIsShorter ? one.events : other.events;
+    const std::string& longer = oneIsShorter ? other.events : one.events;
+    BN_FUZZ_CHECK(longer.starts_with(shorter),
+                  "the length of a step changed the calls the handler received before the parser ran out of memory");
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -407,24 +470,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
 
   const Reading whole = Read(parser, document, piece, behaviour, XmlParser::kAllTags);
-  const Reading limited = Read(parser, document, piece, behaviour, kTagLimits[document.size() % kTagLimits.size()]);
-  if (whole.stoppedBetweenSteps || limited.stoppedBetweenSteps) {
-    // The two parses were stopped after different amounts of the document.
-  } else if (whole.status != XmlStatus::kNoMemory && limited.status != XmlStatus::kNoMemory) {
-    BN_FUZZ_CHECK(limited.status == whole.status && limited.finished == whole.finished &&
-                      limited.errorCode == whole.errorCode && limited.line == whole.line &&
-                      limited.byteOffset == whole.byteOffset && limited.events == whole.events,
-                  "a tag limit changed the calls the handler received, or how parsing ended");
-  } else {
-    // Expat allocates at each pause, so near the end of its memory the two
-    // parses can run out at different places, or only one of them can. Up
-    // to there, the handler receives the same calls.
-    const bool wholeIsShorter = whole.events.size() <= limited.events.size();
-    const std::string& shorter = wholeIsShorter ? whole.events : limited.events;
-    const std::string& longer = wholeIsShorter ? limited.events : whole.events;
-    BN_FUZZ_CHECK(longer.starts_with(shorter),
-                  "a tag limit changed the calls the handler received before the parser ran out of memory");
-  }
+  const std::size_t limit = kTagLimits[document.size() % kTagLimits.size()];
+  const Reading limited = Read(parser, document, piece, behaviour, limit);
+  CompareReadings(whole, limited);
+  static std::vector<std::uint8_t> batch(kBatchBytes[0]);
+  std::size_t choice = document.size();
+  const std::size_t batchBytes = kBatchBytes[choice % kBatchBytes.size()];
+  choice /= kBatchBytes.size();
+  const std::size_t batchLimit = kBatchTagLimits[choice % kBatchTagLimits.size()];
+  choice /= kBatchTagLimits.size();
+  const Reading batched =
+      Read(parser, document, piece, behaviour, batchLimit, std::span<std::uint8_t>(batch).first(batchBytes),
+           kPauseEvery[choice % kPauseEvery.size()]);
+  CompareReadings(limited, batched);
+  const std::size_t both = std::min(limited.offsets.size(), batched.offsets.size());
+  BN_FUZZ_CHECK(std::equal(batched.offsets.begin(), batched.offsets.begin() + static_cast<std::ptrdiff_t>(both),
+                           limited.offsets.begin()),
+                "a call from a batch came with the parser somewhere else");
 
   // Whatever that document did to the parser, the parser reads the next
   // one correctly, if it has the memory to read anything.

@@ -19,17 +19,22 @@ inline constexpr DeviceTraits kPaperS3Traits{
 inline constexpr RefreshPolicy kX4Defaults{
     .turnWaitUs = kTurnWaitUs, .fastBookSelection = true, .fastChapters = true, .halfAtStart = true};
 
-inline constexpr DeviceConfig kX4Config{
-    .traits = kXteinkTraits, .defaults = kX4Defaults, .trials = {.profile = "x4", .pressure = true}};
-inline constexpr DeviceConfig kX3Config{.traits = kXteinkTraits, .trials = {.profile = "x3", .pressure = true}};
-inline constexpr DeviceConfig kT5Config{.traits = kT5Traits, .trials = {.profile = "t5", .deferLayout = true}};
-inline constexpr DeviceConfig kPaperS3Config{.traits = kPaperS3Traits,
-                                             .trials = {.profile = "papers3", .deferLayout = true}};
-inline constexpr DeviceConfig kMetalio4PlusConfig{.traits = {.kind = PanelKind::kLevels}};
-inline constexpr DeviceConfig kMetalio4Config{.trials = {.profile = "metalio4"}};
-inline constexpr DeviceConfig kA4Config{.trials = {.profile = "a4"}};
-inline constexpr DeviceConfig kA4LiteConfig{.trials = {.profile = "a4lite"}};
-// A failed probe has no workload profile and enables no experiments.
+inline constexpr DeviceConfig kX4Config{.name = "Xteink X4",
+                                        .traits = kXteinkTraits,
+                                        .defaults = kX4Defaults,
+                                        .trials = {.profile = "x4", .pressure = true}};
+inline constexpr DeviceConfig kX3Config{
+    .name = "Xteink X3", .traits = kXteinkTraits, .trials = {.profile = "x3", .pressure = true}};
+inline constexpr DeviceConfig kT5Config{
+    .name = "LilyGo T5 S3 Pro Lite", .traits = kT5Traits, .trials = {.profile = "t5", .deferLayout = true}};
+inline constexpr DeviceConfig kPaperS3Config{
+    .name = "M5Stack PaperS3", .traits = kPaperS3Traits, .trials = {.profile = "papers3", .deferLayout = true}};
+inline constexpr DeviceConfig kMetalio4PlusConfig{.name = "Metalio E-Ink 4 Plus",
+                                                  .traits = {.kind = PanelKind::kLevels}};
+inline constexpr DeviceConfig kMetalio4Config{.name = "Metalio E-Ink 4", .trials = {.profile = "metalio4"}};
+inline constexpr DeviceConfig kA4Config{.name = "Eegoread A4", .trials = {.profile = "a4"}};
+inline constexpr DeviceConfig kA4LiteConfig{.name = "Eegoread A4 Lite", .trials = {.profile = "a4lite"}};
+// A failed probe has no name and no workload profile, and enables no experiments.
 inline constexpr DeviceConfig kUnknownConfig{};
 
 }  // namespace bn::hw

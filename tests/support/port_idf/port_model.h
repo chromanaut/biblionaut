@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -30,16 +31,17 @@ struct Part {
 
 struct Model {
   std::int64_t nowUs = 1'000'000;
-  std::map<unsigned, Part> parts;        // By address. Any other address does not answer.
-  std::map<unsigned, int> transfers;     // How many each address has been sent, answered or not.
-  std::map<int, int> pins;               // The level of each pin, high where it is not named.
-  int awakeHolds = 0;                    // How many parts of the code keep the chip awake.
-  bool computerConnected = false;        // A computer is at the other end of the USB cable.
-  std::string console;                   // What the ROM's printf has written.
-  FakeSink serial;                       // What the USB port has been given.
-  int timersRunning = 0;                 // Not 0 while a timer's callback runs.
-  std::function<void()> onBusFromTimer;  // Runs at each transfer that a timer's callback makes.
-  std::vector<std::string> events;       // What a test notes. A restart prints it.
+  std::map<unsigned, Part> parts;            // By address. Any other address does not answer.
+  std::map<unsigned, int> transfers;         // How many each address has been sent, answered or not.
+  std::map<int, int> pins;                   // The level of each pin, high where it is not named.
+  std::array<std::uint8_t, 6> factoryMac{};  // The address in the chip.
+  int awakeHolds = 0;                        // How many parts of the code keep the chip awake.
+  bool computerConnected = false;            // A computer is at the other end of the USB cable.
+  std::string console;                       // What the ROM's printf has written.
+  FakeSink serial;                           // What the USB port has been given.
+  int timersRunning = 0;                     // Not 0 while a timer's callback runs.
+  std::function<void()> onBusFromTimer;      // Runs at each transfer that a timer's callback makes.
+  std::vector<std::string> events;           // What a test notes. A restart prints it.
 };
 
 Model& Board();

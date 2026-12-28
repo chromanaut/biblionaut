@@ -751,6 +751,7 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
                                        .justification = options.justification,
                                        .hyphenator = hyphenator,
                                        .margin = options.margin,
+                                       .deviceName = bn::hw::FindDevice(options.device)->config.name,
                                        .touch = options.touch,
                                        .light = options.light,
                                        .haptics = options.haptics,

@@ -68,6 +68,8 @@ bool KeepProcessorBusy(bool /*busy*/) noexcept { return true; }
 
 const char* PortName() noexcept { return "desktop"; }
 
+const char* SerialNumber() noexcept { return ""; }
+
 void BringUpBoard() noexcept {}
 
 std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }

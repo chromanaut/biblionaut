@@ -38,6 +38,8 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .haptics = hw::SystemHaptics(),
                           .wallClock = hw::SystemWallClock(),
                           .buttonRow = hw::HasButtonRow(),
+                          .deviceName = hw::DeviceName(),
+                          .serialNumber = hw::SerialNumber(),
                           .startCause = startCause,
                           .startDetail = hw::StartDetail(),
                           .heapPsramBytes = hw::HeapPsramBytes(),

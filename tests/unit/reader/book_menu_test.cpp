@@ -991,7 +991,7 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   EXPECT_EQ(fixture.menu.ShownCount(), 0U);
 }
 
-TEST(BookMenu, ShowsTheBuildInAReadOnlyAboutListBeforeBooks) {
+TEST(BookMenu, ShowsTheBuildAndTheDeviceInAReadOnlyAboutListBeforeBooks) {
   Fixture fixture;
   Page page;
   fixture.owner.entries = {{.label = "Chapter 1"}};
@@ -999,6 +999,8 @@ TEST(BookMenu, ShowsTheBuildInAReadOnlyAboutListBeforeBooks) {
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.OfferSleep(true);
   fixture.menu.UseButtonRow(true);
+  const bn::reader::AboutDevice device{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01", .fonts = &page.fonts};
+  fixture.menu.DescribeDevice(device);
   fixture.menu.Open();
   const std::vector<std::string> labels = fixture.Labels();
   ASSERT_EQ(labels.size(), 10U);
@@ -1007,9 +1009,12 @@ TEST(BookMenu, ShowsTheBuildInAReadOnlyAboutListBeforeBooks) {
   EXPECT_EQ(fixture.Select(7), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "About");
   const std::vector<std::string> rows = fixture.Rows();
-  ASSERT_EQ(rows.size(), bn::reader::AboutCount());
+  ASSERT_EQ(rows.size(), bn::reader::AboutCount(device));
   EXPECT_EQ(rows[0], std::string("Version / ") + bn::reader::Release());
   EXPECT_EQ(rows[1], std::string("Commit / ") + bn::reader::Commit());
+  EXPECT_EQ(rows[2], "Device / Xteink X4");
+  EXPECT_EQ(rows[3], "Serial number / 00:00:5E:00:53:01");
+  EXPECT_EQ(rows[4], "Fonts / 20 to 30 pixels");
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines().back(), "book: menu: About, " + std::to_string(rows.size()) + " items, the mark on 1");
   // Its rows ignore select and taps, so the menu does not redraw.
@@ -1021,9 +1026,10 @@ TEST(BookMenu, ShowsTheBuildInAReadOnlyAboutListBeforeBooks) {
   // The menu forwards the list's headings.
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
   for (std::size_t index = 0; index < rows.size(); ++index) {
-    EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, index).text, bn::reader::AboutHeadingAt(index).text) << rows[index];
+    EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, index).text, bn::reader::AboutHeadingAt(device, index).text)
+        << rows[index];
   }
-  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, 2).text, "Included in Biblionaut");
+  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, 5).text, "Included in Biblionaut");
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kTop, 2).text, "");
   // Its pages turn like those of any long list.
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);

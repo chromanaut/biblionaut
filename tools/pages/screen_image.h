@@ -28,7 +28,7 @@ namespace bn::tools {
 // `measure` use to lay out its text. The reader has chosen
 // `justification` for a book's lines, `hyphenator` breaks the words of a sample of
 // text, if it is not null, and the screen's edges are `margin` in from the
-// panel's. With `touch`, the screen is drawn
+// panel's. About shows `deviceName` as the device's name. With `touch`, the screen is drawn
 // as it is once a finger has touched the panel; with `light`, the menu has the
 // light; with `haptics`, the menu has the vibration motor's setting. With
 // `wallClock` it has Date and time, and with
@@ -40,6 +40,7 @@ struct ScreenSource {
   layout::Justification justification = layout::Justification::kAsTheBook;
   layout::Hyphenator* hyphenator = nullptr;
   std::uint16_t margin = 0;
+  const char* deviceName = "";
   bool touch = false;
   bool light = false;
   bool haptics = false;

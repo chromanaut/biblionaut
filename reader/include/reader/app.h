@@ -58,6 +58,12 @@ struct Services {
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()), which a menu labels.
   bool buttonRow = false;
+  // The maker and the model of the device (hw::DeviceName()), and the number
+  // that tells it from others of its model (hw::SerialNumber()), which the
+  // menu's About list shows. An empty one has no row. They must outlive the
+  // application.
+  const char* deviceName = "";
+  const char* serialNumber = "";
   // Why this run began; Start() sends it at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
   // What the hardware reports of the start beyond its cause

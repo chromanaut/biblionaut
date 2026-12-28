@@ -748,6 +748,24 @@ TEST(App, PassesTheDeviceProbeToTheBookViewerForProfiling) {
   }
 }
 
+TEST(App, NamesTheDeviceInTheBookViewersAboutListAndKeepsItsSerialNumberOutOfTheStream) {
+  const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
+  AppFixture fixture;
+  fixture.fonts = bn::core::MemoryByteMap(image);
+  fixture.display.present = true;
+  fixture.display.Resize({.width = 240, .height = 400});
+  const bn::reader::BookViewer* const viewer = bn::reader::ViewBook(fixture.app);
+  ASSERT_NE(viewer, nullptr);
+  fixture.app.Start();
+  const bn::ui::MenuSource& lists = viewer->TheMenu().Source();
+  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 2).second, AppFixture::kDeviceName);
+  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 3).second, AppFixture::kSerialNumber);
+  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 4).second, "20 pixels");
+  const std::string sent(fixture.sink.received.begin(), fixture.sink.received.end());
+  EXPECT_FALSE(sent.empty());
+  EXPECT_FALSE(sent.contains(AppFixture::kSerialNumber));
+}
+
 TEST(App, KeepsTheDeviceAwakeOnUsbPowerAndInTheFirstMinute) {
   AppFixture fixture;
   fixture.power.external = false;

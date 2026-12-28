@@ -377,7 +377,7 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
     case kContents:
       return owner_.MenuChosen().entries;
     case kAbout:
-      return AboutCount();
+      return AboutCount(aboutDevice_);
     default:
       break;
   }
@@ -432,7 +432,7 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
-      return AboutTextAt(index);
+      return AboutTextAt(aboutDevice_, index);
     default:
       break;
   }
@@ -463,7 +463,7 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
 
 ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
   if (list == kAbout) {
-    return AboutHeadingAt(index);
+    return AboutHeadingAt(aboutDevice_, index);
   }
   if (list == kStatistics) {
     switch (index) {
@@ -520,7 +520,7 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
     case kAbout:
-      return AboutItemAt(index);
+      return AboutItemAt(aboutDevice_, index);
     default:
       break;
   }

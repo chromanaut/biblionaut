@@ -33,6 +33,9 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   EXPECT_EQ(services.display.Size().height, 480u);
   // And below its page there are four buttons in a row, as on the X4.
   EXPECT_TRUE(services.buttonRow);
+  EXPECT_STREQ(services.deviceName, "Xteink X4");
+  // And the simulated device has no chip with a serial number.
+  EXPECT_STREQ(services.serialNumber, "");
   // And no device it simulates has a vibration motor.
   EXPECT_EQ(services.haptics, nullptr);
   // And an X4 has no clock that keeps the date.
@@ -69,6 +72,8 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(given.startDetail, own.startDetail);
   EXPECT_EQ(given.heapPsramBytes, own.heapPsramBytes);
   EXPECT_EQ(given.buttonRow, own.buttonRow);
+  EXPECT_EQ(given.deviceName, own.deviceName);
+  EXPECT_EQ(given.serialNumber, own.serialNumber);
 }
 
 TEST(DefaultServices, StartWithAHalfRefreshOnlyAfterARunThatEndedInOrder) {

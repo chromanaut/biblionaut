@@ -19,7 +19,6 @@
 #include "core/wall_clock.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
-#include "epub/contents_index.h"
 #include "epub/memory_budget.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
@@ -38,6 +37,7 @@
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
+#include "reader/menu_contents.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_history.h"
@@ -426,9 +426,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // The most pages that the route from the page shown holds: the pending page
   // and the pages skipped before it.
   static constexpr std::size_t kMostLegs = PageRoute::kCapacity;
-  // How many entries after a heading of the contents that leads to no page the
-  // viewer looks at, for one under it that does.
-  static constexpr std::size_t kMostUnderHeading = 16;
 
   using Placed = ui::GlyphPanel::Placed;
 
@@ -643,7 +640,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // contents as its menu opens, and so has them as it leaves for the library.
   std::string ShownPart() noexcept {
     const std::optional<std::size_t> entry = displayed_.CanReturn(shelf_.Book()) ? displayed_.Entry() : std::nullopt;
-    return entry ? MenuEntryLabel(*entry) : std::string();
+    return entry ? contents_.Label(*entry) : std::string();
   }
   // The pictures of the open book, and the bytes for a page's own. While the
   // library shows, the viewer uses neither, and the library makes the covers of its
@@ -940,13 +937,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // the press shows.
   void StartPanelAgain(std::uint64_t now) noexcept;
 
-  // The menu. OpenMenu() opens it from the page shown, and begins finding the
-  // entries of the table of contents, which ContentsStep() continues until
-  // `until`. ShowMenu() draws the menu as it is and passes it to the panel.
-  // CloseMenu() closes it, and requests the page shown before it again, unless
-  // the reader chose a book or an entry in it.
+  // The menu. OpenMenu() opens it from the page shown, and begins reading the
+  // entries of the table of contents. ShowMenu() draws the menu as it is and
+  // passes it to the panel. CloseMenu() closes it, and requests the page shown
+  // before it again, unless the reader chose a book or an entry in it.
   void OpenMenu() noexcept;
-  void ContentsStep(std::uint64_t until) noexcept;
   void ShowMenu() noexcept;
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
@@ -965,8 +960,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool MenuChooseFamily(draw::FamilyId family) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
   void MenuBooks() noexcept override;
-  std::string MenuEntryLabel(std::size_t index) noexcept override;
-  std::size_t MenuEntryDepth(std::size_t index) noexcept override;
+  std::string MenuEntryLabel(std::size_t index) noexcept override { return contents_.Label(index); }
+  std::size_t MenuEntryDepth(std::size_t index) noexcept override { return contents_.Depth(index); }
   bool MenuChooseEntry(std::size_t index) noexcept override;
   // Passes a chosen size, kind of face or justification to the face setting,
   // and logs it. Returns false if the image has no face to lay out text in.
@@ -990,10 +985,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   Asked asked_ = Asked::kNothing;
-  // The chapter that Asked::kEntry goes to, and the id there, if any.
-  std::size_t entryChapter_ = 0;
-  std::size_t entryIndex_ = 0;
-  std::string entryId_;
+  MenuContents::Destination entryAsked_;  // The place that Asked::kEntry goes to.
   std::uint64_t sleepAfterUs_ = kSleepAfterUs;
   ui::GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
@@ -1007,8 +999,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool libraryAsked_ = false;
   bool menuShown_ = false;
   bool menuChanged_ = false;
-  // Where the entries of the book's table of contents are, for the menu.
-  epub::ContentsIndex contents_;
+  // The open book's table of contents, which the menu lists.
+  MenuContents contents_{clock_, stream_};
 
   // The faces, and the reading choices.
   draw::FontImage& fonts_;

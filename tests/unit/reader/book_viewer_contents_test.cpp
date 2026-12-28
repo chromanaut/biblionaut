@@ -53,6 +53,17 @@ BookChapter ShortWithAPart(std::size_t count) {
   return chapter;
 }
 
+// Gives an id to the paragraph of an EPUB's document that has `before`
+// paragraphs with no id before it.
+void AddId(BookFile& document, int before, const std::string& id) {
+  std::size_t at = document.contents.find("<p>");
+  for (int paragraph = 0; paragraph < before; ++paragraph) {
+    at = document.contents.find("<p>", at + 1);
+  }
+  ASSERT_NE(at, std::string::npos);
+  document.contents.replace(at, 3, "<p id=\"" + id + "\">");
+}
+
 // The book those contents are of. Its pages hold nine paragraphs.
 void BookWithContents(Fixture& fixture) {
   fixture.Book("book", {ShortWithAPart(40), Short(20), Short(20), Short(20)}, 700, {}, {},
@@ -297,6 +308,24 @@ TEST(BookViewer, ReadsTheContentsWhileThePanelShowsTheMenuAndTakesNoPressBefore)
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
 }
 
+TEST(BookViewer, HasReadTheContentsByTheEndOfTheRefreshThatShowsTheMenu) {
+  // The clock lets each turn read 16 of the 500 entries, and the panel is busy
+  // for more turns than that takes.
+  Fixture fixture;
+  const std::vector<BookContentsEntry> contents(500, {.depth = 0, .document = 1, .id = "", .label = "entry"});
+  fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  fixture.clock.step = 30000;
+  fixture.Press(Button::kConfirm);
+  fixture.TickUntilRefreshing();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.TickWhileBusy();
+  ASSERT_TRUE(fixture.display.busy);
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+}
+
 TEST(BookViewer, GoesToAnEntryOfTheContentsInTheSizeChosenInTheSameMenu) {
   // The page about the part, at the size that the reader chose first.
   Fixture fixture;
@@ -328,12 +357,7 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
   bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"}});
   const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
   ASSERT_NE(chapter, files.end());
-  std::size_t at = chapter->contents.find("<p>");
-  for (int paragraph = 0; paragraph < 30; ++paragraph) {
-    at = chapter->contents.find("<p>", at + 1);
-  }
-  ASSERT_NE(at, std::string::npos);
-  chapter->contents.replace(at, 3, "<p id=\"part\">");
+  AddId(*chapter, 30, "part");
   Fixture fixture;
   fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
   fixture.giveUpMemory = true;
@@ -357,6 +381,31 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
     EXPECT_EQ(fixture.Where(), "chapter 2 at 30+0");
     EXPECT_TRUE(std::ranges::any_of(fixture.storage.reads, [&](const auto& r) { return r.path == hints; }));
   }
+}
+
+TEST(BookViewer, GoesToThePlaceSavedForTheEntryChosenAndNotForTheOneBesideIt) {
+  // Two entries point to ids in the second chapter. The import of the chapter
+  // saves where both begin, in the same sector.
+  std::vector<BookFile> files = bn::test::BookOfChapters(2, 60);
+  bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"},
+                                {.label = "the end", .target = "text/c1.xhtml#end"}});
+  const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
+  ASSERT_NE(chapter, files.end());
+  AddId(*chapter, 50, "end");
+  AddId(*chapter, 30, "part");
+  Fixture fixture;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/books/book.epub", 2, 60, {0});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents", "a part"})) << fixture.AllLines();
+  ASSERT_EQ(fixture.storage.Contents(Fixture::BundleOf("book") + ".toc").size(), 512U);
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Contents", "the end"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 50+0") << fixture.AllLines();
+  ASSERT_TRUE(fixture.Choose({"Contents", "a part"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 30+0") << fixture.AllLines();
 }
 
 TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {

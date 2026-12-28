@@ -890,7 +890,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.2 KB holds the book's title and the window of the chapter's entries of the contents, for the lines above and below a page.
   While the viewer finds locations that are not saved, it uses about 7.2 KB more for a segment reader, its page and the ids that it looks for, and frees them afterward.
-  4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The index of the contents](contents-index.md)).
+  4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The contents in the book's menu](menu-contents.md)).
   `SectionPages` keeps the contributions of up to 16 documents.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
   On the X4 and X3, the shell reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
@@ -1126,8 +1126,9 @@ The tests of the menu check that:
 - choosing an entry of the contents, with a button or a touch, shows the first page of its chapter or the page about its id, in the size chosen in the same menu, from which pages turn as usual, and the viewer saves the place;
 - the Contents list opens at the entry that titles the page shown, also with the page after drawn ahead, and at the one nearest to the start of the page's chapter where the viewer draws no lines around its pages, and a book without a table of contents has no Contents in the menu;
 - an entry that leads to no document shows the first page of an entry under it, or leaves the menu on the list where there is none;
-- the presses made before the viewer has read a long table of contents wait for it, and each press made while a chosen entry's page is pending counts;
+- the viewer reads the table of contents while the panel shows the menu, the presses made before it has read a long one wait for it, and each press made while a chosen entry's page is pending counts;
 - choosing an entry whose chapter has not been imported imports that chapter and no other, and shows the page about its id;
+- of two entries that point to ids in one chapter, each shows the page at its own saved location;
 - where a chosen entry's chapter and every chapter after it have nothing to show, the viewer shows the page shown before the menu again, at the size chosen in the menu, also after presses that cancel each other out on the way, and after one that cancels a chapter's import;
 - after the card failed a read, before the menu opened or as the reader moved through the Contents list, choosing an entry still goes to its page;
 - when the card fails on the way to a chosen entry's page, the viewer shows a note, and closing the menu on it opens the book where it was left;

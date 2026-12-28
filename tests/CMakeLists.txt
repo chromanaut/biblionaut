@@ -466,6 +466,7 @@ bn_add_unit_test(reader_tests
     unit/reader/library_covers_test.cpp
     unit/reader/library_index_test.cpp
     unit/reader/library_screen_test.cpp
+    unit/reader/menu_contents_test.cpp
     unit/reader/title_reader_test.cpp
     unit/reader/page_count_test.cpp
     unit/reader/page_index_test.cpp

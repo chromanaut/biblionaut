@@ -15,7 +15,9 @@
 #                     the same packages)
 #   the checks        LLVM's clang, clang-format and clang-tidy, and the
 #                     fuzzing engine, of the pinned version
-#   the firmware      what ESP-IDF needs before tools/setup-idf.sh
+#   the firmware      what ESP-IDF needs before tools/setup-idf.sh, and LLVM's
+#                     assembler, for the Eegoread A4's touch controller
+#                     program (docs/eegoreada4.md)
 # and sets CC and CXX in ~/.bashrc so that CMake finds GCC 15, because the
 # package g++-15 installs no g++ or c++ command. It adds the user who runs it
 # to the group dialout, which has access to a device's serial port. Running it
@@ -47,7 +49,7 @@ if [ ! -f "$list" ] || ! grep -qxF "$source" "$list"; then
   echo "$source" | sudo tee "$list" >/dev/null
   sudo apt-get update
 fi
-sudo apt-get install -y "clang-$llvm" "clang-format-$llvm" "clang-tidy-$llvm" "libclang-rt-$llvm-dev"
+sudo apt-get install -y "clang-$llvm" "clang-format-$llvm" "clang-tidy-$llvm" "libclang-rt-$llvm-dev" "llvm-$llvm"
 
 line='export CC=gcc-15 CXX=g++-15'
 if ! grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null; then

@@ -1,5 +1,8 @@
-# Only the A4 needs a SPARC assembler. Homebrew keeps LLVM off PATH.
-set(gsl_llvm_paths /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+# Only the A4 needs a SPARC assembler. Homebrew keeps LLVM off PATH, and so do
+# LLVM's own packages for Ubuntu (tools/setup-ubuntu.sh), which put each major
+# version in a directory of its own.
+file(STRINGS "${bn_root}/tools/llvm-version" gsl_llvm_version LIMIT_COUNT 1)
+set(gsl_llvm_paths /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin "/usr/lib/llvm-${gsl_llvm_version}/bin")
 find_program(gsl_mc llvm-mc PATHS ${gsl_llvm_paths} NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 find_program(gsl_objcopy llvm-objcopy PATHS ${gsl_llvm_paths} NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 

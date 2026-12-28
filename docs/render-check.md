@@ -318,7 +318,7 @@ The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinn
 Flashing the pack again clears the glyph store.
 Restarting preserves it, so the next tour can use the glyphs that the first one drew.
 The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, clear `BN_READER_PLAN`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+To return to the reader, clear `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
 ### Comparing runs
 
@@ -351,25 +351,27 @@ A run with `workspace 0` has fallen back to separate heap allocations and cannot
 
 ### Measuring paragraphs in the viewer
 
-With the same trial pack on the X4, build the plan from the pinned Noto Serif Regular file and embed it in the application.
+With the same trial pack on the X4, build the plan and optional metric seed from the pinned Noto Serif Regular file and embed them in the application.
 The firmware checks the plan against the file in the fonts partition.
 Leave the fonts partition in place to preserve the glyph store.
 
 ```sh
 cmake --build --preset host-release --target reader-plan
 tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 build
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_READER_SEED="$PWD/build/host-release/serif.seed" build
 ```
 
-Select the default 30 px serif and resume the same saved page on four boots.
+Select the default 30 px serif and resume the same saved page on separate boots.
 Send `BN-IMAGE RESUME` for the installed image, `BN-REGION RESUME` to replace eligible pictures, `BN-PARAGRAPH RESUME` to measure each paragraph afresh and `BN-REUSE RESUME` to reuse measurements.
 The last two commands report `paragraph` and `reuse` respectively.
 Both bind the plan once, check the verified font checksum against the trial pack and keep the file mapped for the run.
-Compare the count and CRC in `glyph placements` for the same page across all four runs.
+With the seed embedded, send `BN-METRICS RESUME` on another boot for the same reuse policy starting with the sample's metrics.
+Compare the count and CRC in `glyph placements` for the same page across all runs.
 They cover the ordered list of positions, sizes and picture references before substitution.
 The trial checks replacement glyphs against the image separately.
 Neither check covers the final panel strips.
-Without an embedded plan the firmware recognizes neither paragraph command.
+Without an embedded plan the firmware recognizes none of the paragraph commands.
 
 The [pager](chapter-pager.md#how-a-chapter-is-read) offers whole paragraphs with one text item, so a paragraph longer than about a kilobyte keeps the installed measure.
 The trial accepts upright Noto Serif at 30 px with ordinary spacing and capitals.
@@ -381,6 +383,19 @@ On a miss the worker opens the face, copies the metrics of glyphs already in the
 It rebuilds the kerning and ligature tables for the combined selection.
 If the union exceeds the glyph or table limit, it tries just the new paragraph, still reusing metrics by plan index.
 `BN-PARAGRAPH` discards the selection before every offer.
+
+The optional `BN-METRICS` mode preloads the first selection before the pager offers any text.
+The host measures a fixed sample of lowercase letters, selected capitals, punctuation and the words “office” and “flight” at 30 px.
+It writes the layout image with one blank picture area, followed by a four-byte little-endian CRC covering the bound plan, sample and image.
+The reader checks the CRC, face, size and glyph count and reconstructs the sample's indices in plan order.
+It copies the tables into the usual slot and can extend or replace them on a miss.
+The sample has 63 glyphs of the 64 that a selection can hold, so on the X4 the first paragraph that needs two more replaces it.
+The seed lives in the application and adds no writes to the card or glyph store.
+In `paragraph seed`, `glyphs` counts loaded entries, `bytes` gives the embedded length and `load-us` times the check and load in microseconds.
+Zero glyphs means the seed was rejected and measurement starts with an empty selection.
+The seed covered every eligible paragraph so far if `ready` and `checks` are positive, `opens` is zero and `skipped` equals `ineligible`.
+Zero `opens` alone does not show that: while the picture decoder holds the workspace, a paragraph that the seed does not cover adds to `skipped` and no worker starts.
+Keep the glyph store warm when you compare it with `BN-REUSE`, which starts with no metrics on every boot.
 
 The X4 retains one selection for the trial's single plan and size.
 The ESP32-C3 build uses 3,600 bytes for `ReaderMeasure`, including 2,600 bytes for that selection.
@@ -440,7 +455,7 @@ The test compares line breaks, page boundaries and every pixel on the simulated 
 It also saves a place inside a paragraph, restarts the viewers and compares the restored page with the one shown before the restart.
 
 The test starts with an empty glyph store, repeats with the same store and then erases its only group and repeats again.
-The warm run must draw no new glyphs.
+The warm run loads the read-only seed, serves its first paragraph without a worker and must draw no new glyphs.
 The viewer must continue to show the same pages when it declines an accented paragraph.
 While the picture decoder holds the workspace, a repeated paragraph must use the retained tables and an uncovered one must use the installed image.
 The next chapter import returns that memory and replaces the pager, which must resume runtime measurement.

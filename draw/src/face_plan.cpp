@@ -53,6 +53,7 @@ bool FacePlan::Bind(std::span<const std::uint8_t> font, std::span<const std::uin
   }
   plan.font_ = font;
   plan.checksum_ = checksum;
+  plan.imageChecksum_ = core::LoadLe32(image, image.size() - 4);
   *this = plan;
   return true;
 }

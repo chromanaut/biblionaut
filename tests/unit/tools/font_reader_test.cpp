@@ -59,6 +59,9 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
       return nullptr;
     }
     if (measure.Reuse(text, *installed_)) {
+      if (ready == 0) {
+        firstHit = true;
+      }
       ++ready;
       ++hits;
       if (!workspace_->Empty()) {
@@ -115,6 +118,7 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
   std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override { return buffers_.at(handle); }
 
   ReaderMeasure measure;
+  bool firstHit = false;
   unsigned hits = 0;
   unsigned busyHits = 0;
   unsigned busy = 0;
@@ -137,7 +141,7 @@ auto IllustratedBook() {
   files.at(2).contents =
       R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>AV office</p><p>Café</p><p>After</p>)"
       R"(<p><img src="p0.png" alt=""/></p>)"
-      R"(<p style="page-break-before: always">AV office</p><p>The picture is behind us now.</p></body></html>)";
+      R"(<p style="page-break-before: always">AV office</p><p>The picture is behind us now. 9</p></body></html>)";
   files.at(3).contents =
       R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Five efficient officers left the office. )"
       "Their fleet of ships sailed off after dark. A fine mist fell over the village. "
@@ -165,9 +169,67 @@ void ComparePage(Fixture& control, Fixture& trial) {
   EXPECT_EQ(trial.display.shownLevels, control.display.shownLevels);
 }
 
+std::vector<std::uint8_t> ReadBytes(const std::string& path) {
+  std::ifstream input(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  auto seed = ReadBytes(BN_TEST_READER_SEED);
+  ASSERT_GT(seed.size(), 4U);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  ReaderMeasure measure(plan);
+  layout::FaceMeasure installed;
+  EXPECT_EQ(measure.Seed({}), 0U);
+  EXPECT_EQ(measure.Seed(std::span(seed).first(seed.size() - 1)), 0U);
+  // Change the last byte of the picture area, which the image does not check.
+  auto& last = seed[seed.size() - 5];
+  last ^= 1U;
+  EXPECT_EQ(measure.Seed(seed), 0U);
+  last ^= 1U;
+  EXPECT_FALSE(measure.Reuse("office", installed));
+
+  // Same file, size and sampled characters, different numbering and
+  // kerning plan. Only the checksum can tell the two plans apart.
+  constexpr std::array<font_tool::CodePoints, 5> kSampled = {
+      {{32, 126}, {0x2010, 0x2010}, {0x2013, 0x2014}, {0x2018, 0x2019}, {0x201C, 0x201D}}};
+  SizeMetrics subset;
+  ASSERT_TRUE(subset.Open(bytes, draw::FaceRole::kSerif, kSampled));
+  const auto other = subset.PlanImage();
+  draw::FacePlan smaller;
+  ASSERT_TRUE(smaller.Bind(bytes, other));
+  ASSERT_EQ(smaller.Checksum(), plan.Checksum());
+  ReaderMeasure different(smaller);
+  EXPECT_EQ(different.Seed(seed), 0U);
+
+  ASSERT_GT(measure.Seed(seed), 0U);
+  EXPECT_EQ(measure.Seed(seed), 0U) << "a seed must not replace a selection";
+  std::ranges::fill(seed, std::uint8_t{0});
+  // The measure keeps its own copy of the widths.
+  ASSERT_TRUE(subset.Choose(30));
+  installed.SetFace(0, subset.Face());
+  ASSERT_TRUE(measure.Reuse("office", installed));
+  constexpr std::array<std::uint8_t, 1> kEnd = {6};
+  std::array<std::uint16_t, 1> width{}, hyphen{}, lineEnd{};
+  measure.Measure("office", 0, kEnd, width, hyphen, lineEnd);
+  EXPECT_GT(width.front(), 0U);
+  EXPECT_EQ(measure.differences, 0U);
+  EXPECT_TRUE(measure.Reuse("The office flight.", installed));
+  EXPECT_EQ(measure.measured, 0U);
+  EXPECT_FALSE(measure.Reuse("The office flight 9.", installed));
+  // ff and fl are present, but their three-letter substitution is not.
+  EXPECT_TRUE(measure.Reuse("ff fl", installed));
+  EXPECT_FALSE(measure.Reuse("ffl", installed));
+  EXPECT_TRUE(measure.Reuse("office", installed));
+  measure.Forget();
+  EXPECT_FALSE(measure.Reuse("office", installed));
+}
+
 TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction) {
-  std::ifstream input(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf", std::ios::binary);
-  const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
@@ -178,14 +240,31 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
   constexpr std::array<font_tool::CodePoints, 3> kCodes = {{{32, 126}, {0xE9, 0xE9}, {0x2010, 0x2010}}};
   SizeMetrics pictures;
   ASSERT_TRUE(pictures.Open(bytes, draw::FaceRole::kSerif, kCodes));
-  std::ifstream planFile(BN_TEST_READER_PLAN, std::ios::binary);
-  const std::vector<std::uint8_t> data{std::istreambuf_iterator<char>(planFile), std::istreambuf_iterator<char>()};
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
   draw::FacePlan plan;
   ASSERT_TRUE(plan.Bind(bytes, data));
   ASSERT_TRUE(pictures.Choose(30));
   const auto built = font_tool::BuildImage(font_tool::ReadPreset(
       "sizes 30\ncharacters U+0020-U+007E U+00E9 U+2010\nserif regular NotoSerif-Regular.ttf\n", BN_TEST_NOTO_DIR));
   ASSERT_TRUE(built.ok) << built.error;
+  // A single missing character or ligature must take the worker path,
+  // reusing the seed's other metrics even if it has to replace the set.
+  const auto seed = ReadBytes(BN_TEST_READER_SEED);
+  for (const std::string_view text : {"office9", "ffl"}) {
+    ReaderMeasure measure(plan);
+    layout::FaceMeasure installed;
+    installed.SetFace(0, pictures.Face());
+    ReaderMeasure::Work work;
+    ASSERT_GT(measure.Seed(seed), 0U);
+    ASSERT_FALSE(measure.Reuse(text, installed));
+    ASSERT_TRUE(measure.Prepare(face, text, work, installed));
+    EXPECT_EQ(measure.measured, 1U);
+    ASSERT_TRUE(measure.Reuse(text, installed));
+    const std::array<std::uint8_t, 1> end{static_cast<std::uint8_t>(text.size())};
+    std::array<std::uint16_t, 1> width{}, hyphen{}, lineEnd{};
+    measure.Measure(text, 0, end, width, hyphen, lineEnd);
+    EXPECT_EQ(measure.differences, 0U);
+  }
   const auto book = IllustratedBook();
   std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
   core::MemoryNorFlash flash(memory);
@@ -201,6 +280,9 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
       ASSERT_EQ(status, draw::GlyphStoreStatus::kOk);
     }
     Source source(face, plan, pictures, store);
+    if (pass == 1) {
+      ASSERT_GT(source.measure.Seed(seed), 0U);
+    }
     Fixture control;
     Fixture trial;
     for (auto* fixture : {&control, &trial}) {
@@ -214,6 +296,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     trial.Settle();
     ComparePage(control, trial);
     ASSERT_GE(test::viewer::PictureTop(trial, test::viewer::kMargin, 40, 30), 0) << trial.AllLines();
+    EXPECT_EQ(source.firstHit, pass == 1);
     EXPECT_GE(source.ready, 2U);
     EXPECT_GT(source.declined, 0U);
     // The decoder still holds its buffers on the next page. The next

@@ -31,6 +31,8 @@ class FacePlan {
   bool IsBound() const noexcept { return !font_.empty(); }
   std::span<const std::uint8_t> Font() const noexcept { return font_; }
   std::uint32_t Checksum() const noexcept { return checksum_; }
+  // Identifies the plan including its coverage, substitutions and kerning.
+  std::uint32_t ImageChecksum() const noexcept { return imageChecksum_; }
   const KerningTable& Kerning() const noexcept { return kerning_; }
 
   std::size_t Glyphs() const noexcept { return glyphs_.size() / 4; }
@@ -48,6 +50,7 @@ class FacePlan {
   std::span<const std::uint8_t> glyphs_;
   std::span<const std::uint8_t> ligatures_;
   std::uint32_t checksum_ = 0;
+  std::uint32_t imageChecksum_ = 0;
   KerningTable kerning_;
 };
 

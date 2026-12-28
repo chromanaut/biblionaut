@@ -28,8 +28,10 @@
 #include "reader/device_settings.h"
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
+#include "reader/library_tabs.h"
 #include "reader/listed_book.h"
 #include "reader/reading_stats.h"
+#include "reader/settings_menu.h"
 #include "ui/actions.h"
 #include "ui/controls.h"
 #include "ui/glyph_panel.h"
@@ -203,14 +205,14 @@ void FindTaps(const Drawing& drawing, Does does) {
   drawing.taps.insert(drawing.taps.end(), open.begin(), open.end());
 }
 
-// The page of `menu`'s list that holds the mark, drawn as `frame` states.
-void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Frame& frame) {
-  const MenuDrawer::Spots spots = drawing.drawer.Draw(menu, drawing.desk.Glyphs(), drawing.source.margin, frame);
+// Lists what a tap does on the page drawn, on which `on` says what a pixel is on.
+template <typename On>
+void FindMenuTaps(const Drawing& drawing, const On& on) {
   if (!drawing.source.touch) {
     return;
   }
-  FindTaps(drawing, [&spots](std::int32_t x, std::int32_t y) -> std::string {
-    const ui::MenuTap tap = spots.At(x, y);
+  FindTaps(drawing, [&on](std::int32_t x, std::int32_t y) -> std::string {
+    const ui::MenuTap tap = on(x, y);
     switch (tap.kind) {
       case ui::MenuTap::Kind::kNothing:
         break;
@@ -229,6 +231,22 @@ void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Fr
     }
     return {};
   });
+}
+
+// The page of `menu`'s list that holds the mark, drawn as `frame` states.
+void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Frame& frame) {
+  const MenuDrawer::Spots spots = drawing.drawer.Draw(menu, drawing.desk.Glyphs(), drawing.source.margin, frame);
+  FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
+}
+
+// How a screen beside the library is drawn, with a book open that Back returns to.
+MenuDrawer::Frame TabFrame(const Drawing& drawing, reader::LibraryTab shown) {
+  return {.touch = drawing.source.touch,
+          .hints = drawing.source.buttonRow,
+          .mark = !drawing.source.touch,
+          .back = true,
+          .tabs = reader::TabsOver(shown),
+          .title = false};
 }
 
 // What lays out a sample of a book's text as a page has it.
@@ -260,27 +278,40 @@ class SampleClock final : public core::WallClock {
 // A serial number to show, from the addresses that RFC 7042 reserves for examples.
 constexpr std::string_view kSerialNumber = "00:00:5E:00:53:01";
 
+// The settings that a device of `source` has, with its light, its vibration motor and
+// its clock.
+class SampleDevice final {
+ public:
+  explicit SampleDevice(const Drawing& drawing) : settings(drawing.desk.Stream()) {
+    if (drawing.source.light) {
+      settings.UseLight(&light_);
+    }
+    if (drawing.source.haptics) {
+      settings.UseHaptics(&haptics_);
+    }
+    if (drawing.source.wallClock) {
+      settings.UseWallClock(&clock_);
+    }
+  }
+
+ private:
+  SteadyLight light_;
+  SteadyHaptics haptics_;
+  SampleClock clock_;
+
+ public:
+  reader::DeviceSettings settings;
+};
+
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
 // draws what it shows then.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   owner.daily = daily;
-  SteadyLight light;
-  SteadyHaptics haptics;
-  SampleClock clock;
-  reader::DeviceSettings device(drawing.desk.Stream());
-  reader::BookMenu menu(owner, device, drawing.desk.Stream());
+  SampleDevice device(drawing);
+  reader::BookMenu menu(owner, device.settings, drawing.desk.Stream());
   menu.DescribeDevice(
       {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts});
-  if (drawing.source.light) {
-    device.UseLight(&light);
-  }
-  if (drawing.source.haptics) {
-    device.UseHaptics(&haptics);
-  }
-  if (drawing.source.wallClock) {
-    device.UseWallClock(&clock);
-  }
   menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();
   for (const Action action : actions) {
@@ -349,8 +380,9 @@ std::vector<std::uint8_t> PlainCover(ui::RowPictureSize size) {
   return bytes;
 }
 
-// The first page of the library, with a book open.
-void DrawBooks(const Drawing& drawing) {
+// The first page of the library, with a book open, and the mark on that book, or on
+// the tabs if `onTabs`.
+void DrawLibrary(const Drawing& drawing, bool onTabs) {
   std::vector<reader::ListedBook> books;
   for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
     for (const std::string_view title : kTitles) {
@@ -394,8 +426,33 @@ void DrawBooks(const Drawing& drawing) {
   list.UsePictures(0, pictures);
   ui::Menu menu(list);
   menu.Open(0);
-  DrawList(drawing, menu,
-           {.touch = drawing.source.touch, .hints = drawing.source.buttonRow, .mark = !drawing.source.touch});
+  MenuDrawer::Frame frame = TabFrame(drawing, reader::LibraryTab::kLibrary);
+  frame.tabs.marked = onTabs;
+  DrawList(drawing, menu, frame);
+}
+
+void DrawBooks(const Drawing& drawing) { DrawLibrary(drawing, false); }
+
+// The library with the mark on its tabs.
+void DrawBooksTabs(const Drawing& drawing) { DrawLibrary(drawing, true); }
+
+// The library on a card without books.
+void DrawNoBooks(const Drawing& drawing) {
+  MenuDrawer::Spots spots;
+  spots.parts = drawing.drawer.DrawNote(
+      {.title = "No books", .text = "Copy EPUB files to the books folder on the memory card.", .action = "Look again"},
+      drawing.desk.Glyphs(), drawing.source.margin, TabFrame(drawing, reader::LibraryTab::kLibrary));
+  FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
+}
+
+// The settings beside the library.
+void DrawSettings(const Drawing& drawing) {
+  SampleDevice device(drawing);
+  reader::SettingsMenu menu(device.settings, drawing.desk.Stream());
+  menu.Open(drawing.source.touch, drawing.source.buttonRow);
+  menu.Shown().Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
+  const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
+  FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }
 
 // A row of the list below.
@@ -714,7 +771,7 @@ struct Screen {
   bool needsClock = false;
 };
 
-constexpr std::array<Screen, 21> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 24> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
@@ -722,6 +779,9 @@ constexpr std::array<Screen, 21> kScreens = {Screen{.name = "menu", .draw = Draw
                                              Screen{.name = "menu-daily", .draw = DrawDaily},
                                              Screen{.name = "menu-about", .draw = DrawAbout},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
+                                             Screen{.name = "menu-books-tabs", .draw = DrawBooksTabs},
+                                             Screen{.name = "menu-no-books", .draw = DrawNoBooks},
+                                             Screen{.name = "menu-settings", .draw = DrawSettings},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
                                              Screen{.name = "list-first", .draw = DrawListFirst},
                                              Screen{.name = "list-middle", .draw = DrawListMiddle},

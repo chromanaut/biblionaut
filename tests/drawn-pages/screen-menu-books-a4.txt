@@ -1,53 +1,54 @@
 screen menu-books --device a4 --margin 8 --size 34
-image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 218, checksum 676e7296
-text 23 41 111 sans bold 30 |Books
-text 470 41 526 sans regular 26 |Back
-area 467 45 526 47 ink 3
-area 0 64 552 67 ink 3
-text 24 105 149 sans bold 26 |Continue
-text 419 105 529 sans regular 26 |48 books
-area 0 133 552 135 ink 3
-area 23 156 101 158 ink 1
-area 23 156 25 259 ink 1
-area 23 156 101 259 own
-area 99 156 101 259 ink 1
-text 117 170 453 sans bold 26 |Alice's Adventures i…
-text 116 212 247 sans italic 26 |An Author
-text 479 212 529 sans regular 26 |42%
-text 119 247 445 sans italic 26 |Chapter VII. A Mad Tea-P…
-area 23 257 101 259 ink 1
-area 118 261 262 266 ink 3
-area 262 261 462 266 ink 1
-area 0 280 552 282 ink 1
-text 22 320 165 sans bold 26 |All books
-text 391 320 529 sans regular 26 |Recent ﬁrst
-area 0 348 552 350 ink 3
-area 23 364 69 366 ink 1
-area 23 364 25 434 ink 1
-area 23 364 69 434 own
-area 67 364 69 434 ink 1
-text 88 392 242 sans regular 26 |Frankenstein
-text 479 409 529 sans regular 26 |~8%
-text 84 427 215 sans italic 26 |An Author
-area 23 432 69 434 ink 1
-area 0 448 552 450 ink 1
-area 23 464 69 466 ink 1
-area 23 464 25 534 ink 1
-area 67 464 69 534 ink 1
-text 87 492 318 sans regular 26 |Great Expectations
-text 431 509 529 sans regular 26 |Finished
-text 84 527 215 sans italic 26 |An Author
-area 23 532 69 534 ink 1
-area 0 548 552 550 ink 1
-text 89 592 247 sans regular 26 |Middlemarch
-text 84 627 215 sans italic 26 |An Author
-area 0 648 552 650 ink 1
+image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 225, checksum 818ddece
+area 0 0 276 69 inverted
+text 85 45 197 sans bold 26 |Library
+text 359 45 456 sans regular 26 |Settings
+area 0 69 552 72 ink 3
+text 24 110 149 sans bold 26 |Continue
+text 419 110 529 sans regular 26 |48 books
+area 0 138 552 140 ink 3
+area 23 161 101 163 ink 1
+area 23 161 25 264 ink 1
+area 23 161 101 264 own
+area 99 161 101 264 ink 1
+text 117 175 453 sans bold 26 |Alice's Adventures i…
+text 116 217 247 sans italic 26 |An Author
+text 479 217 529 sans regular 26 |42%
+text 119 252 445 sans italic 26 |Chapter VII. A Mad Tea-P…
+area 23 262 101 264 ink 1
+area 118 266 262 271 ink 3
+area 262 266 462 271 ink 1
+area 0 285 552 287 ink 1
+text 22 325 165 sans bold 26 |All books
+text 391 325 529 sans regular 26 |Recent ﬁrst
+area 0 353 552 355 ink 3
+area 23 369 69 371 ink 1
+area 23 369 25 439 ink 1
+area 23 369 69 439 own
+area 67 369 69 439 ink 1
+text 88 397 242 sans regular 26 |Frankenstein
+text 479 414 529 sans regular 26 |~8%
+text 84 432 215 sans italic 26 |An Author
+area 23 437 69 439 ink 1
+area 0 453 552 455 ink 1
+area 23 469 69 471 ink 1
+area 23 469 25 539 ink 1
+area 67 469 69 539 ink 1
+text 87 497 318 sans regular 26 |Great Expectations
+text 431 514 529 sans regular 26 |Finished
+text 84 532 215 sans italic 26 |An Author
+area 23 537 69 539 ink 1
+area 0 553 552 555 ink 1
+text 89 597 247 sans regular 26 |Middlemarch
+text 84 632 215 sans italic 26 |An Author
+area 0 653 552 655 ink 1
 area 0 685 552 687 ink 3
 text 244 738 310 sans regular 26 |1 of 9
 text 459 738 529 sans regular 26 |Next ›
-tap 276 0 552 67 back
-tap 0 135 552 282 item 0
-tap 0 350 552 450 item 1
-tap 0 450 552 550 item 2
-tap 0 550 552 650 item 3
+tap 0 0 276 72 tab 0
+tap 276 0 552 72 tab 1
+tap 0 140 552 287 item 0
+tap 0 355 552 455 item 1
+tap 0 455 552 555 item 2
+tap 0 555 552 655 item 3
 tap 276 685 552 768 next, item 4

@@ -41,6 +41,9 @@ class SettingsSession {
   // Load the face before resolving the saved step against its available sizes.
   void ApplyText(layout::ReadingChoices& choices, std::uint16_t mostMargin) const noexcept;
   std::optional<std::uint16_t> SavedSize(std::span<const std::uint16_t> steps) noexcept;
+  // The size that a card without settings starts at, for a record that is saved
+  // before the reader opens a book.
+  void StartAt(std::span<const std::uint16_t> steps, std::uint16_t size) noexcept { startStep_ = StepOf(steps, size); }
   void GiveJustification(layout::Justification alignment) noexcept { alignment_ = alignment; }
   void UseGivenMargin() noexcept { marginGiven_ = true; }
 
@@ -68,17 +71,23 @@ class SettingsSession {
   // after ChooseFamily(); until then the saved ones stay.
   void SaveBook(std::string_view path, const layout::ReadingChoices& choices, std::span<const std::uint16_t> steps,
                 std::uint16_t size, std::string_view family = {}) noexcept;
-  // Library sleep can retry a failed write or save a shortcut without a viewer.
+  // Saves the device's settings as they are, and everything else as the card has
+  // it. The library and its settings call it, where no book is on the panel. On a
+  // card without settings it saves nothing until the reader makes a choice, and
+  // then a record without a book.
   void SavePending() noexcept;
 
  private:
   void Save(ReaderSettings& now) noexcept;
+  // The position of `size` in `steps`, or 0 if they do not have it.
+  static std::uint8_t StepOf(std::span<const std::uint16_t> steps, std::uint16_t size) noexcept;
 
   SettingsKeeper keeper_;
   DeviceSettings device_;
   std::optional<std::uint8_t> limitedSize_;
   std::optional<std::uint16_t> margin_;
   std::optional<layout::Justification> alignment_;
+  std::uint8_t startStep_ = 0;
   bool familyChosen_ = false;
   bool marginGiven_ = false;
 };

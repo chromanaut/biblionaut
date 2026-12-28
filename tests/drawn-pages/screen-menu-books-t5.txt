@@ -1,61 +1,62 @@
 screen menu-books --device t5 --margin 8 --size 34
-image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 263, checksum bd9bd5b5
-text 23 41 111 sans bold 30 |Books
-text 461 41 517 sans regular 26 |Back
-area 458 45 517 47 ink 3
-area 0 64 540 67 ink 3
-text 24 105 149 sans bold 26 |Continue
-text 407 105 517 sans regular 26 |48 books
-area 0 133 540 135 ink 3
-area 23 156 101 158 ink 1
-area 23 156 25 259 ink 1
-area 23 156 101 259 own
-area 99 156 101 259 ink 1
-text 117 170 421 sans bold 26 |Alice's Adventures…
-text 116 212 247 sans italic 26 |An Author
-text 467 212 517 sans regular 26 |42%
-text 119 247 445 sans italic 26 |Chapter VII. A Mad Tea-P…
-area 23 257 101 259 ink 1
-area 118 261 257 266 ink 3
-area 257 261 450 266 ink 1
-area 0 280 540 282 ink 1
-text 22 320 165 sans bold 26 |All books
-text 379 320 517 sans regular 26 |Recent ﬁrst
-area 0 348 540 350 ink 3
-area 23 364 69 366 ink 1
-area 23 364 25 434 ink 1
-area 23 364 69 434 own
-area 67 364 69 434 ink 1
-text 88 392 242 sans regular 26 |Frankenstein
-text 467 409 517 sans regular 26 |~8%
-text 84 427 215 sans italic 26 |An Author
-area 23 432 69 434 ink 1
-area 0 448 540 450 ink 1
-area 23 464 69 466 ink 1
-area 23 464 25 534 ink 1
-area 67 464 69 534 ink 1
-text 87 492 318 sans regular 26 |Great Expectations
-text 419 509 517 sans regular 26 |Finished
-text 84 527 215 sans italic 26 |An Author
-area 23 532 69 534 ink 1
-area 0 548 540 550 ink 1
-text 89 592 247 sans regular 26 |Middlemarch
-text 84 627 215 sans italic 26 |An Author
-area 0 648 540 650 ink 1
-text 88 709 245 sans regular 26 |1. Moby-Dick
-text 464 709 517 sans regular 26 |New
-area 0 748 540 750 ink 1
-text 88 809 429 sans regular 26 |1. The Life and Strange Sur…
-text 464 809 517 sans regular 26 |New
-area 0 848 540 850 ink 1
+image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 270, checksum b7e1e16c
+area 0 0 270 69 inverted
+text 79 45 191 sans bold 26 |Library
+text 357 45 454 sans regular 26 |Settings
+area 0 69 540 72 ink 3
+text 24 110 149 sans bold 26 |Continue
+text 407 110 517 sans regular 26 |48 books
+area 0 138 540 140 ink 3
+area 23 161 101 163 ink 1
+area 23 161 25 264 ink 1
+area 23 161 101 264 own
+area 99 161 101 264 ink 1
+text 117 175 421 sans bold 26 |Alice's Adventures…
+text 116 217 247 sans italic 26 |An Author
+text 467 217 517 sans regular 26 |42%
+text 119 252 445 sans italic 26 |Chapter VII. A Mad Tea-P…
+area 23 262 101 264 ink 1
+area 118 266 257 271 ink 3
+area 257 266 450 271 ink 1
+area 0 285 540 287 ink 1
+text 22 325 165 sans bold 26 |All books
+text 379 325 517 sans regular 26 |Recent ﬁrst
+area 0 353 540 355 ink 3
+area 23 369 69 371 ink 1
+area 23 369 25 439 ink 1
+area 23 369 69 439 own
+area 67 369 69 439 ink 1
+text 88 397 242 sans regular 26 |Frankenstein
+text 467 414 517 sans regular 26 |~8%
+text 84 432 215 sans italic 26 |An Author
+area 23 437 69 439 ink 1
+area 0 453 540 455 ink 1
+area 23 469 69 471 ink 1
+area 23 469 25 539 ink 1
+area 67 469 69 539 ink 1
+text 87 497 318 sans regular 26 |Great Expectations
+text 419 514 517 sans regular 26 |Finished
+text 84 532 215 sans italic 26 |An Author
+area 23 537 69 539 ink 1
+area 0 553 540 555 ink 1
+text 89 597 247 sans regular 26 |Middlemarch
+text 84 632 215 sans italic 26 |An Author
+area 0 653 540 655 ink 1
+text 88 714 245 sans regular 26 |1. Moby-Dick
+text 464 714 517 sans regular 26 |New
+area 0 753 540 755 ink 1
+text 88 814 429 sans regular 26 |1. The Life and Strange Sur…
+text 464 814 517 sans regular 26 |New
+area 0 853 540 855 ink 1
 area 0 877 540 879 ink 3
 text 238 930 304 sans regular 26 |1 of 7
 text 447 930 517 sans regular 26 |Next ›
-tap 270 0 540 67 back
-tap 0 135 540 282 item 0
-tap 0 350 540 450 item 1
-tap 0 450 540 550 item 2
-tap 0 550 540 650 item 3
-tap 0 650 540 750 item 4
-tap 0 750 540 850 item 5
+tap 0 0 270 72 tab 0
+tap 270 0 540 72 tab 1
+tap 0 140 540 287 item 0
+tap 0 355 540 455 item 1
+tap 0 455 540 555 item 2
+tap 0 555 540 655 item 3
+tap 0 655 540 755 item 4
+tap 0 755 540 855 item 5
 tap 270 877 540 960 next, item 6

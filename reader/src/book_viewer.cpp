@@ -176,6 +176,8 @@ bool BookViewer::ChooseKept() noexcept {
       choices_.size = kFirstSize;
       (void)Choose();
     }
+  } else {
+    settings_.StartAt(setting_.Steps(), setting_.Size());
   }
   return true;
 }

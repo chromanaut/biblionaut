@@ -22,6 +22,7 @@
 #include "ui/menu.h"
 #include "ui/menu_drawer.h"
 #include "ui/menu_session.h"
+#include "ui/panel_cycle.h"
 #include "ui/part_spots.h"
 #include "ui/row_picture.h"
 #include "ui/screen_input.h"
@@ -189,23 +190,28 @@ class LibraryScreen final {
   // Presses after a choice belong to the screen that it opens.
   std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
   void Sleep() noexcept;
-  bool Sleeping() const noexcept { return sleep_ != SleepStage::kAwake; }
-  bool Resting() const noexcept { return sleep_ == SleepStage::kAsleep; }
+  bool Sleeping() const noexcept { return !cycle_.Awake(); }
+  bool Resting() const noexcept { return cycle_.Resting(); }
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
   // Whether the panel has shown the library, or a warning in its place, or has
   // failed (Screen::ReadyForTouch()).
-  bool ReadyForTouch() const noexcept { return shown_ || down_; }
+  bool ReadyForTouch() const noexcept { return cycle_.ReadyForTouch(); }
   // Once Done(), the desk is free and Chosen() holds the name of the book to
-  // open, or nothing for Back or where the library found no books (Empty()).
+  // open. It holds nothing for Back, for the tab of the settings
+  // (SettingsAsked()), or where the library is to look for books again (Empty()).
   const core::InputEvent& LastInput() const noexcept { return last_; }
   bool Done() const noexcept { return done_; }
   std::optional<std::string_view> Chosen() const noexcept {
     return chosen_ ? std::optional<std::string_view>(name_) : std::nullopt;
   }
-  // Whether the library ended on its note that it found no books, or no
-  // card or folder to read.
+  // Whether the library ended because the reader asked it to look again, on its
+  // note that it found no books, or no card or folder to read.
   bool Empty() const noexcept { return empty_; }
+  // Whether it ended because the reader asked for the settings.
+  bool SettingsAsked() const noexcept { return settingsAsked_; }
+  // Whether the reader last used the screen, and not a button.
+  bool Touched() const noexcept { return menu_.Frame().touch; }
   const ui::Menu& List() const noexcept { return menu_.TheMenu(); }
   const LibraryList& Books() const noexcept { return list_; }
   const ui::MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }
@@ -218,6 +224,8 @@ class LibraryScreen final {
   // Draws the page that holds the mark if the list holds its books, and
   // otherwise begins listing them.
   void ShowMark() noexcept;
+  // Has the note drawn that there are no books to list, under the tabs.
+  void ShowNote() noexcept;
   // The index has read when each book was read.
   void OrderRead() noexcept;
   void BeginListing(const BookShelf::Window& window) noexcept;
@@ -260,6 +268,7 @@ class LibraryScreen final {
   void Draw(ui::GlyphPanel::Change change = ui::GlyphPanel::Change::kTurn) noexcept;
   void DrawEmpty() noexcept;
   void Take(const ui::ScreenPress& press) noexcept;
+  // Gives up what came with the page that the panel failed on.
   void PanelFailed() noexcept;
   // Whether it has work to do now, apart from the panel's, sleep's, and drawing the
   // page again with more on it.
@@ -310,21 +319,17 @@ class LibraryScreen final {
   std::size_t listings_ = 0;
   // The index is reading the rows of the page to be drawn; there may be titles
   // to read; and some of the page's have come since it was drawn, which was at
-  // `drawnAt_`. The panel finished showing it at `shownAt_`.
+  // `drawnAt_`.
   bool rowsDue_ = false;
   bool titlesDue_ = false;
   bool titlesToShow_ = false;
   bool drawDue_ = false;
   std::uint64_t drawnAt_ = 0;
-  std::uint64_t shownAt_ = 0;
-  bool showing_ = false;
-  bool shown_ = false;  // The panel has shown what the library drew, at least once.
+  ui::PanelCycle cycle_;
   bool cardWarning_ = false;
-  bool down_ = false;
-  enum class SleepStage : std::uint8_t { kAwake, kRequested, kBand, kAsleep };
-  SleepStage sleep_ = SleepStage::kAwake;
   bool done_ = false;
   bool empty_ = false;
+  bool settingsAsked_ = false;
 };
 
 }  // namespace bn::reader

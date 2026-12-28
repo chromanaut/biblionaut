@@ -1,6 +1,5 @@
 #include "reader/controls_viewer.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -38,18 +37,10 @@ void ControlsViewer::Start() noexcept {
     Fail();
     return;
   }
-  layout::ReadingChoices choices;
-  choices.kind = draw::FaceRole::kSerif;
-  choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - (2 * kMargin), 1));
-  choices.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageHeight() - (2 * kMargin), 1));
-  choices.pageMargin = kMargin;
-  if (!desk_.setting.Choose(choices)) {
-    choices.kind = draw::FaceRole::kSans;
-    if (!desk_.setting.Choose(choices)) {
-      stream_.SendText("controls: the fonts image has no regular serif or sans face.");
-      Fail();
-      return;
-    }
+  if (!desk_.ChooseFaces(kMargin)) {
+    stream_.SendText("controls: the fonts image has no regular serif or sans face.");
+    Fail();
+    return;
   }
   state_ = State::kReady;
   dirty_ = true;

@@ -1432,7 +1432,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  EXPECT_TRUE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
+  EXPECT_TRUE(library.screen.Spots().back);
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
@@ -1440,7 +1440,7 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
 
   library.screen.Enter(false, 8, true, false);
   library.Settle();
-  EXPECT_FALSE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
+  EXPECT_FALSE(library.screen.Spots().back);
   library.Press(Button::kBack);
   library.Settle();
   ASSERT_TRUE(library.screen.Idle());
@@ -1461,13 +1461,107 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   EXPECT_EQ(library.screen.Chosen(), "Persuasion.EPUB");
 }
 
+TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
+  // From the tabs with a button, on a list of several pages; and at a tap.
+  for (const bool touch : {false, true}) {
+    Library library;
+    library.PutMany(40);
+    ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+    static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
+    library.screen.Enter(true, 8, touch, !touch);
+    library.Settle();
+    if (touch) {
+      library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 900, .down = 5});
+      library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 900, .down = 5});
+    } else {
+      library.Press(Button::kUp);
+      library.Settle();
+      EXPECT_TRUE(library.device.Said("library: 40 books, the mark on the tabs"));
+      library.Press(Button::kConfirm);
+      library.Settle();
+      ASSERT_FALSE(library.screen.Done()) << "the tab with the mark is the library's own";
+      library.Press(Button::kRight);
+    }
+    library.Settle();
+    ASSERT_TRUE(library.screen.Done());
+    EXPECT_TRUE(library.screen.SettingsAsked());
+    EXPECT_FALSE(library.screen.Chosen());
+    EXPECT_FALSE(library.screen.Empty());
+    EXPECT_EQ(library.screen.Touched(), touch);
+    EXPECT_TRUE(library.shelf.Listed().empty());
+    EXPECT_TRUE(library.desk.panel.Glyphs().empty());
+    EXPECT_EQ(library.desk.fonts.Held(), 0U);
+
+    // The next time it enters, it asks for nothing.
+    library.screen.Enter(true, 8, touch, !touch);
+    library.Settle();
+    EXPECT_FALSE(library.screen.Done());
+    EXPECT_FALSE(library.screen.SettingsAsked());
+    EXPECT_EQ(library.screen.List().Mark(), 0U);
+  }
+}
+
+TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
+  Library library;
+  for (const std::string& book : library.books) {
+    ASSERT_EQ(library.device.storage.Remove("/books/" + book), bn::core::StorageStatus::kOk);
+  }
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  const auto enter = [&library](bool touch) {
+    library.screen.Enter(true, 8, touch, !touch);
+    library.Settle();
+    ASSERT_FALSE(library.screen.Done());
+  };
+  const auto touch = [&library](std::uint16_t across, std::uint16_t down, std::uint16_t liftAcross) {
+    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = across, .down = down});
+    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = liftAcross, .down = down});
+    library.Settle();
+  };
+  enter(false);
+  // Nothing goes back to a book that this card does not have.
+  for (const Button button : {Button::kBack, Button::kUp, Button::kDown}) {
+    library.Press(button);
+    library.Settle();
+    EXPECT_FALSE(library.screen.Done());
+  }
+  library.Press(Button::kConfirm);
+  library.Settle();
+  ASSERT_TRUE(library.screen.Done());
+  EXPECT_TRUE(library.screen.Empty());
+  EXPECT_FALSE(library.screen.SettingsAsked());
+
+  // A tap anywhere looks again, and there is a row that says so.
+  for (const bool onRow : {true, false}) {
+    enter(true);
+    const auto& rows = library.screen.Spots().parts;
+    ASSERT_EQ(rows.count, 1U);
+    touch(20, 500, 600);  // A swipe from the edge does nothing.
+    EXPECT_FALSE(library.screen.Done());
+    const std::int32_t middle = (rows.rows[0].top + rows.rows[0].bottom) / 2;
+    touch(500, static_cast<std::uint16_t>(onRow ? middle * 1000 / library.desk.panel.PageHeight() : 990), 500);
+    ASSERT_TRUE(library.screen.Done());
+    EXPECT_TRUE(library.screen.Empty());
+  }
+
+  // The settings are there all the same.
+  enter(true);
+  touch(900, 5, 900);
+  ASSERT_TRUE(library.screen.Done());
+  EXPECT_TRUE(library.screen.SettingsAsked());
+  EXPECT_FALSE(library.screen.Empty());
+  enter(false);
+  library.Press(Button::kLeft);
+  library.Settle();
+  EXPECT_TRUE(library.screen.SettingsAsked());
+}
+
 TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
   static_cast<void>(library.shelf.BeginOpen("Emma.epub"));
   library.screen.Enter(true, 8, true, false);
   library.Settle();
-  ASSERT_TRUE(library.screen.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
+  ASSERT_TRUE(library.screen.Spots().back);
   library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = 210});
   library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 600, .down = 220});
   library.Settle();
@@ -1485,16 +1579,16 @@ TEST(LibraryScreen, HidesTheMarkAtATouchAndShowsItAtAPressEvenWhereNeitherDoesAn
   EXPECT_EQ(WideLines(library), 3U);
   EXPECT_EQ(display.Count(Op::kRefresh), 1U);
 
-  // The title bar has nothing for a finger to choose without an open book.
-  const auto touchTheTitle = [&library] {
-    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 900, .down = 5});
-    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 900, .down = 5});
+  // The library's own tab leads nowhere.
+  const auto touchTheTab = [&library] {
+    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 100, .down = 5});
+    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 100, .down = 5});
     library.Settle();
   };
-  touchTheTitle();
+  touchTheTab();
   EXPECT_EQ(WideLines(library), 1U);
   EXPECT_EQ(display.Count(Op::kRefresh), 2U);
-  touchTheTitle();
+  touchTheTab();
   EXPECT_EQ(display.Count(Op::kRefresh), 2U);
 
   // Nor has Back anywhere to go.
@@ -1693,7 +1787,11 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   }
   EXPECT_EQ(library.screen.List().ShownPage().number, 0U);
 
-  // Back to the last book with Up, and back through every page with Left.
+  // Back to the last book with Up, past the tabs, and back through every page with
+  // Left.
+  library.Press(Button::kUp);
+  library.Settle();
+  EXPECT_EQ(library.screen.List().Mark(), 0U);
   library.Press(Button::kUp);
   library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), names.size() - 1);
@@ -1705,13 +1803,18 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
     library.Settle();
   }
 
-  // Down from the last row of the last page shows the first page again.
+  // Down from the last row of the last page shows the first page again, with the
+  // mark on the tabs, and then on the first row.
   const bn::ui::Menu::Page last = library.screen.List().ShownPage();
   ASSERT_EQ(last.number, pages - 1);
   for (std::size_t row = library.screen.List().Mark() - last.first; row < last.count; ++row) {
     library.Press(Button::kDown);
     library.Settle();
   }
+  EXPECT_TRUE(library.device.Said("library: 1000 books, the mark on the tabs"));
+  EXPECT_EQ(library.screen.List().ShownPage().number, 0U);
+  library.Press(Button::kDown);
+  library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), 0U);
   EXPECT_EQ(library.Rows(), Labels(names, 0, library.screen.List().ShownPage().count));
 }

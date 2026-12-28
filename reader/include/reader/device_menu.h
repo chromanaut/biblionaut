@@ -61,6 +61,12 @@ class DeviceMenu final {
   std::size_t Count(std::uint16_t list) const noexcept;
   ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
   ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
+  static constexpr bool SingleLine(std::uint16_t list) noexcept {
+    return Has(list) && list != kSettings && list != ClockMenu::kSetup;
+  }
+  // What select does with the mark on the item `mark`, for the hint over its
+  // button.
+  std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;
   // Applies a choice. Light opens its page. Only Set clock writes the time.
   ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
 

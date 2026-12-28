@@ -1,52 +1,54 @@
 screen menu-books --device x3 --margin 24 --size 34
-image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 268, checksum 91149a7e
-text 24 41 112 sans bold 30 |Books
-area 0 64 528 67 ink 3
-text 25 100 127 sans bold 22 |Continue
-text 410 100 504 sans regular 22 |48 books
-area 0 124 528 126 ink 3
-area 0 124 528 127 ink 3
-area 0 124 3 253 ink 3
-area 525 124 528 253 ink 3
-area 24 144 91 146 ink 1
-area 24 144 26 233 ink 1
-area 24 144 91 233 own
-area 89 144 91 233 ink 1
-text 105 156 444 sans bold 22 |Alice's Adventures in Won…
-text 104 192 214 sans italic 22 |An Author
-text 460 192 504 sans regular 22 |42%
-text 107 222 412 sans italic 22 |Chapter VII. A Mad Tea-Party
-area 24 231 91 233 ink 1
-area 106 234 248 239 ink 3
-area 248 234 445 239 ink 1
-area 0 250 528 253 ink 3
-area 0 251 528 253 ink 1
-text 23 286 140 sans bold 22 |All books
-text 386 286 504 sans regular 22 |Recent ﬁrst
-area 0 310 528 312 ink 3
-area 24 324 64 326 ink 1
-area 24 324 26 384 ink 1
-area 24 324 64 384 own
-area 62 324 64 384 ink 1
-text 81 348 211 sans regular 22 |Frankenstein
-text 461 363 504 sans regular 22 |~8%
-text 77 378 187 sans italic 22 |An Author
-area 24 382 64 384 ink 1
-area 0 396 528 398 ink 1
-area 24 410 64 412 ink 1
-area 24 410 26 470 ink 1
-area 62 410 64 470 ink 1
-text 79 434 276 sans regular 22 |Great Expectations
-text 422 449 504 sans regular 22 |Finished
-text 77 464 187 sans italic 22 |An Author
-area 24 468 64 470 ink 1
-area 0 482 528 484 ink 1
-text 81 520 215 sans regular 22 |Middlemarch
-text 77 550 187 sans italic 22 |An Author
-area 0 568 528 570 ink 1
-text 81 621 212 sans regular 22 |1. Moby-Dick
-text 459 621 504 sans regular 22 |New
-area 0 654 528 656 ink 1
+image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 280, checksum 8917a0eb
+area 0 0 264 60 inverted
+text 86 39 177 sans bold 22 |Library
+text 355 39 438 sans regular 22 |Settings
+area 0 60 528 63 ink 3
+text 25 96 127 sans bold 22 |Continue
+text 410 96 504 sans regular 22 |48 books
+area 0 120 528 122 ink 3
+area 0 120 528 123 ink 3
+area 0 120 3 249 ink 3
+area 525 120 528 249 ink 3
+area 24 140 91 142 ink 1
+area 24 140 26 229 ink 1
+area 24 140 91 229 own
+area 89 140 91 229 ink 1
+text 105 152 444 sans bold 22 |Alice's Adventures in Won…
+text 104 188 214 sans italic 22 |An Author
+text 460 188 504 sans regular 22 |42%
+text 107 218 412 sans italic 22 |Chapter VII. A Mad Tea-Party
+area 24 227 91 229 ink 1
+area 106 230 248 235 ink 3
+area 248 230 445 235 ink 1
+area 0 246 528 249 ink 3
+area 0 247 528 249 ink 1
+text 23 282 140 sans bold 22 |All books
+text 386 282 504 sans regular 22 |Recent ﬁrst
+area 0 306 528 308 ink 3
+area 24 320 64 322 ink 1
+area 24 320 26 380 ink 1
+area 24 320 64 380 own
+area 62 320 64 380 ink 1
+text 81 344 211 sans regular 22 |Frankenstein
+text 461 359 504 sans regular 22 |~8%
+text 77 374 187 sans italic 22 |An Author
+area 24 378 64 380 ink 1
+area 0 392 528 394 ink 1
+area 24 406 64 408 ink 1
+area 24 406 26 466 ink 1
+area 62 406 64 466 ink 1
+text 79 430 276 sans regular 22 |Great Expectations
+text 422 445 504 sans regular 22 |Finished
+text 77 460 187 sans italic 22 |An Author
+area 24 464 64 466 ink 1
+area 0 478 528 480 ink 1
+text 81 516 215 sans regular 22 |Middlemarch
+text 77 546 187 sans italic 22 |An Author
+area 0 564 528 566 ink 1
+text 81 617 212 sans regular 22 |1. Moby-Dick
+text 459 617 504 sans regular 22 |New
+area 0 650 528 652 ink 1
 area 0 703 528 705 ink 3
 text 26 735 140 sans regular 22 |Page 1 of 8
 area 0 747 528 750 ink 3

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 
 #include "core/byte_map.h"
@@ -15,6 +16,7 @@
 #include "reader/book_viewer.h"
 #include "reader/device_settings.h"
 #include "reader/library_screen.h"
+#include "reader/settings_screen.h"
 #include "reader/settings_session.h"
 #include "reader/workspace.h"
 #include "ui/desk.h"
@@ -27,10 +29,11 @@ namespace bn::reader {
 // shelf and the settings session that its screens use. It passes each call
 // from the application to the screen that has the panel.
 //
-// The desk and the screens are one block of the heap. On a device without PSRAM,
-// the order in which the screens allocate the rest of their memory decides how
-// the heap is split up, and so which chapters can be imported
-// (reader/page_memory.h).
+// The desk, the book viewer and the library are one block of the heap. On a device
+// without PSRAM, the order in which the screens allocate the rest of their memory
+// decides how the heap is split up, and so which chapters can be imported
+// (reader/page_memory.h). The settings' screen has a block of its own, only while
+// it shows, so that reading a book never pays for it.
 class Shell final : public ui::Screen {
  public:
   // The parameters are the book viewer's (reader/book_viewer.h), and the display
@@ -66,18 +69,12 @@ class Shell final : public ui::Screen {
   void LightSwitched(std::uint16_t level) noexcept override { Device().LightSwitched(level); }
   void Tick() noexcept override;
   void Sleep() noexcept override;
-  bool Resting() const noexcept override {
-    return view_ == View::kLibrary ? library_.Resting() && !book_.SavingCount() : book_.Resting();
-  }
-  bool WorkWaiting() const noexcept override {
-    return WarningDue() || view_ == View::kListing ||
-           (view_ == View::kLibrary ? library_.WorkWaiting() || LibrarySaveDue() : book_.WorkWaiting());
-  }
-  bool Idle() const noexcept override {
-    return !WarningDue() && view_ != View::kListing &&
-           (view_ == View::kLibrary ? library_.Idle() && !book_.SavingCount() : book_.Idle());
-  }
+  bool Resting() const noexcept override;
+  bool WorkWaiting() const noexcept override;
+  bool Idle() const noexcept override;
+  // The library and the settings, each while it shows.
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
+  const SettingsScreen* Settings() const noexcept { return settingsScreen_.get(); }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
   // The same timeout applies while browsing the library.
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
@@ -93,21 +90,32 @@ class Shell final : public ui::Screen {
   // at a time, and opens it.
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
-  void EnterLibrary() noexcept;
+  // Shows the library, after the book or after the settings. `touch` is whether
+  // the reader last used the screen, and not a button.
+  void EnterLibrary(bool touch) noexcept;
+  void EnterSettings() noexcept;
+  // What a turn does while the library, or the settings, show.
+  void LibraryTurn() noexcept;
+  void SettingsTurn() noexcept;
   // Gives the library the viewer's pictures for its covers, and what its row for
   // the open book shows, from the bundle and the page on the panel.
   void TellLibraryOpenBook() noexcept;
   bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
   void ShowCardWarning() noexcept;
-  bool LibrarySaveDue() const noexcept { return book_.SavingCount() && (library_.Idle() || library_.Sleeping()); }
+  // Whether to finish saving the old book's page count now, while the library or
+  // the settings have nothing to do, or before they put the panel to sleep.
+  bool CountSaveDue() const noexcept;
 
+  core::Clock& clock_;
+  core::TraceStream& stream_;
   ui::Desk desk_;
   ReaderWorkspace workspace_;
   BookShelf shelf_;
   SettingsSession settings_;
   BookViewer book_;
   LibraryScreen library_;
-  enum class View : std::uint8_t { kListing, kBook, kLibrary };
+  std::unique_ptr<SettingsScreen> settingsScreen_;  // Only in kSettings.
+  enum class View : std::uint8_t { kListing, kBook, kLibrary, kSettings };
   View view_ = View::kBook;
   bool openFirst_ = false;
   bool listingNext_ = false;  // The listing is for the book after the open one, on a tour.

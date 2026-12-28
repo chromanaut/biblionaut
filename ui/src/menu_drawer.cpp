@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "ui/page_look.h"
+#include "ui/shapes.h"
 
 namespace bn::ui {
 namespace {
@@ -100,10 +101,10 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   Spots spots;
   spots.list = list;
   spots.depth = menu.Depth();
+  spots.back = frame.touch && frame.back;
   const std::string title = source.MenuTitle(list);
   const std::string detail = source.MenuDetail(list);
-  std::int32_t top =
-      PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}}, frame.touch && frame.back, spots.parts);
+  std::int32_t top = PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}}, spots.back, spots.parts);
 
   // The page of the list, in the room between the title bar and the hints.
   const bool inverted = source.MenuInvertsHeadings(list);
@@ -112,9 +113,13 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   spots.first = page.first;
   spots.before = page.before;
   spots.after = page.after;
+  const bool tabsMarked = HasTabs(frame) && frame.tabs.marked;
   if (frame.hints) {
-    ButtonHints hints = {frame.back ? kBackLabel : std::string_view{}, source.MenuVerb(list)};
-    if (HasTabs(frame)) {
+    ButtonHints hints = {frame.back ? source.MenuLeave(list) : std::string_view{}};
+    if (!tabsMarked) {
+      hints[1] = source.MenuVerb(list);
+    }
+    if (HasTabs(frame) && (tabsMarked || page.pages < 2)) {
       hints[2] = kEarlierTab;
       hints[3] = kLaterTab;
     } else if (page.pages > 1) {
@@ -154,7 +159,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     row.secondItalic = text.secondItalic;
     row.percent = text.percent;
     row.picture = text.picture;
-    top = parts.PlaceRow(row, top, frame.mark && index == menu.Mark(), false, spots.parts);
+    top = parts.PlaceRow(row, top, frame.mark && !tabsMarked && index == menu.Mark(), false, spots.parts);
   }
   return spots;
 }
@@ -226,7 +231,7 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
 MenuTap MenuDrawer::Spots::ForSwipe(Swipe swipe) const noexcept {
   MenuTap tap{.list = list, .depth = depth};
   // Touch navigation stops at the ends, even though physical keys wrap.
-  if (swipe == Swipe::kRight && parts.Has(PartSpots::Part::kBack)) {
+  if (swipe == Swipe::kRight && back) {
     tap.kind = MenuTap::Kind::kBack;
   } else if (swipe == Swipe::kUp && after != 0) {
     tap.kind = MenuTap::Kind::kLater;
@@ -238,14 +243,35 @@ MenuTap MenuDrawer::Spots::ForSwipe(Swipe swipe) const noexcept {
   return tap;
 }
 
-void MenuDrawer::DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel,
-                          std::uint16_t margin) noexcept {
+PartSpots MenuDrawer::DrawNote(const Note& note, GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept {
   panel.Clear();
   PageParts parts(panel, text_, margin);
   const PageLook& look = parts.Look();
-  const std::int32_t bottom = look.height - look.footSpace;
-  const std::int32_t top = parts.PlaceTitleLines(title, bottom);
-  text_.PlaceLines(panel, text, look.styles.plain, look.across, top + look.aboveNoteText, bottom);
+  PartSpots spots;
+  const bool tabs = HasTabs(frame);
+  std::int32_t top = tabs ? parts.PlaceTabs(frame.tabs, spots) : 0;
+  std::int32_t bottom = look.height;
+  if (frame.hints) {
+    ButtonHints hints = {std::string_view{}, note.action};
+    if (tabs) {
+      hints[2] = kEarlierTab;
+      hints[3] = kLaterTab;
+    }
+    bottom = parts.PlaceHints(hints);
+  }
+  // The row's room comes first, so that a long note cannot push it off the page.
+  const bool row = !note.action.empty() && (frame.touch || !frame.hints);
+  const PageRow action = {.label = note.action};
+  const std::int32_t rowRoom = row ? look.aboveNoteText + look.thin + RowPlaces(look, action, 0).Height() : 0;
+  const std::int32_t textBottom = bottom - look.footSpace - rowRoom;
+  top = parts.PlaceTitleLines(note.title, top, textBottom) + look.aboveNoteText;
+  top += text_.PlaceLines(panel, note.text, look.styles.plain, look.across, top, textBottom) * look.text;
+  if (row) {
+    top += look.aboveNoteText;
+    PlaceLineAcross(panel, top, look.thin, PageLook::kRowLineInk);
+    parts.PlaceRow(action, top + look.thin, false, false, spots);
+  }
+  return spots;
 }
 
 std::int32_t MenuDrawer::DrawCaption(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 
 #include "core/byte_map.h"
@@ -43,6 +44,11 @@ struct Desk {
   // begins with `who`, if the image is not a fonts image, the panel did not
   // start, or its memory could not be allocated. Call once.
   [[nodiscard]] bool Start(core::TraceStream& stream, std::string_view who) noexcept;
+
+  // Chooses the faces for a screen's own pages, `margin` in from each edge: those
+  // of the serif, or of the sans where the image has no serif. Returns false if it
+  // has neither.
+  [[nodiscard]] bool ChooseFaces(std::uint16_t margin) noexcept;
 
   // After the panel stops and the screen discards its layouts, detach its
   // pictures and forget the faces before another screen draws.

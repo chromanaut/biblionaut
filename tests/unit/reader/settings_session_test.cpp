@@ -386,6 +386,42 @@ TEST(SettingsSession, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
   EXPECT_EQ(fresh.OnCard(), WithLight(bn::core::LightPosition(bn::core::kFirstLightLevel), true));
 }
 
+TEST(SettingsSession, SavesAChoiceMadeBeforeAnyBookIsOpenAtTheSizeThatTheStartHad) {
+  Fixture f;
+  constexpr std::array<std::uint16_t, 5> kSteps{20, 25, 30, 35, 40};
+  EXPECT_FALSE(f.session.Read());
+  f.session.StartAt(kSteps, 30);
+  // The light's key alone is no choice: the card keeps its settings, or none.
+  f.session.Device().LightSwitched(0);
+  f.session.SavePending();
+  EXPECT_FALSE(f.OnCard());
+  f.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
+  f.session.SavePending();
+  ReaderSettings want;
+  want.sizeStep = 2;
+  want.sleepScreen = SleepScreen::kPlain;
+  want.lightOn = false;
+  EXPECT_EQ(f.OnCard(), want);
+  f.session.SavePending();
+  EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
+  // A book opened after that keeps the choice. The typeface stays the serif, which the
+  // first record has, until the reader chooses another.
+  Save(f.session, InForce());
+  want = InForce();
+  want.kind = bn::draw::FaceRole::kSerif;
+  want.sleepScreen = SleepScreen::kPlain;
+  want.lightOn = false;
+  EXPECT_EQ(f.OnCard(), want);
+
+  // A card put in later has choices of its own.
+  Fixture other;
+  EXPECT_FALSE(other.session.Read());
+  other.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
+  other.session.ForgetCard();
+  other.session.SavePending();
+  EXPECT_FALSE(other.OnCard());
+}
+
 TEST(SettingsSession, RetriesTheFirstSaveFromTheLibraryAndForgetsItWhenTheCardChanges) {
   Fixture f;
   EXPECT_FALSE(f.session.Read());

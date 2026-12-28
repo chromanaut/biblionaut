@@ -20,7 +20,6 @@
 #include "layout/reading_choices.h"
 #include "reader/about.h"
 #include "reader/book_progress.h"
-#include "reader/clock_menu.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -440,16 +439,14 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
 }
 
 std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
+  if (DeviceMenu::Has(list)) {
+    return deviceMenu_.Verb(list, TheMenu().Mark());
+  }
   switch (list) {
     case kTop:
       return "Open";
     case kDaily:
       return TheMenu().Mark() == 0 ? "Open" : "Done";
-    case ClockMenu::kSetup:
-      if (TheMenu().Mark() == ClockMenu::kSave) {
-        return MenuItemAt(list, ClockMenu::kSave).kind == ui::MenuItem::Kind::kText ? "" : "Set";
-      }
-      return "Open";
     case kStatistics:
       return "Done";
     case kContents:

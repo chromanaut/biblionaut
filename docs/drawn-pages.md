@@ -58,10 +58,13 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-clock` | X3, margin 24, size 30 | The local date and time, the proposed setting and the button hints |
 | `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
 | `menu-daily` | X3, size 30, ragged | A daily goal and seven days of reading |
-| `menu-books` | Each device, size 34 | The library: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
+| `menu-books-tabs` | X4, size 34 | The library with the mark on its tabs, and what the buttons then do |
+| `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
+| `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has and no title bar |
+| `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
-The first eleven have every part that the [menu drawer](menus.md#drawing-a-menu) draws, in every state, and the script draws them on five devices:
+The first twelve have every part that the [menu drawer](menus.md#drawing-a-menu) draws, in every state, and the script draws them on five devices:
 
 - the X4 and the X3, which have a row of buttons below the page, and so a strip that says what each button does;
 - the T5, the A4 and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.
@@ -69,10 +72,10 @@ The first eleven have every part that the [menu drawer](menus.md#drawing-a-menu)
 The A4's page has rounded corners.
 The X3's margin is 24, which is wider than the space that the drawer leaves beside a row at the others' margin, 8.
 The A4 Lite's page is the A4's, so the script leaves it out.
-The remaining screens show the book viewer's menu and the library.
+The remaining screens show the book viewer's menu, the library and the settings beside it.
 
 The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES` and the screens in `SCREENS`.
-A new part, or a new state of one, goes on one of the first eleven screens, or on a new screen drawn on each device.
+A new part, or a new state of one, goes on one of the first twelve screens, or on a new screen drawn on each device.
 Otherwise, add a page or a screen only for something that none of the others draws.
 `--rewrite` writes the new file, and removes the file of any page or screen that the script no longer lists.
 

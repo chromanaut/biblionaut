@@ -40,8 +40,9 @@ struct TextSample {
 // A list and a page of controls are a title bar with rows below it:
 //
 //   - A page that is one of several screens has their names in tabs above that
-//     (Frame::tabs), with the one shown in white on black. Such a page may do
-//     without the title bar (Frame::title).
+//     (Frame::tabs), with the one shown in white on black, and with an outline in
+//     it while the reader's mark is on the tabs. Such a page may do without the
+//     title bar (Frame::title).
 //   - The title bar has the title in bold, a detail at its right where the list
 //     has one, and a line under it across the page.
 //   - A heading over a list's row (MenuItem::heading) begins a group of rows. It
@@ -73,7 +74,8 @@ struct TextSample {
 //
 // A note has its title in bold, with a line under it, and its text below them.
 // The drawer breaks each into lines at its spaces, with as many words on a line
-// as fit, and as many lines as the page has room for.
+// as fit, and as many lines as the page has room for. A note in place of a list
+// can have the list's tabs, and something for the reader to do about it.
 //
 // For a screen that the device shows while it sleeps, the drawer also places a
 // caption at the foot of an empty page, under which the screen places a picture,
@@ -124,8 +126,9 @@ class MenuDrawer final {
     bool mark = true;
     // A list at startup has no previous screen to return to.
     bool back = true;
-    // The screens that the page is one of, if any. The last two buttons of a
-    // list then go from tab to tab, in place of its pages.
+    // The screens that the page is one of, if any. The last two buttons then go
+    // from tab to tab, except on a list of several pages whose tabs do not have
+    // the mark: there they turn its pages.
     PageTabs tabs = {};
     // Whether the page has a title bar, and with it Back. A page with tabs may
     // do without one.
@@ -145,6 +148,9 @@ class MenuDrawer final {
     std::size_t before = 0;
     std::size_t after = 0;
     MenuRoom room;
+    // Whether a swipe from the left edge goes back. Back itself is only on a page
+    // with a title bar.
+    bool back = false;
 
     // What a tap at `x` across and `y` down landed on. The tap names the list
     // drawn (MenuTap).
@@ -184,7 +190,21 @@ class MenuDrawer final {
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
   // list.
-  void DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
+  void DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
+    static_cast<void>(DrawNote({.title = title, .text = text}, panel, margin, {}));
+  }
+  // A note in place of a screen's list. `action` is what the reader can do about
+  // it, such as "Look again": what select does, for the hint over its button;
+  // and, for a finger or on a device without a row of buttons, a row below the
+  // text to tap.
+  struct Note {
+    std::string_view title;
+    std::string_view text;
+    std::string_view action = "";
+  };
+  // Draws `note`, with the tabs and the hints that `frame` asks for. Returns
+  // where the tabs are, and the row of the action, if it has one.
+  PartSpots DrawNote(const Note& note, GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
 
   // Clears `panel` and places `text` at the foot of its page, broken into
   // lines at its spaces and each line centered, the last line's bottom

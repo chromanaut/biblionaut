@@ -14,7 +14,6 @@
 #include "layout/reading_choices.h"
 #include "reader/about.h"
 #include "reader/book_progress.h"
-#include "reader/clock_menu.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -258,7 +257,8 @@ class BookMenu final : private ui::ControlMenuSource {
   // The contents can have thousands of rows. The menu divides a list
   // without headings, bars or second lines into pages without visiting each row.
   bool MenuSingleLine(std::uint16_t list) const override {
-    return list != kTop && list != kStatistics && list != kDaily && list != kAbout && list != ClockMenu::kSetup;
+    return DeviceMenu::Has(list) ? DeviceMenu::SingleLine(list)
+                                 : list != kTop && list != kStatistics && list != kDaily && list != kAbout;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;

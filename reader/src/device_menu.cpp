@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "core/light.h"
 #include "core/log_line.h"
@@ -178,6 +179,14 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
       break;
   }
   return {};
+}
+
+std::string_view DeviceMenu::Verb(std::uint16_t list, std::size_t mark) const noexcept {
+  if (list == ClockMenu::kSetup && mark == ClockMenu::kSave) {
+    // The row is only text while the date is not one that the clock can keep.
+    return ItemAt(list, mark).kind == ui::MenuItem::Kind::kText ? "" : "Set";
+  }
+  return list == kSettings || list == ClockMenu::kSetup ? "Open" : "Choose";
 }
 
 ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept {

@@ -168,6 +168,16 @@ std::int32_t PageParts::PlaceTabs(const PageTabs& tabs, PartSpots& spots) noexce
     PlaceInColumn(tabs.names[tab], style,
                   {.left = column.left + look_.besideTab, .right = column.right - look_.besideTab},
                   places.textTop + look_.styles.plain.baseline - style.baseline);
+    if (shown && tabs.marked) {
+      // Black for now, and so white once the tab is inverted.
+      const std::int32_t inset = 2 * look_.thick;
+      PlaceOutline(panel_,
+                   {.left = column.left + inset,
+                    .top = inset,
+                    .width = column.right - column.left - (2 * inset),
+                    .height = places.lineTop - (2 * inset)},
+                   look_.thick);
+    }
     if (shown) {
       panel_.Invert({.left = column.left, .top = 0, .width = column.right - column.left, .height = places.lineTop});
     }
@@ -216,10 +226,10 @@ void PageParts::PlaceTitle(const PageTitle& title, const ScreenText::Style& styl
   text_.PlaceShortened(panel_, title.text, style, room, places.textTop);
 }
 
-std::int32_t PageParts::PlaceTitleLines(std::string_view title, std::int32_t bottom) noexcept {
+std::int32_t PageParts::PlaceTitleLines(std::string_view title, std::int32_t top, std::int32_t bottom) noexcept {
   const std::int32_t lines =
-      text_.PlaceLines(panel_, title, look_.styles.title, look_.across, look_.aboveTitle, bottom);
-  const TitlePlaces places = TitlePlaces::OfBar(look_, 0, lines);
+      text_.PlaceLines(panel_, title, look_.styles.title, look_.across, top + look_.aboveTitle, bottom);
+  const TitlePlaces places = TitlePlaces::OfBar(look_, top, lines);
   PlaceLineAcross(panel_, places.lineTop, look_.thick);
   return places.bottom;
 }

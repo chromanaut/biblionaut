@@ -34,36 +34,15 @@ constexpr std::uint16_t kFullMv = 4050;
 
 class X3PowerPort final : public DevicePower {
  public:
-  [[nodiscard]] bool Start() noexcept override {
-    if (!ready_) {
-      ready_ = gauge_.Start(X3Bus());
-    }
-    return ready_;
-  }
+  [[nodiscard]] bool Start() noexcept override { return gauge_.Start(X3Bus()); }
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
 
-  [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    std::uint16_t mv = 0;
-    if (!ready_ || !gauge_.Millivolts(mv)) {
-      return {};
-    }
-    return {.ok = true, .calibrated = true, .millivolts = mv, .least = mv, .most = mv};
-  }
-
-  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
-    core::BatteryCurrent current{};
-    if (!ready_ || !gauge_.Milliamps(current.milliamps) || !gauge_.RemainingMah(current.remainingMah) ||
-        !gauge_.FullMah(current.fullMah) || !gauge_.Percent(current.percent) ||
-        !gauge_.CountedOutMah(current.countedOutMah)) {
-      return {};
-    }
-    current.ok = true;
-    return current;
-  }
+  [[nodiscard]] core::BatteryReading Battery() noexcept override { return gauge_.Battery(); }
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override { return gauge_.Current(); }
 
   [[nodiscard]] bool ExternalPower() noexcept override { return false; }
-  [[nodiscard]] bool ChargeDone() noexcept override { return ready_ && charge_.Done(gauge_); }
+  [[nodiscard]] bool ChargeDone() noexcept override { return gauge_.Started() && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kX3Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
@@ -74,7 +53,6 @@ class X3PowerPort final : public DevicePower {
  private:
   Bq27220 gauge_;
   GaugeCharge charge_{kFullMv};
-  bool ready_ = false;
 };
 
 }  // namespace

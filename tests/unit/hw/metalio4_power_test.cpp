@@ -76,6 +76,11 @@ TEST_F(Metalio4PowerAtStart, ConfirmsTheBatteryOnceAGaugeThatWasSilentAnswers) {
   EXPECT_TRUE(power.ConfirmOnBattery());
 }
 
+TEST_F(Metalio4PowerTest, ReportsWhatTheGaugeMeasures) {
+  EXPECT_EQ(power.Battery().millivolts, 3800);
+  EXPECT_EQ(power.Current().remainingMah, 3800);
+}
+
 TEST_F(Metalio4PowerTest, SleepsLightlyAtFullSpeed) {
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   EXPECT_TRUE(idf::Power().lightSleep);

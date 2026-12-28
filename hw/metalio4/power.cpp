@@ -65,7 +65,7 @@ constexpr std::uint16_t kFullMv = 4300;
 class Metalio4PowerPortImpl final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (ready_) {
+    if (gauge_.Started()) {
       return true;
     }
     const auto bus = kMetalio4Board.Bus();
@@ -73,8 +73,7 @@ class Metalio4PowerPortImpl final : public DevicePower {
       return false;
     }
     ReadyMetalio4Keys();
-    ready_ = gauge_.Start(bus);
-    return ready_;
+    return gauge_.Start(bus);
   }
 
   // Nobody has tried a lowered clock on this board, so the port refuses it.
@@ -84,31 +83,8 @@ class Metalio4PowerPortImpl final : public DevicePower {
     return kMetalio4Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
   }
 
-  [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    std::uint16_t millivolts = 0;
-    if (!ready_ || !gauge_.Millivolts(millivolts)) {
-      return {};
-    }
-    return {.ok = true, .calibrated = true, .millivolts = millivolts, .least = millivolts, .most = millivolts};
-  }
-
-  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
-    std::int16_t milliamps = 0;
-    std::uint16_t mah = 0;
-    std::uint16_t fullMah = 0;
-    std::uint16_t percent = 0;
-    std::int16_t countedOut = 0;
-    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
-        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
-      return {};
-    }
-    return {.ok = true,
-            .milliamps = milliamps,
-            .remainingMah = mah,
-            .fullMah = fullMah,
-            .percent = percent,
-            .countedOutMah = countedOut};
-  }
+  [[nodiscard]] core::BatteryReading Battery() noexcept override { return gauge_.Battery(); }
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override { return gauge_.Current(); }
 
   [[nodiscard]] bool ExternalPower() noexcept override {
     if (!kMetalio4Board.Found()) {
@@ -117,7 +93,7 @@ class Metalio4PowerPortImpl final : public DevicePower {
     // The loop calls this at every turn, so the gauge's answer serves for a
     // while (SupplyPoll).
     return usb_serial_jtag_is_connected() ||
-           (ready_ && supply_.Present(esp_timer_get_time(), [this] { return AskGauge(); }));
+           (gauge_.Started() && supply_.Present(esp_timer_get_time(), [this] { return AskGauge(); }));
   }
 
   // Asks the gauge afresh, and starts it first if it did not answer at the
@@ -127,7 +103,7 @@ class Metalio4PowerPortImpl final : public DevicePower {
            supply_.AskNow(esp_timer_get_time(), [this] { return AskGauge(); }) == Supply::kBattery;
   }
 
-  [[nodiscard]] bool ChargeDone() noexcept override { return ready_ && charge_.Done(gauge_); }
+  [[nodiscard]] bool ChargeDone() noexcept override { return gauge_.Started() && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
@@ -178,7 +154,6 @@ class Metalio4PowerPortImpl final : public DevicePower {
   Bq27220 gauge_;
   GaugeCharge charge_{kFullMv};
   LightSleepCount sleeps_;
-  bool ready_ = false;
   SupplyPoll supply_;
 };
 

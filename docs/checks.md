@@ -329,6 +329,7 @@ It also runs the T5's first light and the Metalio's measurement of VCOM.
 It compiles the power ports and front lights of the T5 and the Metalio E-Ink 4 Plus too, and checks that the light goes on while the chip sleeps, and that it leaves nothing on in sleep once it is off.
 It compiles the power ports of the Eegoread A4 and the Metalio E-Ink 4, and checks that neither sleeps lightly once it begins to switch its board off.
 It also checks that the Metalio E-Ink 4's port confirms that the device is on its battery only when the gauge has just answered.
+It compiles the driver of the BQ27220 battery gauge and the X3's power port, and checks each value that the driver reads, and that it reports no current or charge when one of the values is missing.
 It runs the Eegoread A4's input over a model of its touch controller, and checks that a finger wakes the chip from light sleep, reaches the application, and keeps the chip awake until it lifts.
 Small headers stand in for the parts of ESP-IDF that these drivers call (`tests/support/panel_idf/`).
 Behind them is a model of a clock, pins, buses and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.

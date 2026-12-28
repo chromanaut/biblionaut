@@ -206,7 +206,7 @@ constexpr std::array kChargerFieldsAfter = {
 class Metalio4PlusPowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (ready_) {
+    if (gauge_.Started()) {
       return true;
     }
     i2c_master_bus_handle_t bus = kMetalio4PlusBoard.Bus();
@@ -219,8 +219,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
       ReadChargeVoltage();
       StartAskingCharger();
     }
-    ready_ = gauge_.Start(bus);
-    return ready_;
+    return gauge_.Start(bus);
   }
 
   // Nobody has tried a lowered clock on this board, so the port refuses it.
@@ -231,33 +230,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
                                       : mode == core::PowerMode::kAwake;
   }
 
-  // The gauge's own measurement, made with its own calibration. The gauge
-  // measures once a second, so a single reading is enough.
-  [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    std::uint16_t millivolts = 0;
-    if (!ready_ || !gauge_.Millivolts(millivolts)) {
-      return {};
-    }
-    return {.ok = true, .calibrated = true, .millivolts = millivolts, .least = millivolts, .most = millivolts};
-  }
-
-  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
-    std::int16_t milliamps = 0;
-    std::uint16_t mah = 0;
-    std::uint16_t fullMah = 0;
-    std::uint16_t percent = 0;
-    std::int16_t countedOut = 0;
-    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
-        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
-      return {};
-    }
-    return {.ok = true,
-            .milliamps = milliamps,
-            .remainingMah = mah,
-            .fullMah = fullMah,
-            .percent = percent,
-            .countedOutMah = countedOut};
-  }
+  [[nodiscard]] core::BatteryReading Battery() noexcept override { return gauge_.Battery(); }
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override { return gauge_.Current(); }
 
   // What the timer last read (AskCharger()).
   [[nodiscard]] bool ExternalPower() noexcept override { return external_.load(std::memory_order_relaxed); }
@@ -627,7 +601,6 @@ class Metalio4PlusPowerPort final : public DevicePower {
   // Whether the socket was connected again and no host has connected since.
   // Only AskCharger() reads or changes it.
   bool hostAwaited_ = false;
-  bool ready_ = false;
   bool chargerSetUp_ = false;
   // The light sleeps that Sleep() tried, for its record.
   std::uint32_t tries_ = 0;

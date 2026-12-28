@@ -657,6 +657,25 @@ def main() -> int:
         expect(any(line.startswith("book: menu: Contents, ") and line.endswith(" items, the mark on 1")
                    for line in contents_lines), f"the viewer did not show the contents: {contents_lines}")
 
+        # On the X3, change January to February, set the clock, then read it
+        # back through the menu. The simulated clock runs between presses.
+        shutil.copytree(work / "card", work / "clock-card")
+        clock_buttons = ["confirm", "up", "up", "up", "up", "up", "confirm", "down", "confirm", "down", "confirm",
+                         "up", "up", "confirm", "confirm", "down", "confirm"]
+        for apart in (1500, 5000, 20000):
+            presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(clock_buttons))
+            done = run_viewer(app, apart * (len(clock_buttons) + 1), work / "clock-card", image, BN_DEVICE="x3",
+                              BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "clock.bin", BN_INPUT=presses)
+            expect(done.returncode == 0, f"the clock run exited with {done.returncode}: {done.stderr!r}")
+            clock_lines = log_lines(bn_trace, work / "clock.bin", "book: ")
+            if "book: clock set" in clock_lines:
+                after_set = clock_lines[clock_lines.index("book: clock set") + 1:]
+                if "book: menu: Month, 12 items, the mark on 2" in after_set:
+                    break
+        else:
+            raise Failure(f"the X3 did not keep the month set through its menu: {clock_lines}")
+        expect(clock_lines.count("book: clock set") == 1, f"the X3 set the clock more than once: {clock_lines}")
+
         # On a T5, both the right and the middle turn forward. A swipe down
         # opens the menu and Back in the title bar closes it. The run has
         # a copy of the card, so that the page it turns is not where the
@@ -682,9 +701,9 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a swipe down did not open the menu: {touch_lines}")
-        # The T5 adds Light, its toggle and Sleep to the six standard items.
-        expect(any(line.startswith("book: menu: Menu, 9 items, ") for line in touch_lines),
-               f"the T5 menu did not list Light, its toggle and Sleep: {touch_lines}")
+        # The T5 adds Light, its toggle, Date and time and Sleep to the six standard items.
+        expect(any(line.startswith("book: menu: Menu, 10 items, ") for line in touch_lines),
+               f"the T5 menu did not list Light, its toggle, Date and time and Sleep: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 1,
                f"a touch on Back did not close the menu: {touch_lines}")
 
@@ -700,7 +719,7 @@ def main() -> int:
             asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
             if asleep and len(pages_said(lines[:asleep[0]])) >= 2 and pages_said(lines[asleep[0]:]):
                 break
-        expect(any(line.startswith("book: menu: Menu, 10 items, ") for line in lines),
+        expect(any(line.startswith("book: menu: Menu, 11 items, ") for line in lines),
                f"the T5 menu did not add Daily reading with a set clock: {lines}")
         expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
                f"the T5 did not sleep from its menu: {lines}")

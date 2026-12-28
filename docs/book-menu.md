@@ -1,7 +1,7 @@
 # The book viewer's menu
 
 `reader::BookMenu` (`reader/book_menu.h`) is the menu of the [book viewer](book-viewer.md): its lists, what choosing an item does, its pages for the text and for the front light, and how they are drawn.
-It is a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) that has the book viewer's lists and pages in it, and it holds none of what the reader chose.
+It is a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) that has the book viewer's lists and pages in it, and it asks the viewer for the current book settings.
 The viewer decides when the menu is on the panel, passes it each press that waits for it, and applies each choice.
 The device's settings are not the menu's own: it shows them as `DeviceMenu` states them for any screen ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 
@@ -14,6 +14,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 - **Turn light on** or **Turn light off** switches the front light and returns to the book.
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
+- **Date and time** sets the [local clock](#date-and-time) on devices that have one.
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
 - **Daily reading** shows seven days of history and a time goal when the [clock](wall-clock.md) has a date.
 - **About**: the version, the commit and the credits ([About](#about)).
@@ -27,6 +28,29 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, "55" under Light, and "On" under Vibration.
 An item that opens a list or a page has `›` at the right of its row.
 A list of options opens with its mark on the option in force.
+
+## Date and time
+
+Open **Date and time** in a book to check or set the device's [clock](wall-clock.md).
+The X4 has no clock and omits this item.
+Choose **Year**, **Month**, **Day**, **Hour** or **Minute** to open a list of numbers.
+Tap a number or mark it and press Select.
+The hour runs from 00 to 23.
+Changing the month or year moves the day to the last day of the new month if necessary.
+
+Check the local date and time under **Set clock**.
+The values stay still while you edit them.
+Choose **Set clock** at the start of the minute to set the seconds to zero.
+The menu returns to **Date and time** and shows **Clock set**.
+[Daily reading](#daily-reading) uses the new date after a restart or card retry.
+Back from the editor discards your changes.
+
+**Not set** means the clock has no reliable time.
+The editor starts at the earliest whole minute the firmware accepts.
+If you choose an earlier time, the last row shows that limit and you must change the date or time before saving.
+**No answer** means the clock did not respond.
+**Save failed** means the clock responded but did not keep the time.
+Check the values and choose **Set clock** again to retry.
 
 ## Reading statistics
 
@@ -104,7 +128,7 @@ It names a size that the image lacks as the nearest size the image has.
 
 The menu gets the current text layout and contents from `BookMenu::Owner`, which the book viewer implements.
 It asks the owner to apply text choices and navigate the book.
-`DeviceMenu` reads and changes the sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
+`DeviceMenu` reaches the clock, sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
 
 | Chosen | The menu then |
 |---|---|
@@ -256,7 +280,9 @@ The [diagnostic stream](diagnostics.md), crash reports and the power check repor
 `tests/unit/reader/book_menu_test.cpp` pairs a screen that records layout and navigation requests with `DeviceSettings` and simulated hardware.
 The tests check the following behavior.
 
-- The top list reflects the active choices and offers Light and Vibration only when the device supports them.
+- The top list reflects the active choices and offers Light, Vibration and Date and time only when the device supports them.
+- Buttons and taps can set the clock, Back discards edits and a failed write leaves the draft available for another attempt.
+- The editor handles leap days, rounds the earliest allowed time up to a whole minute and prevents an earlier setting.
 - Toggling the light closes the menu, records the switch and restores the exact level without changing warmth.
 - The vibration list marks the active choice and applies each selection immediately, including a repeated choice.
 - A size that a finger sets reaches the viewer even if a button marks another row during the drag.
@@ -294,4 +320,5 @@ The tests check the following behavior.
 `tests/unit/reader/about_test.cpp` compares the credits with `THIRD_PARTY.md`: every licensed project that ships has a row, every row has an entry, and Included lists exactly the projects whose code or tables ship.
 `e2e.WriteVersion` runs the version script on a temporary repository after a commit, an edit, a second commit and an untracked file, and checks that it rewrites the header only when the version changes.
 
+`e2e.BookViewer` changes the month on a simulated X3 and opens the editor again to check that the clock kept the change.
 The book viewer's tests show the menu on a panel, and check what each choice changes on the page ([The book viewer](book-viewer.md#tests)).

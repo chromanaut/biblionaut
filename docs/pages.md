@@ -387,6 +387,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 |---|---|
 | `menu`, `menu-contents` | The menu's top list, and a table of contents with nested entries |
 | `menu-text`, `menu-books` | The Text page with its sample paragraph and the [library](screens.md#the-library) with more books than fit on a page |
+| `menu-clock` | The [date and time editor](book-menu.md#date-and-time) on a device with a clock, showing a leap day |
 | `menu-statistics` | The [reading statistics](reading-stats.md) for a sample session and book |
 | `menu-daily` | A sample week of [daily reading](book-menu.md#daily-reading) with a 30-minute goal |
 | `menu-about` | The About list, with the version of the tool itself |

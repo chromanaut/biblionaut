@@ -12,7 +12,7 @@ Waking the device starts a new run, so these settings let the [book viewer](book
 | [Book menu](book-menu.md) | Presents the choices for a book's text. |
 | `DeviceMenu` in `reader/device_menu.h` | Presents the device's choices in any screen's menu, and decides when to preview or finish a change ([below](#the-devices-settings-in-a-menu)). |
 | `SettingsSession` in `reader/settings_session.h` | Combines the current book and layout with the reader's choices. Preserves saved values when the application overrides them or a device limits them. |
-| `DeviceSettings` in `reader/device_settings.h` | Drives the light and vibration motor, remembers completed adjustments and supplies the sleep screen. |
+| `DeviceSettings` in `reader/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments and supplies the sleep screen. |
 | [Book viewer](book-viewer.md) | Selects fonts, lays out pages and draws the chosen sleep screen. |
 
 The [shell](screens.md#the-shell) owns one session across books and the library.
@@ -21,17 +21,22 @@ Only the session combines those choices with a book path and text settings for a
 
 ## The device's settings in a menu
 
-`reader::DeviceMenu` says what the rows, the lists and the page of the device's settings hold, and what choosing does: the sleep screen, the front light and the vibration.
+`reader::DeviceMenu` says what the rows, the lists and the page of the device's settings hold, and how to change the sleep screen, front light, vibration and local clock.
 Every screen that offers these settings through it names them alike and sets them in the same way.
 The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)).
 
 A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) of its own:
 
 - **Lists.**
-  `kSettings` has a row for each setting that the device has, with what is in force on a second line.
-  Two of the rows open lists, `kSleepScreens` and `kVibration`.
+  `kSettings` has a row for each setting that the device has.
+  Sleep screen, Vibration and Date and time open lists.
   The screen passes on each question that its menu asks about one of these lists (`DeviceMenu::Has()`), whose numbers are larger than those of the screen's own.
   It can show `kSettings` as a list, or put its rows among others.
+- **[Date and time](book-menu.md#date-and-time).**
+  The screen calls `DeviceMenu::Open()` when the menu opens and `Entered()` on entering a list.
+  Entering `ClockMenu::kSetup` reads the clock into a draft.
+  Choosing a number changes only that draft.
+  Setting the clock writes directly to the chip and leaves the card settings alone.
 - **The light's page.**
   Choosing Light opens it in the screen's [page of controls](controls.md#a-page-of-controls-on-a-screen).
   The screen passes `SetLight()` what each press or event did there (`ControlMenuSource::PageDid()`).
@@ -39,7 +44,9 @@ A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pa
   `SyncLight()` reads the light's level again, moves the slider, and returns whether what the panel shows is out of date.
   The screen calls it while the rows or the page are shown.
 
-It takes 16 bytes of memory and about 4 KB of flash, as compiled for the device, and allocates nothing but the text of a row while it builds one.
+On the X3 and X4, `DeviceMenu` takes 36 bytes of memory, including 18 bytes for `ClockMenu`.
+The firmware compiler puts about 4 KB of code and constants in `device_menu.cpp` and about 5 KB in `clock_menu.cpp` before linking.
+The menu generates each row as the drawer requests it, so even the list of years uses only the space for the current row.
 
 ## What the settings keep
 

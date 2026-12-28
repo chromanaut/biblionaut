@@ -8,6 +8,7 @@
 
 #include "core/light.h"
 #include "core/log_line.h"
+#include "reader/clock_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reader_settings.h"
 #include "ui/control_session.h"
@@ -53,12 +54,15 @@ bool DeviceMenu::Offers(Setting setting) const noexcept {
       return settings_.HasLight();
     case Setting::kVibration:
       return settings_.HasVibration();
+    case Setting::kClock:
+      return settings_.Clock() != nullptr;
   }
   return false;
 }
 
 DeviceMenu::Setting DeviceMenu::SettingAt(std::size_t index) const noexcept {
-  for (const Setting setting : {Setting::kSleepScreen, Setting::kLight, Setting::kToggleLight, Setting::kVibration}) {
+  for (const Setting setting :
+       {Setting::kSleepScreen, Setting::kLight, Setting::kToggleLight, Setting::kVibration, Setting::kClock}) {
     if (!Offers(setting)) {
       continue;
     }
@@ -70,7 +74,17 @@ DeviceMenu::Setting DeviceMenu::SettingAt(std::size_t index) const noexcept {
   return Setting::kSleepScreen;
 }
 
+void DeviceMenu::Entered(std::uint16_t list) noexcept {
+  if (list == ClockMenu::kSetup && settings_.Clock() != nullptr) {
+    clockSet_ = false;
+    clock_.Open(*settings_.Clock());
+  }
+}
+
 std::string DeviceMenu::Title(std::uint16_t list) const {
+  if (ClockMenu::Has(list)) {
+    return ClockMenu::Title(list);
+  }
   switch (list) {
     case kSleepScreens:
       return "Sleep screen";
@@ -83,9 +97,13 @@ std::string DeviceMenu::Title(std::uint16_t list) const {
 }
 
 std::size_t DeviceMenu::Count(std::uint16_t list) const noexcept {
+  if (ClockMenu::Has(list)) {
+    return settings_.Clock() == nullptr ? 0 : clock_.Count(list);
+  }
   switch (list) {
     case kSettings:
-      return std::size_t{1} + (settings_.HasLight() ? 2 : 0) + (settings_.HasVibration() ? 1 : 0);
+      return std::size_t{1} + (settings_.HasLight() ? 2 : 0) + (settings_.HasVibration() ? 1 : 0) +
+             (Offers(Setting::kClock) ? 1 : 0);
     case kSleepScreens:
       return kScreens.size();
     case kVibration:
@@ -97,6 +115,9 @@ std::size_t DeviceMenu::Count(std::uint16_t list) const noexcept {
 }
 
 ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noexcept {
+  if (ClockMenu::Has(list)) {
+    return clock_.ItemAt(list, index);
+  }
   switch (list) {
     case kSettings:
       switch (SettingAt(index)) {
@@ -108,6 +129,8 @@ ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noe
           return {.kind = ui::MenuItem::Kind::kAction};
         case Setting::kVibration:
           return {.kind = ui::MenuItem::Kind::kList, .list = kVibration, .second = true};
+        case Setting::kClock:
+          return {.kind = ui::MenuItem::Kind::kList, .list = ClockMenu::kSetup};
       }
       break;
     case kSleepScreens:
@@ -124,6 +147,9 @@ ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noe
 }
 
 ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
+  if (ClockMenu::Has(list)) {
+    return clock_.TextAt(list, index);
+  }
   switch (list) {
     case kSettings:
       switch (SettingAt(index)) {
@@ -139,6 +165,9 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
           return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
         case Setting::kVibration:
           return {.label = "Vibration", .second = VibrationLabel(settings_.Vibration()), .value = ui::MenuText::kOpens};
+        case Setting::kClock:
+          return {.label = ClockMenu::Title(ClockMenu::kSetup),
+                  .value = clockSet_ ? "Clock set" : ui::MenuText::kOpens};
       }
       break;
     case kSleepScreens:
@@ -152,6 +181,14 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
 }
 
 ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept {
+  if (ClockMenu::Has(list) && settings_.Clock() != nullptr) {
+    const auto after = clock_.Choose(*settings_.Clock(), list, index);
+    if (list == ClockMenu::kSetup) {
+      clockSet_ = after == ui::MenuAfter::kUp;
+      stream_.SendText(clockSet_ ? "book: clock set" : "book: could not set the clock");
+    }
+    return after;
+  }
   // An index that the list does not have chooses what is in force.
   switch (list) {
     case kSettings:
@@ -164,6 +201,7 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
           return ui::MenuAfter::kClose;
         case Setting::kSleepScreen:
         case Setting::kVibration:
+        case Setting::kClock:
           break;  // Each opens its list.
       }
       break;

@@ -75,6 +75,7 @@ add_library(bn_reader STATIC
   src/app.cpp
   src/book_menu.cpp
   src/book_viewer.cpp
+  src/clock_menu.cpp
   src/controls_viewer.cpp
   src/device_menu.cpp
   src/drawing_viewer.cpp

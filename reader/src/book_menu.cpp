@@ -20,6 +20,7 @@
 #include "layout/reading_choices.h"
 #include "reader/about.h"
 #include "reader/book_progress.h"
+#include "reader/clock_menu.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -215,6 +216,7 @@ BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stre
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
   hasDaily_ = owner_.MenuDay(0).number != 0;
+  deviceMenu_.Open();
   static_cast<void>(deviceMenu_.SyncLight());
   menu_.Open(kTop);
 }
@@ -247,7 +249,11 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind),
                  tap.kind == ui::MenuTap::Kind::kItem ? tap.index + 1 : 0);
   }
-  return TookOf(menu_.Take(press));
+  const auto result = menu_.Take(press);
+  if (result == ui::Menu::Result::kEntered) {
+    deviceMenu_.Entered(TheMenu().List());
+  }
+  return TookOf(result);
 }
 
 BookMenu::Took BookMenu::TookOf(ui::Menu::Result result) noexcept {
@@ -439,6 +445,11 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
       return "Open";
     case kDaily:
       return TheMenu().Mark() == 0 ? "Open" : "Done";
+    case ClockMenu::kSetup:
+      if (TheMenu().Mark() == ClockMenu::kSave) {
+        return MenuItemAt(list, ClockMenu::kSave).kind == ui::MenuItem::Kind::kText ? "" : "Set";
+      }
+      return "Open";
     case kStatistics:
       return "Done";
     case kContents:

@@ -5,15 +5,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "clock_fakes.h"
+#include "core/date_time.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
@@ -270,6 +273,151 @@ std::size_t WideLines(const Page& page) {
     }
   }
   return static_cast<std::size_t>(wide);
+}
+
+class LocalClock final : public bn::core::WallClock {
+ public:
+  using Status = bn::core::WallClockStatus;
+  bn::core::DateTime earliest{.year = 2026, .month = 12, .day = 31, .hour = 23, .minute = 59, .second = 42};
+  std::expected<bn::core::DateTime, Status> now =
+      bn::core::DateTime{.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 59, .second = 31};
+  Status result = Status::kOk;
+  int reads = 0;
+  int writes = 0;
+
+  bn::core::DateTime Earliest() noexcept override { return earliest; }
+  std::expected<bn::core::DateTime, Status> Read() noexcept override {
+    ++reads;
+    return now;
+  }
+  Status Set(const bn::core::DateTime& time) noexcept override {
+    ++writes;
+    if (result == Status::kOk) {
+      now = time;
+    }
+    return result;
+  }
+};
+
+TEST(BookMenu, ReadsTheClockOnlyOnEntryAndDiscardsEditsOnBack) {
+  Fixture fixture;
+  LocalClock clock;
+  fixture.device.UseWallClock(&clock);
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.menu.ShownLabel(2), "Date and time");
+  EXPECT_EQ(clock.reads, 0);
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Date and time");
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 1U);
+  EXPECT_EQ(fixture.menu.ShownLabel(0), "2027");
+  EXPECT_EQ(fixture.menu.ShownLabel(fixture.menu.ShownCount() - 1), "2099");
+  fixture.Select(1);  // 2029, no February 29.
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2029-02-28 23:59");
+  fixture.Select(2);
+  EXPECT_EQ(fixture.menu.ShownCount(), 28U);
+  fixture.Press(Action::kBack);
+  fixture.Press(Action::kBack);
+  EXPECT_EQ(clock.reads, 1);
+  EXPECT_EQ(clock.writes, 0);
+  fixture.Select(0);
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  EXPECT_EQ(clock.reads, 2);
+}
+
+TEST(BookMenu, SetsAnUnsetClockOnlyOnConfirmationAndUsesTheFirstAllowedMinute) {
+  Fixture fixture;
+  LocalClock clock;
+  clock.now = std::unexpected(LocalClock::Status::kNotSet);
+  fixture.device.UseWallClock(&clock);
+  fixture.menu.Open();
+  fixture.Select(2);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Not set");
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2027-01-01 00:00");
+  fixture.Select(1);  // Month
+  EXPECT_EQ(fixture.menu.ShownCount(), 12U);
+  fixture.Select(3);  // April
+  fixture.Select(1);  // Day
+  EXPECT_EQ(fixture.menu.ShownCount(), 30U);
+  fixture.Press(Action::kPrevious);
+  fixture.Select(0);  // 30
+  fixture.Select(1);  // Hour
+  EXPECT_EQ(fixture.menu.ShownCount(), 24U);
+  fixture.Select(14);
+  fixture.Select(1);  // Minute
+  EXPECT_EQ(fixture.menu.ShownCount(), 60U);
+  fixture.Select(5);
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2027-04-30 14:05");
+  EXPECT_EQ(clock.writes, 0);
+  fixture.Select(1);
+  EXPECT_EQ(clock.writes, 1);
+  ASSERT_TRUE(clock.now);
+  EXPECT_EQ(*clock.now, (bn::core::DateTime{.year = 2027, .month = 4, .day = 30, .hour = 14, .minute = 5}));
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+  EXPECT_EQ(fixture.menu.ShownText(2).value, "Clock set");
+  EXPECT_FALSE(fixture.device.Chosen());
+}
+
+TEST(BookMenu, RejectsEarlierTimesAndKeepsTheDraftForRetry) {
+  Fixture fixture;
+  LocalClock clock;
+  clock.earliest = {.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 58, .second = 1};
+  fixture.device.UseWallClock(&clock);
+  fixture.menu.Open();
+  fixture.Select(2);
+  fixture.Select(4);
+  EXPECT_EQ(fixture.menu.ShownMark(), 59U);
+  fixture.Select(1);                             // Wrap to minute zero.
+  EXPECT_EQ(fixture.Select(1), Took::kNothing);  // Try to set 23:00.
+  EXPECT_EQ(clock.writes, 0);
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "Earliest 2028-02-29 23:59");
+  fixture.Press(Action::kPrevious);
+  fixture.Select(0);
+  fixture.Press(Action::kPrevious);
+  fixture.Select(0);  // 23:59 again.
+  clock.result = LocalClock::Status::kBadTime;
+  fixture.Select(1);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Invalid time");
+  clock.result = LocalClock::Status::kNoAnswer;
+  fixture.Select(0);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "No answer");
+  clock.result = LocalClock::Status::kNotSet;
+  fixture.Select(0);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Save failed");
+  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  clock.result = LocalClock::Status::kOk;
+  fixture.Select(0);
+  EXPECT_EQ(clock.writes, 4);
+  EXPECT_EQ(clock.reads, 1);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+}
+
+TEST(BookMenu, CanSetTheClockEntirelyByTouch) {
+  Fixture fixture;
+  Page page;
+  LocalClock clock;
+  clock.now = std::unexpected(LocalClock::Status::kNoAnswer);
+  fixture.device.UseWallClock(&clock);
+  fixture.menu.Open();
+  fixture.menu.NoteTouch();
+  const auto tap = [&](std::size_t row) {
+    page.Draw(fixture.menu);
+    const auto& parts = fixture.menu.Spots().parts;
+    ASSERT_LT(row, parts.count);
+    EXPECT_EQ(fixture.menu.Take(TouchAt(200, parts.rows[row].top + 4)), Took::kChanged);
+  };
+  tap(2);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "No answer");
+  tap(4);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Minute");
+  tap(3);
+  EXPECT_EQ(clock.writes, 0);
+  tap(5);
+  EXPECT_EQ(clock.writes, 1);
+  ASSERT_TRUE(clock.now);
+  EXPECT_EQ(clock.now->minute, 3);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
 }
 
 TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {

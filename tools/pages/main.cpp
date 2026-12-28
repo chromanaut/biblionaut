@@ -272,6 +272,7 @@ struct Options {
   bool touch = false;              // Whether the device has a touch panel,
   bool light = false;              // whether it has a front light,
   bool haptics = false;            // whether it has a vibration motor,
+  bool wallClock = false;          // whether it keeps local time,
   bool buttonRow = false;          // and whether four buttons stand below its page.
   std::vector<std::string> words;  // The arguments after the command that are not options.
 };
@@ -753,6 +754,7 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
                                        .touch = options.touch,
                                        .light = options.light,
                                        .haptics = options.haptics,
+                                       .wallClock = options.wallClock,
                                        .buttonRow = options.buttonRow};
   bn::tools::PanelImage image;
   std::vector<bn::tools::TapArea> taps;
@@ -1694,6 +1696,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   options.touch = device->touch;
   options.light = device->light;
   options.haptics = device->haptics;
+  options.wallClock = device->wallClock;
   options.buttonRow = device->config.traits.buttonRow;
   options.geometry.width =
       static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);

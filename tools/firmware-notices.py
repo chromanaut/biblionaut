@@ -318,8 +318,9 @@ def read(path: Path) -> str:
 
 
 def full(build: Path, name: str) -> str:
-    """A path as each file of the build may name it, in full or from the build's folder, in one form."""
-    return os.path.normpath(build / name)
+    """A path as each file of the build may name it, in full or from the build's folder, in one form: in full, with `/`
+    between its folders on every system."""
+    return Path(os.path.normpath(build / name)).as_posix()
 
 
 def linked_objects(link_map: Path) -> set[tuple[str, str]]:
@@ -387,17 +388,18 @@ def linked_files(build: Path, program: str) -> set[Path]:
     files: set[Path] = set()
     for file, member in linked_objects(build / f"{program}.map"):
         library = full(build, file)
-        outputs = by_name.get(member or file.rsplit("/", 1)[-1], []) if library.startswith(f"{build}/") else []
+        folder, _, name = library.rpartition("/")
+        outputs = by_name.get(member or name, []) if library.startswith(f"{build.as_posix()}/") else []
         # Two libraries may each have an object of this name. CMake compiles
         # a library's objects in the folder that holds the library.
-        outputs = [output for output in outputs if output.startswith(os.path.dirname(library) + "/")] or outputs
+        outputs = [output for output in outputs if output.startswith(f"{folder}/")] or outputs
         if not outputs:
             files.add(Path(library).resolve())
         for output in outputs:
             if output not in includes:
                 raise Failed(f"{build / '.ninja_deps'} does not list the headers of {output}, which was linked.")
             files.add(sources[output].resolve())
-            files.update((build / name).resolve() for name in includes[output])
+            files.update((build / header).resolve() for header in includes[output])
     return files
 
 
@@ -536,4 +538,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8", newline="\n")
     sys.exit(main(sys.argv))

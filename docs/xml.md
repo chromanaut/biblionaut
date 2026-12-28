@@ -4,7 +4,7 @@
 [expat](https://libexpat.github.io) does the parsing behind `XmlParser`, and the rest of the code never sees expat itself.
 
 - The parser reads a document from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole document, so it can parse a chapter as the chapter comes out of the ZIP file and the inflater.
-  It reports each thing to an `XmlHandler` as soon as it finds it: the start of an element with its attributes, the end of an element, text, and an entity that it did not expand.
+  It reports each thing to an `XmlHandler` as soon as it finds it, or at the end of the step (Batches, below): the start of an element with its attributes, the end of an element, text, and an entity that it did not expand.
   A step reports what is in its own kilobyte, plus the one tag, comment or declaration that an earlier kilobyte began and this one finishes.
   So a step starts at most 342 elements (`<a>` is three bytes).
   By default, when an item is too long to finish in one piece, expat waits: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
@@ -22,6 +22,18 @@
   No other caller sets one.
   A handler can also end the step itself, after the tag that it is receiving (`PauseAfterTag()`): the parser then pauses there as it does at the limit.
   The importer does so when the styles of the step's elements have taken as much work as a step may do.
+- **Batches**: a caller can lend the parser memory in which it keeps what a step finds, until expat has finished with the step (`Begin()`, `epub/xml_batch.h`).
+  The parser then reports all of it to the handler: the same calls in the same order, each with the `ByteOffset()` that it has without batches.
+  On an X4, the cache holds 16 KB, less than the code of expat and of the importer together.
+  Without batches the two take turns at every tag, and each pushes the other out of the cache; with them, each runs once in a step.
+  An import spends between 6% and 22% less processor time that way, and the more tags a chapter has, the more it saves (calculated for four chapters, with a simulation of the X4's processor and cache).
+  Only the importer lends the parser memory for batches: 4,096 bytes ([Importing a chapter](chapter-import.md)).
+  When a handler asks for a pause in the middle of a batch, the step ends there.
+  The next step reports the rest of the batch and reads nothing.
+  The parser pauses expat early where the batch has less room left than one more token can take (`XmlBatch::MostTokenBytesFor()`, 2,112 bytes).
+  So only a tag longer than the whole batch can find no room, and such a tag is always the first of its step: the parser reports it at once, as it does without batches.
+  With less than 3,168 bytes (`kLeastBatchBytes`), the parser does not use batches.
+  Nor does it for a document whose type declares a value for an attribute, because each of its short tags can then have attributes of any length.
 - **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
   Neither the parser nor expat allocates anything from the general heap.
   After a document ends or fails, `ScratchAfterDocument()` can free expat and lend the caller one allocation until the next `Begin()` or the parser's destruction.
@@ -113,7 +125,7 @@ The parser reads a package, a table of contents and every other document as XML'
 - **Memory**: the repairer takes 1,696 bytes of the parser's memory for each document it repairs (`XmlRepairer::kMemoryBytes`): a kilobyte of the document, the names of the open elements, and what it holds while it decides what some bytes are.
   It keeps the names of the 64 outermost open elements, up to 384 bytes of them, none longer than 64 bytes; past those it closes no element whose name it did not keep, and passes each end tag there as it is.
   Over the 945 documents of `corpus/`, the most memory that the parser used with 24,576 bytes was 17,192 bytes without repairs and 18,904 with them (measured on the desktop).
-  An `XmlParser` holds its repairer, and takes 244 bytes rather than 128; the repairer's code takes 11,390 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
+  An `XmlParser` takes 288 bytes, of which its repairer takes 112 and its batch 28; the repairer's code takes 11,476 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
 - **Work**: the repairer reads each byte once.
   It passes runs of text, of quoted values and of the names in tags straight through, and examines the rest byte by byte.
   A step of the parser reads at most one piece of the document into the repairer, and gives expat at most a kilobyte of the repaired document, as it would without repairs.

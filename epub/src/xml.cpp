@@ -111,11 +111,11 @@ XmlAttributes::XmlAttributes(const char* const* pairs) noexcept : pairs_(pairs) 
 }
 
 std::string_view XmlAttributes::Name(std::size_t index) const noexcept {
-  return index < count_ ? std::string_view(pairs_[2 * index]) : std::string_view();
+  return index < count_ ? std::string_view(String(2 * index)) : std::string_view();
 }
 
 std::string_view XmlAttributes::Value(std::size_t index) const noexcept {
-  return index < count_ ? std::string_view(pairs_[(2 * index) + 1]) : std::string_view();
+  return index < count_ ? std::string_view(String((2 * index) + 1)) : std::string_view();
 }
 
 bool XmlAttributes::Find(std::string_view name, std::string_view& value) const noexcept {
@@ -141,8 +141,8 @@ void XmlParser::End() noexcept {
   }
 }
 
-XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep,
-                           XmlRepairs repairs) noexcept {
+XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep, XmlRepairs repairs,
+                           std::span<std::uint8_t> batch) noexcept {
   if (inHandler_) {
     // One of the parser's own handlers called Begin() while the parser was
     // in the middle of reporting a document. Starting again would free the
@@ -159,9 +159,13 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
   finished_ = false;
   stopped_ = false;
   paused_ = false;
+  pausing_ = false;
   lastPiece_ = false;
   tagsPerStep_ = std::max<std::size_t>(tagsPerStep, 1);
   tagsTold_ = 0;
+  batching_ = batch.size() >= kLeastBatchBytes;
+  batch_.Begin(batching_ ? batch : std::span<std::uint8_t>());
+  parsed_ = XML_STATUS_OK;
   errorCode_ = 0;
   line_ = 1;
   byteOffset_ = 0;
@@ -201,6 +205,9 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
   XML_SetElementHandler(parser_, HandleStart, HandleEnd);
   XML_SetCharacterDataHandler(parser_, HandleText);
   XML_SetSkippedEntityHandler(parser_, HandleEntity);
+  if (batching_) {
+    XML_SetAttlistDeclHandler(parser_, HandleDeclaredAttribute);
+  }
   return status_;
 }
 
@@ -209,12 +216,29 @@ bool XmlParser::Step() noexcept {
     return false;
   }
   const HeapScope scope(heap_);
+  // A step that begins with events in the batch, because the handler asked for a
+  // pause in the step before, reports those and reads nothing.
+  if (batch_.Empty() && !Read()) {
+    return false;
+  }
+  ReportBatch(false);
+  if (stopped_) {
+    // A handler stopped the parser, and that is how the parsing ends. expat
+    // nearly always reports the stop itself. If a handler stops it while it
+    // reports the last item of a truncated document, expat reports the
+    // document's error instead.
+    return Fail(XmlStatus::kStopped);
+  }
+  return !batch_.Empty() || Conclude();
+}
+
+bool XmlParser::Read() noexcept {
   tagsTold_ = 0;
-  XML_Status parsed = XML_STATUS_OK;
+  pausing_ = false;
   if (paused_) {
-    // The previous step paused after a tag, partway through its piece:
-    // resume expat where it paused.
-    parsed = XML_ResumeParser(parser_);
+    // The previous step paused partway through its piece: resume expat where it
+    // paused.
+    parsed_ = XML_ResumeParser(parser_);
   } else {
     // The source reads straight into expat's own buffer, or the repairer
     // writes the repaired document there.
@@ -250,21 +274,18 @@ bool XmlParser::Step() noexcept {
     // If the next read fails, expat may have lost its position when we
     // asked for its buffer. Count the bytes given to it for that case.
     byteOffset_ = Clamped(std::uint64_t{byteOffset_} + kept);
-    parsed = XML_ParseBuffer(parser_, static_cast<int>(kept), lastPiece_ ? XML_TRUE : XML_FALSE);
+    parsed_ = XML_ParseBuffer(parser_, static_cast<int>(kept), lastPiece_ ? XML_TRUE : XML_FALSE);
   }
-  paused_ = parsed == XML_STATUS_SUSPENDED;
+  paused_ = parsed_ == XML_STATUS_SUSPENDED;
   xmlMemory.Set(Clamped(heap_.HighWater()));
-  if (stopped_) {
-    // A handler stopped the parser, and that is how the parsing ends. expat
-    // nearly always reports the stop itself. If a handler stops it while it
-    // reports the last item of a truncated document, expat reports the
-    // document's error instead.
-    return Fail(XmlStatus::kStopped);
-  }
+  return true;
+}
+
+bool XmlParser::Conclude() noexcept {
   if (paused_) {
     return true;
   }
-  if (parsed != XML_STATUS_OK) {
+  if (parsed_ != XML_STATUS_OK) {
     const XML_Error error = XML_GetErrorCode(parser_);
     switch (error) {
       case XML_ERROR_NO_MEMORY:
@@ -325,6 +346,10 @@ void XmlParser::Stop() noexcept {
 }
 
 void XmlParser::PauseAfterTag() noexcept {
+  if (reportingBatch_) {
+    pauseAsked_ = true;
+    return;
+  }
   // Counted(), which comes after the handler, then finds the step at its
   // limit. A step that has reached the limit is already pausing.
   if (tagsTold_ < tagsPerStep_) {
@@ -332,13 +357,20 @@ void XmlParser::PauseAfterTag() noexcept {
   }
 }
 
-void XmlParser::Counted() noexcept {
+void XmlParser::Pause() noexcept {
   // Expat pauses after the current handler returns and it has finished the
   // current token: for an empty-element tag that reaches the limit at its
   // start, expat still reports the end.
-  ++tagsTold_;
-  if (tagsTold_ == tagsPerStep_ && !stopped_) {
+  if (!pausing_ && !stopped_) {
+    pausing_ = true;
     XML_StopParser(parser_, XML_TRUE);
+  }
+}
+
+void XmlParser::Counted() noexcept {
+  ++tagsTold_;
+  if (tagsTold_ == tagsPerStep_) {
+    Pause();
   }
 }
 
@@ -362,57 +394,103 @@ std::uint32_t XmlParser::Line() const noexcept {
 }
 
 std::uint32_t XmlParser::ByteOffset() const noexcept {
+  if (reportingBatch_) {
+    return reportedAt_;
+  }
   if (parser_ != nullptr && status_ == XmlStatus::kOk && !finished_) {
     return ByteOffsetOf(parser_);
   }
   return byteOffset_;
 }
 
+void XmlParser::Receive(XmlBatch::Kind kind, std::string_view text, const char* const* pairs) noexcept {
+  if (stopped_) {
+    return;
+  }
+  if (batching_ && batch_.Add(kind, ByteOffsetOf(parser_), text, pairs)) {
+    // Expat pauses while there is room for whatever its next token holds. A
+    // token that is not the first of its step begins in the step's piece, so it
+    // is no longer than a piece.
+    if (batch_.Room() < XmlBatch::MostTokenBytesFor(kChunkBytes)) {
+      Pause();
+    }
+  } else {
+    // Without batches; or with a tag that is longer than the batch, which is
+    // then the first thing in its step. Whatever the batch holds comes first.
+    ReportBatch(true);
+    if (pauseAsked_) {
+      Pause();
+    }
+    Report(kind, text, XmlAttributes(pairs));
+  }
+  if (kind == XmlBatch::Kind::kStart || kind == XmlBatch::Kind::kEnd) {
+    Counted();
+  }
+}
+
+void XmlParser::ReportBatch(bool all) noexcept {
+  pauseAsked_ = false;
+  reportingBatch_ = true;
+  while (!batch_.Empty() && !stopped_ && (all || !pauseAsked_)) {
+    const XmlBatch::Event event = batch_.Take();
+    reportedAt_ = event.byteOffset;
+    Report(event.kind, event.text, XmlAttributes(event));
+  }
+  reportingBatch_ = false;
+}
+
 // While a handler runs, this parser's heap is still the working heap, so
 // that a Stop() from inside the handler, which calls into expat, finds that
 // heap. Once a handler has stopped the parser, the parser calls no handler
 // again.
-
-void XmlParser::HandleStart(void* self, const char* name, const char** attributes) noexcept {
-  auto* parser = static_cast<XmlParser*>(self);
-  if (parser->stopped_) {
+void XmlParser::Report(XmlBatch::Kind kind, std::string_view text, const XmlAttributes& attributes) noexcept {
+  if (stopped_) {
     return;
   }
-  parser->inHandler_ = true;
-  parser->handler_->OnStartElement(name, XmlAttributes(attributes));
-  parser->inHandler_ = false;
-  parser->Counted();
+  inHandler_ = true;
+  switch (kind) {
+    case XmlBatch::Kind::kStart:
+      handler_->OnStartElement(text, attributes);
+      break;
+    case XmlBatch::Kind::kEnd:
+      handler_->OnEndElement(text);
+      break;
+    case XmlBatch::Kind::kText:
+      handler_->OnText(text);
+      break;
+    case XmlBatch::Kind::kEntity:
+      handler_->OnEntity(text);
+      break;
+  }
+  inHandler_ = false;
+}
+
+void XmlParser::HandleStart(void* self, const char* name, const char** attributes) noexcept {
+  static_cast<XmlParser*>(self)->Receive(XmlBatch::Kind::kStart, name, attributes);
 }
 
 void XmlParser::HandleEnd(void* self, const char* name) noexcept {
-  auto* parser = static_cast<XmlParser*>(self);
-  if (parser->stopped_) {
-    return;
-  }
-  parser->inHandler_ = true;
-  parser->handler_->OnEndElement(name);
-  parser->inHandler_ = false;
-  parser->Counted();
+  static_cast<XmlParser*>(self)->Receive(XmlBatch::Kind::kEnd, name);
 }
 
 void XmlParser::HandleText(void* self, const char* text, int length) noexcept {
-  auto* parser = static_cast<XmlParser*>(self);
-  if (length <= 0 || parser->stopped_) {
-    return;
+  if (length > 0) {
+    static_cast<XmlParser*>(self)->Receive(XmlBatch::Kind::kText, {text, static_cast<std::size_t>(length)});
   }
-  parser->inHandler_ = true;
-  parser->handler_->OnText(std::string_view(text, static_cast<std::size_t>(length)));
-  parser->inHandler_ = false;
 }
 
 void XmlParser::HandleEntity(void* self, const char* name, int isParameterEntity) noexcept {
-  auto* parser = static_cast<XmlParser*>(self);
-  if (isParameterEntity != 0 || parser->stopped_) {
-    return;  // Parameter entities belong to DTDs, which the parser does not read.
+  if (isParameterEntity == 0) {  // Parameter entities belong to DTDs, which the parser does not read.
+    static_cast<XmlParser*>(self)->Receive(XmlBatch::Kind::kEntity, name);
   }
-  parser->inHandler_ = true;
-  parser->handler_->OnEntity(name);
-  parser->inHandler_ = false;
+}
+
+void XmlParser::HandleDeclaredAttribute(void* self, const char* /*element*/, const char* /*name*/, const char* /*type*/,
+                                        const char* value, int /*isRequired*/) noexcept {
+  // The document's type comes before its first tag, so the batch holds nothing.
+  if (value != nullptr) {
+    static_cast<XmlParser*>(self)->batching_ = false;
+  }
 }
 
 }  // namespace bn::epub

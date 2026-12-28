@@ -417,6 +417,7 @@ Besides the importer's memory, reading any file of a book needs the parser's mem
 `bn-bundle import` provides 24 KB each for the parser and the table, or what the budget of the device that `BN_DEVICE` names sets for them ([Import memory budgets](memory-budgets.md)).
 With 24 KB each, its `all` figure counts 130,384 bytes in all, without the 4,336 bytes for the characters.
 It prints how much of those two the book used.
+The parser's batches take no memory of their own: the importer lends the parser the 4 KB in which the sheet finder keeps a document's `<style>` text, which the finder has finished with by then ([A document's style sheets](document-sheets.md)).
 It also reads the book's package for its pictures, as a device does, and reads their sizes with `draw::PictureSizes`.
 
 **Processor time.**
@@ -426,12 +427,14 @@ It does so for text that leaves the block at least 512 characters (`kCarryNear`)
 From there on, it writes each word on its own and examines each character, because any of them may be where it continues the paragraph in another block.
 A least-squares fit over the steps that imported a book on an X4 yields about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
 The importer therefore limits each step to 16 tags (`kMostTagsPerStep`), counting each start tag and each end tag, and the parser resumes the rest of the piece at the next step ([XML](xml.md)).
+The parser reports those tags in a batch, after expat has found them all, so that expat's code and the importer's push each other out of the cache once in a step rather than at every tag.
 A step reports one tag more than the limit when it pauses at an empty-element tag such as `<br/>`.
 With the limit, a step that reads a piece takes at most about 35 ms on an X4: 4 ms for the piece, and 17 elements that each start a block.
 Without it, one piece could start 342 elements in a single step, which would take about 0.6 s (both worked out from those rates).
 Those rates are for the elements of an ordinary book.
 In a book made to be slow, hundreds of rules can each search long attributes, and the document type can declare those attributes for every element at once, so that each tag of three bytes costs the cascade up to a million units of work.
-So a step also ends after the tag with which the cascade's work in the step reaches 100,000 units (`kCascadeWorkPerStep`), and the parser resumes the rest of the piece at the next step.
+So a step also ends after the tag with which the cascade's work in the step reaches 100,000 units (`kCascadeWorkPerStep`).
+The next step begins with the rest of the batch, or, where there is none, the parser resumes the rest of the piece.
 The cascade's work in one step is therefore less than that budget and the most that one element can cost, which the cascade limits too ([The rules table and the cascade](css-cascade.md)).
 With the memory that an X4 gives an import, the costliest step that we could construct does 1.12 million units of work (counted on the desktop), which take 0.13 seconds at one instruction a cycle (calculated).
 No step of a book in `corpus/` does more than 2,500 units of work, so the budget ends none of their steps.

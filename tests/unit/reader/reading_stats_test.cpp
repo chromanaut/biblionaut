@@ -88,6 +88,39 @@ TEST(ReadingStats, WaitsForTwoSecondsAcrossPausesAndDoesNotCreditTimeInTheMenu) 
   EXPECT_EQ(stats.DayAt(kDayUs + 300'000'000, 1).timeUs, 500'000U);
 }
 
+TEST(ReadingStats, StreaksOutlastTheWeekAndAllowTodayToBeUnfinished) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::DailyFile file(storage);
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  stats.OpenBook("a", {});
+  for (std::uint64_t day = 0; day < 12; ++day) {
+    stats.BeginPage(day * kDayUs, 20);
+    stats.EndPage(day * kDayUs + 5'000'000);
+  }
+  stats.ChooseGoal(60);
+  ASSERT_TRUE(file.Save(stats));
+  ReadingStats restored;
+  restored.StartCalendar(kNewYear, 0);
+  ASSERT_TRUE(file.Load(restored));
+  const auto week = restored.LastWeek(11 * kDayUs);
+  EXPECT_EQ(week.days, 7);
+  EXPECT_EQ(week.timeUs, 35'000'000U);
+  EXPECT_EQ(week.current, 12);
+  EXPECT_EQ(restored.LastWeek(12 * kDayUs).current, 12);
+  EXPECT_EQ(restored.LastWeek(13 * kDayUs).current, 0);
+  restored.OpenBook("b", {});
+  restored.BeginPage(13 * kDayUs, 10);
+  EXPECT_EQ(restored.LastWeek(13 * kDayUs + 1'000'000).current, 0);
+  EXPECT_EQ(restored.LastWeek(13 * kDayUs + 3'000'000).current, 1);
+  restored.EndPage(13 * kDayUs + 5'000'000);
+  EXPECT_EQ(restored.LastWeek(14 * kDayUs).longest, 12);
+  EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 1);
+  restored.StartCalendar(kNewYear, 14 * kDayUs);
+  EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 0);
+}
+
 TEST(ReadingStats, PreservesDailyReadingAcrossFailedReadsAndWrites) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -195,7 +228,11 @@ TEST(BookViewer, ReadingStatsShowDailyTimeAcrossBooksSleepAndTheNewYear) {
   clock.time = kNewYear;
   fixture.StartAgain();
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 8U);
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 12U);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(8).value, "5 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "1");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "1 day");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(11).value, "1 day");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Today");
   EXPECT_EQ(fixture.viewer->ShownMenuText(1).percent, 0);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Yesterday");

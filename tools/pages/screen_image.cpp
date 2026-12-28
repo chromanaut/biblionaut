@@ -120,6 +120,9 @@ class MenuOwner final : public reader::BookMenu::Owner {
             .number = static_cast<std::uint16_t>(9857 - daysAgo),
             .goalMinutes = 30};
   }
+  reader::ReadingStats::Week MenuWeek() const noexcept override {
+    return {.timeUs = 182 * 60'000'000ULL, .current = 2, .longest = 12, .days = 6};
+  }
   void MenuChooseGoal(std::uint8_t /*minutes*/) noexcept override {}
   reader::BookMenu::Statistics MenuStatistics() const noexcept override {
     return {.totals =

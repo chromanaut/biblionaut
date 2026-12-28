@@ -52,6 +52,53 @@ ReadingStats::Day ReadingStats::DayAt(std::uint64_t now, std::size_t daysAgo) co
   return {.timeUs = std::min(timeUs, kDayUs), .number = number, .goalMinutes = goalMinutes_};
 }
 
+void ReadingStats::Streak::Include(std::uint16_t number) noexcept {
+  if (number > last) {
+    length = number == last + 1 ? static_cast<std::uint16_t>(length + 1) : 1;
+    last = number;
+    longest = std::max(longest, length);
+  }
+}
+
+void ReadingStats::UpdateStreak() noexcept {
+  // A visit can qualify on both sides of midnight, including at the
+  // wrap of the seven slots. Credit the dates in calendar order.
+  std::array<std::uint16_t, kDays> dates{};
+  for (std::size_t i = 0; i < days_.size(); ++i) {
+    if (days_[i].timeUs != 0) {
+      dates[i] = days_[i].number;
+    }
+  }
+  std::ranges::sort(dates);
+  for (const auto date : dates) {
+    streak_.Include(date);
+  }
+}
+
+ReadingStats::Week ReadingStats::LastWeek(std::uint64_t now) const noexcept {
+  const auto today = DayAt(now, 0).number;
+  if (today == 0) {
+    return {};
+  }
+  auto streak = streak_;
+  if (streak.last > today) {
+    // A clock correction can put a previously recorded date in the future.
+    streak = {.longest = streak.longest};
+  }
+  Week week;
+  for (std::size_t i = kDays; i > 0; --i) {
+    const auto day = DayAt(now, i - 1);
+    if (day.timeUs != 0) {
+      week.timeUs += day.timeUs;
+      ++week.days;
+      streak.Include(day.number);
+    }
+  }
+  week.current = streak.last + 1 >= today ? streak.length : 0;
+  week.longest = streak.longest;
+  return week;
+}
+
 // Split only the credited part of this visible interval at local midnight.
 // Time spent in a menu, even across midnight, belongs to neither day.
 void ReadingStats::AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept {
@@ -77,13 +124,18 @@ void ReadingStats::AddInterval(std::uint64_t since, std::uint64_t elapsed, std::
 }
 
 void ReadingStats::FinishIntervals(bool credit) noexcept {
+  bool newDate = false;
   for (auto& day : days_) {
     if (credit && day.pendingUs != 0) {
+      newDate = newDate || day.timeUs == 0;
       // A clock correction can repeat part of a date across restarts.
       day.timeUs = std::min(kDayUs, day.timeUs + day.pendingUs);
       daysChanged_ = true;
     }
     day.pendingUs = 0;
+  }
+  if (newDate) {
+    UpdateStreak();
   }
 }
 

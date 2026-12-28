@@ -46,6 +46,14 @@ class ReadingStats final {
     std::uint8_t goalMinutes = 0;
   };
 
+  struct Week {
+    std::uint64_t timeUs = 0;
+    std::uint16_t current = 0;
+    std::uint16_t longest = 0;
+    std::uint8_t days = 0;
+  };
+  Week LastWeek(std::uint64_t now) const noexcept;
+
   class DailyFile final {
    public:
     explicit DailyFile(core::Storage& storage) noexcept : storage_(storage) {}
@@ -142,6 +150,14 @@ class ReadingStats final {
   void AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept;
   void FinishIntervals(bool credit) noexcept;
 
+  struct Streak {
+    std::uint16_t last = 0;
+    std::uint16_t length = 0;
+    std::uint16_t longest = 0;
+    void Include(std::uint16_t number) noexcept;
+  };
+  void UpdateStreak() noexcept;
+  Streak streak_;
   std::array<Record, kDays> days_{};
   std::uint64_t localUs_ = 0;
   std::uint64_t anchorUs_ = 0;

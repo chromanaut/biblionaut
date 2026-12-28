@@ -142,6 +142,25 @@ ui::MenuText DayText(ReadingStats::Day day, std::size_t daysAgo) {
   return row;
 }
 
+enum Summary : std::uint8_t { kWeekTime, kDaysRead, kCurrentStreak, kLongestStreak, kSummaryCount };
+
+std::string DayCount(std::uint16_t days) { return std::to_string(days) + (days == 1 ? " day" : " days"); }
+
+ui::MenuText WeekText(ReadingStats::Week week, std::size_t index) {
+  switch (index) {
+    case kWeekTime:
+      return {.label = "Time", .value = Duration(week.timeUs)};
+    case kDaysRead:
+      return {.label = "Days read", .value = std::to_string(week.days)};
+    case kCurrentStreak:
+      return {.label = "Current", .value = DayCount(week.current)};
+    case kLongestStreak:
+      return {.label = "Longest", .value = DayCount(week.longest)};
+    default:
+      return {};
+  }
+}
+
 std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
   if (characters == 0) {
     return "Done";
@@ -344,6 +363,10 @@ const char* BookMenu::TapName(ui::MenuTap::Kind kind) noexcept {
 
 // ---- What the lists hold ----
 
+std::size_t BookMenu::SummaryStart() const noexcept {
+  return 1 + std::min<std::size_t>(ReadingStats::kDays, owner_.MenuDay(0).number);
+}
+
 std::string BookMenu::MenuTitle(std::uint16_t list) const {
   if (DeviceMenu::Has(list)) {
     return deviceMenu_.Title(list);
@@ -377,7 +400,7 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
       return std::size_t{4} + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) +
              (offerSleep_ ? 1 : 0);
     case kDaily:
-      return 1 + std::min<std::size_t>(ReadingStats::kDays, owner_.MenuDay(0).number);
+      return SummaryStart() + kSummaryCount;
     case kGoal:
       return ReadingStats::kGoals.size();
     case kStatistics:
@@ -432,6 +455,9 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       if (index == 0) {
         return {.label = kGoalTitle, .value = GoalLabel(owner_.MenuDay(0).goalMinutes) + " " + ui::MenuText::kOpens};
       }
+      if (const auto start = SummaryStart(); index >= start) {
+        return WeekText(owner_.MenuWeek(), index - start);
+      }
       return DayText(owner_.MenuDay(index - 1), index - 1);
     case kGoal:
       return {.label = GoalLabel(ReadingStats::kGoals[index])};
@@ -470,6 +496,15 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
 ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
   if (list == kAbout) {
     return AboutHeadingAt(aboutDevice_, index);
+  }
+  if (list == kDaily) {
+    const auto start = SummaryStart();
+    if (index == start) {
+      return {.text = "Last 7 days"};
+    }
+    if (index == start + kCurrentStreak) {
+      return {.text = "Reading streaks"};
+    }
   }
   if (list == kStatistics) {
     switch (index) {
@@ -517,6 +552,9 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kDaily:
       if (index == 0) {
         return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
+      }
+      if (const auto start = SummaryStart(); index >= start) {
+        return {.heading = index == start || index == start + kCurrentStreak};
       }
       return {.bar = true};
     case kGoal:

@@ -66,6 +66,10 @@ Back, Done or tapping a row returns to the same item in the top list.
 On a device with a [clock](wall-clock.md) that has been set, choose **Daily reading** in a book.
 The list shows today, yesterday and the five preceding dates, including days with no recorded reading.
 The times cover all books on the card.
+**Last 7 days** totals the time and days read, including today.
+**Reading streaks** shows the current and longest runs of consecutive dates with any credited reading.
+The current streak stays active through today if you read yesterday.
+Changing the goal leaves streaks intact.
 Choose **Daily goal** to set a target of 5, 10, 15, 20, 30, 45 or 60 minutes.
 Each bar compares that day's reading with the chosen goal, and **Today (goal met)** appears once the reader reaches it.
 Choosing **Off**, the default, hides the bars and keeps the history.

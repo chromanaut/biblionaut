@@ -12,6 +12,8 @@ namespace bn::hw {
 
 core::PowerControls DevicePower::Controls() const noexcept { return SystemDevice().traits.power; }
 
+const char* DeviceName() noexcept { return SystemDevice().name; }
+
 bool HasButtonRow() noexcept { return SystemDevice().traits.buttonRow; }
 
 RefreshTrials SystemRefreshTrials() noexcept { return SystemDevice().trials; }

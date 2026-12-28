@@ -8,9 +8,10 @@
 
 namespace bn::hw {
 
-// A port selects all three together. Changing the defaults or enabling a
+// A port selects all of this together. Changing the defaults or enabling a
 // workload experiment leaves the hardware description alone.
 struct DeviceConfig {
+  const char* name = "";  // The maker and the model (DeviceName()).
   DeviceTraits traits{};
   RefreshPolicy defaults{};
   RefreshTrials trials{};

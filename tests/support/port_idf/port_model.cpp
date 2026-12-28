@@ -3,6 +3,8 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <driver/usb_serial_jtag.h>
+#include <esp_efuse.h>
+#include <esp_efuse_table.h>
 #include <esp_err.h>
 #include <esp_rom_sys.h>
 #include <esp_system.h>
@@ -18,9 +20,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -181,6 +185,17 @@ esp_err_t esp_timer_stop_blocking(esp_timer_handle_t timer, std::uint32_t /*time
     return ESP_ERR_INVALID_ARG;
   }
   timer->running = false;
+  return ESP_OK;
+}
+
+const esp_efuse_desc_t* ESP_EFUSE_MAC[] = {nullptr};
+
+esp_err_t esp_efuse_read_field_blob(const esp_efuse_desc_t* field[], void* to, std::size_t bits) {
+  const std::span<const std::uint8_t> mac(Board().factoryMac);
+  if (field != ESP_EFUSE_MAC || bits != mac.size() * 8) {
+    return ESP_ERR_INVALID_ARG;
+  }
+  std::memcpy(to, mac.data(), mac.size());
   return ESP_OK;
 }
 

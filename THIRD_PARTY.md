@@ -618,7 +618,7 @@ It has two parts:
 
 - **Included in Biblionaut** lists each project whose code or tables ship in a firmware, with its license.
   The project's entry here says "linked" or "table" after "Shipped in firmware".
-- **Learned from** lists each project that taught us only a method or a value.
+- **With thanks to** lists each project that taught us only a method or a value.
   It names no license, because no code from these projects ships.
 
 When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too; a test compares the two.

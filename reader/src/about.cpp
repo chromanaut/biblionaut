@@ -2,13 +2,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "draw/font.h"
 #include "reader/version.h"
 #include "ui/menu.h"
 
@@ -16,8 +20,10 @@ namespace bn::reader {
 
 namespace {
 
-// The rows above the credits.
-enum BuildRow : std::uint8_t { kVersionRow, kCommitRow, kBuildRows };
+// The rows above the credits, in order.
+enum class OwnRow : std::uint8_t { kVersion, kCommit, kDevice, kSerialNumber, kFonts };
+constexpr std::array kOwnRows = {OwnRow::kVersion, OwnRow::kCommit, OwnRow::kDevice, OwnRow::kSerialNumber,
+                                 OwnRow::kFonts};
 
 constexpr std::string_view kMit = "MIT License";
 
@@ -62,57 +68,137 @@ constexpr std::array kAcknowledgements = {
 
 constexpr bool Included(const Acknowledgement& work) noexcept { return !work.license.empty(); }
 static_assert(std::ranges::is_partitioned(kAcknowledgements, Included), "the included projects come first");
+constexpr auto kIncluded = static_cast<std::size_t>(std::ranges::count_if(kAcknowledgements, Included));
 
-// The first row under each heading.
-constexpr std::size_t kFirstIncluded = kBuildRows;
-constexpr std::size_t kFirstLearnedFrom =
-    kFirstIncluded + static_cast<std::size_t>(std::ranges::count_if(kAcknowledgements, Included));
+bool Has(const AboutDevice& device, OwnRow row) noexcept {
+  switch (row) {
+    case OwnRow::kVersion:
+    case OwnRow::kCommit:
+      return true;
+    case OwnRow::kDevice:
+      return !device.name.empty();
+    case OwnRow::kSerialNumber:
+      return !device.serialNumber.empty();
+    case OwnRow::kFonts:
+      return device.fonts != nullptr && device.fonts->Faces() > 0;
+  }
+  return false;
+}
+
+std::size_t OwnRows(const AboutDevice& device) noexcept {
+  return static_cast<std::size_t>(std::ranges::count_if(kOwnRows, [&device](OwnRow row) { return Has(device, row); }));
+}
+
+// The row at `index`, or none if a credit is there.
+std::optional<OwnRow> OwnRowAt(const AboutDevice& device, std::size_t index) noexcept {
+  for (const OwnRow row : kOwnRows) {
+    if (!Has(device, row)) {
+      continue;
+    }
+    if (index == 0) {
+      return row;
+    }
+    --index;
+  }
+  return std::nullopt;
+}
+
+// The sizes that the image has, such as "22 to 38 pixels".
+std::string FontSizes(const draw::FontImage& fonts) {
+  std::uint16_t least = fonts.FaceAt(0).Size();
+  std::uint16_t most = least;
+  for (std::size_t index = 1; index < fonts.Faces(); ++index) {
+    const std::uint16_t size = fonts.FaceAt(index).Size();
+    least = std::min(least, size);
+    most = std::max(most, size);
+  }
+  std::array<char, 24> text{};
+  if (most == least) {
+    std::snprintf(text.data(), text.size(), "%u pixels", unsigned{least});
+  } else {
+    std::snprintf(text.data(), text.size(), "%u to %u pixels", unsigned{least}, unsigned{most});
+  }
+  return text.data();
+}
+
+// The image's layout checksum, which covers everything about the fonts that can
+// move text on a page, but not the glyphs' pixels. Empty for an older image, which
+// has none.
+std::string FontsId(const draw::FontImage& fonts) {
+  std::array<char, 12> text{};
+  if (const std::optional<std::uint32_t> checksum = fonts.LayoutChecksum()) {
+    std::snprintf(text.data(), text.size(), "ID %08" PRIX32, *checksum);
+  }
+  return text.data();
+}
 
 }  // namespace
 
 std::span<const Acknowledgement> Acknowledgements() noexcept { return kAcknowledgements; }
 
-std::size_t AboutCount() noexcept { return std::size_t{kBuildRows} + kAcknowledgements.size(); }
+std::size_t AboutCount(const AboutDevice& device) noexcept { return OwnRows(device) + kAcknowledgements.size(); }
 
-ui::MenuItem AboutItemAt(std::size_t index) noexcept {
+ui::MenuItem AboutItemAt(const AboutDevice& device, std::size_t index) noexcept {
+  const std::optional<OwnRow> own = OwnRowAt(device, index);
+  const std::size_t credits = OwnRows(device);
   return {.kind = ui::MenuItem::Kind::kText,
           .second = true,
-          .third = index >= kBuildRows,
-          .heading = index == kFirstIncluded || index == kFirstLearnedFrom};
+          .third = !own || (*own == OwnRow::kFonts && device.fonts->LayoutChecksum().has_value()),
+          .heading = index == credits || index == credits + kIncluded};
 }
 
-ui::MenuText AboutTextAt(std::size_t index) {
-  switch (index) {
-    case kVersionRow:
-      return {.label = "Version", .second = Release(), .labelBold = true};
-    case kCommitRow:
-      return {.label = "Commit", .second = Commit(), .labelBold = true};
-    default:
-      break;
-  }
-  if (index >= AboutCount()) {
+ui::MenuText AboutTextAt(const AboutDevice& device, std::size_t index) {
+  if (index >= AboutCount(device)) {
     return {};
   }
-  const Acknowledgement& work = kAcknowledgements[index - kBuildRows];
-  std::string second(work.use);
-  if (Included(work)) {
-    second.append(". ").append(work.license);
+  std::string_view label;
+  std::string second;
+  std::string third;
+  if (const std::optional<OwnRow> own = OwnRowAt(device, index)) {
+    switch (*own) {
+      case OwnRow::kVersion:
+        label = "Version";
+        second = Release();
+        break;
+      case OwnRow::kCommit:
+        label = "Commit";
+        second = Commit();
+        break;
+      case OwnRow::kDevice:
+        label = "Device";
+        second = device.name;
+        break;
+      case OwnRow::kSerialNumber:
+        label = "Serial number";
+        second = device.serialNumber;
+        break;
+      case OwnRow::kFonts:
+        label = "Fonts";
+        second = FontSizes(*device.fonts);
+        third = FontsId(*device.fonts);
+        break;
+    }
+  } else {
+    const Acknowledgement& work = kAcknowledgements[index - OwnRows(device)];
+    label = work.name;
+    second = work.use;
+    if (Included(work)) {
+      second.append(". ").append(work.license);
+    }
+    third = work.holder;
   }
-  return {.label = std::string(work.name),
-          .second = std::move(second),
-          .third = std::string(work.holder),
-          .labelBold = true};
+  return {.label = std::string(label), .second = std::move(second), .third = std::move(third), .labelBold = true};
 }
 
-ui::MenuHeading AboutHeadingAt(std::size_t index) {
-  switch (index) {
-    case kFirstIncluded:
-      return {.text = "Included in Biblionaut"};
-    case kFirstLearnedFrom:
-      return {.text = "Learned from"};
-    default:
-      return {};
+ui::MenuHeading AboutHeadingAt(const AboutDevice& device, std::size_t index) {
+  const std::size_t credits = OwnRows(device);
+  if (index == credits) {
+    return {.text = "Included in Biblionaut"};
   }
+  if (index == credits + kIncluded) {
+    return {.text = "With thanks to"};
+  }
+  return {};
 }
 
 }  // namespace bn::reader

@@ -364,6 +364,7 @@ So two safeguards keep each panel from receiving what is meant for the other.
 **Flashing goes to a named device.**
 `tools/device-port` finds a device's port by the device's name, from a list kept outside the repository, because the list names the builder's own hardware: `~/.config/biblionaut/devices`, or the file that `$BN_DEVICES` names.
 Each line holds a name and the MAC address that the chip's USB serial unit reports as its serial number (esptool's `chip-id` prints it).
+The [About list](book-menu.md#about) in the book viewer's menu shows the same number.
 Here and below, made-up addresses stand in for real ones:
 
 ```

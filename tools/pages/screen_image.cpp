@@ -257,6 +257,9 @@ class SampleClock final : public core::WallClock {
   }
 };
 
+// A serial number to show, from the addresses that RFC 7042 reserves for examples.
+constexpr std::string_view kSerialNumber = "00:00:5E:00:53:01";
+
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
 // draws what it shows then.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
@@ -267,6 +270,8 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
   SampleClock clock;
   reader::DeviceSettings device(drawing.desk.Stream());
   reader::BookMenu menu(owner, device, drawing.desk.Stream());
+  menu.DescribeDevice(
+      {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts});
   if (drawing.source.light) {
     device.UseLight(&light);
   }

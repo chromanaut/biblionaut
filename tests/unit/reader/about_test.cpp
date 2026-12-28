@@ -4,18 +4,28 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "draw/font.h"
+#include "font_image.h"
 #include "reader/version.h"
 #include "ui/menu.h"
 
 namespace {
 
+using bn::draw::FontImage;
+using bn::draw::FontStatus;
+using bn::reader::AboutDevice;
+using bn::reader::AboutTextAt;
 using bn::reader::Acknowledgement;
 using bn::reader::Acknowledgements;
+using bn::test::EmptyFace;
+using bn::test::FontImageBytes;
+using bn::test::WithLines;
 
 // An entry of THIRD_PARTY.md: its heading, license and "Shipped in firmware" line.
 struct Entry {
@@ -106,52 +116,101 @@ TEST(About, IncludesExactlyTheProjectsWhoseCodeOrTablesShip) {
 }
 
 TEST(About, PutsEachGroupUnderItsOwnHeading) {
-  std::vector<std::string> headings;
-  for (std::size_t index = 0; index < bn::reader::AboutCount(); ++index) {
-    const std::string heading = bn::reader::AboutHeadingAt(index).text;
-    EXPECT_EQ(bn::reader::AboutItemAt(index).heading, !heading.empty()) << index;
-    if (!heading.empty()) {
-      headings.push_back(heading + ": " + bn::reader::AboutTextAt(index).label);
+  // Without and with rows for the device.
+  for (const AboutDevice& device :
+       {AboutDevice{}, AboutDevice{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01"}}) {
+    const std::size_t credits = bn::reader::AboutCount(device) - Acknowledgements().size();
+    std::vector<std::string> headings;
+    for (std::size_t index = 0; index < bn::reader::AboutCount(device); ++index) {
+      const std::string heading = bn::reader::AboutHeadingAt(device, index).text;
+      EXPECT_EQ(bn::reader::AboutItemAt(device, index).heading, !heading.empty()) << index;
+      if (!heading.empty()) {
+        headings.push_back(heading + ": " + AboutTextAt(device, index).label);
+      }
+      // Only the rows under the first heading show a license.
+      if (index >= credits) {
+        const Acknowledgement& work = Acknowledgements()[index - credits];
+        EXPECT_EQ(headings.size(), work.license.empty() ? 2U : 1U) << work.name;
+        const std::string license = work.license.empty() ? "" : ". " + std::string(work.license);
+        EXPECT_EQ(AboutTextAt(device, index).second, std::string(work.use) + license);
+      }
     }
-    // Only the rows under the first heading show a license.
-    if (index >= 2) {
-      const Acknowledgement& work = Acknowledgements()[index - 2];
-      EXPECT_EQ(headings.size(), work.license.empty() ? 2U : 1U) << work.name;
-      const std::string license = work.license.empty() ? "" : ". " + std::string(work.license);
-      EXPECT_EQ(bn::reader::AboutTextAt(index).second, std::string(work.use) + license);
-    }
+    EXPECT_EQ(headings, (std::vector<std::string>{"Included in Biblionaut: ESP-IDF", "With thanks to: CrossPoint"}));
   }
-  EXPECT_EQ(headings, (std::vector<std::string>{"Included in Biblionaut: ESP-IDF", "Learned from: CrossPoint"}));
+}
+
+// The rows above the credits, each with the text of all its lines.
+std::vector<std::string> OwnRows(const AboutDevice& device) {
+  std::vector<std::string> rows;
+  for (std::size_t index = 0; index < bn::reader::AboutCount(device) - Acknowledgements().size(); ++index) {
+    const bn::ui::MenuText text = AboutTextAt(device, index);
+    std::string row = text.label + " / " + text.second;
+    if (!text.third.empty()) {
+      row += " / " + text.third;
+    }
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+TEST(About, ShowsTheDeviceItsSerialNumberAndItsFontsAfterTheBuild) {
+  // Faces of three sizes, neither the least nor the most first.
+  const std::vector<std::uint8_t> plain =
+      FontImageBytes({EmptyFace(0, 0, 26), EmptyFace(0, 0, 38), EmptyFace(1, 0, 22)});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(plain), FontStatus::kOk);
+  const AboutDevice device{.name = "Eegoread A4 Lite", .serialNumber = "00:00:5E:00:53:01", .fonts = &fonts};
+  EXPECT_EQ(OwnRows(device),
+            (std::vector<std::string>{std::string("Version / ") + bn::reader::Release(),
+                                      std::string("Commit / ") + bn::reader::Commit(), "Device / Eegoread A4 Lite",
+                                      "Serial number / 00:00:5E:00:53:01", "Fonts / 22 to 38 pixels"}));
+
+  // An image with one size and the checksum that bn-font writes.
+  const std::vector<std::uint8_t> summed = WithLines(FontImageBytes({EmptyFace(0, 0, 30)}), {}, 0x0A2B3C4DU);
+  ASSERT_EQ(fonts.Open(summed), FontStatus::kOk);
+  EXPECT_EQ(OwnRows(device).back(), "Fonts / 30 pixels / ID 0A2B3C4D");
+}
+
+TEST(About, LeavesOutWhatTheDeviceDoesNotReport) {
+  EXPECT_EQ(OwnRows({}).size(), 2U);
+  EXPECT_EQ(OwnRows({.name = "Xteink X4", .serialNumber = {}}).back(), "Device / Xteink X4");
+  EXPECT_EQ(OwnRows({.name = {}, .serialNumber = "00:00:5E:00:53:01"}).back(), "Serial number / 00:00:5E:00:53:01");
+  const FontImage closed;
+  EXPECT_EQ(OwnRows({.name = {}, .serialNumber = {}, .fonts = &closed}).size(), 2U);
 }
 
 TEST(About, FitsEveryLineOnEveryDevice) {
   // The A4 fits the fewest characters: this many, in Noto.
   constexpr std::size_t kMostCharacters = 38;
-  for (std::size_t index = 0; index < bn::reader::AboutCount(); ++index) {
-    const bn::ui::MenuText text = bn::reader::AboutTextAt(index);
+  for (std::size_t index = 0; index < bn::reader::AboutCount({}); ++index) {
+    const bn::ui::MenuText text = AboutTextAt({}, index);
     EXPECT_LE(text.label.size(), kMostCharacters) << text.label;
     EXPECT_LE(text.second.size(), kMostCharacters) << text.second;
     EXPECT_LE(text.third.size(), kMostCharacters) << text.third;
   }
 }
 
-TEST(About, ShowsTheBuildAndThenThreeLinesForEachProject) {
-  const std::size_t works = Acknowledgements().size();
-  ASSERT_EQ(bn::reader::AboutCount(), works + 2);
-  EXPECT_EQ(bn::reader::AboutTextAt(0).second, bn::reader::Release());
-  EXPECT_EQ(bn::reader::AboutTextAt(1).second, bn::reader::Commit());
-  for (std::size_t index = 0; index < bn::reader::AboutCount(); ++index) {
-    const bn::ui::MenuItem item = bn::reader::AboutItemAt(index);
-    const bn::ui::MenuText text = bn::reader::AboutTextAt(index);
-    EXPECT_EQ(item.kind, bn::ui::MenuItem::Kind::kText);
-    EXPECT_FALSE(text.label.empty()) << index;
-    EXPECT_TRUE(text.labelBold) << text.label;
-    EXPECT_EQ(item.second, !text.second.empty()) << text.label;
-    EXPECT_EQ(item.third, !text.third.empty()) << text.label;
-    EXPECT_EQ(item.third, index >= 2) << text.label;
+TEST(About, DeclaresExactlyTheLinesThatEachRowHas) {
+  const std::vector<std::uint8_t> image = WithLines(FontImageBytes({EmptyFace(0, 0, 30)}), {}, 1U);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  for (const AboutDevice& device :
+       {AboutDevice{}, AboutDevice{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01", .fonts = &fonts}}) {
+    const std::size_t count = bn::reader::AboutCount(device);
+    for (std::size_t index = 0; index < count; ++index) {
+      const bn::ui::MenuItem item = bn::reader::AboutItemAt(device, index);
+      const bn::ui::MenuText text = AboutTextAt(device, index);
+      EXPECT_EQ(item.kind, bn::ui::MenuItem::Kind::kText);
+      EXPECT_FALSE(text.label.empty()) << index;
+      EXPECT_TRUE(text.labelBold) << text.label;
+      EXPECT_EQ(item.second, !text.second.empty()) << text.label;
+      EXPECT_EQ(item.third, !text.third.empty()) << text.label;
+      // Every credit has three lines.
+      EXPECT_TRUE(item.third || index < count - Acknowledgements().size()) << text.label;
+    }
+    // A row past the end is empty.
+    EXPECT_TRUE(AboutTextAt(device, count).label.empty());
   }
-  // A row past the end is empty.
-  EXPECT_TRUE(bn::reader::AboutTextAt(works + 2).label.empty());
 }
 
 TEST(Version, IsTheReleaseAndTheCommit) {

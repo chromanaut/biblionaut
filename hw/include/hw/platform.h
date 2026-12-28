@@ -184,6 +184,19 @@ void WaitForTurn(bool idle) noexcept;
 // variants report "eegoreada4". On the desktop it returns "desktop".
 const char* PortName() noexcept;
 
+// The maker and the model of the device, such as "Xteink X4", as the menu shows
+// them. It is empty if the port did not recognize the board. On a device, call it
+// only after BringUpBoard(). On the desktop it names the simulated device.
+const char* DeviceName() noexcept;
+
+// The number that tells this device from others of its model: the MAC address
+// that the chip's maker wrote into the chip, such as "00:00:5E:00:53:01". The
+// chip's USB serial unit reports the same number. It is empty on the desktop, and
+// on a device whose chip did not return it. Do not log it or send it in the
+// diagnostic stream: it identifies one person's device, and people share
+// captures. Make the first call at start, from one task.
+const char* SerialNumber() noexcept;
+
 // How much PSRAM the heap makes available to an ordinary request (`new`,
 // `malloc`). On a device, this is the PSRAM that the chip found at start, or
 // none where there is none or the build reserves it for requests that name

@@ -12,6 +12,7 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
+#include "reader/about.h"
 #include "reader/book_progress.h"
 #include "reader/clock_menu.h"
 #include "reader/device_menu.h"
@@ -167,6 +168,8 @@ class BookMenu final : private ui::ControlMenuSource {
   // consumes each request once, even when USB power prevents sleep.
   void OfferSleep(bool offer) noexcept { offerSleep_ = offer; }
   bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
+  // Sets what the About list shows about the device.
+  void DescribeDevice(const AboutDevice& device) noexcept { aboutDevice_ = device; }
 
   // Opens the menu at its top list.
   void Open() noexcept;
@@ -305,6 +308,7 @@ class BookMenu final : private ui::ControlMenuSource {
   bool hasDaily_ = false;
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
+  AboutDevice aboutDevice_;
 
   // Which of the Text page's controls the reader has changed since the menu last
   // passed the owner what it chose (Apply()).

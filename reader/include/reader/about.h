@@ -4,12 +4,14 @@
 #include <span>
 #include <string_view>
 
+#include "draw/font.h"
 #include "ui/menu.h"
 
 // The menu's read-only About list: the version and the commit (reader/version.h),
-// then credits for other projects, under two headings: those that Biblionaut
-// includes, and those that we learned from. A screen with this list in its menu
-// forwards each question about it (ui::MenuSource).
+// the device, its serial number and its fonts, then credits for other projects,
+// under two headings: those that Biblionaut includes, and those that we learned
+// from. A screen with this list in its menu forwards each question about it
+// (ui::MenuSource).
 
 namespace bn::reader {
 
@@ -30,9 +32,17 @@ struct Acknowledgement {
 // fonts in its image.
 std::span<const Acknowledgement> Acknowledgements() noexcept;
 
-std::size_t AboutCount() noexcept;
-ui::MenuItem AboutItemAt(std::size_t index) noexcept;
-ui::MenuText AboutTextAt(std::size_t index);
-ui::MenuHeading AboutHeadingAt(std::size_t index);
+// What the list shows about the device. An empty value, or a fonts image that is
+// null or not open, has no row. The strings and the image must outlive the menu.
+struct AboutDevice {
+  std::string_view name;          // Services::deviceName
+  std::string_view serialNumber;  // Services::serialNumber
+  const draw::FontImage* fonts = nullptr;
+};
+
+std::size_t AboutCount(const AboutDevice& device) noexcept;
+ui::MenuItem AboutItemAt(const AboutDevice& device, std::size_t index) noexcept;
+ui::MenuText AboutTextAt(const AboutDevice& device, std::size_t index);
+ui::MenuHeading AboutHeadingAt(const AboutDevice& device, std::size_t index);
 
 }  // namespace bn::reader

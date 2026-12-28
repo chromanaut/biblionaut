@@ -42,6 +42,8 @@ struct AppFixture {
   // which has a row of buttons below the page, or not.
   explicit AppFixture(std::size_t psram, bool buttons = false) : heapPsramBytes(psram), buttonRow(buttons) {}
 
+  static constexpr const char* kDeviceName = "Test device";
+  static constexpr const char* kSerialNumber = "00:00:5E:00:53:01";
   std::size_t heapPsramBytes = 0;  // None, as on an X4.
   bool buttonRow = false;
   core::Light* light = nullptr;
@@ -70,6 +72,8 @@ struct AppFixture {
                                    .light = light,
                                    .haptics = haptics,
                                    .buttonRow = buttonRow,
+                                   .deviceName = kDeviceName,
+                                   .serialNumber = kSerialNumber,
                                    .startCause = core::StartCause::kWatchdog,
                                    .heapPsramBytes = heapPsramBytes}};
 

@@ -2,11 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
 #include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "core/power.h"
 #include "device_traits.h"
@@ -40,6 +43,7 @@ TEST(DeviceProfile, PortsExposeTheSelectedConfiguration) {
   EXPECT_EQ(controls.key, config.traits.power.key);
   EXPECT_EQ(controls.wake, config.traits.power.wake);
   EXPECT_EQ(bn::hw::HasButtonRow(), config.traits.buttonRow);
+  EXPECT_STREQ(bn::hw::DeviceName(), config.name);
   EXPECT_STREQ(bn::hw::SystemRefreshTrials().profile, config.trials.profile);
 }
 
@@ -54,6 +58,21 @@ TEST(DeviceProfile, ExposesOnlyTheTrialsValidatedOnEachPort) {
   EXPECT_FALSE(bn::hw::kPaperS3Config.trials.pressure);
   EXPECT_EQ(bn::hw::kMetalio4PlusConfig.trials.profile, nullptr);
   EXPECT_EQ(bn::hw::kUnknownConfig.trials.profile, nullptr);
+}
+
+TEST(DeviceProfile, NamesTheMakerAndTheModelOfEachDevice) {
+  std::vector<std::string> names;
+  for (const auto& device : Devices()) {
+    names.emplace_back(device.config.name);
+  }
+  names.emplace_back(bn::hw::kPaperS3Config.name);
+  names.emplace_back(bn::hw::kMetalio4PlusConfig.name);
+  std::ranges::sort(names);
+  // The About list fits 38 characters on a line.
+  EXPECT_EQ(names,
+            (std::vector<std::string>{"Eegoread A4", "Eegoread A4 Lite", "LilyGo T5 S3 Pro Lite", "M5Stack PaperS3",
+                                      "Metalio E-Ink 4", "Metalio E-Ink 4 Plus", "Xteink X3", "Xteink X4"}));
+  EXPECT_STREQ(bn::hw::kUnknownConfig.name, "");
 }
 
 TEST(DeviceProfile, FindsEachDeviceByItsName) {

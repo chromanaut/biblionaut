@@ -350,10 +350,12 @@ if(NOT MSVC)
       support/port_idf/port_model.cpp
       unit/hw/metalio4plus_sleep_test.cpp
       unit/hw/say_line_test.cpp
+      unit/hw/serial_number_test.cpp
       unit/hw/touch_search_test.cpp
       ${PROJECT_SOURCE_DIR}/hw/device.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/say_line.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/serial_number.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/input.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/touch_turns.cpp

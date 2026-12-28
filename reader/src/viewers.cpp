@@ -105,6 +105,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   viewer->ObserveMemory(device.memory);
   viewer->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
+  viewer->NameDevice(device.deviceName, device.serialNumber);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));
   // An alignment asked for wins over the one the settings keep.
   if (!justify.empty()) {

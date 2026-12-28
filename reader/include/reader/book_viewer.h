@@ -506,6 +506,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void UseFastChapters(bool allow) noexcept { fastChapters_ = allow; }
   // Whether to label the physical buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
+  // Sets the device's name and serial number, which the menu's About list shows
+  // (AboutDevice).
+  void NameDevice(std::string_view name, std::string_view serialNumber) noexcept {
+    menu_.DescribeDevice({.name = name, .serialNumber = serialNumber, .fonts = &desk_.fonts});
+  }
   void SetPowerControls(core::PowerControls controls) noexcept {
     menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
     desk_.wake = controls.wake;

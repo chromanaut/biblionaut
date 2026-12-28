@@ -23,11 +23,12 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/sd_storage.cpp"
   "${bn_root}/hw/esp32/refresh_policy.cpp"
   "${bn_root}/hw/esp32/serial.cpp"
+  "${bn_root}/hw/esp32/serial_number.cpp"
   "${bn_root}/hw/esp32/start.cpp"
   "${bn_root}/hw/esp32/trace_sync.cpp"
   "${bn_root}/hw/parts/register_clock.cpp")
 set(bn_hw_requires
-  esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
+  efuse esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
 # What the T5, the PaperS3 and the Metalio E-Ink 4 Plus share: a panel with
 # no controller, whose frames the processor generates (hw/panel's LevelPanel

@@ -4,10 +4,13 @@
 #include <freertos/task.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+
+#ifdef BN_FRAME_TRIAL
+#include <atomic>
+#endif
 
 #include "core/display.h"
 #include "core/trace.h"

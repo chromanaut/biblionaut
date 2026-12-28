@@ -578,7 +578,7 @@ if(BN_FONT_TOOL)
   # Every build compiles it, so that a change to the viewer cannot break
   # it unnoticed. Only a run needs the image, from the `fonts` target.
   if(BN_FONTS STREQUAL "noto" AND BN_FONTS_MONO STREQUAL "courier-prime")
-    add_executable(bn-reader-coverage reader_coverage.cpp)
+    add_executable(bn-reader-coverage reader_coverage.cpp reader_eligibility.cpp)
     target_include_directories(bn-reader-coverage PRIVATE support)
     target_link_libraries(bn-reader-coverage PRIVATE bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB
                           bn_hyph_en_us bn_core_runtime bn_options GTest::gtest_main)

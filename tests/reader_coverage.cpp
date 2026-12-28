@@ -34,6 +34,7 @@
 #include "reader/book_viewer.h"
 #include "reader/viewers.h"
 #include "reader/workspace.h"
+#include "reader_eligibility.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 
@@ -42,6 +43,7 @@ namespace fs = std::filesystem;
 namespace font = bn::font_tool;
 using bn::draw::FacePlan;
 using bn::reader::BookViewer;
+using bn::test::Restart;
 using bn::test::viewer::Fixture;
 using font::ReaderMeasure;
 using Glyphs = std::set<std::uint32_t>;
@@ -79,7 +81,8 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
   Probe(const FacePlan& plan, ReaderMeasure& measure, const Glyphs& fixed)
       : plan_(plan), measure_(measure), fixed_(fixed) {}
 
-  void Attach(Fixture& viewer) {
+  void Attach(Fixture& viewer, Restart* restart) {
+    restart_ = restart;
     page = {};
     pending_ = {};
     book_ = viewer.viewer;
@@ -89,7 +92,23 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
   }
 
   bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
-    if (!ReaderMeasure::Eligible(*installed_, style, text)) {
+    const auto reason = ReaderMeasure::Check(*installed_, style, text);
+    if (restart_) {
+      if (reason == Restart::Reason::kCharacter && !restart_->offered.contains(text)) {
+        // Report the first failing code point from the whole paragraph,
+        // even if that character falls beyond the last visible line.
+        for (std::size_t at = 0; at < text.size();) {
+          const auto ch = bn::core::CharacterAt(text, at);
+          if (!ch.good || ReaderMeasure::Check(*installed_, style, text.substr(at, ch.bytes)) == reason) {
+            ++rejected[ch.codePoint];
+            break;
+          }
+          at += ch.bytes;
+        }
+      }
+      restart_->Record(reason, text);
+    }
+    if (reason != Restart::Reason::kEligible) {
       ++pending_.ineligible;
       return nullptr;
     }
@@ -106,6 +125,7 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
   void Resolve(const bn::draw::FontImage&, std::span<Placed> glyphs) noexcept override {
     // The idle viewer can start laying out the following page before
     // the next button press. Keep those offers for its own resolution.
+    restart_ = nullptr;
     page = std::exchange(pending_, Page{});
     const int room = book_->LineRoom();
     for (const auto& glyph : glyphs) {
@@ -118,8 +138,10 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
 
   std::span<const std::uint8_t> Picture(std::uint32_t) const noexcept override { return {}; }
   Page page;
+  Votes rejected;
 
  private:
+  Restart* restart_ = nullptr;
   Page pending_;
   const FacePlan& plan_;
   ReaderMeasure& measure_;
@@ -135,7 +157,56 @@ struct Sample {
   Page page;
 };
 
-void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& probe, std::vector<Sample>& samples) {
+std::size_t SeedBytes(const FacePlan& plan, std::string_view text);
+
+// An optimistic bound: suppose we knew every request at save time and
+// could store the whole selection, even for text below the page break.
+struct ResumeReport {
+  const FacePlan& plan;
+  const Glyphs& fixed;
+  std::size_t budget = 0;
+  bn::test::EligibilityReport visible;
+  std::size_t eligible = 0;
+  std::size_t fit = 0;
+  std::size_t indexed = 0;
+  std::size_t gained = 0;
+  std::size_t lost = 0;
+
+  void Add(Fixture& viewer, const Restart& restart, const Page& page) {
+    visible.Add(viewer, restart);
+    ASSERT_EQ(restart.eligibleText.empty(), page.all.empty());
+    if (page.all.empty()) {
+      return;
+    }
+    ASSERT_EQ(Required(plan, restart.eligibleText), page.all);
+    ASSERT_LE(plan.Glyphs(), UINT16_MAX);
+    ++eligible;
+    const auto bytes = SeedBytes(plan, restart.eligibleText);
+    const bool fits = bytes != 0 && bytes <= budget;
+    const bool withIndices = fits && bytes + 2 * page.all.size() <= budget;
+    const bool covered = std::ranges::includes(fixed, page.all);
+    if (fits) {
+      ++fit;
+    }
+    if (withIndices) {
+      ++indexed;
+      if (!covered) {
+        ++gained;
+      }
+    } else if (covered) {
+      ++lost;
+    }
+  }
+
+  void Print() const {
+    visible.Print();
+    std::printf("page-specific eligible=%zu tables=%zu indexed=%zu gained=%zu lost=%zu\n", eligible, fit, indexed,
+                gained, lost);
+  }
+};
+
+void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& probe, std::vector<Sample>& samples,
+          ResumeReport& report) {
   SCOPED_TRACE(path.filename().string());
   Fixture viewer;
   viewer.image = image;
@@ -148,9 +219,9 @@ void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& p
   const auto book = Read(path);
   ASSERT_FALSE(book.empty());
   viewer.storage.Put(Fixture::EpubOf("sample"), book);
-  const auto start = [&] {
+  const auto start = [&](Restart* restart = nullptr) {
     viewer.Start();
-    probe.Attach(viewer);
+    probe.Attach(viewer, restart);
     viewer.Settle();
   };
   const auto save = [&](std::string_view kind) {
@@ -195,12 +266,14 @@ void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& p
       const auto next = viewer.viewer->Next();
       viewer.Wait(BookViewer::kSaveAfterUs + 20000);
       ASSERT_EQ(viewer.LeftAt("sample"), where);
-      start();
+      Restart restart;
+      start(&restart);
       ASSERT_TRUE(viewer.viewer->HasPage());
       ASSERT_EQ(viewer.viewer->PageNote(), BookViewer::Note::kNone);
       ASSERT_EQ(viewer.Where(), where);
       ASSERT_EQ(viewer.viewer->Next(), next);
       ASSERT_TRUE(probe.page.resolved);
+      ASSERT_NO_FATAL_FAILURE(report.Add(viewer, restart, probe.page));
       save(page <= kEarly ? "early" : "later");
     }
   }
@@ -387,11 +460,16 @@ TEST(ReaderCoverage, ComparesSeedsOnUnseenCollections) {
   std::printf("books=%zu fixed glyphs=%zu bytes=%zu sample-bytes=%zu\n", books.size(), fixed.size(), seed.size(),
               ReaderMeasure::kSeedText.size());
   Probe probe(plan, measure, fixed);
+  ResumeReport report{plan, fixed, seed.size(), {}};
   std::vector<Sample> samples;
   for (const auto& path : books) {
-    Walk(path, image, probe, samples);
+    ASSERT_NO_FATAL_FAILURE(Walk(path, image, probe, samples, report));
   }
   ASSERT_FALSE(HasFailure());
+  for (const auto& [code, count] : probe.rejected) {
+    std::printf("first-rejected U+%04X paragraphs=%zu\n", static_cast<unsigned>(code), count);
+  }
+  report.Print();
   std::map<std::string, Glyphs> learned;
   for (const auto& sample : samples) {
     if (!learned.contains(sample.collection)) {

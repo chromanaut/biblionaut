@@ -15,6 +15,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
+- **Daily reading** shows seven days of history and a time goal when the [clock](wall-clock.md) has a date.
 - **About**: the version, the commit and the credits ([About](#about)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
@@ -34,6 +35,19 @@ The book also has a progress bar and a speed in characters per minute.
 **Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
 The [reading statistics](reading-stats.md#speed-and-time-left) use the pace of forward turns in this book.
 Back, Done or tapping a row returns to the same item in the top list.
+
+## Daily reading
+
+On a device with a [clock](wall-clock.md) that has been set, choose **Daily reading** in a book.
+The list shows today, yesterday and the five preceding dates, including days with no recorded reading.
+The times cover all books on the card.
+Choose **Daily goal** to set a target of 5, 10, 15, 20, 30, 45 or 60 minutes.
+Each bar compares that day's reading with the chosen goal, and **Today (goal met)** appears once the reader reaches it.
+Choosing **Off**, the default, hides the bars and keeps the history.
+Back or selecting a day returns to the top list.
+
+The X4 has no clock, so it offers the session and book figures under **Reading statistics** alone.
+The same applies when a clock has lost its time or does not answer at startup.
 
 ## The Text page
 
@@ -233,7 +247,7 @@ The [diagnostic stream](diagnostics.md), crash reports and the power check repor
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
   A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
-- **Flash**: about 21 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
+- **Flash**: about 25 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
   The About list adds about 3 KB.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 

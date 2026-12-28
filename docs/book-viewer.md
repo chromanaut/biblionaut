@@ -370,6 +370,7 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 The viewer measures [reading time and characters](reading-stats.md) from the pages that reach the panel.
 It pauses timing at the press that requests another page or opens the menu.
 Choose [Reading statistics](book-menu.md#reading-statistics) to see the session and book totals, reading speed and estimated time left in the chapter and book.
+When the device knows the local date, [Daily reading](book-menu.md#daily-reading) shows the last seven days and lets the reader choose a daily time goal.
 
 ## Where a book was left
 
@@ -913,7 +914,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   With PSRAM the viewer uses separate allocations and first tries to keep its page buffers during an import.
   If the importer still cannot fit after the retry, the viewer shows a note that there is not enough memory.
 - **Flash**: about 61 KB of the viewer's own code, as compiled for the device, of which the functions of the import ahead are about 4 KB; and besides that:
-  - about 21 KB for its menu's lists and pages ([The book viewer's menu](book-menu.md));
+  - about 25 KB for its menu's lists and pages ([The book viewer's menu](book-menu.md));
   - about 4 KB for the device's settings in that menu ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu));
   - about 12 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
   - about 6 KB for importing chapters and making bundles ([The shelf importer](shelf-importer.md));

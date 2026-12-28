@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 
 #include "core/endian.h"
@@ -23,7 +24,72 @@ std::string StatsPath(std::string_view name) {
   return path;
 }
 
+constexpr std::size_t kAtGoal = 6;
+constexpr std::size_t kAtDays = 12;
+constexpr std::size_t kDayBytes = 10;
+static_assert(kAtDays + ReadingStats::kDays * kDayBytes <= core::kSlotAtChecksum);
+
+std::string DailyPath() { return std::string(kStatsFolder) + "/daily"; }
+
 }  // namespace
+
+bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
+  if (stats.daysLoaded_ || !stats.HasCalendar()) {
+    return true;
+  }
+  const auto status = file_.Read(DailyPath(), slot_);
+  if (status == core::SlotStatus::kStoreFailed) {
+    return false;
+  }
+  stats.daysLoaded_ = true;
+  if (status == core::SlotStatus::kNone) {
+    return true;
+  }
+  const auto goal = slot_[kAtGoal];
+  if (!stats.goalChanged_ && std::ranges::find(kGoals, goal) != kGoals.end()) {
+    stats.goalMinutes_ = goal;
+  }
+  // A failed read can leave new reading in memory. Merge it just once.
+  for (std::size_t i = 0; i < kDays; ++i) {
+    const auto at = kAtDays + i * kDayBytes;
+    const auto number = core::LoadLe16(slot_, at);
+    const auto timeUs = core::LoadLe64(slot_, at + 2);
+    auto& day = stats.days_[i];
+    if (number != 0 && number <= kLastDay && number % kDays == i && timeUs <= kDayUs &&
+        (day.number == 0 || day.number == number)) {
+      day.number = number;
+      day.timeUs = std::min(kDayUs, day.timeUs + timeUs);
+    }
+  }
+  return true;
+}
+
+bool ReadingStats::DailyFile::Save(ReadingStats& stats) noexcept {
+  if (!stats.daysChanged_ && !stats.goalChanged_) {
+    return true;
+  }
+  if (!Load(stats)) {
+    return false;
+  }
+  const auto made = core::MakeDirectories(storage_, kStatsFolder);
+  if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
+    return false;
+  }
+  slot_.fill(0);
+  slot_[kAtGoal] = stats.goalMinutes_;
+  for (std::size_t i = 0; i < kDays; ++i) {
+    const auto at = kAtDays + i * kDayBytes;
+    const auto& day = stats.days_[i];
+    core::StoreLe16(slot_, at, day.number);
+    core::StoreLe64(slot_, at + 2, day.timeUs);
+  }
+  if (file_.Write(DailyPath(), slot_) != core::SlotStatus::kOk) {
+    return false;
+  }
+  stats.daysChanged_ = false;
+  stats.goalChanged_ = false;
+  return true;
+}
 
 bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexcept {
   auto& book = stats.books_.front();

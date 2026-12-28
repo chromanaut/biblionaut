@@ -2,9 +2,90 @@
 
 #include <algorithm>
 
+#include "core/date_time.h"
 #include "epub/book_path.h"
 
 namespace bn::reader {
+
+void ReadingStats::StartCalendar(const core::DateTime& local, std::uint64_t now) noexcept {
+  if (core::IsRealTime(local)) {
+    localUs_ = kDayUs + std::uint64_t{core::SecondsSince2000(local)} * 1'000'000;
+    anchorUs_ = now;
+  }
+}
+
+std::uint64_t ReadingStats::LocalTime(std::uint64_t now) const noexcept {
+  return localUs_ + (now > anchorUs_ ? now - anchorUs_ : 0);
+}
+
+void ReadingStats::ChooseGoal(std::uint8_t minutes) noexcept {
+  if (HasCalendar() && std::ranges::find(kGoals, minutes) != kGoals.end()) {
+    goalChanged_ = goalChanged_ || minutes != goalMinutes_ || !daysLoaded_;
+    goalMinutes_ = minutes;
+  }
+}
+
+ReadingStats::Day ReadingStats::DayAt(std::uint64_t now, std::size_t daysAgo) const noexcept {
+  if (!HasCalendar() || daysAgo >= kDays) {
+    return {};
+  }
+  const auto today = LocalTime(now) / kDayUs;
+  if (today <= daysAgo || today > kLastDay) {
+    return {};
+  }
+  const auto number = static_cast<std::uint16_t>(today - daysAgo);
+  const Record& record = days_[number % kDays];
+  std::uint64_t timeUs = record.number == number ? record.timeUs : 0;
+  // Reading the figures between presses includes the active interval too.
+  if (visit_ && visit_->since && visit_->Elapsed(now) >= kMinimumUs && visit_->elapsedUs < kMaximumUs) {
+    if (record.number == number) {
+      timeUs += record.pendingUs;
+    }
+    const auto start = LocalTime(*visit_->since);
+    const auto end = start + std::min(visit_->Elapsed(now), kMaximumUs) - visit_->elapsedUs;
+    const auto from = std::max(start, number * kDayUs);
+    const auto to = std::min(end, (number + 1U) * kDayUs);
+    if (to > from) {
+      timeUs += to - from;
+    }
+  }
+  return {.timeUs = std::min(timeUs, kDayUs), .number = number, .goalMinutes = goalMinutes_};
+}
+
+// Split only the credited part of this visible interval at local midnight.
+// Time spent in a menu, even across midnight, belongs to neither day.
+void ReadingStats::AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept {
+  if (previous >= kMaximumUs || elapsed <= previous) {
+    return;
+  }
+  auto at = LocalTime(since);
+  auto left = std::min(elapsed, kMaximumUs) - previous;
+  while (left != 0 && at / kDayUs <= kLastDay) {
+    const auto number = static_cast<std::uint16_t>(at / kDayUs);
+    auto& day = days_[number % kDays];
+    if (day.number != number) {
+      day = {.number = number};
+    }
+    const auto part = std::min(left, kDayUs - at % kDayUs);
+    day.pendingUs += static_cast<std::uint32_t>(part);
+    left -= part;
+    at += part;
+  }
+  if (elapsed >= kMinimumUs) {
+    FinishIntervals(true);
+  }
+}
+
+void ReadingStats::FinishIntervals(bool credit) noexcept {
+  for (auto& day : days_) {
+    if (credit && day.pendingUs != 0) {
+      // A clock correction can repeat part of a date across restarts.
+      day.timeUs = std::min(kDayUs, day.timeUs + day.pendingUs);
+      daysChanged_ = true;
+    }
+    day.pendingUs = 0;
+  }
+}
 
 void ReadingStats::OpenBook(std::string_view name, const epub::BundleBook& book) noexcept {
   const auto hash = epub::PathHash(name);
@@ -51,8 +132,13 @@ void ReadingStats::Visit::AddTo(Totals& totals, std::uint64_t now, bool forward)
 
 void ReadingStats::Pause(std::uint64_t now) noexcept {
   if (visit_ && visit_->since) {
+    const auto since = *visit_->since;
+    const auto previous = visit_->elapsedUs;
     visit_->elapsedUs = visit_->Elapsed(now);
     visit_->since.reset();
+    if (HasCalendar()) {
+      AddInterval(since, visit_->elapsedUs, previous);
+    }
   }
 }
 
@@ -67,9 +153,13 @@ void ReadingStats::BeginPage(std::uint64_t now, std::uint32_t characters) noexce
 }
 
 void ReadingStats::EndPage(std::uint64_t now, bool forward) noexcept {
+  Pause(now);
   if (visit_) {
     visit_->AddTo(session_, now, forward);
     visit_->AddTo(books_.front().totals, now, forward);
+    if (HasCalendar() && visit_->elapsedUs < kMinimumUs) {
+      FinishIntervals(false);
+    }
     visit_.reset();
   }
 }

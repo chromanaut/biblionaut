@@ -26,6 +26,7 @@
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
 #include "reader/listed_book.h"
+#include "reader/reading_stats.h"
 #include "ui/actions.h"
 #include "ui/controls.h"
 #include "ui/glyph_panel.h"
@@ -103,6 +104,17 @@ class MenuOwner final : public reader::BookMenu::Owner {
   MenuOwner(const ScreenSource& source, const ui::GlyphPanel& panel)
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
+  bool daily = false;
+  reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
+    constexpr std::array<std::uint8_t, 7> kMinutes = {37, 18, 0, 26, 13, 58, 30};
+    if (!daily || daysAgo >= kMinutes.size()) {
+      return {};
+    }
+    return {.timeUs = kMinutes[daysAgo] * 60'000'000ULL,
+            .number = static_cast<std::uint16_t>(9857 - daysAgo),
+            .goalMinutes = 30};
+  }
+  void MenuChooseGoal(std::uint8_t /*minutes*/) noexcept override {}
   reader::BookMenu::Statistics MenuStatistics() const noexcept override {
     return {.totals = {.session = {.timeUs = 1'320'000'000, .pages = 32},
                        .book = {.timeUs = 5'520'000'000,
@@ -233,8 +245,9 @@ class SampleSetter {
 
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
 // draws what it shows then.
-void DrawMenu(const Drawing& drawing, std::span<const Action> actions) {
+void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
+  owner.daily = daily;
   SteadyLight light;
   SteadyHaptics haptics;
   reader::DeviceSettings device(drawing.desk.Stream());
@@ -276,6 +289,12 @@ void DrawStatistics(const Drawing& drawing) {
 void DrawAbout(const Drawing& drawing) {
   constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
+}
+
+// Daily reading comes just before About when the clock has a date.
+void DrawDaily(const Drawing& drawing) {
+  constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
+  DrawMenu(drawing, kActions, true);
 }
 
 // The Text page, with Size marked: Text, the second item of the top list.
@@ -647,10 +666,11 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 18> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 19> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-statistics", .draw = DrawStatistics},
+                                             Screen{.name = "menu-daily", .draw = DrawDaily},
                                              Screen{.name = "menu-about", .draw = DrawAbout},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},

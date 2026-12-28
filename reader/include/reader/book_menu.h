@@ -41,6 +41,7 @@
 //                       the device's settings, as far as it has them
 //                       (reader/device_menu.h)
 //   Reading statistics  time and pages, progress, speed and time left
+//   Daily reading       the last seven days and a goal, if the date is known
 //   About               the version, the commit and the credits
 //                       (reader/about.h)
 //   Books               opens the library
@@ -84,6 +85,8 @@ class BookMenu final : private ui::ControlMenuSource {
     kTop,
     kContents,
     kStatistics,
+    kDaily,
+    kGoal,
     kAbout,
   };
 
@@ -118,6 +121,8 @@ class BookMenu final : private ui::ControlMenuSource {
   // reader's own.
   class Owner {
    public:
+    virtual ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept = 0;
+    virtual void MenuChooseGoal(std::uint8_t minutes) noexcept = 0;
     virtual Statistics MenuStatistics() const noexcept = 0;
     virtual Chosen MenuChosen() const noexcept = 0;
     virtual std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept = 0;
@@ -246,11 +251,10 @@ class BookMenu final : private ui::ControlMenuSource {
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
-  // Only the top list, Reading statistics and About have rows with a second line
-  // or a heading. The contents can have thousands of rows, so the menu divides
-  // them into pages without visiting each one.
+  // The contents can have thousands of rows. The menu divides a list
+  // without headings, bars or second lines into pages without visiting each row.
   bool MenuSingleLine(std::uint16_t list) const override {
-    return list != kTop && list != kStatistics && list != kAbout;
+    return list != kTop && list != kStatistics && list != kDaily && list != kAbout;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
@@ -264,7 +268,7 @@ class BookMenu final : private ui::ControlMenuSource {
   void PageDid(std::uint16_t page, const ui::ControlSession::Done& done) override;
   // What each row of the top list is. The device's settings are among them, and
   // `setting` says which one (DeviceMenu::kSettings).
-  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kAbout, kBooks, kSleepNow };
+  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kDaily, kAbout, kBooks, kSleepNow };
   struct TopRow {
     TopItem item = TopItem::kBooks;
     std::size_t setting = 0;
@@ -297,6 +301,7 @@ class BookMenu final : private ui::ControlMenuSource {
   // Whether the top list has Contents, which Open() decides, so that the top
   // list keeps its items while the menu is open.
   bool hasContents_ = false;
+  bool hasDaily_ = false;
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
 

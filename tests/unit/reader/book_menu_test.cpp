@@ -27,6 +27,7 @@
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reader_settings.h"
+#include "reader/reading_stats.h"
 #include "reader/version.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -52,6 +53,11 @@ using Took = BookMenu::Took;
 // where `hasSans` is set.
 class KeepingOwner final : public BookMenu::Owner {
  public:
+  bn::reader::ReadingStats::Day today;
+  bn::reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
+    return daysAgo == 0 ? today : bn::reader::ReadingStats::Day{};
+  }
+  void MenuChooseGoal(std::uint8_t minutes) noexcept override { today.goalMinutes = minutes; }
   BookMenu::Statistics stats;
   BookMenu::Statistics MenuStatistics() const noexcept override { return stats; }
   BookMenu::Chosen MenuChosen() const noexcept override {
@@ -717,6 +723,29 @@ TEST(BookMenu, ShowsItsMarkOnTheTextPageOnlyOnceAButtonIsPressed) {
   EXPECT_TRUE(fixture.menu.RedrawDue());
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 1U);
+}
+
+TEST(BookMenu, OffersDailyReadingWhenTheClockKnowsTheDate) {
+  Fixture fixture;
+  fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Reading statistics", "Daily reading",
+                                                        "About", "Books"}));
+  ASSERT_EQ(fixture.Select(3), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Daily reading");
+  EXPECT_FALSE(fixture.menu.ShownText(1).percent);
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Daily goal");
+  EXPECT_EQ(fixture.menu.ShownMark(), 0U);
+  ASSERT_EQ(fixture.Select(4), Took::kChanged);
+  EXPECT_EQ(fixture.owner.today.goalMinutes, 20U);
+  EXPECT_EQ(fixture.menu.ShownText(1).percent, 50);
+  EXPECT_EQ(fixture.menu.ShownText(1).value, "10 min");
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 4U);
+  EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 3U);
 }
 
 TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {

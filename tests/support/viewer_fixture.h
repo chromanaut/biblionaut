@@ -24,6 +24,7 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "desk_fixture.h"
 #include "display_fakes.h"
 #include "epub/bundle.h"
@@ -373,6 +374,7 @@ struct Fixture {
     shell = std::make_unique<bn::reader::Shell>(planes, clock, storage, stream, *map, defaultLanguage, margin,
                                                 budget ? *budget : bn::epub::kBudgetWithoutPsram);
     viewer = &shell->Book();
+    viewer->UseWallClock(wallClock);
     if (tour) {
       viewer->Tour();
     }
@@ -663,7 +665,8 @@ struct Fixture {
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
   bool pageLines = false;
-  const bn::reader::BatteryLevel* battery = nullptr;       // The level the line below a page shows, if any.
+  const bn::reader::BatteryLevel* battery = nullptr;  // The level the line below a page shows, if any.
+  bn::core::WallClock* wallClock = nullptr;
   bn::core::Light* light = nullptr;                        // The front light, if any.
   bn::core::Haptics* haptics = nullptr;                    // The vibration motor's buzz, if any.
   std::optional<bn::layout::Justification> justification;  // How the viewer justifies lines, if not as it starts.

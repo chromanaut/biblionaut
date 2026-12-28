@@ -364,6 +364,9 @@ cmake --preset host
 cmake --build --preset host --target fonts      # writes build/host/fonts/fonts.bnfn
 ```
 
+The build also writes `fonts-notices.txt` beside the image, with the licenses that have to go with an image that you give to someone ([Give someone a firmware](building.md#give-someone-a-firmware)).
+For a preset file of your own it writes none, because it does not know the terms of your fonts.
+
 Options given when the build is configured choose the typefaces:
 
 | | |

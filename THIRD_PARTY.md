@@ -23,6 +23,100 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **How it is obtained**: With ESP-IDF, in its `fatfs` component; not in this repository.
 - **Shipped in firmware**: Yes (linked).
 
+### FreeRTOS
+
+[FreeRTOS](https://www.freertos.org) 10.5.1, as ESP-IDF changed it for two cores.
+
+- **Used for**: The kernel that ESP-IDF runs on: tasks, queues, semaphores and timers.
+- **License**: MIT.
+  Copyright (C) 2021 Amazon.com, Inc. or its affiliates.
+- **How it is obtained**: With ESP-IDF, in its `freertos` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### TLSF
+
+[TLSF](https://github.com/mattconte/tlsf) 3.1, as [Espressif changed it](https://github.com/espressif/tlsf).
+
+- **Used for**: The allocator under ESP-IDF's heap.
+  The E-Ink 4 Plus's chip has the allocator in its ROM, so its firmware holds only what the headers define.
+- **License**: BSD-3-Clause.
+  Copyright (c) 2006-2016 Matthew Conte.
+  ESP-IDF's copy names the license without its text, so `third_party/licenses/tlsf.txt` holds the text from the original's `tlsf.h`.
+- **How it is obtained**: With ESP-IDF, in its `heap` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### Mbed TLS
+
+[Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1.1 and the TF-PSA-Crypto 1.1.1 inside it, with Espressif's drivers for the chip's own hashing.
+
+- **Used for**: The hashes with which ESP-IDF checks an app image.
+- **License**: Apache-2.0, which this project chose of the two licenses that its `LICENSE` offers (the other is GPL-2.0-or-later).
+  Copyright The Mbed TLS Contributors.
+- **How it is obtained**: With ESP-IDF, in its `mbedtls` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### OpenBSD's SD card driver
+
+[OpenBSD's SD/MMC driver](https://github.com/openbsd/src/tree/master/sys/dev/sdmmc), as ESP-IDF adapted it.
+
+- **Used for**: Starting the SD card and reading and writing its blocks.
+- **License**: ISC, as the sources' headers state it.
+  Copyright (c) 2006 Uwe Stuehler.
+- **How it is obtained**: With ESP-IDF, in its `sdmmc` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### UBSan runtime
+
+The runtime of the undefined-behavior sanitizer from [HelenOS](https://www.helenos.org), as ESP-IDF adapted it (`esp_system/ubsan.c`).
+
+- **Used for**: Nothing here: ESP-IDF links it into every firmware.
+- **License**: BSD-2-Clause, as the source's header states it.
+  Copyright (c) 2016 Linaro Limited; modified by Jiří Zárevúcky.
+- **How it is obtained**: With ESP-IDF, in its `esp_system` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### RISC-V headers
+
+The University of California's headers for RISC-V processors (`riscv/csr.h` and `riscv/encoding.h`), as ESP-IDF carries them.
+
+- **Used for**: Reading and writing the registers of the X4's, the X3's and the E-Ink 4 Plus's processors.
+- **License**: BSD-3-Clause, as the headers state it.
+  Copyright (c) 2010-2017 The Regents of the University of California; Copyright (c) 2018-2019 The libfemto authors.
+- **How it is obtained**: With ESP-IDF, in its `riscv` component; not in this repository.
+- **Shipped in firmware**: Yes (linked, as what the headers define), in the firmwares of those devices.
+
+### Xtensa support code
+
+Tensilica's and Cadence's code for Xtensa processors, as ESP-IDF carries it: the processor's hardware layer (`libxt_hal.a`), its headers, and the code that enters an interrupt and switches tasks.
+
+- **Used for**: Running ESP-IDF on the ESP32-S3 of the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4.
+- **License**: MIT, as the sources' headers state it.
+  Copyright (c) 1998-2021 Tensilica Inc.; Copyright (c) 1999-2021 Cadence Design Systems, Inc.
+- **How it is obtained**: With ESP-IDF, in its `xtensa` and `freertos` components; not in this repository.
+- **Shipped in firmware**: Yes (linked), in the firmwares of those devices.
+
+### GCC's runtime libraries
+
+libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espressif builds it.
+
+- **Used for**: The C++ library.
+- **License**: GPL-3.0-or-later with the GCC Runtime Library Exception 3.1, which lets a program that GCC compiled hold these libraries and be distributed under any terms.
+  Copyright the Free Software Foundation, Inc.
+  Parts of libstdc++ are also Copyright (c) 1994 Hewlett-Packard Company and Copyright (c) 1996 Silicon Graphics Computer Systems, Inc., and their notice has to go with every copy.
+- **How it is obtained**: With ESP-IDF's toolchains; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### picolibc
+
+[picolibc](https://github.com/picolibc/picolibc) 1.8.10, a C library made from newlib and AVR Libc, from ESP-IDF's toolchains, and the string functions that ESP-IDF took from newlib (`esp_libc`).
+
+- **Used for**: The C library.
+- **License**: BSD licenses and similar ones, which differ from file to file: `COPYING.picolibc` lists the terms of each file, and `COPYING.NEWLIB` holds newlib's.
+  Copyright Keith Packard, Red Hat, Inc., SiFive Inc. and others.
+  Those lists also name files under the GPL and the AGPL, which are tests and scripts of picolibc's own and not part of the library.
+- **How it is obtained**: With ESP-IDF and its toolchains; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
 ### Expat
 
 [Expat](https://libexpat.github.io) 2.11.0.
@@ -609,7 +703,7 @@ The Chicago Manual of Style (University of Chicago Press), its rule for breaking
 
 
 ESP-IDF bundles further components under their own licenses.
-Each one that the firmware image includes needs its own entry here; of those components, only FatFs has one.
+Each one that a firmware includes has its own entry here, and `tools/firmware-notices.py` fails the build of a firmware that links code by anyone else ([Notices](#notices-that-go-with-a-firmware)).
 
 ## Acknowledgements on the device
 
@@ -622,7 +716,22 @@ It has two parts:
   It names no license, because no code from these projects ships.
 
 When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too; a test compares the two.
-The list leaves out the license texts, so whoever distributes a firmware must add the notices that the licenses above require.
+The list leaves out the license texts, which go beside the firmware.
+
+## Notices that go with a firmware
+
+Most of the licenses above require that the copyright notice and the license's text go with every copy of the software, and a firmware is a copy.
+So each build writes them in a text file for whoever distributes what it made:
+
+- A firmware build writes `biblionaut-notices.txt` beside the firmware.
+  `tools/firmware-notices.py` reads what the firmware and its bootloader link, and writes the notices of those projects only.
+- The `fonts` target writes `fonts-notices.txt` beside the fonts image: the licenses of the preset's typefaces and of Noto's.
+
+Give both files to whoever you give a firmware and its fonts to ([Give someone a firmware](docs/building.md#give-someone-a-firmware)).
+
+When you add a project whose code or tables ship in a firmware, add it to the table in `tools/firmware-notices.py` as well.
+A test compares the table with the entries here.
+The license texts that no download brings with it are in `third_party/licenses`, each copied from its project's own license file, or from the header that states the license.
 
 ## Fonts in a firmware
 
@@ -632,19 +741,17 @@ As its text reads:
 
 - The fonts may be bundled and distributed with any software, and are not to be sold by themselves.
 - Each copy has to carry the fonts' copyright notices and the license.
-  So a firmware that is distributed with an image made from a preset has to come with the license's text and with the copyright notices of that preset's typefaces, which the entries above list.
+  So a firmware that is distributed with an image made from a preset has to come with the license's text and with the copyright notices of that preset's typefaces, which `fonts-notices.txt` holds.
   Every preset of the build falls back to Noto, so the notices include Noto's as well.
 - Anything made from the fonts stays under the Open Font License.
   An image is made from them: `bn-font` selects glyphs from the fonts and draws them at a few sizes.
   It is not under this project's license, though the firmware beside it is.
 - A version of a font that has been changed may not go by a reserved font name.
   "Plex" and "Source" are reserved, and an image is a changed version.
-  The image holds no names, only roles (serif, sans, monospace, fallback).
-  The firmware must name faces on its screen by those roles, not by the typefaces' names.
-  A preset's file here is named for the fonts it is a recipe for, which are the makers' own files, unchanged.
+  The `family` lines of the `plex` and `source` presets give an image those names, and the Text page shows them.
+  So before you distribute an image made from either preset, change its `family` lines to names of your own.
+  Noto and Courier Prime reserve no names, so an image made from the default preset can be distributed as it is.
 
-No part of this project puts the notices into a firmware or alongside one.
-Whoever distributes a firmware with fonts has to add them first.
 A preset of your own may name fonts under any terms, and whoever builds an image from them has to find out what may be done with it.
 
 This repository contains no hyphenation patterns.

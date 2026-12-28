@@ -21,7 +21,7 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 | [`tests/`](../tests/) | Unit tests, end-to-end tests, fuzz targets and regression baselines |
 | [`corpus/`](../corpus/) | Test EPUBs and their [sources and licenses](../corpus/README.md) |
 | [`cmake/`](../cmake/) | Shared build rules, compiler options, versions and downloads |
-| [`third_party/`](../third_party/) | Build configuration for [external dependencies](../THIRD_PARTY.md) |
+| [`third_party/`](../third_party/) | Build configuration for [external dependencies](../THIRD_PARTY.md), and the license texts that no download brings |
 | [`docs/`](../docs/) | [Guides and reference documentation](../README.md#documentation) |
 
 ## The parts

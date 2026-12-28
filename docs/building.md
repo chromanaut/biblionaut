@@ -290,6 +290,22 @@ If you see a test pattern or an empty library, check [troubleshooting](book-view
 A normal firmware update leaves the [fonts partition](fonts.md#fonts-on-a-device) intact.
 Repeat the fonts step when you change the fonts image.
 
+### Give someone a firmware
+
+A firmware and a fonts image hold other people's work, and most of its licenses require that their notices go with every copy ([`THIRD_PARTY.md`](../THIRD_PARTY.md#notices-that-go-with-a-firmware)).
+The builds above write those notices beside what they make.
+Give all four files together:
+
+| File | What it is |
+|---|---|
+| `app/firmware/build/biblionaut.bin` | The firmware (with `bootloader/bootloader.bin` and `partition_table/partition-table.bin` for a first installation) |
+| `app/firmware/build/biblionaut-notices.txt` | The notices for the firmware and its bootloader |
+| `build/host-release/fonts/fonts.bnfn` | The fonts image |
+| `build/host-release/fonts/fonts-notices.txt` | The notices for the fonts image |
+
+Take each notices file from the build that made the file beside it: another board's firmware links other code, and another preset has other typefaces.
+Before you distribute an image made from the `plex` or `source` preset, rename its families ([Fonts in a firmware](../THIRD_PARTY.md#fonts-in-a-firmware)).
+
 ## Device build
 
 For a firmware development build, install ESP-IDF once with `tools/setup-idf.sh`.
@@ -348,6 +364,31 @@ The build stops if you have not done so.
 A build with stale settings makes a firmware without the settings that the defaults have gained since ESP-IDF wrote them: a build with settings older than the fonts partition makes a firmware with no fonts partition and 13 KB less heap.
 A firmware that needs settings other than the defaults, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), needs its own build directory, with its own `sdkconfig`.
 The build stops in a directory whose settings are not the ones it needs.
+
+### The notices
+
+A firmware build ends by writing `biblionaut-notices.txt` in the build directory: the copyright notices and license texts of everything that the firmware and its bootloader hold.
+`tools/firmware-notices.py` works out what they hold from the build itself.
+The linker's map names each object file that the program holds something of, `compile_commands.json` names its source, and Ninja's log names the headers that the source includes.
+The table `PARTS` in the script gives, for each project, its files, its copyright holders and where its license text is.
+
+The build fails if a file of ESP-IDF's names a copyright holder that the table does not have, or if the firmware links a library that belongs to no project:
+
+```
+error: the firmware links files whose license no part of PARTS in tools/firmware-notices.py accounts for:
+  idf:components/log/new.c is copyright 2026 A. N. Other
+```
+
+Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`reader/src/about.cpp`).
+An update of ESP-IDF, or a driver that a board did not use before, can bring this about.
+
+The script knows a holder only from the notice at the start of a file.
+A file of ESP-IDF's with no notice counts as Espressif's, as ESP-IDF's own license states.
+Values from other projects in this repository's own files have no such notice, so the table names those files.
+
+`tools/firmware-notices.py BUILD` writes the file again for a build that exists.
+
+### What flashing writes
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
 The partition table (`app/firmware/partitions.csv`) reserves nearly 2 MB for the firmware, and the 14 MB after it for the fonts image.

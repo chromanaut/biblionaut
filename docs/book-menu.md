@@ -247,8 +247,9 @@ The other rows credit other projects, under two headings:
 
 The first line of each row is bold.
 The other lines are the same size, because the menu on the X4 already uses the smallest size in the fonts image.
-Every board's firmware has the same list.
-The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify ([`THIRD_PARTY.md`](../THIRD_PARTY.md#acknowledgements-on-the-device)).
+Every board's firmware has the same credits.
+The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify.
+Each firmware build writes the full notices in a file beside the firmware ([The notices](building.md#the-notices)).
 
 About comes before Books, so one press of Up from the first row still reaches Books on a device with buttons and no Sleep row.
 
@@ -267,7 +268,7 @@ The [diagnostic stream](diagnostics.md), crash reports and the power check repor
   A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
 - **Flash**: about 25 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
-  The About list adds about 3 KB.
+  The About list adds less than 8 KB, of which about half is text.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests

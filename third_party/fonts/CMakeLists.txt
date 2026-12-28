@@ -2,7 +2,8 @@
 # which a fonts image can be made without anyone supplying fonts of their
 # own. Each is under the SIL Open Font License 1.1, and THIRD_PARTY.md lists
 # what that license requires of a firmware distributed with an image made
-# from them.
+# from them. So the build also downloads each typeface's license file, with
+# its copyright notice, for the notices that go with an image.
 #
 # None of them is in this repository, and the build downloads none of them
 # when it is configured. It downloads a file when it builds something that
@@ -15,8 +16,9 @@
 # in its own subfolder. Another build can point BN_FONTS_DIR at the folder
 # of a build that already has them.
 #
-# This directory gives whoever adds it a list of the files of each family
-# below, as they are once downloaded: BN_FONT_FILES_<family>.
+# This directory gives whoever adds it two lists for each family below, of
+# the files as they are once downloaded: its font files,
+# BN_FONT_FILES_<family>, and its license files, BN_FONT_LICENSES_<family>.
 #
 # To move a family to another commit: change the commit and the hashes of
 # its files together. The hashes are the SHA-256 of the files as they are
@@ -24,23 +26,32 @@
 include(BnDownload)
 set(BN_FONTS_DIR "${CMAKE_BINARY_DIR}/_deps/fonts" CACHE PATH "The folder the presets' font files are copied to")
 
-# Adds one file of `family`, which the build copies to the family's folder
-# when something needs it.
-function(bn_font_file family url hash)
-  get_filename_component(name "${url}" NAME)
-  set(path "${BN_FONTS_DIR}/${family}/${name}")
+# Has the build copy one file to BN_FONTS_DIR/`file` when something needs it,
+# and adds it to the list `list`.
+function(bn_font_download list file url hash)
+  set(path "${BN_FONTS_DIR}/${file}")
   add_custom_command(
     OUTPUT "${path}"
     COMMAND ${CMAKE_COMMAND} "-DURL=${url}" "-DOUT=${path}" "-DHASH=${hash}" "-DBN_DOWNLOADS=${BN_DOWNLOADS}"
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch.cmake"
     DEPENDS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch.cmake" "${BN_ROOT}/cmake/BnDownload.cmake"
-    COMMENT "Downloading ${family}/${name}"
+    COMMENT "Downloading ${file}"
     VERBATIM)
-  set(files ${BN_FONT_FILES_${family}})
+  set(files ${${list}})
   list(APPEND files "${path}")
-  set(BN_FONT_FILES_${family} "${files}" PARENT_SCOPE)
+  set(${list} "${files}" PARENT_SCOPE)
 endfunction()
 
+# Adds a font file of `family`.
+macro(bn_font_file family url hash)
+  get_filename_component(bn_font_name "${url}" NAME)
+  bn_font_download(BN_FONT_FILES_${family} "${family}/${bn_font_name}" "${url}" ${hash})
+endmacro()
+
+# Adds a license file of `family`, which the build names `name`.
+macro(bn_font_license family name url hash)
+  bn_font_download(BN_FONT_LICENSES_${family} "${family}/${name}" "${url}" ${hash})
+endmacro()
 
 # Noto Serif, Noto Sans and Noto Sans Mono; and Noto Sans Math, Noto Sans
 # Symbols and Noto Sans Symbols 2, the fallback for symbols
@@ -72,6 +83,8 @@ bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols/unhinted/ttf/NotoSansSym
              6eea9cb4cd39269ea9f95ba5c2735f80ae74049dfc9e1a7c932a5cfc8f0c3030)
 bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf"
              c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d)
+bn_font_license(noto noto-license.txt "${bn_noto_url}/fonts/LICENSE"
+                f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8)
 
 # IBM Plex Serif, Sans and Mono.
 set(bn_plex_url "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b")
@@ -95,6 +108,8 @@ bn_font_file(plex "${bn_plex_url}/packages/plex-mono/fonts/complete/ttf/IBMPlexM
              7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43)
 bn_font_file(plex "${bn_plex_url}/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Bold.ttf"
              74e5eedcfa4596497d34e19023cabdabd3a8c852b903007a5654a59591a72ffb)
+bn_font_license(plex plex-license.txt "${bn_plex_url}/LICENSE.txt"
+                7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da)
 
 # Source Serif 4, Source Sans 3 and Source Code Pro.
 set(bn_source_serif_url "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4")
@@ -120,6 +135,12 @@ bn_font_file(source "${bn_source_code_url}/TTF/SourceCodePro-Regular.ttf"
              74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37)
 bn_font_file(source "${bn_source_code_url}/TTF/SourceCodePro-Bold.ttf"
              b2095e0d657e6d28dc32444a9dacabab0c9241d0bf39d96371756cc9bdbc3a5f)
+bn_font_license(source source-serif-license.txt "${bn_source_serif_url}/LICENSE.md"
+                c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464)
+bn_font_license(source source-sans-license.txt "${bn_source_sans_url}/LICENSE.md"
+                56af9b9c6715597e458284a474dc118a50a4150e9d547c70f7b4a33c3e6a9328)
+bn_font_license(source source-code-license.txt "${bn_source_code_url}/LICENSE.md"
+                7c940e28a5388e9bba866cf0e408edda45fe0899ba98665b8f6ab31dc5e4b8ff)
 
 # Courier Prime.
 set(bn_courier_url "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93")
@@ -127,13 +148,16 @@ bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Regular.ttf
              72f793376f8e2841656bf21d77a5de010f2929bd6956a22ee848ad0c7eb978af)
 bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Bold.ttf"
              ff1f38786c849d1c41fa8e447960abdb2bd75fdfb0cfcdeb524fad65a5af3638)
+bn_font_license(courier-prime courier-prime-license.txt "${bn_courier_url}/OFL.txt"
+                9a755af092b494944c99f471be6fddd19b006a448fefdc4717e4ee0aa09a97b0)
 
 # Defines a target for each family (bn_font_files_noto and so on), so that
 # the downloads above are part of the build, and passes the lists to
 # whoever added this directory.
 foreach(family noto plex source courier-prime)
-  add_custom_target(bn_font_files_${family} DEPENDS ${BN_FONT_FILES_${family}})
+  add_custom_target(bn_font_files_${family} DEPENDS ${BN_FONT_FILES_${family}} ${BN_FONT_LICENSES_${family}})
   set(BN_FONT_FILES_${family} "${BN_FONT_FILES_${family}}" PARENT_SCOPE)
+  set(BN_FONT_LICENSES_${family} "${BN_FONT_LICENSES_${family}}" PARENT_SCOPE)
 endforeach()
 
 # The tests check how bn-font reads kerning on two real fonts that kern:

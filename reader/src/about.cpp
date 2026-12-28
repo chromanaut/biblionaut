@@ -20,15 +20,41 @@ namespace {
 enum BuildRow : std::uint8_t { kVersionRow, kCommitRow, kBuildRows };
 
 constexpr std::string_view kMit = "MIT License";
+constexpr std::string_view kApache = "Apache License 2.0";
 
 // The included projects come first: linked software, then data, then panel
 // tables. The projects that we learned from follow, without a license. The menu
 // truncates long lines, so each line has at most 38 characters, which fit on
 // every device.
 constexpr std::array kAcknowledgements = {
+    Acknowledgement{.name = "ESP-IDF", .use = "System software", .license = kApache, .holder = "Espressif Systems"},
     Acknowledgement{
-        .name = "ESP-IDF", .use = "System software", .license = "Apache License 2.0", .holder = "Espressif Systems"},
+        .name = "FreeRTOS", .use = "Tasks", .license = kMit, .holder = "Amazon.com, Inc. or its affiliates"},
     Acknowledgement{.name = "FatFs", .use = "Memory card", .license = "FatFs License", .holder = "ChaN"},
+    Acknowledgement{
+        .name = "OpenBSD's SD card driver", .use = "Memory card", .license = "ISC License", .holder = "Uwe Stuehler"},
+    Acknowledgement{.name = "TLSF", .use = "Memory", .license = "BSD 3-Clause License", .holder = "Matthew Conte"},
+    Acknowledgement{.name = "Mbed TLS", .use = "Checksums", .license = kApache, .holder = "The Mbed TLS Contributors"},
+    Acknowledgement{.name = "UBSan runtime",
+                    .use = "Error checks",
+                    .license = "BSD 2-Clause License",
+                    .holder = "Linaro Limited, Jiří Zárevúcky"},
+    Acknowledgement{.name = "RISC-V headers",
+                    .use = "Processor",
+                    .license = "BSD 3-Clause License",
+                    .holder = "The University of California"},
+    Acknowledgement{.name = "Xtensa support code",
+                    .use = "Processor",
+                    .license = kMit,
+                    .holder = "Cadence Design Systems, Tensilica"},
+    Acknowledgement{.name = "GCC's runtime libraries",
+                    .use = "C++",
+                    .license = "GPL 3.0 with an exception",
+                    .holder = "Free Software Foundation"},
+    Acknowledgement{.name = "picolibc",
+                    .use = "C library",
+                    .license = "BSD licenses",
+                    .holder = "Keith Packard, Red Hat and others"},
     Acknowledgement{.name = "Expat", .use = "Reading XML", .license = kMit, .holder = "Expat maintainers and others"},
     Acknowledgement{.name = "TeX's hyphenation patterns",
                     .use = "English words",

@@ -106,6 +106,20 @@ TEST_F(PaperS3PowerTest, MeasuresUsbPowerAFewTimesASecondHoweverOftenItIsAsked) 
   EXPECT_EQ(usbReadings, 2 * once);
 }
 
+TEST_F(PaperS3PowerTest, KeepsItsAnswerAboutUsbPowerWhileTheConverterFails) {
+  usbMv = 290;
+  EXPECT_TRUE(power.ExternalPower());
+  usbMv = -1;
+  idf::WaitUs(1'000'000);
+  EXPECT_TRUE(power.ExternalPower()) << "a failed measurement does not show that USB power is absent";
+  usbMv = 0;
+  idf::WaitUs(1'000'000);
+  EXPECT_FALSE(power.ExternalPower());
+  usbMv = -1;
+  idf::WaitUs(1'000'000);
+  EXPECT_FALSE(power.ExternalPower());
+}
+
 TEST_F(PaperS3PowerTest, ConfirmsThatItIsOnItsBatteryFromAFreshMeasurement) {
   EXPECT_FALSE(power.ExternalPower());
   EXPECT_TRUE(power.ConfirmOnBattery());

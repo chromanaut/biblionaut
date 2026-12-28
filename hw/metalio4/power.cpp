@@ -13,6 +13,7 @@
 #include "device_power.h"
 #include "esp32/light_sleep.h"
 #include "esp32/usb_wait.h"
+#include "hw/usb_supply.h"
 #include "metalio4/board.h"
 #include "parts/bq27220.h"
 #include "parts/gauge_charge.h"
@@ -44,10 +45,6 @@ namespace bn::hw {
 namespace {
 
 constexpr int kFullSpeedMhz = 240;
-
-// The loop calls ExternalPower() at every turn, but the port asks the gauge
-// for the current only this often.
-constexpr std::int64_t kAskGaugeEveryUs = 250'000;
 
 // How long the card gets to finish its last command before the power goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
@@ -117,10 +114,18 @@ class Metalio4PowerPortImpl final : public DevicePower {
     if (!kMetalio4Board.Found()) {
       return false;
     }
-    return usb_serial_jtag_is_connected() || Charging();
+    // The loop calls this at every turn, so the gauge's answer serves for a
+    // while (SupplyPoll).
+    return usb_serial_jtag_is_connected() ||
+           (ready_ && supply_.Present(esp_timer_get_time(), [this] { return AskGauge(); }));
   }
 
-  [[nodiscard]] bool ConfirmOnBattery() noexcept override { return !ExternalPower(); }
+  // Asks the gauge afresh, and starts it first if it did not answer at the
+  // start: without an answer, nothing shows that a charger is not connected.
+  [[nodiscard]] bool ConfirmOnBattery() noexcept override {
+    return Start() && !usb_serial_jtag_is_connected() &&
+           supply_.AskNow(esp_timer_get_time(), [this] { return AskGauge(); }) == Supply::kBattery;
+  }
 
   [[nodiscard]] bool ChargeDone() noexcept override { return ready_ && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
@@ -161,28 +166,20 @@ class Metalio4PowerPortImpl final : public DevicePower {
   }
 
  private:
-  // Whether the gauge measures a current into the battery, as it last
-  // answered.
-  bool Charging() noexcept {
-    const std::int64_t now = esp_timer_get_time();
-    if (ready_ && (!asked_ || now - askedUs_ >= kAskGaugeEveryUs)) {
-      std::int16_t milliamps = 0;
-      if (gauge_.Milliamps(milliamps)) {
-        charging_ = milliamps > 0;
-      }
-      asked_ = true;
-      askedUs_ = now;
+  // USB power, if the gauge measures a current into the battery.
+  Supply AskGauge() noexcept {
+    std::int16_t milliamps = 0;
+    if (!gauge_.Milliamps(milliamps)) {
+      return Supply::kUnknown;
     }
-    return charging_;
+    return milliamps > 0 ? Supply::kUsb : Supply::kBattery;
   }
 
   Bq27220 gauge_;
   GaugeCharge charge_{kFullMv};
   LightSleepCount sleeps_;
   bool ready_ = false;
-  bool asked_ = false;
-  bool charging_ = false;
-  std::int64_t askedUs_ = 0;
+  SupplyPoll supply_;
 };
 
 }  // namespace

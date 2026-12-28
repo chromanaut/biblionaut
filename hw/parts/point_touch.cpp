@@ -28,13 +28,6 @@ bool PointTouch::Start(i2c_master_bus_handle_t bus, std::uint8_t address) noexce
   return bus != nullptr && AddI2cPart(bus, address, device_);
 }
 
-void PointTouch::Stop() noexcept {
-  if (device_ != nullptr) {
-    i2c_master_bus_rm_device(device_);
-    device_ = nullptr;
-  }
-}
-
 bool PointTouch::ReadRegister(std::uint8_t reg, std::uint8_t* bytes, std::size_t count) noexcept {
   return device_ != nullptr &&
          i2c_master_transmit_receive(device_, &reg, 1, bytes, count, kBoardI2cTimeoutMs) == ESP_OK;

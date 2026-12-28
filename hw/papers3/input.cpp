@@ -1,12 +1,12 @@
 #include "core/input.h"
 
-#include <esp_rom_sys.h>
-
 #include <cstdint>
 
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
-#include "hw/platform.h"
+#include "esp32/say_line.h"
+#include "hw/look_again.h"
+#include "hw/platform.h"  // IWYU pragma: keep (declares SystemInput(), which this file defines)
 #include "hw/touch_contact.h"
 #include "hw/touch_turns.h"
 #include "papers3/board.h"
@@ -26,7 +26,9 @@
 //
 // The panel raises its interrupt line (GPIO48) when it has a report, but a
 // timer reads it every few milliseconds instead, as on every board
-// (esp32/polled_input.h), and queues what the readings show as events.
+// (esp32/polled_input.h), and queues what the readings show as events. If the
+// panel does not answer as the input starts, the timer looks for it until it
+// does (hw/look_again.h).
 //
 // That timer does not wake a chip that sleeps lightly while the application is
 // idle. The timer then reads the panel once each time something else wakes
@@ -65,13 +67,17 @@ class PaperS3Input final : public PolledInput {
   }
 
  private:
-  // Finds the touch panel and reads its largest x and y.
+  // Looks for the touch panel, and reads its largest x and y once it answers.
+  // Logs only the first look that misses it.
   void FindTouch(i2c_master_bus_handle_t bus) noexcept {
     if (touch_.Found()) {
       return;
     }
     if (!touch_.Find(bus, kPaperS3TouchAddresses)) {
-      esp_rom_printf("PaperS3: no touch panel answers\n");
+      if (!touchMissed_) {
+        touchMissed_ = true;
+        (void)SayLine("PaperS3: no touch panel answers, so the input keeps looking");
+      }
       return;
     }
     touchFrame_ = {.xMax = touch_.XMax(),
@@ -79,15 +85,17 @@ class PaperS3Input final : public PolledInput {
                    .swap = kTouchSwap,
                    .flipAcross = kTouchFlipAcross,
                    .flipDown = kTouchFlipDown};
-    esp_rom_printf("PaperS3: touch panel at 0x%02X, x up to %u and y up to %u\n",
-                   static_cast<unsigned>(touch_.Address()), static_cast<unsigned>(touchFrame_.xMax),
-                   static_cast<unsigned>(touchFrame_.yMax));
+    (void)SayLine("PaperS3: touch panel at 0x%02X, x up to %u and y up to %u", unsigned{touch_.Address()},
+                  unsigned{touchFrame_.xMax}, unsigned{touchFrame_.yMax});
   }
 
   // Reads the touch panel's report, if it has one, and queues what the finger
   // on it has done.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (!touch_.Found()) {
+      if (look_.Due(now)) {
+        FindTouch(kPaperS3Board.Bus());
+      }
       return;
     }
     const TouchReport report = touch_.Read();
@@ -114,9 +122,12 @@ class PaperS3Input final : public PolledInput {
 
   void Read(std::uint64_t now) noexcept override { ReadTouchPanel(now); }
 
-  // The touch panel, which Start() finds and only the timer's task reads,
-  // and whether a finger is down on it.
+  // The touch panel, and whether a finger is down on it. Start() looks for it
+  // before the timer starts, and from then on only the timer's task looks for
+  // it and reads it.
   Gt911 touch_;
+  LookAgain look_;
+  bool touchMissed_ = false;  // A look has not found it.
   TouchFrame touchFrame_;
   TouchContact contact_{Gate()};
   TouchTrail finger_;

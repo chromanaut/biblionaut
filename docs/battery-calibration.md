@@ -136,7 +136,7 @@ What to look for on each device:
   An E-Ink 4 has read 4,383 mV while it charged, so its battery should rest near 4.4 V once it is full.
   If it rests near 4.2 V, the charger has lost the settings that the maker's firmware gave it.
   The line then never comes, and the model's table is for the wrong voltage.
-- **E-Ink 4 Plus**: the firmware reads the charger's voltage from its registers, and prints `the charge is done` with that voltage on the console.
+- **E-Ink 4 Plus**: the firmware reads the charger's voltage from its registers, and logs `the charge is done` with that voltage.
   It should be 4,400 mV: the maker's firmware sets that, and this firmware leaves the charger as it is.
   A Plus has read 4,373 mV with 74 mA still going into its battery, so its charger had that setting then.
   If the console shows a lower voltage, such as the 4,200 mV that is the default of TI's BQ25620, the charger has gone back to its default.

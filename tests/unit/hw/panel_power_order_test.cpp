@@ -13,6 +13,7 @@
 
 #include "core/clock.h"
 #include "core/display.h"
+#include "core/frame.h"
 #include "device_config.h"
 #include "devices.h"
 #include "hw/level_panel.h"
@@ -24,10 +25,12 @@
 #include "papers3/panel.h"
 #include "s3panel/panel_bus.h"
 #include "s3panel/panel_controller.h"
+#include "stream_fakes.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
 #include "t5/panel_controller.h"
 #include "tps65185_model.h"
+#include "trace_fakes.h"
 
 // A whole refresh of the T5, of the Metalio E-Ink 4 Plus and of the PaperS3,
 // from each board's own code as the firmware compiles it (idf_model.h), over a
@@ -361,6 +364,28 @@ TEST_F(PanelPowerOrder, EndsFirstLightWhenTheVoltagesDoNotComeUp) {
   EXPECT_EQ(std::ranges::count(model.steps, "write 01 3F"), 1);
   EXPECT_FALSE(model.RailsUp());
   EXPECT_EQ(t5Outputs, 0U);
+}
+
+// The Metalio's refresh task logs while the loop sends the stream, so what it
+// logs must be a frame of its own.
+TEST_F(PanelPowerOrder, LogsAFailureOfTheMetalio4PlussVoltagesAsATextFrame) {
+  board = Board::kMetalio4Plus;
+  model.railsFail = true;
+  const test::TraceFixture<4> trace;
+  idf::Serial() = {};
+  ASSERT_TRUE(Metalio4PlusPanel().Start());
+  ASSERT_TRUE(Metalio4PlusPanel().StartRefresh(core::RefreshMode::kFast));
+  while (Metalio4PlusPanel().Busy()) {
+    idf::WaitUs(10'000);
+  }
+  EXPECT_TRUE(Metalio4PlusPanel().Sleep());
+
+  const std::vector<test::StreamItem> items = test::ParseStream(idf::Serial().received);
+  EXPECT_TRUE(std::ranges::all_of(
+      items, [](const test::StreamItem& item) { return item.isFrame && item.type == core::FrameType::kText; }));
+  EXPECT_TRUE(std::ranges::any_of(items, [](const test::StreamItem& item) {
+    return item.Text().starts_with("Metalio 4 Plus: panel power failed: ");
+  }));
 }
 
 TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirChanges) {

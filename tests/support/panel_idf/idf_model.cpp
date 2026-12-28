@@ -43,8 +43,11 @@
 #include <utility>
 #include <vector>
 
+#include "core/byte_sink.h"
 #include "esp32/bring_up.h"
 #include "esp32/loop.h"
+#include "hw/platform.h"
+#include "stream_fakes.h"
 
 struct tskTaskControlBlock {
   std::condition_variable turn;
@@ -344,6 +347,10 @@ bool SleepLightly(std::int64_t us, int risingPin) {
 }
 bool MarkedAsleep() { return Get().markedAsleep; }
 bool WasMarkedAsleep() { return Get().wasMarkedAsleep; }
+FakeSink& Serial() {
+  static FakeSink serial;
+  return serial;
+}
 
 }  // namespace bn::test::idf
 
@@ -490,6 +497,10 @@ esp_err_t esp_timer_create(const esp_timer_create_args_t* config, esp_timer_hand
 }
 esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, std::uint64_t /*periodUs*/) {
   timer->started = true;
+  return ESP_OK;
+}
+esp_err_t esp_timer_stop_blocking(esp_timer_handle_t timer, std::uint32_t /*timeoutTicks*/) {
+  timer->started = false;
   return ESP_OK;
 }
 
@@ -840,6 +851,7 @@ void AwakeHold::Release() noexcept {
 
 void KeepPinThroughSleep(gpio_num_t pin) noexcept { Get().kept.at(static_cast<std::size_t>(pin)) = true; }
 void MarkLightSleep(bool asleep) noexcept { Get().markedAsleep = asleep; }
+core::ByteSink& SystemSerial() noexcept { return test::idf::Serial(); }
 
 void WakeLoop() noexcept { ++test::idf::LoopWakes(); }
 void WakeLoopFromIsr() noexcept { ++test::idf::LoopWakes(); }

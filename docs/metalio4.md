@@ -230,6 +230,9 @@ The application counts the charge itself from what the gauge measures, by an [es
 The port reads no pin or register that shows whether USB power is present.
 It counts USB power as present while the gauge measures a current into the battery, or while a computer is at the other end of the cable, which the chip's own USB unit can tell.
 So with a full battery on a wall charger, it reports none.
+The loop asks at every turn, and the port asks the gauge at most four times a second and keeps the last answer in between (`hw::SupplyPoll`, `hw/usb_supply.h`).
+Before the device goes to sleep because [nobody uses it](power.md#sleep-when-nobody-uses-the-device) or because the reader chose Sleep, the port asks the gauge again.
+If the gauge does not answer, the device stays awake, because it may be on a charger; holding Power still puts it to sleep.
 
 The port takes the charge to be done once the gauge has measured no current for 10 s and the battery reads at least 4,300 mV.
 The firmware leaves the charger's settings as the maker's firmware made them, which charge the battery to 4.4 V: an E-Ink 4 has read 4,383 mV while it charged.

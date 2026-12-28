@@ -97,7 +97,7 @@ To run one test, run its test program directly, or name it to CTest:
 ctest --preset host -R e2e.BookCheck
 ```
 
-The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `ui_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
+The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `port_tests`, `ui_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
 With `BN_FONT_TOOL` enabled the build also includes `font_reader_tests`, which compares the two font paths in the viewer.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.

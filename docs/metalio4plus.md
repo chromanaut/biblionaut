@@ -84,6 +84,9 @@ A timer reads them every 5 ms, with the touch panel.
 
 The touch panel reports in the page's reading orientation, with the keys drawn on the glass below the page: x runs across the page to 684 and y down it to 1216, so the firmware neither swaps nor flips its axes.
 On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
+If the touch controller does not return its chip ID as the input starts, the timer looks for it up to ten times a second until it does (`hw/look_again.h`).
+So a controller that is slow to start leaves the device without touch only until it answers.
+The input logs that the controller is missing, and later that it answers.
 The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
 A finger counts as lifted once the readings have shown none for 30 ms, or once the controller has not answered for 100 ms (`hw/touch_contact.h`).
 The input ignores the page and the drawn keys, and buzzes nothing, until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
@@ -103,8 +106,9 @@ The book viewer's menu has Vibration, which turns the buzz on or off ([The vibra
 The menu runs in the loop, and the buzz in the timer's task, so the switch between them is an atomic: a buzz under way when the reader turns it off ends at its usual time.
 The motor's line shares port 0 with the TPS65185's lines, which the panel's task changes, and with the lines that a sleep parks ([Power](#power)).
 Each change to a port reads the port and writes it back with its own lines changed, so each holds one FreeRTOS mutex from its read to its write, and no task's change undoes another's.
-The application turns the buzz off when it accepts a request to sleep, even on USB power, where the touch panel keeps reporting touches.
-On battery power, parking the board also lowers P03 and prevents the timer from raising it until the port restores the lines, with P03 low.
+The application turns the buzz off when it accepts a request to sleep.
+The port's sleep then stops the timer and lowers P03, on USB power as well ([Power](#power)), so no buzz runs on into the sleep.
+On battery power, parking the board also lowers P03, and the board code refuses to raise it until the port restores the lines, with P03 low.
 
 ## The front light
 
@@ -225,6 +229,10 @@ On the device, the firmware's output then resumed, with the lines that the drive
 
 Holding Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), and so does the application by itself when nobody uses the device ([Power](power.md#sleep-when-nobody-uses-the-device)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
 It first keeps the chip from sleeping by itself between turns, as it may while the reader reads, and turns the front light off ([The front light](#the-front-light)).
+Then it stops the timer that reads the keys and the touch panel, and the timer that asks the charger, and waits until neither uses the I2C bus.
+A timer still running would use the bus while the port parks the board and as the chip goes to sleep, where a transfer cut short could leave a part holding the bus.
+From then on, the port asks the charger itself, before each light sleep and every 20 ms while it waits awake, so the USB socket still follows USB power.
+
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
 
@@ -252,9 +260,11 @@ As the chip wakes, the port reads the keys at once, while the key that woke it i
 The power button must then stay down for 0.6 s, as long as any button takes to count as held, or the port sleeps again, so that a bump of the button, in a bag or as the device is held, does not wake the device; on USB power, the same hold restarts the chip.
 Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
 On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
+A charger that does not answer says nothing about USB power, so the port then stays awake too, and asks again every 20 ms.
+Only once the charger has not answered for a second does the port let the chip sleep (`hw/metalio4plus/light_sleep_gate.h`), so that a charger that has stopped answering does not keep the device awake until its battery is empty.
 
 Before it restarts, the port puts the expander's lines back as the park found them, except the motor's and the TPS65185's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation.
-It waits up to 2.5 s for the controller's chip ID, since the firmware looks for the controller only once, as it starts.
+It waits up to 2.5 s for the controller's chip ID, so that touch works as soon as the firmware has started again.
 On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it, so waking takes that much longer.
 The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
 The port also records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
@@ -459,5 +469,8 @@ A firmware built with the panel adds a line after its first refresh, once the vo
 ```
 Metalio 4 Plus: panel power: TPS65185 revision 65, VCOM 1200 mV below 0
 ```
+
+The refresh task logs that line, and any step of the panel's power that fails, while the loop sends the diagnostic stream.
+So it sends each as a text frame of the stream ([Diagnostics](diagnostics.md)), and `bn-trace` shows them among the application's log lines.
 
 `bn-trace` shows the report among the console lines.

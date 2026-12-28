@@ -23,12 +23,12 @@ constexpr std::uint8_t kGauge = 0x55;
 constexpr std::uint8_t kCurrentLow = 0x0C;
 constexpr std::uint8_t kCurrentHigh = 0x0D;
 
-class Metalio4PowerTest : public ::testing::Test {
+class Metalio4PowerAtStart : public ::testing::Test {
  protected:
   void SetUp() override {
     idf::InMetalio4() = true;
     idf::Hw().i2cRead = [this](std::uint8_t reg, std::uint8_t& value) {
-      if (idf::I2cAddress() != kGauge) {
+      if (idf::I2cAddress() != kGauge || !gaugeAnswers) {
         return false;
       }
       if (reg == kCurrentLow || reg == kCurrentHigh) {
@@ -40,10 +40,6 @@ class Metalio4PowerTest : public ::testing::Test {
       value = reg % 2 == 0 ? 0xD8 : 0x0E;
       return true;
     };
-    ASSERT_TRUE(power.Start());
-    // The port is one object for the whole program. After this long, it asks
-    // the gauge again.
-    idf::WaitUs(10'000'000);
   }
   void TearDown() override {
     EXPECT_TRUE(power.SetMode(core::PowerMode::kAwake));
@@ -54,9 +50,31 @@ class Metalio4PowerTest : public ::testing::Test {
 
  public:
   core::Power& power = Metalio4PowerPort();
+  bool gaugeAnswers = true;
   std::uint8_t milliamps = 0;
   unsigned currentReadings = 0;
 };
+
+class Metalio4PowerTest : public Metalio4PowerAtStart {
+ protected:
+  void SetUp() override {
+    Metalio4PowerAtStart::SetUp();
+    ASSERT_TRUE(power.Start());
+    // The port is one object for the whole program. After this long, it asks
+    // the gauge again.
+    idf::WaitUs(10'000'000);
+  }
+};
+
+// The first of the port's tests: the port keeps a gauge that has answered.
+TEST_F(Metalio4PowerAtStart, ConfirmsTheBatteryOnceAGaugeThatWasSilentAnswers) {
+  gaugeAnswers = false;
+  ASSERT_FALSE(power.Start());
+  EXPECT_FALSE(power.ConfirmOnBattery());
+
+  gaugeAnswers = true;
+  EXPECT_TRUE(power.ConfirmOnBattery());
+}
 
 TEST_F(Metalio4PowerTest, SleepsLightlyAtFullSpeed) {
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
@@ -102,6 +120,32 @@ TEST_F(Metalio4PowerTest, NoticesAChargerWithinAQuarterOfASecondHoweverOftenItIs
   EXPECT_EQ(currentReadings, once);
   idf::WaitUs(30'000);
   EXPECT_TRUE(power.ExternalPower());
+}
+
+TEST_F(Metalio4PowerTest, ConfirmsTheBatteryOnlyByAnAnswerFromTheGauge) {
+  EXPECT_FALSE(power.ExternalPower());
+  EXPECT_TRUE(power.ConfirmOnBattery());
+
+  gaugeAnswers = false;
+  EXPECT_FALSE(power.ConfirmOnBattery());
+  idf::WaitUs(1'000'000);
+  EXPECT_FALSE(power.ConfirmOnBattery());
+
+  gaugeAnswers = true;
+  EXPECT_TRUE(power.ConfirmOnBattery());
+}
+
+TEST_F(Metalio4PowerTest, AsksTheGaugeAgainBeforeItConfirmsTheBattery) {
+  EXPECT_FALSE(power.ExternalPower());
+  // A charger is plugged in just after the loop has asked.
+  milliamps = 100;
+  idf::WaitUs(10'000);
+  EXPECT_FALSE(power.ConfirmOnBattery());
+}
+
+TEST_F(Metalio4PowerTest, DoesNotConfirmTheBatteryWhileAComputerIsConnected) {
+  idf::ComputerConnected() = true;
+  EXPECT_FALSE(power.ConfirmOnBattery());
 }
 
 // Sleep() does not return: it ends in the pulses that switch the board off, and

@@ -19,6 +19,7 @@
 #include "core/display.h"
 #include "esp32/bring_up.h"
 #include "esp32/loop.h"
+#include "esp32/say_line.h"
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "metalio4plus/board.h"
@@ -81,6 +82,9 @@ constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 
 // The TPS65185 as a refresh uses it (panel.h), and as the measurement of
 // VCOM does.
+//
+// The refresh task calls it, so it logs with SayLine(), which any task may
+// call while the loop sends the diagnostic stream.
 class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port {
  public:
   [[nodiscard]] bool Up() noexcept override {
@@ -155,7 +159,7 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     i2c_master_bus_handle_t bus = kMetalio4PlusBoard.Bus();
     if (bus == nullptr || !AddI2cPart(bus, Tps65185::kAddress, device_)) {
       device_ = nullptr;
-      esp_rom_printf("Metalio 4 Plus: panel power failed: adding the TPS65185 to the bus\n");
+      (void)SayLine("Metalio 4 Plus: panel power failed: adding the TPS65185 to the bus");
       return false;
     }
     return true;
@@ -169,10 +173,10 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
       return true;
     }
     if (report.answered) {
-      esp_rom_printf("Metalio 4 Plus: panel power: the chip at 0x68 gives revision %02X\n", report.revision);
+      (void)SayLine("Metalio 4 Plus: panel power: the chip at 0x68 gives revision %02X", report.revision);
     }
-    esp_rom_printf("Metalio 4 Plus: panel power failed: %s (INT1 %02X, INT2 %02X)\n", report.failed, report.faults1,
-                   report.faults2);
+    (void)SayLine("Metalio 4 Plus: panel power failed: %s (INT1 %02X, INT2 %02X)", report.failed, report.faults1,
+                  report.faults2);
     return false;
   }
 
@@ -183,9 +187,8 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     if (said_ || revision_ == 0) {
       return;
     }
-    said_ = true;
-    esp_rom_printf("Metalio 4 Plus: panel power: TPS65185 revision %02X, VCOM %u mV below 0\n", revision_,
-                   unsigned{chip_.Vcom()});
+    said_ = SayLine("Metalio 4 Plus: panel power: TPS65185 revision %02X, VCOM %u mV below 0", revision_,
+                    unsigned{chip_.Vcom()});
   }
 
   // The TPS65185's port: its lines are on the expander (board.h), and XOE

@@ -253,6 +253,7 @@ bn_add_unit_test(hw_tests
     unit/hw/level_frames_test.cpp
     unit/hw/level_panel_test.cpp
     unit/hw/light_mix_test.cpp
+    unit/hw/light_sleep_gate_test.cpp
     unit/hw/lm3630a_test.cpp
     unit/hw/metalio4plus_panel_lines_test.cpp
     ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
@@ -270,6 +271,7 @@ bn_add_unit_test(hw_tests
     unit/hw/touch_turns_test.cpp
     unit/hw/tps65185_test.cpp
     ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
+    unit/hw/usb_supply_test.cpp
     unit/hw/vcom_readings_test.cpp
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
@@ -305,6 +307,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_pwm.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_sleep.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/say_line.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/usb_wait.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/light.cpp
@@ -329,6 +332,41 @@ if(NOT MSVC)
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)
+endif()
+
+# The inputs of the T5, the PaperS3 and the Metalio E-Ink 4 Plus, and that
+# last board's power port, each compiled as the firmware compiles it, over
+# stand-ins for the parts of ESP-IDF that it calls and a model of the board
+# (support/port_idf/port_model.h). They are a program of their own because the
+# stand-ins define functions that the desktop port defines as well. No
+# firmware is built with MSVC, so these are not either.
+if(NOT MSVC)
+  bn_add_unit_test(port_tests
+    SOURCES
+      support/port_idf/port_model.cpp
+      unit/hw/metalio4plus_sleep_test.cpp
+      unit/hw/say_line_test.cpp
+      unit/hw/touch_search_test.cpp
+      ${PROJECT_SOURCE_DIR}/hw/device.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/say_line.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/touch_turns.cpp
+      ${PROJECT_SOURCE_DIR}/hw/papers3/input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/gt911.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/point_touch.cpp
+      ${PROJECT_SOURCE_DIR}/hw/t5/input.cpp
+    LIBS bn_core)
+  target_include_directories(port_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
+  target_include_directories(port_tests SYSTEM PRIVATE support/port_idf)
+  # Each board's input defines the one SystemInput() of its firmware.
+  foreach(board IN ITEMS Metalio4Plus PaperS3 T5)
+    string(TOLOWER ${board} folder)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/hw/${folder}/input.cpp PROPERTIES
+      COMPILE_DEFINITIONS SystemInput=${board}SystemInput)
+  endforeach()
 endif()
 
 # The tests that start threads, each a test of something two tasks share.

@@ -38,6 +38,12 @@ inline constexpr std::size_t kMaxTextLength = 192;
 // Bytes of a crash report one frame carries.
 inline constexpr std::size_t kCrashPieceSize = 160;
 
+// Sends one line of log text to `sink` as a frame stamped `timeUs`, for code
+// that has the sink and not the TraceStream over it, such as a driver's task.
+// Safe to call from any task if the sink takes each write whole. Returns false
+// if the sink had no room; no TraceStream counts that line as lost.
+bool SendTextLine(ByteSink& sink, std::uint32_t timeUs, std::string_view text) noexcept;
+
 class TraceStream {
  public:
   TraceStream(Tracer& tracer, ByteSink& sink) noexcept : tracer_(tracer), sink_(sink) {}

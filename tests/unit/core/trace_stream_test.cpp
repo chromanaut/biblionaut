@@ -133,6 +133,21 @@ TEST(StartCause, HasANameForEachCauseAndUnknownForAnyOther) {
   EXPECT_STREQ(bn::core::StartCauseName(static_cast<bn::core::StartCause>(200)), "unknown");
 }
 
+TEST(SendTextLine, SendsTheFrameThatAStreamSendsForTheSameLine) {
+  StreamFixture<4> fixture;
+  fixture.trace.clock.now = 1234;
+  for (const std::string& line : {std::string("page 12 laid out"), std::string(bn::core::kMaxTextLength + 1, 'x')}) {
+    fixture.sink.received.clear();
+    EXPECT_TRUE(fixture.stream.SendText(line));
+    FakeSink other;
+    EXPECT_TRUE(bn::core::SendTextLine(other, 1234, line));
+    EXPECT_EQ(other.received, fixture.sink.received);
+  }
+  FakeSink full;
+  full.full = true;
+  EXPECT_FALSE(bn::core::SendTextLine(full, 1234, "page 12 laid out"));
+}
+
 TEST(TraceStream, SendsALineOfTextWithTheTimeItWasSent) {
   StreamFixture<4> fixture;
   fixture.trace.clock.now = 0x1'2345'6789;

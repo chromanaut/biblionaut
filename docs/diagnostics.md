@@ -11,6 +11,8 @@ BN_SERIAL_OUT=run.bin ./build/host/app/desktop/biblionaut-desktop --run-ms 5000
 
 Zero bytes delimit the frames, so the frames can share the line with plain text such as boot messages.
 In a serial monitor the frames appear as short bursts of unreadable bytes between the readable lines.
+Code in a device's hardware layer that runs outside the loop, such as a panel's refresh task, logs with `hw::SayLine()` (`hw/esp32/say_line.h`), which sends each line as one text frame.
+A line that such code wrote with the ROM's printf could land in the middle of a frame, because the ROM writes past the driver that the stream uses, and the frame would be lost.
 
 `bn-trace` decodes the stream, and the host build builds it.
 It prints every event as a line of text, and it can write a timeline that you open at [ui.perfetto.dev](https://ui.perfetto.dev) or `chrome://tracing`:

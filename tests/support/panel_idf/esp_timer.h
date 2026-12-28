@@ -23,3 +23,4 @@ struct esp_timer_create_args_t {
 };
 esp_err_t esp_timer_create(const esp_timer_create_args_t* config, esp_timer_handle_t* timer);
 esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, std::uint64_t periodUs);
+esp_err_t esp_timer_stop_blocking(esp_timer_handle_t timer, std::uint32_t timeoutTicks);

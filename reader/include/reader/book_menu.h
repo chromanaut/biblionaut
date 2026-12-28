@@ -17,12 +17,12 @@
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
 #include "ui/actions.h"
+#include "ui/control_menu.h"
 #include "ui/control_session.h"
 #include "ui/controls.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
 #include "ui/menu_drawer.h"
-#include "ui/menu_session.h"
 #include "ui/part_spots.h"
 #include "ui/screen_input.h"
 #include "ui/screen_text.h"
@@ -58,13 +58,9 @@
 // The screen passes the menu each press that waits for it (Take()), which
 // returns whether the press changed the menu, draws the menu into its panel
 // (Draw()), and tells the menu when the panel has shown it (PanelShowed()).
-// Text and Light open a page of controls (ui/controls.h) in place of the
-// menu's list, and Back returns to the list. Once the panel has shown such a
-// page, the screen passes it each event as it comes (TakeEvent()) and not with
-// the presses that wait, so that a press counts and a slider follows a finger
-// while the panel refreshes. Such an event changes the menu between those
-// calls, so the menu reports whether the change is due to be drawn
-// (RedrawDue()), which waits until no finger holds a slider.
+// Text and Light open a page of controls in place of the menu's list
+// (ui/control_menu.h). Once the panel has shown such a page, the screen passes
+// it each event as it comes (TakeEvent()) and not with the presses that wait.
 //
 // The menu names a size by where it stands among the image's sizes, not by
 // its pixels, which make a smaller size on a denser panel: the five sizes of
@@ -81,7 +77,7 @@
 
 namespace bn::reader {
 
-class BookMenu final : private ui::MenuSource {
+class BookMenu final : private ui::ControlMenuSource {
  public:
   // The menu's own lists. The device's settings have others (DeviceMenu::List).
   enum List : std::uint8_t {
@@ -168,29 +164,22 @@ class BookMenu final : private ui::MenuSource {
 
   // Opens the menu at its top list.
   void Open() noexcept;
-  // Closes the list that the menu shows. ClosePage() also closes its page of
-  // controls.
-  void Close() noexcept { session_.TheMenu().Close(); }
-  void ClosePage() noexcept { controls_.Close(); }
-  bool IsOpen() const noexcept { return TheMenu().IsOpen(); }
-  ui::MenuGestures Gestures() const noexcept {
-    if (!IsOpen()) {
-      return {};
-    }
-    return controls_.IsOpen() ? controls_.Gestures() : session_.Gestures();
-  }
+  // Closes the menu, and its page of controls.
+  void Close() noexcept { menu_.Close(); }
+  bool IsOpen() const noexcept { return menu_.IsOpen(); }
+  ui::MenuGestures Gestures() const noexcept { return menu_.Gestures(); }
 
   // Records that a finger has touched the panel: from then on the menu is
   // drawn for a touch screen, with Back in its title bar, and with no mark
   // until a button is pressed.
-  void NoteTouch() noexcept { static_cast<void>(session_.NoteTouch()); }
+  void NoteTouch() noexcept { static_cast<void>(menu_.Lists().NoteTouch()); }
 
   // Whether the device has a row of four buttons below the page, which the menu
   // then labels. Without them, the select action changes the marked control of a
   // page: such a device may have no Left and Right to change it with.
-  void UseButtonRow(bool has) noexcept { session_.UseButtonRow(has); }
-  bool Touched() const noexcept { return session_.Frame().touch; }
-  bool ButtonRow() const noexcept { return session_.Frame().hints; }
+  void UseButtonRow(bool has) noexcept { menu_.Lists().UseButtonRow(has); }
+  bool Touched() const noexcept { return menu_.Lists().Frame().touch; }
+  bool ButtonRow() const noexcept { return menu_.Lists().Frame().hints; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on
   // what Draw() last drew, or a swipe on a long list. On a page of
@@ -209,7 +198,7 @@ class BookMenu final : private ui::MenuSource {
   // where its mark is, or what a page of controls shows.
   void LogShown() noexcept;
   // The panel has shown what Draw() drew.
-  void PanelShowed() noexcept { controls_.PanelShowed(); }
+  void PanelShowed() noexcept { menu_.PanelShowed(); }
 
   // Passes the owner what the reader has chosen on the Text page since the last
   // call. Call only while the panel is at rest: the owner lays text out in other
@@ -224,12 +213,12 @@ class BookMenu final : private ui::MenuSource {
   // changed the menu since Draw(); a change that Take() returns does not
   // count here. And whether such a change is due to be drawn, which waits
   // until no finger holds a slider.
-  bool Dirty() const noexcept { return dirty_; }
-  bool RedrawDue() const noexcept { return dirty_ && !controls_.Held(); }
+  bool Dirty() const noexcept { return menu_.Changed(); }
+  bool RedrawDue() const noexcept { return menu_.RedrawDue(); }
 
   // Whether the menu takes each event as it comes (TakeEvent()): a page of
   // controls is open, and the panel has shown it.
-  bool TakesEvents() const noexcept { return controls_.TakesEvents(); }
+  bool TakesEvents() const noexcept { return menu_.TakesEvents(); }
   // Passes an event to the page of controls, and sets the light if its slider
   // changed.
   void TakeEvent(const core::InputEvent& event) noexcept;
@@ -237,18 +226,18 @@ class BookMenu final : private ui::MenuSource {
   // The menu; and of the list or the page of controls that it shows: its title,
   // how many items or rows it has, each one's text, and which is marked. Call
   // the last five only while the menu is open.
-  const ui::Menu& TheMenu() const noexcept { return session_.TheMenu(); }
-  std::string ShownTitle() const;
-  std::size_t ShownCount() const;
-  ui::MenuText ShownText(std::size_t index) const;
+  const ui::Menu& TheMenu() const noexcept { return menu_.Lists().TheMenu(); }
+  std::string ShownTitle() const { return menu_.Title(); }
+  std::size_t ShownCount() const { return menu_.Count(); }
+  ui::MenuText ShownText(std::size_t index) const { return menu_.TextAt(index); }
   std::string ShownLabel(std::size_t index) const { return ShownText(index).label; }
-  std::size_t ShownMark() const noexcept { return controls_.IsOpen() ? controls_.Mark() : TheMenu().Mark(); }
+  std::size_t ShownMark() const noexcept { return menu_.Mark(); }
   // Where Draw() last drew a list's parts, and a page's.
-  const ui::MenuDrawer::Spots& Spots() const noexcept { return session_.Spots(); }
-  const ui::PartSpots& PageSpots() const noexcept { return controls_.Spots(); }
+  const ui::MenuDrawer::Spots& Spots() const noexcept { return menu_.Lists().Spots(); }
+  const ui::PartSpots& PageSpots() const noexcept { return menu_.Page().Spots(); }
   // Whether the menu shows the Text page, or the light's page; and the light's
   // position and warmth while it shows the light's.
-  bool TextOpen() const noexcept { return controls_.Shows(kTextPage); }
+  bool TextOpen() const noexcept { return menu_.Page().Shows(kTextPage); }
   bool LightOpen() const noexcept { return deviceMenu_.LightOpen(); }
   std::uint8_t LightAt() const noexcept { return deviceMenu_.LightAt(); }
   std::uint8_t WarmthAt() const noexcept { return deviceMenu_.WarmthAt(); }
@@ -268,6 +257,11 @@ class BookMenu final : private ui::MenuSource {
   ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
+  // What its pages of controls hold (ControlMenuSource).
+  std::string PageTitle(std::uint16_t page) const override;
+  ui::MenuText PageTextAt(std::uint16_t page, std::size_t row) const override;
+  std::string_view PageLeave(std::uint16_t page) const override;
+  void PageDid(std::uint16_t page, const ui::ControlSession::Done& done) override;
   // What each row of the top list is. The device's settings are among them, and
   // `setting` says which one (DeviceMenu::kSettings).
   enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kAbout, kBooks, kSleepNow };
@@ -277,6 +271,7 @@ class BookMenu final : private ui::MenuSource {
   };
   TopRow TopRowAt(std::size_t index) const noexcept;
 
+  static Took TookOf(ui::Menu::Result result) noexcept;
   static const char* TapName(ui::MenuTap::Kind kind) noexcept;
 
   // The Text page's number among the pages of controls, which the light's is
@@ -292,21 +287,13 @@ class BookMenu final : private ui::MenuSource {
   std::string TypefaceName() const;
   std::string SizeName() const;
   std::string AlignmentName() const;
-  // Acts on what a press or an event did on the page of controls, which was the
-  // light's if `light` is set: sets the light, or notes which of the Text page's
-  // controls changed.
-  void PageDid(const ui::ControlSession::Done& done, bool light) noexcept;
 
   Owner& owner_;
   core::TraceStream& stream_;
-  // The lists, how their page is used, and what a press or a touch does there;
-  // the page of controls that the menu shows in place of a list; and the
-  // device's settings, which are lists of the first and a page of the second.
-  ui::MenuSession session_{*this};
-  ui::ControlSession controls_{session_};
+  // The lists and the pages of controls, and the device's settings, which are
+  // some of each.
+  ui::ControlMenu menu_{*this};
   DeviceMenu deviceMenu_;
-  // The menu has changed since Draw().
-  bool dirty_ = false;
   // Whether the top list has Contents, which Open() decides, so that the top
   // list keeps its items while the menu is open.
   bool hasContents_ = false;

@@ -58,7 +58,7 @@ It returns where it drew each row and its track (`PartSpots`, [Where a finger ac
 
 `ui::ControlSession` (`ui/control_session.h`) holds what a screen needs to show a page of controls in place of its menu's list, and to act on what the reader does there.
 It is to a page of controls what `MenuSession` is to a menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and it shares the menu session's page: a finger that touches either brings Back to both, and hides the mark until a button is pressed.
-The book viewer's menu has one, for its Text page and the light's.
+A menu with such pages has both sessions, and passes each press to the one that is open ([A menu with pages of controls](#a-menu-with-pages-of-controls)).
 
 - **`Open()`** opens a page with its controls, at most four of them.
   The screen gives each page a number, as it does each list, and asks which one is open with `Shows()`.
@@ -77,6 +77,26 @@ The book viewer's menu has one, for its Text page and the light's.
 
 The screen decides what each control sets, when the panel is ready for a press, and when to draw.
 A session takes 392 bytes of memory, most of them for where the page's parts are, and about 1.6 KB of flash, as compiled for the device.
+
+## A menu with pages of controls
+
+`ui::ControlMenu` (`ui/control_menu.h`) is a menu some of whose items open a page of controls in place of its list.
+It has a `MenuSession` for the lists and a `ControlSession` for the page, and it decides which of the two a press goes to and which is drawn.
+The [book viewer's menu](book-menu.md) has one, for its Text page and the light's.
+
+The screen implements `ui::ControlMenuSource`: what the lists hold, as for any menu ([A menu](menus.md#a-menu)), and for each page its title, the text of each row, what Back does there (`PageLeave()`), and what a change sets (`PageDid()`).
+To open a page, the screen calls `Page().Open()` when the reader chooses the item, and Back on the page returns to the list.
+
+- **`Take()`** acts on a press that waited for the panel, on the page or the list that is open, and returns what the menu did.
+  The screen draws the menu again where that is anything but nothing.
+- **`TakeEvent()`** acts on an event as it comes, while the panel shows a page of controls (`TakesEvents()`).
+  Such an event changes the menu while the panel may still refresh, so the menu keeps that it has changed (`Changed()`), and says when it is due to be drawn (`RedrawDue()`): once no finger holds a slider.
+  A screen that changes what the menu says in another way, such as a key that sets the light, reports it with `NoteChange()`.
+- **`Draw()`** draws the page or the list that is open, with the sample that the screen gives it below the rows of a page.
+- **`Close()`** closes the menu and its page.
+
+The screen logs what it draws and the touches it acts on, because what a line names depends on the screen.
+A `ControlMenu` takes 884 bytes of memory, both sessions included, and its own code about 1.1 KB of flash, as compiled for the device.
 
 ## The controls viewer
 
@@ -121,4 +141,6 @@ A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go 
 `tests/unit/ui/control_session_test.cpp` draws a page of two sliders and an option on a simulated panel, and passes it presses and a finger's events.
 It checks that the page takes events only once the panel has shown it, that a drag is due to be drawn only once the finger lifts, and that the slider under a finger is the one that changes where a button marks another.
 It checks that a touch that waited lifts where it landed, that Back leaves the page, that a swipe does so only where Back is drawn, and that a page of one control has no mark and no hint to move it.
+`tests/unit/ui/control_menu_test.cpp` gives a menu of three items two pages of controls, and passes it presses, taps and a finger's events.
+It checks that each goes to the page or the list that is open, that the screen learns what a press did and on which page even where the press closed it, that a change is due to be drawn only once no finger holds a slider, and that the menu draws a page as `ControlSession` draws the same words.
 `tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that Confirm changes the marked slider on a device without a row of buttons and marks the next one on a device with them, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

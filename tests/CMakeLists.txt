@@ -405,6 +405,7 @@ endif()
 bn_add_unit_test(ui_tests
   SOURCES
     unit/ui/actions_test.cpp
+    unit/ui/control_menu_test.cpp
     unit/ui/control_session_test.cpp
     unit/ui/controls_test.cpp
     unit/ui/desk_test.cpp

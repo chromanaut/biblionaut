@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "core/number_text.h"
 #include "core/text.h"
 #include "epub/html_entities.h"
 
@@ -24,24 +25,15 @@ constexpr std::array<std::string_view, 18> kEmptyElements = {"area",  "base",  "
                                                              "embed", "frame", "hr",       "img",     "input", "keygen",
                                                              "link",  "meta",  "param",    "source",  "track", "wbr"};
 
-constexpr bool IsSpace(std::uint8_t byte) noexcept {
-  return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r';
-}
+constexpr bool IsSpace(std::uint8_t byte) noexcept { return core::IsXmlSpace(static_cast<char>(byte)); }
 constexpr bool IsQuote(std::uint8_t byte) noexcept { return byte == '"' || byte == '\''; }
-constexpr bool IsDigit(std::uint8_t byte) noexcept { return byte >= '0' && byte <= '9'; }
-constexpr bool IsHexDigit(std::uint8_t byte) noexcept {
-  return IsDigit(byte) || (byte >= 'a' && byte <= 'f') || (byte >= 'A' && byte <= 'F');
-}
 // What may begin a name and continue one, read as XML's markup is: every byte
 // of a character beyond ASCII counts, and the parser judges those itself.
 constexpr bool IsNameStart(std::uint8_t byte) noexcept {
-  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || byte == '_' || byte == ':' || byte >= 0x80;
+  return core::IsAsciiLetter(static_cast<char>(byte)) || byte == '_' || byte == ':' || byte >= 0x80;
 }
 constexpr bool IsNameByte(std::uint8_t byte) noexcept {
-  return IsNameStart(byte) || IsDigit(byte) || byte == '-' || byte == '.';
-}
-constexpr std::uint8_t Lower(std::uint8_t byte) noexcept {
-  return byte >= 'A' && byte <= 'Z' ? static_cast<std::uint8_t>(byte + ('a' - 'A')) : byte;
+  return IsNameStart(byte) || core::IsAsciiDigit(static_cast<char>(byte)) || byte == '-' || byte == '.';
 }
 // Whether XML allows character `code` in a document.
 constexpr bool IsXmlCharacter(std::uint32_t code) noexcept {
@@ -125,15 +117,9 @@ std::size_t PlainRun(const std::uint8_t* bytes, std::size_t most, bool utf8, std
 
 bool SameName(const std::uint8_t* one, std::size_t oneLength, const std::uint8_t* other, std::size_t otherLength,
               bool anyCase) noexcept {
-  if (oneLength != otherLength) {
-    return false;
-  }
-  for (std::size_t at = 0; at < oneLength; ++at) {
-    if (anyCase ? Lower(one[at]) != Lower(other[at]) : one[at] != other[at]) {
-      return false;
-    }
-  }
-  return true;
+  const std::string_view a = core::TextOf({one, oneLength});
+  const std::string_view b = core::TextOf({other, otherLength});
+  return anyCase ? core::SameButForCase(a, b) : a == b;
 }
 
 bool SameName(const std::uint8_t* name, std::size_t length, std::string_view lower) noexcept {
@@ -1170,7 +1156,8 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
       EndNumber();
       return true;
     }
-    if (hex ? IsHexDigit(byte) : IsDigit(byte)) {
+    const auto digit = static_cast<char>(byte);
+    if (hex ? core::IsAsciiHexDigit(digit) : core::IsAsciiDigit(digit)) {
       if (holdSize_ == kMostReferenceBytes) {
         // Only leading zeros make a number this long a character's. The
         // repairer writes them in batches and holds the digits after them,
@@ -1211,16 +1198,10 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
       Emit(';');
     } else if (const std::uint32_t code = HtmlEntity(name); code != 0) {
       Repaired();
-      std::array<char, 12> number{};
-      std::size_t length = 0;
-      for (std::uint32_t rest = code; rest != 0 || length == 0; rest /= 10) {
-        number[length] = static_cast<char>('0' + (rest % 10));
-        ++length;
-      }
+      const core::DecimalText number(code);
       Emit("&#");
-      while (length > 0) {
-        --length;
-        Emit(static_cast<std::uint8_t>(number[length]));
+      for (const char digit : number.View()) {
+        Emit(static_cast<std::uint8_t>(digit));
       }
       Emit(';');
     } else {
@@ -1257,8 +1238,7 @@ void XmlRepairer::EndNumber() noexcept {
   const std::size_t first = hex ? 3U : 2U;
   std::uint32_t code = 0;
   for (std::size_t at = first; at < holdSize_; ++at) {
-    const std::uint8_t digit = hold_[at];
-    const std::uint32_t value = IsDigit(digit) ? digit - '0' : static_cast<std::uint32_t>(Lower(digit) - 'a' + 10);
+    const auto value = static_cast<std::uint32_t>(core::AsciiHexValue(static_cast<char>(hold_[at])));
     code = std::min<std::uint32_t>((code * (hex ? 16 : 10)) + value, 0x110000);
   }
   if (!IsXmlCharacter(code)) {

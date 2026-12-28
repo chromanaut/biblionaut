@@ -22,11 +22,6 @@ constexpr bool CarriesName(char c) noexcept { return BeginsName(c) || core::IsAs
 // What follows `<!` at the start of a CDATA section.
 constexpr std::string_view kCDataStart = "[CDATA[";
 
-// The range reserved for encoding the larger characters in UTF-16, which are
-// not characters themselves.
-constexpr std::uint32_t kFirstSurrogate = 0xD800;
-constexpr std::uint32_t kLastSurrogate = 0xDFFF;
-
 }  // namespace
 
 const char* SvgTagStatusName(SvgTagStatus status) noexcept {
@@ -94,23 +89,16 @@ std::size_t SvgTagReader::Decoded() noexcept {
   std::size_t digits = 0;
   for (std::size_t at = sixteens ? 2 : 1; at < name.size(); ++at) {
     const char c = name[at];
-    std::uint32_t digit = 0;
-    if (core::IsAsciiDigit(c)) {
-      digit = static_cast<std::uint32_t>(c - '0');
-    } else if (sixteens && c >= 'a' && c <= 'f') {
-      digit = static_cast<std::uint32_t>(c - 'a') + 10;
-    } else if (sixteens && c >= 'A' && c <= 'F') {
-      digit = static_cast<std::uint32_t>(c - 'A') + 10;
-    } else {
+    if (sixteens ? !core::IsAsciiHexDigit(c) : !core::IsAsciiDigit(c)) {
       return 0;
     }
-    character = (character * (sixteens ? 16U : 10U)) + digit;
+    character = (character * (sixteens ? 16U : 10U)) + static_cast<std::uint32_t>(core::AsciiHexValue(c));
     if (character > core::kLargestCodePoint) {
       return 0;
     }
     ++digits;
   }
-  if (digits == 0 || character == 0 || (character >= kFirstSurrogate && character <= kLastSurrogate)) {
+  if (digits == 0 || character == 0 || !core::IsScalarValue(character)) {
     return 0;
   }
 

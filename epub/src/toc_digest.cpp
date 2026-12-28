@@ -1,11 +1,11 @@
 #include "epub/toc_digest.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/number_text.h"
 #include "core/text.h"
 
 namespace bn::epub {
@@ -19,13 +19,7 @@ std::uint32_t Add(std::uint32_t checksum, std::string_view text) noexcept {
 
 // Adds a number, written in decimal.
 std::uint32_t AddNumber(std::uint32_t checksum, std::size_t value) noexcept {
-  std::array<char, 20> digits{};
-  std::size_t first = digits.size();
-  do {
-    digits[--first] = static_cast<char>('0' + (value % 10));
-    value /= 10;
-  } while (value != 0);
-  return Add(checksum, std::string_view(digits.data() + first, digits.size() - first));
+  return Add(checksum, core::DecimalText(value).View());
 }
 
 }  // namespace

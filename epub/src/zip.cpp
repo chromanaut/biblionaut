@@ -12,6 +12,9 @@ namespace bn::epub {
 
 namespace {
 
+using core::LoadLe16;
+using core::LoadLe32;
+
 // The three kinds of record, each of which begins with its own four-byte
 // signature, and the length of each before its variable-length parts.
 constexpr std::uint32_t kEndRecordSignature = 0x06054B50;
@@ -35,19 +38,11 @@ constexpr std::uint32_t kEncryptedFlags = 0x0001U | 0x0040U | 0x2000U;
 core::Counter zipFinds{"zip_finds"};      // Searches for an entry by name.
 core::Counter zipRecords{"zip_records"};  // Directory records read from the file.
 
-std::uint32_t U16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe16(std::span<const std::uint8_t, 2>(bytes.subspan(at, 2)));
-}
-
-std::uint32_t U32(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return core::LoadLe32(std::span<const std::uint8_t, 4>(bytes.subspan(at, 4)));
-}
-
 // Whether `record`, which is `offset` bytes into a file of `fileSize`
 // bytes, can be the end record: it begins with the end record's signature,
 // and the comment whose length it records fits in the file after it.
 bool IsEndRecord(std::span<const std::uint8_t> record, std::uint64_t offset, std::uint32_t fileSize) noexcept {
-  return U32(record, 0) == kEndRecordSignature && offset + kEndRecordBytes + U16(record, 20) <= fileSize;
+  return LoadLe32(record, 0) == kEndRecordSignature && offset + kEndRecordBytes + LoadLe16(record, 20) <= fileSize;
 }
 
 // Finds the end record and copies it to `record`, and its offset to `offset`.
@@ -170,12 +165,12 @@ ZipStatus ZipArchive::Open(core::BlockFile& file) noexcept {
   if (const ZipStatus status = FindEndRecord(file, record, recordOffset); status != ZipStatus::kOk) {
     return status;
   }
-  const std::uint32_t disk = U16(record, 4);
-  const std::uint32_t directoryDisk = U16(record, 6);
-  const std::uint32_t entriesHere = U16(record, 8);
-  const std::uint32_t entries = U16(record, 10);
-  const std::uint32_t directorySize = U32(record, 12);
-  const std::uint32_t directoryOffset = U32(record, 16);
+  const std::uint32_t disk = LoadLe16(record, 4);
+  const std::uint32_t directoryDisk = LoadLe16(record, 6);
+  const std::uint32_t entriesHere = LoadLe16(record, 8);
+  const std::uint32_t entries = LoadLe16(record, 10);
+  const std::uint32_t directorySize = LoadLe32(record, 12);
+  const std::uint32_t directoryOffset = LoadLe32(record, 16);
   if (entries == kZip64Count || entriesHere == kZip64Count || directorySize == kZip64Value ||
       directoryOffset == kZip64Value) {
     return ZipStatus::kUnsupported;
@@ -217,20 +212,20 @@ ZipStatus ZipArchive::ReadRecord(std::uint32_t offset, Record& record) noexcept 
     return ZipStatus::kStorageFailed;
   }
   zipRecords.Add();
-  if (U32(bytes, 0) != kDirectorySignature) {
+  if (LoadLe32(bytes, 0) != kDirectorySignature) {
     return ZipStatus::kDamaged;
   }
   ZipEntry& entry = record.entry;
-  entry.flags = static_cast<std::uint16_t>(U16(bytes, 8));
-  entry.method = static_cast<std::uint16_t>(U16(bytes, 10));
-  entry.crc32 = U32(bytes, 16);
-  entry.compressedSize = U32(bytes, 20);
-  entry.size = U32(bytes, 24);
-  entry.nameLength = static_cast<std::uint16_t>(U16(bytes, 28));
-  entry.headerOffset = U32(bytes, 42);
+  entry.flags = LoadLe16(bytes, 8);
+  entry.method = LoadLe16(bytes, 10);
+  entry.crc32 = LoadLe32(bytes, 16);
+  entry.compressedSize = LoadLe32(bytes, 20);
+  entry.size = LoadLe32(bytes, 24);
+  entry.nameLength = LoadLe16(bytes, 28);
+  entry.headerOffset = LoadLe32(bytes, 42);
   // Two more variable-length fields, which this code ignores, follow the name.
   const std::uint64_t next =
-      std::uint64_t{offset} + kDirectoryRecordBytes + entry.nameLength + U16(bytes, 30) + U16(bytes, 32);
+      std::uint64_t{offset} + kDirectoryRecordBytes + entry.nameLength + LoadLe16(bytes, 30) + LoadLe16(bytes, 32);
   if (next > directoryEnd_) {
     return ZipStatus::kDamaged;
   }
@@ -433,10 +428,10 @@ ZipStatus ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry, std::sp
   if (!file.ReadAt(entry.headerOffset, header)) {
     return ZipStatus::kStorageFailed;
   }
-  if (U32(header, 0) != kLocalSignature) {
+  if (LoadLe32(header, 0) != kLocalSignature) {
     return ZipStatus::kDamaged;
   }
-  const std::size_t nameLength = U16(header, 26);
+  const std::size_t nameLength = LoadLe16(header, 26);
   if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + nameLength > fileSize) {
     return ZipStatus::kDamaged;
   }
@@ -483,11 +478,11 @@ ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noe
   if (!file.ReadAt(entry.headerOffset, header)) {
     return refuse(ZipStatus::kStorageFailed);
   }
-  if (U32(header, 0) != kLocalSignature) {
+  if (LoadLe32(header, 0) != kLocalSignature) {
     return refuse(ZipStatus::kDamaged);
   }
   const std::uint64_t dataOffset =
-      std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + U16(header, 26) + U16(header, 28);
+      std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + LoadLe16(header, 26) + LoadLe16(header, 28);
   if (dataOffset + entry.compressedSize > fileSize) {
     return refuse(ZipStatus::kDamaged);
   }

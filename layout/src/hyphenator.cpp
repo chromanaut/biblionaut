@@ -25,11 +25,10 @@ constexpr std::uint32_t kValueMask = 0x7FFF;
 constexpr std::uint8_t kWordEnd = 0;      // the mark at each end of a word;
 constexpr std::uint8_t kNoLetter = 0xFF;  // not a letter in this language.
 
-// Numbers in the table, low byte first. The caller has checked that the
-// bytes are there.
-std::uint32_t Read16(std::span<const std::uint8_t> bytes, std::size_t at) noexcept { return core::LoadLe16(bytes, at); }
+// A number of three bytes in the table, low byte first. The caller has checked
+// that the bytes are there.
 std::uint32_t Read24(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
-  return Read16(bytes, at) | (std::uint32_t{bytes[at + 2]} << 16U);
+  return core::LoadLe16(bytes, at) | (std::uint32_t{bytes[at + 2]} << 16U);
 }
 
 }  // namespace
@@ -69,9 +68,9 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   const std::uint8_t left = table[5];
   const std::uint8_t right = table[6];
   const std::uint8_t deepest = table[7];
-  const std::size_t listed = Read16(table, 8);
-  const std::size_t edges = Read16(table, 10);
-  const std::size_t values = Read16(table, 12);
+  const std::size_t listed = core::LoadLe16(table, 8);
+  const std::size_t edges = core::LoadLe16(table, 10);
+  const std::size_t values = core::LoadLe16(table, 12);
   const std::uint8_t widest = table[14];
   if (left == 0 || right == 0 || deepest == 0 || deepest > kMaxDeepest || widest == 0 || listed > kMaxListed ||
       languageBytes > kMaxLanguageBytes) {
@@ -119,7 +118,7 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
     if (first_[edges_[at]] == 0) {
       first_[edges_[at]] = static_cast<std::uint8_t>(n + 1);
     }
-    if ((Read16(edges_, at + 3) & kLastEdge) != 0) {
+    if ((core::LoadLe16(edges_, at + 3) & kLastEdge) != 0) {
       break;
     }
   }
@@ -262,8 +261,8 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
       if (!found) {
         break;
       }
-      const std::uint32_t next = Read16(edges_, taken + 1);
-      const std::uint32_t value = Read16(edges_, taken + 3) & kValueMask;
+      const std::uint32_t next = core::LoadLe16(edges_, taken + 1);
+      const std::uint32_t value = core::LoadLe16(edges_, taken + 3) & kValueMask;
       if (value != 0) {
         Apply(static_cast<std::uint16_t>(value), from, step + 1, levels);
       }

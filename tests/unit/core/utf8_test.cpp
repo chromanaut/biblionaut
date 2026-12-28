@@ -127,4 +127,18 @@ TEST(Utf8, CutsTextBeforeTheCharacterThatTheCutWouldSplit) {
   }
 }
 
+TEST(Utf8, CountsEveryCodePointButTheSurrogatesAsAScalarValue) {
+  std::uint32_t values = 0;
+  for (std::uint32_t codePoint = 0; codePoint <= bn::core::kLargestCodePoint + 2; ++codePoint) {
+    values += bn::core::IsScalarValue(codePoint) ? 1 : 0;
+  }
+  // The 0x110000 code points, less the 2,048 surrogates.
+  EXPECT_EQ(values, 1112064U);
+  EXPECT_TRUE(bn::core::IsScalarValue(0xD7FF));
+  EXPECT_FALSE(bn::core::IsScalarValue(0xD800));
+  EXPECT_FALSE(bn::core::IsScalarValue(0xDFFF));
+  EXPECT_TRUE(bn::core::IsScalarValue(0xE000));
+  EXPECT_FALSE(bn::core::IsScalarValue(0xFFFFFFFF));
+}
+
 }  // namespace

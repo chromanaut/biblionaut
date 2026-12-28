@@ -13,6 +13,13 @@ namespace bn::core {
 // The largest code point there is.
 inline constexpr std::uint32_t kLargestCodePoint = 0x10FFFF;
 
+// Whether `codePoint` is a Unicode scalar value, which is a code point that
+// text can hold: at most kLargestCodePoint, and not one of the surrogates,
+// which UTF-16 reserves to write the larger code points in two parts.
+constexpr bool IsScalarValue(std::uint32_t codePoint) noexcept {
+  return codePoint <= kLargestCodePoint && (codePoint < 0xD800 || codePoint > 0xDFFF);
+}
+
 // The replacement character, U+FFFD, which stands for one that cannot be read
 // or written.
 inline constexpr std::uint32_t kReplacementCharacter = 0xFFFD;
@@ -62,7 +69,7 @@ constexpr Character CharacterAt(std::string_view text, std::size_t at) noexcept 
     }
     value = (value << 6U) | (next & 0x3FU);
   }
-  if (value < least || value > kLargestCodePoint || (value >= 0xD800 && value <= 0xDFFF)) {
+  if (value < least || !IsScalarValue(value)) {
     return {};
   }
   return {.codePoint = value, .bytes = length, .good = true};

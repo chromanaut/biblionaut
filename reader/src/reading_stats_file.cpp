@@ -16,15 +16,6 @@ constexpr std::size_t kAtCharacters = 36;
 constexpr std::size_t kAtPaceTime = 44;
 constexpr std::size_t kAtPaceCharacters = 52;
 
-std::uint64_t Get64(core::ConstSlot slot, std::size_t at) noexcept {
-  return core::LoadLe32(slot, at) | (std::uint64_t{core::LoadLe32(slot, at + 4)} << 32U);
-}
-
-void Put64(core::Slot slot, std::size_t at, std::uint64_t value) noexcept {
-  core::StoreLe32(slot, at, static_cast<std::uint32_t>(value));
-  core::StoreLe32(slot, at + 4, static_cast<std::uint32_t>(value >> 32U));
-}
-
 std::string StatsPath(std::string_view name) {
   std::string path(kStatsFolder);
   path += '/';
@@ -51,11 +42,11 @@ bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexce
 
   // A failed read at open can leave a few visits in memory by the time
   // the card works again. Add the old totals exactly once, only to the book.
-  const Totals saved{.timeUs = Get64(slot_, kAtTime),
-                     .pages = Get64(slot_, kAtPages),
-                     .characters = Get64(slot_, kAtCharacters),
-                     .paceTimeUs = Get64(slot_, kAtPaceTime),
-                     .paceCharacters = Get64(slot_, kAtPaceCharacters)};
+  const Totals saved{.timeUs = core::LoadLe64(slot_, kAtTime),
+                     .pages = core::LoadLe64(slot_, kAtPages),
+                     .characters = core::LoadLe64(slot_, kAtCharacters),
+                     .paceTimeUs = core::LoadLe64(slot_, kAtPaceTime),
+                     .paceCharacters = core::LoadLe64(slot_, kAtPaceCharacters)};
   if (saved.pages == 0 || saved.timeUs / saved.pages < kMinimumUs || saved.timeUs / saved.pages > kMaximumUs ||
       saved.paceTimeUs > saved.timeUs || saved.paceCharacters > saved.characters ||
       (saved.paceTimeUs == 0) != (saved.paceCharacters == 0)) {
@@ -98,11 +89,11 @@ bool ReadingStats::File::Save(ReadingStats& stats, std::string_view name, bool f
   slot_.fill(0);
   core::StoreLe32(slot_, kAtBytes, book.bytes);
   core::StoreLe32(slot_, kAtDirectory, book.directory);
-  Put64(slot_, kAtTime, totals.timeUs);
-  Put64(slot_, kAtPages, totals.pages);
-  Put64(slot_, kAtCharacters, totals.characters);
-  Put64(slot_, kAtPaceTime, totals.paceTimeUs);
-  Put64(slot_, kAtPaceCharacters, totals.paceCharacters);
+  core::StoreLe64(slot_, kAtTime, totals.timeUs);
+  core::StoreLe64(slot_, kAtPages, totals.pages);
+  core::StoreLe64(slot_, kAtCharacters, totals.characters);
+  core::StoreLe64(slot_, kAtPaceTime, totals.paceTimeUs);
+  core::StoreLe64(slot_, kAtPaceCharacters, totals.paceCharacters);
   if (file_.Write(StatsPath(name), slot_) != core::SlotStatus::kOk) {
     return false;
   }

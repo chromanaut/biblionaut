@@ -2,9 +2,13 @@
 
 #include <algorithm>
 
+#include "core/flags.h"
+
 namespace bn::layout {
 
 namespace {
+
+using core::Has;
 
 // What an entry's flags mean for its line:
 constexpr std::uint32_t kMayBegin = 0x01;  // a page may begin with it;
@@ -14,8 +18,6 @@ constexpr std::uint32_t kStarts = 0x02;    // it starts a page whatever is above
 // a step adds at most two 16-bit numbers, so a sum capped at this value
 // never exceeds what 32 bits hold.
 constexpr std::uint32_t kFarTooHigh = 1U << 30U;
-
-constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
 
 }  // namespace
 

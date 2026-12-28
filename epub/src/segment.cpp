@@ -6,16 +6,17 @@
 #include <span>
 #include <utility>
 
+#include "core/endian.h"
 #include "segment_format.h"
 
 namespace bn::epub {
 
 namespace {
 
-using segment_format::Get16;
-using segment_format::Get32;
-using segment_format::Put16;
-using segment_format::Put32;
+using core::LoadLe16;
+using core::LoadLe32;
+using core::StoreLe16;
+using core::StoreLe32;
 
 constexpr std::uint8_t kMostDirection = 1;
 constexpr std::size_t kMasks = 4;
@@ -27,17 +28,17 @@ static_assert(kMostOuterMarkers <= (0xFFU >> kOuterCountShift), "the marker's by
 static_assert(kBlockStyleMostBytes == 82 + (kMostOuterMarkers * kOuterMarkerBytes));
 
 void PutLength(std::span<std::uint8_t> bytes, std::size_t& at, const StyleLength& length) noexcept {
-  Put16(bytes, at, static_cast<std::uint16_t>(length.em));
-  Put16(bytes, at + 2, static_cast<std::uint16_t>(length.px));
-  Put16(bytes, at + 4, static_cast<std::uint16_t>(length.percent));
+  StoreLe16(bytes, at, static_cast<std::uint16_t>(length.em));
+  StoreLe16(bytes, at + 2, static_cast<std::uint16_t>(length.px));
+  StoreLe16(bytes, at + 4, static_cast<std::uint16_t>(length.percent));
   at += 6;
 }
 
 StyleLength GetLength(std::span<const std::uint8_t> bytes, std::size_t& at) noexcept {
   StyleLength length;
-  length.em = static_cast<std::int16_t>(Get16(bytes, at));
-  length.px = static_cast<std::int16_t>(Get16(bytes, at + 2));
-  length.percent = static_cast<std::int16_t>(Get16(bytes, at + 4));
+  length.em = static_cast<std::int16_t>(LoadLe16(bytes, at));
+  length.px = static_cast<std::int16_t>(LoadLe16(bytes, at + 2));
+  length.percent = static_cast<std::int16_t>(LoadLe16(bytes, at + 4));
   at += 6;
   return length;
 }
@@ -111,8 +112,8 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
     return 0;
   }
   const std::span<std::uint8_t> bytes = out;
-  Put16(bytes, 0, has);
-  Put16(bytes, 2, static_cast<std::uint16_t>(style.fromBook & has));
+  StoreLe16(bytes, 0, has);
+  StoreLe16(bytes, 2, static_cast<std::uint16_t>(style.fromBook & has));
   std::size_t at = kMasks;
   if ((has & kBlockAlign) != 0) {
     bytes[at++] = style.align;
@@ -121,11 +122,11 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
     bytes[at++] = style.direction;
   }
   if ((has & kBlockSize) != 0) {
-    Put16(bytes, at, style.size);
+    StoreLe16(bytes, at, style.size);
     at += 2;
   }
   if ((has & kBlockLineHeight) != 0) {
-    Put16(bytes, at, style.lineMultiple);
+    StoreLe16(bytes, at, style.lineMultiple);
     at += 2;
     PutLength(bytes, at, style.lineHeight);
   }
@@ -145,7 +146,7 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
     PutLength(bytes, at, style.spaceAfter);
   }
   if ((has & kBlockBreaking) != 0) {
-    Put16(bytes, at, style.breaking);
+    StoreLe16(bytes, at, style.breaking);
     at += 2;
   }
   if ((has & kBlockDepths) != 0) {
@@ -155,20 +156,20 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
   if ((has & kBlockMarker) != 0) {
     const std::size_t outer = std::min<std::size_t>(style.outerMarkers, kMostOuterMarkers);
     bytes[at++] = static_cast<std::uint8_t>((std::size_t{style.marker} & kMarkerMask) | (outer << kOuterCountShift));
-    Put32(bytes, at, style.markerNumber);
+    StoreLe32(bytes, at, style.markerNumber);
     at += 4;
     for (std::size_t i = 0; i < outer; ++i) {
       const OuterMarker& marker = style.outer[i];
       bytes[at++] = marker.marker;
-      Put32(bytes, at, marker.number);
+      StoreLe32(bytes, at, marker.number);
       at += 4;
       PutLength(bytes, at, marker.offset);
     }
   }
   if ((has & kBlockTable) != 0) {
-    Put16(bytes, at, style.table);
-    Put16(bytes, at + 2, style.row);
-    Put16(bytes, at + 4, style.column);
+    StoreLe16(bytes, at, style.table);
+    StoreLe16(bytes, at + 2, style.row);
+    StoreLe16(bytes, at + 4, style.column);
     bytes[at + 6] = style.rowSpan;
     bytes[at + 7] = style.columnSpan;
     bytes[at + 8] = style.tableBits;
@@ -182,8 +183,8 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
     PutLength(bytes, at, style.height);
   }
   if ((has & kBlockTableStart) != 0) {
-    Put16(bytes, at, style.rowStart);
-    Put16(bytes, at + 2, style.tableStart);
+    StoreLe16(bytes, at, style.rowStart);
+    StoreLe16(bytes, at + 2, style.tableStart);
     bytes[at + 4] = style.tableColumns;
     at += 5;
   }
@@ -198,8 +199,8 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   if (in.size() < kMasks) {
     return false;
   }
-  const std::uint16_t has = Get16(in, 0);
-  const std::uint16_t fromBook = Get16(in, 2);
+  const std::uint16_t has = LoadLe16(in, 0);
+  const std::uint16_t fromBook = LoadLe16(in, 2);
   // Reject a record with no field, which the writer never writes; a field
   // marked as the book's that the record does not hold; and a length that
   // does not match the fields. Every bit of the mask names a field.
@@ -236,11 +237,11 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
     }
   }
   if ((has & kBlockSize) != 0) {
-    style.size = Get16(in, at);
+    style.size = LoadLe16(in, at);
     at += 2;
   }
   if ((has & kBlockLineHeight) != 0) {
-    style.lineMultiple = Get16(in, at);
+    style.lineMultiple = LoadLe16(in, at);
     at += 2;
     style.lineHeight = GetLength(in, at);
   }
@@ -260,7 +261,7 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
     style.spaceAfter = GetLength(in, at);
   }
   if ((has & kBlockBreaking) != 0) {
-    style.breaking = Get16(in, at);
+    style.breaking = LoadLe16(in, at);
     at += 2;
   }
   if ((has & kBlockDepths) != 0) {
@@ -271,20 +272,20 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
     style.marker = static_cast<std::uint8_t>(in[at] & kMarkerMask);
     style.outerMarkers = static_cast<std::uint8_t>(in[at] >> kOuterCountShift);
     ++at;
-    style.markerNumber = Get32(in, at);
+    style.markerNumber = LoadLe32(in, at);
     at += 4;
     for (std::size_t i = 0; i < style.outerMarkers; ++i) {
       OuterMarker& marker = style.outer[i];
       marker.marker = in[at++];
-      marker.number = Get32(in, at);
+      marker.number = LoadLe32(in, at);
       at += 4;
       marker.offset = GetLength(in, at);
     }
   }
   if ((has & kBlockTable) != 0) {
-    style.table = Get16(in, at);
-    style.row = Get16(in, at + 2);
-    style.column = Get16(in, at + 4);
+    style.table = LoadLe16(in, at);
+    style.row = LoadLe16(in, at + 2);
+    style.column = LoadLe16(in, at + 4);
     style.rowSpan = in[at + 6];
     style.columnSpan = in[at + 7];
     style.tableBits = in[at + 8];
@@ -298,8 +299,8 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
     style.height = GetLength(in, at);
   }
   if ((has & kBlockTableStart) != 0) {
-    style.rowStart = Get16(in, at);
-    style.tableStart = Get16(in, at + 2);
+    style.rowStart = LoadLe16(in, at);
+    style.tableStart = LoadLe16(in, at + 2);
     style.tableColumns = in[at + 4];
   }
   return true;

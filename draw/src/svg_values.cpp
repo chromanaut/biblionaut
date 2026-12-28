@@ -11,18 +11,6 @@ namespace bn::draw {
 
 namespace {
 
-// The part of `text` from `at` on.
-std::string_view From(std::string_view text, std::size_t at) noexcept {
-  text.remove_prefix(at);
-  return text;
-}
-
-// The first `count` bytes of `text`.
-std::string_view First(std::string_view text, std::size_t count) noexcept {
-  text.remove_suffix(text.size() - count);
-  return text;
-}
-
 // A number as a whole number of 4096ths, however large.
 std::int64_t InFixed(Number number) noexcept {
   constexpr int kShift = 32 - kFixedBits;
@@ -222,44 +210,25 @@ const NamedColour* FindNamedColour(std::string_view text) noexcept {
   return from < kNamedColours.size() && kNamedColours[from].name == name ? &kNamedColours[from] : nullptr;
 }
 
-bool HexDigit(char c, std::uint32_t& digit) noexcept {
-  if (c >= '0' && c <= '9') {
-    digit = static_cast<std::uint32_t>(c - '0');
-  } else if (c >= 'a' && c <= 'f') {
-    digit = static_cast<std::uint32_t>(c - 'a') + 10;
-  } else if (c >= 'A' && c <= 'F') {
-    digit = static_cast<std::uint32_t>(c - 'A') + 10;
-  } else {
-    return false;
-  }
-  return true;
-}
-
 // "#rgb", "#rgba", "#rrggbb" or "#rrggbbaa", without its "#".
 bool ParseHex(std::string_view digits, std::uint8_t& gray, std::uint8_t& alpha) noexcept {
   const bool brief = digits.size() == 3 || digits.size() == 4;
   if (!brief && digits.size() != 6 && digits.size() != 8) {
     return false;
   }
-  std::array<std::uint32_t, 4> parts = {0, 0, 0, 255};
+  std::array<std::uint8_t, 4> parts = {0, 0, 0, 255};
   const std::size_t count = brief ? digits.size() : digits.size() / 2;
   for (std::size_t part = 0; part < count; ++part) {
-    std::uint32_t high = 0;
-    std::uint32_t low = 0;
-    if (brief) {
-      // One digit stands for two identical digits: "f" is "ff".
-      if (!HexDigit(digits[part], high)) {
-        return false;
-      }
-      low = high;
-    } else if (!HexDigit(digits[2 * part], high) || !HexDigit(digits[(2 * part) + 1], low)) {
+    // In the brief form, one digit stands for two identical digits: "f" is "ff".
+    const int high = core::AsciiHexValue(digits[brief ? part : 2 * part]);
+    const int low = brief ? high : core::AsciiHexValue(digits[(2 * part) + 1]);
+    if (high < 0 || low < 0) {
       return false;
     }
-    parts[part] = (high * 16) + low;
+    parts[part] = static_cast<std::uint8_t>((high * 16) + low);
   }
-  gray = GrayOf(static_cast<std::uint8_t>(parts[0]), static_cast<std::uint8_t>(parts[1]),
-                static_cast<std::uint8_t>(parts[2]));
-  alpha = static_cast<std::uint8_t>(parts[3]);
+  gray = GrayOf(parts[0], parts[1], parts[2]);
+  alpha = parts[3];
   return true;
 }
 
@@ -326,7 +295,7 @@ bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noe
   while (split > 0 && (core::IsAsciiLetter(text[split - 1]) || text[split - 1] == '%')) {
     --split;
   }
-  const std::string_view unit = From(text, split);
+  const std::string_view unit = core::After(text, split);
   SvgUnit kind = SvgUnit::kNone;
   if (unit.empty()) {
     kind = SvgUnit::kNone;
@@ -351,7 +320,7 @@ bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noe
   } else {
     return false;
   }
-  const std::string_view digits = First(text, split);
+  const std::string_view digits = core::First(text, split);
   std::size_t at = 0;
   Number value = 0;
   if (!ScanNumber(digits, at, value, clamped) || at != digits.size()) {
@@ -432,13 +401,13 @@ bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alp
     return false;
   }
   if (text[0] == '#') {
-    return ParseHex(From(text, 1), gray, alpha);
+    return ParseHex(core::After(text, 1), gray, alpha);
   }
-  if (text.size() > 4 && core::SameButForCase(First(text, 4), "rgb(")) {
-    return ParseParts(From(text, 4), gray, alpha);
+  if (text.size() > 4 && core::SameButForCase(core::First(text, 4), "rgb(")) {
+    return ParseParts(core::After(text, 4), gray, alpha);
   }
-  if (text.size() > 5 && core::SameButForCase(First(text, 5), "rgba(")) {
-    return ParseParts(From(text, 5), gray, alpha);
+  if (text.size() > 5 && core::SameButForCase(core::First(text, 5), "rgba(")) {
+    return ParseParts(core::After(text, 5), gray, alpha);
   }
   if (core::SameButForCase(text, "transparent")) {
     gray = 0;
@@ -456,7 +425,7 @@ bool ParseSvgColour(std::string_view text, std::uint8_t& gray, std::uint8_t& alp
 bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
   text = core::TrimAsciiSpace(text);
   SvgPaint read;
-  if (text.size() > 4 && core::SameButForCase(First(text, 4), "url(")) {
+  if (text.size() > 4 && core::SameButForCase(core::First(text, 4), "url(")) {
     // A reference, and after its closing parenthesis, the fallback to use if
     // the reference refers to nothing.
     std::size_t at = 4;
@@ -468,7 +437,7 @@ bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
     }
     read.server = true;
     read.kind = SvgPaint::Kind::kNone;
-    text = core::TrimAsciiSpace(From(text, at + 1));
+    text = core::TrimAsciiSpace(core::After(text, at + 1));
     if (text.empty()) {
       paint = read;
       return true;

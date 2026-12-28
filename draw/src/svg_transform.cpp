@@ -14,7 +14,7 @@ namespace {
 // Returns false if the text at `at` is not such an item.
 bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped) noexcept {
   const std::size_t nameStart = at;
-  while (at < text.size() && ((text[at] >= 'a' && text[at] <= 'z') || (text[at] >= 'A' && text[at] <= 'Z'))) {
+  while (at < text.size() && core::IsAsciiLetter(text[at])) {
     ++at;
   }
   const std::string_view name(text.data() + nameStart, at - nameStart);

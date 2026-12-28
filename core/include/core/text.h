@@ -6,10 +6,12 @@
 #include <span>
 #include <string_view>
 
-// Text a byte at a time: ASCII's classes of characters and its case, white
-// space, and text seen as bytes and bytes seen as text. Each function leaves
-// every byte beyond ASCII as it is, so it leaves the characters of UTF-8 text
-// beyond ASCII whole.
+// Text a byte at a time: ASCII's classes of characters and its case,
+// hexadecimal digits, white space, the parts of a text, and text seen as bytes
+// and bytes seen as text. Each function that changes or sorts characters
+// leaves every byte beyond ASCII as it is, so it leaves the characters of UTF-8
+// text beyond ASCII whole. Those that take a part of a text count bytes, so
+// they can split such a character.
 
 namespace bn::core {
 
@@ -21,6 +23,17 @@ constexpr bool IsAsciiLetter(char ch) noexcept { return IsAsciiCapital(ch) || Is
 
 // `ch`, small where it is an ASCII capital letter.
 constexpr char AsciiLower(char ch) noexcept { return IsAsciiCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
+
+// The value of `ch` as a hexadecimal digit of either case, or -1 where it is
+// not one.
+constexpr int AsciiHexValue(char ch) noexcept {
+  if (IsAsciiDigit(ch)) {
+    return ch - '0';
+  }
+  const char small = AsciiLower(ch);
+  return small >= 'a' && small <= 'f' ? small - 'a' + 10 : -1;
+}
+constexpr bool IsAsciiHexDigit(char ch) noexcept { return AsciiHexValue(ch) >= 0; }
 
 // Whether `a` and `b` are the same text but for the case of ASCII letters.
 constexpr bool SameButForCase(std::string_view a, std::string_view b) noexcept {
@@ -57,6 +70,17 @@ constexpr std::string_view TrimAsciiSpace(std::string_view text) noexcept {
 // lie inside it: unlike substr(), it cannot throw.
 constexpr std::string_view Part(std::string_view text, std::size_t from, std::size_t end) noexcept {
   return {text.data() + from, end - from};
+}
+
+// The first `count` bytes of `text`, or all of it where it is no longer than
+// that, and what follows them, or an empty view.
+constexpr std::string_view First(std::string_view text, std::size_t count) noexcept {
+  text.remove_suffix(text.size() - std::min(count, text.size()));
+  return text;
+}
+constexpr std::string_view After(std::string_view text, std::size_t count) noexcept {
+  text.remove_prefix(std::min(count, text.size()));
+  return text;
 }
 
 // The bytes that hold `text`, and the text that `bytes` hold.

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/endian.h"
+#include "core/flags.h"
 #include "core/metrics.h"
 #include "core/text.h"
 #include "core/trace.h"
@@ -15,6 +16,10 @@
 namespace bn::epub {
 
 namespace {
+
+using core::Has;
+using core::With;
+using core::Without;
 
 // Packages that Begin() started to read, and those that failed.
 core::Counter packagesRead{"packages_read"};
@@ -28,16 +33,6 @@ constexpr std::string_view kPackageMediaType = "application/oebps-package+xml";
 constexpr std::uint32_t kIsNav = 0x01;         // The package marks it as the EPUB 3 table of contents,
 constexpr std::uint32_t kIsCoverImage = 0x02;  // or the cover picture.
 constexpr std::uint32_t kWanted = 0x04;        // It is a document of the spine, the cover or a table of contents.
-
-// Package keeps the flags in a byte; these functions do the arithmetic on
-// them as plain unsigned numbers.
-constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
-constexpr std::uint8_t With(std::uint8_t flags, std::uint32_t flag) noexcept {
-  return static_cast<std::uint8_t>(std::uint32_t{flags} | flag);
-}
-constexpr std::uint8_t Without(std::uint8_t flags, std::uint32_t flag) noexcept {
-  return static_cast<std::uint8_t>(std::uint32_t{flags} & ~flag);
-}
 
 bool IsPicture(MediaType type) noexcept {
   return type == MediaType::kJpeg || type == MediaType::kPng || type == MediaType::kGif || type == MediaType::kSvg;

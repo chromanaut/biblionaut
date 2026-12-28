@@ -86,7 +86,15 @@ The reader itself is two libraries (`reader/CMakeLists.txt`), which share the di
 `bn_reader_base` does not link `ui`, so a file of it that includes one of `ui`'s headers, or a screen's, does not compile.
 The host build also links it without `bn_reader` (`reader_base_alone` in `tests/CMakeLists.txt`), and that link fails if one of its files calls a function of a screen.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
-`core` also holds the small helpers that the other parts share, so that each is written once: UTF-8 read a character at a time, cut between two characters, and written (`core/utf8.h`); ASCII's classes of characters, its case and its white space, and text seen as bytes (`core/text.h`); a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`); little-endian integers in buffers (`core/endian.h`); and a line of log text built piece by piece (`core/log_line.h`).
+
+`core` also holds the small helpers that the other parts share, so that each is written once:
+
+- UTF-8 that is read a character at a time, cut between two characters, and written, and which code points text can hold (`core/utf8.h`);
+- ASCII's classes of characters, its case, its hexadecimal digits and its white space, the parts of a text, and text seen as bytes (`core/text.h`);
+- a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`);
+- numbers written as decimal or hexadecimal digits (`core/number_text.h`), and a line of log text built piece by piece (`core/log_line.h`);
+- little-endian and big-endian integers in buffers (`core/endian.h`);
+- flags kept in a small unsigned number (`core/flags.h`).
 
 ## The rules of the portable parts
 

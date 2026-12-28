@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -16,11 +17,23 @@ TEST(Text, SortsEachByteIntoAsciisClassesAsTheCLocaleDoes) {
     EXPECT_EQ(bn::core::IsAsciiCapital(ch), std::isupper(value) != 0) << value;
     EXPECT_EQ(bn::core::IsAsciiSmall(ch), std::islower(value) != 0) << value;
     EXPECT_EQ(bn::core::IsAsciiLetter(ch), std::isalpha(value) != 0) << value;
+    EXPECT_EQ(bn::core::IsAsciiHexDigit(ch), std::isxdigit(value) != 0) << value;
     EXPECT_EQ(bn::core::AsciiLower(ch), static_cast<char>(std::tolower(value))) << value;
     // The C locale's white space also has the vertical tab, which neither
     // HTML nor XML counts; and XML does not count the form feed.
     EXPECT_EQ(bn::core::IsAsciiSpace(ch), std::isspace(value) != 0 && ch != '\v') << value;
     EXPECT_EQ(bn::core::IsXmlSpace(ch), std::isspace(value) != 0 && ch != '\v' && ch != '\f') << value;
+  }
+}
+
+TEST(Text, GivesTheValueOfAHexadecimalDigitOfEitherCaseAndOfNothingElse) {
+  constexpr std::string_view kSmall = "0123456789abcdef";
+  constexpr std::string_view kCapital = "0123456789ABCDEF";
+  for (int value = 0; value < 256; ++value) {
+    const auto ch = static_cast<char>(value);
+    const std::size_t small = kSmall.find(ch);
+    const std::size_t at = small != std::string_view::npos ? small : kCapital.find(ch);
+    EXPECT_EQ(bn::core::AsciiHexValue(ch), at != std::string_view::npos ? static_cast<int>(at) : -1) << value;
   }
 }
 
@@ -43,6 +56,17 @@ TEST(Text, TrimsAsciiWhiteSpaceFromBothEnds) {
   EXPECT_EQ(bn::core::TrimAsciiSpace(""), "");
   EXPECT_EQ(bn::core::TrimAsciiSpace(" \n "), "");
   EXPECT_EQ(bn::core::TrimAsciiSpace("\v a"), "\v a");
+}
+
+TEST(Text, SplitsTextAtACountOfBytesAndHoldsTheCountToItsLength) {
+  constexpr std::string_view kText = "abcdef";
+  for (std::size_t count = 0; count <= kText.size() + 2; ++count) {
+    const std::size_t held = count < kText.size() ? count : kText.size();
+    EXPECT_EQ(bn::core::First(kText, count), kText.substr(0, held)) << count;
+    EXPECT_EQ(bn::core::After(kText, count), kText.substr(held)) << count;
+  }
+  EXPECT_EQ(bn::core::First("", 3), "");
+  EXPECT_EQ(bn::core::After("", 3), "");
 }
 
 TEST(Text, TakesAPartOfTextAndViewsTextAsBytes) {

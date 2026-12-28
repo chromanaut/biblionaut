@@ -3,11 +3,15 @@
 #include <algorithm>
 #include <limits>
 
+#include "core/flags.h"
 #include "core/metrics.h"
 
 namespace bn::layout {
 
 namespace {
+
+using core::Has;
+using core::With;
 
 // Lines emitted, those of them that were too wide, and those emitted before
 // their paragraph ended.
@@ -37,12 +41,7 @@ constexpr std::uint32_t kCostCeiling = std::numeric_limits<std::uint32_t>::max()
 constexpr std::uint32_t kFarEnough = 1U << 31U;
 constexpr std::uint32_t kWidthCeiling = std::numeric_limits<std::uint32_t>::max();
 
-// The flags are stored in a byte. These functions do the arithmetic on them
-// as plain unsigned numbers.
-constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
-constexpr std::uint8_t With(std::uint8_t flags, std::uint32_t flag) noexcept {
-  return static_cast<std::uint8_t>(std::uint32_t{flags} | flag);
-}
+// The bits of `flags` that `mask` has too.
 constexpr std::uint8_t Only(std::uint8_t flags, std::uint32_t mask) noexcept {
   return static_cast<std::uint8_t>(std::uint32_t{flags} & mask);
 }

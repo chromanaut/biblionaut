@@ -4,6 +4,9 @@
 #include <cstddef>
 #include <string_view>
 
+#include "core/text.h"
+#include "core/utf8.h"
+
 namespace bn::core {
 
 // A short piece of UTF-8 text, such as a title or a name, kept in a
@@ -32,16 +35,8 @@ class FixedText {
     if (truncated_) {
       return;
     }
-    std::size_t fits = text.size();
-    if (fits > N - length_) {
-      fits = N - length_;
-      // Back up to the start of the character that would have been cut:
-      // every byte of a character after its first begins with the bits 10.
-      while (fits > 0 && (static_cast<unsigned char>(text[fits]) & 0xC0U) == 0x80U) {
-        --fits;
-      }
-      truncated_ = true;
-    }
+    const std::size_t fits = WholeCharacterBytes(text, N - length_);
+    truncated_ = fits < text.size();
     for (std::size_t i = 0; i < fits; ++i) {
       bytes_[length_ + i] = text[i];
     }
@@ -54,8 +49,8 @@ class FixedText {
   // no more text is coming.
   void AppendCollapsed(std::string_view text) noexcept {
     for (std::size_t i = 0; i < text.size() && !truncated_;) {
-      if (IsSpace(text[i])) {
-        while (i < text.size() && IsSpace(text[i])) {
+      if (IsXmlSpace(text[i])) {
+        while (i < text.size() && IsXmlSpace(text[i])) {
           ++i;
         }
         if (length_ != 0 && bytes_[length_ - 1] != ' ') {
@@ -64,7 +59,7 @@ class FixedText {
         continue;
       }
       std::size_t end = i;
-      while (end < text.size() && !IsSpace(text[end])) {
+      while (end < text.size() && !IsXmlSpace(text[end])) {
         ++end;
       }
       Append(std::string_view(text.data() + i, end - i));
@@ -79,8 +74,6 @@ class FixedText {
   }
 
  private:
-  static constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }
-
   std::array<char, N> bytes_{};
   std::size_t length_ = 0;
   bool truncated_ = false;

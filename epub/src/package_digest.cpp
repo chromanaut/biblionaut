@@ -1,13 +1,11 @@
 #include "epub/package_digest.h"
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <span>
 #include <string_view>
 
 #include "core/checksum.h"
+#include "core/number_text.h"
 #include "core/text.h"
 
 namespace bn::epub {
@@ -24,23 +22,8 @@ class Lines {
     checksum_ = core::Crc32(core::BytesOf(text), checksum_);
     return *this;
   }
-  Lines& Number(std::uint32_t value) noexcept {
-    std::array<char, 10> digits{};
-    std::size_t first = digits.size();
-    do {
-      digits[--first] = static_cast<char>('0' + (value % 10));
-      value /= 10;
-    } while (value != 0);
-    return Text(std::string_view(digits.data() + first, digits.size() - first));
-  }
-  Lines& Hex8(std::uint32_t value) noexcept {
-    constexpr std::string_view kDigits = "0123456789abcdef";
-    std::array<char, 8> digits{};
-    for (std::size_t i = 0; i < digits.size(); ++i) {
-      digits[i] = kDigits[(value >> (28U - (4U * static_cast<unsigned>(i)))) & 0xFU];
-    }
-    return Text(std::string_view(digits.data(), digits.size()));
-  }
+  Lines& Number(std::uint32_t value) noexcept { return Text(core::DecimalText(value).View()); }
+  Lines& Hex8(std::uint32_t value) noexcept { return Text(core::HexText<8>(value).View()); }
   // The text that the book gave for one of its names, or "-".
   Lines& Said(std::string_view text) noexcept { return Text(text.empty() ? std::string_view("-") : text); }
   Lines& Entry(const ZipEntry& entry) noexcept {

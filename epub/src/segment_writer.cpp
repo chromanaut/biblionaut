@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/checksum.h"
+#include "core/endian.h"
 #include "core/text.h"
 #include "core/utf8.h"
 #include "epub/segment.h"
@@ -18,7 +19,9 @@ namespace bn::epub {
 
 namespace {
 
-using segment_format::Get16;
+using core::LoadLe16;
+using core::StoreLe16;
+using core::StoreLe32;
 using segment_format::kAnchorOther;
 using segment_format::kCharactersEntry;
 using segment_format::kColumnBytes;
@@ -29,8 +32,6 @@ using segment_format::kPage;
 using segment_format::kPageEntry;
 using segment_format::kPictureEntry;
 using segment_format::kTableEntry;
-using segment_format::Put16;
-using segment_format::Put32;
 
 // The parts of the writer's memory, after its three pages.
 constexpr std::size_t kTextItem = 1024;  // A text item being assembled, with its head.
@@ -62,7 +63,7 @@ std::array<std::uint8_t, kHead> HeadOf(std::uint8_t kind, std::uint8_t byte, std
   std::array<std::uint8_t, kHead> head{};
   head[0] = kind;
   head[1] = byte;
-  Put16(head, 2, static_cast<std::uint16_t>(bytes));
+  StoreLe16(head, 2, static_cast<std::uint16_t>(bytes));
   return head;
 }
 
@@ -311,12 +312,12 @@ SegmentStatus SegmentWriter::Style(const RunStyle& style) noexcept {
     return Fail(SegmentStatus::kMisused);
   }
   std::array<std::uint8_t, segment_format::kStyleBytes> bytes{};
-  Put16(bytes, 0, style.bits);
-  Put16(bytes, 2, style.fromBook);
+  StoreLe16(bytes, 0, style.bits);
+  StoreLe16(bytes, 2, style.fromBook);
   bytes[4] = static_cast<std::uint8_t>(style.familyClass | (style.familyFromBook ? kFamilyFromBook : 0U));
   bytes[5] = style.language;
-  Put16(bytes, 6, style.size);
-  Put16(bytes, 8, static_cast<std::uint16_t>(style.letterSpacing));
+  StoreLe16(bytes, 6, style.size);
+  StoreLe16(bytes, 8, static_cast<std::uint16_t>(style.letterSpacing));
   runClass_ = style.familyClass;
   if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kStyle), 0, bytes)) {
     return status_;
@@ -334,7 +335,7 @@ SegmentStatus SegmentWriter::LinkStart(LinkKind kind, std::uint16_t chapter, std
   }
   linkOpen_ = true;
   std::array<std::uint8_t, segment_format::kLinkBytes> start{};
-  Put16(start, 0, chapter);
+  StoreLe16(start, 0, chapter);
   start[2] = static_cast<std::uint8_t>(fragment.size());
   if (!EmitText() ||
       !AppendToBlock(
@@ -369,13 +370,13 @@ void SegmentWriter::NotePicture(std::uint16_t number) noexcept {
   std::size_t high = pictureCount_;
   while (low < high) {
     const std::size_t middle = (low + high) / 2;
-    if (Get16(pictures_, middle * 2) < number) {
+    if (LoadLe16(pictures_, middle * 2) < number) {
       low = middle + 1;
     } else {
       high = middle;
     }
   }
-  if (low < pictureCount_ && Get16(pictures_, low * 2) == number) {
+  if (low < pictureCount_ && LoadLe16(pictures_, low * 2) == number) {
     return;
   }
   if (pictureCount_ == kSegmentPictures) {
@@ -383,7 +384,7 @@ void SegmentWriter::NotePicture(std::uint16_t number) noexcept {
     return;
   }
   std::memmove(pictures_.data() + ((low + 1) * 2), pictures_.data() + (low * 2), (pictureCount_ - low) * 2);
-  Put16(pictures_, low * 2, number);
+  StoreLe16(pictures_, low * 2, number);
   ++pictureCount_;
 }
 
@@ -397,14 +398,14 @@ SegmentStatus SegmentWriter::Picture(std::uint16_t number, std::uint16_t bits, c
     return Fail(SegmentStatus::kMisused);
   }
   std::array<std::uint8_t, segment_format::kPictureBytes> start{};
-  Put16(start, 0, number);
-  Put16(start, 2, bits);
-  Put16(start, 4, static_cast<std::uint16_t>(width.em));
-  Put16(start, 6, static_cast<std::uint16_t>(width.px));
-  Put16(start, 8, static_cast<std::uint16_t>(width.percent));
-  Put16(start, 10, static_cast<std::uint16_t>(height.em));
-  Put16(start, 12, static_cast<std::uint16_t>(height.px));
-  Put16(start, 14, static_cast<std::uint16_t>(height.percent));
+  StoreLe16(start, 0, number);
+  StoreLe16(start, 2, bits);
+  StoreLe16(start, 4, static_cast<std::uint16_t>(width.em));
+  StoreLe16(start, 6, static_cast<std::uint16_t>(width.px));
+  StoreLe16(start, 8, static_cast<std::uint16_t>(width.percent));
+  StoreLe16(start, 10, static_cast<std::uint16_t>(height.em));
+  StoreLe16(start, 12, static_cast<std::uint16_t>(height.px));
+  StoreLe16(start, 14, static_cast<std::uint16_t>(height.percent));
   NotePicture(number);
   ++blockCharacters_;
   if (blockMeasured_) {
@@ -424,9 +425,9 @@ std::span<const std::uint8_t> SegmentWriter::BeginIndexPage() noexcept {
     return {};
   }
   const std::span<std::uint8_t> entry = indexEntries_.subspan(indexPages_ * kPageEntry, kPageEntry);
-  Put32(entry, 0, Bytes());
-  Put32(entry, 4, indexFirst_);
-  Put32(entry, 8, core::Crc32(page));
+  StoreLe32(entry, 0, Bytes());
+  StoreLe32(entry, 4, indexFirst_);
+  StoreLe32(entry, 8, core::Crc32(page));
   ++indexPages_;
   indexRecords_ = 0;
   return page;
@@ -438,10 +439,10 @@ std::span<const std::uint8_t> SegmentWriter::BeginAnchorPage() noexcept {
     return {};
   }
   const std::span<std::uint8_t> entry = anchorEntries_.subspan(anchorPages_ * kPageEntry, kPageEntry);
-  Put32(entry, 0, Bytes());
-  Put16(entry, 4, static_cast<std::uint16_t>(anchorFill_));
-  Put16(entry, 6, static_cast<std::uint16_t>(anchorIds_));
-  Put32(entry, 8, core::Crc32(page));
+  StoreLe32(entry, 0, Bytes());
+  StoreLe16(entry, 4, static_cast<std::uint16_t>(anchorFill_));
+  StoreLe16(entry, 6, static_cast<std::uint16_t>(anchorIds_));
+  StoreLe32(entry, 8, core::Crc32(page));
   ++anchorPages_;
   anchorFill_ = 0;
   anchorIds_ = 0;
@@ -458,14 +459,14 @@ SegmentStatus SegmentWriter::EndBlock(bool carriedOn) noexcept {
   // A block always has at least one character.
   const std::uint32_t characters = blockCharacters_ == 0 ? 1U : blockCharacters_;
   std::array<std::uint8_t, 4> number{};
-  Put32(number, 0, characters);
+  StoreLe32(number, 0, characters);
   if (!EmitText() ||
       !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kEnd), carriedOn ? kEndCarriedOn : std::uint8_t{0},
                             segment_format::kEndBytes)) ||
       !AppendToBlock(number)) {
     return status_;
   }
-  Put32(number, 0, blockChecksum_);
+  StoreLe32(number, 0, blockChecksum_);
   if (!Append(number)) {
     return status_;
   }
@@ -476,9 +477,9 @@ SegmentStatus SegmentWriter::EndBlock(bool carriedOn) noexcept {
       indexFirst_ = characters_;
     }
     const std::span<std::uint8_t> record = index_.subspan(indexRecords_ * kIndexRecord, kIndexRecord);
-    Put32(record, segment_format::kIndexAtOffset, blockStart_);
-    Put32(record, segment_format::kIndexAtCharacters, characters_);
-    Put32(record, segment_format::kIndexAtSource, blockSource_);
+    StoreLe32(record, segment_format::kIndexAtOffset, blockStart_);
+    StoreLe32(record, segment_format::kIndexAtCharacters, characters_);
+    StoreLe32(record, segment_format::kIndexAtSource, blockSource_);
     record[segment_format::kIndexAtKind] = blockKind_;
     record[segment_format::kIndexAtBreaking] = blockBreaking_;
     record[14] = 0;
@@ -545,17 +546,17 @@ bool SegmentWriter::EndTable() noexcept {
   std::array<std::uint8_t, kSegmentTableColumns * kColumnBytes> body{};
   const std::size_t bytes = columnsMeasured_ * kColumnBytes;
   for (std::size_t i = 0; i < columnsMeasured_; ++i) {
-    Put16(body, i * kColumnBytes, columns_[i].word);
-    Put16(body, (i * kColumnBytes) + 2, columns_[i].line);
+    StoreLe16(body, i * kColumnBytes, columns_[i].word);
+    StoreLe16(body, (i * kColumnBytes) + 2, columns_[i].line);
   }
   const std::span<const std::uint8_t> page = std::span<const std::uint8_t>(body).first(bytes);
   if (!Append(HeadOf(kSegmentColumnsPage, static_cast<std::uint8_t>(columnsMeasured_), bytes))) {
     return false;
   }
   const std::span<std::uint8_t> entry = tableEntries_.subspan(tables_ * kTableEntry, kTableEntry);
-  Put32(entry, 0, tableFirst_);
-  Put32(entry, 4, Bytes());
-  Put32(entry, 8, core::Crc32(page));
+  StoreLe32(entry, 0, tableFirst_);
+  StoreLe32(entry, 4, Bytes());
+  StoreLe32(entry, 8, core::Crc32(page));
   ++tables_;
   return Append(page);
 }
@@ -592,8 +593,8 @@ SegmentStatus SegmentWriter::Anchor(std::string_view name) noexcept {
   const std::span<std::uint8_t> entry = anchors_.subspan(anchorFill_, bytes);
   entry[0] = static_cast<std::uint8_t>(name.size());
   std::memcpy(entry.data() + 1, name.data(), name.size());
-  Put16(entry, 1 + name.size(), static_cast<std::uint16_t>(blocks_));
-  Put32(entry, 3 + name.size(), inBlock_ ? blockCharacters_ : 0U);
+  StoreLe16(entry, 1 + name.size(), static_cast<std::uint16_t>(blocks_));
+  StoreLe32(entry, 3 + name.size(), inBlock_ ? blockCharacters_ : 0U);
   anchorFill_ += bytes;
   ++anchorIds_;
   return SegmentStatus::kOk;
@@ -643,7 +644,7 @@ SegmentStatus SegmentWriter::BeginEndBlocks() noexcept {
 }
 
 std::uint16_t SegmentWriter::PictureNumber(std::size_t index) const noexcept {
-  return index < pictureCount_ ? Get16(pictures_, index * 2) : kSegmentNoPicture;
+  return index < pictureCount_ ? LoadLe16(pictures_, index * 2) : kSegmentNoPicture;
 }
 
 SegmentStatus SegmentWriter::SetPictureSize(std::size_t index, std::uint16_t width, std::uint16_t height) noexcept {
@@ -654,8 +655,8 @@ SegmentStatus SegmentWriter::SetPictureSize(std::size_t index, std::uint16_t wid
     return Fail(SegmentStatus::kMisused);
   }
   const std::span<std::uint8_t> entry = index_.subspan(index * kPictureEntry, kPictureEntry);
-  Put16(entry, 2, width);
-  Put16(entry, 4, height);
+  StoreLe16(entry, 2, width);
+  StoreLe16(entry, 4, height);
   entry[6] = 1;
   return SegmentStatus::kOk;
 }
@@ -672,21 +673,21 @@ SegmentStatus SegmentWriter::BeginFinish(ChapterState state, std::uint8_t reason
   directoryOffset_ = Bytes();
   directoryChecksum_ = 0;
   std::array<std::uint8_t, kDirectoryHead> head{};
-  Put16(head, segment_format::kDirectoryAtIndexPages, static_cast<std::uint16_t>(indexPages_));
-  Put16(head, segment_format::kDirectoryAtAnchorPages, static_cast<std::uint16_t>(anchorPages_));
-  Put16(head, segment_format::kDirectoryAtPictures, static_cast<std::uint16_t>(pictureCount_));
-  Put16(head, segment_format::kDirectoryAtLanguages, static_cast<std::uint16_t>(languages_));
-  Put32(head, segment_format::kDirectoryAtBlocks, blocks_);
-  Put32(head, segment_format::kDirectoryAtCharacters, characters_);
-  Put32(head, segment_format::kDirectoryAtSourceBytes, sourceBytes);
-  Put16(head, segment_format::kDirectoryAtTables, static_cast<std::uint16_t>(tables_));
+  StoreLe16(head, segment_format::kDirectoryAtIndexPages, static_cast<std::uint16_t>(indexPages_));
+  StoreLe16(head, segment_format::kDirectoryAtAnchorPages, static_cast<std::uint16_t>(anchorPages_));
+  StoreLe16(head, segment_format::kDirectoryAtPictures, static_cast<std::uint16_t>(pictureCount_));
+  StoreLe16(head, segment_format::kDirectoryAtLanguages, static_cast<std::uint16_t>(languages_));
+  StoreLe32(head, segment_format::kDirectoryAtBlocks, blocks_);
+  StoreLe32(head, segment_format::kDirectoryAtCharacters, characters_);
+  StoreLe32(head, segment_format::kDirectoryAtSourceBytes, sourceBytes);
+  StoreLe16(head, segment_format::kDirectoryAtTables, static_cast<std::uint16_t>(tables_));
   // Where the writer does not keep the characters, the directory records no
   // rows, and records them as not whole if the text had any.
   const bool whole = keepCharacters_
                          ? characterSet_.Whole()
                          : std::ranges::all_of(chapter_.characterRows, [](std::uint8_t bits) { return bits == 0; });
-  Put16(head, segment_format::kDirectoryAtCharacterRows,
-        static_cast<std::uint16_t>(characterSet_.Rows() | (whole ? 0U : kSegmentCharactersLeftOut)));
+  StoreLe16(head, segment_format::kDirectoryAtCharacterRows,
+            static_cast<std::uint16_t>(characterSet_.Rows() | (whole ? 0U : kSegmentCharactersLeftOut)));
   directoryChecksum_ = core::Crc32(head);
   if (!Append(head)) {
     return status_;
@@ -732,8 +733,8 @@ bool SegmentWriter::Step() noexcept {
         if (!Append(HeadOf(kSegmentCharactersPage, static_cast<std::uint8_t>(characterSet_.Rows()), page.size()))) {
           return false;
         }
-        Put32(charactersEntry_, 0, Bytes());
-        Put32(charactersEntry_, 4, core::Crc32(page));
+        StoreLe32(charactersEntry_, 0, Bytes());
+        StoreLe32(charactersEntry_, 4, core::Crc32(page));
         waiting_ = page;
       }
       return status_ == SegmentStatus::kOk;
@@ -744,7 +745,7 @@ bool SegmentWriter::Step() noexcept {
       for (std::size_t i = 0; i < pictureCount_; ++i) {
         const std::span<std::uint8_t> entry = index_.subspan(i * kPictureEntry, kPictureEntry);
         std::fill(entry.begin(), entry.end(), std::uint8_t{0});
-        Put16(entry, 0, Get16(pictures_, i * 2));
+        StoreLe16(entry, 0, LoadLe16(pictures_, i * 2));
       }
       stage_ = Stage::kPictures;
       return false;

@@ -293,6 +293,7 @@ if(NOT MSVC)
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
       unit/hw/t5_power_test.cpp
+      unit/hw/x3_display_test.cpp
       ${PROJECT_SOURCE_DIR}/hw/device.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/cw2015.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/display.cpp
@@ -319,6 +320,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/uc82xx.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_controller.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/first_light.cpp
@@ -326,6 +328,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_controller.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_power.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/x3/display.cpp
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)

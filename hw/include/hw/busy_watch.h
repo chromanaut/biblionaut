@@ -28,8 +28,8 @@
 // It serves one task and one interrupt handler, which on a chip with two
 // cores can run at the same moment, one on each core. The panels of the X4,
 // the Metalio E-Ink 4, the X3 and the Eegoread A4 use it (parts/ssd1677.cpp,
-// x3/display.cpp, eegoreada4/display.cpp). Its tests race the two on two
-// threads, under a build with ThreadSanitizer (docs/checks.md).
+// parts/uc82xx.cpp). Its tests race the two on two threads, under a build with
+// ThreadSanitizer (docs/checks.md).
 
 namespace bn::hw {
 

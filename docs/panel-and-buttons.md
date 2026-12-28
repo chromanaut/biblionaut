@@ -13,8 +13,8 @@ The panel's controller keeps two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/parts/ssd1677.h` drives the controller of the X4's panel and of the Metalio E-Ink 4's, an SSD1677.
 Each of the two boards states its panel's wiring, the values that set it up and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
-`hw/x3` drives the X3's controller ("The X3's panel", below).
-`hw/eegoreada4` drives the Eegoread A4's, a relative of the X3's ([The panel](eegoreada4.md#the-panel)).
+`hw/parts/uc82xx.h` drives the controllers of the X3's panel and of the Eegoread A4's, a UC8253 and a UC8279C, which are relatives.
+Each of these two boards supplies its panel's wiring, the values that set it up, its waveforms, and the steps that its controller needs done differently (`hw/x3/display.cpp`, "The X3's panel", below; `hw/eegoreada4/display.cpp`, [The panel](eegoreada4.md#the-panel)).
 The T5's panel has no controller, so a firmware built to drive it acts as its controller ([The panel](t5.md#the-panel)).
 That controller keeps the picture shown and the next picture in PSRAM, in four levels; the processor sends every frame of a refresh, and the refresh drives each pixel from its level in the picture shown to its level in the next.
 So the T5's panel is a different kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`).
@@ -523,7 +523,8 @@ tools/idf --device x4 -DBN_GRAY_CHECK=OFF build flash     # back to the normal f
 
 ## The X3's panel
 
-The X3's panel is 792 by 528, and its controller is a UC8253, a different kind of controller from the X4's SSD1677 (`hw/x3/display.cpp`).
+The X3's panel is 792 by 528, and its controller is a UC8253, a different kind of controller from the X4's SSD1677.
+Its driver is the one that the Eegoread A4 uses (`hw/parts/uc82xx.h`), with the X3's values and waveforms in `hw/x3`.
 The firmware drives it through the same interface; the differences lie below that interface.
 
 - **It has no built-in waveform.**

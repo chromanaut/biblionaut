@@ -274,21 +274,24 @@ struct WordOf {
 // What the measure adds to the width of a line that ends where this one does,
 // inside the word `word`: for the hyphen, if one is shown, or for ending with
 // nothing shown. The setter has each stretch of the word measured by itself
-// that is in one style and has no soft hyphen or zero width space in it.
+// that is in one style and has no soft hyphen or zero width space in it. It
+// takes the bytes on the two sides of a requested line end as two words, so
+// such a mark counts only where all its bytes are in this word.
 std::uint32_t AddedAtTheEnd(const TextLine& line, const WordOf& word, const std::string& text,
                             const std::vector<std::uint16_t>& styles, const TestMeasure& measure) {
-  const std::string_view whole = text;
+  const std::string_view wordText = std::string_view(text).substr(word.begin, word.end - word.begin);
   const std::uint16_t style = styles[line.end - 1U];
   std::size_t from = line.end - 1U;
-  while (from > word.begin && styles[from - 1] == style && !whole.substr(0, from).ends_with(kSoftHyphen) &&
-         !whole.substr(0, from).ends_with(kZeroWidthSpace)) {
+  while (from > word.begin && styles[from - 1] == style &&
+         !wordText.substr(0, from - word.begin).ends_with(kSoftHyphen) &&
+         !wordText.substr(0, from - word.begin).ends_with(kZeroWidthSpace)) {
     --from;
   }
   const std::size_t before = line.end - from;
   if (line.hyphen) {
     return measure.HyphenAfter(before, style);
   }
-  const std::string_view after = whole.substr(line.end);
+  const std::string_view after = wordText.substr(line.end - word.begin);
   const bool stretchEnds = line.end >= word.end || styles[line.end] != style || after.starts_with(kSoftHyphen) ||
                            after.starts_with(kZeroWidthSpace);
   return stretchEnds ? 0 : measure.LineEndAfter(before, style);

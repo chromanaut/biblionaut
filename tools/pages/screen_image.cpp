@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,9 +12,11 @@
 #include <utility>
 #include <vector>
 
+#include "core/date_time.h"
 #include "core/haptics.h"
 #include "core/input.h"
 #include "core/light.h"
+#include "core/wall_clock.h"
 #include "draw/font.h"
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
@@ -243,6 +246,17 @@ class SampleSetter {
   layout::ParagraphSetter setter_{nodes_, records_};
 };
 
+class SampleClock final : public core::WallClock {
+ public:
+  std::expected<core::DateTime, core::WallClockStatus> Read() noexcept override {
+    return core::DateTime{.year = 2028, .month = 2, .day = 29, .hour = 14, .minute = 5};
+  }
+  core::DateTime Earliest() noexcept override { return {.year = 2026, .month = 1, .day = 1}; }
+  core::WallClockStatus Set(const core::DateTime& /*time*/) noexcept override {
+    return core::WallClockStatus::kNoAnswer;
+  }
+};
+
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
 // draws what it shows then.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
@@ -250,6 +264,7 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
   owner.daily = daily;
   SteadyLight light;
   SteadyHaptics haptics;
+  SampleClock clock;
   reader::DeviceSettings device(drawing.desk.Stream());
   reader::BookMenu menu(owner, device, drawing.desk.Stream());
   if (drawing.source.light) {
@@ -257,6 +272,9 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
   }
   if (drawing.source.haptics) {
     device.UseHaptics(&haptics);
+  }
+  if (drawing.source.wallClock) {
+    device.UseWallClock(&clock);
   }
   menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();
@@ -276,6 +294,13 @@ void DrawTop(const Drawing& drawing) { DrawMenu(drawing, {}); }
 // The contents: the first item of the top list.
 void DrawContents(const Drawing& drawing) {
   constexpr std::array<Action, 1> kActions = {Action::kSelect};
+  DrawMenu(drawing, kActions);
+}
+
+// Date and time is the last device setting, just before Reading statistics.
+void DrawClock(const Drawing& drawing) {
+  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious,
+                                              Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
@@ -664,11 +689,13 @@ struct Screen {
   std::string_view name;
   void (*draw)(const Drawing& drawing);
   bool needsLight = false;
+  bool needsClock = false;
 };
 
-constexpr std::array<Screen, 19> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 20> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
+                                             Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
                                              Screen{.name = "menu-statistics", .draw = DrawStatistics},
                                              Screen{.name = "menu-daily", .draw = DrawDaily},
                                              Screen{.name = "menu-about", .draw = DrawAbout},
@@ -696,6 +723,10 @@ bool DrawScreen(const std::string& name, const ScreenSource& source, const Image
     }
     if (screen.needsLight && !source.light) {
       error = "the device has no light";
+      return false;
+    }
+    if (screen.needsClock && !source.wallClock) {
+      error = "the device has no clock";
       return false;
     }
     ImageDesk desk(panel, source.fonts);

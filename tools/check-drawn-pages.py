@@ -147,6 +147,7 @@ SCREENS = (
     Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),
     Screen("menu-text", "x4", 8, 30, "justified"),
+    Screen("menu-clock", "x3", 24, 30),
     Screen("menu-statistics", "x4", 8, 30, "ragged"),
     Screen("menu-daily", "x3", 8, 30, "ragged"),
     # The library, with the row of the open book.

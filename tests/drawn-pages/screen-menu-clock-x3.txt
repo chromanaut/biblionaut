@@ -1,0 +1,32 @@
+screen menu-clock --device x3 --margin 24 --size 30
+image screen-menu-clock-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 125, checksum 409ee010
+text 24 41 257 sans bold 30 |Date and time
+area 0 64 528 67 ink 3
+area 0 65 528 68 ink 3
+area 0 65 3 123 ink 3
+area 525 65 528 123 ink 3
+text 24 103 70 sans regular 22 |Year
+text 441 103 504 sans regular 22 |2028 ›
+area 0 120 528 123 ink 3
+area 0 121 528 123 ink 1
+text 26 159 91 sans regular 22 |Month
+text 467 159 504 sans regular 22 |02 ›
+area 0 177 528 179 ink 1
+text 26 215 64 sans regular 22 |Day
+text 467 215 504 sans regular 22 |29 ›
+area 0 233 528 235 ink 1
+text 26 271 177 sans regular 22 |Hour (24-hour)
+text 468 271 504 sans regular 22 |14 ›
+area 0 289 528 291 ink 1
+text 26 327 97 sans regular 22 |Minute
+text 467 327 504 sans regular 22 |05 ›
+area 0 345 528 347 ink 1
+text 25 383 114 sans regular 22 |Set clock
+text 25 413 205 sans regular 22 |2028-02-29 14:05
+area 0 431 528 433 ink 1
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 171 780 225 sans regular 22 |Open

@@ -6,6 +6,7 @@
 #include "core/haptics.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "reader/reader_settings.h"
 
 namespace bn::reader {
@@ -16,6 +17,8 @@ namespace bn::reader {
 class DeviceSettings {
  public:
   explicit DeviceSettings(core::TraceStream& stream) noexcept : stream_(stream) {}
+  void UseWallClock(core::WallClock* clock) noexcept { wallClock_ = clock; }
+  core::WallClock* Clock() const noexcept { return wallClock_; }
   void UseLight(core::Light* light) noexcept { frontLight_ = light; }
   void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
@@ -47,6 +50,7 @@ class DeviceSettings {
   void SetLightAsKept() noexcept;
 
   core::TraceStream& stream_;
+  core::WallClock* wallClock_ = nullptr;
   core::Light* frontLight_ = nullptr;
   core::Haptics* haptics_ = nullptr;
   SleepScreen sleepScreen_ = SleepScreen::kCover;

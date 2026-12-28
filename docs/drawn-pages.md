@@ -54,6 +54,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
 | `menu-text` | X4, size 30, justified | The Text page: its options, its sliders and its sample |
+| `menu-clock` | X3, margin 24, size 30 | The local date and time, the proposed setting and the button hints |
 | `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
 | `menu-daily` | X3, size 30, ragged | A daily goal and seven days of reading |
 | `menu-books` | Each device, size 34 | The library: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
@@ -67,7 +68,7 @@ The first eleven have every part that the [menu drawer](menus.md#drawing-a-menu)
 The A4's page has rounded corners.
 The X3's margin is 24, which is wider than the space that the drawer leaves beside a row at the others' margin, 8.
 The A4 Lite's page is the A4's, so the script leaves it out.
-The last five are the book viewer's menu and the library, each on one device, for what they have on them.
+The remaining screens show the book viewer's menu and the library.
 
 The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES` and the screens in `SCREENS`.
 A new part, or a new state of one, goes on one of the first eleven screens, or on a new screen drawn on each device.

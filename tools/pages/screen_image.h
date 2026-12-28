@@ -30,7 +30,8 @@ namespace bn::tools {
 // text, if it is not null, and the screen's edges are `margin` in from the
 // panel's. With `touch`, the screen is drawn
 // as it is once a finger has touched the panel; with `light`, the menu has the
-// light; with `haptics`, the menu has the vibration motor's setting; and with
+// light; with `haptics`, the menu has the vibration motor's setting. With
+// `wallClock` it has Date and time, and with
 // `buttonRow`, the screen labels the buttons below the page.
 struct ScreenSource {
   const draw::FontImage& fonts;
@@ -42,6 +43,7 @@ struct ScreenSource {
   bool touch = false;
   bool light = false;
   bool haptics = false;
+  bool wallClock = false;
   bool buttonRow = false;
 };
 
@@ -62,7 +64,7 @@ struct TapArea {
 // of the book viewer's menu, which does not report where its parts are, nor
 // for a screen that no tap acts on. Returns false, with the reason in `error`,
 // if there is no such screen, in which case the reason lists the screens; if
-// the screen is the light's page and `source` has no light; or if there was not
+// the screen needs a light or a clock that `source` lacks; or if there was not
 // enough memory or the panel failed.
 bool DrawScreen(const std::string& name, const ScreenSource& source, const ImagePanel& panel, PanelImage& image,
                 std::vector<TapArea>& taps, std::string& error);

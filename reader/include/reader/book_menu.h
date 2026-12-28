@@ -13,6 +13,7 @@
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "reader/book_progress.h"
+#include "reader/clock_menu.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -37,7 +38,7 @@
 //                       small, medium, large, largest
 //     Alignment         left, as in the book, justified
 //     Margins           a slider for the inset on all four sides, in pixels
-//   Sleep screen, Light, Vibration
+//   Sleep screen, Light, Vibration, Date and time
 //                       the device's settings, as far as it has them
 //                       (reader/device_menu.h)
 //   Reading statistics  time and pages, progress, speed and time left
@@ -50,8 +51,8 @@
 // About comes before Books, so one press of Up from the first row still reaches
 // Books on a device with buttons and no Sleep row.
 //
-// The menu holds none of what the reader chose. It requests that from the
-// screen it belongs to (BookMenu::Owner) each time it needs a label, and it
+// The menu requests the current book choices from the screen it belongs to
+// (BookMenu::Owner) each time it needs a label, and it
 // passes each choice to that screen, which applies it. So the menu decides
 // which lists and pages there are, what each item says and which option an
 // index means, and the screen decides what a choice changes.
@@ -254,7 +255,7 @@ class BookMenu final : private ui::ControlMenuSource {
   // The contents can have thousands of rows. The menu divides a list
   // without headings, bars or second lines into pages without visiting each row.
   bool MenuSingleLine(std::uint16_t list) const override {
-    return list != kTop && list != kStatistics && list != kDaily && list != kAbout;
+    return list != kTop && list != kStatistics && list != kDaily && list != kAbout && list != ClockMenu::kSetup;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;

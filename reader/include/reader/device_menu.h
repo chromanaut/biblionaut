@@ -7,6 +7,7 @@
 
 #include "core/log_line.h"
 #include "core/trace_stream.h"
+#include "reader/clock_menu.h"
 #include "reader/device_settings.h"
 #include "ui/control_session.h"
 #include "ui/menu.h"
@@ -22,6 +23,7 @@ namespace bn::reader {
 //                     two colors
 //   Turn light on     on such a device: switches the light, on or off
 //   Vibration         on a device with a vibration motor: on, off
+//   Date and time     on a device with a clock: the local time to set
 //
 // It says what the rows, the lists under them and the light's page hold, and
 // what choosing does, so that every screen that offers these settings names them
@@ -50,14 +52,16 @@ class DeviceMenu final {
   DeviceMenu(DeviceSettings& settings, ui::ControlSession& controls, core::TraceStream& stream) noexcept
       : settings_(settings), controls_(controls), stream_(stream) {}
 
+  // Tell the settings when the menu opens and when it enters a child list.
+  void Open() noexcept { clockSet_ = false; }
+  void Entered(std::uint16_t list) noexcept;
+
   // What the lists hold (MenuSource). The screen gives kSettings a title itself.
-  // Only rows of that list have a second line, which says what is in force.
   std::string Title(std::uint16_t list) const;
   std::size_t Count(std::uint16_t list) const noexcept;
   ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
   ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
-  // Applies a choice, even the one in force, because any choice makes the
-  // settings the reader's own. Light opens its page.
+  // Applies a choice. Light opens its page. Only Set clock writes the time.
   ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
 
   // Whether the page of controls open is the light's; and the text of its rows,
@@ -79,7 +83,7 @@ class DeviceMenu final {
   bool SyncLight() noexcept;
 
  private:
-  enum class Setting : std::uint8_t { kSleepScreen, kLight, kToggleLight, kVibration };
+  enum class Setting : std::uint8_t { kSleepScreen, kLight, kToggleLight, kVibration, kClock };
   enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
   // The setting at `index` of those that the device has.
   Setting SettingAt(std::size_t index) const noexcept;
@@ -89,6 +93,8 @@ class DeviceMenu final {
   DeviceSettings& settings_;
   ui::ControlSession& controls_;
   core::TraceStream& stream_;
+  ClockMenu clock_;
+  bool clockSet_ = false;
   // The light's level, as the rows and the page say it.
   std::uint16_t lightLevel_ = 0;
 };

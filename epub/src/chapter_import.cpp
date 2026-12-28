@@ -164,6 +164,36 @@ std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexce
   return {reinterpret_cast<char*>(part.data()), part.size()};
 }
 
+// How many bytes of `text`, at most `most`, are words that each follow a single
+// space: " two three" of " two three  four". 0 where `text` does not begin so.
+std::size_t WordsBytes(std::string_view text, std::size_t most) noexcept {
+  std::size_t words = 0;
+  while (words + 1 < text.size() && text[words] == ' ' && !core::IsXmlSpace(text[words + 1])) {
+    std::size_t end = words + 1;
+    while (end < text.size() && !core::IsXmlSpace(text[end])) {
+      ++end;
+    }
+    if (end > most) {
+      break;
+    }
+    words = end;
+  }
+  return words;
+}
+
+// Where the characters begin that decide how `text` ends (Ending): at its last
+// character that is not a closing mark, or at 0 where it has no other.
+std::size_t EndingFrom(std::string_view text) noexcept {
+  std::size_t from = text.size();
+  while (from > 0) {
+    from = core::WholeCharacterBytes(text, from - 1);
+    if (!IsCloser(CharacterOf(core::Part(text, from, text.size())))) {
+      break;
+    }
+  }
+  return from;
+}
+
 // One of the digits 0 to 9.
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
 
@@ -827,9 +857,16 @@ bool ChapterImporter::CarryAtSpace() const noexcept {
   return writer_.BlockCharacters() + (stop ? kCarryNear : kCarrySoon) >= kSegmentMostBlockCharacters;
 }
 
+std::size_t ChapterImporter::RoomBeforeCarry() const noexcept {
+  const std::uint32_t used = writer_.BlockCharacters() + kCarryNear;
+  return used < kSegmentMostBlockCharacters ? kSegmentMostBlockCharacters - used : 0;
+}
+
 std::size_t ChapterImporter::CarryWithin(std::string_view text) noexcept {
   const std::uint32_t at = writer_.BlockCharacters();
-  for (std::size_t i = 0; i < text.size();) {
+  // Where the block has room for the whole text, no character in it begins
+  // another block, and only the text's end decides what the block ends with.
+  for (std::size_t i = text.size() <= RoomBeforeCarry() ? EndingFrom(text) : 0; i < text.size();) {
     const std::string_view rest = core::Part(text, i, text.size());
     const std::size_t bytes = std::min(core::CharacterBytes(rest.front()), rest.size());
     const std::uint32_t character = CharacterOf(rest);
@@ -994,6 +1031,17 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
     }
     Put(run, core::Part(text, at, end));
     at = end;
+    // Once the block has begun, nothing waits to be written before the words
+    // that follow, and the link they are in has begun too. So the importer
+    // writes them, and the spaces between them, in one piece, as far as the
+    // block has room for them.
+    if (hand_.inBlock) {
+      const std::size_t words = WordsBytes(core::Part(text, at, text.size()), RoomBeforeCarry());
+      if (words != 0) {
+        Put(run, core::Part(text, at, at + words));
+        at += words;
+      }
+    }
   }
 }
 

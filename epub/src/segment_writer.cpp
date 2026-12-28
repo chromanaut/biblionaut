@@ -237,6 +237,16 @@ SegmentStatus SegmentWriter::BeginBlock(SegmentBlockKind kind, std::uint8_t leve
 void SegmentWriter::CountCharacters(std::string_view text) noexcept {
   const bool keep = keepCharacters_;
   for (std::size_t at = 0; at < text.size();) {
+    // Most text is ASCII, whose characters are all in the first row and need
+    // no decoding.
+    if (const auto byte = static_cast<std::uint8_t>(text[at]); byte < 0x80) {
+      if (keep) {
+        characterSet_.Add(byte);
+      }
+      chapter_.characterRows[0] |= 1U;
+      ++at;
+      continue;
+    }
     const core::Character character = core::CharacterAt(text, at);
     at += character.bytes;
     if (!character.good) {

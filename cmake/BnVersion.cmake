@@ -1,8 +1,15 @@
-# Sets BN_VERSION_STRING, for example "0.1.0-dev+5e068ca", and
-# BN_COMMIT_TIME, the time of that commit in seconds since the start of 1970
-# in UTC, or 0 if it is not known. CMake reads the commit at configure time,
-# so both go stale until the next configure.
-set(BN_VERSION_BASE "0.1.0")
+# Sets the version values that CMake needs when it configures a build:
+#
+#   BN_VERSION_BASE    the release, for example "0.1.0-dev"
+#   BN_COMMIT_TIME     the commit's time in seconds since the start of 1970 in
+#                      UTC, or 0 if unknown
+#   BN_VERSION_STRING  the release and the commit, for example
+#                      "0.1.0-dev+5e068ca", for the name of a file
+#
+# The last two go stale until CMake configures the build again. The version that
+# the program reports does not: cmake/write_version.cmake reads the commit at
+# every build.
+set(BN_VERSION_BASE "0.1.0-dev")
 
 find_package(Git QUIET)
 set(_bn_commit "unknown")
@@ -29,5 +36,5 @@ if(GIT_FOUND)
     set(BN_COMMIT_TIME "${_bn_commit_time_out}")
   endif()
 endif()
-set(BN_VERSION_STRING "${BN_VERSION_BASE}-dev+${_bn_commit}")
+set(BN_VERSION_STRING "${BN_VERSION_BASE}+${_bn_commit}")
 message(STATUS "Biblionaut version: ${BN_VERSION_STRING}")

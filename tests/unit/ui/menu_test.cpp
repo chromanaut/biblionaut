@@ -272,6 +272,22 @@ TEST(Menu, ChoosesAnActionAndStaysOrClosesAsTheScreenDecides) {
   EXPECT_EQ(source.chosen, std::vector<std::string>({"Screenshot", "Screenshot"}));
 }
 
+TEST(Menu, IgnoresSelectAndTapsOnPlainText) {
+  FakeSource source;
+  source.lists[FakeSource::kTop].push_back({"Version", {.kind = MenuItem::Kind::kText}});
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  // A tap does not move the mark, so the panel does not refresh.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 4)), Result::kNothing);
+  EXPECT_EQ(menu.Mark(), 0U);
+  // The buttons can mark the row, so that they can move past it.
+  EXPECT_EQ(menu.Act(Action::kPrevious), Result::kMoved);
+  EXPECT_EQ(menu.Mark(), 4U);
+  EXPECT_EQ(menu.Act(Action::kSelect), Result::kNothing);
+  EXPECT_TRUE(menu.IsOpen());
+  EXPECT_TRUE(source.chosen.empty());
+}
+
 TEST(Menu, GoesBackUpAListAndClosesFromTheTop) {
   FakeSource source;
   Menu menu(source);

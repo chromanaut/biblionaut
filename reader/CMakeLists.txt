@@ -71,6 +71,7 @@ target_link_libraries(bn_reader_base
 
 # The screens, what draws them, and the application that runs them.
 add_library(bn_reader STATIC
+  src/about.cpp
   src/app.cpp
   src/book_menu.cpp
   src/book_viewer.cpp
@@ -92,14 +93,23 @@ add_library(bn_reader STATIC
   src/shell.cpp
   src/sleep_drawer.cpp
   src/text_viewer.cpp
+  src/version.cpp
   src/viewer_diagnostics.cpp
   src/viewer_menu.cpp
   src/viewer_sleep.cpp
   src/viewers.cpp)
-# Only app.cpp uses the version. The string changes with every commit
-# (cmake/BnVersion.cmake), so a definition for the whole part would compile
-# every file of it again after each one.
-set_source_files_properties(src/app.cpp PROPERTIES COMPILE_DEFINITIONS BN_VERSION_STRING="${BN_VERSION_STRING}")
+# Writes the version header (reader/version.h). This target runs at every build,
+# but rewrites the header only when the version changes. Only version.cpp includes
+# it, so a new commit recompiles one file.
+set(bn_version_dir "${CMAKE_CURRENT_BINARY_DIR}/version")
+add_custom_target(bn_version
+  COMMAND "${CMAKE_COMMAND}" "-DBN_ROOT=${BN_ROOT}" "-DBN_GIT=${GIT_EXECUTABLE}" "-DBN_RELEASE=${BN_VERSION_BASE}"
+          "-DBN_HEADER=${bn_version_dir}/build_version.h" -P "${BN_ROOT}/cmake/write_version.cmake"
+  BYPRODUCTS "${bn_version_dir}/build_version.h"
+  COMMENT "Reading the current commit"
+  VERBATIM)
+add_dependencies(bn_reader bn_version)
+set_source_files_properties(src/version.cpp PROPERTIES INCLUDE_DIRECTORIES "${bn_version_dir}")
 # The reader's headers include headers of every part listed as PUBLIC: many
 # of them include epub, layout and ui headers. So whatever includes a reader
 # header gets those parts' include directories with it.

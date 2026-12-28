@@ -41,8 +41,13 @@
 //                       the device's settings, as far as it has them
 //                       (reader/device_menu.h)
 //   Reading statistics  time and pages, progress, speed and time left
+//   About               the version, the commit and the credits
+//                       (reader/about.h)
 //   Books               opens the library
 //   Sleep               on a device whose power key can only wake it
+//
+// About comes before Books, so one press of Up from the first row still reaches
+// Books on a device with buttons and no Sleep row.
 //
 // The menu holds none of what the reader chose. It requests that from the
 // screen it belongs to (BookMenu::Owner) each time it needs a label, and it
@@ -83,6 +88,7 @@ class BookMenu final : private ui::MenuSource {
     kTop,
     kContents,
     kStatistics,
+    kAbout,
   };
 
   struct Statistics {
@@ -251,18 +257,20 @@ class BookMenu final : private ui::MenuSource {
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
-  // Only the top list has rows with a second line. The contents can have
-  // thousands of rows, which the menu then divides into pages without a visit
-  // to each.
-  bool MenuSingleLine(std::uint16_t list) const override { return list != kTop && list != kStatistics; }
-  ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
+  // Only the top list, Reading statistics and About have rows with a second line
+  // or a heading. The contents can have thousands of rows, so the menu divides
+  // them into pages without visiting each one.
+  bool MenuSingleLine(std::uint16_t list) const override {
+    return list != kTop && list != kStatistics && list != kAbout;
+  }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
+  ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What each row of the top list is. The device's settings are among them, and
   // `setting` says which one (DeviceMenu::kSettings).
-  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kBooks, kSleepNow };
+  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kAbout, kBooks, kSleepNow };
   struct TopRow {
     TopItem item = TopItem::kBooks;
     std::size_t setting = 0;

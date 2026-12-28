@@ -103,6 +103,9 @@ Menu::Result Menu::ActOnMark() noexcept {
     return Result::kNothing;
   }
   const MenuItem item = source_.MenuItemAt(level.list, level.mark);
+  if (item.kind == MenuItem::Kind::kText) {
+    return Result::kNothing;
+  }
   if (item.kind == MenuItem::Kind::kList) {
     if (depth_ == kMostDepth) {
       return Result::kNothing;
@@ -139,7 +142,7 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
     case MenuTap::Kind::kDetail:
       return Result::kNothing;
     case MenuTap::Kind::kItem: {
-      if (tap.index >= count) {
+      if (tap.index >= count || source_.MenuItemAt(level.list, tap.index).kind == MenuItem::Kind::kText) {
         return Result::kNothing;
       }
       const std::size_t was = level.mark;

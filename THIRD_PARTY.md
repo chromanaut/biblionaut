@@ -216,7 +216,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **License**: MIT.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are written into `hw/x4/display.cpp`, `hw/parts/ssd1677.cpp` (the gray table), `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code.
-- **Shipped in firmware**: Yes (as those values).
+- **Shipped in firmware**: Yes (as the gray table and those values).
 
 ### OpenX4 E-Paper Community SDK, for the X3
 
@@ -227,11 +227,14 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The project's owner decided to use the tables that came from the maker's firmware, as CrossPoint uses them.
   This entry and `hw/x3/waveforms.h` record where they came from.
 - **License**: MIT.
-  Copyright (c) 2025 Open X4 E-Paper Contributors. papyrix-reader, where the fast refresh's tables came from: MIT, Copyright (c) 2025 Dave Allie.
+  Copyright (c) 2025 Open X4 E-Paper Contributors.
+  The fast refresh's tables came from papyrix-reader, which Pavel Liashkov built from CrossPoint.
+  CrossPoint's copy of the SDK added them on 19 May 2026 (commit `4d93e09`), when papyrix-reader used the MIT License with CrossPoint's notice: Copyright (c) 2025 Dave Allie.
+  The project changed its license on 20 December 2026, so check the new terms before using newer code from it.
 - **How it is obtained**: Nothing is downloaded or copied.
   A script extracted the tables from the SDK's source into `hw/x3/waveforms.h`; nobody retyped them.
   The initialization sequence is written into `hw/x3/display.cpp`, which is otherwise our own code.
-- **Shipped in firmware**: Yes (as those values).
+- **Shipped in firmware**: Yes (as those tables and values).
 
 ### FreeInk SDK
 
@@ -252,7 +255,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 - **Used for**: How to distinguish an X3 from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read and what it has to hold for the chip to count, and that two probes must each find two of them.
 - **License**: MIT.
-  Copyright (c) 2025 Dave Allie.
+  Copyright (c) 2025 Dave Allie; since September 2026, Copyright (c) 2025 CrossPoint Reader organization.
 - **How it is obtained**: Nothing is downloaded or copied.
   The method is written into `hw/xteink/board.cpp`, which is our own code.
 - **Shipped in firmware**: Yes (as that method).
@@ -264,7 +267,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **Used for**: What its source shows about the X4's power: which pin reads high while USB power is present, and which pin keeps the battery connected while it is high.
   It also shows how to switch the device off: pull that pin low, hold it low, and enter deep sleep with the Power button set to wake the device.
 - **License**: MIT.
-  Copyright (c) 2025 Dave Allie.
+  Copyright (c) 2025 Dave Allie; since September 2026, Copyright (c) 2025 CrossPoint Reader organization.
 - **How it is obtained**: Nothing is downloaded or copied.
   The two pins and that sequence of steps are in `hw/x4/power.cpp`, which is otherwise our own code.
 - **Shipped in firmware**: Yes (as those values and that method).
@@ -323,7 +326,8 @@ Before a new dependency lands, add an entry for it here, and check its license a
   It runs the source driver's clock at 16 MHz.
   It writes ENABLE `0x3F` after PWRUP.
 - **License**: MIT.
-  Copyright (c) 2025 Dave Allie.
+  Its license file carries CrossPoint's notice: Copyright (c) 2025 Dave Allie.
+  ShallowGreen123, who owns the repository, and its other contributors wrote the T5 code.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/parts/tps65185.cpp` and `hw/t5/first_light.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as those values), in a firmware built for the T5's first light.
@@ -376,7 +380,7 @@ Only the packed controller program ships in the Eegoread application.
 - **How it is obtained**: The build downloads or copies nothing.
   A script extracted the maker's tables from FreeInk's source into `hw/eegoreada4/waveforms.h`; nobody retyped them.
   The pins, addresses, values and methods are written into `hw/eegoreada4`, which is otherwise our own code.
-- **Shipped in firmware**: Yes (as those values and methods), in the Eegoread A4's firmware.
+- **Shipped in firmware**: Yes (as those tables, values and methods), in the Eegoread A4's firmware.
 
 ### Metalio's firmware for the E-Ink 4 Plus, for its wiring and its panel
 
@@ -606,6 +610,19 @@ The Chicago Manual of Style (University of Chicago Press), its rule for breaking
 
 ESP-IDF bundles further components under their own licenses.
 Each one that the firmware image includes needs its own entry here; of those components, only FatFs has one.
+
+## Acknowledgements on the device
+
+The book viewer's menu has an About list that credits the licensed projects above ([About](docs/book-menu.md#about)).
+It has two parts:
+
+- **Included in Biblionaut** lists each project whose code or tables ship in a firmware, with its license.
+  The project's entry here says "linked" or "table" after "Shipped in firmware".
+- **Learned from** lists each project that taught us only a method or a value.
+  It names no license, because no code from these projects ships.
+
+When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too; a test compares the two.
+The list leaves out the license texts, so whoever distributes a firmware must add the notices that the licenses above require.
 
 ## Fonts in a firmware
 

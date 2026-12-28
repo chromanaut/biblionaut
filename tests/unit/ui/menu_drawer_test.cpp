@@ -574,6 +574,19 @@ TEST(MenuDrawer, DrawsTheOptionInForceInBold) {
   EXPECT_EQ(fixture.TextOf(spots.parts, 2).front().height, Fixture::kBoldHeight);
 }
 
+TEST(MenuDrawer, DrawsOnlyTheLabelInBoldWhenARowAsksForIt) {
+  Fixture fixture;
+  ListSource source("About", {{.label = "FatFs", .second = "ChaN", .labelBold = true}, {.label = "Emma"}});
+  source.current = 9;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  const std::vector<Placed> row = fixture.TextOf(spots.parts, 0);
+  ASSERT_EQ(row.size(), 9U);
+  EXPECT_EQ(std::ranges::count(row, std::uint16_t{Fixture::kBoldHeight}, &Placed::height), 5);
+  EXPECT_LT(fixture.TextOf(spots.parts, 1).front().height, Fixture::kBoldHeight);
+}
+
 TEST(MenuDrawer, IndentsANestedItemByHalfALineForEachLevelUpToItsMost) {
   // Eight items, each nested one level deeper than the one before.
   Fixture fixture;

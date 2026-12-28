@@ -17,6 +17,7 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
+#include "reader/about.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
@@ -359,6 +360,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return kStatisticsTitle;
     case kContents:
       return "Contents";
+    case kAbout:
+      return "About";
     default:
       break;
   }
@@ -371,12 +374,14 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   }
   switch (list) {
     case kTop:
-      // Text, Reading statistics and Books, and what else there is.
-      return std::size_t{3} + (hasContents_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
+      // Text, Reading statistics, About and Books, plus the optional items.
+      return std::size_t{4} + (hasContents_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
     case kStatistics:
       return kStatisticCount;
     case kContents:
       return owner_.MenuChosen().entries;
+    case kAbout:
+      return AboutCount();
     default:
       break;
   }
@@ -412,6 +417,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return {.label = "Books", .value = ui::MenuText::kOpens};
         case TopItem::kContents:
           return {.label = "Contents", .value = ui::MenuText::kOpens};
+        case TopItem::kAbout:
+          return {.label = "About", .value = ui::MenuText::kOpens};
       }
       return {};
     }
@@ -419,6 +426,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return StatisticAt(owner_.MenuStatistics(), index);
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
+    case kAbout:
+      return AboutTextAt(index);
     default:
       break;
   }
@@ -433,12 +442,17 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
       return "Done";
     case kContents:
       return "Go";
+    case kAbout:
+      return {};  // Its rows do nothing.
     default:
       return "Choose";
   }
 }
 
 ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
+  if (list == kAbout) {
+    return AboutHeadingAt(index);
+  }
   if (list == kStatistics) {
     switch (index) {
       case kSessionTime:
@@ -473,6 +487,8 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = ui::MenuItem::Kind::kList, .list = kStatistics};
         case TopItem::kContents:
           return {.kind = ui::MenuItem::Kind::kList, .list = kContents};
+        case TopItem::kAbout:
+          return {.kind = ui::MenuItem::Kind::kList, .list = kAbout};
       }
       return {};
     }
@@ -481,6 +497,8 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
               .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
+    case kAbout:
+      return AboutItemAt(index);
     default:
       break;
   }
@@ -508,7 +526,8 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
           return ui::MenuAfter::kClose;
         case TopItem::kStatistics:
         case TopItem::kContents:
-          break;  // It opens its list.
+        case TopItem::kAbout:
+          break;  // Each opens its list.
       }
       return ui::MenuAfter::kStay;
     }
@@ -537,10 +556,14 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
   if (index < settings) {
     return {.item = TopItem::kSetting, .setting = index};
   }
-  if (index == settings) {
+  index -= settings;
+  if (index == 0) {
     return {.item = TopItem::kStatistics};
   }
-  return {.item = offerSleep_ && index == settings + 2 ? TopItem::kSleepNow : TopItem::kBooks};
+  if (index == 1) {
+    return {.item = TopItem::kAbout};
+  }
+  return {.item = offerSleep_ && index == 3 ? TopItem::kSleepNow : TopItem::kBooks};
 }
 
 // ---- The pages of controls ----

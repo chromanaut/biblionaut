@@ -19,6 +19,7 @@
 #include "hw/platform.h"
 #include "reader/app.h"
 #include "reader/drawing_viewer.h"
+#include "reader/version.h"
 #include "reader/viewers.h"
 
 namespace {

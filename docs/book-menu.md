@@ -15,6 +15,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
+- **About**: the version, the commit and the credits ([About](#about)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
 - **Sleep** appears on the T5 and PaperS3 because the firmware cannot read their power keys.
@@ -194,6 +195,34 @@ The device decides when to buzz as a finger lands on a control.
 `DeviceSettings` applies the choice immediately, logs it (`book: vibration chosen: off`) and restores it on startup.
 Until the reader chooses, the settings keep none, and the motor buzzes as the device starts it, which is on.
 
+## About
+
+About (`reader/about.h`) is a read-only list: its rows ignore select and taps.
+The first two rows identify the build:
+
+- **Version**: the release, such as `0.1.0-dev`.
+- **Commit**: the short hash of the commit, such as `5e068ca`.
+  The row adds "with changes" if a tracked file had uncommitted changes, and shows "unknown" for a build outside a Git checkout.
+
+The other rows credit other projects, under two headings:
+
+- **Included in Biblionaut**: projects whose code or tables ship in a firmware.
+  Each row shows the project's name, its purpose, its license and its copyright holder.
+- **Learned from**: projects that taught us only a method or a value, such as how to drive a panel.
+  Each row shows the project's name, what we learned and its authors.
+  It shows no license, because no code from these projects ships.
+
+The first line of each row is bold.
+The other lines are the same size, because the menu on the X4 already uses the smallest size in the fonts image.
+Every board's firmware has the same list.
+The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify ([`THIRD_PARTY.md`](../THIRD_PARTY.md#acknowledgements-on-the-device)).
+
+About comes before Books, so one press of Up from the first row still reaches Books on a device with buttons and no Sleep row.
+
+`cmake/write_version.cmake` reads the commit at every build, not when CMake configures it, so the hash stays correct after a commit, a pull or an edit.
+The script rewrites its header only when the version changes, and only `reader/src/version.cpp` includes that header, so a new commit recompiles one file.
+The [diagnostic stream](diagnostics.md), crash reports and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`reader/version.h`).
+
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
@@ -205,6 +234,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
   A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
 - **Flash**: about 21 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
+  The About list adds about 3 KB.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
 
 ## Tests
@@ -225,6 +255,8 @@ The tests check the following behavior.
 - A single available typeface leaves no alternative on its row.
 - Reading statistics groups the two sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
+- One press of Up from the first row reaches Books.
+- About shows the version, the commit and both headings, and its rows ignore select and taps.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
 - The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
 - Turning a page of five thousand entries visits only the entries that it shows.
@@ -244,5 +276,8 @@ The tests check the following behavior.
 - A drag whose lift was lost still records its value.
 - Two-color lights have a Warmth slider below Brightness and the menu logs both values.
 - Touch and buttons change warmth without changing brightness.
+
+`tests/unit/reader/about_test.cpp` compares the credits with `THIRD_PARTY.md`: every licensed project that ships has a row, every row has an entry, and Included lists exactly the projects whose code or tables ship.
+`e2e.WriteVersion` runs the version script on a temporary repository after a commit, an edit, a second commit and an untracked file, and checks that it rewrites the header only when the version changes.
 
 The book viewer's tests show the menu on a panel, and check what each choice changes on the page ([The book viewer](book-viewer.md#tests)).

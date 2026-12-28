@@ -117,7 +117,7 @@ Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:
 - a read of the slot in force that returns one byte wrong, which fails a commit that copies the whole slot, without writing any of the other slot where a slot is a single page, and leaves a commit that copies only the pages that change with a slot that opening passes over (the fake storage inverts the byte in what it returns);
 - and that a step stays within one page of work for a book of 2,014 documents.
 
-The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits two chapters to it, the second writing only the pages that change, and opens it again ([Fuzzing](fuzzing.md)).
+The fuzz target `bundle` opens a file, checks that the slot in force is the right one, reads its records and the book's strings, checks its tables, commits two chapters to it, the second writing only the pages that change, and opens it again ([Fuzzing](fuzzing.md)).
 `tests/fuzz/make_seeds.py`, which shares none of this code, writes its seeds, and each seed opens as what the script wrote it to be.
 
 ## A bundle made from a book

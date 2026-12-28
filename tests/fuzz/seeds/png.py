@@ -104,3 +104,19 @@ def make() -> None:
     seed("a-wide-picture", PNG_SIGNATURE + header(0x7FFFFFFF, 1, 1, 0) + png_chunk(b"IDAT", b"\x00" * 64))
     seed("not-a-png", b"GIF89a" + bytes(20), as_is=True, plain=False)
     seed("nothing", b"")
+
+    # The data after as many blocks that produce nothing as the inflater
+    # accepts, and after one more, which it rejects and zlib does not. Each is
+    # a stored block, not the last, of no bytes.
+    few_rows = png_rows(20, 3, 2, 8, [0], 103)
+    stream = deflate(few_rows, window=15)
+    for number, name in ((16, "the-data-after-empty-blocks"), (17, "the-data-after-too-many-empty-blocks")):
+        blocks = stream[:2] + b"\x00\x00\x00\xff\xff" * number + stream[2:]
+        seed(name, PNG_SIGNATURE + header(20, 3, 8, 2) + png_chunk(b"IDAT", blocks) + end, as_is=True, plain=False)
+    # One row, and then the start of a block whose codes have no code lengths,
+    # which nothing after it could make valid. The inflater rejects it there,
+    # and zlib reads on.
+    row = few_rows[:61]
+    cut_short = stream[:2] + b"\x00" + struct.pack("<HH", 61, 0xFFFF ^ 61) + row + b"\xcd" + bytes(6)
+    seed("the-data-ends-in-a-header-that-nothing-completes",
+         PNG_SIGNATURE + header(20, 3, 8, 2) + png_chunk(b"IDAT", cut_short) + end, as_is=True, plain=False)

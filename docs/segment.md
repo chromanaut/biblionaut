@@ -338,5 +338,5 @@ chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, direc
   The test checks that each side reads back, line for line, the chapter that the other wrote, and that the chapter's tables' columns are what the script works out.
   It checks that the page of characters holds the characters that the script works out from the text, and that a chapter with a character in each of 125 rows keeps the first 120 rows' characters and no more.
   It checks that `chapter` prints those characters, and that `find` prints what the script works out.
-- The fuzz target `segment` writes what the input describes and reads it back, including its page of characters, and also reads the input's own bytes as a segment ([Fuzzing](fuzzing.md)).
+- The fuzz target `segment` writes what the input describes and reads it back, including its page of characters and its tables' columns, and also reads the input's own bytes as a segment ([Fuzzing](fuzzing.md)).
 - `tests/unit/epub/character_set_test.cpp` checks that the set in which the writer keeps the characters holds its rows in order, keeps to its limit, and adds, removes and counts characters correctly.

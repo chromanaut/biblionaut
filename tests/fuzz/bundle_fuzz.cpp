@@ -31,6 +31,11 @@
 //     does, is not a bundle;
 //   - a file that opens has a header page and a slot that pass their
 //     checksums, which the target computes itself from the format's layout;
+//   - of the slots that pass their checksums and hold valid values, the slot in
+//     force is the one with the higher sequence number, or the first where both
+//     have the same. The sequence number, the end of the segments, the records
+//     and the totals that the bundle reports are those in that slot's bytes,
+//     which the target reads and adds up itself;
 //   - in a bundle that opens, the tables follow one another from the end of
 //     the first page, before the slots. The segments begin after the slots
 //     and end on a sector boundary within the file. Every chapter's record
@@ -143,6 +148,52 @@ bool SlotIsWhole(const Bytes& file, std::uint64_t slot) {
   const auto from = static_cast<std::size_t>(begin);
   const auto count = static_cast<std::size_t>(used - 4);
   return Get32(file, from + count) == bn::core::Crc32(std::span(file).subspan(from, count));
+}
+
+// Where a slot begins, by the format's layout.
+std::size_t SlotBegins(const Bytes& file, std::uint64_t slot) {
+  return static_cast<std::size_t>(Get32(file, 36) + (slot * Get32(file, 40)));
+}
+
+// Whether the values in a slot that is whole are those that a slot of this
+// bundle can have, by the format's layout.
+bool SlotIsValid(const Bytes& file, std::uint64_t slot) {
+  const std::size_t begin = SlotBegins(file, slot);
+  const std::uint32_t documents = Get16(file, 28);
+  const std::uint32_t dataBegin = Get32(file, 44);
+  const std::uint32_t dataEnd = Get32(file, begin + 12);
+  if (!std::equal(file.begin() + static_cast<std::ptrdiff_t>(begin),
+                  file.begin() + static_cast<std::ptrdiff_t>(begin + 4), "BNSL") ||
+      Get32(file, begin + 8) != 24 + (documents * 88) || Get16(file, begin + 16) != documents ||
+      Get16(file, begin + 18) != 88 || dataEnd < dataBegin || dataEnd > file.size() || dataEnd % 512 != 0) {
+    return false;
+  }
+  for (std::size_t chapter = 0; chapter < documents; ++chapter) {
+    const std::size_t at = begin + 20 + (chapter * 88);
+    const std::uint64_t segment = Get32(file, at + 4);
+    const std::uint64_t bytes = Get32(file, at + 8);
+    const bool placed = segment >= dataBegin && segment % 512 == 0 && segment + bytes <= dataEnd &&
+                        std::uint64_t{Get32(file, at + 12)} + Get32(file, at + 16) <= bytes;
+    if (file[at] > 4 || (bytes != 0 && !placed)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The totals of the records in a slot, by the format's layout.
+BundleTotals TotalsIn(const Bytes& file, std::uint64_t slot) {
+  BundleTotals totals;
+  const std::size_t documents = Get16(file, 28);
+  for (std::size_t chapter = 0; chapter < documents; ++chapter) {
+    const std::size_t at = SlotBegins(file, slot) + 20 + (chapter * 88);
+    totals.notImported += file[at] == 0 ? 1 : 0;
+    totals.characters += Get32(file, at + 28);
+    for (std::size_t i = 0; i < totals.classCharacters.size(); ++i) {
+      totals.classCharacters[i] += Get32(file, at + 32 + (4 * i));
+    }
+  }
+  return totals;
 }
 
 // Runs a piece of work to its end, and checks that each step does only what
@@ -300,12 +351,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(SlotIsWhole(given, 0) || SlotIsWhole(given, 1),
                   "a bundle opened with no slot that passes its checksum");
   }
+  // Which slot is in force: 2 for neither.
+  std::uint64_t inForce = 2;
+  for (std::uint64_t slot = 0; opened == BundleStatus::kOk && slot < 2; ++slot) {
+    if (SlotIsWhole(given, slot) && SlotIsValid(given, slot) &&
+        (inForce == 2 || Get32(given, SlotBegins(given, slot) + 4) > Get32(given, SlotBegins(given, inForce) + 4))) {
+      inForce = slot;
+    }
+  }
   BundleChapter record;
   if (opened != BundleStatus::kOk) {
     BN_FUZZ_CHECK(bundle.ReadChapter(0, record) == BundleStatus::kMisused, "a record was had of a file not open");
     BN_FUZZ_CHECK(bundle.BeginCommit(0, record) == BundleStatus::kMisused, "a file not open took a chapter");
     return 0;
   }
+
+  BN_FUZZ_CHECK(inForce < 2, "a bundle opened with no slot that is whole and holds what a slot can hold");
+  const std::size_t slotBegins = SlotBegins(given, inForce);
+  BN_FUZZ_CHECK(bundle.Sequence() == Get32(given, slotBegins + 4) && bundle.DataEnd() == Get32(given, slotBegins + 12),
+                "the sequence number or the segments' end is not that of the slot with the higher number");
+  BN_FUZZ_CHECK(bundle.Totals() == TotalsIn(given, inForce), "the totals are not those of the slot's records");
 
   // Where things are.
   const std::size_t documents = bundle.Book().documents;
@@ -320,7 +385,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(bundle.DataBegin() <= bundle.DataEnd() && bundle.DataEnd() <= given.size(),
                 "the segments do not end within the file");
   BN_FUZZ_CHECK(bundle.DataEnd() % 512 == 0, "the segments end part way through a sector");
-  BN_FUZZ_CHECK(bundle.Totals().notImported <= documents, "more chapters not imported than there are");
   BN_FUZZ_CHECK(bundle.IsOf(Get32(given, 12), Get32(given, 16), Get32(given, 20)), "it is not of the EPUB it says");
   BN_FUZZ_CHECK(!bundle.IsOf(Get32(given, 12) + 1, Get32(given, 16), Get32(given, 20)), "it is of an EPUB of any size");
 
@@ -386,6 +450,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (std::size_t chapter = 0; chapter < std::min(documents, kLookedAt); ++chapter) {
     BN_FUZZ_CHECK(bundle.ReadChapter(chapter, record) == BundleStatus::kOk, "a chapter's record could not be read");
     CheckRecord(bundle, record);
+    std::array<std::uint8_t, bn::epub::kBundleChapterBytes> stored{};
+    bn::epub::StoreBundleChapter(record, stored);
+    const std::size_t recordAt = slotBegins + 20 + (chapter * stored.size());
+    BN_FUZZ_CHECK(std::equal(stored.begin(), stored.end(), given.begin() + static_cast<std::ptrdiff_t>(recordAt)),
+                  "a chapter's record is not the one in the slot in force");
     before.push_back(record);
   }
   BN_FUZZ_CHECK(bundle.ReadChapter(documents, record) == BundleStatus::kMisused, "a record past the last was read");

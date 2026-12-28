@@ -42,6 +42,8 @@ A `Filler` is one kind of `Canvas`, and draws into its strip as the lines arrive
 - **Cost of a call**: `ReplayStep()` reads at most one chunk, searches the chunks' band bytes for the band's next chunk, and fills at most once; it examines each band byte once while it replays a band.
 - **Bad input**: the memory that the caller provides for the chunks' bands can be too small (`kNoRoom`), the store can fail (`kStoreFailed`), and what the writer reads back can be damaged (`kBadRecord`).
   Each of these is a status, and the writer never reads a damaged chunk past its end.
+  A move or a line in a damaged chunk can add up to a place that is further from the picture than any that the writer records.
+  The replay ends there with `kBadRecord`, before it passes the line to the filler, whose arithmetic has room only for the places that a drawing can have (`Filler::kFurthestPlace`).
   The writer occupies about a kilobyte.
 
 `bn-svg draw --spool` reads the file once into a recording in memory, and draws each strip from it:
@@ -58,6 +60,7 @@ left out, or not drawn as written: text
 
 The unit tests record drawings and replay them in bands of 1, 7 and 16 rows and of the whole picture, and compare the result byte for byte with the same drawings drawn directly into those bands.
 The drawings cover fillings of every kind, boxes, gradients, strokes and dashes, content beyond the picture's edges, elements drawn again through `<use>`, and drawings generated at random.
-The tests also replay a recording damaged at random.
+The tests also replay a recording damaged at random, and recordings of lines that end further away than any that the writer records.
+The fuzz target `spool` replays recordings whose chunks are the input's bytes ([Fuzzing](fuzzing.md)).
 The renderer's fuzz target records and replays every file it receives that stays within its work cap, and compares the result in the same way.
 The nine drawings timed on the X4 come out the same, byte for byte, with and without `--spool`.

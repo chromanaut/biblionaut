@@ -151,4 +151,6 @@ The pager must still check each position it uses.
 
 Run `build/host/tests/reader_tests --gtest_filter='PageIndexTest.*'` for storage, lookup and power-loss tests.
 The tests exercise every spacing, damage records with and without recomputing checksums, and interrupt each write and sync of a replacement.
+The tests and the fuzz target check in every step that it makes at most one read, one write or one sync, of at most two sectors (`tests/support/page_index_step.h`).
 Run `tools/fuzz.py page_index` to [fuzz](fuzzing.md) the reader and the next save over arbitrary files.
+The target compares what `Load` and `Summarize` find with a plain reading of the same file by its format.

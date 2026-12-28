@@ -13,7 +13,8 @@
 //            bits 6 to 7: at which of its writes storage fails, 0 for none
 //   the rest up to four files of a book, separated by zero bytes. A file
 //            is its path, a line end, and its contents. The document is
-//            the first file whose path ends in ".xhtml".
+//            the first file whose path ends in ".xhtml", and the second such
+//            file is another chapter of the book.
 //
 // The target imports the document into a bundle made for it, commits the
 // chapter, and reads it back with SegmentReader. What has to hold,
@@ -65,6 +66,12 @@
 //   - every path that the importer looks up in the book's pictures is a
 //     path within the book, as ResolveBookPath() returns one: not empty, no
 //     longer than kMaxBookPath, and not beginning with '/';
+//   - the importer opens only pictures that the chapter shows, each once. A
+//     step opens one picture or does one step of the sizer, and then reads
+//     nothing of the book. The chapter's directory has each of those pictures
+//     once, or the first kSegmentPictures of them, with its size where the
+//     picture opens and has a size that fits the directory, and without one
+//     elsewhere;
 //   - a block that records that its first characters are a drop cap has at
 //     least that many characters, and begins with text or with a picture;
 //   - a block that continues another follows a block whose end records
@@ -83,6 +90,10 @@
 //     rules did not fit. (The cascade keeps fewer open elements where the table
 //     has more rules, so the target does not compare a document that is nested
 //     too deeply for it.);
+//   - the document gives the same chapter where the importer, the sheets and
+//     the parser have imported the other chapter of the book before it, unless
+//     the document has more open elements than the cascade keeps, or no table
+//     has room for its rules;
 //   - a document that is XML to its end is so whatever pieces the importer
 //     reads it in, and produces the same chapter, where the parser had
 //     enough memory both times. (For a document that goes wrong, the pieces
@@ -103,6 +114,8 @@
 #include "book_paths.h"
 #include "core/block_file.h"
 #include "core/byte_source.h"
+#include "core/endian.h"
+#include "core/picture_size.h"
 #include "core/storage.h"
 #include "core/utf8.h"
 #include "epub/book_path.h"
@@ -169,8 +182,26 @@ class Document final : public bn::epub::ChapterDocument {
   std::string name_;
 };
 
+// What the file of the book's picture `number` holds: its width and its
+// height, by the number, or nothing for a picture that does not open. Some
+// have no size, some a side of the most that a chapter's directory holds, and
+// some a longer one.
+struct PictureFile {
+  bool opens = false;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+
+  // Whether the directory can hold its size.
+  bool IsSized() const { return opens && width != 0 && height != 0 && width <= 65535 && height <= 65535; }
+};
+PictureFile FileOf(std::uint16_t number) {
+  static constexpr std::array<std::uint32_t, 8> kSides = {600, 0, 1, 65535, 65536, 800, 0xFFFFFFFF, 3000};
+  return {.opens = number % 5U != 0, .width = kSides.at((number / 5U) % 8U), .height = kSides.at((number / 40U) % 8U)};
+}
+
 // The book's pictures: a number for most paths, derived from the path's
-// hash, and none for some. It records the numbers it returned.
+// hash, and none for some. It records the numbers it returned, and those of
+// the pictures that were opened.
 class Pictures final : public bn::epub::BookPictures {
  public:
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override {
@@ -181,12 +212,62 @@ class Pictures final : public bn::epub::BookPictures {
     given.push_back(number);
     return number;
   }
-  [[nodiscard]] bn::core::ByteSource* OpenPicture(std::uint16_t /*number*/,
-                                                  bn::core::PictureKind& /*kind*/) noexcept override {
-    return nullptr;
+  [[nodiscard]] bn::core::ByteSource* OpenPicture(std::uint16_t number, bn::core::PictureKind& kind) noexcept override {
+    BN_FUZZ_CHECK(std::ranges::find(given, number) != given.end(), "a picture was opened that the chapter has not");
+    BN_FUZZ_CHECK(std::ranges::find(opened, number) == opened.end(), "a picture was opened twice");
+    opened.push_back(number);
+    const PictureFile file = FileOf(number);
+    if (!file.opens) {
+      return nullptr;
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+      bytes_.at(i) = static_cast<std::uint8_t>(file.width >> (8U * i));
+      bytes_.at(i + 4) = static_cast<std::uint8_t>(file.height >> (8U * i));
+    }
+    source_ = bn::fuzz::PiecewiseSource(bytes_, 5);
+    kind = bn::core::PictureKind::kPng;
+    return &source_;
   }
 
   mutable std::vector<std::uint16_t> given;
+  std::vector<std::uint16_t> opened;
+
+ private:
+  std::array<std::uint8_t, 8> bytes_{};
+  bn::fuzz::PiecewiseSource source_{{}, 1};
+};
+
+// Reads the size of a picture of Pictures, a few bytes in each step.
+class Sizer final : public bn::core::PictureSizer {
+ public:
+  void Begin(bn::core::ByteSource& source, bn::core::PictureKind kind) noexcept override {
+    BN_FUZZ_CHECK(kind == bn::core::PictureKind::kPng, "a picture is read as another kind than it is");
+    source_ = &source;
+    bytes_ = {};
+    filled_ = 0;
+  }
+  [[nodiscard]] bool Step() noexcept override {
+    ++steps;
+    const std::size_t want = std::min(MostBytesPerStep(), bytes_.size() - filled_);
+    const std::ptrdiff_t read = source_->Read(std::span<std::uint8_t>(bytes_).subspan(filled_, want));
+    BN_FUZZ_CHECK(read > 0, "a picture's file was read before it was opened, or after it was replaced");
+    filled_ += static_cast<std::size_t>(read);
+    return filled_ < bytes_.size();
+  }
+  [[nodiscard]] bool Size(std::uint32_t& width, std::uint32_t& height) const noexcept override {
+    BN_FUZZ_CHECK(filled_ == bytes_.size(), "a picture's size was asked for before it was read");
+    width = bn::core::LoadLe32(bytes_, 0);
+    height = bn::core::LoadLe32(bytes_, 4);
+    return width != 0 && height != 0;
+  }
+  std::size_t MostBytesPerStep() const noexcept override { return 3; }
+
+  std::size_t steps = 0;
+
+ private:
+  bn::core::ByteSource* source_ = nullptr;
+  std::array<std::uint8_t, 8> bytes_{};
+  std::size_t filled_ = 0;
 };
 
 // The book's chapters: a number for most paths, derived from the path's
@@ -301,6 +382,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   }
 
   std::vector<std::uint32_t> lengths;
+  std::vector<std::uint16_t> shown;  // The book's pictures that the chapter shows.
   std::uint32_t characters = 0;
   bool carriedOn = false;  // The previous block's end records that this one continues it.
   bool hasWords = false;   // The paragraph has a character that is neither a blank nor an ornament.
@@ -405,6 +487,9 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
           BN_FUZZ_CHECK(item.pictureBits == (kind == SegmentBlockKind::kPicture ? 0 : bn::epub::kPictureInLine),
                         "a picture in a line that stands by itself, or by itself in a line");
           BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostName, "too much text standing for a picture");
+          if (item.picture != bn::epub::kSegmentNoPicture && std::ranges::find(shown, item.picture) == shown.end()) {
+            shown.push_back(item.picture);
+          }
           ++counted;
           told += "picture " + std::to_string(item.picture) + " " + std::to_string(item.pictureBits) + " " +
                   std::to_string(item.width.em) + " " + std::to_string(item.width.px) + " " +
@@ -460,6 +545,22 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
                 "the chapter's blocks and characters are not those that read back");
   BN_FUZZ_CHECK(reader.UnknownItems() == 0, "an item of no kind known");
 
+  // The pictures' sizes. The directory has the first of the pictures that the
+  // chapter shows, where they are more than it holds.
+  BN_FUZZ_CHECK(reader.Pictures() == std::min(shown.size(), bn::epub::kSegmentPictures),
+                "the chapter's directory has other pictures than the chapter shows");
+  shown.resize(reader.Pictures());
+  for (const std::uint16_t number : shown) {
+    bn::epub::SegmentPicture picture;
+    bool found = false;
+    BN_FUZZ_CHECK(reader.ReadPicture(number, picture, found) == SegmentStatus::kOk && found && picture.number == number,
+                  "a picture that the chapter shows is not in its directory");
+    const PictureFile expected = FileOf(number);
+    BN_FUZZ_CHECK(picture.sized == expected.IsSized() &&
+                      (!picture.sized || (picture.width == expected.width && picture.height == expected.height)),
+                  "a picture has another size than its file");
+  }
+
   // The ids, in the document's order.
   std::uint32_t lastBlock = 0;
   std::uint32_t lastInto = 0;
@@ -487,9 +588,10 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
 }
 
 // Imports the book's document into a new bundle, and checks that every
-// step does only what a step may do.
+// step does only what a step may do. If `earlier` is not empty, it names
+// another document, which the same importer imports first.
 Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, std::size_t tableBytes,
-               std::string_view language, std::size_t failingWrite) {
+               std::string_view language, std::size_t failingWrite, std::string_view earlier = {}) {
   FakeStorage storage;
   BN_FUZZ_CHECK(storage.Start() == StorageStatus::kOk, "the storage did not start");
   alignas(4) static std::array<std::uint8_t, 4096> fileBuffer{};
@@ -502,11 +604,12 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
                 maker.BeginTable(bn::epub::BundleTable::kStrings) == BundleStatus::kOk &&
                 maker.BeginTable(bn::epub::BundleTable::kSpine) == BundleStatus::kOk &&
                 maker.WriteFile(bn::epub::BundleFile{}) == BundleStatus::kOk &&
+                maker.WriteFile(bn::epub::BundleFile{}) == BundleStatus::kOk &&
                 maker.BeginTable(bn::epub::BundleTable::kPictures) == BundleStatus::kOk &&
                 maker.BeginTable(bn::epub::BundleTable::kContents) == BundleStatus::kOk &&
-                bn::test::WriteBlankPaths(maker, 1) == BundleStatus::kOk;
+                bn::test::WriteBlankPaths(maker, 2) == BundleStatus::kOk;
     bn::epub::BundleBook madeOf;
-    madeOf.documents = 1;
+    madeOf.documents = 2;
     made = made && maker.Finish(madeOf) == BundleStatus::kOk;
     while (made && maker.Step()) {
     }
@@ -537,11 +640,25 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   ChapterImporter importer(rules, work, characters);
   Document document(book, name);
   Pictures pictures;
+  Sizer sizer;
   Chapters chapters;
+  if (!earlier.empty()) {
+    Document before(book, earlier);
+    BN_FUZZ_CHECK(importer.Begin(before, sheets, parser, file, bundle.DataEnd(), language, &pictures, &sizer,
+                                 &chapters) == ImportStatus::kOk,
+                  "importing the earlier chapter did not begin");
+    std::size_t steps = 0;
+    while (importer.Step()) {
+      BN_FUZZ_CHECK(++steps < kMostSteps, "importing the earlier chapter did not end in any number of steps");
+    }
+    BN_FUZZ_CHECK(importer.Status() == ImportStatus::kOk && bundle.Commit(1, importer.Chapter()) == BundleStatus::kOk,
+                  "the earlier chapter was not imported");
+    pictures.opened.clear();
+  }
 
   Outcome outcome;
   const std::size_t writesBefore = storage.written.size();
-  BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, nullptr,
+  BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, &sizer,
                                &chapters) == ImportStatus::kOk,
                 "importing did not begin");
   bool ended = false;
@@ -552,12 +669,16 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
     const std::size_t opens = book.openSteps;
     const std::uint64_t bytes = book.bytesRead;
     const std::size_t written = storage.written.size();
+    const std::size_t sized = pictures.opened.size() + sizer.steps;
     ended = !importer.Step();
+    const std::size_t sizing = pictures.opened.size() + sizer.steps - sized;
     const std::size_t opened = book.openSteps - opens;
     const std::uint64_t read = book.bytesRead - bytes;
     BN_FUZZ_CHECK(opened <= 1, "a step did more than one step of opening a file");
     BN_FUZZ_CHECK(read <= ChapterImporter::kMostBytesPerStep, "a step read more of the book than a step may");
     BN_FUZZ_CHECK(opened == 0 || read == 0, "a step did a step of opening a file and read from one");
+    BN_FUZZ_CHECK(sizing == 0 || (sizing == 1 && opened == 0 && read == 0),
+                  "a step did more than open a picture or do a step of reading its size");
     BN_FUZZ_CHECK(storage.written.size() - written <= ChapterImporter::kMostPagesPerStep,
                   "a step wrote more pages than a step may");
     BN_FUZZ_CHECK(importer.CascadeWorkOfStep() < ChapterImporter::kCascadeWorkPerStep + importer.MostCascadeWork(),
@@ -617,6 +738,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // Splits the input into files: each a path, a line end, and its contents.
   FakeBook book;
   std::string document;
+  std::string other;  // Another chapter.
   std::size_t files = 0;
   while (!text.empty() && files < kMostFiles) {
     const std::size_t zero = std::min(text.find('\0'), text.size());
@@ -632,8 +754,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     book.Put(path, file);
     ++files;
-    if (document.empty() && path.ends_with(".xhtml")) {
-      document = path;
+    if (path.ends_with(".xhtml")) {
+      std::string& chapter = document.empty() ? document : other;
+      if (chapter.empty()) {
+        chapter = path;
+      }
     }
   }
   if (document.empty()) {
@@ -660,6 +785,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!every.choseRules && every.styledWhole) {
       BN_FUZZ_CHECK(outcome.chapter == every.chapter && outcome.told == every.told,
                     "a chapter with only the rules that it can use is another than with every rule");
+    }
+  }
+
+  // After another chapter of the book, the document gives the same chapter.
+  // How many of the book's rules the table holds by then, and how many of the
+  // open elements the cascade keeps, depend on the earlier chapter, and so
+  // does how much memory the parser has in one piece.
+  if (failingWrite == 0 && !other.empty() && parserBytes == kParserBytes[0]) {
+    const Outcome after = Import(book, document, parserBytes, tableBytes, language, 0, other);
+    if (outcome.styledWhole && after.styledWhole && outcome.reason != ImportReason::kNoMemory &&
+        after.reason != ImportReason::kNoMemory) {
+      BN_FUZZ_CHECK(outcome.told == after.told, "a chapter imported after another is another than by itself");
     }
   }
 

@@ -70,7 +70,12 @@ constexpr std::array<std::size_t, 4> kClearsAfter = {0, 1, 7, 300};
 // logical screen descriptor of a few bytes can stand for gigabytes of rows,
 // and the engine looks for faults in what the file holds, not in how long a
 // reading can be made to run.
-constexpr std::size_t kMostGray = 1048576;
+constexpr std::size_t kMostGray = 262144;
+// An image can be far wider than its screen, and the GIF reader decodes all of
+// each of its rows and produces only what lies on the screen. For an image of
+// more pixels to decode than this, the target takes no more steps after the
+// image's descriptor than the GIF reader needs to decode this many.
+constexpr std::size_t kMostImagePixels = 200000;
 // The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;
 
@@ -189,6 +194,7 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
   Rows sink(reader);
   reader.Begin(source, &sink);
   Reading reading;
+  std::size_t imageSteps = 0;
   for (;;) {
     const std::size_t before = source.Taken();
     const std::uint32_t rowsBefore = sink.count;
@@ -200,7 +206,10 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uin
     if (!more) {
       break;
     }
-    if (sink.pixels.size() >= kMostGray) {
+    imageSteps += reader.ImageKnown() ? 1 : 0;
+    const bool decodesTooMany =
+        reader.ImagePixels() > kMostImagePixels && imageSteps > kMostImagePixels / GifReader::kPixelsPerStep;
+    if (sink.pixels.size() >= kMostGray || decodesTooMany) {
       reading.leftOff = true;
       break;
     }

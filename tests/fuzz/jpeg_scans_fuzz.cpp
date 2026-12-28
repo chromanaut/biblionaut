@@ -17,7 +17,10 @@
 // byte, and with ample room. What must hold, whatever the bytes are:
 //
 //   - no step reads more from the file than MostFilePerStep(), or produces
-//     more than one row;
+//     more than one row, or decodes more than kScanBlocksPerStep blocks of
+//     the scans of a progressive picture: between one group of rows and the
+//     next, there are at least as many steps as the blocks of the scans that
+//     the reader decodes for those rows need;
 //   - rows arrive in order, each as wide as the picture at the size it is
 //     decoded to, no more of them than it is high, and a picture is
 //     complete only with all of them;
@@ -107,6 +110,45 @@ class Rows final : public bn::draw::RowSink {
   const JpegReader& reader_;
 };
 
+// Counts the steps in which the JPEG reader decodes a group of rows of a
+// progressive picture that it reads by every scan, and checks that they are
+// enough for the blocks of the scans that it decodes in them.
+class DecodingSteps {
+ public:
+  explicit DecodingSteps(const JpegReader& reader) : reader_(reader) {}
+
+  // After a step that produced this many rows, one or none.
+  void Add(std::uint32_t rows) {
+    if (rows != 0) {
+      rows_ += rows;
+      return;
+    }
+    EndGroup();
+    ++steps_;
+  }
+  // The reader finishes a group of rows before it begins the next.
+  void EndGroup() {
+    if (rows_ == 0) {
+      return;
+    }
+    const JpegHeader& header = reader_.Header();
+    if (header.progressive && reader_.Scans() == JpegScans::kAll) {
+      const std::size_t rowsOfABlock = 8 / std::size_t{std::to_underlying(reader_.Reduction())};
+      const std::size_t down = (rows_ + rowsOfABlock - 1) / rowsOfABlock;
+      const std::size_t across = (header.width + std::size_t{7}) / 8;
+      BN_FUZZ_CHECK(steps_ * JpegReader::kScanBlocksPerStep >= across * down * reader_.ScansRecorded(),
+                    "a step decoded more blocks of its scans than a step may");
+    }
+    rows_ = 0;
+    steps_ = 0;
+  }
+
+ private:
+  const JpegReader& reader_;
+  std::size_t steps_ = 0;  // The steps without a row since the last group,
+  std::size_t rows_ = 0;   // and the rows that followed them.
+};
+
 struct Reading {
   JpegStatus status = JpegStatus::kOk;
   bool headerKnown = false;
@@ -140,6 +182,7 @@ Reading Read(std::span<const std::uint8_t> file, const How& how) {
     reader.Begin(store, &sink, how.reduction, how.scans);
   }
   Reading reading;
+  DecodingSteps decoding(reader);
   for (std::size_t steps = 0;; ++steps) {
     const std::size_t before = store.Taken();
     const std::uint32_t given = sink.count;
@@ -147,7 +190,9 @@ Reading Read(std::span<const std::uint8_t> file, const How& how) {
     BN_FUZZ_CHECK(store.Taken() - before <= JpegReader::MostFilePerStep(),
                   "a step read more from its file than a step may");
     BN_FUZZ_CHECK(sink.count - given <= 1, "a step gave more than one row");
+    decoding.Add(sink.count - given);
     if (!more) {
+      decoding.EndGroup();
       break;
     }
     if (steps == kMostSteps) {

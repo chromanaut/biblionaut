@@ -20,6 +20,13 @@
 //                          row and before a last line (HyphenCosts): one of
 //                          four pairs of costs, from nothing to the most 32
 //                          bits hold
+//            bit 6:        a hyphen shown at a line's end, and a line that
+//                          ends inside a word with nothing shown, are wider
+//                          the further into the measured text they come
+//            bit 7:        the styles 5, 6 and 7 stand for pictures of three
+//                          widths, the last wider than any line. Each byte of
+//                          a word in them is then the byte that the chapter
+//                          pager passes for a picture
 //
 //   then the paragraph's text. A byte of 0 in it is not text: it requests a
 //   line end there. Nor is a byte from 1 to 7: the target passes what
@@ -38,9 +45,15 @@
 //     hyphens and zero width spaces;
 //   - a line begins and ends with part of a word, is as wide as its text
 //     adds up to, has the number of places between words that it reports,
-//     and reports that it is too wide exactly when it is;
+//     and reports that it is too wide exactly when it is. That width includes
+//     what the measure adds at the place where the line ends. Where the setter
+//     takes every word whole and in one go, and ends no line at a place where
+//     nothing allows a break, the target knows which stretch of text the
+//     setter had measured there, and expects exactly that. Elsewhere it
+//     expects no more than the longest stretch can add;
 //   - a line is too wide only when it holds one character that is wider
-//     than a line, with nothing else on it that has any width;
+//     than a line, with nothing else on it that has any width, or where
+//     its text fits and what ending it with nothing shown adds does not;
 //   - the measure never receives a soft hyphen or a zero width space, or
 //     pieces out of order. Where the text between the requested line ends
 //     is whole characters, the measure never receives a piece that begins
@@ -80,6 +93,7 @@
 #include "address_reading.h"
 #include "fuzz_support.h"
 #include "hyphen_patterns.h"
+#include "layout/chapter_pager.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
@@ -102,6 +116,13 @@ constexpr std::array<bn::layout::HyphenCosts, 4> kHyphenCosts = {
     bn::layout::HyphenCosts{}, bn::layout::HyphenCosts{.inARow = 900, .beforeLastLine = 0},
     bn::layout::HyphenCosts{.inARow = 129600, .beforeLastLine = 129600},
     bn::layout::HyphenCosts{.inARow = 0xFFFFFFFF, .beforeLastLine = 0xFFFFFFFF}};
+
+// How wide the pictures are that the last three styles stand for.
+constexpr std::array<std::uint16_t, 3> kPictureWidths = {12, 90, bn::layout::kWidestPicture};
+constexpr std::uint16_t kFirstPictureStyle = 5;
+// The setter divides a word with fewer bytes than this in one go, however
+// many places to end a line it has.
+constexpr std::size_t kDividedInOneGo = 64;
 
 constexpr std::string_view kSoftHyphen = "\xC2\xAD";
 constexpr std::string_view kZeroWidthSpace = "\xE2\x80\x8B";
@@ -241,10 +262,44 @@ bool IsOnNoLine(const std::string& text, std::size_t from, std::size_t end) {
   return std::all_of(left.begin(), left.end(), IsBetweenWords);
 }
 
+// A word of the text, as the setter divides the text when it takes every
+// word whole: the bytes between spaces and line feeds, split where a line
+// end is requested.
+struct WordOf {
+  std::size_t begin = 0;
+  std::size_t end = 0;
+  bool address = false;
+};
+
+// What the measure adds to the width of a line that ends where this one does,
+// inside the word `word`: for the hyphen, if one is shown, or for ending with
+// nothing shown. The setter has each stretch of the word measured by itself
+// that is in one style and has no soft hyphen or zero width space in it.
+std::uint32_t AddedAtTheEnd(const TextLine& line, const WordOf& word, const std::string& text,
+                            const std::vector<std::uint16_t>& styles, const TestMeasure& measure) {
+  const std::string_view whole = text;
+  const std::uint16_t style = styles[line.end - 1U];
+  std::size_t from = line.end - 1U;
+  while (from > word.begin && styles[from - 1] == style && !whole.substr(0, from).ends_with(kSoftHyphen) &&
+         !whole.substr(0, from).ends_with(kZeroWidthSpace)) {
+    --from;
+  }
+  const std::size_t before = line.end - from;
+  if (line.hyphen) {
+    return measure.HyphenAfter(before, style);
+  }
+  const std::string_view after = whole.substr(line.end);
+  const bool stretchEnds = line.end >= word.end || styles[line.end] != style || after.starts_with(kSoftHyphen) ||
+                           after.starts_with(kZeroWidthSpace);
+  return stretchEnds ? 0 : measure.LineEndAfter(before, style);
+}
+
 // Checks the lines against what holds for the lines of any paragraph.
-// `styles` holds the style of each byte of `text`.
+// `styles` holds the style of each byte of `text`, and `words` the word that
+// each is in. `takenWhole` is whether the setter takes every word whole and
+// ends lines only where something allows a break.
 void CheckLines(const std::vector<TextLine>& lines, const std::string& text, const std::vector<std::uint16_t>& styles,
-                const How& how, TestMeasure& measure) {
+                const std::vector<WordOf>& words, bool takenWhole, const How& how, TestMeasure& measure) {
   std::size_t before = 0;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     const TextLine& line = lines[i];
@@ -295,16 +350,25 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
       }
       ++at;
     }
-    if (line.hyphen) {
-      width += measure.HyphenWidth(styles[line.end - 1U]);
+    const std::uint32_t textWidth = width;  // Without what ending the line adds.
+    const WordOf& last = words[line.end - 1U];
+    if (takenWhole && last.end - last.begin < kDividedInOneGo) {
+      width += AddedAtTheEnd(line, last, text, styles, measure);
+      BN_FUZZ_CHECK(line.width == width, "a line is not as wide as its text adds up to");
+    } else {
+      width += line.hyphen ? measure.HyphenWidth(styles[line.end - 1U]) : 0U;
+      const std::uint32_t most = std::max(measure.hyphenWiderByPlace, measure.lineEndWiderByPlace) *
+                                 static_cast<std::uint32_t>(ParagraphSetter::kMaxWordBytes + 3);
+      BN_FUZZ_CHECK(line.width >= width && line.width - width <= most, "a line is not as wide as its text adds up to");
     }
-    BN_FUZZ_CHECK(line.width == width, "a line is not as wide as its text adds up to");
     BN_FUZZ_CHECK(line.spaces == spaces, "a line has not the places between words it is said to have");
     const std::uint32_t allowed = i < how.first.size() ? how.first[i] : how.width;
     BN_FUZZ_CHECK(line.overfull == (line.width > allowed), "a line is wrong about being too wide");
     // One character can be wider than a line, and then the line is too
-    // wide, with nothing else on it but things that have no width.
-    BN_FUZZ_CHECK(!line.overfull || (withWidth == 1 && spaces == 0),
+    // wide, with nothing else on it but things that have no width. A line
+    // whose text fits can also be too wide by what ending it with nothing
+    // shown adds: the setter does not look for an earlier place to end it.
+    BN_FUZZ_CHECK(!line.overfull || (withWidth == 1 && spaces == 0) || (!line.hyphen && textWidth <= allowed),
                   "a line is too wide with more on it than one character");
   }
   BN_FUZZ_CHECK(IsOnNoLine(text, before, text.size()), "text after the last line should be on a line");
@@ -365,15 +429,6 @@ void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& tex
     BN_FUZZ_CHECK(!closing, "a line ends after a dash that punctuation no line begins with follows");
   }
 }
-
-// A word of the text, as the setter divides the text when it takes every
-// word whole: the bytes between spaces and line feeds, split where a line
-// end is requested.
-struct WordOf {
-  std::size_t begin = 0;
-  std::size_t end = 0;
-  bool address = false;
-};
 
 // Returns the word that each byte of `text` is in. A byte between words is
 // in no word, which the function records as a word that begins and ends at
@@ -476,7 +531,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::string sinceLineEnd;        // The text since the last line end requested.
   bool inWord = false;             // The previous byte was part of a word, and no line end was requested after it.
   std::vector<std::size_t> asked;  // Where a line end was requested: before the byte of the text with that index.
-  for (const std::uint8_t byte : input.Rest()) {
+  const bool pictures = (moreChoices & 0x80U) != 0;
+  for (const std::uint8_t given : input.Rest()) {
+    const bool picture =
+        pictures && given > 7 && parts.back().style >= kFirstPictureStyle && !IsBetweenWords(static_cast<char>(given));
+    const std::uint8_t byte = picture ? std::uint8_t{bn::layout::ChapterPager::kPictureByte} : given;
     if (byte > 7) {
       const char ch = static_cast<char>(byte);
       parts.back().text += ch;
@@ -499,12 +558,24 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     parts.push_back({.text = "", .style = style, .endsLine = false});
   }
+  if (pictures) {
+    const auto standIn = [](std::uint16_t& style) {
+      if (style >= kFirstPictureStyle) {
+        style = bn::layout::PictureStyle(kPictureWidths.at(style - std::size_t{kFirstPictureStyle}));
+      }
+    };
+    std::ranges::for_each(styles, standIn);
+    std::ranges::for_each(parts, standIn, &Part::style);
+  }
   wholeCharacters = wholeCharacters && bn::fuzz::IsWholeCharacters(sinceLineEnd);
 
-  const auto measureOf = [face] {
+  const auto byPlace = static_cast<std::uint16_t>((moreChoices >> 6U) & 1U);
+  const auto measureOf = [face, byPlace] {
     TestMeasure measure(face == 0 ? 10 : 0);
     measure.widerByStyle = face == 2 ? 3 : 0;
     measure.nothingHasWidth = face == 3;
+    measure.hyphenWiderByPlace = byPlace;
+    measure.lineEndWiderByPlace = byPlace;
     return measure;
   };
   TestMeasure measure = measureOf();
@@ -514,12 +585,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(!measure.badPieces, "the measure was given pieces that do not end in order, where the text does");
   BN_FUZZ_CHECK(!wholeCharacters || !measure.cutInsideACharacter,
                 "the measure was given a piece that begins inside a character");
-  CheckLines(lines, text, styles, how, measure);
   BN_FUZZ_CHECK(forced || std::none_of(lines.begin(), lines.end(), [](const TextLine& line) { return line.cut; }),
                 "a line cuts a word where the setter ended none as a last resort");
   const bool takenWhole = !forced && WordsAreTakenWhole(text, styles);
   std::vector<bool> breaks;
   const std::vector<WordOf> words = WordsOf(text, asked, breaks);
+  CheckLines(lines, text, styles, words, takenWhole, how, measure);
   if (takenWhole) {
     CheckAfterDashes(lines, text, asked, breaks);
   }

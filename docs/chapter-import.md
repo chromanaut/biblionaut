@@ -628,6 +628,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   - a link is whole in one block, except where nothing but cutting inside it would do.
 - The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input specifies, and reads the chapter back ([Fuzzing](fuzzing.md)).
   It checks that a block that continues another follows a block whose end records that the next block continues it, and has none of what only a paragraph's first block has.
+  It has the importer read the sizes of made-up pictures, and imports some documents a second time after another chapter, which must change nothing.
 - `tools/check-books.py` imports every document of the spine of each real book it is given, and compares how each import ended (whole, cut short, refused, no document) with what Python's reading of the book predicts ([Real books](real-books.md)).
   It also reads each chapter's pictures from its segment a second way.
   The pictures must appear in order among the pictures that Python finds in the document.

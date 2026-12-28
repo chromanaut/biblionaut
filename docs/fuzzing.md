@@ -24,7 +24,8 @@ For each target, the list below names the code that reads its input, and then wh
 
   No call reads more from its source than `MostInputFor()` allows.
   Both passes produce the same bytes.
-  Those bytes are the bytes that zlib produces from the same stream, and the inflater reports a stream complete only if zlib does.
+  Those bytes are the bytes that zlib produces from the same stream, and the inflater reports a stream complete if and only if zlib does.
+  The exception is a stream with more than `kMaxEmptyBlocksInARow` blocks in a row that produce nothing, which the target counts with zlib: the inflater rejects it as bad data.
 
 - `zip` feeds its input to `epub::ZipArchive`, `ZipEntryReader` and `ZipBookFiles`.
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
@@ -35,6 +36,7 @@ For each target, the list below names the code that reads its input, and then wh
   A search finds only an entry that the directory gives the name searched for, in some case of its ASCII letters, and a name that the directory has, with the case of each ASCII letter swapped, is never "not found".
   An entry that `ZipEntryReader` reports as sound produced as many bytes as the directory records for it, with the directory's checksum.
   A file that the target opens by its place has the path that its own header records, truncated to the room available, and it opens if and only if that path was read in full and the entry can be opened.
+  A deflated entry of a few kilobytes can produce megabytes, so the target stops after 512 KB of one file's entries, and makes no more than 4,096 calls that ask for as few bytes as the input chooses.
 
 - `xml` feeds its input to `epub::XmlParser`, with more or less memory, and with a handler that may stop the parser or try to call it from inside a callback.
   It also gives the input to the limiter that the parser shortens long tokens with (`epub::XmlTokenLimiter`), with each of four limits from 64 to 928 bytes, so that a short input reaches every cut.
@@ -59,6 +61,8 @@ For each target, the list below names the code that reads its input, and then wh
   No step reads more than five blocks from storage, or makes more comparisons than `Package::kComparesPerStep`.
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name, and by that name with the case of each ASCII letter swapped.
+  The package finds every document whose path is the name of an entry of the ZIP file, and the cover, each as the first entry of that name.
+  Where the target builds the ZIP file, the package finds the same documents, cover and tables of contents with the file's entries in the reverse order.
   `BookPaths`, over a table of exactly the size that `BundlePathsBytes()` states, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
   The package then answers for no path, and keeps the title and the cover.
   The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
@@ -161,7 +165,7 @@ For each target, the list below names the code that reads its input, and then wh
   The digest of what the documents received (`epub/sheets_digest.h`) counts what was found; unless something was left out for lack of room, or the first document was abandoned part way, it also equals the checksum of the lines that the reference computation produces.
 
 - `chapter_import` feeds its input to `epub::ChapterImporter`.
-  The input is a book of up to four files held in memory: a document and its sheets.
+  The input is a book of up to four files held in memory: a document and its sheets, and in some inputs a second document.
   The target reads them in pieces of one of four sizes, provides one of four amounts of memory to the parser and to the rule table, and picks one of four languages as the book's own.
   The document may fail part way through, and storage may fail at one of its writes.
   The target imports the document into a bundle, commits it, and reads it back.
@@ -181,6 +185,9 @@ For each target, the list below names the code that reads its input, and then wh
   The blanks and ornaments before a paragraph's first other character have no letter spacing.
   A picture's number is either the number for a picture that the book does not have, or a number that `BookPictures` returned when the importer passed it a path.
   A picture has no more alternative text than the importer keeps.
+  The importer opens each picture that the chapter shows once, and no other, up to the number of pictures that a chapter's directory holds.
+  A step that opens a picture or runs the picture sizer does that once, and neither opens nor reads any other file.
+  The directory records the size of each picture that opens and whose sides are from 1 to 65,535 pixels, and records every other picture as one without a size.
   A picture lies in a line, except in a block that holds a picture by itself, which holds that one picture and nothing else.
   A block whose record assigns its drop cap a number of characters has at least that many characters, and begins with text or a picture.
   Each id is in a block that exists, or just after the last block, no further into its block than the block's length, and the ids follow the document's order.
@@ -199,6 +206,8 @@ For each target, the list below names the code that reads its input, and then wh
   The block that it continues falls short of the limit on a block's characters by no more than the margin within which the importer splits a paragraph.
 
   Where the parser has enough memory both times, a document that is well-formed XML to its end is well-formed whatever size of pieces the target reads it in, and produces the same chapter.
+  Where the input has a second document, the target also imports the first one after it, with the same importer, sheets and parser, and the first produces the same chapter as by itself.
+  It compares the two only if storage does not fail, the parser has the most memory it can have, and neither the rule table nor the cascade ran out of room.
 
 - `mark_composer` feeds its input to `epub::MarkComposer`.
   The target passes it text in pieces of one of sixteen sizes, cut anywhere or only at the end of a character, and flushes the composer after every few pieces or only at the end.
@@ -232,6 +241,8 @@ For each target, the list below names the code that reads its input, and then wh
   A file that does not begin as a bundle is not a bundle, and a file that does not open leaves nothing to query.
   In a bundle that opens, the tables follow one another before the slots, and the segments end on a sector boundary within the file.
   Every chapter's record has its segment among the segments, and its directory inside that segment.
+  The slot in force is the one that passes its checksum, holds valid values and has the higher sequence number, or the first slot where the two have the same number.
+  The bundle reports that slot's sequence number, end of the segments and records, and the totals of those records, as the target reads and adds them up itself.
   Each of the book's strings matches what the string table holds, truncated to the room available, or the bundle reports it damaged where a length before it runs past the table's end.
   Reading a string takes at most ten reads from storage.
   Each table checks as whole or as damaged, according to its actual state.
@@ -278,9 +289,14 @@ For each target, the list below names the code that reads its input, and then wh
   By its source position, it is in the block that the lookup found, at the place's offset, where that block began at that position; otherwise it is at the start of a block.
 
 - `page_index` feeds a file to `reader::PageIndex`, optionally repairing the sector checksums.
-  It checks the bounds on transfers and steps and that loading publishes a complete count or leaves the destination empty.
-  Saving a count just loaded must write nothing.
-  A fresh count must survive a power cycle even when the old file was damaged.
+
+  A step makes at most one read, one write or one sync, of at most two sectors.
+  Loading writes nothing, and finds a count if and only if a plain reading of the file by its format finds one.
+  The count then has the same pages and the same starts.
+  A summary of the same file writes nothing, and succeeds exactly where loading does.
+  It has the count's pages and how many of them begin before a place that the input chooses, or the bounds on that number where the file does not keep the starts around the place.
+  Saving a count just loaded writes nothing.
+  A fresh count survives a power cycle even when the old file was damaged.
 
 - `library_index` feeds a file to `reader::LibraryIndex`, optionally repairing each record's magic, version and checksum.
   The target reads the rows of a page, with or without an open book, sometimes after a few steps for another page.
@@ -306,16 +322,17 @@ For each target, the list below names the code that reads its input, and then wh
   Reading again returns the saved settings, and with the slot that saving wrote corrupted, reading returns what it returned before.
 
 - `segment` feeds its input to `epub::SegmentWriter` and `epub::SegmentReader`.
-  Either the target writes a chapter's segment from what the input describes (blocks, text, styles, links, pictures, ids, and runs of small blocks) and reads it back, or it reads the input's own bytes as a segment.
+  Either the target writes a chapter's segment from what the input describes (blocks, text, styles, links, pictures, ids, tables, and runs of small blocks and of ids) and reads it back, or it reads the input's own bytes as a segment.
   For the input's own bytes, the input chooses whether the target repairs the checksums that the chapter's record and the directory carry.
 
   For a segment that the target wrote:
 
   - every call of the writer writes at most two whole pages, in order;
-  - the chapter's record matches what the target passed;
+  - the chapter's record matches what the target passed, and counts as left out each id past the last that the directory has room for, and each table past the last that may have a columns page;
   - every block reads back as the target passed it, including whether its end marks that the next block continues it;
   - no text item is longer than a kilobyte or cut part way through a character;
   - each block, character count, source position and id is found where it is;
+  - each table that has a columns page has the columns that the target measures in the blocks that it passed, and no other block has any;
   - with one byte changed, every query either ends in a status other than `kOk` or returns what the chapter held;
   - the segment's page of characters holds the characters of the given text, or, where it reports that some had no room, as many rows of them as it may have;
   - where the input leaves the writer no memory to keep the characters in, the segment has no page of characters and reports that they were not kept.
@@ -351,15 +368,19 @@ For each target, the list below names the code that reads its input, and then wh
   The same table at another address in memory, in a hyphenator that had another table open before, produces the same answers.
   With a table, the points are the ones that the target finds by reading the table one edge at a time.
   With patterns, the points are the ones that the target finds by laying every pattern over every position in the word.
+  The target queries at most 16 words, and none after the words before have cost 200,000 units of the hyphenator's work, because a table can make one word cost a million.
 
-- `paragraph` feeds its input to `layout::ParagraphSetter`: a paragraph's text in runs of up to seven styles, with line ends requested in it, on lines from 1 to 30,000 wide, measured in four ways.
+- `paragraph` feeds its input to `layout::ParagraphSetter`: a paragraph's text in runs of up to eight styles, with line ends requested in it, on lines from 1 to 30,000 wide, measured in four ways.
+  The input can also have three of the styles stand for pictures among the words, whose text is then the byte that the pager passes for a picture (`ChapterPager::kPictureByte`), and can have a hyphen, and the end of a line inside a word, add more width the further into a piece of text they come.
 
   A line that is said to cut a word shows no hyphen, has more of the word after it, and comes only from a paragraph in which the setter ended a line as a last resort.
   The setter finishes a paragraph in a number of calls that depends only on the paragraph's length.
   No call does more than `MostWorkFor()` allows, passes the line breaker more than one item, passes the hyphenator more than one word, or passes the measure more than a word's worth of bytes.
   The lines hold all the text, once and in order.
   Each line is as wide as its text adds up to, and has the number of word spaces it reports.
-  A line is too wide only when it holds a single character that is itself too wide.
+  The width includes what the measure adds at the very place where the line ends.
+  In a word of 64 bytes or more, or a word that the setter does not take whole, the target only bounds what the measure adds there.
+  A line is too wide only when it holds a single character that is itself too wide, or when its text fits and what ending the line with nothing shown adds does not.
   The measure never receives a soft hyphen.
   Where the text between the line ends that the input requests is whole characters, the measure never receives a piece that begins inside a character, however many styles a character's bytes are split across.
   A character takes the style of its first byte.
@@ -511,6 +532,14 @@ For each target, the list below names the code that reads its input, and then wh
   A page that is returned has lines that follow one another down the page, and a page of more than one line does not exceed the page's height.
   The lines of a table row, laid out side by side, count as one line, each in a cell and none above the row's first line.
 
+  The target also reads the chapter from its first block with `SegmentReader`, and finds the first block that is not where the index has it, that cannot be read to its end, or that disagrees with the block before it about where their table row begins.
+  Where a page lies wholly before that block:
+
+  - its lines are in the chapter's order, with no block left out between them;
+  - a page filled down, or around a place, holds that place, and ends after its last line: further into that line's block, or at the next block;
+  - a page filled up ends with the line above the place requested, or with the whole of the place's table row;
+  - each of a dozen pages, paging down from a place that the input selects, begins where the previous one ended.
+
   For both, no step makes more than one call to the segment reader or the setter, requests more than a page of data from the file, or accepts more lines than the breaker has nodes.
   No piece of work takes more steps than the chapter's bytes allow.
 
@@ -556,6 +585,16 @@ For each target, the list below names the code that reads its input, and then wh
   Every strip's reading of the file is the same reading, including the style rules and gradients it kept, and the two pictures are identical, byte for byte.
   The same holds when the target stores the file in a `SpoolWriter` and plays it back one band at a time, where each step reads one chunk and fills at most once.
 
+- `spool` has `draw::SpoolWriter` replay a recording whose chunks are the input's bytes, in a picture of one of four widths, with one of four heights and four numbers of bands.
+  The store may fail at one of its reads.
+
+  Replaying a band ends, in no more steps than its chunks and the fillings that they can hold.
+  A step reads at most one chunk, fills at most once, and adds to no more cells than its lines can.
+  Nothing is written outside the band's strip or the filler's cells, and once a last filling has used the lines that are left, every cell is empty.
+  A replay ends whole, as damaged, or, only where the store failed, with the store's failure, and after a failure the writer replays nothing.
+  Replaying a band again produces the same rows, whatever the writer replayed in between.
+  The target stops a replay once the filler has added to, or examined, 400,000 cells and pixels.
+
 - `png` feeds its input to `draw::PngReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `PngReader` needs, and against a simple reference reading of the same file with zlib (`tests/support/png_reference.h`).
 
   No step reads more from its source than `MostInputPerStep()`, and reading the header alone reads exactly 33 bytes.
@@ -563,7 +602,9 @@ For each target, the list below names the code that reads its input, and then wh
   `PngReader` reports a lack of room only when it has less than `RowBytesFor()`, and reports a picture as interlaced only if the file's header marks it so.
   Reading the header alone reports what the whole reading reports about it.
   With the room it needs, `PngReader` produces the same rows whatever pieces the input comes in.
-  The rows are the reference reading's rows, and `PngReader` ends where and how the reference reading ends, except for data that the inflater rejects as bad and zlib accepts.
+  The rows are the reference reading's rows, and `PngReader` ends where and how the reference reading ends.
+  The reference reading counts the blocks in a row that produce nothing, and calls the data bad where the inflater rejects them.
+  Where the data ends in a block that has produced nothing yet, `PngReader` may report bad data instead of truncated data, because the inflater rejects a block's header as soon as nothing could complete it.
   Where a chunk of the data is faulty and the data before it holds every row, `PngReader` ends in that chunk's fault, after any number of rows, because it reads the rest of the data after the last row.
 
 - `gif` feeds its input to `draw::GifReader` in four ways: for the header alone with no memory, with the room and the pieces that the input chooses, with all the room that `GifReader` needs, and against a simple reference reading of the same file whose table stores each code's full string (`tests/support/gif_reference.h`).
@@ -575,6 +616,8 @@ For each target, the list below names the code that reads its input, and then wh
   With the room it needs, `GifReader` produces the same rows whatever pieces the input comes in.
   `GifReader` ends where and how the reference reading ends, with the same rows, and skips the same extensions.
   `GifReader` outputs no row before it has read the image descriptor, and the number of pixels that it reports it decodes for the image is the number that the reference reading counts a row at a time.
+  An image can be far wider than its screen, so for an image of more than 200,000 pixels to decode, the target takes no more steps than `GifReader` needs to decode that many.
+  It also stops once the rows produced hold 262,144 pixels.
 
 - `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room and the pieces that the input chooses, with all the room that `JpegReader` needs in pieces of 4 KB, and at an eighth of the size.
 
@@ -589,6 +632,7 @@ For each target, the list below names the code that reads its input, and then wh
   The input chooses the reduction, whether the JPEG reader reads a progressive picture by its first scan alone, and how much room the rows and the scans have.
 
   No step reads more from the file than `MostFilePerStep()`, or produces more than one row, and the rows arrive as they do for `jpeg`.
+  Between one group of a progressive picture's rows and the next, `JpegReader` takes at least as many steps as the blocks of its scans need at `kScanBlocksPerStep` blocks a step.
   `JpegReader` decodes at most `kMostScans` scans, and with ample room leaves out only the scans past that number.
   It reports a lack of room only where the rows have less than `RowBytesFor()`, where the scans have less than `ScanBytesFor()`, or where it left a scan out.
   It reads a picture that is not progressive, and a progressive one by its first scan, from a file as it does from a source, with the same rows.

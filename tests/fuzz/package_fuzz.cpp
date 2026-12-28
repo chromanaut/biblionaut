@@ -35,6 +35,11 @@
 //     memory the package was given. Each document that is in the ZIP file
 //     can be found again, as the same file, by the name of its entry, in
 //     any case of its ASCII letters;
+//   - the package has found every file that is there: a document whose path
+//     is the name of an entry of the ZIP file is present, and is the first
+//     entry of that name, and so is the cover, where it is a picture. In a book
+//     that the target makes, the package finds the same documents, cover and
+//     tables of contents with the ZIP file's entries in the reverse order;
 //   - the title, author and language consist of whole characters, with no
 //     line end, tab or two spaces in a row;
 //   - the book's paths, copied into memory of exactly the size that
@@ -208,6 +213,55 @@ void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, con
                 "the cover found alone is another file");
 }
 
+// Goes through the directory of the ZIP file, and checks that the package has
+// found each entry whose name is the path of a document or of the cover.
+void CheckWhatIsThere(Reading& reading) {
+  const Package& package = reading.package;
+  const std::span<const SpineItem> spine = package.Spine();
+  std::vector<bool> met(spine.size());
+  bool coverMet = false;
+  std::array<char, bn::epub::kMaxBookPath> name{};
+  bn::epub::ZipArchive::Cursor cursor;
+  for (;;) {
+    const std::uint32_t record = reading.archive.RecordOffset(cursor);
+    bn::epub::ZipEntry entry;
+    const ZipStatus status = reading.archive.Next(cursor, entry, name);
+    if (status != ZipStatus::kOk && status != ZipStatus::kUnsupported) {
+      break;
+    }
+    if (status == ZipStatus::kUnsupported || entry.nameLength > name.size()) {
+      continue;  // The package skips an entry that it cannot read, or whose name is longer than any path.
+    }
+    const std::string_view path(name.data(), entry.nameLength);
+    // Where the ZIP file has a name twice, in any case, its first entry counts.
+    const std::size_t place = package.SpineIndexOf(path);
+    if (place != Package::kNotInSpine && !met[place]) {
+      met[place] = true;
+      BN_FUZZ_CHECK(spine[place].present && spine[place].record == record,
+                    "a document whose file is in the ZIP file is missing, or is another entry");
+    }
+    if (package.PictureOf(path).isCover && !coverMet) {
+      coverMet = true;
+      BN_FUZZ_CHECK(package.Cover() != nullptr && package.Cover()->headerOffset == entry.headerOffset,
+                    "the cover is in the ZIP file and is missing, or is another entry");
+    }
+  }
+  // The spine may list a file again. CopyPathHashes() gives such a document
+  // the first document's hash, which tells it from the others: it is missing
+  // only if a document that lists its file first is.
+  constexpr std::size_t kHashBytes = Package::kPathHashBytes;
+  std::vector<std::uint8_t> documents(spine.size() * kHashBytes);
+  BN_FUZZ_CHECK(package.CopyPathHashes(0, documents), "a book that was read has no hashes of its paths");
+  bool firstMissing = false;
+  bool againMissing = false;
+  for (std::size_t i = 0; i < spine.size(); ++i) {
+    const std::span<const std::uint8_t> hash = std::span<const std::uint8_t>(documents).subspan(i * kHashBytes);
+    const bool again = i > 0 && std::equal(documents.begin(), documents.begin() + kHashBytes, hash.begin());
+    (again ? againMissing : firstMissing) |= !spine[i].present;
+  }
+  BN_FUZZ_CHECK(firstMissing || !againMissing, "a document is missing whose file another document has found");
+}
+
 // Checks everything that a package reports once it has read a book.
 void CheckWhatWasRead(Reading& reading, bool made) {
   const Package& package = reading.package;
@@ -252,6 +306,7 @@ void CheckWhatWasRead(Reading& reading, bool made) {
                     "the cover or a table of contents has an entry with no name to read back");
     }
   }
+  CheckWhatIsThere(reading);
   // A path that is not the book's, and one that is no path.
   BN_FUZZ_CHECK(package.SpineIndexOf("") == Package::kNotInSpine || package.SpineIndexOf("") < spine.size(),
                 "a path was found at a place past the last document");
@@ -353,6 +408,27 @@ void DivideMemory(Reading& reading, std::size_t lentFiles) {
                 "a package given other memory still answered for the book it had read");
 }
 
+// Reads the book again, as `reading` read it and `said` reports it, from a ZIP
+// file with the same entries in the reverse order, and checks that the package
+// finds the same files in it.
+void CheckOtherOrder(const Reading& reading, std::span<const std::uint8_t> reversed, const Said& said) {
+  Reading other(reversed, reading.packageMemory.size(), reading.parserMemory.size());
+  BN_FUZZ_CHECK(other.archive.Open(other.book.directory) == ZipStatus::kOk,
+                "a ZIP file the target made could not be opened in the reverse order");
+  BN_FUZZ_CHECK(ReadPackage(other, reversed.size()) == said, "a book says something else with its files in reverse");
+  const Package& package = reading.package;
+  BN_FUZZ_CHECK(std::ranges::equal(package.Spine(), other.package.Spine(),
+                                   [](const SpineItem& a, const SpineItem& b) {
+                                     return a.present == b.present && a.type == b.type && a.linear == b.linear;
+                                   }),
+                "a document is found in one order of the ZIP file's entries and not in the other");
+  BN_FUZZ_CHECK(
+      (package.Cover() == nullptr) == (other.package.Cover() == nullptr) &&
+          (package.Nav() == nullptr) == (other.package.Nav() == nullptr) &&
+          (package.Ncx() == nullptr) == (other.package.Ncx() == nullptr),
+      "the cover or a table of contents is found in one order of the ZIP file's entries and not in the other");
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -360,7 +436,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const unsigned choices = input.Byte();
   const bool made = (choices & 1U) == 0;
   std::vector<std::uint8_t> file;
+  std::vector<std::uint8_t> reversed;
   if (made) {
+    bn::fuzz::Input again = input;
+    reversed = MadeBook(again, choices ^ 0x20U);
     file = MadeBook(input, choices);
   } else {
     const std::span<const std::uint8_t> rest = input.Rest();
@@ -380,6 +459,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   CheckText(reading.package.Language(), 16);
   if (first.status == PackageStatus::kOk) {
     CheckWhatWasRead(reading, made);
+    if (made) {
+      CheckOtherOrder(reading, reversed, first);
+    }
   } else {
     BN_FUZZ_CHECK(first.status <= PackageStatus::kUnreadable, "a reading ended with a status there is not");
     BN_FUZZ_CHECK(first.documents == 0 || first.status != PackageStatus::kNoContainer,

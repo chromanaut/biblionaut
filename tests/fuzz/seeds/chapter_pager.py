@@ -236,6 +236,7 @@ def make() -> None:
     segment, record = write_segment(table, 1)
     given("rows-of-a-table", segment, record["directory_bytes"], height=400, places=0x0503)
     given("rows-of-a-table-on-short-pages", segment, record["directory_bytes"], height=61, width=520, places=0x1122)
+    given("rows-of-a-table-up-to-a-place-in-one", segment, record["directory_bytes"], height=400, places=0x0528)
     things = (cell(b"outer", 0, 0, 0) + cell(b"inner", 1, 0, 0, depth=2) + cell(b"outer again", 0, 0, 1)
               + cell(words, 0, 1, 0) + cell(words, 0, 1, 1))
     inside = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],

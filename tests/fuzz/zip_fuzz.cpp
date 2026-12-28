@@ -6,10 +6,11 @@
 //   the rest a ZIP file, or bytes that look like one
 //
 // The target opens the file, walks its directory from end to end, and looks
-// up each of the first few entries by name and reads it to the end. It then
-// opens those entries again the way the code opens a book's files
-// (epub/book_files.h): by their places and by their names. What has to
-// hold, whatever the bytes are:
+// up each of the first few entries by name and reads it to the end, or until
+// it has read as much of this file's entries as it reads of any
+// (kMostOutput). It then opens those entries again the way the code opens a
+// book's files (epub/book_files.h): by their places and by their names. What
+// has to hold, whatever the bytes are:
 //
 //   - every call ends, with a status that call can return;
 //   - opening the file costs at most twenty reads of storage, an entry
@@ -64,6 +65,15 @@ constexpr std::size_t kEntriesRead = 8;
 // The longest name that the target keeps to look an entry up by.
 constexpr std::size_t kLongestName = 256;
 
+// A deflated entry of a few KB can stand for megabytes. The target reads no
+// more than this much of one file's entries, and stops partway through the
+// entry in which it reaches that.
+constexpr std::size_t kMostOutput = 524288;
+// How many calls the target makes with the size that the input chooses, for
+// all the entries together, before it makes the rest with a large one.
+constexpr std::size_t kCallsInSmallPieces = 4096;
+constexpr std::size_t kLargePiece = 4096;
+
 constexpr std::array<std::size_t, 8> kPieces = {1, 2, 7, 100, 1000, 1024, 4096, 5000};
 
 struct Kept {
@@ -103,23 +113,35 @@ ZipStatus FindInSteps(const bn::fuzz::Book& book, ZipArchive& archive, std::stri
   }
 }
 
-// Reads one entry to its end, or to where it fails.
-void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t pieceBytes) {
+// What the target has read of a file's entries so far.
+struct Work {
+  std::size_t output = 0;
+  std::size_t calls = 0;
+};
+
+// Reads one entry to its end, or to where it fails, or until the target has
+// read as much as it may.
+void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t chosenPiece, Work& work) {
   std::size_t mark = book.Mark();
   const ZipStatus opened = book.reader.Open(book.entries, entry);
   BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "opening an entry cost more than two reads of storage");
   BN_FUZZ_CHECK(opened == ZipStatus::kOk || opened == ZipStatus::kDamaged || opened == ZipStatus::kUnsupported,
                 "opening an entry gave a status it cannot give here");
   BN_FUZZ_CHECK(book.reader.Status() == opened, "an entry's reader does not say what opening it said");
-  std::vector<std::uint8_t> piece(pieceBytes);
+  std::vector<std::uint8_t> room(std::max(chosenPiece, kLargePiece));
   if (opened != ZipStatus::kOk) {
-    BN_FUZZ_CHECK(book.reader.Read(piece) == bn::core::ByteSource::kError, "an entry that was refused was read");
+    BN_FUZZ_CHECK(book.reader.Read(room) == bn::core::ByteSource::kError, "an entry that was refused was read");
     return;
   }
 
   std::uint32_t total = 0;
   uLong checksum = crc32(0L, Z_NULL, 0);
-  for (;;) {
+  while (work.output < kMostOutput) {
+    // A call gets the end of the room, where the sanitizer sees what it writes
+    // past its size.
+    const std::size_t pieceBytes = work.calls < kCallsInSmallPieces ? chosenPiece : kLargePiece;
+    const std::span<std::uint8_t> piece = std::span(room).last(pieceBytes);
+    ++work.calls;
     BN_FUZZ_CHECK(book.reader.Remaining() == entry.size - total,
                   "an entry's count of what is left is not what is left");
     mark = book.Mark();
@@ -131,6 +153,7 @@ void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t pieceByt
       BN_FUZZ_CHECK(static_cast<std::size_t>(read) <= entry.size - total,
                     "an entry gave more than the directory says it holds");
       total += static_cast<std::uint32_t>(read);
+      work.output += static_cast<std::size_t>(read);
       checksum = crc32(checksum, piece.data(), static_cast<uInt>(read));
       continue;
     }
@@ -211,6 +234,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(archive.Next(cursor, entry, name) == ZipStatus::kEnd, "a directory that had ended went on");
   }
 
+  Work work;
   for (const Kept& one : kept) {
     const std::string_view wanted(one.name.data(), one.entry.nameLength);
     ZipEntry found;
@@ -254,7 +278,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "reading an entry's own name gave a status it cannot give here");
     (void)bn::fuzz::Touch(std::string_view(local.data(), std::min(length, local.size())));
 
-    ReadEntry(book, one.entry, pieceBytes);
+    ReadEntry(book, one.entry, pieceBytes, work);
 
     // Opens the same entry as a book's file, from its place, with room for
     // a path of 40 bytes, so that some paths are too long for it.

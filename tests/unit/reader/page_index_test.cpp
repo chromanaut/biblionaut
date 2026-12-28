@@ -15,6 +15,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "layout/chapter_lines.h"
+#include "page_index_step.h"
 #include "reader/card_paths.h"
 #include "reader/page_count.h"
 #include "reader/trace_ids.h"
@@ -44,25 +45,27 @@ void Count(PageCount& count, PageIndexEntry entry) {
   }
 }
 
-Status Complete(PageIndex& index, Status status) {
-  for (int i = 0; i < 1100 && status == Status::kMore; ++i) {
-    status = index.Step();
-  }
-  EXPECT_NE(status, Status::kMore);
-  return status;
-}
-
 class PageIndexTest : public testing::Test {
  protected:
   void SetUp() override { ASSERT_EQ(card_.Start(), StorageStatus::kOk); }
 
+  // Runs an operation to its end, and checks what each step does to the card.
+  Status Complete(Status status) {
+    for (int i = 0; i < 1100 && status == Status::kMore; ++i) {
+      bool held = false;
+      status = test::StepPageIndex(index_, card_, held);
+      EXPECT_TRUE(held) << "a step did more than one transfer or sync, or moved more than two sectors";
+    }
+    EXPECT_NE(status, Status::kMore);
+    return status;
+  }
   Status Save(PageIndexEntry entry, std::string_view book = kPath) {
     Count(count_, entry);
-    return Complete(index_, index_.Save(book, entry, count_));
+    return Complete(index_.Save(book, entry, count_));
   }
   Status Load(PageIndexEntry entry, std::string_view book = kPath) {
     count_.Reset();
-    const Status result = Complete(index_, index_.Load(book, entry, count_));
+    const Status result = Complete(index_.Load(book, entry, count_));
     EXPECT_EQ(card_.OpenCount(), 0);
     EXPECT_EQ(count_.Done(), result == Status::kOk);
     EXPECT_EQ(count_.Chapter().has_value(), result == Status::kOk);
@@ -170,7 +173,7 @@ TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
       count_.LayoutFailed();
       ASSERT_TRUE(count_.Paused());
     }
-    ASSERT_EQ(Complete(index_, index_.Save(kPath, entry, count_)), Status::kOk);
+    ASSERT_EQ(Complete(index_.Save(kPath, entry, count_)), Status::kOk);
     ASSERT_EQ(Load(entry), Status::kOk);
     EXPECT_FALSE(count_.Paused());
     EXPECT_EQ(count_.Pages(), pages);
@@ -190,7 +193,7 @@ TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
     EXPECT_EQ(number->page, pages);
     EXPECT_EQ(number->pages, pages);
     const auto writes = card_.written.size();
-    EXPECT_EQ(Complete(index_, index_.Save(kPath, entry, count_)), Status::kOk);
+    EXPECT_EQ(Complete(index_.Save(kPath, entry, count_)), Status::kOk);
     EXPECT_EQ(card_.written.size(), writes);
   }
 }
@@ -199,7 +202,7 @@ TEST_F(PageIndexTest, ChecksKnownBoundariesAsTheViewerUsesThem) {
   count_.Begin(1);
   count_.Add({}, {.found = true, .first = {.into = 4}, .next = {.block = 2}, .lines = 1}, {.block = 3});
   count_.Add({}, Page(2, 3), {.block = 3});
-  ASSERT_EQ(Complete(index_, index_.Save(kPath, kEntry, count_)), Status::kOk);
+  ASSERT_EQ(Complete(index_.Save(kPath, kEntry, count_)), Status::kOk);
   ASSERT_EQ(Load(kEntry), Status::kOk);
   EXPECT_FALSE(count_.NumberOf(1, Page(0, 2)));
   EXPECT_FALSE(count_.Fits(Page(0, 2)));
@@ -254,7 +257,7 @@ TEST_F(PageIndexTest, SummariesValidateAcrossSectorsAndDoNotGuessInsideAGap) {
   entry.blocks = 1026;
   ASSERT_EQ(Save(entry), Status::kOk);
   PageSummary summary;
-  const auto read = [&](ChapterPlace cut) { return Complete(index_, index_.Summarize(kPath, entry, cut, summary)); };
+  const auto read = [&](ChapterPlace cut) { return Complete(index_.Summarize(kPath, entry, cut, summary)); };
   ASSERT_EQ(read({.block = 240}), Status::kOk);
   EXPECT_EQ(summary.pages, 1026U);
   EXPECT_EQ(summary.before, 240U);
@@ -288,13 +291,13 @@ TEST_F(PageIndexTest, SummariesValidateAcrossSectorsAndDoNotGuessInsideAGap) {
 TEST_F(PageIndexTest, SummariesCountOnlyStartsStrictlyBeforeTheHeading) {
   ASSERT_EQ(Save(kEntry), Status::kOk);
   PageSummary summary;
-  ASSERT_EQ(Complete(index_, index_.Summarize(kPath, kEntry, {.block = 1}, summary)), Status::kOk);
+  ASSERT_EQ(Complete(index_.Summarize(kPath, kEntry, {.block = 1}, summary)), Status::kOk);
   EXPECT_EQ(summary.before, 1U);
-  ASSERT_EQ(Complete(index_, index_.Summarize(kPath, kEntry, {.block = 1, .into = 1}, summary)), Status::kOk);
+  ASSERT_EQ(Complete(index_.Summarize(kPath, kEntry, {.block = 1, .into = 1}, summary)), Status::kOk);
   EXPECT_EQ(summary.before, 2U);
   auto stale = kEntry;
   ++stale.key.chapter;
-  EXPECT_EQ(Complete(index_, index_.Summarize(kPath, stale, {}, summary)), Status::kMiss);
+  EXPECT_EQ(Complete(index_.Summarize(kPath, stale, {}, summary)), Status::kMiss);
   EXPECT_EQ(summary.pages, 0U);
   EXPECT_FALSE(summary.before);
 }

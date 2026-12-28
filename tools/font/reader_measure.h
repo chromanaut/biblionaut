@@ -44,7 +44,22 @@ class ReaderMeasure final : public layout::TextMeasure {
   explicit ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes = 0) noexcept;
   std::size_t Slots() const noexcept { return extra_ ? kMore + 1 : 1; }
 
-  static bool Eligible(const layout::FaceMeasure& installed, std::uint16_t style, std::string_view text) noexcept;
+  // The first condition that keeps this paragraph on the installed face.
+  enum class Eligibility : std::uint8_t {
+    kEligible,
+    kEmpty,
+    kFace,
+    kSize,
+    kStyle,
+    kSmallCapitals,
+    kSpacing,
+    kOldstyleFigures,
+    kCharacter
+  };
+  static Eligibility Check(const layout::FaceMeasure& installed, std::uint16_t style, std::string_view text) noexcept;
+  static bool Eligible(const layout::FaceMeasure& installed, std::uint16_t style, std::string_view text) noexcept {
+    return Check(installed, style, text) == Eligibility::kEligible;
+  }
   // After checking eligibility, try the resident tables before borrowing
   // the decoder workspace or opening FreeType. On a miss, Prepare needs
   // the plan's upright serif file. Work and the face can go away on return.

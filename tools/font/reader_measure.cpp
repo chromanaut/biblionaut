@@ -59,12 +59,26 @@ std::size_t ReaderMeasure::Seed(std::span<const std::uint8_t> seed) noexcept {
   return first_.count;
 }
 
-bool ReaderMeasure::Eligible(const layout::FaceMeasure& installed, std::uint16_t style,
-                             std::string_view text) noexcept {
+ReaderMeasure::Eligibility ReaderMeasure::Check(const layout::FaceMeasure& installed, std::uint16_t style,
+                                                std::string_view text) noexcept {
+  if (text.empty()) {
+    return Eligibility::kEmpty;
+  }
   const auto face = installed.FaceOf(style);
-  if (text.empty() || !face.Held() || face.Role() != draw::FaceRole::kSerif || face.Size() != kSize ||
-      face.Style() != 0 || installed.SmallCapitalsOf(style) || installed.LetterSpacingOf(style) != 0) {
-    return false;
+  if (!face.Held() || face.Role() != draw::FaceRole::kSerif) {
+    return Eligibility::kFace;
+  }
+  if (face.Size() != kSize) {
+    return Eligibility::kSize;
+  }
+  if (face.Style() != 0) {
+    return Eligibility::kStyle;
+  }
+  if (installed.SmallCapitalsOf(style)) {
+    return Eligibility::kSmallCapitals;
+  }
+  if (installed.LetterSpacingOf(style) != 0) {
+    return Eligibility::kSpacing;
   }
   // Stay within the pinned font's Latin hinter tables. FreeType can
   // stop the device if another script exhausts its region.
@@ -75,12 +89,15 @@ bool ReaderMeasure::Eligible(const layout::FaceMeasure& installed, std::uint16_t
         c == 0x2013 || c == 0x2014 || c == 0x2018 || c == 0x2019 || c == 0x201C || c == 0x201D || c == 0x2026;
     // Old-style figures change only how the digits are measured.
     const bool oldstyle = c >= '0' && c <= '9' && installed.OldstyleFiguresOf(style);
-    if (!ch.good || oldstyle || (!punctuation && (c < 32 || c > 126))) {
-      return false;
+    if (oldstyle) {
+      return Eligibility::kOldstyleFigures;
+    }
+    if (!ch.good || (!punctuation && (c < 32 || c > 126))) {
+      return Eligibility::kCharacter;
     }
     at += ch.bytes;
   }
-  return true;
+  return Eligibility::kEligible;
 }
 
 void ReaderMeasure::Use(std::size_t slot, layout::FaceMeasure& installed) noexcept {

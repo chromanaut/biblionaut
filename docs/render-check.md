@@ -506,6 +506,25 @@ Only the held-out collection contributes results for that selection.
 The paired restart counts for each collection show how often both seeds covered every eligible request, how often only the fixed seed did and how often only the learned seed did.
 A change to where pages break moves the restarts, so compare only counts from the same layout code.
 
+On restarts the `visible` rows count source characters inside body line ranges, including spaces and excluding picture placeholders and added hyphens.
+The tool matches each offer to a paragraph on the page by its text, so an offer from beyond the page or a repeated one adds no visible text.
+An offered paragraph gets the first restriction the reader reports or `eligible`.
+The `first-rejected` counts name the first unsupported code point in each such paragraph, including text outside the visible lines.
+Paragraphs with the same text count once per restart.
+For unoffered blocks, the test checks block kind, continuation, drop cap, inline picture, link, style changes and split text in that order.
+`split-text` means multiple text items without those other features.
+A long paragraph can cross a storage boundary even when its style never changes.
+`table-row` means a plain paragraph in a table row that the pager lays out side by side.
+The `none` and `excluded` columns assign each restart without eligible text to the reason covering the most visible characters, breaking ties alphabetically.
+`no-text` means no source characters were on the page and `other` leaves an unexplained omission visible.
+
+The `page-specific` row estimates how often perfect knowledge of the restored page could avoid the first worker.
+It builds one selection for all eligible requests, including lookahead, and verifies its indices against the individual requests.
+`tables` counts selections that fit the fixed seed budget with a checksum.
+`indexed` adds two bytes per plan index, with `gained` and `lost` relative to the fixed seed.
+This is an upper bound for this encoding.
+It excludes record metadata, validation, writes and loading time and saves nothing on the device.
+
 ### Checking the illustrated book on the X4
 
 Build the host test book alongside the plan and seed.

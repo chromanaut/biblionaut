@@ -22,6 +22,7 @@
 #include "font/preset.h"
 #include "font/reader_measure.h"
 #include "font/size_metrics.h"
+#include "font_image.h"
 #include "layout/chapter_pager.h"
 #include "reader/workspace.h"
 #include "ui/glyph_panel.h"
@@ -210,6 +211,36 @@ TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   EXPECT_TRUE(measure.Reuse("office", installed));
   measure.Forget();
   EXPECT_FALSE(measure.Reuse("office", installed));
+}
+
+TEST(FontReader, ReportsTheFirstRestrictionOnAParagraph) {
+  using Reason = ReaderMeasure::Eligibility;
+  layout::FaceMeasure installed;
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, ""), Reason::kEmpty);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc"), Reason::kFace);
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  constexpr std::array<font_tool::CodePoints, 1> kCodes = {{{32, 126}}};
+  SizeMetrics pictures;
+  ASSERT_TRUE(pictures.Open(bytes, draw::FaceRole::kSerif, kCodes));
+  ASSERT_TRUE(pictures.Choose(31));
+  installed.SetFace(0, pictures.Face());
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc"), Reason::kSize);
+  // Bold at the right size.
+  const auto bold = test::FontImageBytes({test::EmptyFace(0, 1, ReaderMeasure::kSize)});
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(bold), draw::FontStatus::kOk);
+  installed.SetFace(0, image.FaceAt(0));
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc"), Reason::kStyle);
+  ASSERT_TRUE(pictures.Choose(30));
+  installed.SetFace(0, pictures.Face());
+  installed.SetOldstyleFigures(0, true);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "“abc”"), Reason::kEligible);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc1"), Reason::kOldstyleFigures);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "café"), Reason::kCharacter);
+  installed.SetLetterSpacing(0, 1);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc1"), Reason::kSpacing);
+  installed.SetSmallCapitals(0, true);
+  EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc1"), Reason::kSmallCapitals);
 }
 
 TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction) {

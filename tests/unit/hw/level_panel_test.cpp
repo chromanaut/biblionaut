@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/display.h"
+#include "display_fakes.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
 #include "hw/trace_ids.h"
@@ -229,6 +230,17 @@ TEST_F(LevelPanelTest, ShowsAPictureOfTwoOrSixteenLevelsInTheNearestOfFour) {
   RunOut();
   EXPECT_TRUE(Shows(FineBands, 16));
   EXPECT_TRUE(panel.LastShow().grays);
+}
+
+TEST_F(LevelPanelTest, ConvertsEveryPackedByteToFourLevels) {
+  ASSERT_TRUE(panel.Start());
+  for (const auto levels : {2U, 16U}) {
+    const auto pixels = test::EveryPackedByte(kSize.width, levels);
+    Picture picture(levels, pixels);
+    ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFull, 0));
+    RunOut();
+    EXPECT_TRUE(Shows(pixels, levels)) << "source levels " << levels;
+  }
 }
 
 TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {

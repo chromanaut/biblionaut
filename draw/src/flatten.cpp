@@ -1,6 +1,7 @@
 #include "draw/flatten.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <span>
 #include <tuple>
@@ -55,26 +56,18 @@ struct Fitted {
 };
 
 Fitted Fit(std::int64_t x, std::int64_t y) noexcept {
-  constexpr std::int64_t kLow = 268435456;
-  constexpr std::int64_t kHigh = 536870912;
-  Fitted fitted{.x = x, .y = y, .shift = 0};
-  std::int64_t larger = std::max(Size(x), Size(y));
+  const auto larger = static_cast<std::uint64_t>(std::max(Size(x), Size(y)));
   if (larger == 0) {
-    return fitted;
+    return {};
   }
-  while (larger >= kHigh) {
-    fitted.x = ShiftDown(fitted.x, 1);
-    fitted.y = ShiftDown(fitted.y, 1);
-    larger = ShiftDown(larger, 1);
-    ++fitted.shift;
+  // Fit the larger magnitude to 29 bits, leaving room to square both
+  // components and add the results.
+  const int shift = static_cast<int>(std::bit_width(larger)) - 29;
+  if (shift > 0) {
+    return {.x = ShiftDown(x, shift), .y = ShiftDown(y, shift), .shift = shift};
   }
-  while (larger < kLow) {
-    fitted.x *= 2;
-    fitted.y *= 2;
-    larger *= 2;
-    --fitted.shift;
-  }
-  return fitted;
+  const auto factor = 1U << static_cast<unsigned>(-shift);
+  return {.x = x * factor, .y = y * factor, .shift = shift};
 }
 
 // The flattener places an arc's ends on its ellipse from half the vector
@@ -87,16 +80,17 @@ constexpr int kFiner = 16;
 // Unit; or as near to that as a Unit can hold where the radius is negligible
 // beside `fine`.
 std::int64_t InRadii(std::int64_t fine, std::int64_t radius) noexcept {
-  constexpr std::uint64_t kFits = 2147483648;
   constexpr std::uint64_t kFarOff = 2305843009213693952;
   constexpr std::uint64_t kFinerOne = 65536;
   // Shift the two down together until both are under 2^31, which keeps their
   // ratio and leaves room to multiply by kUnitOne.
   auto over = static_cast<std::uint64_t>(Size(fine));
   std::uint64_t under = static_cast<std::uint64_t>(radius) * kFinerOne;
-  while (over >= kFits || under >= kFits) {
-    over >>= 1U;
-    under >>= 1U;
+  const int width = static_cast<int>(std::bit_width(over | under));
+  if (width > 31) {
+    const auto shift = static_cast<unsigned>(width - 31);
+    over >>= shift;
+    under >>= shift;
   }
   const auto ratio =
       static_cast<std::int64_t>(under == 0 ? kFarOff : (over * static_cast<std::uint64_t>(kUnitOne)) / under);

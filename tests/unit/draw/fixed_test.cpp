@@ -125,6 +125,12 @@ TEST(Fixed, ReturnsAnAngleForEachAxisAQuarterTurnFromTheLast) {
   EXPECT_LT(AngleBetween(AngleOf(0, 100), 0.0), 1e-7);
 }
 
+TEST(Fixed, NormalizesTheMostNegativeCoordinateWithoutLosingItsSign) {
+  EXPECT_EQ(AngleOf(INT32_MIN, INT32_MIN), AngleOf(-1, -1));
+  EXPECT_EQ(AngleOf(INT32_MIN, 0), AngleOf(-1, 0));
+  EXPECT_EQ(AngleOf(0, INT32_MIN), AngleOf(0, -1));
+}
+
 TEST(Fixed, ReturnsZeroForTheAngleOfTheOrigin) { EXPECT_EQ(AngleOf(0, 0), 0u); }
 
 TEST(Fixed, ComputesSquareRootsRoundedDown) {
@@ -141,6 +147,13 @@ TEST(Fixed, ComputesSquareRootsRoundedDown) {
         std::uint64_t{16}, std::uint64_t{17}, std::uint64_t{UINT32_MAX}, std::uint64_t{UINT32_MAX} + 1,
         std::uint64_t{1} << 62U, UINT64_MAX - 1, UINT64_MAX}) {
     check(value);
+  }
+  // The leading bit of the root changes at every power of four.
+  for (unsigned bit = 0; bit < 64; bit += 2) {
+    const std::uint64_t square = std::uint64_t{1} << bit;
+    check(square - 1);
+    check(square);
+    check(square + 1);
   }
   EXPECT_EQ(SquareRoot(UINT64_MAX), UINT32_MAX);
   EXPECT_EQ(SquareRoot(1152921504606846976), 1073741824u);

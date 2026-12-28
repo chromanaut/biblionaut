@@ -567,6 +567,20 @@ TEST_F(PlanePanelTest, ShowsAPictureOfSixteenLevelsInTheNearestOfFour) {
   EXPECT_TRUE(Shows(sixteen, 16));
 }
 
+TEST_F(PlanePanelTest, ConvertsEveryPackedByteToTheNearestPanelLevel) {
+  for (const auto panelLevels : {2U, 4U}) {
+    UseLevels(panelLevels);
+    ASSERT_TRUE(panel.Start());
+    for (const auto levels : {4U, 16U}) {
+      const auto pixels = test::EveryPackedByte(kSize.width, levels);
+      Picture picture(levels, pixels);
+      ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFull, 0));
+      RunOut();
+      EXPECT_TRUE(Shows(pixels, levels)) << "source levels " << levels << ", panel levels " << panelLevels;
+    }
+  }
+}
+
 TEST_F(PlanePanelTest, AcceptsStripsThatAreColumnsOfThePanel) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());

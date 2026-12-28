@@ -212,10 +212,9 @@ const Kind& KindOf(std::string_view name) noexcept {
     return kPlain;
   }
   std::array<char, kLongestName> small{};
-  std::transform(name.begin(), name.end(), small.begin(), core::AsciiLower);
+  std::ranges::transform(name, small.begin(), core::AsciiLower);
   const std::string_view wanted(small.data(), name.size());
-  const auto found = std::lower_bound(kKinds.begin(), kKinds.end(), wanted,
-                                      [](const Kind& kind, std::string_view want) { return kind.name < want; });
+  const auto found = std::ranges::lower_bound(kKinds, wanted, {}, &Kind::name);
   return found != kKinds.end() && found->name == wanted ? *found : kPlain;
 }
 

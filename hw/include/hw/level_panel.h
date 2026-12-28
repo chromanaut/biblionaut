@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -131,12 +130,6 @@ class LevelPanel final : public core::Display {
   PassState pass_;
   std::uint64_t waitSinceUs_ = 0;
   core::ShowReport report_;
-
-  // Tables that convert a byte of a picture of two levels into two bytes of
-  // levels, with the first in the top byte, and a byte of a picture of
-  // sixteen levels into a nibble of levels.
-  std::array<std::uint16_t, 256> fromTwo_{};
-  std::array<std::uint8_t, 256> fromSixteen_{};
 };
 
 }  // namespace bn::hw

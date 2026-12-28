@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <iterator>
 #include <set>
 #include <span>
 #include <string_view>
@@ -25,6 +24,7 @@
 #include "font/preset.h"
 #include "font/reader_measure.h"
 #include "font/size_metrics.h"
+#include "hw/read_file.h"
 
 namespace {
 namespace font = bn::font_tool;
@@ -112,8 +112,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   namespace draw = bn::draw;
-  std::ifstream input(argv[1], std::ios::binary);
-  const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+  std::vector<std::uint8_t> bytes;
+  if (!bn::hw::host::ReadWholeFile(argv[1], bytes)) {
+    return 1;
+  }
   if (reader) {
     font::SizeMetrics host;
     if (!host.Open(bytes, draw::FaceRole::kSerif, font::DefaultCharacters())) {

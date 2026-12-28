@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 
 namespace bn::draw {
 
@@ -102,18 +103,15 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
   std::int64_t wideY = y;
   // Scale the larger of the two to 28 bits: large enough to lose nothing in the
   // shifts below, and small enough that the stretching cannot overflow.
-  constexpr std::int64_t kLow = 134217728;
-  constexpr std::int64_t kHigh = 268435456;
-  std::int64_t larger = std::max(wideX < 0 ? -wideX : wideX, wideY < 0 ? -wideY : wideY);
-  while (larger >= kHigh) {
-    wideX = ShiftDown(wideX, 1);
-    wideY = ShiftDown(wideY, 1);
-    larger = ShiftDown(larger, 1);
-  }
-  while (larger < kLow) {
-    wideX *= 2;
-    wideY *= 2;
-    larger *= 2;
+  const auto larger = static_cast<std::uint32_t>(std::max(wideX < 0 ? -wideX : wideX, wideY < 0 ? -wideY : wideY));
+  const int shift = static_cast<int>(std::bit_width(larger)) - 28;
+  if (shift > 0) {
+    wideX = ShiftDown(wideX, shift);
+    wideY = ShiftDown(wideY, shift);
+  } else if (shift < 0) {
+    const auto factor = 1U << static_cast<unsigned>(-shift);
+    wideX *= factor;
+    wideY *= factor;
   }
   // The rotations below reach a little over a quarter turn in either direction,
   // so a point left of the y axis is first rotated by a half turn.
@@ -145,8 +143,13 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
 }
 
 std::uint32_t SquareRoot(std::uint64_t value) noexcept {
-  std::uint32_t root = 0;
-  for (std::uint32_t bit = 0x80000000U; bit != 0; bit >>= 1U) {
+  if (value == 0) {
+    return 0;
+  }
+  // If the top bit is 2^k, the root starts with 2^floor(k/2).
+  const auto top = static_cast<unsigned>(std::bit_width(value)) - 1U;
+  std::uint32_t root = 1U << (top / 2);
+  for (std::uint32_t bit = root >> 1U; bit != 0; bit >>= 1U) {
     const std::uint64_t trial = root | bit;
     if (trial * trial <= value) {
       root |= bit;

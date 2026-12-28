@@ -34,7 +34,7 @@ target_link_libraries(bn_font_tool
   PRIVATE freetype bn_layout ZLIB::ZLIB bn_options)
 
 add_executable(bn-font main.cpp)
-target_link_libraries(bn-font PRIVATE bn_font_tool bn_options)
+target_link_libraries(bn-font PRIVATE bn_host_files bn_font_tool bn_options)
 
 # The fonts image, built only on request:
 # `cmake --build <build> --target fonts` writes <build>/fonts/fonts.bnfn.
@@ -95,7 +95,7 @@ add_custom_target(fonts DEPENDS "${bn_fonts_image}")
 
 # A font and two read-only plans for the standalone X4 paragraph check.
 add_executable(bn-paragraph-sample EXCLUDE_FROM_ALL paragraph_sample.cpp paragraph_trial.cpp)
-target_link_libraries(bn-paragraph-sample PRIVATE bn_font_tool bn_layout freetype bn_options)
+target_link_libraries(bn-paragraph-sample PRIVATE bn_host_files bn_font_tool bn_layout freetype bn_options)
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
   COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_BINARY_DIR}/paragraph.bin"
   DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"

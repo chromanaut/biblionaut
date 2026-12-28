@@ -13,22 +13,6 @@
 
 namespace bn::layout {
 
-namespace {
-
-// Calls `each` with every character of a row of the set.
-template <typename Each>
-void ForEachCharacter(const epub::CharacterSet& set, std::size_t index, Each each) noexcept {
-  const std::uint32_t first = set.RowNumber(index) << 8U;
-  const std::span<const std::uint8_t, epub::kCharacterRowBits> bits = set.RowBits(index);
-  for (std::uint32_t i = 0; i < 256; ++i) {
-    if (((std::uint32_t{bits[i / 8]} >> (i % 8)) & 1U) != 0) {
-      each(first + i);
-    }
-  }
-}
-
-}  // namespace
-
 bool FontCoverage::Counts(std::uint32_t codePoint) noexcept {
   return codePoint >= 0x20 && (codePoint < 0x7F || codePoint > 0x9F) && FaceMeasure::Drawn(codePoint);
 }
@@ -53,13 +37,13 @@ bool FontCoverage::Step() noexcept {
   epub::CharacterSet& set = *set_;
   if (row_ < set.Rows()) {
     if (!sifted_) {
-      ForEachCharacter(set, row_, [&set](std::uint32_t character) {
+      set.ForEachInRow(row_, [&set](std::uint32_t character) {
         if (!Counts(character)) {
           set.Remove(character);
         }
       });
     } else {
-      ForEachCharacter(set, row_, [&set, this](std::uint32_t character) {
+      set.ForEachInRow(row_, [&set, this](std::uint32_t character) {
         draw::Glyph glyph;
         if (face_.Find(character, glyph)) {
           set.Remove(character);

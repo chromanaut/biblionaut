@@ -4,8 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +15,7 @@
 #include "epub/bundle.h"
 #include "epub/character_set.h"
 #include "epub/segment.h"
+#include "hw/read_file.h"
 #include "layout/font_coverage.h"
 #include "support/one_file.h"
 
@@ -34,12 +33,7 @@ std::string CodePoint(std::uint32_t character) {
 template <typename Each>
 void ForEach(const epub::CharacterSet& set, Each each) {
   for (std::size_t row = 0; row < set.Rows(); ++row) {
-    const std::span<const std::uint8_t, epub::kCharacterRowBits> bits = set.RowBits(row);
-    for (std::uint32_t i = 0; i < 256; ++i) {
-      if (((std::uint32_t{bits[i / 8]} >> (i % 8)) & 1U) != 0) {
-        each((set.RowNumber(row) << 8U) + i);
-      }
-    }
+    set.ForEachInRow(row, each);
   }
 }
 
@@ -104,12 +98,10 @@ bool AddBookCharacters(epub::Bundle& bundle, core::BlockFile& file, epub::Charac
 }
 
 bool OpenFonts(const std::string& path, std::vector<std::uint8_t>& bytes, draw::FontImage& fonts, std::string& error) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
+  if (!hw::host::ReadWholeFile(path, bytes)) {
     error = "cannot read " + path;
     return false;
   }
-  bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   if (const draw::FontStatus status = fonts.Open(bytes); status != draw::FontStatus::kOk) {
     error = path + ": " + draw::FontStatusName(status);
     return false;

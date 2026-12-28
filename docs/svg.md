@@ -13,6 +13,8 @@ The device's processor has no floating-point unit, so all of this code uses fixe
 A position counts 4096ths of a drawing unit or of a pixel.
 A scale factor counts 1,048,576ths, a sine counts 2^30ths, and an angle is a fraction of a full turn.
 The code computes sines, cosines and the angle of a point with shifts and additions (CORDIC).
+The bit width of the largest coordinate magnitude gives the shift that scales the point for the angle calculation.
+The integer square root starts at the highest bit of the result, which the bit width of the input determines.
 No calculation can overflow: a result too large for its type saturates at the largest value that fits, and the code reports this to the caller.
 
 - `SvgPathReader` (`draw/svg_path.h`) parses path data and passes the commands it finds to a `PathSink`.

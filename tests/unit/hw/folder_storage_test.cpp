@@ -17,6 +17,7 @@
 
 #include "core/block_file.h"
 #include "core/file_replacement.h"
+#include "hw/read_file.h"
 #include "temp_folder.h"
 
 namespace {
@@ -68,6 +69,41 @@ struct FolderFixture {
   std::filesystem::path folder;
   std::unique_ptr<FolderStorage> storage;
 };
+
+TEST(ReadWholeFile, ReadsBinaryContentsIntoStringsAndByteVectors) {
+  const FolderFixture fixture;
+  std::string data(32769, '\0');
+  data.front() = '\xff';
+  data[16384] = '\n';
+  data.back() = 'z';
+  fixture.Put("binary", data);
+  const auto path = (fixture.folder / "binary").string();
+  std::string text = "previous";
+  Bytes bytes{42};
+  ASSERT_TRUE(bn::hw::host::ReadWholeFile(path, text));
+  EXPECT_EQ(text, data);
+  ASSERT_TRUE(bn::hw::host::ReadWholeFile(path, bytes));
+  EXPECT_EQ(bytes, BytesOf(data));
+}
+
+TEST(ReadWholeFile, DistinguishesEmptyFromMissingAndClearsPreviousContents) {
+  const FolderFixture fixture;
+  const auto path = (fixture.folder / "empty").string();
+  std::string text = "previous";
+  Bytes bytes{42};
+  EXPECT_FALSE(bn::hw::host::ReadWholeFile(path, text));
+  EXPECT_FALSE(bn::hw::host::ReadWholeFile(path, bytes));
+  EXPECT_TRUE(text.empty());
+  EXPECT_TRUE(bytes.empty());
+
+  fixture.Put("empty", "");
+  text = "previous";
+  bytes = {42};
+  EXPECT_TRUE(bn::hw::host::ReadWholeFile(path, text));
+  EXPECT_TRUE(bn::hw::host::ReadWholeFile(path, bytes));
+  EXPECT_TRUE(text.empty());
+  EXPECT_TRUE(bytes.empty());
+}
 
 TEST(FolderStorage, ReportsAbsentUntilItsFolderExists) {
   const FolderFixture fixture;

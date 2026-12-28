@@ -103,6 +103,16 @@ class MenuOwner final : public reader::BookMenu::Owner {
   MenuOwner(const ScreenSource& source, const ui::GlyphPanel& panel)
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
+  reader::BookMenu::Statistics MenuStatistics() const noexcept override {
+    return {.totals = {.session = {.timeUs = 1'320'000'000, .pages = 32},
+                       .book = {.timeUs = 5'520'000'000,
+                                .pages = 124,
+                                .paceTimeUs = 4'500'000'000,
+                                .paceCharacters = 75'000}},
+            .progress = {.bookLeft = 122'000,
+                         .chapterLeft = 7'000,
+                         .share = reader::BookProgress::Share{.percent = 43, .exact = false}}};
+  }
   reader::BookMenu::Chosen MenuChosen() const noexcept override {
     return {.family = source_.setting.Family(),
             .size = source_.setting.Size(),
@@ -253,6 +263,12 @@ void DrawTop(const Drawing& drawing) { DrawMenu(drawing, {}); }
 // The contents: the first item of the top list.
 void DrawContents(const Drawing& drawing) {
   constexpr std::array<Action, 1> kActions = {Action::kSelect};
+  DrawMenu(drawing, kActions);
+}
+
+// Reading statistics comes immediately before Books, the last item here.
+void DrawStatistics(const Drawing& drawing) {
+  constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
@@ -625,9 +641,10 @@ struct Screen {
   bool needsLight = false;
 };
 
-constexpr std::array<Screen, 16> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 17> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
+                                             Screen{.name = "menu-statistics", .draw = DrawStatistics},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
                                              Screen{.name = "list-first", .draw = DrawListFirst},

@@ -49,6 +49,8 @@ using Took = BookMenu::Took;
 // where `hasSans` is set.
 class KeepingOwner final : public BookMenu::Owner {
  public:
+  BookMenu::Statistics stats;
+  BookMenu::Statistics MenuStatistics() const noexcept override { return stats; }
   BookMenu::Chosen MenuChosen() const noexcept override {
     ++chosenReads;
     return {.family = {kind},
@@ -281,8 +283,9 @@ TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
   fixture.menu.Open();
   ASSERT_TRUE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
-  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Sans, large, as in the book",
-                                                      "Sleep screen / A band over the page", "Books"}));
+  EXPECT_EQ(fixture.Rows(),
+            (std::vector<std::string>{"Text / Sans, large, as in the book", "Sleep screen / A band over the page",
+                                      "Reading statistics", "Books"}));
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 0U);
 }
 
@@ -292,14 +295,14 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
-                                                      "Light / 40", "Turn light off", "Books"}));
-  // Books follows both light actions.
-  EXPECT_EQ(fixture.Select(4), Took::kClosed);
+                                                      "Light / 40", "Turn light off", "Reading statistics", "Books"}));
+  // Reading statistics and Books follow both light actions.
+  EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseLight(nullptr);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.menu.ShownCount(), 3U);
-  EXPECT_EQ(fixture.Select(2), Took::kClosed);
+  EXPECT_EQ(fixture.menu.ShownCount(), 4U);
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
 }
 
@@ -335,11 +338,11 @@ TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary
   fixture.device.UseLight(&fixture.light);
   fixture.menu.OfferSleep(true);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(),
-            (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light on", "Books", "Sleep"}));
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light on",
+                                                        "Reading statistics", "Books", "Sleep"}));
   EXPECT_EQ(fixture.Rows().back(), "Sleep / On battery only");
   EXPECT_FALSE(fixture.menu.TakeSleepRequest());
-  EXPECT_EQ(fixture.Select(5), Took::kClosed);
+  EXPECT_EQ(fixture.Select(6), Took::kClosed);
   EXPECT_TRUE(fixture.menu.TakeSleepRequest());
   EXPECT_FALSE(fixture.menu.TakeSleepRequest());
   EXPECT_TRUE(fixture.owner.calls.empty());
@@ -351,19 +354,22 @@ TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   fixture.device.UseLight(&fixture.light);
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover",
-                                                      "Light / 40", "Turn light off", "Vibration / On", "Books"}));
-  // The item after Vibration is Books, with or without the motor.
-  EXPECT_EQ(fixture.Select(5), Took::kClosed);
+  EXPECT_EQ(fixture.Rows(),
+            (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover", "Light / 40",
+                                      "Turn light off", "Vibration / On", "Reading statistics", "Books"}));
+  // Books is last with or without the motor.
+  EXPECT_EQ(fixture.Select(6), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseHaptics(nullptr);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light off", "Books"}));
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Light", "Turn light off",
+                                                        "Reading statistics", "Books"}));
   // Without the light, Vibration comes after Sleep screen.
   fixture.device.UseLight(nullptr);
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Vibration", "Books"}));
+  EXPECT_EQ(fixture.Labels(),
+            (std::vector<std::string>{"Text", "Sleep screen", "Vibration", "Reading statistics", "Books"}));
   EXPECT_TRUE(fixture.haptics.sets.empty());
 }
 
@@ -719,10 +725,68 @@ TEST(BookMenu, ShowsItsMarkOnTheTextPageOnlyOnceAButtonIsPressed) {
   EXPECT_EQ(WideLines(page), 1U);
 }
 
+TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
+  Fixture fixture;
+  auto& stats = fixture.owner.stats;
+  stats.totals.session = {.timeUs = 13'000'000, .pages = 1};
+  stats.totals.book = {.timeUs = 5'400'000'000, .pages = 72, .paceTimeUs = 600'000'000, .paceCharacters = 10000};
+  stats.progress = {
+      .bookLeft = 70'000, .chapterLeft = 400, .share = bn::reader::BookProgress::Share{.percent = 42, .exact = false}};
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  ASSERT_EQ(fixture.menu.ShownTitle(), "Reading statistics");
+  const auto& lists = fixture.menu.TheMenu().Source();
+  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 0).text, "This session");
+  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 2).text, "This book");
+  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 6).text, "Time left");
+  EXPECT_EQ(fixture.Rows(),
+            (std::vector<std::string>{"Time / 13 sec", "Pages / 1", "Time / 1h 30m", "Pages / 72", "Progress / ~42%",
+                                      "Speed / 1000 chars/min", "Chapter / <1 min", "Book / ~1h 10m"}));
+  EXPECT_EQ(fixture.menu.ShownText(4).percent, 42);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+  EXPECT_EQ(fixture.menu.ShownMark(), 2U);
+  EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
+TEST(BookMenu, DistinguishesMissingProgressFromLearningAndFinishing) {
+  Fixture fixture;
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownText(4).value, "Unavailable");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Learning");
+  EXPECT_EQ(fixture.menu.ShownText(6).value, "Unavailable");
+  EXPECT_EQ(fixture.menu.ShownText(7).value, "Unavailable");
+  auto& page = fixture.owner.stats.progress;
+  page.chapterLeft = 0;
+  page.share = bn::reader::BookProgress::Share{.percent = 99, .exact = true};
+  page.bookLeft = 10;
+  EXPECT_EQ(fixture.menu.ShownText(4).value, "99%");
+  EXPECT_EQ(fixture.menu.ShownText(6).value, "Done");
+  EXPECT_EQ(fixture.menu.ShownText(7).value, "Learning");
+  page.bookLeft = 0;
+  EXPECT_EQ(fixture.menu.ShownText(7).value, "Done");
+}
+
+TEST(BookMenu, EstimatesWithSlowPaceAndDoesNotWrapLargeTotals) {
+  Fixture fixture;
+  auto& stats = fixture.owner.stats;
+  stats.totals.book = {.paceTimeUs = 100'000'000, .paceCharacters = 1};
+  stats.progress = {
+      .bookLeft = UINT64_MAX, .chapterLeft = 1, .share = bn::reader::BookProgress::Share{.percent = 1, .exact = false}};
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "<1 char/min");
+  EXPECT_EQ(fixture.menu.ShownText(6).value, "~2 min");
+  EXPECT_EQ(fixture.menu.ShownText(7).value, "Unavailable");
+  stats.totals.book = {.paceTimeUs = UINT64_MAX, .paceCharacters = UINT64_MAX / 60'000};
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "1000 chars/min");
+}
+
 TEST(BookMenu, ClosesAndRequestsTheLibraryWhenBooksIsChosen) {
   Fixture fixture;
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Select(2), Took::kClosed);
+  EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"library"});
 }
@@ -731,20 +795,21 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   Fixture fixture;
   fixture.owner.entries = {{.label = "Chapter 1"}};
   fixture.menu.Open();
-  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Contents", "Text", "Sleep screen", "Books"}));
+  EXPECT_EQ(fixture.Labels(),
+            (std::vector<std::string>{"Contents", "Text", "Sleep screen", "Reading statistics", "Books"}));
   // The last item is still Books, with the light before it or not.
-  EXPECT_EQ(fixture.Select(3), Took::kClosed);
+  EXPECT_EQ(fixture.Select(4), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
-  EXPECT_EQ(fixture.Select(5), Took::kClosed);
+  EXPECT_EQ(fixture.menu.ShownCount(), 7U);
+  EXPECT_EQ(fixture.Select(6), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   // The list keeps its items while the menu is open, whatever becomes of the
   // contents.
   fixture.menu.Open();
   fixture.owner.entries.clear();
-  EXPECT_EQ(fixture.menu.ShownCount(), 6U);
+  EXPECT_EQ(fixture.menu.ShownCount(), 7U);
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
   EXPECT_EQ(fixture.menu.ShownCount(), 0U);
@@ -841,7 +906,7 @@ TEST(BookMenu, LogsTheListItShows) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   fixture.menu.LogShown();
-  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Menu, 3 items, the mark on 2"});
+  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Menu, 4 items, the mark on 2"});
 }
 
 TEST(BookMenu, ActsOnATapOnWhatItDrewOnceAFingerHasTouchedThePanel) {
@@ -941,11 +1006,13 @@ TEST(BookMenu, SaysWhichOfItsListsHaveOneLineToARow) {
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
-  for (const std::uint16_t list : {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents},
-                                   std::uint16_t{DeviceMenu::kSleepScreens}, std::uint16_t{DeviceMenu::kVibration}}) {
+  for (const std::uint16_t list :
+       {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents}, std::uint16_t{BookMenu::kStatistics},
+        std::uint16_t{DeviceMenu::kSleepScreens}, std::uint16_t{DeviceMenu::kVibration}}) {
     bool single = true;
     for (std::size_t index = 0; index < lists.MenuCount(list); ++index) {
-      single = single && !lists.MenuItemAt(list, index).second;
+      const auto item = lists.MenuItemAt(list, index);
+      single = single && !item.second && !item.heading && !item.bar;
     }
     EXPECT_EQ(lists.MenuSingleLine(list), single) << lists.MenuTitle(list);
   }

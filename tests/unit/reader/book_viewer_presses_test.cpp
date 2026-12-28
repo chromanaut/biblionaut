@@ -394,8 +394,8 @@ TEST(BookViewer, HandlesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) 
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 2U);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
-                                                        "book: menu: Menu, 3 items, the mark on 1",
-                                                        "book: menu: Menu, 3 items, the mark on 3",
+                                                        "book: menu: Menu, 4 items, the mark on 1",
+                                                        "book: menu: Menu, 4 items, the mark on 3",
                                                     }));
   // Back, then Down, closes the menu and shows the page after the one shown.
   fixture.Press(Button::kBack);
@@ -593,7 +593,7 @@ TEST(BookViewer, KeepsButtonPressesWhenATapArrivesDuringTheOpeningSwipeRefresh) 
   fixture.Press(Button::kDown);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
-  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 4 items, the mark on 2")) << fixture.AllLines();
 }
 
 TEST(BookViewer, DoesNothingWithASwipeThatReachesTheMenuThatASwipeBeforeItOpened) {
@@ -957,8 +957,8 @@ TEST(BookViewer, HasNoWorkWaitingWhileAPressInTheMenuWaitsForThePanelToShowTheMe
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
   EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
-                                                        "book: menu: Menu, 3 items, the mark on 1",
-                                                        "book: menu: Menu, 3 items, the mark on 2",
+                                                        "book: menu: Menu, 4 items, the mark on 1",
+                                                        "book: menu: Menu, 4 items, the mark on 2",
                                                     }));
 }
 
@@ -1157,7 +1157,7 @@ TEST(BookViewer, OpensTheMenuRequestedWhileABooksFirstPageIsPendingOnceThatPageI
   const std::vector<std::string> lines = fixture.Lines();
   const auto page = std::find_if(lines.begin(), lines.end(),
                                  [](const std::string& line) { return line.starts_with("book: chapter 1 at 0+0"); });
-  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 3 items, the mark on 1");
+  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 4 items, the mark on 1");
   ASSERT_NE(page, lines.end()) << fixture.AllLines();
   ASSERT_NE(menu, lines.end()) << fixture.AllLines();
   EXPECT_LT(page, menu);
@@ -1184,16 +1184,17 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Text");
   EXPECT_EQ(fixture.viewer->ShownMenuText(0).second, "Serif, large, left");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Sleep screen");
   EXPECT_EQ(fixture.viewer->ShownMenuText(1).second, "The book's cover");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Books");
-  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 1"));
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Books");
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 4 items, the mark on 1"));
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
   // The panel shows its title and items, in the sans, and not the page's text:
-  // six lines of glyphs, the title's, the three items' and the second lines of
+  // seven lines of glyphs, the title's, the four items' and the second lines of
   // the first two.
   const std::span<const BookViewer::Placed> menu = fixture.viewer->Glyphs();
   ASSERT_FALSE(menu.empty());
@@ -1205,13 +1206,13 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   }
   std::sort(tops.begin(), tops.end());
   tops.erase(std::unique(tops.begin(), tops.end()), tops.end());
-  EXPECT_EQ(tops.size(), 6U);
+  EXPECT_EQ(tops.size(), 7U);
 
   // Down moves the mark, and the viewer shows the menu again with the mark
   // there. A list inside opens at the option in force, and back leaves it.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
-  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2"));
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 4 items, the mark on 2"));
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);

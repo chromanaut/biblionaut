@@ -947,6 +947,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   void ShowMenu() noexcept;
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
+  BookMenu::Statistics MenuStatistics() const noexcept override {
+    return {.totals = Statistics(), .progress = displayed_.Progress()};
+  }
   BookMenu::Chosen MenuChosen() const noexcept override;
   std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept override;
   std::string_view MenuFamilyName(draw::FamilyId family) const noexcept override;
@@ -1052,8 +1055,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   std::uint16_t lineRoom_ = 0;
   std::array<std::uint8_t, ui::MenuDrawer::kLinePartRoom> bookTitleRoom_{};
   std::string_view bookTitle_;
-  // The share of the book that the page drawn last shows at its foot.
-  std::optional<BookProgress::Share> shareDrawn_;
+  // Progress for the last page drawn, which can be ahead of the display.
+  BookProgress::Page progressDrawn_;
   ChapterTitles titles_;
   BookProgress bookProgress_;
   bool estimatedAhead_ = false;

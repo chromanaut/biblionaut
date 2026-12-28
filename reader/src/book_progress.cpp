@@ -124,16 +124,23 @@ bool BookProgress::Serves(const epub::Bundle& bundle, std::size_t chapter) const
          sequence_ == bundle.Sequence() && package_ == bundle.Book().packageChecksum && chapter_ == chapter;
 }
 
-std::optional<BookProgress::Share> BookProgress::ShareAt(std::uint32_t through) const noexcept {
+std::optional<BookProgress::Share> BookProgress::ShareAt(std::uint32_t through, std::uint64_t* left) const noexcept {
   if (state_ != State::kDone || !bundle_->IsOpen() || !Serves(*bundle_, chapter_)) {
     return std::nullopt;
   }
-  if (exact_) {
-    const std::optional<std::uint8_t> percent = PercentOf(beforeCharacters_ + through, characters_);
+  const auto share = [this, left](std::uint64_t part, std::uint64_t whole, unsigned shift) -> std::optional<Share> {
+    const auto percent = PercentOf(part, whole);
     if (!percent) {
       return std::nullopt;
     }
-    return Share{.percent = *percent, .exact = true};
+    if (left != nullptr) {
+      const auto rest = whole - std::min(part, whole);
+      *left = rest > (UINT64_MAX >> shift) ? UINT64_MAX : rest << shift;
+    }
+    return Share{.percent = *percent, .exact = exact_};
+  };
+  if (exact_) {
+    return share(beforeCharacters_ + through, characters_, 0);
   }
   // Each byte of a document not imported counts for as many characters as a
   // byte of the documents imported with text has, in whole numbers, which
@@ -156,11 +163,7 @@ std::optional<BookProgress::Share> BookProgress::ShareAt(std::uint32_t through) 
   const std::uint64_t characters = rated ? down(textCharacters_) : 1;
   const std::uint64_t whole = down(characters_) + ((down(restBytes_) * characters) / perBytes);
   const std::uint64_t part = down(beforeCharacters_) + ((down(beforeBytes_) * characters) / perBytes) + down(through);
-  const std::optional<std::uint8_t> percent = PercentOf(part, whole);
-  if (!percent) {
-    return std::nullopt;
-  }
-  return Share{.percent = *percent, .exact = false};
+  return share(part, whole, shift);
 }
 
 void BookProgress::BeginRuns() noexcept {

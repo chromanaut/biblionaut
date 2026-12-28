@@ -19,6 +19,7 @@
 #include "layout/reading_choices.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
+#include "reader/reading_stats.h"
 #include "ui/actions.h"
 #include "ui/control_session.h"
 #include "ui/controls.h"
@@ -84,6 +85,89 @@ std::size_t SizeIndex(std::span<const std::uint16_t> sizes, std::uint16_t size) 
     }
   }
   return nearest;
+}
+
+constexpr const char* kStatisticsTitle = "Reading statistics";
+enum Statistic : std::uint8_t {
+  kSessionTime,
+  kSessionPages,
+  kBookTime,
+  kBookPages,
+  kProgress,
+  kSpeed,
+  kChapterLeft,
+  kBookLeft,
+  kStatisticCount
+};
+constexpr std::uint64_t kMinuteUs = 60'000'000;
+
+std::string Duration(std::uint64_t us) {
+  const auto minutes = us / kMinuteUs;
+  if (minutes == 0) {
+    return std::to_string(us / 1'000'000) + " sec";
+  }
+  if (minutes < 60) {
+    return std::to_string(minutes) + " min";
+  }
+  return std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m";
+}
+
+std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
+  if (characters == 0) {
+    return "Done";
+  }
+  if (usPerCharacter == 0) {
+    return "Learning";
+  }
+  // Round an estimate to the nearest minute, keeping short passages distinct.
+  if (characters > (UINT64_MAX - kMinuteUs / 2) / usPerCharacter) {
+    return "Unavailable";
+  }
+  const auto us = characters * usPerCharacter;
+  return us < kMinuteUs ? "<1 min" : "~" + Duration(us + kMinuteUs / 2);
+}
+
+ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
+  const auto& session = stats.totals.session;
+  const auto& book = stats.totals.book;
+  const auto& page = stats.progress;
+  switch (index) {
+    case kSessionTime:
+      return {.label = "Time", .value = Duration(session.timeUs)};
+    case kSessionPages:
+      return {.label = "Pages", .value = std::to_string(session.pages)};
+    case kBookTime:
+      return {.label = "Time", .value = Duration(book.timeUs)};
+    case kBookPages:
+      return {.label = "Pages", .value = std::to_string(book.pages)};
+    case kProgress:
+      if (page.share) {
+        return {.label = "Progress",
+                .value = (page.share->exact ? "" : "~") + std::to_string(page.share->percent) + "%",
+                .percent = page.share->percent};
+      }
+      return {.label = "Progress", .value = "Unavailable"};
+    default:
+      break;
+  }
+  // Divide first so the book's lifetime totals need no scaling up.
+  const auto pace = book.paceCharacters == 0 ? 0 : book.paceTimeUs / book.paceCharacters;
+  switch (index) {
+    case kSpeed:
+      if (pace == 0) {
+        return {.label = "Speed", .value = "Learning"};
+      }
+      if (pace > kMinuteUs) {
+        return {.label = "Speed", .value = "<1 char/min"};
+      }
+      return {.label = "Speed", .value = std::to_string((kMinuteUs + pace / 2) / pace) + " chars/min"};
+    case kChapterLeft:
+      return {.label = "Chapter", .value = page.chapterLeft ? TimeLeft(*page.chapterLeft, pace) : "Unavailable"};
+    case kBookLeft:
+      return {.label = "Book", .value = page.share ? TimeLeft(page.bookLeft, pace) : "Unavailable"};
+    default:
+      return {};
+  }
 }
 
 // The sample that the Text page shows below its controls, in what they choose:
@@ -271,6 +355,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
   switch (list) {
     case kTop:
       return "Menu";
+    case kStatistics:
+      return kStatisticsTitle;
     case kContents:
       return "Contents";
     default:
@@ -285,8 +371,10 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   }
   switch (list) {
     case kTop:
-      // Text and Books, and what else there is.
-      return std::size_t{2} + (hasContents_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
+      // Text, Reading statistics and Books, and what else there is.
+      return std::size_t{3} + (hasContents_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
+    case kStatistics:
+      return kStatisticCount;
     case kContents:
       return owner_.MenuChosen().entries;
     default:
@@ -318,6 +406,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return deviceMenu_.TextAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kSleepNow:
           return {.label = "Sleep", .second = "On battery only"};
+        case TopItem::kStatistics:
+          return {.label = kStatisticsTitle, .value = ui::MenuText::kOpens};
         case TopItem::kBooks:
           return {.label = "Books", .value = ui::MenuText::kOpens};
         case TopItem::kContents:
@@ -325,6 +415,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       }
       return {};
     }
+    case kStatistics:
+      return StatisticAt(owner_.MenuStatistics(), index);
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     default:
@@ -337,11 +429,29 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
   switch (list) {
     case kTop:
       return "Open";
+    case kStatistics:
+      return "Done";
     case kContents:
       return "Go";
     default:
       return "Choose";
   }
+}
+
+ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
+  if (list == kStatistics) {
+    switch (index) {
+      case kSessionTime:
+        return {.text = "This session"};
+      case kBookTime:
+        return {.text = "This book"};
+      case kChapterLeft:
+        return {.text = "Time left"};
+      default:
+        break;
+    }
+  }
+  return {};
 }
 
 ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
@@ -359,11 +469,16 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return deviceMenu_.ItemAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kBooks:
           return {.kind = ui::MenuItem::Kind::kAction};
+        case TopItem::kStatistics:
+          return {.kind = ui::MenuItem::Kind::kList, .list = kStatistics};
         case TopItem::kContents:
           return {.kind = ui::MenuItem::Kind::kList, .list = kContents};
       }
       return {};
     }
+    case kStatistics:
+      return {.bar = index == kProgress,
+              .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
     default:
@@ -391,11 +506,14 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         case TopItem::kBooks:
           owner_.MenuBooks();
           return ui::MenuAfter::kClose;
+        case TopItem::kStatistics:
         case TopItem::kContents:
           break;  // It opens its list.
       }
       return ui::MenuAfter::kStay;
     }
+    case kStatistics:
+      return ui::MenuAfter::kUp;
     case kContents:
       return owner_.MenuChooseEntry(index) ? ui::MenuAfter::kClose : ui::MenuAfter::kStay;
     default:
@@ -419,7 +537,10 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
   if (index < settings) {
     return {.item = TopItem::kSetting, .setting = index};
   }
-  return {.item = offerSleep_ && index == settings + 1 ? TopItem::kSleepNow : TopItem::kBooks};
+  if (index == settings) {
+    return {.item = TopItem::kStatistics};
+  }
+  return {.item = offerSleep_ && index == settings + 2 ? TopItem::kSleepNow : TopItem::kBooks};
 }
 
 // ---- The pages of controls ----

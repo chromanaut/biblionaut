@@ -136,10 +136,13 @@ TEST(BookProgress, CountsTheCharactersBeforeAPlaceOnceEveryChapterIsImported) {
                            {.bytes = 70, .state = ChapterState::kRefused},
                            Whole(900, 600)});
   fixture.Run(1);
-  EXPECT_EQ(fixture.progress.ShareAt(150), (Share{.percent = 25, .exact = true}));
+  std::uint64_t left = 0;
+  EXPECT_EQ(fixture.progress.ShareAt(150, &left), (Share{.percent = 25, .exact = true}));
+  EXPECT_EQ(left, 750U);
   EXPECT_EQ(fixture.progress.ShareAt(300), (Share{.percent = 40, .exact = true}));
   fixture.Run(4);
-  EXPECT_EQ(fixture.progress.ShareAt(599), (Share{.percent = 99, .exact = true}));
+  EXPECT_EQ(fixture.progress.ShareAt(599, &left), (Share{.percent = 99, .exact = true}));
+  EXPECT_EQ(left, 1U);
   EXPECT_EQ(fixture.progress.ShareAt(600), (Share{.percent = 100, .exact = true}));
   fixture.Run(0);
   EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 0, .exact = true}));
@@ -151,7 +154,9 @@ TEST(BookProgress, EstimatesTheChaptersNotImportedFromTheirDocumentsAtTheRateOfT
   ProgressFixture fixture({Whole(1000, 500), NotImported(2000), Whole(3000, 1500), NotImported(4000)});
   fixture.Run(2);
   // Before chapter 3: 500 characters, and 2,000 bytes that count as 1,000.
-  EXPECT_EQ(fixture.progress.ShareAt(750), (Share{.percent = 45, .exact = false}));
+  std::uint64_t left = 0;
+  EXPECT_EQ(fixture.progress.ShareAt(750, &left), (Share{.percent = 45, .exact = false}));
+  EXPECT_EQ(left, 2750U);
   EXPECT_EQ(fixture.progress.ShareAt(1500), (Share{.percent = 60, .exact = false}));
   fixture.Run(0);
   EXPECT_EQ(fixture.progress.ShareAt(500), (Share{.percent = 10, .exact = false}));

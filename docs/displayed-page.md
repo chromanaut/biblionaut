@@ -27,6 +27,9 @@ A notice that the book could not be opened has no chapter to return to.
 The library shows how much of the open book has been read ([The library's index](library-index.md)).
 It uses the [percentage](book-progress.md) recorded with the page on the panel, because the viewer may already have worked out the next page's.
 A chapter note has no percentage, and neither has a page drawn without the lines above and below it.
+The same record keeps the remaining characters for [reading statistics](reading-stats.md#speed-and-time-left).
+The chapter count can be available even without a percentage.
+A note or opening another book clears both counts.
 
 ## Checks
 

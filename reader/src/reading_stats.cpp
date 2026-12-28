@@ -168,15 +168,16 @@ std::uint64_t ReadingStats::Visit::Elapsed(std::uint64_t now) const noexcept {
   return elapsedUs + (since && now > *since ? now - *since : 0);
 }
 
-void ReadingStats::Visit::AddTo(Totals& totals, std::uint64_t now, bool forward) const noexcept {
+void ReadingStats::Visit::AddTo(Totals& totals, std::uint64_t now, bool forward, std::uint64_t skipUs) const noexcept {
   const auto elapsed = Elapsed(now);
-  if (elapsed < kMinimumUs) {
+  const auto credited = std::min(elapsed, kMaximumUs);
+  if (credited < skipUs + kMinimumUs) {
     return;
   }
   ++totals.pages;
-  totals.timeUs += std::min(elapsed, kMaximumUs);
+  totals.timeUs += credited - skipUs;
   totals.characters += characters;
-  if (forward && elapsed <= kMaximumUs && characters != 0) {
+  if (forward && skipUs == 0 && elapsed <= kMaximumUs && characters != 0) {
     totals.paceTimeUs += elapsed;
     totals.paceCharacters += characters;
   }
@@ -213,7 +214,7 @@ void ReadingStats::EndPage(std::uint64_t now, bool forward) noexcept {
   Pause(now);
   if (visit_) {
     visit_->AddTo(session_, now, forward);
-    visit_->AddTo(books_.front().totals, now, forward);
+    visit_->AddTo(books_.front().totals, now, forward, visit_->bookStartUs);
     if (HasCalendar() && visit_->elapsedUs < kMinimumUs) {
       FinishIntervals(false);
     }
@@ -231,7 +232,7 @@ ReadingStats::Snapshot ReadingStats::Read(std::uint64_t now) const noexcept {
   Snapshot result{.session = session_, .book = open_ ? books_.front().totals : Totals{}};
   if (visit_) {
     visit_->AddTo(result.session, now, false);
-    visit_->AddTo(result.book, now, false);
+    visit_->AddTo(result.book, now, false, visit_->bookStartUs);
   }
   result.lifetime = AllBooks(result.session);
   if (visit_ && visit_->last && !books_.front().finished && visit_->Elapsed(now) >= kMinimumUs) {

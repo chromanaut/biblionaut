@@ -509,9 +509,26 @@ std::string BookShelf::PlacePath() const {
   return path;
 }
 
+bool BookShelf::ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexcept {
+  if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
+    return false;
+  }
+  if (scope == ReadingStats::Scope::kBook) {
+    // Preserve any finish before zeroing the book counters.
+    return records_.emplace<ReadingStats::File>(storage_).Load(stats, name_) &&
+           records_.emplace<ReadingStats::LifetimeFile>(storage_).Save(stats, true, clock_.NowUs()) &&
+           records_.emplace<ReadingStats::File>(storage_).Reset(stats, name_);
+  }
+  if (stats.GoalChanged() && !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
+    return false;
+  }
+  return records_.emplace<ReadingStats::LifetimeFile>(storage_).Reset(stats);
+}
+
 void BookShelf::ReadStats(ReadingStats& stats) noexcept {
   if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
     stream_.SendText("book: could not read lifetime statistics");
+    return;  // Only this file tells us which generation to use.
   }
   if (!records_.emplace<ReadingStats::File>(storage_).Load(stats, name_)) {
     stream_.SendText("book: could not read the reading statistics");
@@ -523,6 +540,13 @@ void BookShelf::ReadStats(ReadingStats& stats) noexcept {
 
 void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {
   const bool due = force || stats.CheckpointDue();
+  if (!due && !stats.GoalChanged()) {
+    return;
+  }
+  if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
+    stream_.SendText("book: could not read lifetime statistics");
+    return;
+  }
   const auto now = clock_.NowUs();
   if (due && !records_.emplace<ReadingStats::File>(storage_).Save(stats, name_, force, now)) {
     stream_.SendText("book: could not save the reading statistics");
@@ -530,8 +554,7 @@ void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {
   if (due && !records_.emplace<ReadingStats::LifetimeFile>(storage_).Save(stats, force, now)) {
     stream_.SendText("book: could not save lifetime statistics");
   }
-  if (stats.HasCalendar() && (due || stats.GoalChanged()) &&
-      !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
+  if (stats.HasCalendar() && !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
     stream_.SendText("book: could not save daily reading");
   }
 }

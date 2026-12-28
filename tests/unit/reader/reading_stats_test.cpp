@@ -608,6 +608,91 @@ TEST(BookViewer, ReadingStatsCountFinishedBooksOnceWithoutAClockOrFooter) {
   EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "2");
 }
 
+TEST(BookViewer, ReadingStatsResetOnlyTheBookAndKeepTheCurrentVisitCapped) {
+  Fixture fixture;
+  fixture.Book("book", {Short(1)});
+  fixture.StartAgain();
+  fixture.Wait(90'000'000);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics", "Manage statistics", "This book", "Cancel"}));
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 1U);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics", "Manage statistics", "This book", "Reset this book"}));
+  const auto reset = fixture.viewer->Statistics();
+  EXPECT_EQ(reset.book.pages, 0U);
+  EXPECT_EQ(reset.session.pages, 1U);
+  EXPECT_EQ(reset.lifetime.finished, 1U);
+  fixture.Wait(80'000'000);
+  const auto after = fixture.viewer->Statistics();
+  EXPECT_EQ(after.session.pages, 1U);
+  EXPECT_EQ(after.lifetime.timeUs, ReadingStats::kMaximumUs);
+  EXPECT_EQ(after.book.pages, 1U);
+  EXPECT_LT(after.book.timeUs, 31'000'000U);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics", "Manage statistics", "This book", "Reset this book"}));
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U);
+}
+
+TEST(BookViewer, ReadingStatsClearAllHistoryAcrossBooksAndRestartButKeepGoalAndPlace) {
+  LocalClock clock;
+  Fixture fixture;
+  fixture.wallClock = &clock;
+  fixture.Book("a", {Short(1)});
+  fixture.Book("b", {Short(60)});
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Daily reading", "Daily goal", "30 min"}));
+  fixture.Wait(4'000'000);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(5'000'000);
+  fixture.Go(Button::kDown);
+  fixture.Wait(5'000'000 + BookViewer::kSaveAfterUs);
+  const auto where = fixture.Where();
+  ASSERT_TRUE(fixture.Choose({"Reading statistics", "Manage statistics", "All history"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(fixture.viewer->ShownMenuMark()), "Cancel");
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 3U);
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->Statistics().session.pages, 0U);
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 0U);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), where);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 0U);
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
+  ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
+  EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "0 sec");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(11).value, "0 days");
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
+  fixture.Wait(4'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 1U);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 1U);
+}
+
+TEST(BookViewer, ReadingStatsReportResetFailuresAndAllowRetry) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  fixture.Wait(5'000'000);
+  fixture.storage.refusedDirectory = bn::reader::kStatsFolder;
+  ASSERT_TRUE(fixture.Choose({"Reading statistics", "Manage statistics", "All history", "Clear all history"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).third, "Save failed. Try again.");
+  EXPECT_EQ(fixture.viewer->Statistics().book.pages, 1U);
+  fixture.storage.refusedDirectory.clear();
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "Cleared");
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 0U);
+}
+
 TEST(BookViewer, ReadingStatsSaveOnSleepEvenWhenThePlaceIsUnchanged) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});
@@ -769,6 +854,54 @@ TEST(ReadingStats, ProtectsUnreadTotalsAndRetriesWithoutAddingThemTwice) {
   EXPECT_EQ(restored.Read(0).book.timeUs, 7'000'000U);
   EXPECT_EQ(restored.Read(0).book.characters, 60U);
   EXPECT_EQ(restored.Read(0).book.paceCharacters, 40U);
+}
+
+TEST(ReadingStats, InterruptedClearKeepsThePreviousGenerationAndRetryInvalidatesOldRecords) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::LifetimeFile lifetime(storage);
+  ReadingStats::File book(storage);
+  ReadingStats::DailyFile daily(storage);
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  stats.ChooseGoal(20);
+  stats.OpenBook("a.epub", {});
+  for (int page = 0; page < 2; ++page) {
+    stats.BeginPage(0, 10);
+    stats.EndPage(5'000'000);
+    ASSERT_TRUE(book.Save(stats, "a.epub", true, 0));
+    ASSERT_TRUE(daily.Save(stats));
+    ASSERT_TRUE(lifetime.Save(stats, true, 0));
+  }
+  storage.unsynced = bn::test::FakeStorage::Unsynced::kInPlace;
+  storage.changesUntilPowerOff = 1;
+  storage.tornBytes = 100;
+  storage.tornSpoilsSectors = true;
+  EXPECT_FALSE(lifetime.Reset(stats));
+  ASSERT_FALSE(storage.powered);
+  EXPECT_EQ(stats.Read(0).book.pages, 2U);
+  storage.PowerOn();
+  ReadingStats recovered;
+  recovered.OpenBook("a.epub", {});
+  ASSERT_TRUE(lifetime.Load(recovered));
+  ASSERT_TRUE(book.Load(recovered, "a.epub"));
+  EXPECT_EQ(recovered.Read(0).lifetime.pages, 2U);
+  EXPECT_EQ(recovered.Read(0).book.pages, 2U);
+  // Clear on a device without a clock. Later, a device with a clock
+  // must still find the goal, with no reading from the previous generation.
+  const int writes = storage.writes;
+  ASSERT_TRUE(lifetime.Reset(recovered));
+  EXPECT_EQ(storage.writes, writes + 1);
+  ReadingStats next;
+  next.StartCalendar(kNewYear, 0);
+  next.OpenBook("a.epub", {});
+  ASSERT_TRUE(lifetime.Load(next));
+  ASSERT_TRUE(book.Load(next, "a.epub"));
+  ASSERT_TRUE(daily.Load(next));
+  EXPECT_EQ(next.Read(0).book.pages, 0U);
+  EXPECT_EQ(next.Read(0).lifetime.pages, 0U);
+  EXPECT_EQ(next.DayAt(0, 0).goalMinutes, 20);
+  EXPECT_EQ(next.LastWeek(0).longest, 0);
 }
 
 TEST(ReadingStats, RecoversTheLastWholeSlotAfterPowerFailsDuringAWrite) {

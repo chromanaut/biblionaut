@@ -1,0 +1,34 @@
+screen menu-streaks --device x3 --margin 8 --size 30 --justify ragged
+image screen-menu-streaks-x3.png: 528x792, x3, margin 8, 4 levels: glyphs 141, checksum 8ede4b74
+text 20 41 254 sans bold 30 |Daily reading
+area 0 64 528 67 ink 3
+text 20 100 162 sans bold 22 |Last 7 days
+area 0 124 528 126 ink 3
+text 20 162 71 sans regular 22 |Time
+text 445 162 508 sans regular 22 |3h 2m
+area 0 180 528 182 ink 1
+text 22 218 121 sans regular 22 |Days read
+text 497 218 508 sans regular 22 |6
+area 0 236 528 238 ink 1
+text 20 271 214 sans bold 22 |Reading streaks
+area 0 295 528 297 ink 3
+text 21 333 100 sans regular 22 |Current
+text 443 333 508 sans regular 22 |2 days
+area 0 351 528 353 ink 1
+area 0 351 528 354 ink 3
+area 0 351 3 409 ink 3
+area 525 351 528 409 ink 3
+text 22 389 103 sans regular 22 |Longest
+text 431 389 508 sans regular 22 |12 days
+area 0 406 528 409 ink 3
+area 0 407 528 409 ink 1
+area 0 703 528 705 ink 3
+text 22 735 136 sans regular 22 |Page 2 of 2
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 172 780 225 sans regular 22 |Done
+text 298 780 362 sans regular 22 |‹ Page
+text 432 780 494 sans regular 22 |Page ›

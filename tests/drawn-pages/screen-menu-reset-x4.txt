@@ -1,0 +1,20 @@
+screen menu-reset --device x4 --margin 8 --size 30 --justify ragged
+image screen-menu-reset-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 111, checksum 97d4fa42
+text 21 35 305 sans bold 26 |Clear all history?
+area 0 54 480 57 ink 3
+area 0 55 480 58 ink 3
+area 0 55 3 113 ink 3
+area 477 55 480 113 ink 3
+text 21 93 88 sans regular 22 |Cancel
+area 0 110 480 113 ink 3
+area 0 111 480 113 ink 1
+text 21 149 183 sans regular 22 |Clear all history
+text 20 179 302 sans regular 22 |All books, days and streaks
+text 22 209 310 sans regular 22 |Keeps your reading position
+area 0 227 480 229 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 142 788 218 sans regular 22 |Choose

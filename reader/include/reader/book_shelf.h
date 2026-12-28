@@ -230,6 +230,7 @@ class BookShelf final {
   // saves no place for the first page kept after that, so that the file keeps
   // the place it holds until the reader turns to another page.
   bool ReadPlace() noexcept;
+  bool ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexcept;
   void ReadStats(ReadingStats& stats) noexcept;
   void SaveStats(ReadingStats& stats, bool force) noexcept;
   const epub::SavedPlace& Left() const noexcept { return left_; }

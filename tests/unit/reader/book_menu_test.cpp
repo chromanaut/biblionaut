@@ -58,6 +58,7 @@ using Took = BookMenu::Took;
 class KeepingOwner final : public BookMenu::Owner {
  public:
   bn::reader::ReadingStats::Day today;
+  bool MenuResetStats(bn::reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }
   void MenuClockSet(const bn::core::DateTime& /*local*/) noexcept override {}
   bn::reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     return daysAgo == 0 ? today : bn::reader::ReadingStats::Day{};
@@ -918,7 +919,7 @@ TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
   EXPECT_EQ(fixture.Rows(),
             (std::vector<std::string>{"Time / 13 sec", "Pages / 1", "Time / 1h 30m", "Pages / 72", "Progress / ~42%",
                                       "Speed / 1000 chars/min", "Chapter / <1 min", "Book / ~1h 10m", "Time / 25h 0m",
-                                      "Pages / 900", "Books finished / 3"}));
+                                      "Pages / 900", "Books finished / 3", "Manage statistics"}));
   EXPECT_EQ(fixture.menu.ShownText(4).percent, 42);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");

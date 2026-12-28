@@ -1,0 +1,32 @@
+screen menu-lifetime --device x4 --margin 8 --size 30 --justify ragged
+image screen-menu-lifetime-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 125, checksum e7bf9f33
+text 20 35 306 sans bold 26 |Reading statistics
+area 0 54 480 57 ink 3
+text 20 90 123 sans bold 22 |Lifetime
+area 0 114 480 116 ink 3
+text 20 152 71 sans regular 22 |Time
+text 372 152 460 sans regular 22 |25h 25m
+area 0 170 480 172 ink 1
+text 22 208 82 sans regular 22 |Pages
+text 411 208 460 sans regular 22 |1320
+area 0 226 480 228 ink 1
+text 22 264 170 sans regular 22 |Books ﬁnished
+text 449 264 460 sans regular 22 |5
+area 0 282 480 284 ink 1
+area 0 282 480 285 ink 3
+area 0 282 3 340 ink 3
+area 477 282 480 340 ink 3
+text 22 320 203 sans regular 22 |Manage statistics
+text 454 320 460 sans regular 22 |›
+area 0 337 480 340 ink 3
+area 0 338 480 340 ink 1
+area 0 711 480 713 ink 3
+text 22 743 136 sans regular 22 |Page 2 of 2
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 153 788 207 sans regular 22 |Open
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

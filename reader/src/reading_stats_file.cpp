@@ -31,7 +31,9 @@ constexpr std::size_t kDayBytes = 10;
 constexpr std::size_t kAtLast = kAtDays + ReadingStats::kDays * kDayBytes;
 constexpr std::size_t kAtLength = kAtLast + 2;
 constexpr std::size_t kAtLongest = kAtLength + 2;
-static_assert(kAtLongest + 2 <= core::kSlotAtChecksum);
+// Shared by all three formats. Older files belong to generation zero.
+constexpr std::size_t kAtGeneration = 88;
+static_assert(kAtLongest + 2 <= kAtGeneration && kAtGeneration + 4 <= core::kSlotAtChecksum);
 
 constexpr std::size_t kLifetimeTime = 12;
 constexpr std::size_t kLifetimePages = 20;
@@ -52,6 +54,7 @@ bool ReadingStats::LifetimeFile::Load(ReadingStats& stats) noexcept {
   }
   stats.lifetimeLoaded_ = true;
   if (status == core::SlotStatus::kOk) {
+    stats.generation_ = core::LoadLe32(slot_, kAtGeneration);
     stats.lifetime_.timeUs = core::LoadLe64(slot_, kLifetimeTime);
     stats.lifetime_.pages = core::LoadLe64(slot_, kLifetimePages);
     stats.lifetime_.finished += core::LoadLe64(slot_, kLifetimeFinished);
@@ -68,6 +71,38 @@ bool ReadingStats::LifetimeFile::Save(ReadingStats& stats, bool force, std::uint
   if (totals.timeUs == stats.savedLifetimeUs_) {
     return true;
   }
+  if (!Write(totals, stats.generation_)) {
+    return false;
+  }
+  stats.savedLifetimeUs_ = totals.timeUs;
+  return true;
+}
+
+bool ReadingStats::LifetimeFile::Reset(ReadingStats& stats) noexcept {
+  // Commit one slot before dropping anything in memory. Older book and
+  // daily slots no longer match, even on a card with thousands of books.
+  if (!Load(stats) || stats.generation_ == UINT32_MAX || !Write({}, stats.generation_ + 1)) {
+    return false;
+  }
+  ++stats.generation_;
+  stats.lifetime_ = {};
+  stats.savedLifetimeUs_ = 0;
+  stats.session_ = {};
+  stats.days_ = {};
+  stats.streak_ = {};
+  stats.daysChanged_ = false;
+  auto& current = stats.books_.front();
+  current = {
+      .name = current.name, .bytes = current.bytes, .directory = current.directory, .totals = {}, .loaded = true};
+  std::fill(stats.books_.begin() + 1, stats.books_.end(), Book{});
+  if (stats.visit_) {
+    stats.visit_->elapsedUs = 0;
+    stats.visit_->bookStartUs = 0;
+  }
+  return true;
+}
+
+bool ReadingStats::LifetimeFile::Write(const Lifetime& totals, std::uint32_t generation) noexcept {
   const auto made = core::MakeDirectories(storage_, kStatsFolder);
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     return false;
@@ -76,11 +111,8 @@ bool ReadingStats::LifetimeFile::Save(ReadingStats& stats, bool force, std::uint
   core::StoreLe64(slot_, kLifetimeTime, totals.timeUs);
   core::StoreLe64(slot_, kLifetimePages, totals.pages);
   core::StoreLe64(slot_, kLifetimeFinished, totals.finished);
-  if (file_.Write(LifetimePath(), slot_) != core::SlotStatus::kOk) {
-    return false;
-  }
-  stats.savedLifetimeUs_ = totals.timeUs;
-  return true;
+  core::StoreLe32(slot_, kAtGeneration, generation);
+  return file_.Write(LifetimePath(), slot_) == core::SlotStatus::kOk;
 }
 
 bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
@@ -98,6 +130,10 @@ bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
   const auto goal = slot_[kAtGoal];
   if (!stats.goalChanged_ && std::ranges::find(kGoals, goal) != kGoals.end()) {
     stats.goalMinutes_ = goal;
+  }
+  // The goal is a preference and survives a history reset.
+  if (core::LoadLe32(slot_, kAtGeneration) != stats.generation_) {
+    return true;
   }
   // A failed read can leave new reading in memory. Merge it just once.
   for (std::size_t i = 0; i < kDays; ++i) {
@@ -134,6 +170,7 @@ bool ReadingStats::DailyFile::Save(ReadingStats& stats) noexcept {
     return false;
   }
   slot_.fill(0);
+  core::StoreLe32(slot_, kAtGeneration, stats.generation_);
   slot_[kAtGoal] = stats.goalMinutes_;
   core::StoreLe16(slot_, kAtLast, stats.streak_.last);
   core::StoreLe16(slot_, kAtLength, stats.streak_.length);
@@ -162,8 +199,8 @@ bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexce
     return false;
   }
   book.loaded = true;
-  if (status == core::SlotStatus::kNone || core::LoadLe32(slot_, kAtBytes) != book.bytes ||
-      core::LoadLe32(slot_, kAtDirectory) != book.directory) {
+  if (status == core::SlotStatus::kNone || core::LoadLe32(slot_, kAtGeneration) != stats.generation_ ||
+      core::LoadLe32(slot_, kAtBytes) != book.bytes || core::LoadLe32(slot_, kAtDirectory) != book.directory) {
     return true;
   }
 
@@ -174,7 +211,9 @@ bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexce
                      .characters = core::LoadLe64(slot_, kAtCharacters),
                      .paceTimeUs = core::LoadLe64(slot_, kAtPaceTime),
                      .paceCharacters = core::LoadLe64(slot_, kAtPaceCharacters)};
-  if (saved.pages == 0 || saved.timeUs / saved.pages < kMinimumUs || saved.timeUs / saved.pages > kMaximumUs ||
+  // An empty reset record can still remember a lifetime finish.
+  if ((saved.pages == 0 ? saved.timeUs != 0 || saved.characters != 0
+                        : saved.timeUs / saved.pages < kMinimumUs || saved.timeUs / saved.pages > kMaximumUs) ||
       saved.paceTimeUs > saved.timeUs || saved.paceCharacters > saved.characters ||
       (saved.paceTimeUs == 0) != (saved.paceCharacters == 0)) {
     return true;
@@ -185,6 +224,7 @@ bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexce
       --stats.lifetime_.finished;
     }
     book.finished = true;
+    book.savedFinished = true;
   }
   book.totals.timeUs += saved.timeUs;
   book.totals.pages += saved.pages;
@@ -205,7 +245,7 @@ bool ReadingStats::File::Save(ReadingStats& stats, std::string_view name, bool f
   // The library can return to the same visit. Save a snapshot without
   // adding the paused page to the running totals a second time.
   Totals totals = force ? stats.Read(now).book : book.totals;
-  if (totals.timeUs == book.savedUs && totals.paceTimeUs == book.savedPaceUs) {
+  if (totals.timeUs == book.savedUs && totals.paceTimeUs == book.savedPaceUs && book.finished == book.savedFinished) {
     return true;
   }
   book.attemptedUs = totals.timeUs;
@@ -216,11 +256,30 @@ bool ReadingStats::File::Save(ReadingStats& stats, std::string_view name, bool f
     }
     totals = force ? stats.Read(now).book : book.totals;
   }
+  return Write(stats, name, totals);
+}
+
+bool ReadingStats::File::Reset(ReadingStats& stats, std::string_view name) noexcept {
+  if (!stats.open_ || !Load(stats, name) || !Write(stats, name, {})) {
+    return false;
+  }
+  auto& book = stats.books_.front();
+  book.totals = {};
+  book.attemptedUs = 0;
+  if (stats.visit_) {
+    stats.visit_->bookStartUs = std::min(stats.visit_->elapsedUs, kMaximumUs);
+  }
+  return true;
+}
+
+bool ReadingStats::File::Write(ReadingStats& stats, std::string_view name, const Totals& totals) noexcept {
+  auto& book = stats.books_.front();
   const auto made = core::MakeDirectories(storage_, kStatsFolder);
   if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
     return false;
   }
   slot_.fill(0);
+  core::StoreLe32(slot_, kAtGeneration, stats.generation_);
   slot_[kAtFinished] = book.finished ? 1 : 0;
   core::StoreLe32(slot_, kAtBytes, book.bytes);
   core::StoreLe32(slot_, kAtDirectory, book.directory);
@@ -232,6 +291,7 @@ bool ReadingStats::File::Save(ReadingStats& stats, std::string_view name, bool f
   if (file_.Write(StatsPath(name), slot_) != core::SlotStatus::kOk) {
     return false;
   }
+  book.savedFinished = book.finished;
   book.savedUs = totals.timeUs;
   book.savedPaceUs = totals.paceTimeUs;
   return true;

@@ -951,6 +951,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     return stats_.DayAt(clock_.NowUs(), daysAgo);
   }
+  void MenuClockSet(const core::DateTime& local) noexcept override;
   void MenuChooseGoal(std::uint8_t minutes) noexcept override { stats_.ChooseGoal(minutes); }
   BookMenu::Chosen MenuChosen() const noexcept override;
   std::uint8_t MenuFamilies(draw::FaceRole kind) const noexcept override;

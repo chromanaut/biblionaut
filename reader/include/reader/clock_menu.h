@@ -19,6 +19,7 @@ class ClockMenu final {
   static constexpr bool Has(std::uint16_t list) noexcept { return list >= kSetup && list <= kMinute; }
   static constexpr std::size_t kSave = kMinute - kSetup;
 
+  core::DateTime Draft() const noexcept { return draft_; }
   void Open(core::WallClock& clock) noexcept;
   static std::string Title(std::uint16_t list);
   std::size_t Count(std::uint16_t list) const noexcept;

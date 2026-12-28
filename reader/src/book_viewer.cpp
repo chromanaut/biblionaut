@@ -2284,6 +2284,14 @@ std::string_view BookViewer::MenuFamilyName(draw::FamilyId family) const noexcep
   return setting_.Catalog().Name(family);
 }
 
+void BookViewer::MenuClockSet(const core::DateTime& local) noexcept {
+  if (!tour_.On()) {
+    // The visit is paused. Its next visible interval uses the new date.
+    stats_.StartCalendar(local, clock_.NowUs());
+    shelf_.ReadStats(stats_);
+  }
+}
+
 void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
   if (size != setting_.Size()) {
     choices_.size = size;

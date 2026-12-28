@@ -67,6 +67,7 @@ class DeviceMenu final {
   // What select does with the mark on the item `mark`, for the hint over its
   // button.
   std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;
+  core::DateTime ClockDraft() const noexcept { return clock_.Draft(); }
   // Applies a choice. Light opens its page. Only Set clock writes the time.
   ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
 

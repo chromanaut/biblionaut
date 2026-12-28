@@ -210,6 +210,31 @@ TEST(BookViewer, ReadingStatsShowDailyTimeAcrossBooksSleepAndTheNewYear) {
   EXPECT_EQ(clock.reads, 2);
 }
 
+TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
+  LocalClock clock;
+  Fixture fixture;
+  fixture.wallClock = &clock;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Daily reading", "Daily goal", "30 min"}));
+  fixture.viewer->Sleep();
+  fixture.Settle();
+
+  clock.time = std::unexpected(WallClockStatus::kNotSet);
+  fixture.StartAgain();
+  fixture.Wait(65'000'000);
+  ASSERT_TRUE(fixture.Choose({"Date and time", "Set clock"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Daily reading");
+  fixture.Go(Button::kBack);
+  fixture.Wait(45'000'000);
+  ASSERT_TRUE(fixture.Choose({"Date and time", "Day", "02", "Set clock"}));
+  ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
+  EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "45 sec");
+  EXPECT_EQ(fixture.viewer->Statistics().session.pages, 1U);
+  EXPECT_EQ(clock.reads, 4);
+}
+
 TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
   Fixture fixture;
   LocalClock clock;
@@ -220,8 +245,8 @@ TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
     fixture.StartAgain();
     fixture.Wait(5'000'000);
     fixture.Go(Button::kConfirm);
-    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 5U);
-    EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
+    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 6U);
+    EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Reading statistics");
     fixture.viewer->Sleep();
     fixture.Settle();
     EXPECT_FALSE(fixture.storage.Has(DailyPath()));

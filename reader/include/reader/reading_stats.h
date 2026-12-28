@@ -58,7 +58,7 @@ class ReadingStats final {
     std::array<std::uint8_t, core::kSlotBytes> slot_{};
   };
 
-  // Anchor local time once on card startup. Elapsed time stays monotonic.
+  // Anchor local time on card startup and after a clock edit. Elapsed time stays monotonic.
   void StartCalendar(const core::DateTime& local, std::uint64_t now) noexcept;
   bool HasCalendar() const noexcept { return localUs_ != 0; }
   bool GoalChanged() const noexcept { return goalChanged_; }

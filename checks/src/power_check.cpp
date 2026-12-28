@@ -207,9 +207,9 @@ void PowerCheck::Begin() noexcept {
   }
   if (!modeSet) {
     line.Clear();
-    line.Text("power check: this firmware does not support \"")
+    line.Text("power check: this device does not support \"")
         .Text(core::PowerModeName(settings_.mode))
-        .Text("\": it was built without power management, so the device stays awake");
+        .Text("\", so it stays awake");
     Put(line.View());
   }
 }

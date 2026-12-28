@@ -1078,7 +1078,7 @@ TEST(PowerCheck, StopsUsingAFileThatCannotBeWrittenAndLogsThat) {
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 2U);
 }
 
-TEST(PowerCheck, RecordsWhenTheFirmwareCannotUseTheModeOrTheDeviceCannotReportItsPower) {
+TEST(PowerCheck, RecordsWhenTheDeviceCannotUseTheModeOrReportItsPower) {
   PowerFixture fixture;
   fixture.power.modesWork = false;
   fixture.power.present = false;
@@ -1088,9 +1088,7 @@ TEST(PowerCheck, RecordsWhenTheFirmwareCannotUseTheModeOrTheDeviceCannotReportIt
   ASSERT_EQ(lines.size(), 3U);
   EXPECT_EQ(lines[0], FirstLine("clock"));
   EXPECT_EQ(lines[1], "power check: this device does not report its power: every reading is 0");
-  EXPECT_EQ(lines[2],
-            "power check: this firmware does not support \"clock\": it was built without power management, so the "
-            "device stays awake");
+  EXPECT_EQ(lines[2], "power check: this device does not support \"clock\", so it stays awake");
 }
 
 }  // namespace

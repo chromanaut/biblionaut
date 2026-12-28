@@ -12,6 +12,8 @@ using TaskFunction_t = void (*)(void* argument);
 
 BaseType_t xTaskCreatePinnedToCore(TaskFunction_t code, const char* name, std::uint32_t stackBytes, void* argument,
                                    UBaseType_t priority, TaskHandle_t* task, BaseType_t core);
+BaseType_t xTaskCreate(TaskFunction_t code, const char* name, std::uint32_t stackBytes, void* argument,
+                       UBaseType_t priority, TaskHandle_t* task);
 void vTaskDelete(TaskHandle_t task);
 void vTaskDelay(TickType_t ticks);
 UBaseType_t uxTaskPriorityGet(TaskHandle_t task);

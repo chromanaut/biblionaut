@@ -369,21 +369,6 @@ if(BN_POWER_CHECK)
                         "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER, BN_CONTROLS_VIEWER and "
                         "BN_BOOK_VIEWER OFF.")
   endif()
-  # The settings that ESP-IDF made for this build directory must be the ones
-  # this kind of firmware needs, because ESP-IDF keeps them whatever a later
-  # configuration requests. Every firmware of some boards has power
-  # management (BN_BOARD_MANAGES_POWER in app/firmware/CMakeLists.txt), and
-  # there an `awake` check has it too.
-  if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE AND NOT BN_BOARD_MANAGES_POWER)
-    message(FATAL_ERROR "BN_POWER_CHECK=awake is the firmware without power management, and this build "
-                        "directory's settings have it. Build in a directory of its own (see BN_POWER_CHECK in "
-                        "app/firmware/CMakeLists.txt).")
-  endif()
-  if(NOT BN_POWER_CHECK STREQUAL "awake" AND NOT CONFIG_PM_ENABLE)
-    message(FATAL_ERROR "BN_POWER_CHECK=${BN_POWER_CHECK} needs power management, and this build directory's "
-                        "settings were made without it. Build in a directory of its own (see BN_POWER_CHECK in "
-                        "app/firmware/CMakeLists.txt).")
-  endif()
   message(WARNING "This firmware keeps a record of the battery in /biblionaut-power on the SD card, and switches "
                   "the device off under ${BN_POWER_CHECK_STOP_MV} mV. Configure with -DBN_POWER_CHECK= for a "
                   "normal build.")
@@ -393,8 +378,4 @@ if(BN_POWER_CHECK)
   if(BN_POWER_CHECK_BUSY)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_POWER_CHECK_BUSY)
   endif()
-elseif(CONFIG_PM_ENABLE AND NOT BN_BOARD_MANAGES_POWER)
-  message(FATAL_ERROR "This build directory's settings have power management, which on this board only the "
-                      "power check's builds use. Build the ordinary firmware in its own directory, or delete the "
-                      "settings file this one keeps.")
 endif()

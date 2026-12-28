@@ -8,8 +8,8 @@
 #include "core/power.h"
 
 // The light sleeps that ESP-IDF puts the chip into while the application is
-// idle, counted for the power port of a board that allows them: the X4, the
-// T5, the PaperS3 and the Metalio E-Ink 4 Plus.
+// idle, counted for the power port of a board that allows them, as every
+// board's does but the X3's.
 
 namespace bn::hw {
 

@@ -73,10 +73,8 @@ bool StartCardBus(CardBus& bus) noexcept {
   }
   if (first) {
     gpio_pullup_en(kPinDataIn);
-    // Light sleep must not let any of the card's lines float.
-    for (const gpio_num_t pin : {kPinClock, kPinDataOut, kPinSelect}) {
-      KeepPinThroughSleep(pin);
-    }
+    // Light sleep must not let any of the card's lines float, those that the
+    // processor does not drive included.
     for (const gpio_num_t pin : {kPinDataIn, kPinData1, kPinData2}) {
       KeepPullUpThroughSleep(pin);
     }

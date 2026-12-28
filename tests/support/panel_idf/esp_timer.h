@@ -9,8 +9,8 @@
 
 std::int64_t esp_timer_get_time();
 
-// The model runs no timer: a driver can make one and start it, and it never
-// fires.
+// The model fires no timer by itself: a driver can make one and start it, and
+// a test runs its function (RunTimer()).
 struct esp_timer;
 using esp_timer_handle_t = esp_timer*;
 enum esp_timer_dispatch_t { ESP_TIMER_TASK };

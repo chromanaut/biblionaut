@@ -5,6 +5,8 @@
 
 #include <atomic>
 
+#include "esp32/loop.h"
+
 namespace bn::hw {
 
 namespace {
@@ -26,6 +28,11 @@ bool OwnCardBus::Start(CardBus& bus) noexcept {
     if (spi_bus_initialize(host_, &config, SPI_DMA_CH_AUTO) != ESP_OK) {
       return false;
     }
+    // The lines that the processor drives stay driven through light sleep: the
+    // card has power and is still listening.
+    KeepPinThroughSleep(pins_.clock);
+    KeepPinThroughSleep(pins_.dataOut);
+    KeepPinThroughSleep(pins_.select);
     ready_.store(true, std::memory_order_release);
   }
   bus = CardBus{.host = host_, .select = pins_.select};

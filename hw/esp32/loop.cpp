@@ -113,6 +113,7 @@ void KeepPinThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_sel_dis(pin
 // At start, ESP-IDF gives every pin a state for light sleep: off, and without a
 // pull. This changes the pull of that state alone.
 void KeepPullUpThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_set_pull_mode(pin, GPIO_PULLUP_ONLY); }
+void KeepPullDownThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_set_pull_mode(pin, GPIO_PULLDOWN_ONLY); }
 
 void WaitForTurn(bool idle) noexcept {
   static AwakeHold working("loop");

@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 #include <driver/spi_master.h>
 
+#include "esp32/loop.h"
 #include "metalio4/board.h"
 
 // The E-Ink 4's card is wired for the S3's SDMMC host, with one data line:
@@ -40,6 +41,7 @@ bool StartCardBus(CardBus& bus) noexcept {
   }
   if (first) {
     gpio_pullup_en(kPinDataIn);
+    KeepPullUpThroughSleep(kPinDataIn);
   }
   return true;
 }

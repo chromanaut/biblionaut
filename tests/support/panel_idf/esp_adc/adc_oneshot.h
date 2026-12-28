@@ -6,7 +6,7 @@
 // converter is the pin's voltage in millivolts.
 
 enum adc_unit_t { ADC_UNIT_1 };
-enum adc_channel_t { ADC_CHANNEL_0 = 0, ADC_CHANNEL_2 = 2, ADC_CHANNEL_4 = 4 };
+enum adc_channel_t { ADC_CHANNEL_0 = 0, ADC_CHANNEL_2 = 2, ADC_CHANNEL_4 = 4, ADC_CHANNEL_9 = 9 };
 enum adc_atten_t { ADC_ATTEN_DB_0 = 0, ADC_ATTEN_DB_12 = 3 };
 enum adc_bitwidth_t { ADC_BITWIDTH_DEFAULT = 0 };
 

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "core/haptics.h"
+#include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
@@ -47,6 +48,12 @@
 // every board (esp32/polled_input.h), and queues what the readings show as
 // events. A reading that the expander does not answer shows the volume keys
 // up.
+//
+// That timer does not wake a chip that sleeps lightly while the application is
+// idle. It then reads everything once each time something else wakes the chip,
+// which the application's loop does every 30 ms (esp32/loop.cpp). A key that
+// is down or changing, a finger on the glass and a buzz keep the chip awake,
+// so that the readings after them come at the timer's rate.
 
 namespace bn::hw {
 
@@ -129,6 +136,13 @@ class Metalio4Input final : public PolledInput {
       reading |= core::ButtonBit(*key);
     }
     SampleButtons(reading, now);
+    // A buzz would otherwise run on until the chip next wakes.
+    if (contact_.Following() || menuKey_.Following() || buzz_.Running() || !Sampler().Settled() ||
+        Sampler().Down() != 0) {
+      watching_.Hold();
+    } else {
+      watching_.Release();
+    }
   }
 
   // The touch panel, which only the timer's task reads once Start() has
@@ -139,6 +153,8 @@ class Metalio4Input final : public PolledInput {
   TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4Touch};
   MotorPulse buzz_{kTouchBuzzUs};
+  // Keeps the chip awake while a key or a finger is down, or the motor runs.
+  AwakeHold watching_{"input"};
 };
 
 Metalio4Input& Input() noexcept {

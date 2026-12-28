@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "esp32/loop.h"
 #include "hw/plane_controller.h"
 #include "metalio4/board.h"
 #include "parts/ssd1677.h"
@@ -66,6 +67,10 @@ bool Ready() noexcept {
   bus.quadhd_io_num = -1;
   bus.max_transfer_sz = static_cast<int>(kMostTransferBytes);
   ready = spi_bus_initialize(kHost, &bus, SPI_DMA_CH_AUTO) == ESP_OK;
+  // The panel's controller has power and is still listening while the chip
+  // sleeps lightly. The panel's driver keeps the lines that it drives.
+  KeepPinThroughSleep(kPinClock);
+  KeepPinThroughSleep(kPinDataOut);
   return ready;
 }
 

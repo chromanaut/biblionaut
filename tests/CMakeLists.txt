@@ -270,9 +270,9 @@ bn_add_unit_test(hw_tests
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
 
-# The panel drivers that switch a panel's high voltages, and the power ports
-# and front lights of the boards that sleep lightly with such a panel, each
-# compiled as the firmware compiles it, over stand-ins for the parts of
+# The panel drivers that switch a panel's high voltages, the power ports and
+# front lights of the boards that sleep lightly, and the Eegoread A4's input,
+# each compiled as the firmware compiles it, over stand-ins for the parts of
 # ESP-IDF that it calls (support/panel_idf/idf_model.h). They are
 # a program of their own because the stand-ins define functions that the
 # desktop port defines as well. No firmware is built with MSVC, so these
@@ -282,14 +282,26 @@ if(NOT MSVC)
     SOURCES
       support/panel_idf/idf_model.cpp
       unit/hw/eegoreada4_display_test.cpp
+      unit/hw/eegoreada4_power_test.cpp
+      unit/hw/metalio4_power_test.cpp
       unit/hw/metalio4plus_power_test.cpp
       unit/hw/panel_power_order_test.cpp
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
       unit/hw/t5_power_test.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/cw2015.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/display.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/gslx680.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/light.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/eegoreada4/touch.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_pwm.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_sleep.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/usb_wait.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/light.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
@@ -297,6 +309,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/panel/frame_clock.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_frames.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_panel.cpp
+      ${PROJECT_SOURCE_DIR}/hw/panel/touch_turns.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp

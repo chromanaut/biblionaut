@@ -106,12 +106,13 @@ The controller program selects [register window zero](https://github.com/chroman
 The controller collects 32 baseline samples per buffer.
 If a finger was already down, the controller looks for a stable drop over five scans when it lifts and allows other channels to settle one scan later.
 
-GPIO9 signals contact and release.
+GPIO9 signals contact and release: the program raises it for about 1 ms at each scan that finds something on the glass, and at the first scan that finds nothing.
 The driver checks the program signature and waits for the scan counter to advance at startup.
 Each interrupt wakes the task to read one 24-byte report from register `0x80`.
 Matching headers and scan numbers guard against the controller updating the report during the read.
 If those checks fail, the task tries up to four reads in all.
 It rechecks an active contact after about 30 ms of silence in case it missed a release.
+While the chip [sleeps lightly](#light-sleep-while-reading), GPIO9 wakes it.
 The three keys keep working while touch starts and if it fails.
 The task drops what it reads until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 A stopped program or three consecutive failed readings end any active contact and disable touch until restart.
@@ -291,9 +292,51 @@ Each flag must clear on the next read, and a further check 15 ms later must stil
 A repeated flag, any other fault, a failed transfer or an unexpected readback cuts power to the light.
 Turning the light off or putting the reader to sleep lowers GPIO12 even when USB power keeps the board awake.
 
+## Light sleep while reading
+
+On its battery, the chip sleeps lightly between turns of the loop while the book viewer waits for a press or a touch ([Light sleep while reading](power.md#light-sleep-while-reading)).
+Its clock stays at 240 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
+This has been built, and its power port and its input tested on the desktop; no A4 or A4 Lite has slept this way yet, and nobody has measured what it saves.
+
+The chip wakes every 30 ms, and the keys' timer then reads the three keys once.
+So a press can wait up to 30 ms longer than on a device that is awake.
+
+A finger on the glass wakes the chip by itself (`hw/eegoreada4/touch.cpp`).
+The touch controller keeps no report that a finger has come and gone, so the firmware must notice one of its pulses on GPIO9 while the finger is there.
+The pulses are about 1 ms long and 18.5 ms apart, and a chip that looked at the pin only every 30 ms would miss most of them.
+Only a level can wake the chip from light sleep, and an interrupt for a level would repeat for the whole of a pulse.
+So the firmware lets the pin's high level wake the chip just before each sleep, and sets the pin back to interrupt at its rising edge just after.
+The keys' timer, which is due as soon as the chip wakes, then has the touch task read the controller.
+It does so too where a pulse began as the chip woke, whose edge the chip did not see.
+The authors of the controller's program [woke an A4 Lite from light sleep](https://github.com/chromanaut/gslx680-lab/blob/v0.2.1/REVERSE_ENGINEERING.md#light-sleep-and-gpio9) with this pin, in a firmware that did nothing else.
+
+A finger on the glass, a key that is down or changing, and the loading of the controller's program keep the chip awake, so the readings of a swipe, a drag or a hold come as often as before.
+
+While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
+
+- GPIO4, which keeps the board's power on.
+  Without it, the device would switch itself off at its first light sleep.
+- GPIO6, which gives a newer unit's card its power, and connects an older unit's battery to its divider.
+- GPIO1 and GPIO2, the I2C bus.
+- GPIO3, the touch controller's reset, which would lose the program.
+- GPIO9, which wakes the chip.
+- GPIO12, the front light's enable.
+  The LM3630A keeps the light as it was set for as long as the line stays high, so the light stays on through light sleep and needs nothing else from the chip.
+- The card's select, data-out and clock lines.
+- The panel's select, data-out, clock, data-or-command and reset lines.
+
+An input left on can restart the chip as it wakes, so the firmware switches the keys and GPIO11 off like the other pins, but keeps their pull-ups and pull-downs on.
+
+The panel's controller makes the panel's voltages, and the application does not count as idle while the panel is busy, so the chip never sleeps during a refresh.
+
+The loop asks at every turn whether USB power is present, and the port reads GPIO11 and asks the chip's USB unit.
+The device then stays awake for as long as either shows USB power.
+The USB unit has no clock while the chip sleeps, so a computer that is connected to a device with a full battery may go unnoticed; this has not been tried.
+Switch the device off and on in that case: it stays awake for the first minute after each start, and for as long as it finds the computer.
+
 ## What the firmware does not drive
 
-- The ways of using idle time: the processor stays awake and at full speed.
+- A lowered clock when idle ([Light sleep while reading](#light-sleep-while-reading)).
 
 ## The startup report
 

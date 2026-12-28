@@ -244,11 +244,39 @@ If USB power goes meanwhile, the port switches the device off.
 
 Switching off and sleep have not been tried on a device.
 
+## Light sleep while reading
+
+On its battery, the chip sleeps lightly between turns of the loop while the book viewer waits for a press or a touch ([Light sleep while reading](power.md#light-sleep-while-reading)).
+Its clock stays at 240 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
+This has been built, and its power port tested on the desktop; no E-Ink 4 has slept this way yet, and nobody has measured what it saves.
+
+The chip wakes every 30 ms, and the input then reads the volume keys, the power key, BOOT and the touch panel once.
+So a tap or a press can wait up to 30 ms longer than on a device that is awake.
+The touch controller reports only the fingers on the glass at that moment, so a touch shorter than 30 ms can go unseen.
+A finger on the glass, a key that is down or changing, and a buzz keep the chip awake, so the readings after them come every 5 ms, and a buzz ends on time.
+
+While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
+
+- GPIO41 and GPIO42, the I2C bus.
+- GPIO44, the vibration motor, which stays low.
+- The card's select, clock and command lines.
+- The panel's select, data-out, clock, data-or-command and reset lines.
+
+An input left on can restart the chip as it wakes, so the firmware switches BOOT, the power key and the card's D0 (GPIO39) off like the other pins, but keeps their pull-ups on.
+
+None of the processor's pins keeps the board's power on: the expander switches the rails and keeps its outputs while the processor sleeps, and only pulses on its P13 switch the board off ([Power](#power)).
+The panel's controller makes the panel's voltages, and the application does not count as idle while the panel is busy, so the chip never sleeps during a refresh.
+
+The loop asks at every turn whether USB power is present, and the port asks the gauge at most four times a second and the chip's USB unit each time.
+The device then stays awake for as long as either shows USB power.
+The USB unit has no clock while the chip sleeps, so a computer that is connected to a device with a full battery may go unnoticed; this has not been tried.
+Switch the device off and on in that case: it stays awake for the first minute after each start, and for as long as it finds the computer.
+
 ## What the firmware does not drive
 
 - The charger, which keeps the settings it has.
 - The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
-- The ways of using idle time: the processor stays awake and at full speed.
+- A lowered clock when idle ([Light sleep while reading](#light-sleep-while-reading)).
 
 ## The startup report
 

@@ -232,7 +232,7 @@ Every figure states which method it used, and whether it was measured on the dev
 ESP-IDF writes a build's settings to `app/firmware/sdkconfig` on the first build and keeps them.
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file so the build picks up the change (`grep OPTIMIZATION app/firmware/sdkconfig` shows what a build uses).
 Until then the build stops and lists the settings that disagree (`tools/check-sdkconfig.py`).
-The check requires every setting that a defaults file names to have that file's value, so a setting that only one build needs goes in its own defaults file, as `sdkconfig.power` does, never into `sdkconfig` through `menuconfig`.
+The check requires every setting that a defaults file names to have that file's value, so a setting that only one build needs goes in its own defaults file, never into `sdkconfig` through `menuconfig`.
 
 ## Architecture
 
@@ -354,8 +354,8 @@ The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawin
 `docs/building.md` (Firmwares that check one thing) lists them all, with what each does and which document describes it.
 The five checks that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none of them is in a normal firmware.
 The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.
-`light` and `clock` need ESP-IDF's power management (`app/firmware/sdkconfig.power`), which every firmware of the X4, the X3, the T5, the PaperS3 and the Metalio E-Ink 4 Plus has; on another board, build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
-The X4, the T5, the PaperS3 and the Metalio E-Ink 4 Plus also sleep lightly while the book viewer waits for a press or a touch (`docs/power.md`, Light sleep while reading).
+Every firmware has ESP-IDF's power management (`app/firmware/sdkconfig.power`), which `light` and `clock` need; build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
+Every device but the X3 also sleeps lightly while the book viewer waits for a press or a touch (`docs/power.md`, Light sleep while reading).
 A computer cannot reach a sleeping firmware over USB.
 The power check and the application keep the device awake while USB power is present and for a minute after each start, and any other code that lets the chip sleep must do the same.
 Flashing `-DBN_PARTITION_CHECK=ON` overwrites the fonts partition with a fixed pattern, so flash the fonts image again afterward.

@@ -26,6 +26,9 @@ namespace {
 
 namespace idf = test::idf;
 
+constexpr int kClock = GPIO_NUM_42;
+constexpr int kDataOut = GPIO_NUM_45;
+constexpr int kSelect = GPIO_NUM_21;
 constexpr int kReset = GPIO_NUM_13;
 constexpr int kDataNotCommand = GPIO_NUM_14;
 constexpr int kBusy = GPIO_NUM_41;
@@ -48,6 +51,7 @@ class Controller {
  public:
   Controller() {
     idf::Hw() = {};
+    idf::InEegoreadA4() = true;
     idf::Hw().pinLevel = [this](int pin) { return pin != kBusy || !busy; };
     idf::Hw().pinChanged = [this](int pin, bool high) {
       if (pin == kReset && !high) {
@@ -226,6 +230,13 @@ TEST_F(EegoreadA4Display, SendsNoPowerOffAtAnOrdinaryStart) {
   EXPECT_TRUE(controller.commands.empty());
 }
 
+TEST_F(EegoreadA4Display, HoldsTheControllersLinesThroughLightSleep) {
+  Start();
+  for (const int pin : {kClock, kDataOut, kSelect, kDataNotCommand, kReset}) {
+    EXPECT_TRUE(idf::KeptThroughSleep(pin)) << "GPIO" << pin;
+  }
+}
+
 // How many frames a table lasts, and how many of them drive toward white.
 struct Frames {
   unsigned all = 0;
@@ -338,7 +349,7 @@ TEST_F(EegoreadA4Display, StillStopsAControllerThatNeverFinishesWithinTheWatchdo
 
 const I2cBoard kEegoreadA4Board{[]() noexcept {
   static std::byte bus{};
-  return reinterpret_cast<i2c_master_bus_handle_t>(&bus);
+  return idf::InEegoreadA4() ? reinterpret_cast<i2c_master_bus_handle_t>(&bus) : nullptr;
 }};
 core::StartCause WhyStarted() noexcept { return startCause; }
 

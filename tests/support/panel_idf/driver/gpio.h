@@ -9,6 +9,9 @@
 enum gpio_num_t : int {
   GPIO_NUM_NC = -1,
   GPIO_NUM_0 = 0,
+  GPIO_NUM_1 = 1,
+  GPIO_NUM_2 = 2,
+  GPIO_NUM_3 = 3,
   GPIO_NUM_4 = 4,
   GPIO_NUM_5 = 5,
   GPIO_NUM_6 = 6,
@@ -41,10 +44,10 @@ enum gpio_num_t : int {
   GPIO_NUM_48 = 48,
 };
 
-enum gpio_mode_t { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT };
+enum gpio_mode_t { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_INPUT_OUTPUT };
 enum gpio_pullup_t { GPIO_PULLUP_DISABLE, GPIO_PULLUP_ENABLE };
 enum gpio_pulldown_t { GPIO_PULLDOWN_DISABLE, GPIO_PULLDOWN_ENABLE };
-enum gpio_int_type_t { GPIO_INTR_DISABLE, GPIO_INTR_POSEDGE };
+enum gpio_int_type_t { GPIO_INTR_DISABLE, GPIO_INTR_POSEDGE, GPIO_INTR_HIGH_LEVEL };
 
 struct gpio_config_t {
   std::uint64_t pin_bit_mask;
@@ -62,5 +65,12 @@ esp_err_t gpio_set_level(gpio_num_t pin, std::uint32_t level);
 int gpio_get_level(gpio_num_t pin);
 esp_err_t gpio_hold_en(gpio_num_t pin);
 esp_err_t gpio_hold_dis(gpio_num_t pin);
+void gpio_deep_sleep_hold_en();
 esp_err_t gpio_install_isr_service(int flags);
 esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context);
+esp_err_t gpio_isr_handler_remove(gpio_num_t pin);
+esp_err_t gpio_set_intr_type(gpio_num_t pin, gpio_int_type_t type);
+// Also sets the pin's interrupt to `level`, as ESP-IDF's does. Disabling the
+// wake-up leaves the interrupt so.
+esp_err_t gpio_wakeup_enable(gpio_num_t pin, gpio_int_type_t level);
+esp_err_t gpio_wakeup_disable(gpio_num_t pin);

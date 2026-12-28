@@ -14,6 +14,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/fonts.cpp"
   "${bn_root}/hw/esp32/i2c_registers.cpp"
   "${bn_root}/hw/esp32/keep_busy.cpp"
+  "${bn_root}/hw/esp32/light_sleep.cpp"
   "${bn_root}/hw/esp32/loop.cpp"
   "${bn_root}/hw/esp32/memory_probe.cpp"
   "${bn_root}/hw/esp32/polled_input.cpp"
@@ -43,7 +44,6 @@ if(BN_BOARD STREQUAL "t5")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
     "${bn_root}/hw/esp32/light_pwm.cpp"
-    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
@@ -56,7 +56,6 @@ if(BN_BOARD STREQUAL "t5")
 elseif(BN_BOARD STREQUAL "papers3")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
-    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/papers3/board.cpp"
     "${bn_root}/hw/papers3/card_bus.cpp"
     "${bn_root}/hw/papers3/input.cpp"
@@ -67,7 +66,6 @@ elseif(BN_BOARD STREQUAL "metalio4plus")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
     "${bn_root}/hw/esp32/light_pwm.cpp"
-    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/metalio4plus/board.cpp"
     "${bn_root}/hw/metalio4plus/card_bus.cpp"
     "${bn_root}/hw/metalio4plus/input.cpp"
@@ -112,7 +110,6 @@ elseif(BN_BOARD STREQUAL "metalio4")
 else()
   # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
-    "${bn_root}/hw/esp32/light_sleep.cpp"
     "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
     "${bn_root}/hw/panel/system_display.cpp"

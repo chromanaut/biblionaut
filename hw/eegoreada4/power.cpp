@@ -21,6 +21,8 @@
 #include "eegoreada4/cw2015.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/touch.h"
+#include "esp32/light_sleep.h"
+#include "esp32/loop.h"
 #include "esp32/usb_wait.h"
 #include "hw/charge_end.h"
 
@@ -47,10 +49,17 @@
 // device off by pulling the pin low, as the maker's firmware does when the
 // battery is empty, and the Power key starts it again through the board's own
 // wiring. That is also how the device sleeps (Sleep()), as the X4 does.
+//
+// Between turns of the application's loop the chip can sleep lightly, once
+// the application asks for it (SetMode()), with the front light on or off:
+// the light's driver keeps it on by itself. While the chip is awake, its clock
+// stays at full speed.
 
 namespace bn::hw {
 
 namespace {
+
+constexpr int kFullSpeedMhz = 240;
 
 // How long the card gets to finish its last command before the power goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
@@ -171,7 +180,20 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     return ready_;
   }
 
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+  // Nobody has tried a lowered clock on this board, so the port refuses it.
+  // Each part's code exempts its own pins from being switched off in light
+  // sleep.
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+    if (!kEegoreadA4Board.Found()) {
+      return mode == core::PowerMode::kAwake;
+    }
+    if (mode == core::PowerMode::kLightSleep) {
+      // Without this, the device would switch itself off at its first light
+      // sleep on the battery.
+      KeepPinThroughSleep(kEegoreadA4PowerHold);
+    }
+    return SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_);
+  }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     if (onPin_) {
@@ -218,7 +240,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kEegoreadA4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kEegoreadA4Board.Found(); }
 
@@ -240,6 +262,8 @@ class EegoreadA4PowerPortImpl final : public core::Power {
     if (!kEegoreadA4Board.Found()) {
       return;
     }
+    // Light sleep has no place in what follows.
+    (void)SetMode(core::PowerMode::kAwake);
     ParkEegoreadLight();
     ParkEegoreadTouch();
     vTaskDelay(kBeforeOff);
@@ -272,6 +296,7 @@ class EegoreadA4PowerPortImpl final : public core::Power {
  private:
   Cw2015 gauge_;
   BatteryPin pin_;
+  LightSleepCount sleeps_;
   bool ready_ = false;
   bool onPin_ = false;  // An older unit: the pin measures the battery.
   // Whether the charge is done, and when the port last looked.

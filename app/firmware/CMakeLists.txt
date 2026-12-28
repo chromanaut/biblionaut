@@ -293,12 +293,10 @@ set(BN_RENDER_CHECK_FUNCTIONS_IN_RAM "" CACHE STRING "Functions of FreeType that
 #   tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
 #     -DBN_POWER_CHECK=light build flash
 #
-# `light` and `clock` need power management compiled in. Every firmware of
-# the X4, the X3, the T5, the PaperS3 and the Metalio E-Ink 4 Plus has it
-# (below). On another board it changes ESP-IDF's settings (sdkconfig.power is
-# added to sdkconfig.defaults), and ESP-IDF keeps a build directory's settings
-# once it has made them. So build each kind in its own directory, as above,
-# and leave the ordinary firmware's directory alone.
+# A build directory keeps the switches it was configured with, so build each
+# kind in its own directory, as above, and leave the ordinary firmware's
+# directory alone. A board's power port may refuse `light` or `clock`
+# (docs/power.md).
 #
 # The check switches the device off when the battery has read under
 # BN_POWER_CHECK_STOP_MV millivolts for three minutes in a row. With
@@ -437,25 +435,14 @@ if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")
 endif()
 
-# The settings: those for every chip, plus power management's settings for
-# every firmware of the X4, the X3, the T5, the PaperS3 and the Metalio E-Ink
-# 4 Plus, whose book viewer lets all of them but the X3 sleep lightly while it
-# waits for a press or a touch, and for a power check that sleeps on any
-# board. Every firmware of those five has them, not only the book viewer's, so
+# The settings: those for every chip, then power management's. The book viewer
+# lets every device but the X3 sleep lightly while it waits for a press or a
+# touch, and every firmware has the settings, not only the book viewer's, so
 # that one build directory serves all of a board's firmwares. After each file
 # it is given, ESP-IDF reads the chip's own settings from the file of the same
 # name with the chip's name appended, such as sdkconfig.defaults.esp32s3, where
 # one exists.
-set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
-# main/CMakeLists.txt reads this too.
-set(BN_BOARD_MANAGES_POWER OFF)
-if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3" OR
-   BN_BOARD STREQUAL "metalio4plus")
-  set(BN_BOARD_MANAGES_POWER ON)
-endif()
-if(BN_BOARD_MANAGES_POWER OR BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
-  list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
-endif()
+set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults" "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
 
 # Build only what main needs (directly or indirectly), not every ESP-IDF
 # component. Keeps WiFi, TLS and the rest out of the build entirely.

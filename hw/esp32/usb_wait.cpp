@@ -22,6 +22,7 @@ constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 }  // namespace
 
 void StayAwakeOnUsbPower(core::Power& power, gpio_num_t key, int downLevel) noexcept {
+  (void)power.SetMode(core::PowerMode::kAwake);
   // The wait has no bound, so the loop's task leaves the watchdog.
   (void)esp_task_wdt_delete(nullptr);
   // The press that asked for sleep ends first.

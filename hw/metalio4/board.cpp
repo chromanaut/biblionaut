@@ -14,6 +14,7 @@
 
 #include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 #include "hw/platform.h"
 #include "metalio4/power.h"
 #include "parts/tca9555.h"
@@ -134,10 +135,16 @@ i2c_master_bus_handle_t Look() noexcept {
     bus = nullptr;
     return nullptr;
   }
+  // The bus rests with both lines high, partly by the chip's own pull-ups,
+  // which light sleep would switch off. A line that then sank would look to
+  // the parts on the bus like the start of a transfer.
+  KeepPinThroughSleep(kPinData);
+  KeepPinThroughSleep(kPinClock);
   expanderFoundRead = expander.Read(expanderFound);
   // A restart in the middle of a buzz would otherwise leave the motor
-  // running.
+  // running. Light sleep must not let its line float.
   Drive(kPinMotor, false);
+  KeepPinThroughSleep(kPinMotor);
   LookAtCardSelect();
   (void)expander.Set(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower);
   return bus;
@@ -217,6 +224,10 @@ void ReadyMetalio4Keys() noexcept {
   config.mode = GPIO_MODE_INPUT;
   config.pull_up_en = GPIO_PULLUP_ENABLE;
   (void)gpio_config(&config);
+  // Light sleep must not switch the pull-ups off: a reading just after the
+  // chip wakes could then find a key down.
+  KeepPullUpThroughSleep(kMetalio4Boot);
+  KeepPullUpThroughSleep(kMetalio4Power);
   keysReady = true;
 }
 

@@ -19,6 +19,7 @@
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
@@ -28,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <limits>
@@ -35,6 +37,8 @@
 #include <mutex>
 #include <new>
 #include <span>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -52,6 +56,13 @@ struct tskTaskControlBlock {
   std::uint32_t notified = 0;
   UBaseType_t priority = 1;
   BaseType_t core = 0;
+};
+
+struct esp_timer {
+  void (*callback)(void* argument);
+  void* argument;
+  std::string name;
+  bool started = false;
 };
 
 struct esp_lcd_i80_bus {};
@@ -112,13 +123,24 @@ struct Model {
   std::vector<Event> events;
   std::array<bool, kPins> driven{};
   std::array<bool, kPins> outputs{};
+  // The outputs whose level the processor can also read.
+  std::array<bool, kPins> readBack{};
   std::array<std::pair<gpio_isr_t, void*>, kPins> handlers{};
+  std::array<gpio_int_type_t, kPins> interrupts{};
+  // The pins that wake the chip, and whether one ended the last light sleep.
+  std::array<bool, kPins> wakes{};
+  bool pinsCanWake = false;
+  bool wokenByPin = false;
+  std::deque<esp_timer> timers;
   Hardware hardware;
   int awakeHolds = 0;
   unsigned loopWakes = 0;
   bool inT5 = false;
   bool inPaperS3 = false;
   bool inMetalio4Plus = false;
+  bool inEegoreadA4 = false;
+  bool inMetalio4 = false;
+  bool computerConnected = false;
   std::uint8_t i2cAddress = 0;
   std::array<PwmChannel, kPwmChannels> pwm{};
   PwmTimer pwmTimer;
@@ -257,8 +279,14 @@ void After(std::uint64_t us, std::function<void()> event) {
 }
 void Interrupt(int pin) {
   const auto [handler, context] = Get().handlers.at(static_cast<std::size_t>(pin));
-  if (handler != nullptr) {
+  if (handler != nullptr && Get().interrupts.at(static_cast<std::size_t>(pin)) == GPIO_INTR_POSEDGE) {
     handler(context);
+  }
+}
+void RunTimer(std::string_view name) {
+  const auto timer = std::ranges::find(Get().timers, name, &esp_timer::name);
+  if (timer != Get().timers.end() && timer->started) {
+    timer->callback(timer->argument);
   }
 }
 void EndRows() {
@@ -284,6 +312,9 @@ unsigned& LoopWakes() { return Get().loopWakes; }
 bool& InT5() { return Get().inT5; }
 bool& InPaperS3() { return Get().inPaperS3; }
 bool& InMetalio4Plus() { return Get().inMetalio4Plus; }
+bool& InEegoreadA4() { return Get().inEegoreadA4; }
+bool& InMetalio4() { return Get().inMetalio4; }
+bool& ComputerConnected() { return Get().computerConnected; }
 std::uint8_t I2cAddress() { return Get().i2cAddress; }
 std::uint32_t PwmDuty(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).duty; }
 bool& PwmAccepts(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).accepts; }
@@ -297,14 +328,19 @@ bool PwmGoesOnInSleep() {
   return CrystalStaysOn() && !Get().pwmTimer.paused && (!Get().inMetalio4Plus || LowPowerPinsStayOn());
 }
 bool KeptThroughSleep(int pin) { return Get().kept.at(static_cast<std::size_t>(pin)); }
-void SleepLightly(std::int64_t us) {
-  for (const auto& callbacks : Get().sleepCallbacks) {
+bool SleepLightly(std::int64_t us, int risingPin) {
+  Model& model = Get();
+  for (const auto& callbacks : model.sleepCallbacks) {
     (void)callbacks.enter_cb(us, callbacks.enter_cb_user_arg);
   }
-  Get().wasMarkedAsleep = Get().markedAsleep;
-  for (const auto& callbacks : Get().sleepCallbacks) {
+  model.wasMarkedAsleep = model.markedAsleep;
+  // Only a level wakes the chip.
+  model.wokenByPin = risingPin >= 0 && model.pinsCanWake && model.wakes.at(static_cast<std::size_t>(risingPin)) &&
+                     model.interrupts.at(static_cast<std::size_t>(risingPin)) == GPIO_INTR_HIGH_LEVEL;
+  for (const auto& callbacks : model.sleepCallbacks) {
     (void)callbacks.exit_cb(us, callbacks.exit_cb_user_arg);
   }
+  return model.wokenByPin;
 }
 bool MarkedAsleep() { return Get().markedAsleep; }
 bool WasMarkedAsleep() { return Get().wasMarkedAsleep; }
@@ -353,6 +389,11 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t code, const char* /*name*/, st
     next->turn.notify_one();
   }).detach();
   return pdPASS;
+}
+
+BaseType_t xTaskCreate(TaskFunction_t code, const char* name, std::uint32_t stackBytes, void* argument,
+                       UBaseType_t priority, TaskHandle_t* task) {
+  return xTaskCreatePinnedToCore(code, name, stackBytes, argument, priority, task, 0);
 }
 
 // The task ends when its function returns, which is at once afterward.
@@ -408,6 +449,33 @@ BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t semaphore, BaseType_t* /*woke
   return pdTRUE;
 }
 
+QueueHandle_t xQueueCreateStatic(UBaseType_t length, UBaseType_t itemBytes, std::uint8_t* storage,
+                                 StaticQueue_t* memory) {
+  *memory = {.storage = storage, .length = length, .itemBytes = itemBytes};
+  return memory;
+}
+
+BaseType_t xQueueSend(QueueHandle_t queue, const void* item, TickType_t /*wait*/) {
+  if (queue->count == queue->length) {
+    return pdFALSE;
+  }
+  const UBaseType_t place = (queue->first + queue->count++) % queue->length;
+  std::memcpy(queue->storage + std::size_t{place} * queue->itemBytes, item, queue->itemBytes);
+  return pdTRUE;
+}
+
+BaseType_t xQueueReceive(QueueHandle_t queue, void* item, TickType_t /*wait*/) {
+  if (queue->count == 0) {
+    return pdFALSE;
+  }
+  std::memcpy(item, queue->storage + std::size_t{queue->first} * queue->itemBytes, queue->itemBytes);
+  queue->first = (queue->first + 1) % queue->length;
+  --queue->count;
+  return pdTRUE;
+}
+
+UBaseType_t uxQueueSpacesAvailable(QueueHandle_t queue) { return queue->length - queue->count; }
+
 // The clock and memory.
 
 std::int64_t esp_timer_get_time() {
@@ -415,12 +483,15 @@ std::int64_t esp_timer_get_time() {
   return static_cast<std::int64_t>(Get().nowUs);
 }
 
-esp_err_t esp_timer_create(const esp_timer_create_args_t* /*config*/, esp_timer_handle_t* timer) {
-  static std::byte made{};
-  *timer = reinterpret_cast<esp_timer_handle_t>(&made);
+esp_err_t esp_timer_create(const esp_timer_create_args_t* config, esp_timer_handle_t* timer) {
+  const char* const name = config->name == nullptr ? "" : config->name;
+  *timer = &Get().timers.emplace_back(esp_timer{.callback = config->callback, .argument = config->arg, .name = name});
   return ESP_OK;
 }
-esp_err_t esp_timer_start_periodic(esp_timer_handle_t /*timer*/, std::uint64_t /*periodUs*/) { return ESP_OK; }
+esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, std::uint64_t /*periodUs*/) {
+  timer->started = true;
+  return ESP_OK;
+}
 
 void esp_rom_delay_us(std::uint32_t us) { CountUpTo(Get().nowUs + us); }
 
@@ -432,13 +503,15 @@ void heap_caps_free(void* memory) { ::operator delete(memory); }
 esp_err_t gpio_config(const gpio_config_t* config) {
   for (std::size_t pin = 0; pin < Get().outputs.size(); ++pin) {
     if ((config->pin_bit_mask >> pin & 1U) != 0) {
-      Get().outputs.at(pin) = config->mode == GPIO_MODE_OUTPUT;
+      (void)gpio_set_direction(static_cast<gpio_num_t>(pin), config->mode);
+      (void)gpio_set_intr_type(static_cast<gpio_num_t>(pin), config->intr_type);
     }
   }
   return ESP_OK;
 }
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode) {
-  Get().outputs.at(static_cast<std::size_t>(pin)) = mode == GPIO_MODE_OUTPUT;
+  Get().outputs.at(static_cast<std::size_t>(pin)) = mode != GPIO_MODE_INPUT;
+  Get().readBack.at(static_cast<std::size_t>(pin)) = mode == GPIO_MODE_INPUT_OUTPUT;
   return ESP_OK;
 }
 
@@ -453,15 +526,38 @@ esp_err_t gpio_set_level(gpio_num_t pin, std::uint32_t level) {
   return ESP_OK;
 }
 
-int gpio_get_level(gpio_num_t pin) { return !Get().hardware.pinLevel || Get().hardware.pinLevel(pin) ? 1 : 0; }
+int gpio_get_level(gpio_num_t pin) {
+  if (Get().readBack.at(static_cast<std::size_t>(pin))) {
+    return Get().driven.at(static_cast<std::size_t>(pin)) ? 1 : 0;
+  }
+  return !Get().hardware.pinLevel || Get().hardware.pinLevel(pin) ? 1 : 0;
+}
 esp_err_t gpio_hold_en(gpio_num_t /*pin*/) { return ESP_OK; }
 esp_err_t gpio_hold_dis(gpio_num_t /*pin*/) { return ESP_OK; }
+void gpio_deep_sleep_hold_en() {}
 esp_err_t gpio_install_isr_service(int /*flags*/) { return ESP_OK; }
+
+esp_err_t gpio_set_intr_type(gpio_num_t pin, gpio_int_type_t type) {
+  Get().interrupts.at(static_cast<std::size_t>(pin)) = type;
+  return ESP_OK;
+}
+esp_err_t gpio_wakeup_enable(gpio_num_t pin, gpio_int_type_t level) {
+  if (level != GPIO_INTR_HIGH_LEVEL) {
+    return ESP_FAIL;
+  }
+  Get().wakes.at(static_cast<std::size_t>(pin)) = true;
+  return gpio_set_intr_type(pin, level);
+}
+esp_err_t gpio_wakeup_disable(gpio_num_t pin) {
+  Get().wakes.at(static_cast<std::size_t>(pin)) = false;
+  return ESP_OK;
+}
 
 esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context) {
   Get().handlers.at(static_cast<std::size_t>(pin)) = {handler, context};
   return ESP_OK;
 }
+esp_err_t gpio_isr_handler_remove(gpio_num_t pin) { return gpio_isr_handler_add(pin, nullptr, nullptr); }
 
 // The converter, whose readings are millivolts.
 
@@ -504,15 +600,45 @@ esp_err_t esp_pm_light_sleep_register_cbs(esp_pm_sleep_cbs_register_config_t* ca
 
 void esp_restart() { std::abort(); }
 esp_err_t esp_task_wdt_delete(TaskHandle_t /*task*/) { return ESP_OK; }
-bool usb_serial_jtag_is_connected() { return false; }
+bool usb_serial_jtag_is_connected() { return Get().computerConnected; }
+
+std::uint32_t esp_sleep_get_wakeup_causes() {
+  return 1U << std::to_underlying(Get().wokenByPin ? ESP_SLEEP_WAKEUP_GPIO : ESP_SLEEP_WAKEUP_TIMER);
+}
+esp_err_t esp_sleep_enable_gpio_wakeup() {
+  Get().pinsCanWake = true;
+  return ESP_OK;
+}
+esp_err_t esp_sleep_enable_ext0_wakeup(gpio_num_t /*pin*/, int /*level*/) { return ESP_OK; }
+void esp_deep_sleep_start() {
+  if (Get().hardware.deepSleep) {
+    Get().hardware.deepSleep();
+  }
+  std::abort();
+}
 
 // I2C.
 
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t* config,
+                                    i2c_master_dev_handle_t* device) {
+  return bn::hw::AddI2cPart(bus, static_cast<std::uint8_t>(config->device_address), *device) ? ESP_OK : ESP_FAIL;
+}
+esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t /*device*/) { return ESP_OK; }
+
+// Each byte after the second goes to the register after it.
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
                               int /*timeoutMs*/) {
   Get().i2cAddress = AddressOf(device);
   const auto& write = Get().hardware.i2cWrite;
-  return count == 2 && write && write(bytes[0], bytes[1]) ? ESP_OK : ESP_FAIL;
+  if (count < 2 || !write) {
+    return ESP_FAIL;
+  }
+  for (std::size_t i = 1; i < count; ++i) {
+    if (!write(static_cast<std::uint8_t>(bytes[0] + i - 1), bytes[i])) {
+      return ESP_FAIL;
+    }
+  }
+  return ESP_OK;
 }
 
 // Each byte after the first comes from the register after it.

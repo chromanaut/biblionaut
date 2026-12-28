@@ -23,6 +23,7 @@
 #include "eegoreada4/busy.h"
 #include "eegoreada4/waveforms.h"
 #include "esp32/busy_end.h"
+#include "esp32/loop.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
@@ -509,6 +510,11 @@ class EegoreadA4Display final : public PlaneController {
     outputs.pin_bit_mask = Bit(kPinSelect) | Bit(kPinDataNotCommand) | Bit(kPinReset);
     outputs.mode = GPIO_MODE_OUTPUT;
     gpio_config(&outputs);
+    // The controller has power and is still listening while the chip sleeps
+    // lightly, so none of its lines may float.
+    for (const gpio_num_t pin : {kPinClock, kPinDataOut, kPinSelect, kPinDataNotCommand, kPinReset}) {
+      KeepPinThroughSleep(pin);
+    }
 
     // The interrupt fires when BUSY rises: the controller has finished.
     gpio_config_t busy = {};

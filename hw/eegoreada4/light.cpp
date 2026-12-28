@@ -15,6 +15,7 @@
 #include "eegoreada4/board.h"
 #include "eegoreada4/lm3630a.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 
 namespace bn::hw {
 namespace {
@@ -30,6 +31,9 @@ class Port final : public Lm3630a::Port {
         !Enable(false)) {
       return false;
     }
+    // The LM3630A keeps the light as it is while the chip sleeps lightly, for
+    // as long as this line stays high.
+    KeepPinThroughSleep(kEnable);
     i2c_device_config_t config{};
     config.device_address = Lm3630a::kAddress;
     config.scl_speed_hz = 100'000;

@@ -1,6 +1,5 @@
 #include "metalio4/power.h"
 
-#include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
 #include <esp_task_wdt.h>
@@ -11,6 +10,7 @@
 #include <cstdint>
 
 #include "core/power.h"
+#include "esp32/light_sleep.h"
 #include "esp32/usb_wait.h"
 #include "metalio4/board.h"
 #include "parts/bq27220.h"
@@ -33,10 +33,16 @@
 // metalio4/board.h). The power key then starts the board again through the
 // board's own wiring. That is how the port switches the device off, and also
 // how the device sleeps (Sleep()), as the X4 does.
+//
+// Between turns of the application's loop the chip can sleep lightly, once
+// the application asks for it (SetMode()). While it is awake, its clock stays
+// at full speed.
 
 namespace bn::hw {
 
 namespace {
+
+constexpr int kFullSpeedMhz = 240;
 
 // The loop calls ExternalPower() at every turn, but the port asks the gauge
 // for the current only this often.
@@ -73,7 +79,12 @@ class Metalio4PowerPortImpl final : public core::Power {
     return ready_;
   }
 
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
+  // Nobody has tried a lowered clock on this board, so the port refuses it.
+  // Each part's code exempts its own pins from being switched off in light
+  // sleep. The board's power depends on none of the chip's pins.
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+    return kMetalio4Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
+  }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     std::uint16_t millivolts = 0;
@@ -114,7 +125,7 @@ class Metalio4PowerPortImpl final : public core::Power {
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kMetalio4Board.Found(); }
 
@@ -135,6 +146,8 @@ class Metalio4PowerPortImpl final : public core::Power {
     if (!kMetalio4Board.Found()) {
       return;
     }
+    // Light sleep would stretch the pulses that switch the board off.
+    (void)SetMode(core::PowerMode::kAwake);
     ReadyMetalio4Keys();
     (void)esp_task_wdt_delete(nullptr);
     vTaskDelay(kBeforeOff);
@@ -164,6 +177,7 @@ class Metalio4PowerPortImpl final : public core::Power {
 
   Bq27220 gauge_;
   GaugeCharge charge_{kFullMv};
+  LightSleepCount sleeps_;
   bool ready_ = false;
   bool asked_ = false;
   bool charging_ = false;

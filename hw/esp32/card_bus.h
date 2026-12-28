@@ -34,7 +34,9 @@ struct CardPins {
 
 // An SPI bus that a card has to itself. A board with such a bus keeps one of
 // these, and its StartCardBus() calls Start() once it knows that the pins are
-// the card's.
+// the card's. The lines that the processor drives stay driven through light
+// sleep (KeepPinThroughSleep(), esp32/loop.h). A board whose card needs a
+// pull-up of the chip's keeps that on itself.
 //
 // One task calls Start(); any task may call Ready().
 class OwnCardBus {

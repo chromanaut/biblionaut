@@ -14,6 +14,7 @@
 #include "eegoreada4/power.h"
 #include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 #include "hw/platform.h"
 
 namespace bn::hw {
@@ -90,6 +91,14 @@ i2c_master_bus_handle_t Look() noexcept {
   }
   Drive(kPinCardPower, gaugeState == Gauge::kAbsent);
   gpio_deep_sleep_hold_dis();
+  // Light sleep must not switch the card's power. The power port keeps the
+  // board's own power on (eegoreada4/power.cpp).
+  KeepPinThroughSleep(kPinCardPower);
+  // The bus rests with both lines high, partly by the chip's own pull-ups,
+  // which light sleep would switch off. A line that then sank would look to
+  // the parts on the bus like the start of a transfer.
+  KeepPinThroughSleep(kPinData);
+  KeepPinThroughSleep(kPinClock);
   return bus;
 }
 
@@ -163,6 +172,12 @@ void ReadyEegoreadA4Keys() noexcept {
   high.mode = GPIO_MODE_INPUT;
   high.pull_down_en = GPIO_PULLDOWN_ENABLE;
   gpio_config(&high);
+  // Light sleep must not switch the pulls off: a reading just after the chip
+  // wakes could then find a key down, or the battery charging.
+  KeepPullUpThroughSleep(kEegoreadA4Up);
+  KeepPullUpThroughSleep(kEegoreadA4Down);
+  KeepPullDownThroughSleep(kEegoreadA4Power);
+  KeepPullDownThroughSleep(kEegoreadA4Charging);
 }
 
 bool EegoreadA4MayHaveGauge() noexcept { return kEegoreadA4Board.Found() && gaugeState != Gauge::kAbsent; }

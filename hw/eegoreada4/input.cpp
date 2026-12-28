@@ -8,6 +8,7 @@
 
 #include "eegoreada4/board.h"
 #include "eegoreada4/touch.h"
+#include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
 
@@ -18,6 +19,13 @@
 // keys even while the program loads or the I2C bus is busy. The touch task
 // drops what it reads until the application takes touches
 // (hw/touch_gate.h).
+//
+// The timer does not wake a chip that sleeps lightly while the application is
+// idle. It then reads the keys once each time something else wakes the chip,
+// which the application's loop does every 30 ms (esp32/loop.cpp). A finger on
+// the glass wakes the chip by itself (eegoreada4/touch.cpp). A key that is
+// down or changing, and a finger on the glass, keep the chip awake, so that
+// what follows is seen as soon as on a chip that never sleeps.
 
 namespace bn::hw {
 
@@ -47,8 +55,14 @@ class EegoreadA4Input final : public PolledInput {
   static void TouchTask(void* context) noexcept {
     auto& input = *static_cast<EegoreadA4Input*>(context);
     EegoreadTouch touch;
+    input.touching_.Hold();  // While the program loads.
     if (touch.Start()) {
       while (!touch.Stopped()) {
+        if (touch.Touched()) {
+          input.touching_.Hold();
+        } else {
+          input.touching_.Release();
+        }
         const auto event = touch.Next();
         if (input.Gate().Takes(touch.Touched())) {
           input.QueueFinger(event);
@@ -56,10 +70,12 @@ class EegoreadA4Input final : public PolledInput {
       }
     }
     touch.Stop();
+    input.touching_.Release();
     vTaskDelete(nullptr);
   }
 
   void Read(std::uint64_t now) noexcept override {
+    ReadTouchThatWokeTheChip();
     core::ButtonSet reading = 0;
     if (gpio_get_level(kEegoreadA4Up) == 0) {
       reading |= core::ButtonBit(core::Button::kUp);
@@ -71,7 +87,17 @@ class EegoreadA4Input final : public PolledInput {
       reading |= core::ButtonBit(core::Button::kPower);
     }
     SampleButtons(reading, now);
+    if (!Sampler().Settled() || Sampler().Down() != 0) {
+      watching_.Hold();
+    } else {
+      watching_.Release();
+    }
   }
+
+  // Each keeps the chip awake: the timer's while a key is down or changing,
+  // and the touch task's while something is on the glass.
+  AwakeHold watching_{"keys"};
+  AwakeHold touching_{"touch"};
 };
 
 }  // namespace

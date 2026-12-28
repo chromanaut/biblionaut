@@ -41,7 +41,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer | While it charges, or from a computer |
 | Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery | Built, not tried |
 | Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | On battery below 3,400 mV: built, not tried | Built, not tried | No | No |
-| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | Light sleep, as on the X4: built, not tried | Light sleep, as on the X4 | As on the T5: built, not tried | No | No |
+| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits; either in the power check | No | Light sleep, as on the X4: built, not tried | Light sleep, as on the X4 | As on the T5: built, not tried | As on the T5: built, not tried | As on the T5: built, not tried |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power | Built, not tried |
 | Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer | Not tried |
 | The clock that keeps the date | The device has none | Yes, if it is [a chip that the driver knows](wall-clock.md#the-x3s-clock) | Yes | Yes | Yes | Yes | Yes |
@@ -124,6 +124,7 @@ Up, Down and Power are each on their own pin.
 On newer units a CW2015 gauge measures its 2,000 mAh battery, and on older ones the processor measures the battery as a voltage on an analog pin.
 Its card is on SPI, on its own bus.
 The A4's light is warm and cool, driven by an LM3630A.
+On their battery, both sleep lightly while the book viewer waits for a press or a touch ([Light sleep while reading](eegoreada4.md#light-sleep-while-reading)).
 Its maker's firmware is derived from CrossPoint, and the device accepts other firmware over USB.
 
 ### The Metalio E-Ink 4
@@ -141,6 +142,7 @@ A BQ27220 gauge, the same gauge as the X3's and the T5's, measures its battery.
 Its card is wired for SDMMC, with one data line, and the firmware drives it in SPI mode on the same wires.
 It has a clock, a motion sensor, a vibration motor, a Bluetooth audio module, and on some units a 4G modem.
 The firmware buzzes the motor at a touch, and switches the rail that the modem, the audio module and the motor share on only for each buzz.
+On its battery, it sleeps lightly while the book viewer waits for a press or a touch ([Light sleep while reading](metalio4.md#light-sleep-while-reading)).
 
 ## Similar devices
 

@@ -15,7 +15,8 @@ namespace bn::hw {
 
 // Waits, awake, until `power.ExternalPower()` returns false, and then
 // returns, for the caller to switch the device off. On its battery it returns
-// at once.
+// at once. It sets the port's mode to kAwake first, and leaves it so: a light
+// sleep during the wait would cut the computer off.
 //
 // Meanwhile it looks at the Power key every 20 ms: `key` is the key's pin,
 // already an input, and `downLevel` the level it reads while the key is down.

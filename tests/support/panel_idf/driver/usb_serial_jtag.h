@@ -2,5 +2,5 @@
 
 // A stand-in for ESP-IDF's header (idf_model.h).
 
-// No computer is connected.
+// As the test says (ComputerConnected()).
 bool usb_serial_jtag_is_connected();

@@ -16,8 +16,8 @@ namespace bn::hw {
 
 // Whether the chip was in light sleep when the previous run ended, as a mark
 // in memory that a restart keeps records it. Only a power port that counts
-// its light sleeps (esp32/light_sleep.h) sets the mark: those of the X4, the
-// T5, the PaperS3 and the Metalio E-Ink 4 Plus.
+// its light sleeps (esp32/light_sleep.h) sets the mark, as every board's does
+// but the X3's.
 enum class SleepMark : std::uint8_t {
   // No mark: power came on, the previous run set none, or whatever ended
   // the previous run erased it.
@@ -51,6 +51,8 @@ void KeepPinThroughSleep(gpio_num_t pin) noexcept;
 // For a line that nothing else pulls up. In a firmware that cannot sleep,
 // this function changes nothing.
 void KeepPullUpThroughSleep(gpio_num_t pin) noexcept;
+// The same for a pull-down, which keeps the line low.
+void KeepPullDownThroughSleep(gpio_num_t pin) noexcept;
 
 // Wakes the loop from its wait, if it is in one. Call from a task.
 void WakeLoop() noexcept;

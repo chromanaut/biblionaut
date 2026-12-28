@@ -3,6 +3,8 @@
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <esp_err.h>
+#include <esp_pm.h>
+#include <esp_sleep.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -14,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "core/input.h"
 #include "core/metrics.h"
@@ -21,6 +24,7 @@
 #include "eegoreada4/gslx680.h"
 #include "eegoreada4/light.h"
 #include "esp32/bring_up.h"
+#include "esp32/loop.h"
 
 namespace bn::hw {
 
@@ -48,7 +52,56 @@ void OnReport(void* context) noexcept {
   }
 }
 
+// The controller raises the interrupt pin for about 1 ms at each scan that
+// finds something on the glass, 54 times a second. The chip sees no edge while
+// it sleeps lightly, and only a level can wake it. So the pin wakes the chip by
+// its high level during a sleep, and interrupts at its rising edge otherwise.
+//
+// ESP-IDF calls the two functions below around each light sleep, in the idle
+// task (esp_pm_light_sleep_register_cbs()). They must not give the semaphore:
+// that task holds the scheduler's lock for the whole of the sleep. OnReport()
+// waits for that lock with the semaphore's own lock held, and if it does so on
+// the other core, neither would ever go on.
+std::atomic<bool> wokeChip{false};
+
+esp_err_t BeforeSleep(std::int64_t /*expectedUs*/, void* /*context*/) noexcept {
+  if (pending.load() != nullptr) {
+    (void)gpio_wakeup_enable(kInterrupt, GPIO_INTR_HIGH_LEVEL);
+  }
+  return ESP_OK;
+}
+
+esp_err_t AfterSleep(std::int64_t /*sleptUs*/, void* /*context*/) noexcept {
+  if (pending.load() == nullptr) {
+    return ESP_OK;
+  }
+  (void)gpio_wakeup_disable(kInterrupt);
+  (void)gpio_set_intr_type(kInterrupt, GPIO_INTR_POSEDGE);
+  // The pulse that woke the chip may be over by now, or may still last, and
+  // then its edge has gone unseen.
+  constexpr std::uint32_t kByPin = 1U << unsigned{std::to_underlying(ESP_SLEEP_WAKEUP_GPIO)};
+  if ((esp_sleep_get_wakeup_causes() & kByPin) != 0 || gpio_get_level(kInterrupt) != 0) {
+    wokeChip.store(true);
+  }
+  return ESP_OK;
+}
+
+bool WakeChipOnTouch() noexcept {
+  esp_pm_sleep_cbs_register_config_t callbacks = {};
+  callbacks.enter_cb = &BeforeSleep;
+  callbacks.exit_cb = &AfterSleep;
+  return esp_pm_light_sleep_register_cbs(&callbacks) == ESP_OK && esp_sleep_enable_gpio_wakeup() == ESP_OK;
+}
+
 }  // namespace
+
+void ReadTouchThatWokeTheChip() noexcept {
+  if (wokeChip.exchange(false)) {
+    if (auto ready = pending.load()) {
+      xSemaphoreGive(ready);
+    }
+  }
+}
 
 void TouchUnavailable() noexcept { failures.Add(); }
 
@@ -64,6 +117,8 @@ bool EegoreadTouch::Reset() noexcept {
       gpio_hold_dis(kReset) != ESP_OK) {
     return false;
   }
+  // A reset loses the program, so light sleep must not let the line float.
+  KeepPinThroughSleep(kReset);
   Wait(20);
   if (parking.load() || gpio_set_level(kReset, 1) != ESP_OK) {
     return false;
@@ -119,7 +174,7 @@ bool EegoreadTouch::Start() noexcept {
   }
   attached_ = true;
   pending.store(ready);
-  return true;
+  return WakeChipOnTouch();
 }
 
 bool EegoreadTouch::Stopped() const noexcept { return parking.load() || controller_.Failed(); }

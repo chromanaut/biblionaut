@@ -4,10 +4,11 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string_view>
 
-// The part of ESP-IDF that the panels' drivers, and the power ports and front
-// lights of the T5, the PaperS3 and the Metalio E-Ink 4 Plus call, for the
-// desktop tests that compile them as the firmware does (panel_tests in
+// The part of ESP-IDF that the panels' drivers, the power ports and front
+// lights of the boards that sleep lightly, and the Eegoread A4's input call, for
+// the desktop tests that compile them as the firmware does (panel_tests in
 // tests/CMakeLists.txt). The headers beside this one stand in for ESP-IDF's,
 // and declare only what that code names.
 //
@@ -44,6 +45,9 @@ struct Hardware {
   // bus at a time, because these chips have one LCD unit: while a bus exists,
   // making another fails.
   std::function<int(std::span<const std::uint8_t> row)> rowSent;
+  // The chip goes into its deepest sleep, from which nothing returns: the
+  // function must end the program.
+  std::function<void()> deepSleep;
 };
 inline constexpr int kRowRefused = -1;      // The bus does not accept it.
 inline constexpr int kRowNeverOut = -2;     // It never goes out, nor does any after it.
@@ -55,8 +59,12 @@ std::uint64_t NowUs();
 void WaitUs(std::uint64_t us);
 // Calls `event` in `us` microseconds, as an interrupt handler.
 void After(std::uint64_t us, std::function<void()> event);
-// Calls the handler that a driver gave `pin`.
+// `pin` rises: calls the handler that a driver gave it, if its interrupt is for
+// a rising edge now.
 void Interrupt(int pin);
+// Runs the function of the timer that a driver has made and started as `name`,
+// as ESP-IDF does each time the timer's period is over.
+void RunTimer(std::string_view name);
 // Ends every row that is still on the bus, also one that never goes out or is
 // never reported. A test whose bus has such a row calls this at its end, so
 // that the driver can free the bus for the next test.
@@ -79,11 +87,16 @@ bool& PwmAccepts(int channel = 0);
 int& AwakeHolds();
 unsigned& LoopWakes();
 
-// Whether the processor is in a T5, a PaperS3 or a Metalio E-Ink 4 Plus, for a
-// test of that board's code.
+// Whether the processor is in each of these boards, for a test of that board's
+// code.
 bool& InT5();
 bool& InPaperS3();
 bool& InMetalio4Plus();
+bool& InEegoreadA4();
+bool& InMetalio4();
+
+// Whether a computer is at the other end of the USB cable.
+bool& ComputerConnected();
 
 // What the firmware last gave ESP-IDF's power management. The model never
 // sleeps by itself.
@@ -103,8 +116,10 @@ bool PwmGoesOnInSleep();
 // sleep.
 bool KeptThroughSleep(int pin);
 // Calls what the firmware has registered, as ESP-IDF does around a light sleep
-// of `us` microseconds.
-void SleepLightly(std::int64_t us);
+// of `us` microseconds. `risingPin`, if it is one, goes high during the sleep.
+// Returns whether that woke the chip, which it does only if the firmware has
+// asked for it.
+bool SleepLightly(std::int64_t us, int risingPin = -1);
 // Whether the firmware's mark says that the chip is in light sleep, and
 // whether it said so during the last SleepLightly().
 bool MarkedAsleep();

@@ -659,7 +659,7 @@ struct Fixture {
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
   bool openFirst = true;                         // Viewer tests supply the first book as their selection.
   bool drawAhead = false;
-  bool layoutDuringRefresh = true;
+  BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
   bool pageLines = false;
   const bn::reader::BatteryLevel* battery = nullptr;       // The level the line below a page shows, if any.

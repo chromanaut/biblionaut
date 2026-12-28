@@ -8,6 +8,10 @@
 #include <cstdint>
 #include <span>
 
+#ifdef BN_FRAME_TRIAL
+#include <atomic>
+#endif
+
 #include "core/display.h"
 #include "core/trace.h"
 #include "esp32/loop.h"
@@ -88,6 +92,9 @@ class S3PanelController final : public LevelController {
   std::span<std::uint8_t> NextImage() noexcept override;
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode) noexcept override;
   bool Busy() noexcept override;
+#ifdef BN_FRAME_TRIAL
+  bool FirstFrameSent() const noexcept { return firstFrameUs_.load(std::memory_order_relaxed) != 0; }
+#endif
   bool LastSent() const noexcept override { return refresh_.LastResult().sent; }
   bool LastExact() const noexcept override { return refresh_.LastResult().lostRows == 0; }
   [[nodiscard]] bool Sleep() noexcept override;
@@ -161,6 +168,11 @@ class S3PanelController final : public LevelController {
   AwakeHold awake_{"panel"};
 
   // The refresh in progress, for its trace span when Busy() detects its end.
+#ifdef BN_FRAME_TRIAL
+  // The only progress the loop may read before the task hands the images back.
+  // Zero until the first frame ends, then its offset from busySince_.
+  std::atomic<std::uint32_t> firstFrameUs_{0};
+#endif
   bool spanOpen_ = false;
   std::uint32_t busySince_ = 0;
   core::SpanId busySpan_{};

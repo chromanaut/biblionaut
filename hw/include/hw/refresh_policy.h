@@ -32,4 +32,7 @@ RefreshTrials SystemRefreshTrials() noexcept;
 // The panel and the reader use the same policy throughout a run.
 RefreshPolicy SystemRefreshPolicy() noexcept;
 
+// Responsiveness firmware only. The current refresh has sent its first frame.
+bool FirstFrameSent() noexcept;
+
 }  // namespace bn::hw

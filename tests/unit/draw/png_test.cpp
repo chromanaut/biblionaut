@@ -15,6 +15,7 @@
 #include "core/byte_source.h"
 #include "draw/gray.h"
 #include "png_builder.h"
+#include "source_fakes.h"
 
 // These tests pass `PngReader` PNG files of every kind of picture, which the
 // test makes with zlib. They compare the rows that `PngReader` returns with the
@@ -29,6 +30,7 @@ using bn::draw::PngHeader;
 using bn::draw::PngReader;
 using bn::draw::PngStatus;
 using bn::draw::RowPieceSink;
+using bn::test::PieceSource;
 using bn::test::PngExtras;
 using bn::test::PngFile;
 using bn::test::PngPicture;
@@ -36,33 +38,6 @@ using bn::test::PngPicture;
 using Bytes = std::vector<std::uint8_t>;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
-
-// A source that returns at most `piece` bytes from each call, and counts the
-// bytes it has returned.
-class PieceSource final : public bn::core::ByteSource {
- public:
-  PieceSource(std::span<const std::uint8_t> bytes, std::size_t piece) : bytes_(bytes), piece_(piece) {}
-
-  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    if (failAt_ <= taken_) {
-      return kError;
-    }
-    const std::size_t count = std::min({dst.size(), piece_, bytes_.size() - taken_, failAt_ - taken_});
-    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(taken_), count, dst.begin());
-    taken_ += count;
-    return static_cast<std::ptrdiff_t>(count);
-  }
-
-  std::size_t Taken() const { return taken_; }
-  // The source fails once it has returned this many bytes.
-  void FailAt(std::size_t at) { failAt_ = at; }
-
- private:
-  std::span<const std::uint8_t> bytes_;
-  std::size_t piece_;
-  std::size_t taken_ = 0;
-  std::size_t failAt_ = SIZE_MAX;
-};
 
 // Keeps every row it receives, and checks that the rows arrive in order and
 // whole, each from its left to its right.

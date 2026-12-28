@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/clock.h"
+#include "clock_fakes.h"
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
@@ -17,18 +17,6 @@
 // tests, a clock, and what a desk (ui/desk.h) needs of a device.
 
 namespace bn::test {
-
-// A clock that advances a little each time it is read, so that whatever a
-// screen times takes some time.
-class SteppingClock final : public core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 10;
-};
 
 // The kinds and the style of the faces, as a fonts image numbers them.
 inline constexpr std::uint8_t kSerif = 0;

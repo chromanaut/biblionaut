@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -26,22 +27,11 @@ using bn::layout::Hyphenator;
 using bn::layout::LineBreaker;
 using bn::layout::ParagraphSetter;
 using bn::test::FakeStorage;
+using bn::test::SteppingClock;
 using Bytes = std::vector<std::uint8_t>;
 using State = LayoutCheck::State;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
-
-// A clock that advances a little each time code reads it, so that everything
-// timed takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 50;
-};
 
 // ---- A second reading of the file, the plain way bn-lines reads one ----
 
@@ -248,7 +238,7 @@ struct CheckFixture {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   FakeStorage storage;
-  SteppingClock clock;
+  SteppingClock clock{50};
   Bytes builtIn;
   // On the heap, where the application keeps it.
   std::unique_ptr<LayoutCheck> check = std::make_unique<LayoutCheck>(storage, clock, stream);

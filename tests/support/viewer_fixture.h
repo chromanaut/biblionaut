@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/haptics.h"

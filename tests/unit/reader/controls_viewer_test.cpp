@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "core/byte_map.h"
 #include "display_fakes.h"
 #include "font_image.h"
@@ -23,17 +24,8 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::reader::ControlsViewer;
 using bn::test::FakeDisplay;
+using bn::test::SteppingClock;
 using State = ControlsViewer::State;
-
-// A clock that advances a little each time code reads it.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // A face of `role` at one size, plain and bold: each printable character a
 // block of ink, and a space.

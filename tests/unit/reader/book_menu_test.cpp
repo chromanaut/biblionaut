@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "core/clock.h"
+#include "clock_fakes.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
@@ -42,6 +42,7 @@ using bn::layout::Justification;
 using bn::reader::BookMenu;
 using bn::reader::DeviceMenu;
 using bn::reader::SleepScreen;
+using bn::test::SteppingClock;
 using bn::ui::Action;
 using bn::ui::ScreenPress;
 using Took = BookMenu::Took;
@@ -181,16 +182,6 @@ struct Fixture {
     device.Collect(result);
     return result;
   }
-};
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
 };
 
 // A page 400 by 600 pixels to draw the menu in, with a margin of 10, in a

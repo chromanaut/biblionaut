@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "display_fakes.h"
 #include "gif_builder.h"
 #include "hw/plane_controller.h"
@@ -29,20 +30,9 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::reader::DrawingViewer;
 using bn::test::FakeDisplay;
+using bn::test::SteppingClock;
 using Op = FakeDisplay::Op;
 using State = DrawingViewer::State;
-
-// A clock that advances a little each time code reads it, so that everything
-// timed takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 10;
-};
 
 // The writes that the panel received for the first refresh, in order, leaving
 // out what the panel writes after that refresh, such as the old-image plane

@@ -21,6 +21,11 @@ So the T5's panel is a different kind, `hw::LevelPanel` (`hw/level_panel.h`, in 
 The `LevelPanel` requests a picture's strips once, writes them into the next image in four levels, and shows the picture, grays included, with one refresh.
 One firmware runs on both the X4 and the X3: at startup it detects which of the two it is running on ([Which device](building.md#which-device)), and `hw/xteink` provides that device's panel.
 
+Both panels use read-only tables built at compile time to convert a packed byte of pixels to the panel's levels.
+A `PlanePanel` copies two-level pixels directly and looks up four- and sixteen-level pixels.
+A `LevelPanel` copies four-level pixels directly and looks up two- and sixteen-level pixels.
+Each panel saves 768 bytes of writable memory previously used for its tables.
+
 The X4 and the X3 have seven buttons, wired the same way on both.
 Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings and turns them into events: pressed, released, held (`core/input.h`).
 An event carries the time at which the hardware layer first saw the change.

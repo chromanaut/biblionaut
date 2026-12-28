@@ -1,6 +1,7 @@
 #include "hw/plane_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -21,16 +22,44 @@ namespace {
 core::Counter planeChecks{"plane_checks"};
 core::Counter planesUnexpected{"planes_unexpected"};
 
-// Converts a row of a picture's pixels into a plane's bits through `table`,
-// which holds the bits of each byte's `perByte` pixels.
-void TurnRow(std::span<const std::uint8_t> pixels, const std::array<std::uint8_t, 256>& table, std::uint32_t perByte,
-             std::span<std::uint8_t> bits) noexcept {
-  if (perByte == 8) {
-    for (std::size_t i = 0; i < pixels.size() && i < bits.size(); ++i) {
-      bits[i] = table.at(pixels[i]);
+using PlaneBits = std::array<std::uint8_t, 256>;
+
+// One entry per packed source byte. A two-level panel rounds directly
+// to black or white. A four-level panel also needs the two gray masks.
+struct PlaneTables {
+  PlaneBits monochrome{};
+  PlaneBits white{};
+  PlaneBits dark{};
+  PlaneBits either{};
+};
+
+consteval PlaneTables MakeTables(std::uint32_t levels) {
+  PlaneTables tables;
+  const std::uint32_t bits = core::BitsPerPixel(levels);
+  const std::uint32_t top = levels - 1;
+  for (std::uint32_t byte = 0; byte < tables.white.size(); ++byte) {
+    for (std::uint32_t shift = 8; shift > 0; shift -= bits) {
+      const std::uint32_t level = (byte >> (shift - bits)) & top;
+      const std::uint32_t near = ((level * 6) + top) / (2 * top);
+      const auto append = [](std::uint8_t& entry, bool bit) {
+        entry = static_cast<std::uint8_t>((std::uint32_t{entry} << 1U) | (bit ? 1U : 0U));
+      };
+      append(tables.monochrome[byte], level * 2 >= top);
+      append(tables.white[byte], near == 3);
+      append(tables.dark[byte], near == 1);
+      append(tables.either[byte], near == 1 || near == 2);
     }
-    return;
   }
+  return tables;
+}
+
+constexpr auto kFromFour = MakeTables(4);
+constexpr auto kFromSixteen = MakeTables(16);
+
+// Converts a row of a picture's pixels into a plane's bits through the
+// table for that plane and the number of levels in the picture.
+void TurnRow(std::span<const std::uint8_t> pixels, const PlaneBits& table, std::uint32_t perByte,
+             std::span<std::uint8_t> bits) noexcept {
   std::uint32_t gathered = 0;
   std::uint32_t count = 0;
   std::size_t out = 0;
@@ -63,7 +92,6 @@ bool PlanePanel::Start() noexcept {
   started_ = true;
   phase_ = Phase::kIdle;
   panelLevels_ = controller_.Levels() >= 4 ? 4 : 2;
-  tableLevels_ = 0;
   // Both planes are white, in their initial roles; what the panel shows is
   // not known.
   memory_ = {kBlank, kBlank};
@@ -393,7 +421,6 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
 }
 
 void PlanePanel::BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, bool toOld) noexcept {
-  BuildTables(picture.Levels());
   pass_ = PassState{.picture = &picture,
                     .pass = pass,
                     .toNew = toNew,
@@ -440,6 +467,9 @@ bool PlanePanel::WriteNextStrip() noexcept {
     }
     return pass_.next >= count;
   }
+  const PlaneTables& tables = levels == 4 ? kFromFour : kFromSixteen;
+  const PlaneBits& white = panelLevels_ == 4 ? tables.white : tables.monochrome;
+  const std::uint32_t pixelsPerByte = levels == 4 ? 4U : 2U;
   const std::size_t bitRowBytes = (std::size_t{rect.columns} + 7) / 8;
   const std::size_t chunkRows = std::max<std::size_t>(1, kChunkBytes / bitRowBytes);
   for (std::size_t row = 0; row < rect.rows; row += chunkRows) {
@@ -448,11 +478,11 @@ bool PlanePanel::WriteNextStrip() noexcept {
       const std::span<const std::uint8_t> line = pixels.subspan((row + r) * pixelRowBytes, pixelRowBytes);
       const std::span<std::uint8_t> newRow = std::span(newBits_).subspan(r * bitRowBytes, bitRowBytes);
       const std::span<std::uint8_t> oldRow = std::span(oldBits_).subspan(r * bitRowBytes, bitRowBytes);
-      TurnRow(line, grays ? dark_ : blackWhite_, pixelsPerByte_, newRow);
+      TurnRow(line, grays ? tables.dark : white, pixelsPerByte, newRow);
       if (grays) {
-        TurnRow(line, either_, pixelsPerByte_, oldRow);
+        TurnRow(line, tables.either, pixelsPerByte, oldRow);
       } else if (seeking && !graysSeen_) {
-        graysSeen_ = std::any_of(line.begin(), line.end(), [this](std::uint8_t b) { return either_.at(b) != 0; });
+        graysSeen_ = std::ranges::any_of(line, [&tables](std::uint8_t b) { return tables.either.at(b) != 0; });
       }
     }
     const auto first = static_cast<std::uint16_t>(rect.firstRow + row);
@@ -493,38 +523,6 @@ bool PlanePanel::WritePlane(DisplayPlane plane, const core::PanelRect& rect, std
                              .firstByte = static_cast<std::uint16_t>(rect.firstColumn / 8),
                              .bytes = static_cast<std::uint16_t>((rect.columns + 7) / 8)};
   return controller_.WriteWindow(plane, window, bits.first(window.Size()));
-}
-
-void PlanePanel::BuildTables(std::uint32_t levels) noexcept {
-  if (levels == tableLevels_) {
-    return;
-  }
-  const std::uint32_t bits = core::BitsPerPixel(levels);
-  if (bits == 0) {
-    return;  // No picture has such levels: Show() and Prepare() reject it.
-  }
-  tableLevels_ = levels;
-  pixelsPerByte_ = 8 / bits;
-  const std::uint32_t mask = (1U << bits) - 1;
-  const std::uint32_t top = levels - 1;
-  const std::uint32_t panelTop = panelLevels_ - 1;
-  for (std::uint32_t byte = 0; byte < 256; ++byte) {
-    std::uint32_t blackWhite = 0;
-    std::uint32_t dark = 0;
-    std::uint32_t either = 0;
-    for (std::uint32_t k = 0; k < pixelsPerByte_; ++k) {
-      const std::uint32_t level = (byte >> (8 - (bits * (k + 1)))) & mask;
-      // The panel's level nearest it.
-      const std::uint32_t near = ((level * panelTop * 2) + top) / (2 * top);
-      const bool gray = panelLevels_ == 4 && near != 0 && near != panelTop;
-      blackWhite = (blackWhite << 1U) | (near == panelTop ? 1U : 0U);
-      dark = (dark << 1U) | (gray && near == 1 ? 1U : 0U);
-      either = (either << 1U) | (gray ? 1U : 0U);
-    }
-    blackWhite_.at(byte) = static_cast<std::uint8_t>(blackWhite);
-    dark_.at(byte) = static_cast<std::uint8_t>(dark);
-    either_.at(byte) = static_cast<std::uint8_t>(either);
-  }
 }
 
 void PlanePanel::EndPass(std::uint64_t now) noexcept {

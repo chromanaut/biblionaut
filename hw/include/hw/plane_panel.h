@@ -196,9 +196,6 @@ class PlanePanel final : public core::Display {
   // where the strip lies.
   bool WritePlane(DisplayPlane plane, const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
                   std::span<const std::uint8_t> bits) noexcept;
-  // Builds the tables that convert a byte of a picture with `levels` levels
-  // into the planes' bits.
-  void BuildTables(std::uint32_t levels) noexcept;
   // Ends the pass, and records what the planes hold and how long the pass
   // took.
   void EndPass(std::uint64_t now) noexcept;
@@ -282,14 +279,6 @@ class PlanePanel final : public core::Display {
   std::uint64_t waitSinceUs_ = 0;
   core::ShowReport report_;
 
-  // Tables that convert a byte of a picture at its levels into plane bits:
-  // in black and white, as the marks of the dark grays, and as the marks of
-  // either gray. Also how many pixels a byte holds.
-  std::array<std::uint8_t, 256> blackWhite_{};
-  std::array<std::uint8_t, 256> dark_{};
-  std::array<std::uint8_t, 256> either_{};
-  std::uint32_t pixelsPerByte_ = 8;
-  std::uint32_t tableLevels_ = 0;
   // The planes' bits of a chunk of a strip's rows, and of a plane read back.
   std::array<std::uint8_t, kChunkBytes> newBits_{};
   std::array<std::uint8_t, kChunkBytes> oldBits_{};

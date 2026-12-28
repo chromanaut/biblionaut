@@ -1,6 +1,7 @@
 #include "hw/level_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -16,10 +17,32 @@ namespace {
 
 // The panel level, of four, nearest to a picture's level, with halves
 // rounded up, as PlanePanel computes it.
-std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) noexcept {
+constexpr std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) noexcept {
   const std::uint32_t top = levels - 1;
   return ((level * 3 * 2) + top) / (2 * top);
 }
+
+// Eight black or white pixels expand into two bytes of four-level pixels.
+constexpr auto kFromTwo = []() consteval {
+  std::array<std::uint16_t, 256> table{};
+  for (std::uint32_t byte = 0; byte < table.size(); ++byte) {
+    std::uint32_t two = 0;
+    for (std::uint32_t k = 0; k < 8; ++k) {
+      two = (two << 2U) | (((byte >> (7 - k)) & 1U) != 0 ? kWhiteLevel : kBlackLevel);
+    }
+    table[byte] = static_cast<std::uint16_t>(two);
+  }
+  return table;
+}();
+
+// Two sixteen-level pixels contract into a nibble of four-level pixels.
+constexpr auto kFromSixteen = []() consteval {
+  std::array<std::uint8_t, 256> table{};
+  for (std::uint32_t byte = 0; byte < table.size(); ++byte) {
+    table[byte] = static_cast<std::uint8_t>((Nearest(byte >> 4U, 16) << 2U) | Nearest(byte & 0xFU, 16));
+  }
+  return table;
+}();
 
 // Whether a byte of levels has a gray among its four pixels: a pixel whose
 // two bits differ.
@@ -36,16 +59,7 @@ constexpr std::uint32_t kAheadPass = 3;
 }  // namespace
 
 LevelPanel::LevelPanel(LevelController& controller, core::Clock& clock) noexcept
-    : controller_(controller), clock_(clock) {
-  for (std::uint32_t byte = 0; byte < 256; ++byte) {
-    std::uint32_t two = 0;
-    for (std::uint32_t k = 0; k < 8; ++k) {
-      two = (two << 2U) | (((byte >> (7 - k)) & 1U) != 0 ? kWhiteLevel : kBlackLevel);
-    }
-    fromTwo_.at(byte) = static_cast<std::uint16_t>(two);
-    fromSixteen_.at(byte) = static_cast<std::uint8_t>((Nearest(byte >> 4U, 16) << 2U) | Nearest(byte & 0xFU, 16));
-  }
-}
+    : controller_(controller), clock_(clock) {}
 
 bool LevelPanel::Start() noexcept {
   showing_ = nullptr;
@@ -277,7 +291,7 @@ void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t lev
     case 2:
       // Eight pixels per byte, converted into two bytes of levels.
       for (std::size_t i = 0; i < pixels.size(); ++i) {
-        const std::uint16_t two = fromTwo_.at(pixels[i]);
+        const std::uint16_t two = kFromTwo.at(pixels[i]);
         if (2 * i < out.size()) {
           out[2 * i] = static_cast<std::uint8_t>(two >> 8U);
         }
@@ -291,8 +305,8 @@ void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t lev
       // levels.
       for (std::size_t i = 0; i < out.size(); ++i) {
         const std::size_t first = 2 * i;
-        const unsigned high = first < pixels.size() ? fromSixteen_.at(pixels[first]) : 0U;
-        const unsigned low = first + 1 < pixels.size() ? fromSixteen_.at(pixels[first + 1]) : 0U;
+        const unsigned high = first < pixels.size() ? kFromSixteen.at(pixels[first]) : 0U;
+        const unsigned low = first + 1 < pixels.size() ? kFromSixteen.at(pixels[first + 1]) : 0U;
         out[i] = static_cast<std::uint8_t>((high << 4U) | low);
       }
       return;

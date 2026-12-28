@@ -12,4 +12,4 @@ target_link_libraries(bn_hyphen_tool
   PRIVATE bn_options)
 
 add_executable(bn-hyphen main.cpp)
-target_link_libraries(bn-hyphen PRIVATE bn_hyphen_tool bn_options)
+target_link_libraries(bn-hyphen PRIVATE bn_host_files bn_hyphen_tool bn_options)

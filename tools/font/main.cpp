@@ -10,7 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <utility>
@@ -772,12 +771,10 @@ int RunRenderCheck(const std::vector<std::string>& arguments) {
       .nowUs = NowUs, .say = SayRenderCheck, .rest = nullptr, .profile = nullptr, .cache = nullptr};
   bool ok = true;
   for (const std::string& path : fonts) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-      std::fprintf(stderr, "bn-font: cannot read %s\n", path.c_str());
+    std::vector<std::uint8_t> bytes;
+    if (!ReadFile("bn-font", path, bytes)) {
       return 1;
     }
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const std::size_t slash = path.find_last_of('/');
     const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1).substr(0, 23);
     if (residentBatches > 0) {

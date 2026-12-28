@@ -2,6 +2,8 @@
 
 The reader uses a **fonts image**, a single file that contains glyphs at the sizes the reader offers.
 The desktop reads this file into memory.
+The desktop and the command-line tools use the file size to read a regular file into its destination in one operation.
+If the size is unavailable, they read blocks until the end of the file.
 On a device, the firmware maps one face at a time from the `fonts` partition in flash.
 
 - To try the reader, follow the [desktop walkthrough](../README.md#try-it-on-your-desktop).
@@ -483,6 +485,8 @@ characters U+0020-U+007E U+00A0 U+00F9 U+0410-U+0415 U+0417-U+0418 U+041A-U+041B
 ```
 
 The tool holds the characters of all the bundles together in at most 120 rows of 256, as a chapter holds its characters; if they need more, its first `#` line ends ", and more with no room".
+The tool and the reader check the same rows in character order, 32 bits at a time.
+They skip empty words, visit just the set bits in sparse words and scan all 32 positions in dense words.
 It writes no preset only where the characters it would draw, the books' and the firmware's own, need more than 120 rows.
 `bn-bundle figures --fonts` and the import check report the same for one book: [Importing books on a device](import-check.md).
 

@@ -15,7 +15,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -37,6 +36,7 @@
 #include "draw/glyph_store.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "hw/read_file.h"
 #include "image_panel.h"
 #include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
@@ -453,9 +453,8 @@ class Setting {
       ok = true;
       return;
     }
-    std::ifstream in(options.fontsPath, std::ios::binary);
-    image_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    const bn::draw::FontStatus status = in ? fonts_.Open(ImageBytes()) : bn::draw::FontStatus::kBadImage;
+    const auto status = bn::hw::host::ReadWholeFile(options.fontsPath, image_) ? fonts_.Open(ImageBytes())
+                                                                               : bn::draw::FontStatus::kBadImage;
     if (status != bn::draw::FontStatus::kOk) {
       std::fprintf(stderr, "error: %s: %s\n", options.fontsPath.c_str(), bn::draw::FontStatusName(status));
       return;
@@ -876,12 +875,11 @@ Hyphenator* OpenTable(const Options& options, std::string& bytes, Hyphenator& hy
   if (options.tablePath.empty()) {
     return nullptr;
   }
-  std::ifstream in(options.tablePath, std::ios::binary);
-  bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  const bool read = bn::hw::host::ReadWholeFile(options.tablePath, bytes);
   const std::span<const std::uint8_t> table(
       reinterpret_cast<const std::uint8_t*>(bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       bytes.size());
-  const bn::layout::HyphenStatus status = in ? hyphenator.Open(table) : bn::layout::HyphenStatus::kBadTable;
+  const bn::layout::HyphenStatus status = read ? hyphenator.Open(table) : bn::layout::HyphenStatus::kBadTable;
   if (status != bn::layout::HyphenStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", options.tablePath.c_str(), bn::layout::HyphenStatusName(status));
     failed = true;

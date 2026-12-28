@@ -197,6 +197,24 @@ TEST(CharacterSet, AddsTheCharactersOfARowToThoseItHas) {
   EXPECT_FALSE(f.set.Whole());
 }
 
+TEST(CharacterSet, VisitsSparseAndDenseWordsInOrderEvenWhileRemovingCharacters) {
+  SetFixture f;
+  const std::vector<std::uint32_t> characters = {0x10000, 0x10007, 0x10008, 0x1001F, 0x10040, 0x10041,
+                                                 0x10042, 0x10043, 0x10044, 0x1005F, 0x100FF};
+  for (const auto character : characters) {
+    f.set.Add(character);
+  }
+  std::vector<std::uint32_t> seen;
+  f.set.ForEachInRow(0, [&](std::uint32_t character) {
+    seen.push_back(character);
+    f.set.Remove(character);
+  });
+  EXPECT_EQ(seen, characters);
+  EXPECT_EQ(f.set.Count(), 0U);
+  f.set.ForEachInRow(0, [](std::uint32_t) { ADD_FAILURE(); });
+  f.set.ForEachInRow(1, [](std::uint32_t) { ADD_FAILURE(); });
+}
+
 TEST(CharacterSet, RemovesACharacterAndKeepsItsRow) {
   SetFixture f;
   f.set.Add('x');

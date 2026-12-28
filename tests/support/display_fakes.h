@@ -13,6 +13,17 @@
 
 namespace bn::test {
 
+// A picture whose packed bytes run from 0 to 255 and repeat. The width
+// must be a whole number of bytes at the chosen depth.
+inline auto EveryPackedByte(std::size_t width, std::uint32_t levels) {
+  const auto bits = core::BitsPerPixel(levels);
+  return [=](std::size_t x, std::size_t y) {
+    const std::size_t offset = (y * width + x) * bits;
+    const auto byte = static_cast<std::uint8_t>(offset / 8);
+    return (std::uint32_t{byte} >> (8 - bits - (offset % 8))) & (levels - 1);
+  };
+}
+
 // A panel that records the calls made to it. It is absent (Start() fails)
 // unless the test makes it present, and busy only when the test makes it busy.
 //

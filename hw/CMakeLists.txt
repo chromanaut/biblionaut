@@ -12,13 +12,15 @@
 # a separate file. The desktop port builds its card on them, and so do the
 # tools that read a file the way the firmware reads one from its card
 # (tools/support/one_file.h); those tools include the header as
-# "desktop/host_files.h".
+# "desktop/host_files.h". The public "hw/read_file.h" lets the desktop and
+# the tools read a whole file through this host-only library.
 if(WIN32)
   add_library(bn_host_files STATIC desktop/host_files_windows.cpp)
 else()
   add_library(bn_host_files STATIC desktop/host_files_posix.cpp)
 endif()
-target_include_directories(bn_host_files PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_sources(bn_host_files PRIVATE desktop/read_file.cpp)
+target_include_directories(bn_host_files PUBLIC include ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bn_host_files PRIVATE bn_options)
 
 add_library(bn_hw STATIC

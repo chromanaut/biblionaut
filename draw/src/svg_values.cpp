@@ -196,18 +196,8 @@ const NamedColour* FindNamedColour(std::string_view text) noexcept {
   std::array<char, kLongestColourName> lower{};
   std::ranges::transform(text, lower.begin(), core::AsciiLower);
   const std::string_view name(lower.data(), text.size());
-  // The first name that does not come before it: eight comparisons at most.
-  std::size_t from = 0;
-  std::size_t to = kNamedColours.size();
-  while (from < to) {
-    const std::size_t middle = from + ((to - from) / 2);
-    if (kNamedColours[middle].name < name) {
-      from = middle + 1;
-    } else {
-      to = middle;
-    }
-  }
-  return from < kNamedColours.size() && kNamedColours[from].name == name ? &kNamedColours[from] : nullptr;
+  const auto found = std::ranges::lower_bound(kNamedColours, name, {}, &NamedColour::name);
+  return found != kNamedColours.end() && found->name == name ? &*found : nullptr;
 }
 
 // "#rgb", "#rgba", "#rrggbb" or "#rrggbbaa", without its "#".

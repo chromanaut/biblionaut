@@ -1,12 +1,11 @@
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
-#include <iterator>
 #include <vector>
 
 #include "core/byte_map.h"
 #include "desktop/device_profile.h"
 #include "hw/platform.h"
+#include "hw/read_file.h"
 
 namespace bn::hw {
 
@@ -28,11 +27,11 @@ std::vector<std::uint8_t> ReadImage() {
   if (path == nullptr) {
     return {};
   }
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
+  std::vector<std::uint8_t> image;
+  if (!host::ReadWholeFile(path, image)) {
     return {};
   }
-  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  return image;
 }
 
 }  // namespace

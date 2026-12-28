@@ -1,8 +1,11 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+
+#include "core/endian.h"
 
 // A set of characters: those that a chapter's text uses, as its segment
 // records them (segment.h), or those that a book's chapters use together.
@@ -102,6 +105,33 @@ class CharacterSet {
   // numbers.
   std::uint32_t RowNumber(std::size_t index) const noexcept;
   std::span<const std::uint8_t, kCharacterRowBits> RowBits(std::size_t index) const noexcept;
+  // Visit the characters in increasing order. The visitor may remove the
+  // current character, which leaves the row in place.
+  void ForEachInRow(std::size_t index, const auto& each) const noexcept {
+    const auto bits = RowBits(index);
+    const std::uint32_t first = RowNumber(index) << 8U;
+    for (std::uint32_t at = 0; at < bits.size(); at += 4) {
+      std::uint32_t word = core::LoadLe32(bits, at);
+      if (word == 0) {
+        continue;
+      }
+      const std::uint32_t base = first + (at * 8);
+      // Clearing individual bits helps sparse rows. In a dense word,
+      // testing all 32 positions costs less than locating each set bit.
+      if (std::popcount(word) <= 5) {
+        while (word != 0) {
+          each(base + static_cast<std::uint32_t>(std::countr_zero(word)));
+          word &= word - 1;
+        }
+      } else {
+        for (std::uint32_t bit = 0; bit < 32; ++bit) {
+          if (((word >> bit) & 1U) != 0) {
+            each(base + bit);
+          }
+        }
+      }
+    }
+  }
   // The rows, in the form that a segment's page of characters holds them.
   std::span<const std::uint8_t> Bytes() const noexcept { return memory_.first(rows_ * kCharacterRowBytes); }
 

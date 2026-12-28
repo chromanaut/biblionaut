@@ -156,7 +156,8 @@ MSVC has AddressSanitizer but no undefined-behavior sanitizer, so the `host` and
 On Arm PCs, AddressSanitizer requires a native ARM64 build because it fails under x64 emulation.
 `cmake --preset window -DBN_SANITIZE=OFF` configures the window's build without AddressSanitizer.
 On Windows, the build sets each program's code page to UTF-8 and makes its standard output and error binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
-Programs reach the computer's files through `hw/desktop/host_files.h`, which has a file for each kind of system.
+The desktop and the tools use `hw/read_file.h` from the host-only `bn_host_files` library to read whole files.
+For card access, `hw/desktop/host_files.h` has a separate implementation for each kind of system.
 `bn-trace` reads a device from its COM port (`bn-trace COM5`), and when the command names no port, it finds the device as it does elsewhere.
 Windows cannot hold any of the file names that a card cannot hold, and it creates links only for an administrator or in its developer mode, so the card's tests cover less there.
 

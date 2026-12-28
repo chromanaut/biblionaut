@@ -109,8 +109,9 @@ On battery power, parking the board also lowers P03 and prevents the timer from 
 ## The front light
 
 The front light has two colors, cool and warm, and each has its own YX6016N LED driver, whose enable pin the chip dims with a PWM: GPIO 6 for the cool color, and GPIO 7 for the warm one (`hw/metalio4plus/light.h`).
-The firmware drives both pins from the chip's LED PWM unit at 20 kHz, as the maker's firmware does, a rate above what an ear hears.
-At that rate, the unit's 80 MHz clock gives a period of 2,048 steps.
+The firmware drives both pins from the chip's LED PWM unit at 19.5 kHz, a rate above what most ears hear, with a period of 2,048 steps.
+The maker's firmware uses 20 kHz and as many steps, from an 80 MHz clock that stops while the chip sleeps.
+This firmware uses the 40 MHz crystal, which can stay on ([Light sleep while reading](#light-sleep-while-reading)), and 19.5 kHz is the highest rate at which the crystal gives that many steps.
 The maker's firmware never gives either color more than a tenth of the period, and this firmware keeps that limit: the light's full current (`core::kLightWhole`) is a duty of 204 steps.
 The maker does not say why it sets the limit, and without a schematic the drivers' current is not known, so this firmware never drives the light harder than the maker's does.
 
@@ -127,9 +128,53 @@ The light starts off at half warmth.
 The menu's Light page has a slider for the light's brightness and another for its warmth.
 To switch the light off or restore the last nonzero brightness, [hold Menu for 0.6 s](panel-and-buttons.md#front-light-shortcuts) or choose Turn light off or Turn light on in the top list.
 Only the loop sets the light, and the port's sleep turns it off in the same task, but each change holds a FreeRTOS mutex all the same (`hw::LightLevel`, `hw/light_level.h`).
-As the device goes to sleep, the port turns the light off and holds both pins low, on USB power as well ([Power](#power)).
-The LED PWM unit gives no output while the chip sleeps lightly, and the hold keeps each driver's enable at a known level meanwhile.
+The light stays on while the chip sleeps lightly between turns.
+As the device goes to sleep, the port turns the light off, stops its PWM and holds both pins low, on USB power as well ([Power](#power)).
+The hold keeps each driver's enable at a known level meanwhile.
 The hold outlasts the restart that wakes the device, and the light releases it as it starts.
+
+## Light sleep while reading
+
+On its battery, the chip sleeps lightly between turns of the loop while the book viewer waits for a press or a touch ([Light sleep while reading](power.md#light-sleep-while-reading)).
+Its clock stays at 320 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
+This has been built, and its power port and its light tested on the desktop; no E-Ink 4 Plus has slept this way yet, and nobody has measured what it saves.
+The rest of the board keeps its power meanwhile, the modem's, Bluetooth's and the camera's included.
+In the device's own sleep, a board powered like that drew about 17 mA ([Power](#power)), so a device that shows a page will not draw less.
+
+The front light goes on while the chip sleeps, because its PWM does (`hw/esp32/light_pwm.h`).
+The chip's LED PWM unit makes the PWM from the 40 MHz crystal, which ESP-IDF then leaves on in every light sleep.
+That costs power, which nobody has measured, so the firmware gives up the PWM's timer, and with it the crystal, whenever the light is off.
+ESP-IDF's guide names only the chip's slower internal oscillator as a clock for a PWM that goes on in light sleep, but its driver keeps the crystal on too, and its own test of such a PWM runs with both.
+When the light is switched off, the firmware waits 0.1 ms, two of the PWM's periods, before it stops the timer: the PWM goes low as its next period begins, and a timer that stopped before that could leave the light on.
+If a change to either color fails, the PWM runs until the light has been switched off without a failure.
+The two pins are among those that this chip holds as they are while it sleeps with their power domain off, so the firmware also keeps that domain on while the light is on.
+
+The chip wakes every 30 ms, and the input then reads the side keys, BOOT and the touch panel once.
+So a tap or a press can wait up to 30 ms longer than on a device that is awake.
+The touch controller reports only the fingers on the glass at that moment, so a touch shorter than 30 ms can go unseen.
+A finger on the glass, a key that is down or changing, and a buzz keep the chip awake, so the readings after them come every 5 ms, and a buzz ends on time.
+
+While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
+
+- GPIO0 and GPIO1, the I2C bus.
+- GPIO23, GPIO24 and GPIO25, the card's select, clock and command lines.
+- GPIO6 and GPIO7, the front light's enables, which the PWM drives, and which are low while the light is off.
+- GPIO18, GPIO19 and GPIO37, the panel's XOE, MODE and border, which stay low.
+- GPIO36, the USB socket's switch, which stays low on the battery so that a computer can attach the board later ([Power](#power)).
+
+An input left on can restart the chip as it wakes, so the firmware switches BOOT (GPIO61) and the card's D0 to D2 (GPIO20 to GPIO22) off like the other pins, but keeps their pull-ups on.
+
+None of the processor's pins switches the panel's voltages.
+The expander holds the lines that do, and it keeps its outputs while the processor sleeps.
+The panel's driver keeps the chip awake from before it wakes the TPS65185 until the voltages are down (`hw/s3panel/panel_controller.h`), also while it tries again to bring them down.
+
+The timer that asks the charger about USB power does not wake the chip either, and runs once each time the chip wakes, if it is due.
+So the device notices a cable within about 0.3 s, and then stays awake for as long as USB power is present.
+
+When the device goes to sleep, the port switches this light sleep off before it does anything else, and then puts the chip to sleep itself ([Power](#power)).
+
+Power management adds a few steps to each interrupt, also to the one that ends each row of a refresh.
+On a PaperS3, whose panel has the same driver, that made a fast refresh about 3 ms longer; it has not been measured on an E-Ink 4 Plus.
 
 ## The card
 
@@ -179,7 +224,7 @@ So when a host connects after USB power returns, the timer writes one line strai
 On the device, the firmware's output then resumed, with the lines that the driver had buffered while the cable was out, and only the line in flight at the unplug was lost.
 
 Holding Power puts the device to sleep ([The panel and the buttons](panel-and-buttons.md)), and so does the application by itself when nobody uses the device ([Power](power.md#sleep-when-nobody-uses-the-device)): once the panel is asleep, the port's `Sleep()` waits for the power button and then restarts the chip, so the device wakes with a fresh start.
-It turns the front light off first ([The front light](#the-front-light)).
+It first keeps the chip from sleeping by itself between turns, as it may while the reader reads, and turns the front light off ([The front light](#the-front-light)).
 On its battery, the port sleeps lightly meanwhile, as the maker's firmware does for standby.
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
 
@@ -356,7 +401,6 @@ It never stores a value in the TPS65185, which would be permanent.
 - The panel, in a firmware built without `-DBN_METALIO4PLUS_PANEL=ON`.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
-- The ways of using idle time ([Power](#power)).
 - The motion sensor, beyond its ID.
 - The camera, the microphone, the speaker, Bluetooth and the modem.
 

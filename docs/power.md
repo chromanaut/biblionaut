@@ -71,7 +71,6 @@ For that, use the charge that the gauge counts, over a long run.
 The T5 polls its BQ25896 charger for USB power up to four times a second.
 Its power key wakes the board, but the firmware cannot read the key.
 On battery, the reader can choose [Sleep](book-menu.md#its-lists) or wait for the inactivity timer.
-The T5 stays at full speed between turns.
 
 Before saving the page for sleep or low-battery shutdown, the application asks the charger for a fresh reading.
 If the charger reports USB power or fails to answer, the application keeps running.
@@ -195,7 +194,7 @@ On a device that follows the voltage, it reads `battery: 70 percent, from the vo
 
 ## Idle time
 
-Every firmware of the X4, the X3 and the PaperS3 has ESP-IDF's power management compiled in (`app/firmware/sdkconfig.power`), so that one build directory serves all of a board's firmwares.
+Every firmware of the X4, the X3, the T5, the PaperS3 and the Metalio E-Ink 4 Plus has ESP-IDF's power management compiled in (`app/firmware/sdkconfig.power`), so that one build directory serves all of a board's firmwares.
 On the other boards, only the power checks that need it have it ([Keeping a record of the battery](#keeping-a-record-of-the-battery)).
 Two kinds of firmware set a mode other than awake: the book viewer, which lets the device sleep lightly while it waits for a press ([Light sleep while reading](#light-sleep-while-reading)), and the power checks.
 Every other firmware stays awake and at full speed.
@@ -214,13 +213,14 @@ Even so, every firmware does two things that serve a firmware that can sleep:
   So the time between the firmware first seeing a press and accepting it is the same as in a firmware that does not sleep.
   A button that is held down keeps the chip awake until it is released.
   The X4's Power button wakes the chip by itself.
-  On the PaperS3, a finger on the glass keeps the chip awake as a button does ([The PaperS3](papers3.md#light-sleep-while-reading)).
+  On the T5, the PaperS3 and the Metalio E-Ink 4 Plus, a finger on the glass keeps the chip awake as a button does.
 
-While the chip is in light sleep, ESP-IDF switches its pins off, as it must on the ESP32-C3 and does by default on the ESP32-S3.
+While the chip is in light sleep, ESP-IDF switches its pins off, as it must on the ESP32-C3 and does by default on the ESP32-S3 and the ESP32-S31.
 The firmware keeps the pins that something outside the chip depends on as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`).
 On the X4 these are the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected.
 Without that last pin, the device would switch itself off the first time it slept.
-[The PaperS3](papers3.md#light-sleep-while-reading) has its own list.
+[The T5](t5.md#light-sleep-while-reading), [the PaperS3](papers3.md#light-sleep-while-reading) and [the Metalio E-Ink 4 Plus](metalio4plus.md#light-sleep-while-reading) have their own lists.
+Where only the chip's pull-up holds an input high, the firmware keeps that pull-up on, and the input off (`KeepPullUpThroughSleep()`).
 
 ### Light sleep while reading
 
@@ -233,13 +233,14 @@ The viewer saves them half a second after it shows a page ([Where a book was lef
 
 At its start the application asks the device's port for light sleep (`App::StartLightSleep()`) if the screen it shows wants it (`Screen::WantsLightSleep()`), which only the book viewer does.
 It asks before the viewer starts and allocates its memory, because ESP-IDF allocates room to keep the processor's state while the chip sleeps.
-The X4's port and the PaperS3's accept.
+The ports of the X4, the T5, the PaperS3 and the Metalio E-Ink 4 Plus accept.
 A PaperS3 has slept lightly on its battery for a few minutes; what that saves has not been measured.
+Light sleep while reading has not been tried on a T5 or a Metalio E-Ink 4 Plus.
+Both sleep with their front light on as well, and then keep the crystal on that its PWM runs from, which costs some power in each sleep.
+On both, the lines that switch the panel's high voltages are on an expander, which keeps its outputs while the processor sleeps.
 Every other port refuses, and its device stays awake while it shows a book.
 The X3's port does not read USB power, so it could not keep the rule below.
-On the other boards nobody has worked out yet which pins must be held through light sleep.
-On the T5 and the Metalio E-Ink 4 Plus, none of those pins switches the panel's high voltages: the lines that do are on an expander, which keeps its outputs while the processor sleeps.
-Both boards also have a front light, whose PWM stops while the chip sleeps.
+On the Eegoread A4 and the Metalio E-Ink 4 nobody has worked out yet which pins must be held through light sleep.
 
 As the power check does, the application keeps the device awake while USB power is present and for the first minute after each start (`App::kAwakeAtStartUs`), because a computer cannot reach a chip that sleeps.
 For that it starts the port, which then reads USB power.
@@ -250,6 +251,7 @@ The book viewer then opens the book where it was left.
 Plugging the X4 into a wall charger did not restart it when this was tried.
 This project has not found the cause.
 A PaperS3 that had shown a page for a minute on its battery did not restart when it was plugged into a computer, the one time this was tried.
+Nobody has tried it on a T5 or a Metalio E-Ink 4 Plus yet.
 
 ### Sleep when nobody uses the device
 
@@ -315,7 +317,7 @@ At the voltage limit the check closes the log and stops recording, but the X3 st
 
 On boards that can switch off, you can leave the check running on battery.
 `awake` leaves the firmware's power settings as they are in a build without the check.
-`light` and `clock` need ESP-IDF's power management, which every firmware of the X4, the X3 and the PaperS3 has.
+`light` and `clock` need ESP-IDF's power management, which every firmware of the X4, the X3, the T5, the PaperS3 and the Metalio E-Ink 4 Plus has.
 On another board they change ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
 So you build each kind in its own directory, and leave the ordinary firmware's directory as it is.
 A build stops if its directory's settings are not the ones it needs:
@@ -327,7 +329,8 @@ tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/
 
 You build a T5's power check the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`), and a Metalio E-Ink 4 Plus's with `--board metalio4plus`.
 Use `--board papers3` for the [PaperS3](papers3.md#power).
-The PaperS3 accepts `awake` and `light`, and the other two only `awake`.
+The T5, the PaperS3 and the Metalio E-Ink 4 Plus accept `awake` and `light`.
+A T5 whose build sets `-DBN_T5_LIGHT` sleeps in a `light` check with its front light on, so the check then measures the light's own current too.
 The check leaves the panel and its power circuits off unless the build enables the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` or `-DBN_METALIO4PLUS_PANEL=ON`).
 If the board stays on after a shutdown request, the check asks the power port whether it can safely fall back to sleep (`CanSleepAfterFailedShutdown()`).
 The T5 and PaperS3 ports require a fresh reading that confirms battery power.

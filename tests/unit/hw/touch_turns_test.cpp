@@ -167,6 +167,28 @@ TEST(T5Touch, FollowsAFingerThroughAMissedScanAndLiftsWhereItWasLastSeen) {
             InputEventKind::kTouchLift);
 }
 
+TEST(T5Touch, FollowsAFingerAndTheKeyUntilTheLiftSettles) {
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
+  const TouchReport up{.fresh = true};
+  EXPECT_FALSE(touch.Following());
+  static_cast<void>(touch.Read({}, {}, 0));
+  EXPECT_FALSE(touch.Following());
+  std::uint64_t now = 0;
+  for (const TouchReport& down : {TouchReport{.fresh = true, .points = 1}, TouchReport{.fresh = true, .key = true}}) {
+    now += 1'000'000;
+    static_cast<void>(touch.Read(down, {}, now));
+    EXPECT_TRUE(touch.Following());
+    static_cast<void>(touch.Read({}, {}, now + 5'000));
+    EXPECT_TRUE(touch.Following()) << "a quiet reading does not show a lift";
+    static_cast<void>(touch.Read(up, {}, now + 10'000));
+    EXPECT_TRUE(touch.Following()) << "the lift has not settled";
+    static_cast<void>(touch.Read({}, {}, now + 10'000 + TouchContact::kLiftUs));
+    EXPECT_FALSE(touch.Following());
+  }
+}
+
 TEST(T5Touch, IgnoresThePageAndTheKeyUntilTheApplicationTakesTouches) {
   const TouchReport up{.fresh = true};
   const TouchFrame frame{.xMax = 400, .yMax = 800};
@@ -228,6 +250,24 @@ TEST(DebouncedMenuKey, HoldsOnceWithoutOpeningTheMenuAndAcceptsTheNextClick) {
   EXPECT_FALSE(menu.Read(true, 1'405'000));
   EXPECT_FALSE(menu.Read(false, 1'500'000));
   EXPECT_EQ(menu.Read(false, 1'505'000).value_or(InputEvent{}).kind, InputEventKind::kBezelTap);
+}
+
+TEST(DebouncedMenuKey, IsFollowedUntilItHasBeenSeenUpTwice) {
+  bn::hw::DebouncedMenuKey menu(true);
+  EXPECT_TRUE(menu.Following()) << "nothing has been read yet";
+  EXPECT_FALSE(menu.Read(false, 0));
+  EXPECT_TRUE(menu.Following());
+  EXPECT_FALSE(menu.Read(false, 5'000));
+  EXPECT_FALSE(menu.Following());
+
+  EXPECT_FALSE(menu.Read(true, 10'000));
+  EXPECT_TRUE(menu.Following()) << "the press may be a bounce";
+  EXPECT_FALSE(menu.Read(true, 15'000));
+  EXPECT_TRUE(menu.Following());
+  EXPECT_FALSE(menu.Read(false, 100'000));
+  EXPECT_TRUE(menu.Following()) << "the release has not settled";
+  EXPECT_TRUE(menu.Read(false, 105'000));
+  EXPECT_FALSE(menu.Following());
 }
 
 TEST(DebouncedMenuKey, WithoutALightOpensTheMenuAfterAHoldToo) {

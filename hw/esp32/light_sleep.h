@@ -8,8 +8,8 @@
 #include "core/power.h"
 
 // The light sleeps that ESP-IDF puts the chip into while the application is
-// idle, counted for the power port of a board that allows them (the X4's and
-// the PaperS3's).
+// idle, counted for the power port of a board that allows them: the X4, the
+// T5, the PaperS3 and the Metalio E-Ink 4 Plus.
 
 namespace bn::hw {
 
@@ -43,5 +43,12 @@ class LightSleepCount {
   std::atomic<std::uint32_t> sleeps_{0};
   bool started_ = false;
 };
+
+// Sets a power mode for a board whose clock always runs at `mhz`: light sleep
+// between turns, which `sleeps` then counts, or awake. Refuses kLowClock, and
+// refuses kLightSleep in a firmware built without power management. A refusal
+// changes nothing. Before the first light sleep, the caller exempts the pins
+// that something outside the chip depends on (KeepPinThroughSleep()).
+[[nodiscard]] bool SetModeAtFullSpeed(core::PowerMode mode, int mhz, LightSleepCount& sleeps) noexcept;
 
 }  // namespace bn::hw

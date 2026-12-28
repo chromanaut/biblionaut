@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/haptics.h"
+#include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
@@ -37,6 +38,12 @@
 // A timer reads the keys and the touch panel every few milliseconds, as on
 // every board (esp32/polled_input.h), and queues what the readings show as
 // events.
+//
+// That timer does not wake a chip that sleeps lightly while the application is
+// idle. It then reads everything once each time something else wakes the chip,
+// which the application's loop does every 30 ms (esp32/loop.cpp). A key that
+// is down or changing, a finger on the glass and a buzz keep the chip awake,
+// so that the readings after them come at the timer's rate.
 //
 // The panel is ignored until the application takes touches, and a finger has
 // lifted only once a few readings in a row show none (hw/touch_contact.h).
@@ -85,6 +92,9 @@ class Metalio4PlusInput final : public PolledInput {
     // pin floats, and reads low within a second (seen on the device).
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     (void)gpio_config(&boot);
+    // Light sleep must not switch the pull-up off: a reading just after the
+    // chip wakes could then find the key down.
+    KeepPullUpThroughSleep(kPinBoot);
     // The expander keeps its outputs across a restart. If the board's
     // startup writes failed, the timer must keep trying to stop the motor.
     buzz_.Stop(SetMetalio4PlusMotor);
@@ -161,6 +171,13 @@ class Metalio4PlusInput final : public PolledInput {
       reading |= core::ButtonBit(*key);
     }
     SampleButtons(reading, now);
+    // A buzz would otherwise run on until the chip next wakes.
+    if (contact_.Following() || menuKey_.Following() || buzz_.Running() || !Sampler().Settled() ||
+        Sampler().Down() != 0) {
+      watching_.Hold();
+    } else {
+      watching_.Release();
+    }
   }
 
   // The touch panel, which Start() finds and only the timer's task reads.
@@ -169,6 +186,8 @@ class Metalio4PlusInput final : public PolledInput {
   TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4PlusTouch};
   MotorPulse buzz_{kTouchBuzzUs};
+  // Keeps the chip awake while a key or a finger is down, or the motor runs.
+  AwakeHold watching_{"input"};
 };
 
 Metalio4PlusInput& Input() noexcept {

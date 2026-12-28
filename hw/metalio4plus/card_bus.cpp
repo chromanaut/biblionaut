@@ -5,6 +5,7 @@
 
 #include <array>
 
+#include "esp32/loop.h"
 #include "metalio4plus/board.h"
 
 // The E-Ink 4 Plus's card is wired for the S31's SDMMC host, with four data
@@ -72,6 +73,13 @@ bool StartCardBus(CardBus& bus) noexcept {
   }
   if (first) {
     gpio_pullup_en(kPinDataIn);
+    // Light sleep must not let any of the card's lines float.
+    for (const gpio_num_t pin : {kPinClock, kPinDataOut, kPinSelect}) {
+      KeepPinThroughSleep(pin);
+    }
+    for (const gpio_num_t pin : {kPinDataIn, kPinData1, kPinData2}) {
+      KeepPullUpThroughSleep(pin);
+    }
   }
   return true;
 }

@@ -5,10 +5,11 @@
 #include <functional>
 #include <span>
 
-// The part of ESP-IDF that the panels' drivers and the PaperS3's power port
-// call, for the desktop tests that compile them as the firmware does
-// (panel_tests in tests/CMakeLists.txt). The headers beside this one stand in
-// for ESP-IDF's, and declare only what that code names.
+// The part of ESP-IDF that the panels' drivers, and the power ports and front
+// lights of the T5, the PaperS3 and the Metalio E-Ink 4 Plus call, for the
+// desktop tests that compile them as the firmware does (panel_tests in
+// tests/CMakeLists.txt). The headers beside this one stand in for ESP-IDF's,
+// and declare only what that code names.
 //
 // Time is a number that the model counts up. Tasks are threads, but only one
 // runs at a time, and it runs until it waits: the model then runs a task that
@@ -32,7 +33,8 @@ struct Hardware {
   std::function<int(int channel)> converter;
   // Bytes on the SPI bus.
   std::function<void(std::span<const std::uint8_t> bytes)> spiSent;
-  // The registers of the one part on the I2C bus.
+  // The registers of the parts on the I2C bus. I2cAddress() says which part
+  // the transfer is for.
   std::function<bool(std::uint8_t reg, std::uint8_t value)> i2cWrite;
   std::function<bool(std::uint8_t reg, std::uint8_t& value)> i2cRead;
   // A row's codes on the bus of a panel with no controller. Returns how many
@@ -63,12 +65,25 @@ void EndRows();
 bool Driven(int pin);
 bool IsOutput(int pin);
 
+// The address of the part that the I2C transfer in progress is for.
+std::uint8_t I2cAddress();
+
+// The duty that a channel of the PWM puts out now. A new one takes effect one
+// period of the PWM after the driver gives it, the longest that the next
+// period can take to begin, and never if the PWM's timer has stopped by then.
+// PwmAccepts() says whether the channel accepts the next changes.
+std::uint32_t PwmDuty(int channel = 0);
+bool& PwmAccepts(int channel = 0);
+
 // How many AwakeHolds are held, and how often a driver has woken the loop.
 int& AwakeHolds();
 unsigned& LoopWakes();
 
-// Whether the processor is in a PaperS3, for a test of the PaperS3's code.
+// Whether the processor is in a T5, a PaperS3 or a Metalio E-Ink 4 Plus, for a
+// test of that board's code.
+bool& InT5();
 bool& InPaperS3();
+bool& InMetalio4Plus();
 
 // What the firmware last gave ESP-IDF's power management. The model never
 // sleeps by itself.
@@ -78,6 +93,12 @@ struct PowerManagement {
   int fastestMhz = 0;
 };
 const PowerManagement& Power();
+// What a light sleep that began now would leave on for the PWM: the crystal,
+// and the power domain of the pins that an ESP32-S31 otherwise holds as they
+// are; and whether the PWM would go on during it.
+bool CrystalStaysOn();
+bool LowPowerPinsStayOn();
+bool PwmGoesOnInSleep();
 // Whether the firmware has exempted `pin` from being switched off in light
 // sleep.
 bool KeptThroughSleep(int pin);

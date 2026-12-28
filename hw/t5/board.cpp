@@ -14,6 +14,7 @@
 #include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
 #include "esp32/crash_action.h"
+#include "esp32/loop.h"
 #include "hw/platform.h"
 #include "parts/bare_i2c.h"
 #include "parts/gt911.h"
@@ -160,6 +161,11 @@ i2c_master_bus_handle_t Look() noexcept {
     esp_rom_printf("T5: the expander rejected the settings for the panel's power chip\n");
   }
   SetCrashAction(&LowerPanelOutputsInCrash);
+  // The bus rests with both lines high, partly by the chip's own pull-ups,
+  // which light sleep would switch off. A line that then sank would look to
+  // the parts on the bus like the start of a transfer.
+  KeepPinThroughSleep(kPinData);
+  KeepPinThroughSleep(kPinClock);
   return bus;
 }
 

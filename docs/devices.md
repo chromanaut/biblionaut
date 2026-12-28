@@ -41,7 +41,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Whether USB power is present | Yes | Not read | Yes, from its charger | Yes, from a pin's voltage | Yes, from its charger | While it charges, or from a computer | While it charges, or from a computer |
 | Switching off | Yes | No | Yes, on its battery | Yes, on its battery | Built, not tried | Yes, on its battery | Built, not tried |
 | Switching off by itself when the battery is low | No | No | On battery below 3,400 mV | On battery below 3,400 mV: built, not tried | Built, not tried | No | No |
-| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | No | Light sleep, as on the X4 | No | No | No |
+| Light sleep, or a lowered clock, when idle | Light sleep while the book viewer waits for a press; either in the power check | No | Light sleep, as on the X4: built, not tried | Light sleep, as on the X4 | As on the T5: built, not tried | No | No |
 | Sleep when Power is held | Yes: it switches off on its battery, and stays awake on USB power | No | No | No | Yes: light sleep on its battery, awake on USB power | Yes: it switches off on its battery, and stays awake on USB power | Built, not tried |
 | Sleep after ten minutes without input in the reader | On battery | No | On battery | On battery | On battery | Unless charging or connected to a computer | Not tried |
 | The clock that keeps the date | The device has none | Yes, if it is [a chip that the driver knows](wall-clock.md#the-x3s-clock) | Yes | Yes | Yes | Yes | Yes |
@@ -79,7 +79,7 @@ Reports say that later X3s have a different controller, a UC8279D, which the fir
 The T5's panel has no controller.
 The processor generates every frame of a refresh, and drives the panel's high voltages through a dedicated power chip.
 For that reason, only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The T5](t5.md)).
-The T5 spends its idle time awake and at full speed.
+On its battery, the T5 sleeps lightly while the book viewer waits for a press or a touch ([Light sleep while reading](t5.md#light-sleep-while-reading)).
 On battery the T5 switches off after ten minutes without input in the reader or when the reader chooses Sleep in the book menu.
 The firmware cannot read the power key, but holding it wakes the board.
 LilyGo's own page for the Lite lists the pins of an older board.
@@ -108,6 +108,7 @@ It has touch (an FT6336U), with Home, Previous and Next drawn on the glass below
 Its battery holds 2,000 mAh and has a BQ27220 gauge.
 Its card is wired for SDMMC, with four data lines, and the firmware drives it in SPI mode on the same wires.
 It has a two-color front light, a camera, a microphone and a speaker, and one model has 4G.
+On its battery, it sleeps lightly while the book viewer waits for a press or a touch ([Light sleep while reading](metalio4plus.md#light-sleep-while-reading)).
 
 ### The Eegoread A4 and A4 Lite
 

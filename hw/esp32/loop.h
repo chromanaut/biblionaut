@@ -16,8 +16,8 @@ namespace bn::hw {
 
 // Whether the chip was in light sleep when the previous run ended, as a mark
 // in memory that a restart keeps records it. Only a power port that counts
-// its light sleeps (esp32/light_sleep.h) sets the mark: the X4's and the
-// PaperS3's.
+// its light sleeps (esp32/light_sleep.h) sets the mark: those of the X4, the
+// T5, the PaperS3 and the Metalio E-Ink 4 Plus.
 enum class SleepMark : std::uint8_t {
   // No mark: power came on, the previous run set none, or whatever ended
   // the previous run erased it.
@@ -40,11 +40,17 @@ SleepMark SleepMarkAtStart() noexcept;
 // firmware built so that the chip can sleep switches every pin off for the
 // length of each sleep. ESP-IDF requires that on the ESP32-C3, where an input
 // left on can restart the chip as it wakes, and does it by default on the
-// ESP32-S3. A pin that drives something outside the chip cannot be released
-// like that: a select line would float, and the device it selects would treat
-// whatever is on the wires as meant for it. In a firmware that cannot sleep,
-// this function changes nothing.
+// ESP32-S3 and the ESP32-S31. A pin that drives something outside the chip
+// cannot be released like that: a select line would float, and the device it
+// selects would treat whatever is on the wires as meant for it. In a firmware
+// that cannot sleep, this function changes nothing.
 void KeepPinThroughSleep(gpio_num_t pin) noexcept;
+
+// Keeps the pull-up of an input on while the chip is in light sleep, with the
+// input itself off, so that the line stays high and cannot restart the chip.
+// For a line that nothing else pulls up. In a firmware that cannot sleep,
+// this function changes nothing.
+void KeepPullUpThroughSleep(gpio_num_t pin) noexcept;
 
 // Wakes the loop from its wait, if it is in one. Call from a task.
 void WakeLoop() noexcept;

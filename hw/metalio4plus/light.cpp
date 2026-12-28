@@ -2,16 +2,15 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
-#include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstddef>
 #include <cstdint>
 
+#include "esp32/light_pwm.h"
 #include "hw/light_level.h"
 #include "hw/light_mix.h"
 #include "metalio4plus/board.h"
@@ -23,11 +22,12 @@ namespace {
 constexpr gpio_num_t kPinCool = GPIO_NUM_6;
 constexpr gpio_num_t kPinWarm = GPIO_NUM_7;
 constexpr std::array kPins = {kPinCool, kPinWarm};
-constexpr ledc_channel_t kChannelCool = LEDC_CHANNEL_0;
-constexpr ledc_channel_t kChannelWarm = LEDC_CHANNEL_1;
-// Metalio's firmware dims the light at 20 kHz, above what an ear hears. At
-// that rate, the LED PWM unit's 80 MHz clock gives a period of 2,048 steps.
-constexpr std::uint32_t kLightHz = 20'000;
+constexpr std::array kOutputs = {LightPwm::Output{.channel = LEDC_CHANNEL_0, .pin = kPinCool},
+                                 LightPwm::Output{.channel = LEDC_CHANNEL_1, .pin = kPinWarm}};
+// Metalio's firmware dims the light at 20 kHz, above what an ear hears, from
+// an 80 MHz clock that stops while the chip sleeps. The crystal's 40 MHz does
+// not, and gives a period of the same 2,048 steps at no more than this rate.
+constexpr std::uint32_t kLightHz = 19'531;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_11_BIT;
 constexpr std::uint32_t kPeriod = 2048;
 // The duty at the light's full current: a tenth of the period, rounded
@@ -52,25 +52,19 @@ class LightLock {
 
 LightLevel level(core::kFirstLightLevel);
 LightLock lock;
+// Under the light lock, but for its start.
+LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/true, kOutputs);
 // Read without the lock, and changed under it.
 std::atomic<std::uint8_t> warmth{core::kWarmthMost / 2};
 // Set once at start, before anything changes the light, and cleared when the
 // pins are held low for sleep.
 std::atomic<bool> started{false};
 
-bool DriveChannel(ledc_channel_t channel, std::uint32_t duty) noexcept {
-  return ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty) == ESP_OK &&
-         ledc_update_duty(LEDC_LOW_SPEED_MODE, channel) == ESP_OK;
-}
-
 // Sets both colors to `thousandths` at the warmth that the light has. Call
 // it with the lock held.
 bool Drive(std::uint16_t thousandths) noexcept {
   const LightDuties duties = MixLight(thousandths, warmth.load(std::memory_order_relaxed), kFullDuty);
-  // Both colors, even if the first fails.
-  const bool cool = DriveChannel(kChannelCool, duties.cool);
-  const bool warm = DriveChannel(kChannelWarm, duties.warm);
-  return cool && warm;
+  return pwm.Drive(std::array{duties.cool, duties.warm});
 }
 
 void HoldPinsLow() noexcept {
@@ -128,26 +122,7 @@ bool StartMetalio4PlusLight() noexcept {
   for (const gpio_num_t pin : kPins) {
     gpio_hold_dis(pin);
   }
-  ledc_timer_config_t timer = {};
-  timer.speed_mode = LEDC_LOW_SPEED_MODE;
-  timer.duty_resolution = kResolution;
-  timer.timer_num = LEDC_TIMER_0;
-  timer.freq_hz = kLightHz;
-  // The 80 MHz clock: the crystal's 40 MHz is too slow for 2,048 steps at
-  // 20 kHz.
-  timer.clk_cfg = LEDC_USE_PLL_DIV_CLK;
-  bool ready = lock.Make() && ledc_timer_config(&timer) == ESP_OK;
-  for (std::size_t color = 0; color < kPins.size() && ready; ++color) {
-    ledc_channel_config_t channel = {};
-    channel.gpio_num = kPins[color];
-    channel.speed_mode = LEDC_LOW_SPEED_MODE;
-    channel.channel = color == 0 ? kChannelCool : kChannelWarm;
-    channel.timer_sel = LEDC_TIMER_0;
-    channel.duty = 0;
-    channel.hpoint = 0;
-    ready = ledc_channel_config(&channel) == ESP_OK;
-  }
-  if (!ready) {
+  if (!lock.Make() || !pwm.Start()) {
     // If the PWM cannot be set up, the light stays off.
     HoldPinsLow();
     return false;
@@ -163,12 +138,14 @@ void HoldMetalio4PlusLightLow() noexcept {
     return;
   }
   if (started.exchange(false, std::memory_order_acq_rel)) {
-    // Stops both PWMs at low. The level stays recorded: the device wakes with
-    // a restart, after which the screen sets the light again.
+    // Stops the PWM, which would keep the crystal on in the device's sleep. The
+    // level stays recorded: the device wakes with a restart, after which the
+    // screen sets the light again.
     lock.Lock();
-    static_cast<void>(ledc_stop(LEDC_LOW_SPEED_MODE, kChannelCool, 0));
-    static_cast<void>(ledc_stop(LEDC_LOW_SPEED_MODE, kChannelWarm, 0));
+    static_cast<void>(pwm.Off());
+    HoldPinsLow();
     lock.Unlock();
+    return;
   }
   HoldPinsLow();
 }

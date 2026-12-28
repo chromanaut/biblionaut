@@ -5,13 +5,11 @@
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
-#include <esp_pm.h>
 #include <esp_rom_sys.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <sdkconfig.h>
 
 #include <algorithm>
 #include <climits>
@@ -143,24 +141,17 @@ class PaperS3PowerPort final : public core::Power {
   }
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
-#if CONFIG_PM_ENABLE
-    // Nobody has tried a lowered clock on this board.
-    if (kPaperS3Board.Found() && mode != core::PowerMode::kLowClock) {
-      esp_pm_config_t config = {};
-      config.max_freq_mhz = kFullSpeedMhz;
-      config.min_freq_mhz = kFullSpeedMhz;
-      config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
-      if (config.light_sleep_enable) {
-        // The PMS150G switches the board off at pulses on this pin. The chip's
-        // own pull-up holds the pin high, and light sleep would switch the
-        // pull-up off and on again at every turn.
-        KeepPinThroughSleep(kPinPowerOff);
-        sleeps_.Start();
-      }
-      return esp_pm_configure(&config) == ESP_OK;
+    if (!kPaperS3Board.Found()) {
+      return mode == core::PowerMode::kAwake;
     }
-#endif
-    return mode == core::PowerMode::kAwake;
+    if (mode == core::PowerMode::kLightSleep) {
+      // The PMS150G switches the board off at pulses on this pin. The chip's
+      // own pull-up holds the pin high, and light sleep would switch the
+      // pull-up off and on again at every turn.
+      KeepPinThroughSleep(kPinPowerOff);
+    }
+    // Nobody has tried a lowered clock on this board.
+    return SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_);
   }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {

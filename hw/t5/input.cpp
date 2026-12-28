@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
 #include "hw/touch_turns.h"
@@ -31,6 +32,14 @@
 // (esp32/polled_input.h): BOOT from its pin, the key over I2C, which takes
 // about a tenth of a millisecond, and then the touch panel's report over
 // I2C. The timer queues what the readings show as events.
+//
+// That timer does not wake a chip that sleeps lightly while the application is
+// idle. It then reads everything once each time something else wakes the chip,
+// which the application's loop does every 30 ms (esp32/loop.cpp). The touch
+// panel keeps its report until the firmware has read it, so a finger that
+// lands between two readings is found at the next. A button that is down or
+// changing, and a finger on the page or the key, keep the chip awake, so that
+// the readings after it come at the timer's rate.
 
 namespace bn::hw {
 
@@ -63,6 +72,9 @@ class T5Input final : public PolledInput {
     boot.mode = GPIO_MODE_INPUT;
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);
+    // Light sleep would switch the pull-up off, and a reading just after the
+    // chip wakes could then find the button down.
+    KeepPullUpThroughSleep(kPinBoot);
 
     FindTouch(bus);
     return StartReading("buttons");
@@ -106,12 +118,19 @@ class T5Input final : public PolledInput {
       QueueFinger(event);
     }
     SampleButtons(reading, now);
+    if (contact_.Following() || !Sampler().Settled() || Sampler().Down() != 0) {
+      watching_.Hold();
+    } else {
+      watching_.Release();
+    }
   }
 
   // The touch panel, which Start() finds and only the timer's task reads.
   Gt911 touch_;
   TouchFrame touchFrame_;
   T5Touch contact_{Gate()};
+  // Keeps the chip awake while a button or a finger is down.
+  AwakeHold watching_{"input"};
 };
 
 }  // namespace

@@ -56,6 +56,11 @@ class Metalio4PlusPowerTest : public ::testing::Test {
   core::Power& power = Metalio4PlusPower();
 };
 
+TEST_F(Metalio4PlusPowerTest, ReportsWhatTheGaugeMeasures) {
+  EXPECT_EQ(power.Battery().millivolts, 3800);
+  EXPECT_EQ(power.Current().remainingMah, 3800);
+}
+
 TEST_F(Metalio4PlusPowerTest, SleepsLightlyAtFullSpeed) {
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   EXPECT_TRUE(idf::Power().lightSleep);

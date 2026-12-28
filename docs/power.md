@@ -56,7 +56,8 @@ The battery's level does not need that pin.
 A current into the battery shows that it charges, and no current at all shows that USB power runs the device, because an X3 that is awake draws more than the gauge's dead band (below).
 
 The X3, T5 (`hw/t5/power.cpp`), Metalio E-Ink 4 Plus and Metalio E-Ink 4 read TI's BQ27220 gauge over I2C (`hw/parts/bq27220.h`).
-Each power port checks that the gauge answers by reading its voltage.
+The gauge's driver gives all four power ports their readings.
+It checks that the gauge answers by reading its voltage, and reports nothing until the gauge has answered.
 It retries once on failure and can try again on a later start, reusing the gauge's handle.
 On the T5 and Metalio, a retry leaves the charger running.
 The gauge reports the battery's voltage as it measures it, the current through the battery, the charge it counts as remaining, the charge it counts a full battery as holding, and the remaining charge as a percentage of the full one.

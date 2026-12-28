@@ -64,6 +64,11 @@ TEST_F(T5PowerTest, ReportsTheWakeGestureOfTheSelectedBoard) {
   EXPECT_EQ(power.Controls().wake, core::WakeGesture::kHold);
 }
 
+TEST_F(T5PowerTest, ReportsWhatTheGaugeMeasures) {
+  EXPECT_EQ(power.Battery().millivolts, 3800);
+  EXPECT_EQ(power.Current().remainingMah, 3800);
+}
+
 TEST_F(T5PowerTest, SleepsLightlyAtFullSpeed) {
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   EXPECT_TRUE(idf::Power().lightSleep);

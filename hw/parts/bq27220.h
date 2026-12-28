@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+#include "core/power.h"
+
 // TI's BQ27220 battery gauge, on I2C at 0x55, which the T5, the X3 and both
 // Metalio boards have.
 //
@@ -31,31 +33,41 @@ namespace bn::hw {
 class Bq27220 {
  public:
   // Adds the gauge once and checks that it answers by reading its voltage.
-  // Tries twice at most. The caller may try again after a failure.
+  // Tries twice at most. The caller may try again after a failure. Once the
+  // gauge has answered, returns true without asking it again.
   [[nodiscard]] bool Start(i2c_master_bus_handle_t bus) noexcept;
 
-  // Each returns false, and leaves the value unchanged, if the gauge has not
-  // been started or did not answer.
+  // Whether a Start() has succeeded.
+  [[nodiscard]] bool Started() const noexcept { return started_; }
+
+  // The readings that a board's power port returns (core/power.h). Each is
+  // "not ok", with every value 0, until a Start() has succeeded, and when the
+  // gauge does not answer for any one of its values.
+  //
+  // The gauge applies its own calibration to the voltage and measures it once
+  // a second, so one reading is enough: the mean, the least and the most are
+  // the same.
+  [[nodiscard]] core::BatteryReading Battery() noexcept;
+  // The gauge clears the charge it has counted out of the battery when it
+  // counts the battery as full (RawCoulombCount()). TI calls that count
+  // unsigned, but on a T5 that the gauge never counted as full it ran below
+  // zero (a reading of 63,812), so this reads it as signed.
+  [[nodiscard]] core::BatteryCurrent Current() noexcept;
+
+  // Single values. Each returns false, and leaves the value unchanged, if the
+  // gauge has not been added to the bus or does not answer.
   [[nodiscard]] bool Millivolts(std::uint16_t& millivolts) noexcept;
   [[nodiscard]] bool Milliamps(std::int16_t& milliamps) noexcept;
   [[nodiscard]] bool RemainingMah(std::uint16_t& mah) noexcept;
-  // The charge that the gauge counts a full battery as holding.
-  [[nodiscard]] bool FullMah(std::uint16_t& mah) noexcept;
-  // RemainingMah() as a percentage of FullMah(), rounded up.
-  [[nodiscard]] bool Percent(std::uint16_t& percent) noexcept;
-  // The charge that the gauge has counted out of the battery: it rises
-  // while the battery discharges and falls while it charges, and the gauge
-  // clears it when it counts the battery as full (RawCoulombCount()). TI
-  // calls it unsigned, but on a T5 that the gauge never counted as full it
-  // ran below zero (a reading of 63,812), so this reads it as signed
-  // (core::BatteryCurrent::countedOutMah).
-  [[nodiscard]] bool CountedOutMah(std::int16_t& mah) noexcept;
 
  private:
   // Reads two bytes from `command`, least significant first.
   [[nodiscard]] bool Word(std::uint8_t command, std::uint16_t& value) noexcept;
+  // The same for a value that the gauge gives as signed.
+  [[nodiscard]] bool SignedWord(std::uint8_t command, std::int16_t& value) noexcept;
 
   i2c_master_dev_handle_t device_ = nullptr;
+  bool started_ = false;
 };
 
 }  // namespace bn::hw

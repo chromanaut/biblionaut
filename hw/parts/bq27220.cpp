@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 
+#include "core/power.h"
 #include "esp32/bring_up.h"
 
 namespace bn::hw {
@@ -18,13 +19,16 @@ constexpr std::uint8_t kAddress = 0x55;
 constexpr std::uint8_t kVoltage = 0x08;     // Millivolts.
 constexpr std::uint8_t kCurrent = 0x0C;     // Milliamps, signed: measured once a second.
 constexpr std::uint8_t kRemaining = 0x10;   // Milliamp hours.
-constexpr std::uint8_t kFull = 0x12;        // Milliamp hours.
-constexpr std::uint8_t kCountedOut = 0x22;  // Milliamp hours.
-constexpr std::uint8_t kCharge = 0x2C;      // Percent.
+constexpr std::uint8_t kFull = 0x12;        // Milliamp hours that a full battery holds.
+constexpr std::uint8_t kCountedOut = 0x22;  // Milliamp hours, signed.
+constexpr std::uint8_t kCharge = 0x2C;      // Percent: kRemaining of kFull, rounded up.
 
 }  // namespace
 
 bool Bq27220::Start(i2c_master_bus_handle_t bus) noexcept {
+  if (started_) {
+    return true;
+  }
   if (bus == nullptr) {
     return false;
   }
@@ -36,6 +40,7 @@ bool Bq27220::Start(i2c_master_bus_handle_t bus) noexcept {
     }
     std::uint16_t millivolts = 0;
     if (Millivolts(millivolts)) {
+      started_ = true;
       return true;
     }
   }
@@ -54,30 +59,38 @@ bool Bq27220::Word(std::uint8_t command, std::uint16_t& value) noexcept {
   return true;
 }
 
+bool Bq27220::SignedWord(std::uint8_t command, std::int16_t& value) noexcept {
+  std::uint16_t word = 0;
+  if (!Word(command, word)) {
+    return false;
+  }
+  value = static_cast<std::int16_t>(word);
+  return true;
+}
+
+core::BatteryReading Bq27220::Battery() noexcept {
+  std::uint16_t millivolts = 0;
+  if (!started_ || !Millivolts(millivolts)) {
+    return {};
+  }
+  return {.ok = true, .calibrated = true, .millivolts = millivolts, .least = millivolts, .most = millivolts};
+}
+
+core::BatteryCurrent Bq27220::Current() noexcept {
+  core::BatteryCurrent current;
+  if (!started_ || !Milliamps(current.milliamps) || !RemainingMah(current.remainingMah) ||
+      !Word(kFull, current.fullMah) || !Word(kCharge, current.percent) ||
+      !SignedWord(kCountedOut, current.countedOutMah)) {
+    return {};
+  }
+  current.ok = true;
+  return current;
+}
+
 bool Bq27220::Millivolts(std::uint16_t& millivolts) noexcept { return Word(kVoltage, millivolts); }
 
-bool Bq27220::Milliamps(std::int16_t& milliamps) noexcept {
-  std::uint16_t word = 0;
-  if (!Word(kCurrent, word)) {
-    return false;
-  }
-  milliamps = static_cast<std::int16_t>(word);
-  return true;
-}
+bool Bq27220::Milliamps(std::int16_t& milliamps) noexcept { return SignedWord(kCurrent, milliamps); }
 
 bool Bq27220::RemainingMah(std::uint16_t& mah) noexcept { return Word(kRemaining, mah); }
-
-bool Bq27220::FullMah(std::uint16_t& mah) noexcept { return Word(kFull, mah); }
-
-bool Bq27220::CountedOutMah(std::int16_t& mah) noexcept {
-  std::uint16_t word = 0;
-  if (!Word(kCountedOut, word)) {
-    return false;
-  }
-  mah = static_cast<std::int16_t>(word);
-  return true;
-}
-
-bool Bq27220::Percent(std::uint16_t& percent) noexcept { return Word(kCharge, percent); }
 
 }  // namespace bn::hw

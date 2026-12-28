@@ -89,7 +89,7 @@ constexpr TickType_t kAfterOff = pdMS_TO_TICKS(1000);
 class T5PowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
-    if (ready_) {
+    if (gauge_.Started()) {
       return true;
     }
     i2c_master_bus_handle_t bus = kT5Board.Bus();
@@ -100,8 +100,7 @@ class T5PowerPort final : public DevicePower {
     if (charger_ == nullptr) {
       (void)AddI2cPart(bus, kCharger, charger_);
     }
-    ready_ = gauge_.Start(bus);
-    return ready_;
+    return gauge_.Start(bus);
   }
 
   // Nobody has tried a lowered clock on this board.
@@ -109,33 +108,8 @@ class T5PowerPort final : public DevicePower {
     return kT5Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
   }
 
-  // The gauge's own measurement, made with its own calibration. The gauge
-  // measures once a second, so a single reading is enough.
-  [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    std::uint16_t millivolts = 0;
-    if (!ready_ || !gauge_.Millivolts(millivolts)) {
-      return {};
-    }
-    return {.ok = true, .calibrated = true, .millivolts = millivolts, .least = millivolts, .most = millivolts};
-  }
-
-  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
-    std::int16_t milliamps = 0;
-    std::uint16_t mah = 0;
-    std::uint16_t fullMah = 0;
-    std::uint16_t percent = 0;
-    std::int16_t countedOut = 0;
-    if (!ready_ || !gauge_.Milliamps(milliamps) || !gauge_.RemainingMah(mah) || !gauge_.FullMah(fullMah) ||
-        !gauge_.Percent(percent) || !gauge_.CountedOutMah(countedOut)) {
-      return {};
-    }
-    return {.ok = true,
-            .milliamps = milliamps,
-            .remainingMah = mah,
-            .fullMah = fullMah,
-            .percent = percent,
-            .countedOutMah = countedOut};
-  }
+  [[nodiscard]] core::BatteryReading Battery() noexcept override { return gauge_.Battery(); }
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override { return gauge_.Current(); }
 
   [[nodiscard]] bool ExternalPower() noexcept override {
     const std::int64_t now = esp_timer_get_time();
@@ -216,7 +190,6 @@ class T5PowerPort final : public DevicePower {
   bool asked_ = false;
   bool external_ = false;
   bool chargeDone_ = false;
-  bool ready_ = false;
 };
 
 }  // namespace

@@ -288,6 +288,7 @@ if(NOT MSVC)
   bn_add_unit_test(panel_tests
     SOURCES
       support/panel_idf/idf_model.cpp
+      unit/hw/bq27220_test.cpp
       unit/hw/eegoreada4_display_test.cpp
       unit/hw/eegoreada4_power_test.cpp
       unit/hw/metalio4_power_test.cpp
@@ -333,6 +334,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/t5/panel_power.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/x3/display.cpp
+      ${PROJECT_SOURCE_DIR}/hw/x3/power.cpp
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)

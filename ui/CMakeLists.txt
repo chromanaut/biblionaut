@@ -11,6 +11,7 @@
 # epub (the styles that layout's text has).
 add_library(bn_ui STATIC
   src/actions.cpp
+  src/control_menu.cpp
   src/control_session.cpp
   src/controls.cpp
   src/desk.cpp

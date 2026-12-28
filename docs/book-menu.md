@@ -1,7 +1,7 @@
 # The book viewer's menu
 
 `reader::BookMenu` (`reader/book_menu.h`) is the menu of the [book viewer](book-viewer.md): its lists, what choosing an item does, its pages for the text and for the front light, and how they are drawn.
-It is a [menu](menus.md) with the book viewer's lists in it, and it holds none of what the reader chose.
+It is a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) that has the book viewer's lists and pages in it, and it holds none of what the reader chose.
 The viewer decides when the menu is on the panel, passes it each press that waits for it, and applies each choice.
 The device's settings are not the menu's own: it shows them as `DeviceMenu` states them for any screen ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 
@@ -136,7 +136,7 @@ Up and Down move the mark one entry for each press, and Right and Left a page of
 ## Presses and touches
 
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
-On a list, it passes the press to the menu's `MenuSession`, as the library does ([A menu on a screen](menus.md#a-menu-on-a-screen)).
+It passes the press to its `ControlMenu`, which acts on the list or the page of controls that is open ([A menu with pages of controls](controls.md#a-menu-with-pages-of-controls)).
 A button's press acts as its action does in any menu ([Actions and menus](menus.md)).
 A tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list.
 On a long list such as Contents, swipe up for Next or down for Previous.

@@ -22,12 +22,12 @@
 #include "reader/device_settings.h"
 #include "reader/reading_stats.h"
 #include "ui/actions.h"
+#include "ui/control_menu.h"
 #include "ui/control_session.h"
 #include "ui/controls.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
 #include "ui/menu_drawer.h"
-#include "ui/menu_session.h"
 
 namespace bn::reader {
 
@@ -184,14 +184,12 @@ constexpr std::string_view kTextSample =
 }  // namespace
 
 BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept
-    : owner_(owner), stream_(stream), deviceMenu_(device, controls_, stream) {}
+    : owner_(owner), stream_(stream), deviceMenu_(device, menu_.Page(), stream) {}
 
 void BookMenu::Open() noexcept {
   hasContents_ = owner_.MenuChosen().entries > 0;
-  controls_.Close();
   static_cast<void>(deviceMenu_.SyncLight());
-  session_.TheMenu().Open(kTop);
-  session_.ForgetDrawn();
+  menu_.Open(kTop);
 }
 
 BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
@@ -201,29 +199,32 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
   if (press.bezelTap) {
     return Took::kNothing;  // A queued bezel tap has already reached the menu.
   }
-  if (controls_.IsOpen()) {
+  const bool swiped = press.swipe != ui::Swipe::kNone;
+  if (menu_.PageOpen()) {
     SyncLight();
-    const bool light = LightOpen();
-    const ui::ControlSession::Done done = controls_.Take(press);
-    if (press.swipe != ui::Swipe::kNone) {
+    const ui::Menu::Result result = menu_.Take(press);
+    if (swiped) {
       ui::LogTouch(stream_, "book", press, "in the menu",
-                   TapName(done.redraw ? ui::MenuTap::Kind::kBack : ui::MenuTap::Kind::kNothing));
+                   TapName(result == ui::Menu::Result::kLeft ? ui::MenuTap::Kind::kBack : ui::MenuTap::Kind::kNothing));
     }
-    PageDid(done, light);
     Apply();
-    return done.redraw ? Took::kChanged : Took::kNothing;
+    return TookOf(result);
   }
-  if (press.swipe != ui::Swipe::kNone && press.action == ui::Action::kMenu) {
+  if (swiped && press.action == ui::Action::kMenu) {
     // A swipe that opened the menu cannot also turn it.
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(ui::MenuTap::Kind::kNothing));
     return Took::kNothing;
   }
   if (press.touch) {
-    const ui::MenuTap tap = session_.TapOf(press);
+    const ui::MenuTap tap = menu_.Lists().TapOf(press);
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind),
                  tap.kind == ui::MenuTap::Kind::kItem ? tap.index + 1 : 0);
   }
-  switch (session_.Take(press)) {
+  return TookOf(menu_.Take(press));
+}
+
+BookMenu::Took BookMenu::TookOf(ui::Menu::Result result) noexcept {
+  switch (result) {
     case ui::Menu::Result::kNothing:
       break;
     case ui::Menu::Result::kMoved:
@@ -241,23 +242,11 @@ void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t
                     const ui::ScreenText::PageSetter& page) noexcept {
   Apply();
   SyncLight();
-  dirty_ = false;
-  if (!controls_.IsOpen()) {
-    session_.Draw(drawer, panel, margin);
-    return;
-  }
-  std::array<ui::MenuText, ui::ControlSession::kMostControls> rows;
-  const std::size_t count = ShownCount();
-  for (std::size_t index = 0; index < count; ++index) {
-    rows[index] = ShownText(index);
-  }
-  const std::string title = ShownTitle();
-  ui::ControlSession::Words words{.title = title, .rows = std::span(rows).first(count)};
+  ui::TextSample sample;
   if (TextOpen()) {
-    words.leave = "Done";
-    words.sample = {.text = kTextSample, .page = page, .margin = controls_.ValueAt(kMarginRow)};
+    sample = {.text = kTextSample, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
   }
-  controls_.Draw(drawer, panel, margin, words);
+  menu_.Draw(drawer, panel, margin, sample);
 }
 
 void BookMenu::LogShown() noexcept {
@@ -270,10 +259,10 @@ void BookMenu::LogShown() noexcept {
         .Text(", ")
         .Text(AlignmentName())
         .Text(", margin ")
-        .Number(controls_.ValueAt(kMarginRow))
+        .Number(menu_.Page().ValueAt(kMarginRow))
         .Text(" px")
         .Text(", the mark on ")
-        .Number(controls_.Mark() + 1);
+        .Number(menu_.Page().Mark() + 1);
     stream_.SendText(line.View());
     return;
   }
@@ -284,47 +273,12 @@ void BookMenu::LogShown() noexcept {
     return;
   }
   line.Text("book: menu: ")
-      .Text(MenuTitle(TheMenu().List()))
+      .Text(ShownTitle())
       .Text(", ")
-      .Count(MenuCount(TheMenu().List()), " item", " items")
+      .Count(ShownCount(), " item", " items")
       .Text(", the mark on ")
       .Number(TheMenu().Mark() + 1);
   stream_.SendText(line.View());
-}
-
-std::string BookMenu::ShownTitle() const {
-  if (TextOpen()) {
-    return "Text";
-  }
-  return LightOpen() ? std::string(DeviceMenu::kLightTitle) : MenuTitle(TheMenu().List());
-}
-
-std::size_t BookMenu::ShownCount() const {
-  return controls_.IsOpen() ? controls_.Controls().size() : MenuCount(TheMenu().List());
-}
-
-ui::MenuText BookMenu::ShownText(std::size_t index) const {
-  if (LightOpen()) {
-    return deviceMenu_.LightText(index);
-  }
-  if (!TextOpen()) {
-    return MenuTextAt(TheMenu().List(), index);
-  }
-  switch (index) {
-    case kTypefaceRow:
-      return {.label = "Typeface",
-              .second = controls_.Controls()[kTypefaceRow].most == 0 ? "The only one on this device" : "",
-              .value = TypefaceName()};
-    case kSizeRow:
-      return {.label = "Size", .value = SizeName()};
-    case kAlignmentRow:
-      return {.label = "Alignment", .value = AlignmentName()};
-    case kMarginRow:
-      return {.label = "Margins", .value = std::to_string(controls_.ValueAt(kMarginRow)) + " px"};
-    default:
-      break;
-  }
-  return {};
 }
 
 const char* BookMenu::TapName(ui::MenuTap::Kind kind) noexcept {
@@ -514,7 +468,7 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       const TopRow row = TopRowAt(index);
       switch (row.item) {
         case TopItem::kText:
-          controls_.Open(kTextPage, TextControls());
+          menu_.Page().Open(kTextPage, TextControls());
           return ui::MenuAfter::kStay;
         case TopItem::kSetting:
           return deviceMenu_.Choose(DeviceMenu::kSettings, row.setting);
@@ -568,6 +522,43 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
 
 // ---- The pages of controls ----
 
+std::string BookMenu::PageTitle(std::uint16_t page) const {
+  return page == kTextPage ? "Text" : std::string(DeviceMenu::kLightTitle);
+}
+
+std::string_view BookMenu::PageLeave(std::uint16_t page) const {
+  return page == kTextPage ? "Done" : ControlMenuSource::PageLeave(page);
+}
+
+ui::MenuText BookMenu::PageTextAt(std::uint16_t page, std::size_t row) const {
+  if (page != kTextPage) {
+    return deviceMenu_.LightText(row);
+  }
+  switch (row) {
+    case kTypefaceRow:
+      return {.label = "Typeface",
+              .second = menu_.Page().Controls()[kTypefaceRow].most == 0 ? "The only one on this device" : "",
+              .value = TypefaceName()};
+    case kSizeRow:
+      return {.label = "Size", .value = SizeName()};
+    case kAlignmentRow:
+      return {.label = "Alignment", .value = AlignmentName()};
+    case kMarginRow:
+      return {.label = "Margins", .value = std::to_string(menu_.Page().ValueAt(kMarginRow)) + " px"};
+    default:
+      break;
+  }
+  return {};
+}
+
+void BookMenu::PageDid(std::uint16_t page, const ui::ControlSession::Done& done) {
+  if (page != kTextPage) {
+    deviceMenu_.SetLight(done);
+  } else if (done.result == ui::ControlPage::Result::kChanged) {
+    textChosen_[done.row] = true;
+  }
+}
+
 std::array<ui::Control, BookMenu::kTextRows> BookMenu::TextControls() const noexcept {
   const Chosen chosen = owner_.MenuChosen();
   const std::size_t serifs = owner_.MenuFamilies(draw::FaceRole::kSerif);
@@ -589,8 +580,9 @@ std::array<ui::Control, BookMenu::kTextRows> BookMenu::TextControls() const noex
 
 void BookMenu::SyncLight() noexcept {
   // Only the top list and the light's page say where the light is.
-  if (controls_.IsOpen() ? LightOpen() : IsOpen() && TheMenu().List() == kTop) {
-    dirty_ = deviceMenu_.SyncLight() || dirty_;
+  const bool says = menu_.PageOpen() ? LightOpen() : IsOpen() && TheMenu().List() == kTop;
+  if (says && deviceMenu_.SyncLight()) {
+    menu_.NoteChange();
   }
 }
 
@@ -610,13 +602,13 @@ std::string BookMenu::FamilyLabel(draw::FamilyId family) const {
   return family.kind == draw::FaceRole::kSans ? "Sans" : "Serif";
 }
 
-std::string BookMenu::TypefaceName() const { return FamilyLabel(FamilyAt(controls_.ValueAt(kTypefaceRow))); }
+std::string BookMenu::TypefaceName() const { return FamilyLabel(FamilyAt(menu_.Page().ValueAt(kTypefaceRow))); }
 
 std::string BookMenu::SizeName() const {
-  return SizeLabel(controls_.ValueAt(kSizeRow), std::size_t{controls_.Controls()[kSizeRow].most} + 1);
+  return SizeLabel(menu_.Page().ValueAt(kSizeRow), std::size_t{menu_.Page().Controls()[kSizeRow].most} + 1);
 }
 
-std::string BookMenu::AlignmentName() const { return kJustificationLabels[controls_.ValueAt(kAlignmentRow)]; }
+std::string BookMenu::AlignmentName() const { return kJustificationLabels[menu_.Page().ValueAt(kAlignmentRow)]; }
 
 void BookMenu::Apply() noexcept {
   if (std::ranges::none_of(textChosen_, std::identity())) {
@@ -626,39 +618,28 @@ void BookMenu::Apply() noexcept {
   textChosen_ = {};
   // The size before the typeface, which may come in other sizes.
   const std::span<const std::uint16_t> sizes = owner_.MenuChosen().sizes;
-  const std::size_t size = controls_.ValueAt(kSizeRow);
+  const std::size_t size = menu_.Page().ValueAt(kSizeRow);
   if (changed[kSizeRow] && size < sizes.size()) {
     owner_.MenuChooseSize(sizes[size]);
   }
   if (changed[kTypefaceRow]) {
-    static_cast<void>(owner_.MenuChooseFamily(FamilyAt(controls_.ValueAt(kTypefaceRow))));
+    static_cast<void>(owner_.MenuChooseFamily(FamilyAt(menu_.Page().ValueAt(kTypefaceRow))));
   }
   if (changed[kAlignmentRow]) {
-    owner_.MenuChooseJustification(kJustifications[controls_.ValueAt(kAlignmentRow)]);
+    owner_.MenuChooseJustification(kJustifications[menu_.Page().ValueAt(kAlignmentRow)]);
   }
   if (changed[kMarginRow]) {
-    owner_.MenuChooseMargin(controls_.ValueAt(kMarginRow));
+    owner_.MenuChooseMargin(menu_.Page().ValueAt(kMarginRow));
   }
-  if (TextOpen() && !controls_.Held()) {
+  if (TextOpen() && !menu_.Page().Held()) {
     // What the owner made of it.
-    std::ranges::copy(TextControls(), controls_.Controls().begin());
-  }
-}
-
-void BookMenu::PageDid(const ui::ControlSession::Done& done, bool light) noexcept {
-  if (light) {
-    deviceMenu_.SetLight(done);
-  } else if (done.result == ui::ControlPage::Result::kChanged) {
-    textChosen_[done.row] = true;
+    std::ranges::copy(TextControls(), menu_.Page().Controls().begin());
   }
 }
 
 void BookMenu::TakeEvent(const core::InputEvent& event) noexcept {
   SyncLight();
-  const bool light = LightOpen();
-  const ui::ControlSession::Done done = controls_.TakeEvent(event);
-  PageDid(done, light);
-  dirty_ = dirty_ || done.redraw;
+  menu_.TakeEvent(event);
 }
 
 }  // namespace bn::reader

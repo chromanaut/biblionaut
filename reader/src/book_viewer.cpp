@@ -2319,7 +2319,6 @@ void BookViewer::TakeMenuPresses() noexcept {
 
 void BookViewer::CloseMenu() noexcept {
   phase_ = Phase::kIdle;
-  menu_.ClosePage();
   stream_.SendText("book: the menu is closed");
   // The viewer opens a chosen book, or goes to a chosen entry of the contents.
   // Otherwise the press that closed the menu requests the page shown before the

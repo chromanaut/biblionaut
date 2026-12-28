@@ -63,6 +63,8 @@ class ControlSession final {
   void Close() noexcept { open_ = 0; }
   bool IsOpen() const noexcept { return open_ != 0; }
   bool Shows(std::uint16_t page) const noexcept { return IsOpen() && open_ == page; }
+  // The page open, or 0.
+  std::uint16_t Number() const noexcept { return open_; }
 
   // The controls of the page opened last, which the screen may set again, and
   // the marked one.

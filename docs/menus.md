@@ -107,6 +107,7 @@ It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and 
   A page of controls in place of the list uses it too ([A page of controls on a screen](controls.md#a-page-of-controls-on-a-screen)).
 
 The screen keeps the presses that wait, decides when the panel is ready for one, and decides what to do about each result.
+A menu whose items open such pages is a `ui::ControlMenu`, which has a session of each kind ([A menu with pages of controls](controls.md#a-menu-with-pages-of-controls)).
 
 ## Drawing a menu
 

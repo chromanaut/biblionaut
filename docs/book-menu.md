@@ -54,7 +54,8 @@ Check the values and choose **Set clock** again to retry.
 
 ## Reading statistics
 
-Open **Reading statistics** in a book to see the reading time and number of pages for this session and for the open book.
+Open **Reading statistics** in a book to see the reading time and number of pages for this session, the open book and all books on the card.
+**Lifetime** also counts books finished since lifetime tracking began.
 The book also has a progress bar and a speed in characters per minute.
 **Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
 The [reading statistics](reading-stats.md#speed-and-time-left) use the pace of forward turns in this book.
@@ -70,7 +71,7 @@ Each bar compares that day's reading with the chosen goal, and **Today (goal met
 Choosing **Off**, the default, hides the bars and keeps the history.
 Back or selecting a day returns to the top list.
 
-The X4 has no clock, so it offers the session and book figures under **Reading statistics** alone.
+The X4 has no clock, so it offers the session, book and lifetime figures under **Reading statistics** alone.
 The same applies when a clock has lost its time or does not answer at startup.
 
 ## The Text page
@@ -301,7 +302,7 @@ The tests check the following behavior.
 - Size labels reflect the number of available sizes, with numbers for more than seven and the nearest label for a missing size.
 - The Text page draws a sample below the controls, as far in from the side as the margin chosen, and keeps the rows in place at every size.
 - A single available typeface leaves no alternative on its row.
-- Reading statistics groups the two sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
+- Reading statistics groups the three sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
 - One press of Up from the first row reaches Books.
 - About shows the version, the commit, the device and both headings, and its rows ignore select and taps.

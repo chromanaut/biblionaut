@@ -9,6 +9,7 @@ namespace bn::reader {
 
 namespace {
 
+constexpr std::size_t kAtFinished = 6;
 constexpr std::size_t kAtBytes = 12;
 constexpr std::size_t kAtDirectory = 16;
 constexpr std::size_t kAtTime = 20;
@@ -29,9 +30,55 @@ constexpr std::size_t kAtDays = 12;
 constexpr std::size_t kDayBytes = 10;
 static_assert(kAtDays + ReadingStats::kDays * kDayBytes <= core::kSlotAtChecksum);
 
+constexpr std::size_t kLifetimeTime = 12;
+constexpr std::size_t kLifetimePages = 20;
+constexpr std::size_t kLifetimeFinished = 28;
+
+std::string LifetimePath() { return std::string(kStatsFolder) + "/lifetime"; }
 std::string DailyPath() { return std::string(kStatsFolder) + "/daily"; }
 
 }  // namespace
+
+bool ReadingStats::LifetimeFile::Load(ReadingStats& stats) noexcept {
+  if (stats.lifetimeLoaded_) {
+    return true;
+  }
+  const auto status = file_.Read(LifetimePath(), slot_);
+  if (status == core::SlotStatus::kStoreFailed) {
+    return false;
+  }
+  stats.lifetimeLoaded_ = true;
+  if (status == core::SlotStatus::kOk) {
+    stats.lifetime_.timeUs = core::LoadLe64(slot_, kLifetimeTime);
+    stats.lifetime_.pages = core::LoadLe64(slot_, kLifetimePages);
+    stats.lifetime_.finished += core::LoadLe64(slot_, kLifetimeFinished);
+    stats.savedLifetimeUs_ = stats.lifetime_.timeUs;
+  }
+  return true;
+}
+
+bool ReadingStats::LifetimeFile::Save(ReadingStats& stats, bool force, std::uint64_t now) noexcept {
+  if (!Load(stats)) {
+    return false;
+  }
+  const auto totals = force ? stats.Read(now).lifetime : stats.AllBooks(stats.session_);
+  if (totals.timeUs == stats.savedLifetimeUs_) {
+    return true;
+  }
+  const auto made = core::MakeDirectories(storage_, kStatsFolder);
+  if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
+    return false;
+  }
+  slot_.fill(0);
+  core::StoreLe64(slot_, kLifetimeTime, totals.timeUs);
+  core::StoreLe64(slot_, kLifetimePages, totals.pages);
+  core::StoreLe64(slot_, kLifetimeFinished, totals.finished);
+  if (file_.Write(LifetimePath(), slot_) != core::SlotStatus::kOk) {
+    return false;
+  }
+  stats.savedLifetimeUs_ = totals.timeUs;
+  return true;
+}
 
 bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
   if (stats.daysLoaded_ || !stats.HasCalendar()) {
@@ -118,6 +165,13 @@ bool ReadingStats::File::Load(ReadingStats& stats, std::string_view name) noexce
       (saved.paceTimeUs == 0) != (saved.paceCharacters == 0)) {
     return true;
   }
+  if (slot_[kAtFinished] == 1) {
+    if (book.finished) {
+      // A failed read hid the previous finish until this retry.
+      --stats.lifetime_.finished;
+    }
+    book.finished = true;
+  }
   book.totals.timeUs += saved.timeUs;
   book.totals.pages += saved.pages;
   book.totals.characters += saved.characters;
@@ -153,6 +207,7 @@ bool ReadingStats::File::Save(ReadingStats& stats, std::string_view name, bool f
     return false;
   }
   slot_.fill(0);
+  slot_[kAtFinished] = book.finished ? 1 : 0;
   core::StoreLe32(slot_, kAtBytes, book.bytes);
   core::StoreLe32(slot_, kAtDirectory, book.directory);
   core::StoreLe64(slot_, kAtTime, totals.timeUs);

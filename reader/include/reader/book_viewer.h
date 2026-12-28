@@ -1052,6 +1052,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // The lines above and below the text of a book's page, and whether those of
   // the page drawn ahead show an estimate of the book's share.
   PageChrome chrome_{shelf_, storage_, menuDrawer_};
+  bool lastDrawn_ = false;
   bool estimatedAhead_ = false;
   PagePreparation preparation_{finder_, setting_, clock_, stream_, storage_};
 

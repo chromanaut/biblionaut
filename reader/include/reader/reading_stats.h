@@ -73,9 +73,27 @@ class ReadingStats final {
     std::uint64_t paceTimeUs = 0;
     std::uint64_t paceCharacters = 0;
   };
+  struct Lifetime {
+    std::uint64_t timeUs = 0;
+    std::uint64_t pages = 0;
+    std::uint64_t finished = 0;
+  };
+  class LifetimeFile final {
+   public:
+    explicit LifetimeFile(core::Storage& storage) noexcept : storage_(storage) {}
+    [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
+    [[nodiscard]] bool Save(ReadingStats& stats, bool force, std::uint64_t now) noexcept;
+
+   private:
+    core::Storage& storage_;
+    core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'L'}, .version = 1}};
+    std::array<std::uint8_t, core::kSlotBytes> slot_{};
+  };
+
   struct Snapshot {
     Totals session;
     Totals book;
+    Lifetime lifetime{};
   };
 
   void OpenBook(std::string_view name, const epub::BundleBook& book) noexcept;
@@ -85,7 +103,7 @@ class ReadingStats final {
   // same visit to the page, with the same time limit.
   void Pause(std::uint64_t now) noexcept;
   void Resume(std::uint64_t now) noexcept;
-  void BeginPage(std::uint64_t now, std::uint32_t characters) noexcept;
+  void BeginPage(std::uint64_t now, std::uint32_t characters, bool last = false) noexcept;
   void EndPage(std::uint64_t now, bool forward = false) noexcept;
   // Include the current visit without committing it or guessing the next turn.
   Snapshot Read(std::uint64_t now) const noexcept;
@@ -100,8 +118,10 @@ class ReadingStats final {
     std::uint64_t savedPaceUs = 0;
     std::uint64_t attemptedUs = 0;
     bool loaded = false;
+    bool finished = false;
   };
   struct Visit {
+    bool last = false;
     std::uint32_t characters = 0;
     std::uint64_t elapsedUs = 0;
     std::optional<std::uint64_t> since;
@@ -130,6 +150,11 @@ class ReadingStats final {
   bool daysLoaded_ = false;
   bool daysChanged_ = false;
 
+  Lifetime AllBooks(const Totals& session) const noexcept;
+  // Saved time and pages predate this session. Finishes count immediately.
+  Lifetime lifetime_;
+  std::uint64_t savedLifetimeUs_ = 0;
+  bool lifetimeLoaded_ = false;
   Totals session_;
   std::array<Book, kRecentBooks> books_{};
   bool open_ = false;

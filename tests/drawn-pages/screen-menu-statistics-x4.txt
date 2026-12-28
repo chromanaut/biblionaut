@@ -1,5 +1,5 @@
 screen menu-statistics --device x4 --margin 8 --size 30 --justify ragged
-image screen-menu-statistics-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 173, checksum 28eadb44
+image screen-menu-statistics-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 193, checksum b9a1a3b8
 text 20 35 306 sans bold 26 |Reading statistics
 area 0 54 480 57 ink 3
 text 21 90 176 sans bold 22 |This session
@@ -38,9 +38,13 @@ area 0 635 480 637 ink 1
 text 22 673 72 sans regular 22 |Book
 text 385 673 460 sans regular 22 |~2h 2m
 area 0 691 480 693 ink 1
+area 0 711 480 713 ink 3
+text 22 743 136 sans regular 22 |Page 1 of 2
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2
 area 360 755 362 800 ink 2
 text 37 788 84 sans regular 22 |Back
 text 154 788 207 sans regular 22 |Done
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/storage.h"
@@ -40,18 +41,9 @@ using bn::layout::ChapterPlace;
 using bn::reader::PageFinder;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
+using bn::test::SteppingClock;
 using Found = PageFinder::Found;
 using Entry = PageFinder::Entry;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // A serif face at `size`, whose letters a to z each advance the pen 10 pixels
 // and whose lines are 24 pixels high.

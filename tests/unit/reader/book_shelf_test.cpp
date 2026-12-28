@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
@@ -38,17 +39,7 @@ using bn::reader::ListedBook;
 using Remake = BookShelf::Remake;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t step = 10;
-  std::uint64_t now = 0;
-};
+using bn::test::SteppingClock;
 
 // How many bytes the ZIP directory of `zip` holds, as its end record states;
 // 0 if it has no end record.

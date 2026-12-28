@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
@@ -61,22 +62,11 @@ using bn::test::FakeStorage;
 using bn::test::MadeUpChapter;
 using bn::test::OneLongParagraph;
 using bn::test::PutBundle;
+using bn::test::SteppingClock;
 using bn::test::TestChapter;
 using Bytes = std::vector<std::uint8_t>;
 using State = PagesCheck::State;
 using Way = PagesCheck::Way;
-
-// A clock that advances a little each time code reads it, so that everything
-// timed takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 50;
-};
 
 // A table of English in which a word may be broken between an a and a b.
 Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1, {}, "en-US"); }
@@ -230,7 +220,7 @@ struct CheckFixture {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   FakeStorage storage;
-  SteppingClock clock;
+  SteppingClock clock{50};
   Bytes builtIn;
   std::array<bn::hyphenation::Patterns, 1> tables{};
   // On the heap, where the application keeps it.

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
@@ -20,22 +21,11 @@ namespace {
 using bn::core::RefreshMode;
 using bn::hw::DisplayPlane;
 using bn::test::FakeDisplay;
+using bn::test::SteppingClock;
 using bn::ui::GlyphPanel;
 using Change = GlyphPanel::Change;
 using Op = FakeDisplay::Op;
 using Turn = GlyphPanel::Turn;
-
-// A clock that advances a little each time it is read, so that whatever the
-// panel times takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 10;
-};
 
 // A panel 64 pixels wide and 48 high, in three bands, with the given turn and
 // levels (bn::hw::PlanePanel, over a controller that finishes each command as

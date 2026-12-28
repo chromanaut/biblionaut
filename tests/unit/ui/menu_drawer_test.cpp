@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
@@ -29,6 +30,7 @@
 
 namespace {
 
+using bn::test::SteppingClock;
 using bn::ui::Control;
 using bn::ui::Menu;
 using bn::ui::MenuAfter;
@@ -42,16 +44,6 @@ using Frame = MenuDrawer::Frame;
 using Placed = bn::ui::GlyphPanel::Placed;
 using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // One list of items with the given texts, titled `title`. Each is an option, and the one at `current` is in force.
 class ListSource final : public bn::ui::MenuSource {

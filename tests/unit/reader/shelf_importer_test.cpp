@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
@@ -32,22 +33,13 @@ using bn::reader::BookShelf;
 using bn::reader::ForegroundImport;
 using bn::reader::ImportAhead;
 using bn::reader::ShelfImporter;
+using bn::test::SteppingClock;
 using Work = ImportAhead::Work;
 using Response = ImportAhead::Response;
 using Destination = ImportAhead::Destination;
 using Finish = ImportAhead::Finish;
 using NotImported = ShelfImporter::NotImported;
 using Result = ShelfImporter::Result;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 constexpr std::string_view kEpub = "/books/book.epub";
 

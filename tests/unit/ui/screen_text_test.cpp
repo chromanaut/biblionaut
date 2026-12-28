@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
@@ -23,6 +24,7 @@
 
 namespace {
 
+using bn::test::SteppingClock;
 using bn::ui::ScreenText;
 using Align = ScreenText::Align;
 using Placed = bn::ui::GlyphPanel::Placed;
@@ -30,16 +32,6 @@ using Room = ScreenText::Room;
 using Style = ScreenText::Style;
 using Slant = ScreenText::Slant;
 using Weight = ScreenText::Weight;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // The height of a character's picture, which tells its face: a sans's are a
 // pixel taller than a serif's, a bold's two pixels taller than a regular's, and

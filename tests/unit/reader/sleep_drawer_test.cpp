@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/block_file.h"
-#include "core/clock.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "display_fakes.h"
@@ -40,19 +40,10 @@ namespace {
 
 using bn::reader::SleepDrawer;
 using bn::test::PictureFile;
+using bn::test::SteppingClock;
 using bn::ui::GlyphPanel;
 using Drawn = SleepDrawer::Drawn;
 using Placed = GlyphPanel::Placed;
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // A PNG `width` by `height`, all of it black.
 std::vector<std::uint8_t> BlackPng(std::uint32_t width, std::uint32_t height) {

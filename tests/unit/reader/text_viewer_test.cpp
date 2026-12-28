@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "core/byte_map.h"
 #include "display_fakes.h"
 #include "font_image.h"
@@ -31,20 +32,9 @@ using bn::reader::TextViewer;
 using bn::test::FakeDisplay;
 using bn::test::ImageFace;
 using bn::test::ImageGlyph;
+using bn::test::SteppingClock;
 using Op = FakeDisplay::Op;
 using State = TextViewer::State;
-
-// A clock that advances a little each time code reads it, so that everything
-// timed takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 10;
-};
 
 constexpr int kMargin = TextViewer::kMargin;
 

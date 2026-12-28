@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "clock_fakes.h"
 #include "core/block_file.h"
-#include "core/clock.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
@@ -33,22 +33,13 @@ namespace {
 using bn::reader::CoverSearch;
 using bn::reader::LibraryCover;
 using bn::test::PictureFile;
+using bn::test::SteppingClock;
 using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
 
 constexpr std::string_view kEpub = "/books/book.epub";
 // The room for a cover on an X4.
 constexpr RowPictureSize kRoom{.width = 67, .height = 101};
-
-// A clock that advances a little each time it is read.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += 10;
-    return now;
-  }
-  std::uint64_t now = 0;
-};
 
 // A PNG `width` by `height`, every pixel of it at `gray`.
 std::vector<std::uint8_t> PlainPng(std::uint32_t width, std::uint32_t height, std::uint8_t gray = 0) {

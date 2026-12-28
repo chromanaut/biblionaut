@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
@@ -36,6 +37,7 @@ namespace {
 using bn::checks::BookCheck;
 using bn::core::StorageStatus;
 using bn::test::FakeStorage;
+using bn::test::SteppingClock;
 using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
 using State = bn::checks::BookCheck::State;
@@ -86,18 +88,6 @@ std::string Hex8(std::uint32_t value) {
   std::snprintf(text.data(), text.size(), "%08x", static_cast<unsigned>(value));
   return text.data();
 }
-
-// A clock that advances a little each time code reads it, so that everything
-// timed takes some time.
-class SteppingClock final : public bn::core::Clock {
- public:
-  std::uint64_t NowUs() noexcept override {
-    now += step;
-    return now;
-  }
-  std::uint64_t now = 0;
-  std::uint64_t step = 50;
-};
 
 // A small book: 5 entries, of which 3 are compressed and are XML.
 struct Book {
@@ -184,7 +174,7 @@ struct CheckFixture {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   FakeStorage storage;
-  SteppingClock clock;
+  SteppingClock clock{50};
   // On the heap, where the application keeps it.
   std::unique_ptr<BookCheck> check = std::make_unique<BookCheck>(storage, clock, stream);
 };

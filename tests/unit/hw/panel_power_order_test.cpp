@@ -13,7 +13,8 @@
 
 #include "core/clock.h"
 #include "core/display.h"
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "hw/level_panel.h"
 #include "idf_model.h"
 #include "metalio4plus/board.h"
@@ -426,11 +427,11 @@ const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   return TestBus();
 }};
 
-const DeviceTraits& SystemTraits() noexcept {
+const DeviceConfig& SystemDevice() noexcept {
   if (idf::InT5()) {
-    return kT5Traits;
+    return kT5Config;
   }
-  return idf::InPaperS3() ? kPaperS3Traits : kUnknownTraits;
+  return idf::InPaperS3() ? kPaperS3Config : kUnknownConfig;
 }
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {

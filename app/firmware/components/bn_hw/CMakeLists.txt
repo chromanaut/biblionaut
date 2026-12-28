@@ -8,6 +8,7 @@
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
+  "${bn_root}/hw/device.cpp"
   "${bn_root}/hw/esp32/bring_up.cpp"
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
@@ -189,7 +190,7 @@ idf_component_register(
 # components. CMake resolves the name when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
-if(BN_BOOK_RESPONSIVENESS AND (BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "papers3"))
+if(BN_BOOK_RESPONSIVENESS AND (BN_T5_PANEL OR BN_PAPERS3_PANEL))
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_FRAME_TRIAL=1)
 endif()
 

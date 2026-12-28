@@ -1,0 +1,33 @@
+#include <string_view>
+
+#include "core/power.h"
+#include "device_config.h"
+#include "device_power.h"
+#include "device_traits.h"
+#include "hw/platform.h"
+#include "hw/refresh_policy.h"
+#include "hw/refresh_trials.h"
+
+namespace bn::hw {
+
+core::PowerControls DevicePower::Controls() const noexcept { return SystemDevice().traits.power; }
+
+bool HasButtonRow() noexcept { return SystemDevice().traits.buttonRow; }
+
+RefreshTrials SystemRefreshTrials() noexcept { return SystemDevice().trials; }
+
+// Only a panel with planes can wait for a queued turn. An unrecognized
+// trial leaves the device's defaults in force. No trial shows another chapter
+// with a fast refresh, so "both" is the X4's own policy with a half refresh there.
+RefreshPolicy RefreshFor(const DeviceConfig& device, std::string_view trial) noexcept {
+  if (device.trials.profile == nullptr ||
+      (trial != "baseline" && trial != "books" && trial != "turns" && trial != "both")) {
+    return device.defaults;
+  }
+  const bool wait = device.traits.kind == PanelKind::kPlanes && (trial == "turns" || trial == "both");
+  return {.turnWaitUs = wait ? kTurnWaitUs : 0,
+          .fastBookSelection = trial == "books" || trial == "both",
+          .halfAtStart = device.defaults.halfAtStart};
+}
+
+}  // namespace bn::hw

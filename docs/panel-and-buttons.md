@@ -87,7 +87,7 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
 - Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite` or `metalio4`.
   The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5, both A4 models and the Metalio E-Ink 4 have 8 MB ([Import memory budgets](memory-budgets.md)).
 
-The desktop profile (`hw/desktop/device_profile.h`) and the firmware share the panel kind, button row, power controls and refresh settings in [the hardware description](architecture.md) (`hw/device_traits.h`).
+The desktop profile (`hw/desktop/device_profile.h`) and the firmware select the same [device configuration](architecture.md) (`hw/devices.h`), with physical traits, refresh defaults and workload settings.
 The desktop profile also records which parts the simulator drives and how they behave.
 
 - the panel's size and corner radius for layout;
@@ -280,8 +280,11 @@ Press Power briefly on the PaperS3 and hold it on the others.
 The Metalio E-Ink 4 Plus wakes by restarting its chip, so the stream reports a software restart.
 
 The desktop simulates sleep.
-Once the device has been put to sleep, the run ends, as it would on a device, and Power held for 0.6 s, from the window, the keyboard or `BN_INPUT`, starts a new run, woken from deep sleep.
-Each run reads the window's buttons afresh, as a device does when it starts, so a key still held as the new run starts presses nothing until it is released.
+While awake, the simulator ignores Power on a device whose power controller alone reads the key, such as the T5.
+Choose Sleep in the book menu on that device.
+Sleep ends the run, and the selected wake gesture on Power starts a new run from deep sleep.
+The window, keyboard and `BN_INPUT` all use that gesture, a hold of 0.6 s or a press as shown in the console.
+The new run ignores the rest of the waking press, even if a script keeps the key down.
 In between, the desktop ignores every other button, and the window's title shows that the device is asleep.
 The desktop keeps what a device would lose while asleep: the panel's simulation, the presses still to come in the script, and the counters in the metrics, which continue from where they were.
 

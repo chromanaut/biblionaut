@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "device_power.h"
 #include "parts/bq27220.h"
 #include "parts/gauge_charge.h"
 #include "xteink/board.h"
@@ -31,7 +32,7 @@ constexpr core::BatteryModel kX3Battery = {
 // X3 read 4,173 mV while it charged.
 constexpr std::uint16_t kFullMv = 4050;
 
-class X3PowerPort final : public core::Power {
+class X3PowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (!ready_) {

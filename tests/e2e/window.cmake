@@ -9,7 +9,7 @@
 #      pictures on the panel as the first.
 #
 # This test cannot press the keys of a real keyboard; the tests in
-# tests/unit/hw/key_input_test.cpp check what happens to them. This test
+# tests/unit/hw/window_input_test.cpp check what happens to them. This test
 # shows that the window, with the buttons it passes to the application,
 # changes nothing else.
 #
@@ -51,6 +51,19 @@ string(FIND "${windowed_output}" "Click the buttons" found)
 if(found EQUAL -1)
   message(FATAL_ERROR "the desktop application did not print how to press the buttons, so did not open its window. "
                       "It printed:\n${windowed_output}${windowed_errors}")
+endif()
+
+# A Power key wired to the power controller can wake the device, but
+# cannot put it to sleep through the application.
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=t5" "BN_DISPLAY_SPEED=20" "BN_INPUT=200:power:800"
+          "SDL_VIDEO_DRIVER=dummy" "${APP}" --window --run-ms 1200
+  RESULT_VARIABLE wake_result
+  OUTPUT_VARIABLE wake_output
+  ERROR_VARIABLE wake_errors)
+if(NOT wake_result EQUAL 0 OR NOT wake_output MATCHES "Choose Sleep in the book menu. Hold Power to wake"
+   OR wake_output MATCHES "Asleep")
+  message(FATAL_ERROR "the simulated T5 mishandled its wake-only key. It printed:\n${wake_output}${wake_errors}")
 endif()
 
 # Five pictures each: the first, and one for each press.

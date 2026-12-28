@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "devices.h"
 #include "hw/plane_controller.h"
 
 namespace bn::hw {
@@ -99,7 +100,7 @@ constexpr DeviceProfile Eegoread(bool light, PanelTimes times, GhostStrengths gh
           .panel = {.width = 768, .height = 552, .cornerRadius = 64},
           .turn = ReadingTurn::kClockwise,
           .levels = 4,
-          .traits = light ? kA4Traits : kA4LiteTraits,
+          .config = light ? kA4Config : kA4LiteConfig,
           .planes = hw::PlaneKeeping::kCopying,
           .times = times,
           .ghosts = ghosts,
@@ -121,7 +122,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
-     .traits = kX4Traits,
+     .config = kX4Config,
      // A fast refresh swaps the planes, and switching off puts them back:
      // found by reading an X4's planes back.
      .planes = hw::PlaneKeeping::kSwapping,
@@ -149,7 +150,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
-     .traits = kX3Traits,
+     .config = kX3Config,
      // Every refresh copies the new image into the old-image plane, and
      // switching off changes nothing: determined from what an X3 drew.
      .planes = hw::PlaneKeeping::kCopying,
@@ -179,7 +180,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .levels = 4,
      // The firmware acts as the panel's controller, and keeps the picture
      // shown and the next one in four levels (hw/t5/panel_controller.h).
-     .traits = kT5Traits,
+     .config = kT5Config,
      // How long the caller waits, calculated: one capture of the book viewer
      // on a T5 measured each refresh until the voltages were down (a fast
      // refresh took 477 to 504 ms, a half refresh 743 to 751, a full refresh
@@ -236,7 +237,7 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
-     .traits = kMetalio4Traits,
+     .config = kMetalio4Config,
      // A fast refresh swaps the planes, and switching off puts them back, as
      // on the X4: found by reading an E-Ink 4's planes back.
      .planes = hw::PlaneKeeping::kSwapping,

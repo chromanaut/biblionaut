@@ -17,6 +17,7 @@
 #include <optional>
 
 #include "core/power.h"
+#include "device_power.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/cw2015.h"
 #include "eegoreada4/light.h"
@@ -156,7 +157,7 @@ class BatteryPin {
   bool started_ = false;
 };
 
-class EegoreadA4PowerPortImpl final : public core::Power {
+class EegoreadA4PowerPortImpl final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {

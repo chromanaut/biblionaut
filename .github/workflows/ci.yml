@@ -156,6 +156,9 @@ jobs:
       - name: Formatting
         run: CLANG_FORMAT="$LLVM_BIN/clang-format" tools/check-format.sh
 
+      - name: Hardware includes
+        run: python3 tools/check-hardware.py
+
       - name: Banned constructs
         run: tools/check-banned.py
 

@@ -1,7 +1,8 @@
 #include "hw/platform.h"
 
 #include "core/power.h"
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "hw/plane_controller.h"
 #include "metalio4/board.h"
 #include "metalio4/power.h"
@@ -25,7 +26,7 @@ core::Power& SystemPower() noexcept { return Metalio4PowerPort(); }
 
 core::Light* SystemLight() noexcept { return nullptr; }
 
-const DeviceTraits& SystemTraits() noexcept { return kMetalio4Board.Found() ? kMetalio4Traits : kUnknownTraits; }
+const DeviceConfig& SystemDevice() noexcept { return kMetalio4Board.Found() ? kMetalio4Config : kUnknownConfig; }
 
 void BringUpBoard() noexcept { SayMetalio4Board(); }
 

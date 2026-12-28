@@ -2,10 +2,12 @@
 
 #include "core/display.h"
 #include "core/power.h"
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
+#include "hw/refresh_trials.h"
 #include "s3panel/absent_panel.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
@@ -58,6 +60,10 @@ core::Display& SystemDisplay() noexcept {
   return instance;
 }
 
+#ifdef BN_FRAME_TRIAL
+bool FirstFrameSent() noexcept { return T5Panel().FirstFrameSent(); }
+#endif
+
 // A LevelPanel has no planes to read back.
 void CheckPanelPlanes() noexcept {}
 
@@ -72,7 +78,7 @@ core::Light* SystemLight() noexcept { return T5Light(); }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-const DeviceTraits& SystemTraits() noexcept { return kT5Board.Found() ? kT5Traits : kUnknownTraits; }
+const DeviceConfig& SystemDevice() noexcept { return kT5Board.Found() ? kT5Config : kUnknownConfig; }
 
 void BringUpBoard() noexcept {
   SayT5Board();

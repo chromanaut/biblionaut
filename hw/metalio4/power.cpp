@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "core/power.h"
+#include "device_power.h"
 #include "esp32/light_sleep.h"
 #include "esp32/usb_wait.h"
 #include "metalio4/board.h"
@@ -64,7 +65,7 @@ constexpr core::BatteryModel kMetalio4Battery = {
 // rests lower was not charged that far, and is not full by the model above.
 constexpr std::uint16_t kFullMv = 4300;
 
-class Metalio4PowerPortImpl final : public core::Power {
+class Metalio4PowerPortImpl final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {

@@ -43,8 +43,7 @@ constexpr ButtonSet ButtonBit(Button button) noexcept {
 }
 
 // How long a button is down before it counts as held (InputEventKind::kHold).
-// The device also waits for the Power button to be held this long before it
-// sleeps, and before it wakes, so that a bump of the button does neither.
+// This is also the time for Power on devices that require a hold.
 inline constexpr std::uint64_t kHoldUs = 600000;
 
 enum class InputEventKind : std::uint8_t {

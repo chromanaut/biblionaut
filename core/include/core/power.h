@@ -162,7 +162,7 @@ class Power {
   virtual bool CanSleep() noexcept = 0;
 
   // The controls that the reader describes in its menu and on the sleep screen.
-  [[nodiscard]] virtual PowerControls Controls() const noexcept { return {}; }
+  [[nodiscard]] virtual PowerControls Controls() const noexcept = 0;
 
   // Whether to fall back to sleep if SwitchOff() returned and the caller
   // can stay stopped. Some ports restart on USB and must check the supply.

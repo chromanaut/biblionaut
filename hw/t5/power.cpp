@@ -11,7 +11,7 @@
 #include <array>
 #include <cstdint>
 
-#include "device_traits.h"
+#include "device_power.h"
 #include "esp32/bring_up.h"
 #include "esp32/light_sleep.h"
 #include "parts/bq27220.h"
@@ -86,7 +86,7 @@ constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 // disconnected.
 constexpr TickType_t kAfterOff = pdMS_TO_TICKS(1000);
 
-class T5PowerPort final : public core::Power {
+class T5PowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {
@@ -159,7 +159,6 @@ class T5PowerPort final : public core::Power {
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kT5Board.Found() && charger_ != nullptr; }
-  [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
 
   // Sleep restarts the processor if USB keeps it powered. Avoid restarting
   // a power check that just tried to switch the board off.

@@ -13,9 +13,7 @@
 #include "checks/power_check.h"
 #include "checks/setup.h"
 #include "core/heap.h"
-#include "desktop/panel_window.h"
-#include "desktop/sim_display.h"
-#include "desktop/sim_power.h"
+#include "hw/desktop.h"
 #include "hw/platform.h"
 #include "reader/app.h"
 #include "reader/drawing_viewer.h"
@@ -277,19 +275,14 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   return app.Asleep() ? Ended::kAsleep : Ended::kOver;
 }
 
-// With the device asleep and no application running, waits for Power to be
-// held, as a device waits for it, ignoring every other button. Returns false
-// if the time runs out, or the window is closed, first.
-bool WaitForPower(bn::core::Input& input, bn::hw::PanelWindow* window, const Limit& limit) {
+// Keep the window responsive while the simulated device waits for its wake gesture.
+bool WaitForPower(bn::hw::DesktopInput& input, bn::hw::PanelWindow* window, const Limit& limit) {
   while (!limit.Over()) {
     if (window != nullptr && !window->Pump()) {
       return false;
     }
-    bn::core::InputEvent event{};
-    while (input.Next(event)) {
-      if (event.kind == bn::core::InputEventKind::kHold && event.button == bn::core::Button::kPower) {
-        return true;
-      }
+    if (input.PollWake()) {
+      return true;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -414,16 +407,16 @@ int main(int argc, char** argv) {
   // buttons. The window shows the same simulated panel that exists without it.
   std::unique_ptr<bn::hw::PanelWindow> window;
   if (withWindow) {
-    window = bn::hw::PanelWindow::Open(bn::hw::SystemClock(), bn::hw::SystemSimDisplay(), bn::hw::SystemSimPower(),
-                                       bn::hw::SystemInput());
+    window = bn::hw::PanelWindow::Open();
     if (window == nullptr) {
       return 1;
     }
   }
-  bn::core::Input& buttons = window != nullptr ? window->Buttons() : bn::hw::SystemInput();
+  bn::hw::DesktopInput buttons(window != nullptr ? window->Buttons() : bn::hw::SystemInput(),
+                               bn::hw::SystemPower().Controls());
   std::printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   if (window != nullptr) {
-    std::printf("%s", bn::hw::PanelWindow::KeysHelp());
+    std::printf("%s%s %s\n", bn::hw::PanelWindow::KeysHelp(), buttons.SleepHelp(), buttons.WakeHelp());
   }
   std::fflush(stdout);
 
@@ -434,12 +427,11 @@ int main(int argc, char** argv) {
   // panel's simulation, the scripted presses still to come, the counters.
   bn::core::StartCause cause = bn::hw::WhyStarted();
   while (Run(bn::app::DefaultServices(buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {
-    std::printf("Asleep: hold Power to wake the device.\n");
+    std::printf("Asleep. %s\n", buttons.WakeHelp());
     std::fflush(stdout);
     if (!WaitForPower(buttons, window.get(), limit)) {
       break;
     }
-    bn::hw::SystemSimPower().Wake();
     cause = bn::core::StartCause::kDeepSleep;
   }
   return 0;

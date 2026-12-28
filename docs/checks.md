@@ -18,6 +18,7 @@ Configure the matching preset once before using a build command below, for examp
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
+| [Hardware includes](#hardware-includes) | `python3 tools/check-hardware.py` |
 | Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
 | Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
 | Every document in `docs/` has a line in the README's list and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
@@ -69,6 +70,17 @@ Each entry needs [limits for its size](#the-firmwares-size).
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 26.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
 Whoever maintains the project's own Mac, where CI's lint job runs, installs it there by hand, and must install a new version there before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
+
+## Hardware includes
+
+`python3 tools/check-hardware.py` checks the literal includes in the project's sources, including branches of the preprocessor that the host build skips.
+The reader and the other portable libraries reach hardware through `core`.
+The application and public hardware headers can include only the public interface of `hw`.
+A new port directory is private by default.
+Shared drivers in `esp32`, `panel`, `parts` and `s3panel` can serve multiple ports.
+Only port selection and the desktop profile table can include `devices.h`, which names individual configurations.
+Tests exercise private implementations, and the host tools use a short list of desktop simulation and file headers.
+`e2e.CheckHardware` checks the rule against examples of allowed and rejected includes.
 
 ## Banned constructs
 

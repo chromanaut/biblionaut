@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <utility>
 
-#include "device_traits.h"
+#include "device_power.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "hw/charge_end.h"
@@ -107,7 +107,7 @@ constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
 // spend much of each turn on it.
 constexpr std::uint64_t kLookAtUsbEveryUs = 250'000;
 
-class PaperS3PowerPort final : public core::Power {
+class PaperS3PowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {
@@ -232,7 +232,6 @@ class PaperS3PowerPort final : public core::Power {
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kPaperS3Board.Found() && ready_; }
-  [[nodiscard]] core::PowerControls Controls() const noexcept override { return SystemTraits().power; }
 
   // Sleep restarts the processor if USB keeps it powered. Avoid restarting
   // a power check that just tried to switch the board off.

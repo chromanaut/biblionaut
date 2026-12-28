@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "core/input.h"
+#include "device_power.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "esp32/usb_wait.h"
@@ -78,7 +79,7 @@ constexpr core::BatteryModel kX4Battery = {
 // How often X4ConfirmPowerOn() looks at the Power button.
 constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
 
-class X4PowerPort final : public core::Power {
+class X4PowerPort final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (ready_) {

@@ -9,10 +9,15 @@
 #include <optional>
 #include <utility>
 
+#include "core/clock.h"
+#include "core/input.h"
 #include "desktop/device_layout.h"
 #include "desktop/panel_view.h"
-#include "desktop/panel_window.h"
+#include "desktop/sim_display.h"
+#include "desktop/sim_power.h"
 #include "desktop/window_input.h"
+#include "hw/desktop.h"
+#include "hw/platform.h"
 #include "hw/touch_turns.h"
 
 namespace bn::hw {
@@ -98,7 +103,7 @@ class SdlWindow final : public PanelWindow {
   SdlWindow(const SdlWindow&) = delete;
   SdlWindow& operator=(const SdlWindow&) = delete;
 
-  bool Open() {
+  bool OpenWindow() {
     SDL_SetAppMetadata("Biblionaut", nullptr, nullptr);
     if (!SDL_Init(SDL_INIT_VIDEO)) {
       std::fprintf(stderr, "cannot open a window: %s\n", SDL_GetError());
@@ -334,14 +339,12 @@ const char* PanelWindow::KeysHelp() noexcept {
   return "Click the buttons, or use the keys: the arrows for Left, Right, Up and Down; Page Up and\n"
          "Page Down for Up and Down too; Return for Confirm; Escape or Backspace for Back; P for Power.\n"
          "R rotates the device. G hides the traces that fast refreshes leave, and shows them again.\n"
-         "Power held puts it to sleep, and wakes it again.\n"
          "On a device with a touch panel, clicking the page touches it, and dragging slides a finger along it.\n";
 }
 
-std::unique_ptr<PanelWindow> PanelWindow::Open(core::Clock& clock, SimDisplay& display, const SimPower& power,
-                                               core::Input& script) {
-  auto window = std::make_unique<SdlWindow>(clock, display, power, script);
-  if (!window->Open()) {
+std::unique_ptr<PanelWindow> PanelWindow::Open() {
+  auto window = std::make_unique<SdlWindow>(SystemClock(), SystemSimDisplay(), SystemSimPower(), SystemInput());
+  if (!window->OpenWindow()) {
     return nullptr;
   }
   return window;

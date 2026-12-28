@@ -2,10 +2,12 @@
 
 #include "core/display.h"
 #include "core/power.h"
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
+#include "hw/refresh_trials.h"
 #include "papers3/board.h"
 #include "papers3/panel.h"
 #include "papers3/power.h"
@@ -50,6 +52,10 @@ core::Display& SystemDisplay() noexcept {
   return instance;
 }
 
+#ifdef BN_FRAME_TRIAL
+bool FirstFrameSent() noexcept { return PaperS3Panel().FirstFrameSent(); }
+#endif
+
 // A LevelPanel has no planes to read back.
 void CheckPanelPlanes() noexcept {}
 
@@ -64,7 +70,7 @@ core::Light* SystemLight() noexcept { return nullptr; }
 
 core::Haptics* SystemHaptics() noexcept { return nullptr; }
 
-const DeviceTraits& SystemTraits() noexcept { return kPaperS3Board.Found() ? kPaperS3Traits : kUnknownTraits; }
+const DeviceConfig& SystemDevice() noexcept { return kPaperS3Board.Found() ? kPaperS3Config : kUnknownConfig; }
 
 void BringUpBoard() noexcept { SayPaperS3Board(); }
 

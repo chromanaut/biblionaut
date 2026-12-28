@@ -48,6 +48,11 @@ class PaperS3PowerTest : public ::testing::Test {
   unsigned usbReadings = 0;
 };
 
+TEST_F(PaperS3PowerTest, ReportsTheWakeGestureOfTheSelectedBoard) {
+  EXPECT_EQ(power.Controls().key, core::PowerKey::kWakeOnly);
+  EXPECT_EQ(power.Controls().wake, core::WakeGesture::kPress);
+}
+
 TEST_F(PaperS3PowerTest, SleepsLightlyAtFullSpeedAndKeepsThePowerOffLineSteady) {
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   EXPECT_TRUE(idf::Power().lightSleep);

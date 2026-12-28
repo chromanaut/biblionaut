@@ -2,20 +2,38 @@
 
 #include <memory>
 
-#include "core/clock.h"
 #include "core/input.h"
-#include "desktop/sim_display.h"
-#include "desktop/sim_power.h"
-
-// A window on the desktop: the simulated panel as it would look at each
-// moment, in a drawing of the device with its buttons.
+#include "core/power.h"
 
 namespace bn::hw {
 
+// The application reads only keys the firmware can read. Between runs the
+// simulator watches the same input for the device's wake gesture, including
+// on a key wired only to its power controller.
+class DesktopInput final : public core::Input {
+ public:
+  DesktopInput(core::Input& source, core::PowerControls controls) noexcept : source_(source), controls_(controls) {}
+
+  [[nodiscard]] bool Start() noexcept override { return source_.Start(); }
+  [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
+  void TakeTouches() noexcept override { source_.TakeTouches(); }
+  [[nodiscard]] core::InputStats Stats() noexcept override { return source_.Stats(); }
+
+  // While asleep, discard events up to the one that wakes the device.
+  [[nodiscard]] bool PollWake() noexcept;
+  [[nodiscard]] const char* SleepHelp() const noexcept;
+  [[nodiscard]] const char* WakeHelp() const noexcept;
+
+ private:
+  core::Input& source_;
+  core::PowerControls controls_;
+  bool waking_ = false;
+};
+
+// A window on the desktop shows the simulated panel and the device's buttons.
 // Only a build configured with BN_DESKTOP_WINDOW has a window, which uses SDL.
 //
-// The device is the one that `display` simulates. The window draws its
-// buttons where the device's profile places them (DeviceLayout). Clicking a
+// The window places the buttons according to the device profile. Clicking a
 // button presses it, as do these keys, for the buttons the device has:
 //
 //   Left, Right, Up, Down            the buttons of those names
@@ -43,12 +61,11 @@ class PanelWindow {
   // The keys, as above, in a line or two for the person at the keyboard.
   static const char* KeysHelp() noexcept;
 
-  // Opens a window onto `display` and `power`, with buttons from the
-  // keyboard and from `script` (the desktop's BN_INPUT) alongside them.
+  // Opens a window on the simulated device. Keyboard and mouse events
+  // join the scripted input from BN_INPUT.
   // Returns null, and writes the reason to the standard error stream, if no
   // window can be opened or this build has no window.
-  static std::unique_ptr<PanelWindow> Open(core::Clock& clock, SimDisplay& display, const SimPower& power,
-                                           core::Input& script);
+  static std::unique_ptr<PanelWindow> Open();
 
   PanelWindow() = default;
   virtual ~PanelWindow() = default;

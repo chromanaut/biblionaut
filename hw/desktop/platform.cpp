@@ -7,8 +7,7 @@
 
 #include "core/haptics.h"
 #include "desktop/device_profile.h"
-#include "device_traits.h"
-#include "hw/refresh_policy.h"
+#include "device_config.h"
 
 namespace bn::hw {
 
@@ -73,11 +72,7 @@ void BringUpBoard() noexcept {}
 
 std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
-const DeviceTraits& SystemTraits() noexcept { return ChosenDevice().traits; }
-
-RefreshTrials SystemRefreshTrials() noexcept { return SystemTraits().trials; }
-
-bool HasButtonRow() noexcept { return SystemTraits().buttonRow; }
+const DeviceConfig& SystemDevice() noexcept { return ChosenDevice().config; }
 
 core::Haptics* SystemHaptics() noexcept {
   static SimHaptics instance;

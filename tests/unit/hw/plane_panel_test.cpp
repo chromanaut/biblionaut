@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "core/display.h"
+#include "device_config.h"
 #include "device_traits.h"
+#include "devices.h"
 #include "display_fakes.h"
 #include "hw/plane_controller.h"
 #include "hw/refresh_policy.h"
@@ -383,18 +385,28 @@ TEST_F(PlanePanelTest, CopyingControllerStillHasTheShownImageAfterTheWaitExpires
 }
 
 TEST(RefreshPolicy, UsesTraitsEvenWhenTheDiagnosticNameChanges) {
-  auto device = kX4Traits;
+  auto device = kX4Config;
   device.trials.profile = "renamed";
   EXPECT_TRUE(RefreshFor(device, "unrecognized").fastBookSelection);
   EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, kTurnWaitUs);
-  device.kind = PanelKind::kLevels;
+  device.traits.kind = PanelKind::kLevels;
   EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
 }
 
+TEST(RefreshPolicy, RemovingTheWorkloadPreservesTheOperatingDefaults) {
+  auto device = kX4Config;
+  device.trials = {};
+  const auto policy = RefreshFor(device, "baseline");
+  EXPECT_EQ(policy.turnWaitUs, kTurnWaitUs);
+  EXPECT_TRUE(policy.fastBookSelection);
+  EXPECT_TRUE(policy.fastChapters);
+  EXPECT_TRUE(policy.halfAtStart);
+}
+
 TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
-  EXPECT_EQ(RefreshFor(kX4Traits).turnWaitUs, kTurnWaitUs);
-  EXPECT_TRUE(RefreshFor(kX4Traits).fastBookSelection);
-  for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits}) {
+  EXPECT_EQ(RefreshFor(kX4Config).turnWaitUs, kTurnWaitUs);
+  EXPECT_TRUE(RefreshFor(kX4Config).fastBookSelection);
+  for (const auto& device : {kX3Config, kMetalio4Config, kA4Config, kA4LiteConfig}) {
     EXPECT_EQ(RefreshFor(device).turnWaitUs, 0U);
     EXPECT_FALSE(RefreshFor(device).fastBookSelection);
     EXPECT_EQ(RefreshFor(device, "turns").turnWaitUs, kTurnWaitUs);
@@ -404,23 +416,23 @@ TEST(RefreshPolicy, OnlyTheX4OptsInByDefault) {
     EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, kTurnWaitUs);
     EXPECT_TRUE(RefreshFor(device, "both").fastBookSelection);
   }
-  EXPECT_EQ(RefreshFor(kX4Traits, "baseline").turnWaitUs, 0U);
-  EXPECT_FALSE(RefreshFor(kX4Traits, "baseline").fastBookSelection);
-  for (const auto& device : {kMetalio4PlusTraits, kUnknownTraits}) {
+  EXPECT_EQ(RefreshFor(kX4Config, "baseline").turnWaitUs, 0U);
+  EXPECT_FALSE(RefreshFor(kX4Config, "baseline").fastBookSelection);
+  for (const auto& device : {kMetalio4PlusConfig, kUnknownConfig}) {
     EXPECT_EQ(RefreshFor(device, "both").turnWaitUs, 0U);
     EXPECT_FALSE(RefreshFor(device, "both").fastBookSelection);
   }
 }
 
 TEST(RefreshPolicy, OnlyTheX4ShowsAnotherChapterWithAFastRefreshAndNoTrialDoes) {
-  EXPECT_TRUE(RefreshFor(kX4Traits).fastChapters);
+  EXPECT_TRUE(RefreshFor(kX4Config).fastChapters);
   // The trials compare the queued wait and the fast book selection alone:
   // "both" is the X4's own policy with a half refresh for another chapter.
   for (const auto* trial : {"baseline", "turns", "books", "both"}) {
-    EXPECT_FALSE(RefreshFor(kX4Traits, trial).fastChapters) << trial;
+    EXPECT_FALSE(RefreshFor(kX4Config, trial).fastChapters) << trial;
   }
-  for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits, kT5Traits, kPaperS3Traits,
-                             kMetalio4PlusTraits, kUnknownTraits}) {
+  for (const auto& device : {kX3Config, kMetalio4Config, kA4Config, kA4LiteConfig, kT5Config, kPaperS3Config,
+                             kMetalio4PlusConfig, kUnknownConfig}) {
     for (const auto* trial : {"", "baseline", "turns", "books", "both"}) {
       EXPECT_FALSE(RefreshFor(device, trial).fastChapters)
           << (device.trials.profile != nullptr ? device.trials.profile : "no profile") << " " << trial;
@@ -430,9 +442,9 @@ TEST(RefreshPolicy, OnlyTheX4ShowsAnotherChapterWithAFastRefreshAndNoTrialDoes) 
 
 TEST(RefreshPolicy, OnlyTheX4StartsWithAHalfRefreshWhateverTheTrial) {
   for (const auto* trial : {"", "baseline", "turns", "books", "both"}) {
-    EXPECT_TRUE(RefreshFor(kX4Traits, trial).halfAtStart) << trial;
-    for (const auto& device : {kX3Traits, kMetalio4Traits, kA4Traits, kA4LiteTraits, kT5Traits, kPaperS3Traits,
-                               kMetalio4PlusTraits, kUnknownTraits}) {
+    EXPECT_TRUE(RefreshFor(kX4Config, trial).halfAtStart) << trial;
+    for (const auto& device : {kX3Config, kMetalio4Config, kA4Config, kA4LiteConfig, kT5Config, kPaperS3Config,
+                               kMetalio4PlusConfig, kUnknownConfig}) {
       EXPECT_FALSE(RefreshFor(device, trial).halfAtStart)
           << (device.trials.profile != nullptr ? device.trials.profile : "no profile") << " " << trial;
     }
@@ -440,7 +452,7 @@ TEST(RefreshPolicy, OnlyTheX4StartsWithAHalfRefreshWhateverTheTrial) {
 }
 
 TEST(RefreshPolicy, LevelPanelsCanTryFastBookSelectionWithoutWaitingForTurns) {
-  for (const auto& device : {kT5Traits, kPaperS3Traits}) {
+  for (const auto& device : {kT5Config, kPaperS3Config}) {
     EXPECT_FALSE(RefreshFor(device).fastBookSelection);
     EXPECT_FALSE(RefreshFor(device, "baseline").fastBookSelection);
     EXPECT_FALSE(RefreshFor(device, "turns").fastBookSelection);

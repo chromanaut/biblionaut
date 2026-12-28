@@ -2,7 +2,8 @@
 
 #include <esp_rom_sys.h>
 
-#include "device_traits.h"
+#include "device_config.h"
+#include "devices.h"
 #include "esp32/flash_mapping.h"
 #include "x3/wall_clock.h"
 #include "xteink/board.h"
@@ -23,7 +24,7 @@ core::Haptics* SystemHaptics() noexcept { return nullptr; }
 // Null on an X4, which has no clock.
 core::WallClock* SystemWallClock() noexcept { return X3WallClock(); }
 
-const DeviceTraits& SystemTraits() noexcept { return FindBoard() == Board::kX3 ? kX3Traits : kX4Traits; }
+const DeviceConfig& SystemDevice() noexcept { return FindBoard() == Board::kX3 ? kX3Config : kX4Config; }
 
 void BringUpBoard() noexcept {
   InstallFlashMappingPool();

@@ -689,24 +689,8 @@ struct Fixture {
 // pixels high above the baseline.
 inline int TopOfLine(int line, int margin = kMargin) { return margin + (36 * line) + 26 - 15; }
 
-// The level of a test picture's pixel, one of four, and an 8-bit gray PNG of
-// such pixels. Made at its own size in the panel's four levels, the picture
-// comes out unchanged.
-inline unsigned PictureLevel(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
-
-inline std::vector<std::uint8_t> LevelsPng(std::uint32_t width, std::uint32_t height) {
-  constexpr std::array<std::uint8_t, 4> kGrays = {0, 85, 170, 255};
-  bn::test::PngPicture picture;
-  picture.width = width;
-  picture.height = height;
-  for (std::uint32_t y = 0; y < height; ++y) {
-    for (std::uint32_t x = 0; x < width; ++x) {
-      picture.rows.push_back(kGrays[PictureLevel(x, y)]);
-    }
-  }
-  const std::vector<std::uint8_t> filters(height, 0);
-  return bn::test::PngFor(picture, filters);
-}
+using bn::test::LevelsPng;
+using bn::test::PictureLevel;
 
 // Searches down the page for a test picture `width` by `height` with its left
 // edge at `left`, and returns the panel row of its top, or -1 if it is nowhere.

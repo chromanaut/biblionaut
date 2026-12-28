@@ -24,7 +24,6 @@
 #include "font/size_metrics.h"
 #include "layout/chapter_pager.h"
 #include "reader/workspace.h"
-#include "test_books.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 
@@ -70,7 +69,7 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
       return &measure;
     }
     if (!workspace_->Empty()) {
-      ++busy;
+      busy.emplace_back(text);
       return nullptr;
     }
     auto work = reader::MakeIn<ReaderMeasure::Work>(workspace_);
@@ -121,7 +120,7 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
   bool firstHit = false;
   unsigned hits = 0;
   unsigned busyHits = 0;
-  unsigned busy = 0;
+  std::vector<std::string> busy;
   unsigned ready = 0;
   unsigned declined = 0;
   unsigned resolved = 0;
@@ -135,21 +134,6 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
   reader::WorkspaceRegion* workspace_ = nullptr;
   std::vector<std::vector<std::uint8_t>> buffers_;
 };
-
-auto IllustratedBook() {
-  auto files = test::BookOfManyFiles(2, 1);
-  files.at(2).contents =
-      R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>AV office</p><p>Café</p><p>After</p>)"
-      R"(<p><img src="p0.png" alt=""/></p>)"
-      R"(<p style="page-break-before: always">AV office</p><p>The picture is behind us now. 9</p></body></html>)";
-  files.at(3).contents =
-      R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Five efficient officers left the office. )"
-      "Their fleet of ships sailed off after dark. A fine mist fell over the village. "
-      "By sunrise the last ship was out of sight.</p></body></html>";
-  const auto png = test::viewer::LevelsPng(40, 30);
-  files.push_back({.name = "p0.png", .contents = std::string(png.begin(), png.end())});
-  return test::Epub(files);
-}
 
 void ComparePage(Fixture& control, Fixture& trial) {
   ASSERT_TRUE(control.viewer->HasPage()) << control.AllLines();
@@ -265,7 +249,8 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     measure.Measure(text, 0, end, width, hyphen, lineEnd);
     EXPECT_EQ(measure.differences, 0U);
   }
-  const auto book = IllustratedBook();
+  const auto book = ReadBytes(BN_TEST_READER_BOOK);
+  ASSERT_FALSE(book.empty());
   std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
   core::MemoryNorFlash flash(memory);
   draw::GlyphStore store;
@@ -306,7 +291,15 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     ComparePage(control, trial);
     ASSERT_EQ(trial.viewer->Chapter(), 0U) << trial.AllLines();
     EXPECT_GT(source.busyHits, 0U);
-    EXPECT_GT(source.busy, 0U);
+    // Layout can run past a page boundary. Check both offers by
+    // content, independently of the turn that first reached them.
+    control.Go(core::Button::kDown);
+    trial.Go(core::Button::kDown);
+    ComparePage(control, trial);
+    ASSERT_EQ(trial.viewer->Chapter(), 0U);
+    EXPECT_TRUE(std::ranges::contains(source.busy, "The office is full of waffles."));
+    EXPECT_TRUE(std::ranges::contains(source.busy, "The wind ruffled the sail."));
+    const auto workers = source.ready - source.hits;
     const auto beforeImport = source.ready;
     for (int turn = 0; turn < 2; ++turn) {
       control.Go(core::Button::kDown);
@@ -315,6 +308,7 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     }
     ASSERT_EQ(trial.viewer->ChaptersImported(), 2U);
     EXPECT_GT(source.ready, beforeImport);
+    EXPECT_GT(source.ready - source.hits, workers);
     ASSERT_GT(trial.viewer->First().into, 0U) << trial.AllLines();
     control.Wait(reader::BookViewer::kSaveAfterUs + 20000);
     trial.Wait(reader::BookViewer::kSaveAfterUs + 20000);

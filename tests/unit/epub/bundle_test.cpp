@@ -204,6 +204,7 @@ TEST(ChapterState, EveryStateHasAName) {
   EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kCutShort), "cut short");
   EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kNotDocument), "no document");
   EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kRefused), "refused");
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kStarted), "started");
 }
 
 TEST(BundleTable, EveryTableHasAName) {
@@ -724,6 +725,36 @@ TEST(Bundle, CountsOnlyTheLastCommitOfAChapterInTheTotals) {
   }
 }
 
+TEST(Bundle, CountsAStartedChapterAsNotImportedAndItsTextOnlyByClass) {
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  BundleChapter started;
+  ASSERT_TRUE(fixture.WriteSegment(4, Pattern(900, 1), started));
+  started.state = ChapterState::kStarted;
+  ASSERT_EQ(fixture.bundle.Commit(1, started), BundleStatus::kOk);
+  for (int opened = 0; opened < 2; ++opened) {
+    BundleChapter record;
+    ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
+    EXPECT_EQ(record, started);
+    BundleTotals expected{.notImported = 3, .characters = 0, .classCharacters = {}};
+    std::copy(started.classCharacters.begin(), started.classCharacters.end(), expected.classCharacters.begin());
+    EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
+    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  }
+  // The whole chapter replaces its start, which stays in the file unused.
+  BundleChapter whole;
+  ASSERT_TRUE(fixture.WriteSegment(6, Pattern(300, 2), whole));
+  EXPECT_EQ(whole.segmentOffset, started.segmentOffset + 1024);
+  ASSERT_EQ(fixture.bundle.Commit(1, whole), BundleStatus::kOk);
+  for (int opened = 0; opened < 2; ++opened) {
+    BundleTotals expected{.notImported = 2, .characters = whole.characters, .classCharacters = {}};
+    std::copy(whole.classCharacters.begin(), whole.classCharacters.end(), expected.classCharacters.begin());
+    EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
+    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  }
+}
+
 TEST(Bundle, CommitsAChapterThatHasNoSegment) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
@@ -808,7 +839,7 @@ TEST(Bundle, RejectsAnInvalidCommit) {
   EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused)
       << "a directory that runs past the end of its segment";
   wrong = record;
-  wrong.state = static_cast<ChapterState>(5);
+  wrong.state = static_cast<ChapterState>(6);
   EXPECT_EQ(fixture.bundle.Commit(1, wrong), BundleStatus::kMisused) << "a state that does not exist";
   wrong = BundleChapter{};
   wrong.segmentOffset = record.segmentOffset;
@@ -1078,7 +1109,7 @@ TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
     const char* what;
   };
   for (const Change& change :
-       {Change{0, 5, "a state there is none of"}, Change{4, 16384 + 4096, "a segment past where the segments end"},
+       {Change{0, 6, "a state there is none of"}, Change{4, 16384 + 4096, "a segment past where the segments end"},
         Change{4, 16384 - 512, "a segment among the slots"},
         Change{4, 16384 + 100, "a segment that begins part way through a sector"},
         Change{8, 2000, "a segment that runs past where the segments end"},

@@ -9,9 +9,12 @@ The viewer decides when it imports ahead.
 How far the chooser goes is its reach (`ImportAheadChooser::Reach`):
 
 - `kRestOfBook`: every chapter that has not been imported, outward from the chapter shown.
-  It names the chapters after the chapter shown, nearest first, and then those before it, nearest first, so the chapter that Down reaches comes first.
-- `kNextChapter`: only the chapter that Down from the chapter shown reaches.
+  It names the chapter shown first, then the chapters after it, nearest first, and then those before it, nearest first, so after the chapter shown, the chapter that Down reaches comes first.
+- `kNextChapter`: only the chapter shown and the chapter that Down from it reaches.
 - `kNothing`: none.
+
+The chapter shown needs importing where only [its start](chapter-import.md#the-start-of-a-chapter) is imported.
+It comes first because the reader needs the rest of it a page or two later.
 
 The chapter that Down reaches is the first after the chapter shown that has something to show or has not been imported, since the [page finder](page-finder.md) skips chapters with nothing to show (`PageFinder::HoldsOf()`).
 The chooser returns that chapter too (`DownTo()`), so that the viewer knows whether a press needs the chapter being imported.
@@ -42,6 +45,7 @@ It chooses nothing more in the book (`MayImport()` returns false, and `Next()` n
 It checks that:
 
 - the chooser names the chapters after the chapter shown and then those before it, nearest first;
+- it chooses the chapter shown before any other where only its start is imported, and does not take it for the chapter that Down reaches;
 - in every book of up to five chapters, each of which has a page, has not been imported or has nothing to show, and from each of its chapters, it chooses every chapter that has not been imported once, in that order, and finds the chapter that Down reaches;
 - once a chapter is imported, it goes on from that chapter's record and reads none before it again;
 - with the reach of the next chapter, it goes no further than the chapter that Down reaches, whether that chapter was imported or failed;

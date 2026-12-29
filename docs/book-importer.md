@@ -15,6 +15,8 @@ The importer does its work a piece at a time, as the pieces of code that it driv
 | `BeginAdding(path)` | Opens a bundle of the book for adding chapters, and reads its table of the book's paths. |
 | `BeginAddingTo(bundle, file, path)` | Adds chapters to a bundle of the book that the caller has open, once it has read that table (below). |
 | `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is not a document as no document, and one that has no file as refused, without importing either. |
+| `BeginChapter(n, start)` | Does the same with [the start of the chapter](chapter-import.md#the-start-of-a-chapter), where the chapter importer finds that worthwhile. |
+| `StopAfter(start)` | Asks for only the start of the chapter that is being imported. |
 | `BeginReading(path)` | Opens a bundle for reading only. |
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
 | `Close()` | Closes everything. |
@@ -54,7 +56,7 @@ That is the case where the book's package needs more than the memory the package
 Trying again with the same memory fails the same way, and the [book viewer](book-viewer.md) uses `OutOfMemory()` to tell the reader that the book is too large for the device.
 
 A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
-Importing a chapter again commits it again, and leaves its old segment unused.
+Importing a chapter again commits it again, and leaves its old segment unused; a caller that imported a chapter's start imports the whole chapter in this way.
 A caller may add to a bundle whether it was built a moment ago or long before, by this importer or another, but the bundle must belong to the book that is open.
 `OpenBookOf()` opens an EPUB only if a bundle records that it was built from that EPUB.
 The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records; the importer computes that checksum first, a step at a time.

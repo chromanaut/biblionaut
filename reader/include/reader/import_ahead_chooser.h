@@ -11,9 +11,10 @@
 namespace bn::reader {
 
 // Chooses which chapter the book viewer (reader/book_viewer.h) imports next
-// while the reader reads the page shown: the nearest that has not been
-// imported, first after the chapter shown and then, where the reach is the
-// rest of the book, before it. It also finds the chapter that Down from the
+// while the reader reads the page shown: first the chapter shown, where only
+// its start is imported (epub::ChapterState::kStarted), then the nearest that
+// has not been imported, after the chapter shown and then, where the reach is
+// the rest of the book, before it. It also finds the chapter that Down from the
 // chapter shown reaches, and records the chapters that the viewer could not
 // import, so that it does not choose them again.
 //
@@ -39,6 +40,7 @@ class ImportAheadChooser final {
   // How far it goes: nowhere; to the chapter that Down from the chapter shown
   // reaches; or to every chapter that has not been imported, those after the
   // chapter shown first, nearest first, then those before it, nearest first.
+  // Each reach but the first includes the chapter shown.
   enum class Reach : std::uint8_t {
     kNothing,
     kNextChapter,

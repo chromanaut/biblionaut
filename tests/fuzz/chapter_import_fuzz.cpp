@@ -90,6 +90,10 @@
 //     rules did not fit. (The cascade keeps fewer open elements where the table
 //     has more rules, so the target does not compare a document that is nested
 //     too deeply for it.);
+//   - the start of the chapter, which the target asks for by a number of
+//     characters from the chapter's beginning or from one of its ids, is either
+//     the whole chapter, or the first blocks and the first ids of it, with at
+//     least that many characters after the place;
 //   - the document gives the same chapter where the importer, the sheets and
 //     the parser have imported the other chapter of the book before it, unless
 //     the document has more open elements than the cascade keeps, or no table
@@ -340,14 +344,26 @@ bool BeginsWithOrnament(std::string_view text) {
          (character >= 0xFE00 && character < 0xFE10) || character == 0xFEFF;
 }
 
-// The result of importing the document: how the import ended, and the
-// chapter as text, one line for each thing in it, to compare one run with
+// A chapter as text, one line for each thing in it, to compare one run with
 // another.
+struct Told {
+  std::string chapter;  // Its state, and how long the document is.
+  std::string languages;
+  std::string blocks;
+  std::string ids;
+  // Each id again, and how many of the chapter's characters come before it.
+  std::vector<std::pair<std::string, std::uint32_t>> places;
+
+  bool operator==(const Told&) const = default;
+};
+
+// The result of importing the document: how the import ended, and the
+// chapter as text.
 struct Outcome {
   ImportStatus status = ImportStatus::kMisused;
   BundleChapter chapter;
   ImportReason reason = ImportReason::kNone;
-  std::string told;
+  Told told;
   // The importer kept only the rules that the document can use; and no rule
   // that it can use, nor an element's place among the others, was lost.
   bool choseRules = false;
@@ -355,8 +371,8 @@ struct Outcome {
 };
 
 // Reads a chapter back, and checks what every chapter must satisfy.
-std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes, const Pictures& pictures,
-                     const Chapters& chapters) {
+Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes, const Pictures& pictures,
+              const Chapters& chapters) {
   alignas(4) static std::array<std::uint8_t, 4096> page{};
   SegmentReader reader(page);
   BN_FUZZ_CHECK(reader.Open(file, chapter) == SegmentStatus::kOk, "a chapter that was imported does not open");
@@ -366,11 +382,13 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   const std::size_t repairedBytes = bn::epub::XmlRepairer::MostWrittenFor(documentBytes);
   BN_FUZZ_CHECK(reader.SourceBytes() <= repairedBytes, "the document is said to be longer than it can be repaired to");
   BN_FUZZ_CHECK(reader.Languages() <= bn::epub::kSegmentLanguages, "more languages than a chapter may name");
-  std::string told = "chapter " + std::to_string(unsigned{std::to_underlying(chapter.state)}) + " " +
-                     std::to_string(chapter.reason) + " " + std::to_string(reader.SourceBytes()) + "\n";
+  Told said;
+  said.chapter = "chapter " + std::to_string(unsigned{std::to_underlying(chapter.state)}) + " " +
+                 std::to_string(chapter.reason) + " " + std::to_string(reader.SourceBytes()) + "\n";
   for (std::size_t number = 1; number <= reader.Languages(); ++number) {
-    told += "language " + std::string(reader.Language(number)) + "\n";
+    said.languages += "language " + std::string(reader.Language(number)) + "\n";
   }
+  std::string& told = said.blocks;
 
   // Where each block began, which only the index records.
   std::vector<std::uint32_t> sources;
@@ -382,7 +400,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   }
 
   std::vector<std::uint32_t> lengths;
-  std::vector<std::uint16_t> shown;  // The book's pictures that the chapter shows.
+  std::vector<std::uint32_t> begins;  // How many characters come before each block, and before the end.
+  std::vector<std::uint16_t> shown;   // The book's pictures that the chapter shows.
   std::uint32_t characters = 0;
   bool carriedOn = false;  // The previous block's end records that this one continues it.
   bool hasWords = false;   // The paragraph has a character that is neither a blank nor an ornament.
@@ -539,8 +558,10 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
       first = first && (item.kind == ItemKind::kStyle || item.kind == ItemKind::kLinkStart);
     }
     lengths.push_back(std::max<std::uint32_t>(counted, 1));
+    begins.push_back(characters);
     characters += lengths.back();
   }
+  begins.push_back(characters);
   BN_FUZZ_CHECK(lengths.size() == chapter.blocks && characters == chapter.characters,
                 "the chapter's blocks and characters are not those that read back");
   BN_FUZZ_CHECK(reader.UnknownItems() == 0, "an item of no kind known");
@@ -580,18 +601,22 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
                     "an id before the one before it");
       lastBlock = anchor.block;
       lastInto = anchor.into;
-      told += "id " + std::string(anchor.name) + " " + std::to_string(anchor.block) + " " +
-              std::to_string(anchor.into) + "\n";
+      said.ids += "id " + std::string(anchor.name) + " " + std::to_string(anchor.block) + " " +
+                  std::to_string(anchor.into) + "\n";
+      said.places.emplace_back(anchor.name, begins[anchor.block] + anchor.into);
     }
   }
-  return told;
+  return said;
 }
 
 // Imports the book's document into a new bundle, and checks that every
 // step does only what a step may do. If `earlier` is not empty, it names
-// another document, which the same importer imports first.
+// another document, which the same importer imports first. If `start` asks for
+// characters, the importer imports only the start of the chapter, wherever in
+// the document that ends.
 Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, std::size_t tableBytes,
-               std::string_view language, std::size_t failingWrite, std::string_view earlier = {}) {
+               std::string_view language, std::size_t failingWrite, std::string_view earlier = {},
+               const bn::epub::ChapterStart& start = {}) {
   FakeStorage storage;
   BN_FUZZ_CHECK(storage.Start() == StorageStatus::kOk, "the storage did not start");
   alignas(4) static std::array<std::uint8_t, 4096> fileBuffer{};
@@ -661,6 +686,7 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, &sizer,
                                &chapters) == ImportStatus::kOk,
                 "importing did not begin");
+  importer.StopAfter(start);
   bool ended = false;
   for (std::size_t steps = 0; steps < kMostSteps && !ended; ++steps) {
     if (failingWrite != 0 && storage.written.size() - writesBefore + 1 >= failingWrite) {
@@ -704,12 +730,14 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   }
   BN_FUZZ_CHECK(outcome.status == ImportStatus::kOk, "importing did not end well, with storage that did not fail");
   const BundleChapter& chapter = outcome.chapter;
-  BN_FUZZ_CHECK(chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort ||
+  const bool started = chapter.state == ChapterState::kStarted;
+  BN_FUZZ_CHECK(!started || start.characters != 0, "a chapter's start where the target asked for all of it");
+  BN_FUZZ_CHECK(started || chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort ||
                     chapter.state == ChapterState::kRefused,
-                "a chapter that is neither whole, cut short nor refused");
+                "a chapter that is neither whole, cut short, refused nor started");
   BN_FUZZ_CHECK(chapter.reason < bn::epub::kImportReasons && chapter.reason == std::to_underlying(outcome.reason),
                 "a reason there is none of, or not the one the importer gives");
-  BN_FUZZ_CHECK((chapter.state == ChapterState::kWhole) == (outcome.reason == ImportReason::kNone),
+  BN_FUZZ_CHECK((started || chapter.state == ChapterState::kWhole) == (outcome.reason == ImportReason::kNone),
                 "a whole chapter with a reason, or one that is not whole with none");
   BN_FUZZ_CHECK(chapter.state != ChapterState::kWhole || parser.Finished(),
                 "a whole chapter of a document that was not read to its end");
@@ -717,7 +745,7 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   if (chapter.state == ChapterState::kRefused) {
     BN_FUZZ_CHECK(chapter.segmentBytes == 0 && chapter.blocks == 0 && chapter.characters == 0,
                   "a chapter that was refused has a segment");
-    outcome.told = "refused " + std::to_string(chapter.reason) + "\n";
+    outcome.told.chapter = "refused " + std::to_string(chapter.reason) + "\n";
     return outcome;
   }
   BN_FUZZ_CHECK(chapter.state == ChapterState::kWhole || chapter.blocks > 0, "a chapter cut short with nothing in it");
@@ -785,6 +813,36 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!every.choseRules && every.styledWhole) {
       BN_FUZZ_CHECK(outcome.chapter == every.chapter && outcome.told == every.told,
                     "a chapter with only the rules that it can use is another than with every rule");
+    }
+  }
+
+  // The start of the chapter is the first blocks of it. What the document
+  // holds decides which start the target asks for: so many characters from the
+  // chapter's beginning, or from one of its ids. The target says that the
+  // document is far longer than it is, so that the importer may stop anywhere
+  // in it.
+  if (failingWrite == 0 && outcome.chapter.characters != 0) {
+    const std::uint64_t hash = bn::epub::NameHash(book.Contents(document));
+    bn::epub::ChapterStart start{.characters = 1 + static_cast<std::uint32_t>(hash % outcome.chapter.characters),
+                                 .documentBytes = 1U << 30U,
+                                 .id = {}};
+    std::uint32_t from = 0;
+    if (const auto& places = outcome.told.places; (hash >> 32U) % 2 == 0 && !places.empty()) {
+      const auto& place = places[(hash >> 33U) % places.size()];
+      start.id = place.first;
+      // The importer stops after the first of the ids by that name.
+      from = std::ranges::find(places, place.first, &std::pair<std::string, std::uint32_t>::first)->second;
+    }
+    const Outcome first = Import(book, document, parserBytes, tableBytes, language, 0, {}, start);
+    if (first.chapter.state == ChapterState::kStarted) {
+      BN_FUZZ_CHECK(
+          first.chapter.blocks <= outcome.chapter.blocks && outcome.told.languages.starts_with(first.told.languages) &&
+              outcome.told.blocks.starts_with(first.told.blocks) && outcome.told.ids.starts_with(first.told.ids),
+          "a chapter's start is not the first of the chapter");
+      BN_FUZZ_CHECK(first.chapter.characters >= from + start.characters, "a chapter's start ends too early");
+    } else {
+      BN_FUZZ_CHECK(first.chapter == outcome.chapter && first.told == outcome.told,
+                    "a chapter imported past where its start might end is another than the whole");
     }
   }
 

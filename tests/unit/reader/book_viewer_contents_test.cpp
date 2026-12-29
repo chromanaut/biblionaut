@@ -383,6 +383,34 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
   }
 }
 
+TEST(BookViewer, ShowsTheEntryChosenInALongChapterBeforeItHasImportedAllOfIt) {
+  // The id is near the chapter's beginning, or past its middle, where the
+  // viewer imports the whole chapter at once.
+  for (const int before : {30, 2500}) {
+    std::vector<BookFile> files = bn::test::BookOfChapters(2, 4000, "xx xx xx xx");
+    bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"},
+                                  {.label = "a later part", .target = "text/c1.xhtml#later"}});
+    const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
+    ASSERT_NE(chapter, files.end());
+    // The later id first: AddId() counts the paragraphs that have none.
+    AddId(*chapter, 3800, "later");
+    AddId(*chapter, before, "part");
+    Fixture fixture;
+    fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+    fixture.EpubBook("book", "/books/book.epub", 2, 4000, {0});
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.Choose({"Contents", "a part"})) << fixture.AllLines();
+    EXPECT_EQ(fixture.Where(), "chapter 2 at " + std::to_string(before) + "+0") << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), before == 30 ? ChapterState::kStarted : ChapterState::kWhole);
+    // An entry further on needs all of the chapter.
+    ASSERT_TRUE(fixture.Choose({"Contents", "a later part"})) << fixture.AllLines();
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 3800+0") << fixture.AllLines();
+    EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+    EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, GoesToThePlaceSavedForTheEntryChosenAndNotForTheOneBesideIt) {
   // Two entries point to ids in the second chapter. The import of the chapter
   // saves where both begin, in the same sector.

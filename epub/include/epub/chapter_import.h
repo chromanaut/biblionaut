@@ -286,10 +286,23 @@ inline constexpr std::uint16_t kImportVersion = 16;
 // import.
 [[nodiscard]] bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noexcept;
 
+// How much of a chapter to import where the reader waits for a page of it, and
+// not for all of it (ChapterImporter::StopAfter()).
+struct ChapterStart {
+  // How many characters to import from the place that the reader goes to: enough
+  // for the page there. 0 asks for the whole chapter.
+  std::uint32_t characters = 0;
+  // The document's length, as its entry in the bundle's table records it.
+  std::uint32_t documentBytes = 0;
+  // The id that marks the place, or nothing for the chapter's beginning.
+  std::string_view id;
+};
+
 // Imports one chapter.
 //
 //   Begin(document, sheets, parser, file, bundle.DataEnd(), language,
 //         pictures, sizer, chapters)
+//   StopAfter(start), where the start of the chapter is enough
 //   Step() until it returns false
 //   bundle.Commit(chapter, importer.Chapter())
 //
@@ -403,6 +416,12 @@ class ChapterImporter final : private XmlHandler {
   // at any space from this many short.
   static constexpr std::uint32_t kCarryNear = 512;
   static constexpr std::uint32_t kCarrySoon = 256;
+  // The importer stops at a chapter's start (StopAfter()) only where it leaves
+  // at least this much of the document, which an X4 takes about a quarter of a
+  // second to import (calculated: 14 ms for each KB of a typical document).
+  // Where less is left, it is not worth importing the start a second time with
+  // the whole chapter.
+  static constexpr std::uint32_t kStartLeavesBytes = 16384;
 
   // `rules` is the table that the book's sheets are read into. `work` is
   // kWorkBytes of memory that begin at a multiple of four. `characters` is
@@ -431,6 +450,28 @@ class ChapterImporter final : private XmlHandler {
                                    BookPictures* pictures, core::PictureSizer* sizer,
                                    const BookChapters* chapters) noexcept;
 
+  // Asks for the start of the chapter only. The importer then stops at the end
+  // of the first block by which it has imported `start.characters` characters
+  // from the place that `start` names, and the chapter's record is kStarted.
+  // The segment's blocks are the first blocks of the whole chapter, with the
+  // same places. The importer goes on to the chapter's end instead where the
+  // start would not serve the reader:
+  //
+  //   - The document does not have the id, or has too little text after the
+  //     place.
+  //   - The document has less than kStartLeavesBytes left, or less than the
+  //     importer has read of it, which it would have to read again.
+  //   - The block is in a table's cell, because the pager needs the whole
+  //     table. The importer stops after the table.
+  //   - The document has a reversed list with no `start` before that block, or
+  //     a list of its names that the card or the ZIP file cut short: the start
+  //     could differ from the whole chapter.
+  //
+  // Call it after Begin(), or between two steps of an import that was to be of
+  // the whole chapter. The importer looks for the id from there on. It keeps
+  // the id as a view, which must stay valid until the import is over.
+  void StopAfter(const ChapterStart& start) noexcept;
+
   // Does the next piece of work. Returns true if there is more to do, and false
   // once the import is over: Status() then reports how it ended, and if that is
   // kOk, Chapter() is the chapter's record.
@@ -450,7 +491,7 @@ class ChapterImporter final : private XmlHandler {
   }
 
   // The chapter's record, for the caller to commit: whole, cut short or
-  // refused, with the reason.
+  // refused, with the reason, or started (StopAfter()).
   const BundleChapter& Chapter() const noexcept { return chapter_; }
   ImportReason Reason() const noexcept { return reason_; }
 
@@ -668,6 +709,9 @@ class ChapterImporter final : private XmlHandler {
   void OnText(std::string_view text) noexcept override;
   void OnEntity(std::string_view name) noexcept override;
 
+  // Whether the chapter's start, which StopAfter() asked for, ends with the
+  // block that has just ended. If so, stops the parser.
+  bool StopsHere() noexcept;
   // Applies to the segment what DocumentBlocks reported for a call: a block
   // ended, or a block began. `text` is true where text begins the block.
   void Ended() noexcept;
@@ -791,6 +835,8 @@ class ChapterImporter final : private XmlHandler {
   bool StepNames() noexcept;
   bool StepOpen() noexcept;
   bool StepDocument() noexcept;
+  // Ends the chapter's text, in the state that state_ gives.
+  bool EndText() noexcept;
   bool StepEndBlocks() noexcept;
   bool StepSizes() noexcept;
   bool StepFinish() noexcept;
@@ -830,6 +876,13 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t rulesLeftOut_ = 0;
   std::uint64_t stepWork_ = 0;  // The cascade's work since the current step began.
   bool readAgain_ = false;      // The importer reads the document a second time (DocumentBlocks::NeedsAgain()).
+  // How much of the chapter to import; whether the importer has come to the
+  // place, and how many characters it had written then; and whether it has
+  // stopped after the start.
+  ChapterStart start_;
+  bool placeMet_ = false;
+  bool stopped_ = false;
+  std::uint32_t placeAt_ = 0;
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;
   ChapterState state_ = ChapterState::kWhole;

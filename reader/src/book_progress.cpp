@@ -93,10 +93,16 @@ bool BookProgress::Step() noexcept {
 
 void BookProgress::Imported(const epub::Bundle& bundle, std::size_t chapter, const epub::BundleChapter& record,
                             std::uint32_t bytes) noexcept {
+  if (state_ == State::kDone && bundle_ == &bundle && bundle.Sequence() == sequence_ + 1U &&
+      !epub::IsImported(record.state)) {
+    // Only the start of the chapter: it still counts by its document's bytes.
+    sequence_ = bundle.Sequence();
+    return;
+  }
   if (state_ != State::kDone || exact_ || bundle_ != &bundle || package_ != bundle.Book().packageChecksum ||
-      bundle.Sequence() != sequence_ + 1U || chapter >= bundle.Book().documents ||
-      record.state == epub::ChapterState::kNotImported || bytes > restBytes_ ||
-      (chapter < chapter_ && bytes > beforeBytes_) || characters_ + record.characters != bundle.Totals().characters) {
+      bundle.Sequence() != sequence_ + 1U || chapter >= bundle.Book().documents || !epub::IsImported(record.state) ||
+      bytes > restBytes_ || (chapter < chapter_ && bytes > beforeBytes_) ||
+      characters_ + record.characters != bundle.Totals().characters) {
     Forget();
     return;
   }
@@ -197,8 +203,8 @@ void BookProgress::ChaptersStep() noexcept {
     ++recordsRead_;
     states_[i] = record.state;
     // Moving from one chapter to another, every chapter read is before the
-    // later of the two.
-    if (!wholeBook_ || index < chapter_) {
+    // later of the two. A chapter that is only started counts by its bytes.
+    if ((!wholeBook_ || index < chapter_) && epub::IsImported(record.state)) {
       Count(beforeCharacters_, record.characters);
     }
     if (wholeBook_ && HasText(record.state)) {
@@ -234,7 +240,7 @@ void BookProgress::SpineStep() noexcept {
     }
     ++recordsRead_;
     const std::uint64_t bytes = file.entry.size;
-    if (states_[i] != epub::ChapterState::kNotImported) {
+    if (epub::IsImported(states_[i])) {
       textBytes_ += bytes;
       continue;
     }
@@ -255,7 +261,7 @@ bool BookProgress::NeedsBytes(std::size_t index) const noexcept {
     return false;
   }
   const epub::ChapterState state = states_[index];
-  return state == epub::ChapterState::kNotImported || (wholeBook_ && HasText(state));
+  return !epub::IsImported(state) || (wholeBook_ && HasText(state));
 }
 
 void BookProgress::Count(std::uint64_t& sum, std::uint64_t amount) const noexcept {

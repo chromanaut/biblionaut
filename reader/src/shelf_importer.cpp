@@ -3,11 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "reader/book_progress.h"
+#include "reader/wanted_start.h"
 
 namespace bn::reader {
 
@@ -45,13 +47,26 @@ const char* ShelfImporter::NotImportedName(NotImported why) noexcept {
   return "the import failed";
 }
 
-void ShelfImporter::BeginChapter(std::size_t chapter, std::uint64_t nowUs) noexcept {
+void ShelfImporter::BeginChapter(std::size_t chapter, std::uint64_t nowUs, WantedStart start) noexcept {
   making_ = false;
   chapter_ = chapter;
+  start_ = std::move(start);
   book_ = shelf_.Bundle().Book();
   epubPath_.clear();
   beganUs_ = nowUs;
   state_ = State::kLooking;
+}
+
+void ShelfImporter::StopAfter(const WantedStart& start) noexcept {
+  if (making_ || !start.id.empty()) {
+    return;
+  }
+  // An import that has not come to the chapter's document yet begins it with
+  // this.
+  start_ = start;
+  if (state_ == State::kChapter) {
+    importer_->StopAfter({.characters = start_.characters, .documentBytes = 0, .id = {}});
+  }
 }
 
 void ShelfImporter::BeginBundle(std::string_view madeBy, std::uint64_t nowUs) noexcept {
@@ -194,7 +209,8 @@ ShelfImporter::Result ShelfImporter::PathsStep() noexcept {
   if (importer_->Step()) {
     return Result::kWorking;
   }
-  if (importer_->CurrentState() != BookImporter::State::kAdding || !importer_->BeginChapter(chapter_)) {
+  if (importer_->CurrentState() != BookImporter::State::kAdding ||
+      !importer_->BeginChapter(chapter_, {.characters = start_.characters, .documentBytes = 0, .id = start_.id})) {
     return Failed(WhyNotRead());
   }
   state_ = State::kChapter;
@@ -210,8 +226,9 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
     // chapter, and the viewer imports it when it next reaches the chapter.
     return Failed(WhyNotRead());
   }
-  ++imported_;
   const epub::BundleChapter& record = importer_->Record();
+  const bool whole = epub::IsImported(record.state);
+  ++(whole ? imported_ : started_);
   if (progress_ != nullptr) {
     progress_->Imported(shelf_.Bundle(), chapter_, record, importer_->DocumentBytes());
   }
@@ -225,14 +242,14 @@ ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
   core::LogLine line;
   line.Text("book: chapter ")
       .Number(chapter_ + 1)
-      .Text(" imported in ")
+      .Text(whole ? " imported in " : ": its start imported in ")
       .Number((clock_.NowUs() - beganUs_) / 1000)
       .Text(" ms: ")
       .Text(epub::ChapterStateName(record.state))
       .Text(", ")
       .Count(record.blocks, " block", " blocks");
   stream_.SendText(line.View());
-  if (book_.contents != 0 && record.blocks != 0 && importer_->Importer().Writer().HasAnchors()) {
+  if (whole && book_.contents != 0 && record.blocks != 0 && importer_->Importer().Writer().HasAnchors()) {
     auto& scratch = window_.emplace(importer_->AfterCommit());
     titles_ = MakeIn<ChapterTitles>(&scratch, &scratch);
     if (titles_) {
@@ -252,6 +269,7 @@ bool ShelfImporter::ImportNext(std::size_t chapter, std::uint64_t nowUs) noexcep
     return false;
   }
   chapter_ = chapter;
+  start_ = {};
   beganUs_ = nowUs;
   if (!importer_->BeginChapter(chapter)) {
     Fail(WhyNotRead());

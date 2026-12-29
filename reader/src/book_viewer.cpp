@@ -1508,7 +1508,7 @@ void BookViewer::BeginImport() noexcept {
   // Where the shelf was to open the bundle again, the import below does so
   // once it is over (ForegroundImport::End()).
   background_.HandOver();
-  foreground_.BeginChapter(chapter, clock_.NowUs());
+  foreground_.BeginChapter(chapter, clock_.NowUs(), finder_.StartWanted());
   importNoteOn_ = false;
   phase_ = Phase::kImporting;
   core::LogLine line;
@@ -1800,7 +1800,10 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
       (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) || !background_.MayRun(chapter_)) {
     return false;
   }
-  return now >= restSinceUs_ + (tour_.Running() ? 0 : kImportAheadAfterUs);
+  // The rest of the chapter shown does not wait: the reader needs it a page or
+  // two from here.
+  const bool atOnce = tour_.Running() || finder_.HasStart(chapter_) || background_.ForRestOf(chapter_);
+  return now >= restSinceUs_ + (atOnce ? 0 : kImportAheadAfterUs);
 }
 
 void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
@@ -1881,6 +1884,8 @@ bool BookViewer::TakeAskedAhead() noexcept {
   } else if (asked_ == Asked::kNextChapter ||
              (asked_ == Asked::kNextPage && (note_ != Note::kNone || page_.next == aheadEnd_))) {
     destination = Destination::kNextChapter;
+  } else if (asked_ == Asked::kNextPage) {
+    destination = Destination::kNextPage;
   }
   switch (background_.Press(chapter_, destination, memory_.Out())) {
     case Response::kPass:
@@ -1927,9 +1932,12 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   press_ = pressAsked_;
   pressAsked_ = {};
   // The page the press requests: the first page of the chapter being
-  // imported, which the finder, stopped now, looks for once the import is over
+  // imported, or the page after the one shown where that chapter is the chapter
+  // shown. The finder, stopped now, looks for it once the import is over
   // (AfterImport()).
-  const Goal goal{.chapter = importer_.Chapter(), .entry = Entry::kStart, .place = {}, .direction = 1};
+  const Goal goal = importer_.Chapter() == chapter_
+                        ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1}
+                        : Goal{.chapter = importer_.Chapter(), .entry = Entry::kStart, .place = {}, .direction = 1};
   route_.Start({.goal = goal, .asked = asked});
   asShown_ = false;
   BeginTimes();
@@ -1948,7 +1956,7 @@ void BookViewer::GoOnAtPress() noexcept {
   keptAhead_ = KeptPage::kNone;
   // The reader waits for the rest of the import, and sees the note once the
   // wait has lasted kImportNoteAfterUs.
-  foreground_.TakeOver(clock_.NowUs());
+  foreground_.TakeOver(clock_.NowUs(), finder_.StartWanted());
   importNoteOn_ = false;
   phase_ = Phase::kImporting;
 }
@@ -1983,6 +1991,9 @@ void BookViewer::EndImportAhead(bool abandon) noexcept {
 
 void BookViewer::AfterImportAhead() noexcept {
   preparation_.Imported();
+  if (chrome_.Titles().OfStart()) {
+    chrome_.ForgetTitles();
+  }
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // Without PSRAM, the finder closed the chapter shown to free its memory. It
   // opens the chapter again, so that it can lay out the pages around the page
@@ -2081,7 +2092,9 @@ void BookViewer::PlaceChrome(std::size_t chapter, const layout::ChapterPage& pag
     const auto characters = finder_.OpenRecord().characters;
     const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
     about.through = through;
-    about.left = characters - through;
+    if (!finder_.HasStart(chapter)) {
+      about.left = characters - through;
+    }
   }
   if (chrome_.Room() != 0) {
     about.number = preparation_.SectionNumber(shelf_, chapter, chrome_.Titles(), page);

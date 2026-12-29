@@ -50,6 +50,7 @@ using bn::epub::BundleMaker;
 using bn::epub::BundleStatus;
 using bn::epub::BundleTable;
 using bn::epub::ChapterImporter;
+using bn::epub::ChapterStart;
 using bn::epub::ChapterState;
 using bn::epub::HtmlEntity;
 using bn::epub::ImportLeftOut;
@@ -298,7 +299,13 @@ struct ImportFixture {
     const std::size_t writesBefore = storage.written.size();
     ImportStatus status =
         importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures, sizer, chapters);
+    if (start && startAtStep == 0) {
+      importer.StopAfter(*start);
+    }
     for (bool more = status == ImportStatus::kOk; more;) {
+      if (start && startAtStep != 0 && steps == startAtStep) {
+        importer.StopAfter(*start);
+      }
       const std::size_t written = storage.written.size();
       const std::uint64_t read = book.bytesRead;
       const std::size_t opens = book.opens;
@@ -321,7 +328,7 @@ struct ImportFixture {
     importWrites = storage.written.size() - writesBefore;
     if (status == ImportStatus::kOk) {
       EXPECT_EQ(bundle.Commit(number, chapter), BundleStatus::kOk);
-      if (chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort) {
+      if (bn::epub::HoldsText(chapter.state)) {
         ReadBack();
       }
     }
@@ -469,6 +476,8 @@ struct ImportFixture {
   bn::core::PictureSizer* sizer = nullptr;           // and what reads their sizes.
   const bn::epub::BookChapters* chapters = nullptr;  // Which chapter a link leads to, if the test sets it.
   bool newBook = true;                               // Each document belongs to a new book: its sheet is read afresh.
+  std::optional<ChapterStart> start;                 // How much of the chapter to import, if not all of it,
+  std::size_t startAtStep = 0;                       // and after how many steps the test asks for that.
   BundleChapter chapter;
   std::vector<GotBlock> blocks;
   std::vector<std::string> anchors;  // "name block characters-into-it"
@@ -505,6 +514,176 @@ std::string SheetOfManyRules(int count) {
          "p { text-indent: 2em } .bold { font-weight: bold } .gone { display: none } h2 + p { text-indent: 0 }\n"
          ".first::first-letter { float: left; font-size: 3em } #only { text-align: center }\n"
          "q { quotes: none } .upper { text-transform: uppercase }\n";
+}
+
+// ---- The start of a chapter.
+
+// A document so long that the importer may stop anywhere in the test's own,
+// which is far shorter.
+constexpr std::uint32_t kLongDocument = 1U << 30U;
+
+// `count` paragraphs of ten characters each.
+std::string TenLetters(std::size_t count) {
+  std::string body;
+  for (std::size_t i = 0; i < count; ++i) {
+    body += "<p>ten letter</p>";
+  }
+  return body;
+}
+
+// Checks that the blocks and ids imported last are the first of `whole`.
+void ExpectStartOf(const ImportFixture& whole, const ImportFixture& start) {
+  ASSERT_EQ(start.chapter.state, ChapterState::kStarted);
+  EXPECT_EQ(start.chapter.reason, 0);
+  ASSERT_FALSE(start.blocks.empty());
+  ASSERT_LE(start.blocks.size(), whole.blocks.size());
+  for (std::size_t i = 0; i < start.blocks.size(); ++i) {
+    const GotBlock& got = start.blocks[i];
+    const GotBlock& want = whole.blocks[i];
+    EXPECT_EQ(got.items, want.items) << "block " << i;
+    EXPECT_EQ(got.kind, want.kind) << "block " << i;
+    EXPECT_TRUE(got.style == want.style) << "block " << i;
+    EXPECT_EQ(got.source, want.source) << "block " << i;
+    EXPECT_EQ(got.characters, want.characters) << "block " << i;
+    EXPECT_EQ(got.carriedOn, want.carriedOn) << "block " << i;
+  }
+  ASSERT_LE(start.anchors.size(), whole.anchors.size());
+  EXPECT_TRUE(std::ranges::equal(start.anchors, std::span(whole.anchors).first(start.anchors.size())));
+}
+
+TEST(ChapterImport, StopsAtTheFirstBlockEndByWhichItHasTheCharactersAskedFor) {
+  ImportFixture f;
+  f.start = {.characters = 95, .documentBytes = kLongDocument, .id = {}};
+  ASSERT_EQ(f.Import(Page(TenLetters(300))), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
+  EXPECT_EQ(f.chapter.reason, 0);
+  EXPECT_EQ(f.blocks.size(), 10U);
+  EXPECT_EQ(f.chapter.characters, 100U);
+  // The importer imports all of the next chapter, unless it is asked again.
+  f.start.reset();
+  ASSERT_EQ(f.Import(Page(TenLetters(300))), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  EXPECT_EQ(f.blocks.size(), 300U);
+}
+
+TEST(ChapterImport, ImportsAStartAsTheFirstBlocksOfTheWholeChapterWhereverItStops) {
+  // What the importer holds back from one element to the next: pictures, a drop
+  // cap, white space, links, ids, list markers, and paragraphs long enough that
+  // several blocks hold each.
+  std::string body = "<h1 id='top'>One</h1><p class='first'><span class='cap'>A</span> paragraph.</p>";
+  for (int i = 0; i < 12; ++i) {
+    const std::string n = std::to_string(i);
+    body += "<p id='p" + n + "'>Text <i>of a <a href='#top'>link " + n + "</a></i>, <b>bold</b>.</p>";
+    body += "<p><img src='p" + n + ".png' alt='a'/></p><p>Two<br/><img src='q.png' alt='b'/><br/>lines.</p>";
+    body += "<ol start='3'><li>one<ul><li>inner</li></ul></li><li id='l" + n + "'></li><li>three</li></ol>";
+    body += "<div style='float:left'><img src='c.png' alt='T'/></div><p>he rest of it.</p>";
+    body += "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d<p>e</p></td></tr></table>";
+    body += "<blockquote><p>He said <q>yes</q></p>loose text</blockquote><pre> as\n  written</pre><hr/>";
+  }
+  std::string words = "<p>";
+  for (int i = 0; i < 9000; ++i) {
+    words += "word ";
+  }
+  body += words + "</p>" + TenLetters(20);
+  constexpr std::string_view kSheet =
+      "h1 { page-break-before: always } .cap { float: left; font-size: 3em } p { text-indent: 1em }";
+
+  FakePictures pictures;
+  pictures.numbers = {{"text/p3.png", 3}, {"text/q.png", 7}, {"text/c.png", 9}};
+  ImportFixture whole;
+  whole.pictures = &pictures;
+  ASSERT_EQ(whole.Import(Page(body), kSheet), ImportStatus::kOk);
+  ASSERT_EQ(whole.chapter.state, ChapterState::kWhole);
+
+  ImportFixture f;
+  f.pictures = &pictures;
+  std::set<std::size_t> lengths;
+  std::uint32_t characters = 1;
+  for (; characters < whole.chapter.characters; characters += characters < 1500 ? 7 : 4001) {
+    SCOPED_TRACE(characters);
+    f.start = {.characters = characters, .documentBytes = kLongDocument, .id = {}};
+    ASSERT_EQ(f.Import(Page(body), kSheet), ImportStatus::kOk);
+    ASSERT_NO_FATAL_FAILURE(ExpectStartOf(whole, f));
+    EXPECT_GE(f.chapter.characters, characters);
+    // Never among the cells of a table, which the pager needs whole.
+    const std::size_t blocks = f.blocks.size();
+    EXPECT_FALSE(blocks < whole.blocks.size() && f.blocks.back().kind == SegmentBlockKind::kTableCell &&
+                 whole.blocks[blocks].kind == SegmentBlockKind::kTableCell);
+    lengths.insert(blocks);
+  }
+  EXPECT_GT(lengths.size(), 80U) << "the starts end at many different blocks";
+}
+
+TEST(ChapterImport, StopsOnlyWhereItLeavesEnoughOfTheDocumentUnread) {
+  // Where the importer would stop: after ten paragraphs of 17 bytes each. It
+  // sees that a paragraph has ended at its end tag.
+  const std::string document = Page(TenLetters(300));
+  const auto read = static_cast<std::uint32_t>(document.find("<p>") + (std::size_t{17} * 10) - 4);
+  ImportFixture f;
+  for (const auto& [left, state] : {std::pair{ChapterImporter::kStartLeavesBytes, ChapterState::kStarted},
+                                    std::pair{ChapterImporter::kStartLeavesBytes - 1, ChapterState::kWhole}}) {
+    f.start = {.characters = 100, .documentBytes = read + left, .id = {}};
+    ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+    EXPECT_EQ(f.chapter.state, state) << left;
+  }
+  // A document that the caller says is shorter than what was read.
+  f.start = {.characters = 100, .documentBytes = 10, .id = {}};
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  // Where the importer has read more than half of a long document, it goes on.
+  const std::string longer = Page(TenLetters(6000));
+  const auto bytes = static_cast<std::uint32_t>(longer.size());
+  f.start = {.characters = 20000, .documentBytes = bytes, .id = {}};
+  ASSERT_EQ(f.Import(longer), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
+  f.start = {.characters = 31000, .documentBytes = bytes, .id = {}};
+  ASSERT_EQ(f.Import(longer), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+}
+
+TEST(ChapterImport, StopsAfterTheTextThatFollowsTheIdAskedFor) {
+  const std::string document =
+      Page(TenLetters(50) + "<p>before <a id='here'></a>after it</p>" + TenLetters(100), " id='page'");
+  ImportFixture f;
+  f.start = {.characters = 40, .documentBytes = kLongDocument, .id = "here"};
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
+  // The id is 6 characters into block 50, and the 9 after it count.
+  EXPECT_EQ(f.blocks.size(), 55U);
+  EXPECT_EQ(f.anchors, (Strings{"page 0 0", "here 50 6"}));
+  // The document does not have the id.
+  f.start = {.characters = 40, .documentBytes = kLongDocument, .id = "elsewhere"};
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+}
+
+TEST(ChapterImport, ImportsAllOfAChapterThatHasAReversedListBeforeThePlaceToStop) {
+  const std::string list = "<ol reversed='reversed'><li>last</li><li>first</li></ol>";
+  ImportFixture f;
+  f.start = {.characters = 100, .documentBytes = kLongDocument, .id = {}};
+  ASSERT_EQ(f.Import(Page(list + TenLetters(100))), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
+  // One that comes later has no effect on the start.
+  ASSERT_EQ(f.Import(Page(TenLetters(100) + list)), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
+  EXPECT_EQ(f.blocks.size(), 10U);
+}
+
+TEST(ChapterImport, StopsAnImportOfTheWholeChapterOnceTheReaderNeedsOnlyItsStart) {
+  const std::string document = Page(TenLetters(3000));
+  ImportFixture whole;
+  ASSERT_EQ(whole.Import(document), ImportStatus::kOk);
+  std::size_t steps = 0;
+  for (const std::size_t after : {std::size_t{1}, std::size_t{20}}) {
+    ImportFixture f;
+    f.start = {.characters = 100, .documentBytes = kLongDocument, .id = {}};
+    f.startAtStep = after;
+    ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+    ASSERT_NO_FATAL_FAILURE(ExpectStartOf(whole, f));
+    EXPECT_GT(f.blocks.size(), steps);  // It stops at once where it has passed the place.
+    steps = f.blocks.size();
+  }
+  EXPECT_LT(steps, 3000U);
 }
 
 const std::string kManyRulesDocument = Page(

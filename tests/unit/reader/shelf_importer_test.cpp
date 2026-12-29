@@ -21,6 +21,7 @@
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/pagination_key.h"
+#include "reader/wanted_start.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"
@@ -46,6 +47,10 @@ constexpr std::string_view kEpub = "/books/book.epub";
 std::string BundleOf(std::string_view epub) {
   return std::string(bn::reader::kBundleFolder) + "/" + bn::reader::BundleName(epub);
 }
+
+// How many lines of ten bytes a chapter needs so that its first page is
+// imported by itself.
+constexpr std::size_t kLongChapter = 5000;
 
 // A card with a book of `chapters` chapters of `lines` lines each in /books, a
 // shelf over it, and the shelf importer.
@@ -99,6 +104,20 @@ struct Fixture {
       }
     }
     return Result::kWorking;
+  }
+
+  // Imports `start` of a chapter, or all of it, and ends the import. Returns
+  // whether it was imported.
+  bool Import(std::size_t chapter, const bn::reader::WantedStart& start = {}) {
+    importer.BeginChapter(chapter, clock.NowUs(), start);
+    if (!importer.Allocate()) {
+      return false;
+    }
+    Result result = Run();
+    if (result == Result::kLending) {
+      result = Run();
+    }
+    return !importer.End() && result == Result::kDone;
   }
 
   // What the shelf's bundle records of chapter `chapter`, as the shelf reads
@@ -236,8 +255,9 @@ TEST(ImportAhead, PausesThenHandsTheSameChapterToTheForeground) {
   Fixture fixture;
   fixture.MakeBundle();
   ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0));
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, 0), Work::kAllocate);
+  ASSERT_EQ(run.Step(0, false, fixture.clock.NowUs() + 10000), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
   ASSERT_EQ(fixture.importer.Chapter(), 1U);
   EXPECT_EQ(run.Press(0, Destination::kOther, false), Response::kPass);
@@ -252,6 +272,43 @@ TEST(ImportAhead, PausesThenHandsTheSameChapterToTheForeground) {
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
   EXPECT_EQ(run.Imported(), 0U);
   EXPECT_EQ(run.Abandoned(), 0U);
+}
+
+TEST(ImportAhead, ImportsTheRestOfTheChapterShownFirstAndEndsTheRunAfterIt) {
+  Fixture fixture(3, kLongChapter);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(1, {.characters = 100, .id = {}}));
+  ASSERT_EQ(fixture.StateOf(1), ChapterState::kStarted);
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(1, false, 0), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  EXPECT_TRUE(run.ForRestOf(1));
+  EXPECT_FALSE(run.ForRestOf(2));
+  // With the page memory on loan, Down past the pages that the viewer kept
+  // waits for the chapter. No other press does.
+  EXPECT_EQ(run.Press(1, Destination::kNextPage, true), Response::kContinue);
+  EXPECT_EQ(run.Press(1, Destination::kOther, true), Response::kRelease);
+  EXPECT_EQ(run.Press(1, Destination::kNextPage, false), Response::kPass);
+  // The viewer has its memory back for the pages of the chapter before the run
+  // goes on with the next.
+  auto work = Work::kMore;
+  for (int turn = 0; turn < 100000 && work == Work::kMore; ++turn) {
+    work = run.Step(1, false, fixture.clock.NowUs() + 1000);
+  }
+  ASSERT_EQ(work, Work::kEnd);
+  EXPECT_TRUE(run.ForRestOf(1));
+  EXPECT_EQ(run.End(false, [] { return true; }), Finish::kReady);
+  EXPECT_FALSE(run.ForRestOf(1));
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
+  EXPECT_EQ(fixture.StateOf(2), ChapterState::kNotImported);
+  EXPECT_EQ(run.Imported(), 1U);
+  ASSERT_EQ(run.Step(1, false, fixture.clock.NowUs() + 1000), Work::kAllocate);
+  EXPECT_EQ(fixture.importer.Chapter(), 2U);
+  EXPECT_FALSE(run.ForRestOf(2));
+  // The page after this one, in the chapter shown, needs nothing of chapter 3.
+  ASSERT_TRUE(fixture.importer.Allocate());
+  EXPECT_EQ(run.Press(1, Destination::kNextPage, true), Response::kRelease);
 }
 
 TEST(ImportAhead, ReleasesBetweenChaptersWithoutAbandoningOne) {
@@ -337,6 +394,73 @@ TEST(ShelfImporter, ImportsAChapterIntoTheShelfsBundleAndGivesTheShelfItsFileBac
   EXPECT_EQ(fixture.StateOf(0), ChapterState::kNotImported);
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
   EXPECT_EQ(fixture.Said("could not"), 0U);
+}
+
+TEST(ShelfImporter, ImportsTheStartOfALongChapterAndThenAllOfIt) {
+  Fixture fixture(2, kLongChapter);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0, {.characters = 100, .id = {}}));
+  EXPECT_EQ(fixture.StateOf(0), ChapterState::kStarted);
+  EXPECT_EQ(fixture.Said("book: chapter 1: its start imported in "), 1U);
+  EXPECT_EQ(fixture.Said("book: chapter 1 imported in "), 0U);
+  EXPECT_EQ(fixture.importer.ChaptersStarted(), 1U);
+  EXPECT_EQ(fixture.importer.ChaptersImported(), 0U);
+  EXPECT_EQ(fixture.shelf.Bundle().Totals().notImported, 2U);
+  bn::epub::BundleChapter record;
+  ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+  EXPECT_EQ(record.blocks, 50U);
+
+  // The chapter has no id by that name, so the importer imports all of it, as
+  // where the caller asks for no start.
+  for (const bn::reader::WantedStart& start :
+       {bn::reader::WantedStart{.characters = 100, .id = "nowhere"}, bn::reader::WantedStart{}}) {
+    ASSERT_TRUE(fixture.Import(0, start));
+    ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+    EXPECT_EQ(record.state, ChapterState::kWhole);
+    EXPECT_EQ(record.blocks, kLongChapter);
+  }
+  EXPECT_EQ(fixture.importer.ChaptersImported(), 2U);
+}
+
+TEST(ShelfImporter, StopsAnImportOfAWholeChapterAfterItsStartWhereThatIsEnoughNow) {
+  Fixture fixture(2, kLongChapter);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  fixture.importer.BeginChapter(1, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(fixture.Run(), Result::kLending);
+  for (int step = 0; step < 20; ++step) {
+    ASSERT_EQ(fixture.importer.Step(), Result::kWorking);
+  }
+  // An id may be in what the importer has passed.
+  fixture.importer.StopAfter({.characters = 100, .id = "p"});
+  fixture.importer.StopAfter({.characters = 100, .id = {}});
+  ASSERT_EQ(fixture.Run(), Result::kDone);
+  EXPECT_FALSE(fixture.importer.End());
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kStarted);
+}
+
+TEST(ShelfImporter, ImportsTheStartAgainWhereTheCardFailsOneReadOfTheEpub) {
+  int again = 0;
+  for (int after = 0; after < 20; ++after) {
+    Fixture fixture(1, kLongChapter);
+    fixture.MakeBundle();
+    ASSERT_TRUE(fixture.Open());
+    fixture.importer.BeginChapter(0, fixture.clock.NowUs(), {.characters = 100, .id = {}});
+    ASSERT_TRUE(fixture.importer.Allocate());
+    ASSERT_EQ(fixture.Run(), Result::kLending);
+    fixture.storage.failReadAfter = after;
+    const Result result = fixture.Run();
+    if (fixture.Said("book: chapter 1: the card failed a read, and the importer began the chapter again") == 0) {
+      continue;  // Another read failed, or none.
+    }
+    ++again;
+    EXPECT_EQ(result, Result::kDone) << after;
+    EXPECT_FALSE(fixture.importer.End());
+    EXPECT_EQ(fixture.StateOf(0), ChapterState::kStarted) << after;
+  }
+  EXPECT_GE(again, 1);
 }
 
 TEST(ShelfImporter, ImportsARunOfChaptersWithTheEpubOpenedOnce) {

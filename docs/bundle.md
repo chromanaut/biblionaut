@@ -20,7 +20,7 @@ A + 2S     the chapters' segments         each begins on a multiple of 512
 Numbers are little-endian.
 A checksum is a CRC-32, the one a ZIP file uses.
 
-**The format's version** is `kBundleFormat`, 10, stored in the header page.
+**The format's version** is `kBundleFormat`, 11, stored in the header page.
 Any change to what a bundle or a segment holds, byte for byte, raises it.
 Opening a bundle of another version fails with `kOtherVersion`, and the bundle has to be rebuilt from its EPUB: no code reads an older version.
 
@@ -31,8 +31,13 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   The paths table holds 6 bytes for each document and each picture, and a bit for each document (`BundlePathsBytes()`), and a header that gives it any other size is damaged.
   The container treats that table's bytes, and the other two tables, as plain bytes.
 - **A slot** holds an 88-byte record for each document of the spine.
-  The record holds the chapter's state (not imported, imported whole, imported and cut short, not a document, refused because it could not be read at all), where its segment is, where the segment's directory is within the segment and the directory's checksum, how many blocks and characters the chapter has, its text counted by class of font family, and which rows of 256 characters it uses.
+  The record holds the chapter's state (not imported, imported whole, imported and cut short, not a document, refused because it could not be read at all, or started), where its segment is, where the segment's directory is within the segment and the directory's checksum, how many blocks and characters the chapter has, its text counted by class of font family, and which rows of 256 characters it uses.
   Besides the records, a slot holds a sequence number, the offset where the segments end, and a checksum of the slot.
+- **A started chapter** has only its first blocks in the bundle, because the importer stopped there for a reader who was waiting for the chapter's first page ([The start of a chapter](chapter-import.md#the-start-of-a-chapter)).
+  Its segment can be read as any other can.
+  The slot's totals (`Bundle::Totals()`) count the chapter among those that are not imported, and leave its characters out of the book's, but they count its text by class of font family.
+  When the importer later imports the whole chapter, it writes a new segment, and the commit replaces the record.
+  The segment of the start stays in the file, unused.
 - **Two slots, written in turn.**
   To add a chapter, the caller writes its segment where the segments end; the commit then pads the segment with zeros to the end of its last sector and syncs.
   It then writes the slot that is not the newer one, as a copy of the newer slot with that chapter's record changed and the next sequence number, and syncs again.
@@ -213,7 +218,7 @@ contents: 3
 1	0	part-2	A part of it
 0	1	-	Two
 slot: sequence 2, 4096 bytes, segments from 16384 to 16384
-chapters: 3 not imported, 0 whole, 0 cut short, 0 no document, 0 refused
+chapters: 3 not imported, 0 whole, 0 cut short, 0 no document, 0 refused, 0 started
 tables: ok ok ok ok ok
 ```
 

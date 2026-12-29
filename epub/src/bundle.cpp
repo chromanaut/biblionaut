@@ -188,6 +188,8 @@ const char* ChapterStateName(ChapterState state) noexcept {
       return "no document";
     case ChapterState::kRefused:
       return "refused";
+    case ChapterState::kStarted:
+      return "started";
   }
   return "?";
 }
@@ -240,7 +242,7 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
 
 bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in, BundleChapter& chapter) noexcept {
   const std::span<const std::uint8_t> bytes = in;
-  if (bytes[0] > std::to_underlying(ChapterState::kRefused)) {
+  if (bytes[0] > std::to_underlying(ChapterState::kStarted)) {
     return false;
   }
   chapter.state = static_cast<ChapterState>(bytes[0]);
@@ -580,10 +582,10 @@ bool Bundle::Step() noexcept {
       inForceChecksum_ = checksum_;
       otherIsBefore_ = true;
       lastChapter_ = chapter_;
-      totals_.notImported -= before_.state == ChapterState::kNotImported ? 1 : 0;
-      totals_.notImported += after_.state == ChapterState::kNotImported ? 1 : 0;
-      totals_.characters += after_.characters;
-      totals_.characters -= before_.characters;
+      totals_.notImported -= IsImported(before_.state) ? 0 : 1;
+      totals_.notImported += IsImported(after_.state) ? 0 : 1;
+      totals_.characters += IsImported(after_.state) ? after_.characters : 0;
+      totals_.characters -= IsImported(before_.state) ? before_.characters : 0;
       for (std::size_t i = 0; i < kBundleClasses; ++i) {
         totals_.classCharacters[i] += after_.classCharacters[i];
         totals_.classCharacters[i] -= before_.classCharacters[i];
@@ -715,8 +717,8 @@ bool Bundle::CountRecord() noexcept {
       return false;
     }
   }
-  counted_.notImported += chapter.state == ChapterState::kNotImported ? 1 : 0;
-  counted_.characters += chapter.characters;
+  counted_.notImported += IsImported(chapter.state) ? 0 : 1;
+  counted_.characters += IsImported(chapter.state) ? chapter.characters : 0;
   for (std::size_t i = 0; i < kBundleClasses; ++i) {
     counted_.classCharacters[i] += chapter.classCharacters[i];
   }
@@ -907,7 +909,7 @@ void Bundle::CheckSome() noexcept {
 }
 
 BundleStatus Bundle::BeginCommit(std::size_t chapter, const BundleChapter& record) noexcept {
-  if (!Idle() || chapter >= book_.documents || record.state > ChapterState::kRefused) {
+  if (!Idle() || chapter >= book_.documents || record.state > ChapterState::kStarted) {
     return BundleStatus::kMisused;
   }
   std::uint64_t end = dataEnd_;

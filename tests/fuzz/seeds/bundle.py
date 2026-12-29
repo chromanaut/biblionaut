@@ -169,6 +169,7 @@ def make() -> None:
     seed("slots-a-page-further-on", 0x0F, changed(small, 37, b"\x30"))
     record = newer + 20 + 2 * 88
     seed("a-chapter-in-a-state-there-is-none-of", 0x0F, changed(small, record, b"\x09"))
+    seed("a-chapter-of-which-only-the-start-is-imported", 0x0F, changed(small, record, b"\x05"))
     seed("a-segment-among-the-slots", 0x0F, changed(small, record + 4, struct.pack("<I", 8192)))
     seed("a-segment-that-runs-out-of-the-file", 0x0F, changed(small, record + 8, struct.pack("<I", 900000)))
     seed("a-directory-out-of-its-segment", 0x0F, changed(small, record + 16, struct.pack("<I", 4000)))

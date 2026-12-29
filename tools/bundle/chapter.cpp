@@ -77,7 +77,7 @@ class OpenBundle {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return false;
     }
-    if (record.state != ChapterState::kWhole && record.state != ChapterState::kCutShort) {
+    if (!epub::HoldsText(record.state)) {
       std::fprintf(stderr, "error: chapter %zu is not imported\n", number);
       return false;
     }
@@ -563,7 +563,10 @@ int PrintChapter(const std::string& path, std::size_t number) {
   if (const SegmentStatus status = reader.Open(opened.file, record); status != SegmentStatus::kOk) {
     return Failed("the chapter's directory", status);
   }
-  std::printf("chapter %s %u %u\n", record.state == ChapterState::kWhole ? "whole" : "cut-short",
+  std::printf("chapter %s %u %u\n",
+              record.state == ChapterState::kStarted ? "started"
+              : record.state == ChapterState::kWhole ? "whole"
+                                                     : "cut-short",
               static_cast<unsigned>(record.reason), static_cast<unsigned>(reader.SourceBytes()));
   for (std::size_t language = 1; language <= reader.Languages(); ++language) {
     std::printf("language %s\n", Printable(reader.Language(language)).c_str());

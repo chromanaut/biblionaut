@@ -294,8 +294,36 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   namesFailed_ = false;
   rulesLeftOut_ = 0;
   readAgain_ = false;
+  start_ = {};
+  placeMet_ = false;
+  stopped_ = false;
+  placeAt_ = 0;
   stage_ = Stage::kSheets;
   return status_;
+}
+
+void ChapterImporter::StopAfter(const ChapterStart& start) noexcept {
+  start_ = start;
+  placeMet_ = start.id.empty();
+  placeAt_ = 0;
+}
+
+bool ChapterImporter::StopsHere() noexcept {
+  // Where the importer holds a picture, that picture belongs to this block or to
+  // the next.
+  if (start_.characters == 0 || !placeMet_ || writer_.Characters() - placeAt_ < start_.characters ||
+      hand_.waiting != Waiting::kNothing || hand_.record.inCell || blocks_.NeedsAgain() || readAgain_ || namesFailed_ ||
+      status_ != ImportStatus::kOk) {
+    return false;
+  }
+  const std::uint32_t read = hand_.tag;
+  const std::uint32_t left = start_.documentBytes - std::min(start_.documentBytes, read);
+  if (left < kStartLeavesBytes || left < read) {
+    return false;
+  }
+  stopped_ = true;
+  parser_->Stop();
+  return true;
 }
 
 bool ChapterImporter::End(ImportStatus status) noexcept {
@@ -334,7 +362,10 @@ bool ChapterImporter::StepSizes() noexcept {
     ++sizing_;
     return true;
   }
-  if (!Wrote(writer_.BeginFinish(state_, std::to_underlying(reason_), parser_->ByteOffset()))) {
+  // The parser stops past the block that a start ends with, by as much as it had
+  // read ahead.
+  const std::uint32_t read = stopped_ ? hand_.tag : parser_->ByteOffset();
+  if (!Wrote(writer_.BeginFinish(state_, std::to_underlying(reason_), read))) {
     return End(status_);
   }
   stage_ = Stage::kFinish;
@@ -535,6 +566,10 @@ bool ChapterImporter::StepDocument() noexcept {
   if (more) {
     return true;
   }
+  if (stopped_) {
+    state_ = ChapterState::kStarted;
+    return EndText();
+  }
   if (namesFailed_ && (parser_->Status() != XmlStatus::kSourceFailed || parser_->ByteOffset() != namesEnd_)) {
     Refuse(ImportReason::kUnreadable);
     return false;
@@ -583,6 +618,10 @@ bool ChapterImporter::StepDocument() noexcept {
     return false;
   }
   state_ = reason_ == ImportReason::kNone ? ChapterState::kWhole : ChapterState::kCutShort;
+  return EndText();
+}
+
+bool ChapterImporter::EndText() noexcept {
   // Counts what limits other than the writer's left out, rules that the
   // document can use and that had no room among it, and the drawings
   // that nothing draws, whose text, line ends or rules were left out, or that
@@ -1293,6 +1332,9 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   const BlockChange change = blocks_.Open(name, attributes, style, firstLetter, said);
   if (change.ends) {
     Ended();
+    if (StopsHere()) {
+      return;
+    }
   }
   if (change.boundary || change.lineEnds) {
     caser_.Reset();  // A word ends with its block, and with its line.
@@ -1307,6 +1349,10 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   if (attributes.Find("id", id) || (SameButForCase(name, "a") && attributes.Find("name", id))) {
     static_cast<void>(Wrote(writer_.Anchor(id)));
     hand_.anchored = hand_.inBlock && !id.empty();
+    if (!placeMet_ && id == start_.id) {
+      placeMet_ = true;
+      placeAt_ = writer_.Characters() + writer_.BlockCharacters();
+    }
   }
   if (change.begins) {
     Began();
@@ -1371,6 +1417,9 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
   }
   if (change.ends) {
     Ended();
+    if (StopsHere()) {
+      return;
+    }
   }
   if (change.empty) {
     // An item with nothing in it: a block of one empty line, for its marker.

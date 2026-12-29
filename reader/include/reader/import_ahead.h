@@ -31,6 +31,12 @@ class ImportAhead final {
   bool MayRun(std::size_t chapter) const noexcept;
   bool From(std::size_t chapter) const noexcept { return chooser_.From() == chapter; }
   bool InChapter() const noexcept { return state_ == State::kImporting || state_ == State::kPaused; }
+  // Whether the run is for the rest of `chapter`, the chapter shown: it is
+  // importing all of that chapter, of which only the start was imported, or has
+  // just done so. Such a run ends after the chapter.
+  bool ForRestOf(std::size_t chapter) const noexcept {
+    return Active() && restOfShown_ && importer_.Chapter() == chapter;
+  }
   bool Active() const noexcept { return InChapter() || state_ == State::kBetweenChapters; }
   bool HoldsBundle() const noexcept;
   bool Reseating() const noexcept { return state_ == State::kReseating; }
@@ -45,7 +51,9 @@ class ImportAhead final {
 
   // The viewer translates the press into a destination. With the page
   // memory on loan it can still show a page from the panel's spare plane.
-  enum class Destination : std::uint8_t { kKeptPage, kNextChapter, kOther };
+  // kNextPage is the page after the one shown, in the same chapter: while the
+  // run imports the chapter shown, that page waits for the chapter.
+  enum class Destination : std::uint8_t { kKeptPage, kNextPage, kNextChapter, kOther };
   enum class Response : std::uint8_t { kPass, kWait, kShowKept, kContinue, kRelease };
   Response Press(std::size_t chapter, Destination destination, bool memoryOut) noexcept;
   void CancelSearch() noexcept;
@@ -78,6 +86,7 @@ class ImportAhead final {
   core::TraceStream& stream_;
   ImportAheadChooser chooser_;
   State state_ = State::kNone;
+  bool restOfShown_ = false;  // The chapter chosen last was the chapter shown (ForRestOf()).
   std::size_t imported_ = 0;
   std::size_t abandoned_ = 0;
 };

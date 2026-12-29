@@ -139,8 +139,7 @@ std::size_t SegmentReader::RecordsInPage(std::size_t number) const noexcept {
 
 SegmentStatus SegmentReader::BeginOpen(core::BlockFile& file, const BundleChapter& record) noexcept {
   Close();
-  if (page_.empty() || !file.IsOpen() ||
-      (record.state != ChapterState::kWhole && record.state != ChapterState::kCutShort)) {
+  if (page_.empty() || !file.IsOpen() || !HoldsText(record.state)) {
     return status_;
   }
   status_ = SegmentStatus::kDamaged;

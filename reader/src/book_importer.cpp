@@ -417,12 +417,13 @@ bool BookImporter::OpenBundle() noexcept {
 
 // ---- Importing a chapter, and committing it ----
 
-bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
+bool BookImporter::BeginChapter(std::size_t chapter, const epub::ChapterStart& start) noexcept {
   if (state_ != State::kAdding) {
     Fail(Failure::kOutOfTurn, "");
     return false;
   }
   chapter_ = chapter;
+  start_ = start;
   record_ = {};
   hadDocument_ = false;
   chapterSteps_ = 0;
@@ -439,6 +440,7 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
     return false;
   }
   documentBytes_ = spine.entry.size;
+  start_.documentBytes = documentBytes_;
   if (epub::ChapterWithoutDocument(spine, record_)) {
     return BeginCommit();
   }
@@ -458,8 +460,18 @@ bool BookImporter::BeginDocument() noexcept {
     Fail(Failure::kNotImported, epub::ImportStatusName(began));
     return false;
   }
+  importer_.StopAfter(start_);
   state_ = State::kImporting;
   return true;
+}
+
+void BookImporter::StopAfter(const epub::ChapterStart& start) noexcept {
+  if (state_ != State::kImporting) {
+    return;
+  }
+  start_ = start;
+  start_.documentBytes = documentBytes_;
+  importer_.StopAfter(start_);
 }
 
 std::uint32_t BookImporter::FailedReads() const noexcept {

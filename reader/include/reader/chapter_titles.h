@@ -42,7 +42,10 @@ class ContentsPlaces;
 // it placed there comes after every entry that it could not place, so it
 // titles the page; and among the entries that it could not place, the first
 // in the contents' order comes last, so that it titles the page where none
-// was placed there.
+// was placed there. Where only the chapter's start is imported
+// (epub::ChapterState::kStarted), an entry whose id the start does not have is
+// placed after the start, and titles no page of it. Once the whole chapter is
+// imported, the caller begins again.
 //
 // It looks for the ids of many entries at once. It gathers entries from the
 // contents, at most kMostGathered of them and at most kMostGatheredIdBytes of
@@ -112,6 +115,9 @@ class ChapterTitles {
   // Stops the work, frees the segment reader and forgets the titles.
   void Forget() noexcept;
 
+  // Whether the titles are those of a chapter of which only the start was
+  // imported.
+  bool OfStart() const noexcept { return ofStart_; }
   // Whether the titles found serve the page that begins at `place` in
   // `chapter`, or the titles being found are those around that page.
   bool Serves(std::size_t chapter, layout::ChapterPlace place) const noexcept;
@@ -248,6 +254,7 @@ class ChapterTitles {
   bool previousHasIds_ = false;
   bool previousHasSeveral_ = false;
   bool inherit_ = false;
+  bool ofStart_ = false;  // Only the start of the chapter is imported.
   bool readingPrevious_ = false;
   bool hasStart_ = false;
   bool complete_ = false;

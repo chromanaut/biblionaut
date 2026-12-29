@@ -15,6 +15,7 @@ While the viewer shows a page, the finder also lays out the page after it, in th
   Once the viewer has imported the document, the viewer repeats its request (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left and for the page at an id, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
   `PageFinder::HoldsOf()` states this rule for one chapter's record: something to show, not imported, or nothing to show.
+  A chapter of which only the start is imported counts as not imported, except for the pages that its start has ([below](#the-start-of-a-chapter)).
   `reader::ImportAheadChooser` applies the same rule to find the chapter that Down from the current chapter reaches, for the viewer's import ahead ([The chooser of chapters to import ahead](import-ahead-chooser.md#which-chapter)).
 - **The finder does not skip a chapter because the card failed to read it.**
   It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
@@ -57,6 +58,23 @@ While the viewer shows a page, the finder also lays out the page after it, in th
   If the goal's chapter has nothing in it, the finder moves on to the next one, and does not look for the id there.
 - **A page that cannot be laid out again** comes from a goal with no direction to move in: for example, the current page laid out again in another size, when its chapter now has nothing in it.
   The finder reports this case, and the viewer shows an empty page.
+
+## The start of a chapter
+
+The viewer needs only the beginning of a long chapter to show its first page, and importing the rest would keep the reader waiting.
+So the finder tells the viewer how much of a chapter to import for the page that it is looking for (`StartWanted()`), and the importer may stop there ([The start of a chapter](chapter-import.md#the-start-of-a-chapter)).
+
+- For the first page of a chapter and for a page at an id, the finder asks for 2,000 characters (`kStartCharacters`) after that place, which is more than a page of the smallest text holds.
+- Where the book's [body class](face-setting.md) is not settled yet, the finder asks for 5,000 characters more (`layout::kBodyClassCharacters`).
+  The chapter's own text then settles the class before the viewer lays out the page, as it does where the viewer imports the whole chapter.
+- For any other page, it asks for the whole chapter: a chapter's last page, a page up from a place, a page in the middle of a chapter, and the page where the book was left.
+
+The finder shows a page of a start only if the page ends before the start does.
+The pager reads no further than the first line that does not fit, so such a page has the same lines as in the whole chapter.
+Where the page reaches the end of the start, where the start does not have the id, or where the book was left after the start, the finder reports the chapter as not imported, and then asks for all of it.
+The finder lays out pages ahead under the same rule, and lays out nothing ahead past the start.
+It does not count the pages of a start, and gives it no [pagination key](pagination-key.md).
+After an import, `Book()` closes a start that is open, so that the next search opens the whole chapter.
 
 ## Laying out the next page ahead
 
@@ -137,7 +155,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
   `Stop()` also closes the open chapter and forgets what was laid out ahead, so the viewer keeps what it needs of the page after itself (`AheadPage()`), and of the chapter's end, before it stops the finder for an import ahead.
   `HasOpen()` tells the viewer whether the finder has a chapter open, which is never the case between `Stop()` and the next search.
-- **Flash**: about 8 KB, as compiled for the device.
+- **Flash**: about 12 KB, as compiled for the device.
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
   The finder logs and skips a chapter that it cannot open or lay out, unless the reason is that the card failed a read.
 
@@ -148,6 +166,9 @@ They check that:
 
 - it skips a chapter with nothing in it;
 - it reports a chapter that has not been imported, and finds its page once the chapter is imported, including the page where a book was left;
+- it shows a page of a chapter's start only where the start goes on past the page, and otherwise needs the whole chapter: at the chapter's end, at an id that the start does not have, and where the book was left after the start;
+- it asks for the start of a chapter for its first page and for an id, for a longer one where the body class is not settled, and for the whole chapter otherwise;
+- it lays out ahead only the pages that end before the start does;
 - it finds a refused chapter as its note from either side, and finds the note after a chapter that was cut short both down from the chapter's last line and at its end;
 - it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
 - a page laid out ahead, one turn at a time, is returned as the requested page, and is the same, line for line, as the page laid out on request;

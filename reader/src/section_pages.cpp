@@ -309,7 +309,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
       Fail();
       return;
     }
-    if (record.state == epub::ChapterState::kNotImported) {
+    if (!epub::IsImported(record.state)) {
       state_ = State::kWaiting;
       return;
     }

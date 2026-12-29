@@ -207,7 +207,15 @@ class BookImporter {
   // is open for adding chapters, and committing it. It commits a spine item
   // that is no document, or that has no file, as such, without importing
   // it. False if it failed at once.
-  [[nodiscard]] bool BeginChapter(std::size_t chapter) noexcept;
+  //
+  // With `start.characters`, it imports and commits only the start of the
+  // chapter, where the chapter importer finds that worthwhile
+  // (epub::ChapterImporter::StopAfter()): the record is then kStarted, and the
+  // caller has the whole chapter imported later. The importer fills in the
+  // document's length, and keeps `start.id` as a view until the chapter is
+  // committed. StopAfter() asks for the same of the chapter being imported.
+  [[nodiscard]] bool BeginChapter(std::size_t chapter, const epub::ChapterStart& start = {}) noexcept;
+  void StopAfter(const epub::ChapterStart& start) noexcept;
   // Begins opening the bundle at `path` for reading. Call it only while no
   // bundle is open. False if it failed at once.
   [[nodiscard]] bool BeginReading(std::string_view path) noexcept;
@@ -358,6 +366,7 @@ class BookImporter {
   bool outOfMemory_ = false;
 
   std::size_t chapter_ = 0;
+  epub::ChapterStart start_;  // How much of it to import.
   epub::BundleChapter record_;
   std::uint32_t documentBytes_ = 0;
   bool hadDocument_ = false;

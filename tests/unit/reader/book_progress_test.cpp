@@ -238,6 +238,33 @@ TEST(BookProgress, UpdatesBothSidesOfTheCurrentChapterWithoutRereadingTheSpine) 
   EXPECT_EQ(fixture.progress.ShareAt(20), (Share{.percent = 60, .exact = true}));
 }
 
+TEST(BookProgress, CountsAChapterOfWhichOnlyTheStartIsImportedByItsDocument) {
+  const Chapter started{.bytes = 1000, .state = ChapterState::kStarted, .characters = 40};
+  ProgressFixture fixture({started, Whole(1000, 500), started});
+  // As where nothing of it is imported: half a character a byte.
+  fixture.Run(1);
+  EXPECT_EQ(fixture.progress.ShareAt(250), (Share{.percent = 50, .exact = false}));
+  fixture.Run(0);
+  EXPECT_EQ(fixture.progress.ShareAt(250), (Share{.percent = 16, .exact = false}));
+  // From one chapter to the next, over the one that is started.
+  fixture.Run(1);
+  EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 33, .exact = false}));
+}
+
+TEST(BookProgress, KeepsItsEstimateWhereTheStartOfAChapterIsImportedAndThenAllOfIt) {
+  ProgressFixture fixture({NotImported(200), Whole(100, 50), NotImported(100)});
+  fixture.Run(1);
+  const Chapter started{.bytes = 200, .state = ChapterState::kStarted, .characters = 30};
+  fixture.Commit(0, started);
+  fixture.progress.Imported(fixture.bundle, 0, {.state = started.state, .characters = started.characters}, 200);
+  EXPECT_EQ(fixture.Run(1), 0U);
+  EXPECT_EQ(fixture.progress.ShareAt(20), (Share{.percent = 60, .exact = false}));
+  fixture.Commit(0, Whole(200, 250));
+  fixture.progress.Imported(fixture.bundle, 0, {.state = ChapterState::kWhole, .characters = 250}, 200);
+  EXPECT_EQ(fixture.Run(1), 0U);
+  EXPECT_EQ(fixture.progress.ShareAt(20), (Share{.percent = 67, .exact = false}));
+}
+
 TEST(BookProgress, BeginsAgainOnceTheImporterCommitsAChapter) {
   ProgressFixture fixture({Whole(1000, 500), NotImported(1000)});
   fixture.Run(0);

@@ -530,8 +530,9 @@ class SegmentWriter {
   std::uint16_t PictureNumber(std::size_t index) const noexcept;
   [[nodiscard]] SegmentStatus SetPictureSize(std::size_t index, std::uint16_t width, std::uint16_t height) noexcept;
   // Begins writing the directory and the rest of the last page. `state` is
-  // kWhole or kCutShort, `reason` is the reason that the chapter's record is
-  // to hold, and `sourceBytes` is the document's length. Then Step().
+  // kWhole, kCutShort or kStarted, `reason` is the reason that the chapter's
+  // record is to hold, and `sourceBytes` is the document's length, or how far
+  // the importer read it. Then Step().
   [[nodiscard]] SegmentStatus BeginFinish(ChapterState state, std::uint8_t reason, std::uint32_t sourceBytes) noexcept;
 
   // Does the next piece of the work that was begun. Returns true if there is

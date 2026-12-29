@@ -14,7 +14,7 @@ void ImportAheadChooser::BookOpened() noexcept {
 void ImportAheadChooser::Begin(std::size_t chapter, std::size_t chapters) noexcept {
   from_ = chapter;
   chapters_ = chapters;
-  away_ = 1;
+  away_ = 0;
   before_ = false;
   downTo_.reset();
 }
@@ -41,7 +41,7 @@ std::optional<std::size_t> ImportAheadChooser::Next() noexcept {
 
 ImportAheadChooser::Finding ImportAheadChooser::Add(PageFinder::Holds holds) noexcept {
   const std::size_t chapter = before_ ? from_ - away_ : from_ + away_;
-  if (!before_ && !downTo_ && holds != PageFinder::Holds::kNothing) {
+  if (!before_ && away_ != 0 && !downTo_ && holds != PageFinder::Holds::kNothing) {
     downTo_ = chapter;
   }
   if (holds == PageFinder::Holds::kNotImported && !HasFailed(chapter)) {
